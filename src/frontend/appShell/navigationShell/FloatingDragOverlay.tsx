@@ -1,6 +1,6 @@
 import { NavigationDock } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { parseMiniAppDockTabId } from '@/shared/data/preference/preferenceSchema';
 
 import { getNavTitleKey, resolveDockDragPreview } from './dockTabs';
@@ -27,8 +27,7 @@ function FloatingDragOverlayContent({
   dragPosition: NavDragPosition;
   dragState: NavDragState;
 }) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n?.resolvedLanguage ?? i18n?.language ?? 'en';
+  const { t, locale } = useI18n();
 
   const { pinnedTabs } = useNavigationShellLayout();
   const preview = resolveDockDragPreview(pinnedTabs, dragState);

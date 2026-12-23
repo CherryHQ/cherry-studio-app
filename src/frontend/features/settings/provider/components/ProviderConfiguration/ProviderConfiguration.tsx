@@ -1,8 +1,8 @@
 import { FormPage } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { PolicyEditable, PolicyGroup } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 
 import { ProviderAccountSection } from './components/ProviderAccountSection';
@@ -29,7 +29,7 @@ export function ProviderConfiguration({
   testID?: string;
   value: ProviderConfigurationValue | undefined;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <FormPage.Sortable
       testID={testID}

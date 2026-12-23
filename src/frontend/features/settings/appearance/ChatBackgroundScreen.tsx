@@ -14,7 +14,6 @@ import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import * as ImagePicker from 'expo-image-picker';
 import { useNavigation, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useChatHeaderHeight } from '@/frontend/appShell/layout';
 import {
@@ -23,6 +22,7 @@ import {
 } from '@/frontend/appShell/navigationShell/state';
 import { useBackendModule } from '@/frontend/data';
 import { useChatBackground, useSidebarBackground } from '@/frontend/hooks/useChatBackground';
+import { useI18n } from '@/frontend/i18n';
 import type { ChatBackgroundFraming } from '@/shared/contracts/profile';
 import { CHERRY_AGENT_AVATAR } from '@/shared/data/types/agent';
 
@@ -58,7 +58,7 @@ function BackgroundEditor({
   sidebar?: { followsChat: boolean; changed: boolean; setFollow: (enabled: boolean) => void };
   applyTestID: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const router = useRouter();
   const navigation = useNavigation();

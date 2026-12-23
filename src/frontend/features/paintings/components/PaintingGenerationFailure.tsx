@@ -4,9 +4,9 @@ import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
 import { Button, MediaWorkspace } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { AiFailureDetailSheet } from '@/frontend/components/AiFailure';
+import { useI18n } from '@/frontend/i18n';
 import type { AiFailureSnapshot } from '@/shared/contracts/aiFailure';
 
 import { paintingFailurePresentation } from '../utils/paintingFailurePresentation';
@@ -31,7 +31,7 @@ export function PaintingGenerationFailure({
   prompt: string | undefined;
   status: 'failed' | 'interrupted';
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
   const retryInFlight = useRef(false);

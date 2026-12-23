@@ -1,6 +1,6 @@
-import type { TFunction } from 'i18next';
 import { Platform } from 'react-native';
 
+import type { Translate } from '@/frontend/i18n';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import { DesktopConnectionFailureSchema } from '@/shared/data/api/schemas/desktopConnections';
 
@@ -14,7 +14,7 @@ export function isMissingPairingConnection(error: unknown): boolean {
 
 export function desktopConnectionErrorMessage(
   error: unknown,
-  t: TFunction,
+  t: Translate,
   options?: { detail: 'summary' | 'diagnostic' },
 ): string {
   const reason = error instanceof DataApiError ? error.details?.reason : undefined;
@@ -25,7 +25,7 @@ export function desktopConnectionErrorMessage(
     const key =
       reason === 'unreachable' && Platform.OS === 'ios'
         ? 'settings.desktopConnection.error.unreachable.ios'
-        : `settings.desktopConnection.error.${reason}`;
+        : (`settings.desktopConnection.error.${reason}` as const);
     const translated = t(key);
     if (
       reason === 'unreachable' &&

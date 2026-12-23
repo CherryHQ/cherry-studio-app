@@ -8,8 +8,8 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import {
   resolveLocalizedText,
   type MiniAppPermissionLeaf,
@@ -54,7 +54,7 @@ export function MiniAppInstallSheet({
   onClose,
   onConfirm,
 }: MiniAppInstallSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   if (!preview) {
     return (
@@ -85,8 +85,7 @@ function MiniAppInstallSheetContent({
   onClose,
   onConfirm,
 }: Omit<MiniAppInstallSheetProps, 'preview'> & { preview: MiniAppPreview }) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale } = useI18n();
   const [selectedOptional, setSelectedOptional] = useState<Set<MiniAppPermissionLeaf>>(() =>
     initialOptionalPermissions(preview),
   );

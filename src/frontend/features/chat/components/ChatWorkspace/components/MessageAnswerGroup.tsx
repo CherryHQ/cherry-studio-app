@@ -1,7 +1,6 @@
 import { AnswerCarousel } from '@cherrystudio/ui/components';
 import { ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import type { PropsWithChildren } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import {
@@ -10,6 +9,7 @@ import {
   useMessageListDisclosureToggle,
 } from '@/frontend/components/Message';
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 
 import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
 import { MessageAnswerCards, useAnswerGroup } from './MessageAnswerCards';
@@ -41,7 +41,7 @@ export function MessageAnswerGroup({
 }
 
 function AnswerNavigation({ message }: { message: MessageListItem }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const { selectBranch } = useAssistantMessageActions();
   const preserveReadingPosition = useMessageListDisclosureToggle();
   const { models, names, siblings, pageLabel } = useAnswerGroup(message);
@@ -50,7 +50,6 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
     siblings.findIndex((sibling) => sibling.id === message.id),
   );
   const model = models[index];
-  const locale = i18n.resolvedLanguage ?? i18n.language;
 
   const show = (targetIndex: number) => {
     const target = siblings[targetIndex];

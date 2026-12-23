@@ -1,12 +1,12 @@
 import { Typography, VoiceVisualizer } from '@cherrystudio/ui/components';
 import { useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { SharedValue } from 'react-native-reanimated';
 
 import {
   useComposerDraftSelector,
   useComposerPresentationActions,
 } from '@/frontend/components/Composer';
+import { useI18n } from '@/frontend/i18n';
 
 import { DictationStatus } from './DictationStatus';
 import type { DictationState } from './useDictation';
@@ -47,7 +47,7 @@ export function DictationVoiceOverlay({
   onStop: () => void;
   state: Exclude<DictationState, 'idle'>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { dismissInput } = useComposerPresentationActions();
   const hasDismissedRef = useRef(false);
 

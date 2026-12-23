@@ -1,10 +1,10 @@
 import { Section, useToast } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 
 export function DeepseekSafetySetting() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [enabled, setEnabled] = usePreference('chat.deepseek.safety_check');
   return (

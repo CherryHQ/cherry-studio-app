@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openAlipayAppUrl } from '@/frontend/utils/openExternalUrl';
 import type {
@@ -106,27 +107,27 @@ export type DomesticLaunchResult<
 >;
 
 export type DomesticCheckoutI18nKeys = Readonly<{
-  loadingQuote: string;
-  firstCycleLabel: string;
-  renewalLabel: string;
-  paymentMethodLabel: string;
-  confirmAndPay: string;
-  consent: string;
-  consentWithLinks: string;
-  agreementsUnavailable: string;
-  resumeNotice: string;
-  checkPaymentNow: string;
-  reopenApp: string;
-  checkingPayment: string;
-  checkingPaymentHint: string;
-  paymentNotConfirmed: string;
-  paymentNotConfirmedHint: string;
-  waitingForPayment: string;
-  waitingForPaymentHint: string;
-  confirmingTimeout: string;
-  quoteExpired: string;
-  appUnavailable: string;
-  paymentCancelled?: string;
+  loadingQuote: TextKey;
+  firstCycleLabel: TextKey;
+  renewalLabel: TextKey;
+  paymentMethodLabel: TextKey;
+  confirmAndPay: TextKey;
+  consent: TextKey;
+  consentWithLinks: TextKey;
+  agreementsUnavailable: TextKey;
+  resumeNotice: TextKey;
+  checkPaymentNow: TextKey;
+  reopenApp: TextKey;
+  checkingPayment: TextKey;
+  checkingPaymentHint: TextKey;
+  paymentNotConfirmed: TextKey;
+  paymentNotConfirmedHint: TextKey;
+  waitingForPayment: TextKey;
+  waitingForPaymentHint: TextKey;
+  confirmingTimeout: TextKey;
+  quoteExpired: TextKey;
+  appUnavailable: TextKey;
+  paymentCancelled?: TextKey;
 }>;
 
 export type DomesticCheckoutDriver<
@@ -136,7 +137,7 @@ export type DomesticCheckoutDriver<
   TCreateInput extends DomesticCreatePurchaseInput = DomesticCreatePurchaseInput,
 > = Readonly<{
   method: DomesticCheckoutMethod;
-  channelLabelKey: string;
+  channelLabelKey: TextKey;
   serviceName: 'AlipayCheckout' | 'WechatCheckout';
   logFailedMessage: string;
   operationPrefix: 'alipay' | 'wechat';
@@ -150,7 +151,7 @@ export type DomesticCheckoutDriver<
     quoteExpired: string;
     purchaseNotRefreshable: string;
   }>;
-  mapErrorCodeToI18nKey: (code: string | undefined) => string | undefined;
+  mapErrorCodeToI18nKey: (code: string | undefined) => TextKey | undefined;
   i18n: DomesticCheckoutI18nKeys;
   isAvailable: (platform: string) => boolean;
   canStart: (cloud: DomesticCheckoutCloud) => boolean;
@@ -238,7 +239,7 @@ const WECHAT_I18N: DomesticCheckoutI18nKeys = {
   paymentCancelled: 'cloud.wechat.paymentCancelled',
 };
 
-function mapAlipayErrorCodeToI18nKey(code: string | undefined): string | undefined {
+function mapAlipayErrorCodeToI18nKey(code: string | undefined): TextKey | undefined {
   switch (code) {
     case 'ALIPAY_LAUNCH_FAILED':
       return 'cloud.billing.checkoutFailed';
@@ -264,7 +265,7 @@ function mapAlipayErrorCodeToI18nKey(code: string | undefined): string | undefin
   }
 }
 
-function mapWechatErrorCodeToI18nKey(code: string | undefined): string | undefined {
+function mapWechatErrorCodeToI18nKey(code: string | undefined): TextKey | undefined {
   switch (code) {
     case 'WECHAT_LAUNCH_FAILED':
     case 'WECHAT_SDK_UNAVAILABLE':
@@ -619,7 +620,7 @@ export function getDomesticCheckoutDriver(method: DomesticCheckoutMethod): Domes
   return DOMESTIC_CHECKOUT_REGISTRY[method];
 }
 
-export function resolveDomesticBillingErrorKey(code: string | undefined): string | undefined {
+export function resolveDomesticBillingErrorKey(code: string | undefined): TextKey | undefined {
   for (const method of DOMESTIC_CHECKOUT_METHODS) {
     const key = DOMESTIC_CHECKOUT_REGISTRY[method].mapErrorCodeToI18nKey(code);
     if (key) return key;

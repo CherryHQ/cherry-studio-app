@@ -1,6 +1,6 @@
-import type { TFunction } from 'i18next';
 import * as z from 'zod';
 
+import type { Translate } from '@/frontend/i18n';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { formatSubscriptionPrice } from './cloudQuotaFormatting';
@@ -156,7 +156,7 @@ export function buildSubscriptionH5State({
   selectedPlan?: CloudPlanSummary;
   request: SubscriptionSheetRequest | null;
   language: string;
-  t: TFunction;
+  t: Translate;
   theme: 'light' | 'dark';
   platform: 'ios' | 'android';
   safeArea: SubscriptionH5SafeArea;

@@ -11,7 +11,6 @@ import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery as useTanStackQuery } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type AccessibilityProps, type ViewProps } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
@@ -21,6 +20,7 @@ import { withPolicy, withResourcePolicy } from '@/frontend/components/Policy';
 import { queryKeys, useBackendModule, useQuery, useReorder } from '@/frontend/data';
 import { useUpdateProvider } from '@/frontend/data/providers/useCatalogMutations';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
+import { useI18n } from '@/frontend/i18n';
 import { toSearchKeywords } from '@/frontend/utils/search';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
@@ -111,7 +111,7 @@ const keyExtractor = (item: ProviderListItem) => `${item.kind}:${item.id}`;
 const getItemType = (item: ProviderListItem) => item.kind;
 
 function ProviderListView({ canEditProviders = true }: { canEditProviders?: boolean }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { toast } = useToast();
   const providersModule = useBackendModule('providers');

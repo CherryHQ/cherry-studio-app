@@ -7,7 +7,6 @@ import {
 } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useGuideScope } from '@/frontend/appShell/featureGuide';
 import {
@@ -35,6 +34,7 @@ import { useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 
 import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
@@ -161,7 +161,7 @@ function ResolvedChatContent({
   session: ReturnType<typeof useRestoreChatRoute>['session'];
   isRouteCommitted: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const api = useApiClient();
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
@@ -547,7 +547,7 @@ function ComposerHandoffAppend({
   token: string;
   onApplied: (token: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const handoff = getChatComposerHandoff(token);
   useComposerHandoffAppend(
     token,
@@ -563,10 +563,7 @@ function ComposerHandoffAppend({
   return null;
 }
 
-function getHandoffDraft(
-  handoff: ChatComposerHandoff | undefined,
-  t: ReturnType<typeof useTranslation>['t'],
-) {
+function getHandoffDraft(handoff: ChatComposerHandoff | undefined, t: Translate) {
   return handoff?.skillAction
     ? `${createSkillActionMention(handoff.skillAction, t(handoff.skillAction === 'create' ? 'skills.create.name' : 'skills.find.name'))} ${handoff.draft}`
     : handoff?.selection

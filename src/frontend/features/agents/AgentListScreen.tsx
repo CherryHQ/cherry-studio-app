@@ -12,7 +12,6 @@ import { PageContainer, ContentStack, StateRegion } from '@cherrystudio/ui/layou
 import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type AccessibilityProps, type ViewProps } from 'react-native';
 
 import { useTeamAgentState, useTeamDirectorySync } from '@/frontend/appShell/conversation/team';
@@ -46,6 +45,7 @@ import {
   useAgentsApi,
   useHasReplyingAgentSessions,
 } from '@/frontend/hooks/agent';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { Agent } from '@/shared/data/types/agent';
@@ -70,7 +70,7 @@ type AgentListExtraData = {
 };
 
 function AgentListScreenBody() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string | string[] }>();
   const requestedTab = getSingleRouteParam(params.tab);
@@ -105,7 +105,11 @@ function AgentListScreenBody() {
   const { deleteAgents } = useAgentMutations();
   const hasReplyingAgentSessions = useHasReplyingAgentSessions();
   const checkAgentDeleteAllowed = useCallback(
-    (ids: readonly string[], blockedKey: string, failedKey: string): boolean | Promise<boolean> => {
+    (
+      ids: readonly string[],
+      blockedKey: TextKey,
+      failedKey: TextKey,
+    ): boolean | Promise<boolean> => {
       const replying = hasReplyingAgentSessions(ids);
       const report = (blocked: boolean) => {
         if (blocked) toast.show({ label: t(blockedKey), variant: 'warning' });
@@ -452,7 +456,7 @@ const AgentSortableListItem = withResourcePolicy(
       isSelectable?: boolean;
       item: Agent;
     }) {
-      const { t } = useTranslation();
+      const { t } = useI18n();
       const {
         canReorder,
         groupSize,
@@ -613,7 +617,7 @@ const AgentListRowView = memo(function AgentListRow({
   onOpenChat,
   onToggle,
 }: AgentListRowProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const accessibilityLabel = useManagedLabel(agent.name);
 
   return (

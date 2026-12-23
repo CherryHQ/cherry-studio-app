@@ -3,25 +3,25 @@ import {
   BUILT_IN_SKILLS,
   isBuiltInSkillName,
 } from '@cherrystudio/mobile-skills';
-import type { TFunction } from 'i18next';
 
+import type { Translate } from '@/frontend/i18n';
 import { isSkillsError, type SkillsError } from '@/shared/contracts/skills';
 import type { Skill, SkillPackageIssue, SkillSizeDetails } from '@/shared/data/types/skill';
 
-function builtInDescription(name: string, t: TFunction) {
+function builtInDescription(name: string, t: Translate) {
   return isBuiltInSkillName(name) ? t(BUILT_IN_SKILLS[name].descriptionKey) : undefined;
 }
 
 export function formatSkillDescription(
   skill: Pick<Skill, 'name' | 'source' | 'description'>,
-  t: TFunction,
+  t: Translate,
 ): string {
   if (skill.source === 'builtin') return builtInDescription(skill.name, t) ?? skill.description;
   return skill.description;
 }
 
 /** Match the same copy that the library renders, before the service paginates. */
-export function matchingBuiltInSkills(query: string, t: TFunction) {
+export function matchingBuiltInSkills(query: string, t: Translate) {
   const search = query.trim().toLowerCase();
   if (!search) return [];
   return BUILT_IN_SKILL_NAMES.filter((name) =>
@@ -68,7 +68,7 @@ export function toSkillErrorSummary(error: unknown): SkillErrorSummary {
   return { code: 'operation-failed' };
 }
 
-function formatSize(size: SkillSizeDetails, t: TFunction, language: string): string {
+function formatSize(size: SkillSizeDetails, t: Translate, language: string): string {
   function format(count: number, rounding: 'nearest' | 'ceil') {
     switch (size.unit) {
       case 'bytes':
@@ -87,7 +87,7 @@ function formatSize(size: SkillSizeDetails, t: TFunction, language: string): str
 
 export function formatSkillIssue(
   issue: SkillPackageIssue,
-  t: TFunction,
+  t: Translate,
   language: string,
 ): SkillIssueMessage {
   const { code, size } = issue;
@@ -107,7 +107,7 @@ export function formatSkillIssue(
 
 function formatPrimaryError(
   { code, details, issues }: SkillErrorSummary,
-  t: TFunction,
+  t: Translate,
   language: string,
 ): SkillFeedbackMessage {
   const issue = issues?.[0];
@@ -129,7 +129,7 @@ function formatPrimaryError(
 
 export function formatSkillError(
   error: SkillErrorSummary,
-  t: TFunction,
+  t: Translate,
   language: string,
 ): SkillFeedbackMessage {
   const message = formatPrimaryError(error, t, language);
@@ -148,7 +148,7 @@ export function formatSkillError(
 
 export function formatSkillErrorToast(
   error: SkillErrorSummary,
-  t: TFunction,
+  t: Translate,
   language: string,
 ): string {
   const { title, description } = formatPrimaryError(error, t, language);

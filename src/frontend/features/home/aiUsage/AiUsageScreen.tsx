@@ -15,10 +15,10 @@ import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useQuery } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type {
   AiUsageRecordFilters,
   AiUsageRecordGroupBy,
@@ -55,8 +55,7 @@ const PERIOD_LABELS = {
 } as const;
 
 export function AiUsageScreen() {
-  const { i18n, t } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { locale, t } = useI18n();
   const router = useRouter();
   const contentTopInset = useHeaderInset(useHeaderHeight());
 
@@ -280,8 +279,7 @@ function AiUsageDateRange({
   onApply: (range: UsageRange) => void;
   onClose: () => void;
 }) {
-  const { i18n, t } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { locale, t } = useI18n();
   const [draft, setDraft] = useState<DateRangeValue>(() => ({
     startDate: new Date(range.from === 0 ? range.to : range.from),
     endDate: new Date(range.to),

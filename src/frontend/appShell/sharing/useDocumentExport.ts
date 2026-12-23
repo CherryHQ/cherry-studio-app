@@ -1,9 +1,9 @@
 import { router } from 'expo-router';
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useExportWatermarkStyle } from '@/frontend/appShell/fileExport';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { DocumentExportInput, ExportFormat } from '@/shared/contracts/documentExport';
 import type { ExportWatermarkStyle } from '@/shared/contracts/fileExport';
 
@@ -11,7 +11,7 @@ import { createDocumentShareRequest, finishShareRequest } from './shareRequest';
 
 export function useDocumentExport() {
   const module = useBackendModule('documentExport');
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const defaultWatermark = useExportWatermarkStyle();
   const open = useCallback(
     async ({

@@ -14,7 +14,6 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import {
@@ -25,6 +24,7 @@ import {
 } from '@/frontend/appShell/account';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
@@ -131,7 +131,7 @@ function showDomesticReturnOutcomeFeedback(
     toast,
   }: {
     cloud: Pick<CloudModule, 'getState'>;
-    t: ReturnType<typeof useTranslation>['t'];
+    t: Translate;
     toast: ReturnType<typeof useToast>['toast'];
   },
 ) {
@@ -288,7 +288,7 @@ function CloudSubscriptionBillingBridgeHost({
   const { cloud, state } = useCloud();
   const { state: account } = useAccount();
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const accountId = state.account?.account.id;
   const onDefaultModelSwitch = useEffectEvent(({ modelName }: CloudDefaultModelSwitch) => {
     toast.show({ label: t('cloud.subscription.defaultModelSwitched', { model: modelName }) });
@@ -481,7 +481,7 @@ function CloudSubscriptionSheetContent({
   const { account: accountModule, state: account } = useAccount();
   const reportAccountError = useAccountErrorReporter('CloudSubscriptionSheetHost');
   const { toast } = useToast();
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const { isEnterprise, isSignedIn } = account;
   const isRestoring = account.isRestoringSession || account.isRestoringCommunitySession;
   const handledRequest = useRef<SubscriptionSheetRequest | null>(null);
@@ -1350,7 +1350,7 @@ function CloudSubscriptionSheetContent({
               ?.subscription_price
           : undefined;
       const intervalLabel = price
-        ? formatSubscriptionPrice(price, i18n.resolvedLanguage ?? i18n.language, t).intervalLabel
+        ? formatSubscriptionPrice(price, locale, t).intervalLabel
         : undefined;
       const clearPendingLaunch = () => {
         if (driver.keepPendingOnPanelHide) {
@@ -1489,7 +1489,7 @@ function CloudSubscriptionSheetContent({
         ? plan?.intro_offer
         : undefined;
     const formattedIntroOffer = introOffer
-      ? formatIntroOfferPrice(introOffer, i18n.resolvedLanguage ?? i18n.language, t)
+      ? formatIntroOfferPrice(introOffer, locale, t)
       : undefined;
     const isStorePurchase = Boolean(storeChannel && primaryMethod === storeChannel);
     const storeProductQueryFailed =

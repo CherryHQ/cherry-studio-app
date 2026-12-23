@@ -1,15 +1,15 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import type { OnboardingModelSelection } from '@/shared/contracts/modelSetup';
 
 export function useCompleteOnboarding() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const router = useRouter();
   const setup = useBackendModule('modelSetup');

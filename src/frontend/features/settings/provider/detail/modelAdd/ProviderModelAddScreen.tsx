@@ -1,11 +1,11 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { Redirect, useLocalSearchParams } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { parseProviderRoute } from '@/frontend/appShell/navigation/providerSetupRoute';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
+import { useI18n } from '@/frontend/i18n';
 
 import { useProviderDetailSettings } from '../hooks/useProviderDetailSettings';
 import { ProviderModelManualForm } from './components/ProviderModelManualForm';
@@ -21,7 +21,7 @@ export default function ProviderModelAddScreen() {
 }
 
 function ProviderModelAddHeader({ task }: { task: 'manual' | 'sync' }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <RouteHeader
       title={t(
@@ -39,7 +39,7 @@ function ProviderModelAddScreenContent({
   route: ReturnType<typeof parseProviderRoute>;
 }) {
   const { mode: task, enableProvider, providerId, returnTo } = route;
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { models, modelsQuery, provider, providerQuery } = useProviderDetailSettings(
     providerId ?? '',
   );

@@ -1,5 +1,4 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate } from '@/frontend/i18n';
 import type {
   CloudPlanIntroOffer,
   CloudPlanMonthlyAllowance,
@@ -46,7 +45,7 @@ export function formatMediumDate(timestamp: number, language: string): string {
   return formatCloudDate(timestamp, language, { dateStyle: 'medium' });
 }
 
-export function formatQuotaWindow(window: CloudQuotaWindow, language: string, t: TFunction) {
+export function formatQuotaWindow(window: CloudQuotaWindow, language: string, t: Translate) {
   if (window.window_type === 'subscription_month') return t('cloud.subscriptionMonth');
   if (window.window_type === 'calendar_day') return t('cloud.calendarDay');
   if (window.duration_seconds === 7 * 86400) return t('cloud.weeklyQuota');
@@ -65,7 +64,7 @@ export function formatQuotaWindow(window: CloudQuotaWindow, language: string, t:
 }
 
 /** Short period labels leave room for the remaining percentage in compact app chrome. */
-export function formatQuotaWindowShort(window: CloudQuotaWindow, language: string, t: TFunction) {
+export function formatQuotaWindowShort(window: CloudQuotaWindow, language: string, t: Translate) {
   if (window.window_type === 'subscription_month') return t('cloud.quotaMonthShort');
   if (window.window_type === 'calendar_day') return t('cloud.quotaDayShort');
   if (window.duration_seconds === 7 * 86400) return t('cloud.quotaWeekShort');
@@ -94,7 +93,7 @@ export function formatQuotaPercent(ratio: number, language: string): string {
 export function formatPlanModelAllowance(
   allowance: CloudPlanMonthlyAllowance,
   language: string,
-  t: TFunction,
+  t: Translate,
 ): string | undefined {
   if (allowance.measurement_kind === 'requests') {
     const count = allowance.limit_units;
@@ -120,7 +119,7 @@ export function formatPlanModelAllowance(
 export function formatQuotaResetLabel(
   window: CloudQuotaWindow,
   language: string,
-  t: TFunction,
+  t: Translate,
   now = Date.now(),
 ): string | undefined {
   const timestamp =
@@ -173,7 +172,7 @@ function formatCurrencyMinorUnits(unitAmount: number, currency: string, language
 export function formatIntroOfferPrice(
   offer: CloudPlanIntroOffer,
   language: string,
-  t: TFunction,
+  t: Translate,
 ): {
   firstCycleAmount: string;
   recurringAmount: string;
@@ -208,7 +207,7 @@ export function formatIntroOfferPrice(
 export function formatSubscriptionPrice(
   price: NonNullable<CloudPlans['available_plans'][number]['subscription_price']>,
   language: string,
-  t: TFunction,
+  t: Translate,
 ): { formattedAmount: string; intervalLabel: string; combinedLabel: string } {
   const formattedAmount = formatCurrencyMinorUnits(price.unit_amount, price.currency, language);
 
@@ -253,7 +252,7 @@ export function formatSubscriptionPrice(
 export function formatStoreBillingPeriod(
   billingPeriod: string | undefined,
   displayPrice: string,
-  t: TFunction,
+  t: Translate,
 ): { intervalLabel?: string; combinedLabel: string } {
   const normalized = billingPeriod?.trim().toUpperCase();
   switch (normalized) {

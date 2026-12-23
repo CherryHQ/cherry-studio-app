@@ -2,7 +2,6 @@ import { Section, useToast } from '@cherrystudio/ui/components';
 import Constants from 'expo-constants';
 import { ActivityAction, startActivityAsync } from 'expo-intent-launcher';
 import { openSettings } from 'expo-linking';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
@@ -13,6 +12,7 @@ import {
 } from '@/frontend/data/hooks';
 import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
 import { useActionFeedback } from '@/frontend/hooks/useActionFeedback';
+import { useI18n } from '@/frontend/i18n';
 import { isNotificationBlocked } from '@/shared/notifications/notificationPermission';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -26,7 +26,7 @@ const STATUS_KEYS = {
 } as const;
 
 export default function NotificationSettingsScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const execution = useBackendModule('backgroundExecution');
   const permissions = useDeviceAccess();
@@ -187,7 +187,7 @@ export default function NotificationSettingsScreen() {
 }
 
 function ContinuedProcessingSetting() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [enabled, setEnabled] = usePreference('app.ios_continued_processing.enabled');
   const label = t('settings.notifications.continuedProcessing.title');

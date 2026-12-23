@@ -2,11 +2,11 @@ import { Button, ContentState, FileTree } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { FileEntryIcon } from '@/frontend/components/FileEntryPreview';
 import { useQuery } from '@/frontend/data';
 import { type ResolvedFileEntry, useFileEntryPages } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
@@ -51,14 +51,14 @@ export function FilePickerList({
   selectedIds,
   onToggle,
 }: FilePickerSelection) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const folders = useQuery('/files/folders');
   const folderData = folders.data ?? EMPTY_FOLDERS;
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const directory = useFilePickerDirectory(null, folderData);
   const error = folders.error ?? directory.error;
   const isLoading = folders.isLoading || directory.isLoading;
-  const dateFormatter = getDateFormatter(i18n.resolvedLanguage ?? i18n.language);
+  const dateFormatter = getDateFormatter(locale);
 
   const toggleFolder = useCallback((id: string) => {
     setExpandedIds((current) => {
@@ -177,7 +177,7 @@ function FilePickerItem({
   depth: number;
   item: FilePickerDirectoryItem;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (item.kind === 'file') {
     return (
       <FilePickerFileRow
@@ -225,7 +225,7 @@ function FilePickerFolderContents({
   depth: number;
   folderId: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const directory = useFilePickerDirectory(folderId, data.folders);
   return (
     <ContentStack testID={`file-picker-folder-contents-${folderId}`}>
@@ -252,7 +252,7 @@ function FilePickerFolderContents({
 }
 
 function FilePickerError({ onRetry }: { onRetry: () => Promise<unknown> }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <ContentState.Error
       primaryAction={{ children: t('common.retry'), onPress: () => void onRetry() }}
@@ -278,7 +278,7 @@ function FilePickerFileRow({
   modifiedDate: string;
   onToggle: (file: ResolvedFileEntry) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isLimitDisabled = !isAttached && !isSelected && isSelectionLimitReached;
 
   const description = !item.uri

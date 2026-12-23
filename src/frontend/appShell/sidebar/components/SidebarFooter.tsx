@@ -4,7 +4,6 @@ import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
 import { AvatarTrigger, Drawer, Spinner, Surface } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { memo, useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   ConversationSourceBoundary,
@@ -15,6 +14,7 @@ import { useChatSource, useConversationTarget } from '@/frontend/appShell/naviga
 import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import { usePersistCache } from '@/frontend/data';
 import { useAgentSession } from '@/frontend/hooks/agent';
+import { useI18n } from '@/frontend/i18n';
 
 import { useSidebarActions } from '../context';
 import { useSidebarDestination } from '../hooks/useSidebarDestination';
@@ -37,7 +37,7 @@ export const SidebarFooter = memo(function SidebarFooter({
   dockHeight: number;
   onDockHeightChange: (height: number) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { openSettings } = useSidebarActions('SidebarFooter');
   const { source, remoteTarget } = useChatSource();
   const selection = useSidebarSelection();
@@ -125,7 +125,7 @@ function SidebarFooterSettingsButton({
   disabled: boolean;
   onPress: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const selected = useSidebarDestination() === 'settings';
 
   return (
@@ -286,7 +286,7 @@ function NewChatActionButton({
 }
 
 function NewChatButton({ disabled, onPress }: { disabled: boolean; onPress?: () => void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const label = t('navigation.newChatShort');
 
   return (

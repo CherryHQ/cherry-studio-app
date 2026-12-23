@@ -1,11 +1,11 @@
 import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactElement, ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { ScrollViewProps } from 'react-native';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
+import { useI18n } from '@/frontend/i18n';
 import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
 
 import { MarketplaceList } from '../components/MarketplaceList';
@@ -27,10 +27,10 @@ export function AgentTemplateCatalog({
   query: string;
   topHeader?: ReactElement | null;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const dockClearance = useRootNavigationDockClearance();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const language = locale;
   const { catalog, error, isLoading, refetch } = useAgentTemplateCatalog(language);
   const toEntry = useTemplateEntries(language);
   const templates = catalog?.templates ?? [];

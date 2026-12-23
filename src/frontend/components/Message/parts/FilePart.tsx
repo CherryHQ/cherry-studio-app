@@ -3,10 +3,10 @@ import {
   type FilePreviewTransfer,
   Typography,
 } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { FileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { useAudioTranscriptionActivity, useFileOcrState } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
@@ -17,7 +17,7 @@ type FilePartProps = {
 };
 
 export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const fileEntryId = readCherryMeta(part)?.fileEntryId as FileEntryId | undefined;
   const transcription = useAudioTranscriptionActivity(fileEntryId);
   const audioProgress = transcription?.progress;
@@ -28,7 +28,7 @@ export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps)
   const transcriptionLabel =
     fraction === undefined
       ? t('attachments.audio.transcribing')
-      : fraction.toLocaleString(i18n.resolvedLanguage, {
+      : fraction.toLocaleString(locale, {
           style: 'percent',
           maximumFractionDigits: 0,
         });

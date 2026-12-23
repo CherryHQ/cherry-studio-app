@@ -1,6 +1,6 @@
 import { AnnotatedImage } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 
 import type { PaintingAnnotation } from '../utils/paintingAnnotations';
@@ -21,7 +21,7 @@ type PaintingFocusCanvasProps = {
 
 /** Keep notes and image identity in the editor. The viewport only receives display coordinates. */
 export function PaintingFocusCanvas({ mediaType, ...props }: PaintingFocusCanvasProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const dynamic =
     mediaType.split(';')[0].trim().toLowerCase() === 'image/gif' || isSvgMediaType(mediaType);
   return (

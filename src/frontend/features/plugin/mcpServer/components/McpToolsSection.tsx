@@ -1,12 +1,12 @@
 import { ContentState, Section, Typography } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { withPolicy } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 
 import { useMcpServerTools } from '../hooks/useMcpServerTools';
-import { describeMcpError } from '../mcpServerForm';
+import { describeMcpError, mcpErrorSummary } from '../mcpServerForm';
 
 /**
  * The tools a server exposes, each with the switch that keeps it out of the model's toolset. Only
@@ -26,7 +26,7 @@ function ToolsSection({
   onToggleTool: (toolName: string, enabled: boolean) => void;
   server: McpServer;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   const { toolsQuery, retry } = useMcpServerTools(server);
   const tools = toolsQuery.data ?? [];
@@ -63,7 +63,7 @@ function ToolsSection({
                 description={
                   explainsFailure
                     ? t('enterprise.managed.mcpUnreachable.description')
-                    : t(failure.summaryKey, failure.summaryParams)
+                    : mcpErrorSummary(t, failure)
                 }
                 layout="leading"
                 primaryAction={{

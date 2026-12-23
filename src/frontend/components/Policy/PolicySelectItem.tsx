@@ -6,7 +6,8 @@ import {
   Typography,
 } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { withPolicy } from './withPolicy';
 
@@ -19,7 +20,7 @@ type PolicySelectItemProps = SectionSelectItemProps &
   };
 
 function SelectItem({ empty = false, field: _field, value, ...props }: PolicySelectItemProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const shown: ReactNode =
     empty && props.locked ? (
       <Typography.Body tone="muted">{t('settings.provider.config.notSet')}</Typography.Body>

@@ -4,7 +4,6 @@ import { Button, ContentState, Typography, CompactList } from '@cherrystudio/ui/
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
@@ -15,6 +14,7 @@ import { withCapability } from '@/frontend/components/Policy';
 import { SelectionToolbar } from '@/frontend/components/Selection';
 import { useQuery } from '@/frontend/data';
 import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
+import { useI18n } from '@/frontend/i18n';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { Model } from '@/shared/data/types/model';
 
@@ -91,7 +91,7 @@ function ProviderDetailSettings({
   providerName,
   returnTo,
 }: ProviderDetailProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { enableProvider } = useProviderActions();
   const [autoEnable, setAutoEnable] = useState(initialAutoEnable);

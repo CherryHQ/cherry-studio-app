@@ -2,15 +2,15 @@ import { useToast } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { formatSkillErrorToast, toSkillErrorSummary } from '@/frontend/utils/skillFeedback';
 import { isSkillsError, SkillsError, type SkillInspection } from '@/shared/contracts/skills';
 
 export function useSkillCandidate(candidateId: string, url: string) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale } = useI18n();
+  const language = locale;
   const router = useRouter();
   const { toast } = useToast();
   const skills = useBackendModule('skills');

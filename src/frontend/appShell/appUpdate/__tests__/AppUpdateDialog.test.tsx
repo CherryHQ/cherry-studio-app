@@ -136,7 +136,7 @@ test('an open update dialog requests and displays release notes', async () => {
     renderer = create(tree(release));
   });
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  expect(mockUpdate.releaseNotes).toHaveBeenCalledWith(release, 'en-us');
+  expect(mockUpdate.releaseNotes).toHaveBeenCalledWith(release, 'en-US');
   expect(rendered()).toContain('Release notes');
   expect(rendered()).toContain('appUpdate.currentVersion');
   expect(rendered()).toContain('appUpdate.openStore');
@@ -198,7 +198,7 @@ test('a reopened transfer shows its own release notes', async () => {
 
   await act(async () => renderer.update(tree(release)));
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  expect(mockUpdate.releaseNotes).toHaveBeenCalledWith(apkRelease, 'en-us');
+  expect(mockUpdate.releaseNotes).toHaveBeenCalledWith(apkRelease, 'en-US');
   expect(rendered()).toContain('APK release notes');
   expect(rendered()).toContain('appUpdate.downloadInBackground');
 });

@@ -6,10 +6,10 @@ import {
 } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useReorder } from '@/frontend/data';
 import { applySublistOrderToList } from '@/frontend/data/utils/reorder';
+import { useI18n } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -53,7 +53,7 @@ export function ProviderModelList({
   onPullModels,
   provider,
 }: ProviderModelListProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [selectedModel, setSelectedModel] = useState<Model>();
   const { updateEndpoint, updatingModelId } = useProviderModelEndpointUpdate();

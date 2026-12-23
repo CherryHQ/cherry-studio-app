@@ -1,9 +1,8 @@
 import { Section, useToast, type SectionItemPressProps } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
-import type { TextKey } from '@/frontend/i18n';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import type {
   PreferenceKeyType,
   PreferenceSchema,
@@ -29,7 +28,7 @@ export function PreferenceSwitchItem({
   options?: PreferenceUpdateOptions;
   testID?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [value, setValue] = usePreference(preferenceKey);
   const [isSaving, setIsSaving] = useState(false);

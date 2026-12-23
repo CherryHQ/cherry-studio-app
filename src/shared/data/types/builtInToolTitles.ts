@@ -107,6 +107,6 @@ export function isBuiltInToolTitleName(name: string): name is BuiltInToolTitleNa
   return Object.hasOwn(BUILT_IN_TOOL_TITLE_KEYS, name);
 }
 
-export function getBuiltInToolTitleKey(name: string): string | undefined {
+export function getBuiltInToolTitleKey(name: string) {
   return isBuiltInToolTitleName(name) ? BUILT_IN_TOOL_TITLE_KEYS[name] : undefined;
 }

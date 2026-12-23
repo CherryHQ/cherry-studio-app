@@ -9,13 +9,13 @@ import {
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type Href, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import {
   useDesktopProviderSync,
   type DesktopProviderSyncPreview,
 } from '@/frontend/hooks/useDesktopProviderSync';
+import { useI18n } from '@/frontend/i18n';
 import { readInternalHref } from '@/frontend/utils/internalHref';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { DesktopImportUnavailableReason } from '@/shared/data/api/schemas/desktopConnections';
@@ -58,7 +58,7 @@ function DesktopProviderSync({
   connectionId?: string;
   returnTo: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const navigation = useNavigation();
   const { alert } = useAlert();
@@ -217,7 +217,7 @@ function ProviderSelection({
   onToggleProvider: (providerId: string) => void;
   selectedProviderIds: ReadonlySet<string>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   if (loadedPreview.preview.providers.length === 0) {
     return (

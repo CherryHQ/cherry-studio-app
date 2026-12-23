@@ -1,10 +1,10 @@
 import { useToast } from '@cherrystudio/ui/shell';
 import { usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useAccount } from '@/frontend/appShell/account';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n } from '@/frontend/i18n';
 import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 
 import { cloudAmdReturn } from './nativeIntent';
@@ -13,7 +13,7 @@ export function CloudAmdReturnBridge() {
   const { state: account } = useAccount();
   const { cloud, state } = useCloud();
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
   const navigationReady = Boolean(useRootNavigationState()?.key);

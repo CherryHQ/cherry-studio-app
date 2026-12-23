@@ -16,7 +16,6 @@ import { ScrollPage, StateRegion } from '@cherrystudio/ui/layout';
 import * as DocumentPicker from 'expo-document-picker';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
@@ -24,6 +23,7 @@ import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationSh
 import { MiniAppIcon, MiniAppInstallSheet } from '@/frontend/components/MiniApp';
 import { useApiClient } from '@/frontend/data';
 import { useMiniAppsList, useMiniAppInstaller } from '@/frontend/hooks/miniApps';
+import { useI18n } from '@/frontend/i18n';
 import { resolveLocalizedText, type MiniAppRecord } from '@/shared/miniApp';
 
 import { MiniAppDetailSheet } from './MiniAppDetailSheet';
@@ -31,8 +31,7 @@ import { MiniAppDetailSheet } from './MiniAppDetailSheet';
 const EMPTY_APPS: readonly MiniAppRecord[] = [];
 
 export function MiniAppsHubScreen() {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale } = useI18n();
   const router = useRouter();
   const { toast } = useToast();
   const api = useApiClient();

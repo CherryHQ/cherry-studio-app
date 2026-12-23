@@ -2,9 +2,9 @@ import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import * as MediaLibrary from 'expo-media-library';
 import { useCallback, useEffect, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
+import { useI18n } from '@/frontend/i18n';
 import { waitForAppActive } from '@/frontend/utils/appLifecycle';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
@@ -21,7 +21,7 @@ function photoSaveErrorMetadata(error: unknown) {
 
 /** Shared add-only Photos permission flow for generated and managed images. */
 export function useSaveImagesToPhotos() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const permissions = useDeviceAccess();
   const { toast } = useToast();
   const { alert } = useAlert();

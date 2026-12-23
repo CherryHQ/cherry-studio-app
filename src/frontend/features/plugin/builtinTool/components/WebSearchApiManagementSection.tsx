@@ -1,10 +1,10 @@
 import { Button, Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
+import { useI18n } from '@/frontend/i18n';
 import type { WebSearchProviderPreset } from '@/shared/data/presets/webSearchProviders';
 import type {
   WebSearchCapability,
@@ -45,7 +45,7 @@ export function WebSearchApiManagementSection({
   provider,
   providerOverrides,
 }: WebSearchApiManagementSectionProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const providerOverride = providerOverrides[provider.id];
   const providerCapability = getWebSearchProviderCapability(provider, capability);

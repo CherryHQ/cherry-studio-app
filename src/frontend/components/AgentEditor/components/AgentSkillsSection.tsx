@@ -11,10 +11,10 @@ import {
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
 import { formatSkillDescription } from '@/frontend/utils/skillFeedback';
 import type { AgentSkillUpdate } from '@/shared/data/api/schemas/skills';
 import type { SkillListItem } from '@/shared/data/types/skill';
@@ -41,7 +41,7 @@ function SkillsSection({
   readOnly = false,
   skills,
 }: AgentSkillsSectionProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const [isAdding, setIsAdding] = useState(false);
   const enabledSkills = skills.filter((skill) => bindings.get(skill.id) === true);

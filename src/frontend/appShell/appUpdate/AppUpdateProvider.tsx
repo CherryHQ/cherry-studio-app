@@ -9,11 +9,11 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePrivacyConsentPending } from '@/frontend/appShell/privacy';
 import { useStartupCoverVisible } from '@/frontend/appShell/startup';
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { ApkUpdateRelease, AppUpdateRelease } from '@/shared/contracts/appUpdate';
 
 import { AppUpdateDialog } from './AppUpdateDialog';
@@ -65,7 +65,7 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
   const queryClient = useQueryClient();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [release, setRelease] = useState<AppUpdateRelease | null>(null);
   const pendingCheck = useRef<Promise<void> | null>(null);
 

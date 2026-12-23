@@ -9,9 +9,9 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePrivacyConsentPending } from '@/frontend/appShell/privacy';
+import { useI18n } from '@/frontend/i18n';
 import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 
 import { supportsDiagnosticMotion } from '../../../../modules/diagnostics';
@@ -22,7 +22,7 @@ const FeedbackHintContext = createContext<FeedbackHint | null>(null);
 
 /** App-session discovery only; showing a hint never opts the user into sensing. */
 export function FeedbackHintProvider({ children }: PropsWithChildren) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const overlays = useOverlayNavigation();
   const consentPending = usePrivacyConsentPending();

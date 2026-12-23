@@ -1,8 +1,8 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import {
   ModelPullError,
   type ModelPullPreview,
@@ -31,7 +31,7 @@ export function useProviderModelPull({
   providerId: string;
   preload?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const models = useBackendModule('models');
   const { reconcile } = useModelActions();

@@ -2,12 +2,12 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { clearInitialURL } from 'expo-linking';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard, Linking } from 'react-native';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 import { openAuthBrowserSession, openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import {
   ProviderAccountError,
@@ -34,7 +34,7 @@ export function useProviderAccount(
   onBusyChange: (busy: boolean) => void,
   interactive = false,
 ) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const copyToClipboard = useClipboard();
   const accounts = useBackendModule('providers').accounts;
   const queryClient = useQueryClient();

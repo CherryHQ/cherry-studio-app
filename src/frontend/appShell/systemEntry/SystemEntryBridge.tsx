@@ -12,7 +12,6 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { isAccountRoute, useAccount } from '@/frontend/appShell/account';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
@@ -21,6 +20,7 @@ import {
   isComposerImageMediaType,
 } from '@/frontend/components/Composer/utils/composerAttachments';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { PendingSystemShare, SystemEntryModule, SystemSharedFile } from '@/shared/contracts';
 
@@ -46,7 +46,7 @@ export function useSystemShareDestination() {
 export function SystemEntryBridge({ children }: PropsWithChildren) {
   const module = useBackendModule('systemEntry');
   const router = useRouter();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [pendingShare, setPendingShare] = useState<PendingSystemShare>();
   const [reclaimPaused, setReclaimPaused] = useState(false);

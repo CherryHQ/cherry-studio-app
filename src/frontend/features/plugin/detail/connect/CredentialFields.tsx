@@ -1,6 +1,6 @@
 import { Input, TextField } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { PluginCredentialField } from '@/shared/data/types/plugin';
 
 /** Renders a plugin's credential inputs; copy comes from `plugins.catalog.<id>.fields.<field>`. */
@@ -21,7 +21,7 @@ export function CredentialFields({
   onChange(fieldId: string, value: string): void;
   onSubmit(): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <>
       {fields.map((field) => {

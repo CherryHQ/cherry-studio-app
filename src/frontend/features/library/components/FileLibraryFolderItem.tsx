@@ -1,9 +1,9 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { type MenuItem, Glyph, FileCollection } from '@cherrystudio/ui/components';
 import { memo, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type AccessibilityActionInfo } from 'react-native';
 
+import { useI18n } from '@/frontend/i18n';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import type { LibrarySelection } from '../hooks/useFileLibraryItemActions';
@@ -26,7 +26,7 @@ export const FileLibraryFolderItem = memo(function FileLibraryFolderItem({
   modifiedDate: string;
   onOpen: (folderId: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const hasMenu = !disabled;
   const resolveMenuItems = useCallback(
     () => (disabled ? EMPTY_MENU_ITEMS : getMenuItems({ kind: 'folder', folder })),

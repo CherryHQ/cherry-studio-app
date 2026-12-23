@@ -1,10 +1,10 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useDeleteProvider } from '@/frontend/data/providers/useDeleteProvider';
 import { useConfirmRemoval } from '@/frontend/hooks/useConfirmRemoval';
+import { useI18n } from '@/frontend/i18n';
 import type { Provider } from '@/shared/data/types/provider';
 
 type UseProviderDeletionOptions = {
@@ -21,7 +21,7 @@ export function useProviderDeletion({
   dismissOnDeleteRequest = true,
   onBeforeDismiss,
 }: UseProviderDeletionOptions = {}) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { confirmRemoval } = useConfirmRemoval();
   const { toast } = useToast();

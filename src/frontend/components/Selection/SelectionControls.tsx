@@ -1,6 +1,7 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { areAllSelected } from './selection';
 import { useSelectionActions, useSelectionSource, useSelectionState } from './SelectionProvider';
@@ -19,7 +20,7 @@ export function SelectionControls({
   actions?: readonly SelectionToolbarAction[];
   isPending?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const source = useSelectionSource(scope);

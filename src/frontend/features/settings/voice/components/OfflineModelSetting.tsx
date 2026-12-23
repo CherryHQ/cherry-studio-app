@@ -9,10 +9,10 @@ import {
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
+import { useI18n } from '@/frontend/i18n';
 import { VoiceError, type VoiceModelModule } from '@/shared/contracts/voice';
 
 const STATUS_KEYS = {
@@ -36,7 +36,7 @@ export function OfflineModelSetting() {
   const model = voice.localModel;
   const state = useVoiceModel(model);
   const queryClient = useQueryClient();
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const status = useQuery({
@@ -57,9 +57,9 @@ export function OfflineModelSetting() {
     : state.status === 'failed'
       ? t(FAILURE_KEYS[state.failure ?? 'storage'])
       : state.status === 'downloading'
-        ? (percent / 100).toLocaleString(i18n.resolvedLanguage, { style: 'percent' })
+        ? (percent / 100).toLocaleString(locale, { style: 'percent' })
         : state.status === 'not-downloaded' || state.status === 'ready'
-          ? t('settings.voice.model.size', { size: size.toLocaleString(i18n.resolvedLanguage) })
+          ? t('settings.voice.model.size', { size: size.toLocaleString(locale) })
           : t(STATUS_KEYS[state.status]);
   const run = (operation: Promise<void>) => {
     void operation

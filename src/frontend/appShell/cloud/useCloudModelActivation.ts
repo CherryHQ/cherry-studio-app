@@ -1,10 +1,10 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import { isCloudAmdModel, type CloudAmdStatus } from '@/shared/contracts/cloud';
 
@@ -47,7 +47,7 @@ async function openActivationPage(url: string, accountId: string, activating: bo
 
 /** Issues a fresh browser entry for the selected model after the user confirms. */
 export function useCloudModelActivation() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const cloud = useBackendModule('cloud');
   const { alert } = useAlert();
   const { toast } = useToast();

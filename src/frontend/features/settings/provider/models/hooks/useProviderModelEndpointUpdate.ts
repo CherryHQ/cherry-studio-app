@@ -1,8 +1,8 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useUpdateModel } from '@/frontend/data/providers/useCatalogMutations';
+import { useI18n } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 
 import {
@@ -11,7 +11,7 @@ import {
 } from '../utils/providerModelEndpoint';
 
 export function useProviderModelEndpointUpdate() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { updateModel } = useUpdateModel();
   const [updatingModelId, setUpdatingModelId] = useState<string>();

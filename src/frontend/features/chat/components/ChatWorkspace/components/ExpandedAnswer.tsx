@@ -13,7 +13,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
@@ -25,6 +24,7 @@ import {
   MessageSelectionActionProvider,
   useMessageSelectionAction,
 } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 
 import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
 import { useAgentAnswers } from '../../../runtime';
@@ -120,7 +120,7 @@ function ExpandedAnswer({
   renderUsage: ((message: MessageListItem) => ReactNode) | undefined;
   request: ExpandAnswerRequest;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { selectBranch } = useAssistantMessageActions();
   const sessionId = useChatSessionId();
   // A quote is written in the composer this layer covers, so quoting closes the layer.

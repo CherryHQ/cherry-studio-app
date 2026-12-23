@@ -1,7 +1,6 @@
 import { ContentState, SurfaceStatusBar } from '@cherrystudio/ui/components';
 import { PageContainer, StateRegion, useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack, useGlobalSearchParams, useLocalSearchParams } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { useTemporaryFilePreview } from '@/frontend/appShell/filePreview';
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -17,6 +16,7 @@ import {
   resolveFilePresentation,
   useResolvedFile,
 } from '@/frontend/components/FileEntryPreview';
+import { useI18n } from '@/frontend/i18n';
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import { FileDocumentViewer } from './components/FileDocumentViewer';
@@ -26,7 +26,7 @@ import { FileTextViewer } from './components/FileTextViewer';
 import type { FileViewerSource } from './fileViewerSource';
 
 export function FileViewerScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const appearance = useStackAppearance();
   const { sourceChat, imageEditRequestId, previewRequestId, entryId } =
     parseFileRoute(useLocalSearchParams());
@@ -89,7 +89,7 @@ function FileViewer({
   imageEditRequestId?: string;
   sourceChat?: ChatTarget;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const query = useResolvedFile(entryId);
   const file = query.data;
 
@@ -123,7 +123,7 @@ function FileViewer({
 }
 
 function TemporaryFileViewer({ entryId, requestId }: { entryId: string; requestId: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const file = useTemporaryFilePreview(requestId, entryId);
 
   return (

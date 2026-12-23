@@ -1,5 +1,4 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate } from '@/frontend/i18n';
 import {
   getWebSearchCredentialPolicy,
   isWebSearchProviderId,
@@ -37,7 +36,7 @@ export function getWebSearchProviderPreset(providerId: WebSearchProviderId) {
 }
 
 /** Local page extraction is presented by what it does rather than by its preset name. */
-export function getWebSearchProviderDisplayName(t: TFunction, providerId: unknown): string {
+export function getWebSearchProviderDisplayName(t: Translate, providerId: unknown): string {
   if (providerId === 'fetch') return t('settings.websearch.provider.localExtraction');
   if (isWebSearchProviderId(providerId)) {
     return WEB_SEARCH_PROVIDER_PRESET_MAP[providerId].name;

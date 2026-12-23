@@ -15,9 +15,9 @@ import { triggerHaptic } from '@cherrystudio/ui/haptics';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import {
   STORAGE_CATEGORY_IDS,
   type StorageCategoryBreakdown,
@@ -79,7 +79,7 @@ export function LocalStorageSection({
   disabled: boolean;
   onClearingChange: (clearing: boolean) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const storage = useBackendModule('storage');
@@ -121,7 +121,7 @@ export function LocalStorageSection({
     );
   }
 
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const language = locale;
   const formatBytes = (bytes: number) => formatLocalStorageSize(bytes, t, language);
   const byCategory = new Map<StorageCategoryId, StorageCategoryBreakdown>(
     breakdown?.categories.map((category) => [category.id, category]),

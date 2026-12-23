@@ -1,9 +1,8 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate } from '@/frontend/i18n';
 import type { RemoteTaskTrigger } from '@/shared/contracts/remoteAgent';
 
 /** Common calendar rules are readable; other valid cron rules retain their configured expression. */
-export function taskSchedule(trigger: RemoteTaskTrigger, language: string, t: TFunction): string {
+export function taskSchedule(trigger: RemoteTaskTrigger, language: string, t: Translate): string {
   if (trigger.kind === 'once') {
     if (!Number.isFinite(new Date(trigger.at).getTime())) return t('remoteTasks.schedule.once');
     return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(

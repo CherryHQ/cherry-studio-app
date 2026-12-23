@@ -1,10 +1,10 @@
 import { Button, Typography, Picker } from '@cherrystudio/ui/components';
 import type { RefObject } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type ViewInstance } from 'react-native';
 
 import { useComposerMeta, useComposerState } from '@/frontend/components/Composer';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
+import { useI18n } from '@/frontend/i18n';
 
 import type { ChatInputPlugin } from '../utils/chatInputPlugins';
 import { createMentionLabel } from '../utils/mentionLabels';
@@ -31,7 +31,7 @@ export function ChatInputPluginSheet({
   plugins,
   returnFocusRef,
 }: ChatInputPluginSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { inputRef } = useComposerMeta();
   const { draft } = useComposerState();
   const selectedIds = new Set(readPluginMentions(draft).pluginServerIds);

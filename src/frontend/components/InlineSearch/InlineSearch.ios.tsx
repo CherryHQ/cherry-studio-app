@@ -2,10 +2,10 @@ import { useNativeSearchAppearance, useReadingWidthConstrained } from '@cherryst
 import { useCommittedCallback } from '@cherrystudio/ui/utils';
 import { Stack, useIsPreview } from 'expo-router';
 import { type RefObject, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { SearchBarCommands } from 'react-native-screens';
 
 import { usePaneChrome } from '@/frontend/appShell/layout';
+import { useI18n } from '@/frontend/i18n';
 
 import type { InlineSearchProps } from './InlineSearch.types';
 import { InlineSearchField } from './InlineSearchField';
@@ -59,7 +59,7 @@ function NativeInlineSearch({
   placeholder,
   value,
 }: InlineSearchProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isPreview = useIsPreview();
   const appearance = useNativeSearchAppearance();
   const clampedValue = clampSearchValue(value, maxLength);

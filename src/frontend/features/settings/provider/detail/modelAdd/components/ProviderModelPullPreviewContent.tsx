@@ -1,9 +1,9 @@
 import { Button, Typography, CompactList } from '@cherrystudio/ui/components';
 import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { areAllSelected } from '@/frontend/components/Selection';
+import { useI18n } from '@/frontend/i18n';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -63,7 +63,7 @@ export function ProviderModelPullPreviewContent({
   toggleAll: (ids: readonly UniqueModelId[]) => void;
   toggleModel: (id: UniqueModelId) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const protectedIds = useProtectedProviderModelIds();
   const deferredSearchText = useDeferredValue(searchText);
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
@@ -235,7 +235,7 @@ const PullSectionHeader = memo(function PullSectionHeader({
   onToggleAll: (ids: readonly UniqueModelId[]) => void;
   section: ProviderModelPullSectionKey;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const handleActionPress = useCallback(() => onToggleAll(ids), [ids, onToggleAll]);
   const actionLabel = t(isSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll');
 
@@ -282,7 +282,7 @@ const PullModelRow = memo(function PullModelRow({
   provider: Provider | undefined;
   section: ProviderModelPullSectionKey;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const handleToggle = useCallback(() => {
     onToggleModel(model.id);
   }, [model.id, onToggleModel]);

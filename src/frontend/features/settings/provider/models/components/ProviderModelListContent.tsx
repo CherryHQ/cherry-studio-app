@@ -3,16 +3,16 @@ import { Button, type MenuItem, Sortable, Glyph, CompactList } from '@cherrystud
 import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useRouter } from 'expo-router';
 import { type ReactElement, useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useListBottomInset } from '@/frontend/components/Selection';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
+import { useI18n } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 import type { useProviderModelManagement } from '../hooks/useProviderModelManagement';
-import { getProviderModelEndpointLabelKey } from '../utils/providerModelAdd';
+import { getProviderModelEndpointLabel } from '../utils/providerModelAdd';
 import {
   getProviderModelEndpointState,
   shouldShowProviderModelEndpointPicker,
@@ -84,7 +84,7 @@ export function ProviderModelListContent({
   provider,
   updatingModelId,
 }: ProviderModelListContentProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const bottomInset = useListBottomInset();
   const duplicateModelNames = useMemo(() => getDuplicateModelNames(models), [models]);
   const listItems = useMemo(
@@ -330,7 +330,7 @@ function ManagedModelRow({
   statusLabel?: string;
   endpointButton: ReactElement | null;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const openModel = () => openModelDetails(router, model);
   const canMove = canReorder && !isDeleting && position.groupSize > 1;
@@ -418,18 +418,15 @@ function ProviderModelEndpointButton({
   onPress: (model: Model) => void;
   provider: Provider;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const endpointState = getProviderModelEndpointState(provider, model);
-  const endpointLabel =
-    (endpointState.kind === 'default' || endpointState.kind === 'explicit') &&
-    endpointState.endpointType
-      ? t(getProviderModelEndpointLabelKey(endpointState.endpointType))
-      : undefined;
   const label =
     endpointState.kind === 'default'
-      ? t('settings.provider.models.endpoint.defaultLabel', { endpoint: endpointLabel })
+      ? t('settings.provider.models.endpoint.defaultLabel', {
+          endpoint: getProviderModelEndpointLabel(endpointState.endpointType, t),
+        })
       : endpointState.kind === 'explicit'
-        ? endpointLabel
+        ? getProviderModelEndpointLabel(endpointState.endpointType, t)
         : t(
             endpointState.kind === 'unsupported'
               ? 'settings.provider.models.endpoint.unsupported'

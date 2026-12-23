@@ -1,8 +1,8 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useUpdateModel } from '@/frontend/data/providers/useCatalogMutations';
+import { useI18n } from '@/frontend/i18n';
 import type { UpdateModelDto } from '@/shared/data/api/schemas/models';
 import { ENDPOINT_TYPE, type Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -20,7 +20,7 @@ import {
   createInitialProviderModelAddFormState,
   getProviderModelAddCapabilities,
   getProviderModelAddEndpointOptions,
-  getProviderModelEndpointLabelKey,
+  getProviderModelEndpointLabel,
   getProviderModelPrimaryType,
   type ProviderModelAddCapability,
   type ProviderModelAddEndpoint,
@@ -44,7 +44,7 @@ export function useSavedModelSettings(
   model: Model,
   provider: Provider,
 ): ProviderModelSettingsValue {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const { updateModel, latestModel } = useUpdateModel();
@@ -146,7 +146,7 @@ export function useSavedModelSettings(
     !endpointOptions.some((option) => option.value === baseSettings.endpointType)
   ) {
     endpointOptions.push({
-      label: t(getProviderModelEndpointLabelKey(baseSettings.endpointType)),
+      label: getProviderModelEndpointLabel(baseSettings.endpointType, t),
       value: baseSettings.endpointType,
     });
   }

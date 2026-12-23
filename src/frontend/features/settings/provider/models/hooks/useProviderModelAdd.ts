@@ -1,10 +1,10 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useQuery } from '@/frontend/data';
 import { useAddModels } from '@/frontend/data/providers/useCatalogMutations';
 import { useDebouncedValue } from '@/frontend/hooks/useDebouncedValue';
+import { useI18n } from '@/frontend/i18n';
 import type { Provider } from '@/shared/data/types/provider';
 import { deepEqual } from '@/shared/utils/deepEqual';
 
@@ -30,7 +30,7 @@ import {
 
 /** Draft overrides stay local; catalog values are derived, never copied into the draft. */
 export function useProviderModelAdd({ provider }: { provider: Provider }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const modelsQuery = useQuery('/models', { query: { providerId: provider.id } });
   const addModels = useAddModels();

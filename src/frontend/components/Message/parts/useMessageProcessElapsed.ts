@@ -1,7 +1,7 @@
 import { useMessageListLiveTailVisible } from '@cherrystudio/ui/layout';
 import { useLayoutEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 
 const ELAPSED_STEP_MS = 1_000;
@@ -20,7 +20,7 @@ function computeNextTickDelayMs(startedAt: number, now: number) {
 
 /** Only the visible process header ticks. */
 export function useMessageProcessElapsed(startedAt: number | undefined, isRunning: boolean) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const visible = useMessageListLiveTailVisible(isRunning);
   const [now, setNow] = useState(Date.now);
 

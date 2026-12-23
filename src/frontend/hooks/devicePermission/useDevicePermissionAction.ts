@@ -1,7 +1,7 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import type { PermissionStatuses } from '@/shared/contracts';
 
 import {
@@ -22,7 +22,7 @@ export function useDevicePermissionAction({
   statuses: PermissionStatuses;
   refresh: () => Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const permissions = useDeviceAccess();

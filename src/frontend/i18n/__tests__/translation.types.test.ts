@@ -1,6 +1,11 @@
 import type { Translate } from '../translation';
 
-function checkCalls(t: Translate) {
+function checkCalls(t: Translate, id: string, key: string) {
+  t(`plugins.catalog.${id}.name`);
+  // @ts-expect-error a dynamic ID cannot make up a new field
+  t(`plugins.catalog.${id}.bogus`);
+  // @ts-expect-error unbounded strings are not translation keys
+  t(key);
   t('common.cancel');
   t('cloud.remainingPercent', { percent: '50%' });
   t('chat.sources.count', { count: 2 });

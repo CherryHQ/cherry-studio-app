@@ -2,8 +2,8 @@ import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import { ActionMenu, Button, Analytics, Typography, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type {
   AiUsageRecordAnalyticsResponse,
   AiUsageRecordModelPerformance,
@@ -29,7 +29,7 @@ export function AiUsagePerformance({
   locale: string;
   onSelect: (model: AiUsageRecordModelPerformance) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [statistic, setStatistic] = useState<'average' | 'median' | 'p95'>('median');
   const statisticLabels = {
     median: t('aiUsage.median'),

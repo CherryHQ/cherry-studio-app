@@ -1,14 +1,15 @@
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
 import { Section, Glyph } from '@cherrystudio/ui/components';
 import { memo } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 export const ProviderQuickActionsSection = memo(function ProviderQuickActionsSection({
   onOpenDesktopSync,
 }: {
   onOpenDesktopSync: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <Section testID="provider-quick-actions">

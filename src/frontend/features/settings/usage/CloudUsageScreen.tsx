@@ -2,7 +2,6 @@ import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, ContentState, Usage, Section, Typography } from '@cherrystudio/ui/components';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { accountSignInHref, useAccount } from '@/frontend/appShell/account';
@@ -20,6 +19,7 @@ import {
 import { formatMediumDate } from '@/frontend/appShell/cloud/cloudQuotaFormatting';
 import { CloudModelLock } from '@/frontend/components/CloudModelLock';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n } from '@/frontend/i18n';
 import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
@@ -30,7 +30,7 @@ import { ProviderModelRow } from '../provider/models/components/ProviderModelRow
 const USAGE_PATH = '/settings/usage';
 
 export function CloudUsageScreen() {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const { cloud, state } = useCloud();
   const { state: account } = useAccount();
@@ -67,9 +67,7 @@ export function CloudUsageScreen() {
   const targetPlanName = summary.featuredAvailablePlan?.display_name ?? CLOUD_PROVIDER_NAME;
   const requiresSignIn = state.accountIssue === 'reauth_required';
   const expiry = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
-  const expiryDate = Number.isFinite(expiry)
-    ? formatMediumDate(expiry, i18n.resolvedLanguage ?? i18n.language)
-    : undefined;
+  const expiryDate = Number.isFinite(expiry) ? formatMediumDate(expiry, locale) : undefined;
 
   if (isEnterprise) return <Redirect href="/settings" />;
 
@@ -220,12 +218,12 @@ export function CloudUsageScreen() {
 }
 
 function CloudQuotaBlock({ entry }: { entry: CloudQuotaWindowEntry }) {
-  const { t, i18n } = useTranslation();
-  const title = formatQuotaWindow(entry.window, i18n.language, t);
-  const resetLabel = formatQuotaResetLabel(entry.window, i18n.language, t);
+  const { t, locale } = useI18n();
+  const title = formatQuotaWindow(entry.window, locale, t);
+  const resetLabel = formatQuotaResetLabel(entry.window, locale, t);
   const percent = Math.round(entry.ratio * 100);
   const remainingLabel = t('cloud.remainingPercent', {
-    percent: formatQuotaPercent(entry.ratio, i18n.language),
+    percent: formatQuotaPercent(entry.ratio, locale),
   });
 
   return (

@@ -19,10 +19,10 @@ import {
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import type { ModelPickerModelItem } from '@/frontend/components/ModelPicker';
+import { useI18n } from '@/frontend/i18n';
 import type { DiagnosticFeedbackContext } from '@/shared/contracts/diagnostics';
 import type {
   DiagnosticCheck,
@@ -59,7 +59,7 @@ export function DiagnosisSheet({
   onClose: () => void;
   onFeedback: (summary?: DiagnosticFeedbackSummary) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const overlays = useOverlayNavigation();
   const workflow = useDiagnosticSession(context);
@@ -90,7 +90,7 @@ export function DiagnosisSheet({
         : finding
           ? findingLabel
           : t('diagnosis.localPassed');
-  const numbers = new Intl.NumberFormat(i18n.resolvedLanguage);
+  const numbers = new Intl.NumberFormat(locale);
   const completed = checks.filter((check) => check.status !== 'pending').length;
   const settingsLabel =
     finding?.id === 'runtime'
@@ -368,7 +368,7 @@ export function DiagnosisSheet({
 }
 
 function DiagnosticCheckStatus({ check }: { check: DiagnosticCheck }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <Inline gap="compact" size="bounded">
@@ -403,9 +403,9 @@ function DiagnosticCheckEvidence({
   checks: DiagnosticCheck[];
   summary: string;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const [isExpanded, setIsExpanded] = useState(false);
-  const numbers = new Intl.NumberFormat(i18n.resolvedLanguage);
+  const numbers = new Intl.NumberFormat(locale);
 
   return (
     <ContentStack gap="compact">
@@ -459,7 +459,7 @@ function DiagnosticCheckEvidence({
 }
 
 function DiagnosticIncident({ context }: { context: DiagnosticFeedbackContext }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <ContentStack gap="item">
       <Typography.Description>{t('diagnosis.attachmentDescription')}</Typography.Description>
@@ -481,8 +481,8 @@ function DiagnosticCheckDetail({
   check: DiagnosticCheck;
   onSettings: (check: DiagnosticCheck) => Promise<void>;
 }) {
-  const { t, i18n } = useTranslation();
-  const numbers = new Intl.NumberFormat(i18n.resolvedLanguage);
+  const { t, locale } = useI18n();
+  const numbers = new Intl.NumberFormat(locale);
   return (
     <>
       <Typography.Heading emphasis="medium">

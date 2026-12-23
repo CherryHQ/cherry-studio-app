@@ -1,18 +1,18 @@
 import { useToast } from '@cherrystudio/ui/shell';
 import { useEffect } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data/BackendProvider';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import type { RestoreOutcome } from '@/shared/contracts/backup';
 
-const OUTCOME_TOASTS: Record<RestoreOutcome, { label: string; variant: 'success' | 'warning' }> = {
+const OUTCOME_TOASTS: Record<RestoreOutcome, { label: TextKey; variant: 'success' | 'warning' }> = {
   restored: { label: 'backup.outcome.restored', variant: 'success' },
   'rolled-back': { label: 'backup.outcome.rolled-back', variant: 'warning' },
 };
 
 /** Reports how the restore settled on the boot that settled it; the backend hands it out once. */
 export function RestoreOutcomeNotice() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const backup = useBackendModule('backup');
 

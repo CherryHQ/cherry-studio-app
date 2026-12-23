@@ -28,7 +28,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
@@ -67,6 +66,7 @@ import {
 import { useMcpServersApi } from '@/frontend/hooks/mcp/useMcpServers';
 import { useAgentSkillsApi } from '@/frontend/hooks/skill';
 import { formatSshTarget, useSshProfiles } from '@/frontend/hooks/ssh';
+import { useI18n } from '@/frontend/i18n';
 import type { WriteAgentToolBinding } from '@/shared/data/api/schemas/agentToolBindings';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { Agent, AgentMode } from '@/shared/data/types/agent';
@@ -124,7 +124,7 @@ export function AgentEditor({
   template,
   ...presentation
 }: AgentEditorProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const headerHeight = useHeaderHeight();
   const focused = useIsFocused();
   const closeOnBlur = useEffectEvent(() => {
@@ -278,7 +278,7 @@ function AgentEditForm({
   skills: readonly SkillListItem[];
   template?: AgentEditorProps['template'];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
   const { alert } = useAlert();
@@ -610,7 +610,9 @@ function AgentEditForm({
       runWithGuard(() => {
         alert.confirm({
           confirmLabel: t('common.delete'),
-          description: t('agent.delete.message', { name: form.name.trim() || agent?.name }),
+          description: t('agent.delete.message', {
+            name: form.name.trim() || agent?.name || t('agent.default.name'),
+          }),
           onConfirm: () => {
             runWithGuard(() => {
               if (presentation.presentation === 'sheet') presentation.onClose();

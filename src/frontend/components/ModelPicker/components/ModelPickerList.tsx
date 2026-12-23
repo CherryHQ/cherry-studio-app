@@ -7,9 +7,9 @@ import {
 } from '@cherrystudio/ui/components';
 import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { Fragment, memo, type ReactElement, type ReactNode, useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ModelAvatar, ProviderAvatar } from '@/frontend/components/Avatar';
+import { useI18n } from '@/frontend/i18n';
 
 import { modelPickerBadgeLabelKeys } from '../utils/modelPickerBadges';
 import {
@@ -74,7 +74,7 @@ export function ModelPickerList({
   selectedModelIds,
   maxSelectedCount = Infinity,
 }: ModelPickerListProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const fastScrollNavigation = useMemo(
     () => buildModelPickerFastScrollNavigation(listItems),
     [listItems],
@@ -239,7 +239,7 @@ const ModelPickerRow = memo(function ModelPickerRow({
   multiple: boolean;
   onPressRow(key: string): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const freeBadges = item.badges?.filter((badge) => badge === 'free') ?? [];
   const capabilityBadges = item.badges?.filter((badge) => badge !== 'free') ?? [];
   const accessibilityLabel = [

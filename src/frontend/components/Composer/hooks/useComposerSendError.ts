@@ -1,7 +1,7 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import {
   fileAttachmentIssueDescription,
   getFileAttachmentIssue,
@@ -20,7 +20,7 @@ export function useComposerSendError({
   getSendErrorLabel?: (error: unknown) => string | undefined;
   sendFailedLabel?: string;
 } = {}) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { alert } = useAlert();
 

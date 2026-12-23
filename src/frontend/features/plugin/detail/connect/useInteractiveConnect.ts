@@ -2,12 +2,12 @@ import { useToast } from '@cherrystudio/ui/components';
 import { clearInitialURL } from 'expo-linking';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { useClipboard } from '@/frontend/hooks/useClipboard';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { useI18n } from '@/frontend/i18n';
 import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { openAuthBrowserSession, openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import {
@@ -33,7 +33,7 @@ import {
 /** Owns route observation, browser actions and form state; backend observers poll and complete. */
 export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginInteractiveMethod) {
   const plugins = useBackendModule('plugins');
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const copyToClipboard = useClipboard();
   const { toast } = useToast();

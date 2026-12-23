@@ -1,13 +1,13 @@
 import { AttachmentTray, Button, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import { FileEntryPreview } from '@/frontend/components/FileEntryPreview';
+import { useI18n } from '@/frontend/i18n';
 
 import type { PaintingReference } from './usePaintingReference';
 
 export function PaintingReferencePicker({ reference }: { reference: PaintingReference }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   if (!reference.isPickerOpen) return null;
 

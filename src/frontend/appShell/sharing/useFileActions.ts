@@ -1,7 +1,6 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   prepareSharedFile,
@@ -10,6 +9,7 @@ import {
   useExportWatermarkStyle,
 } from '@/frontend/appShell/fileExport';
 import { useApiClient, useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { FilePreviewSource, ResolvedFile } from '@/shared/contracts/file';
 import type { FileExportOptions } from '@/shared/contracts/fileExport';
 import type { FileEntryId } from '@/shared/data/types/file';
@@ -23,7 +23,7 @@ type FileShareOptions = FileExportOptions & {
 
 /** Freeze the complete ordered selection before presenting the common share sheet. */
 export function useFileActions(options: FileShareOptions = {}) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const api = useApiClient();
   const fileModule = useBackendModule('file');

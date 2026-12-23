@@ -2,7 +2,6 @@ import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import { Picker, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useDeferredValue, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import {
@@ -12,6 +11,7 @@ import {
   type ModelPickerModelItem,
 } from '@/frontend/components/ModelPicker';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
+import { useI18n } from '@/frontend/i18n';
 
 type DiagnosticModelPickerProps = {
   selectedModelId: string | null;
@@ -36,7 +36,7 @@ function DiagnosticModelList({
   unavailableProviderId,
   unavailableModelId,
 }: DiagnosticModelPickerProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const { groups, isLoading } = useModelPickerData({

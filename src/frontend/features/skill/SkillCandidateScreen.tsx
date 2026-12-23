@@ -2,8 +2,8 @@ import { Button, ContentState, Typography, Catalog } from '@cherrystudio/ui/comp
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
   formatSkillError,
@@ -17,8 +17,8 @@ import { SkillPage } from './SkillPage';
 import { useSkillCandidate } from './useSkillCandidate';
 
 export function SkillCandidateScreen() {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale } = useI18n();
+  const language = locale;
   const router = useRouter();
   const params = useLocalSearchParams<{
     candidateId?: string | string[];

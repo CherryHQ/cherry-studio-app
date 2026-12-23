@@ -4,10 +4,10 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { backupContentNoticeKey, useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
+import { useI18n } from '@/frontend/i18n';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { CLOUD_BACKUP_SETTINGS_KEY } from './cloud';
@@ -15,7 +15,7 @@ import { LocalStorageSection } from './LocalStorageSection';
 
 /** Local storage overview, backup, and conversation import; `BackupDialog` shows backup progress. */
 export function DataScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const report = useBackupErrorReporter();
   const { backup, state } = useBackupState();

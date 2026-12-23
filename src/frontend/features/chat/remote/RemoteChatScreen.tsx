@@ -11,7 +11,6 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard, type ViewInstance } from 'react-native';
 
 import { useBackgroundTaskNotifications } from '@/frontend/appShell/backgroundActivity';
@@ -37,6 +36,7 @@ import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { type AgentPickerItem, AgentPickerSheet } from '@/frontend/components/AgentPicker';
 import { AgentAvatar } from '@/frontend/components/Avatar';
+import { useI18n } from '@/frontend/i18n';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { RemoteConversationBody, useRemoteConversation } from './RemoteConversationBody';
@@ -57,7 +57,7 @@ export function RemoteChatScreen() {
   );
 }
 function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpaired' }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const returnToLocalAction = {
     children: t('remoteAgent.local'),
     onPress: () => {

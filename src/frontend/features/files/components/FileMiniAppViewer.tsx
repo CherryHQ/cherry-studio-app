@@ -7,7 +7,6 @@ import {
   StateRegion,
 } from '@cherrystudio/ui/layout';
 import { useQuery as useTanStackQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 
 import {
   formatMiniAppPermissionLabel,
@@ -15,14 +14,14 @@ import {
   MiniAppInstallSheet,
 } from '@/frontend/components/MiniApp';
 import { useMiniApp, useMiniAppInstaller } from '@/frontend/hooks/miniApps';
+import { useI18n } from '@/frontend/i18n';
 import { evaluateMiniAppUpdateEligibility, resolveLocalizedText } from '@/shared/miniApp';
 
 import type { FileViewerSource } from '../fileViewerSource';
 import { FileViewerHeader } from './FileViewerHeader';
 
 export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale } = useI18n();
   const installer = useMiniAppInstaller(t);
 
   const { installing } = installer;

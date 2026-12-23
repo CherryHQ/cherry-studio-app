@@ -9,10 +9,10 @@ import {
 } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { withPolicy } from '@/frontend/components/Policy';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
@@ -45,7 +45,7 @@ function ApiKeysSection({
   revealsKeys?: boolean;
   value: ProviderConfigurationValue;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const sheet = useProviderApiKeySheet(apiKeys, value.actions);
   const enabledCount = apiKeys.filter((entry) => entry.isEnabled).length;
   const unnamedLabel = t('settings.provider.apiService.keys.rowTitle');

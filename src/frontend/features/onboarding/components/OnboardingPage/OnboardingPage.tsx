@@ -1,15 +1,15 @@
 import { FirstUse, type FirstUseProps } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useStartupCoverVisible } from '@/frontend/appShell/startup';
+import { useI18n } from '@/frontend/i18n';
 
 type OnboardingPageProps = Omit<FirstUseProps, 'back' | 'brandName' | 'startupCoverVisible'> & {
   onBack?: () => void;
 };
 
 export function OnboardingPage({ onBack, ...props }: OnboardingPageProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const startupCoverVisible = useStartupCoverVisible();
   useFocusedBackPress(onBack ?? (() => {}), Boolean(onBack));
   return (

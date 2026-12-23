@@ -1,5 +1,4 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate } from '@/frontend/i18n';
 import type { PaintingGenerationIssue } from '@/shared/utils/paintingGenerationStrategy';
 
 const issueKeys = {
@@ -11,7 +10,7 @@ const issueKeys = {
   'mode-changed': 'painting.input.incompatibleModel',
 } as const;
 
-export function paintingInputIssueLabel(t: TFunction, issue: PaintingGenerationIssue): string {
+export function paintingInputIssueLabel(t: Translate, issue: PaintingGenerationIssue): string {
   return issue.code === 'too-many-images'
     ? t('painting.input.tooManyImages', { count: issue.limit })
     : t(issueKeys[issue.code]);

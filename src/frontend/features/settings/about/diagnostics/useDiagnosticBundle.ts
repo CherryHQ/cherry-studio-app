@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import type { TextKey } from '@/frontend/i18n';
 import {
   DiagnosticError,
   type DiagnosticReportInput,
@@ -21,14 +22,14 @@ const FAILURE_KEYS = {
   rate_limited: 'settings.about.diagnostics.failures.rate_limited',
   service_unavailable: 'settings.about.diagnostics.failures.service_unavailable',
   submission_rejected: 'settings.about.diagnostics.failures.submission_rejected',
-} satisfies Record<DiagnosticUploadFailureReason, string>;
+} as const satisfies Record<DiagnosticUploadFailureReason, string>;
 const ERROR_KEYS = {
   BUNDLE_BUILD_FAILED: 'settings.about.diagnostics.errors.BUNDLE_BUILD_FAILED',
-} satisfies Record<DiagnosticError['code'], string>;
+} as const satisfies Record<DiagnosticError['code'], string>;
 
 type FeedbackState =
   | { status: 'editing' }
-  | { status: 'failed'; messageKey: string }
+  | { status: 'failed'; messageKey: TextKey }
   | Extract<DiagnosticUploadResult, { status: 'uploaded' | 'submission_unknown' }>;
 
 export function useDiagnosticBundle(screenshotId?: string) {

@@ -8,7 +8,6 @@ import {
 } from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 
 import { formatMiniAppPermissionLabel } from '@/frontend/components/MiniApp/permissionLabels';
@@ -16,6 +15,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 import { readClipboard, useClipboard } from '@/frontend/hooks/useClipboard';
 import { usePageVisibility } from '@/frontend/hooks/usePageVisibility';
+import { useI18n } from '@/frontend/i18n';
 import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApp';
 import { filenameExtension } from '@/shared/data/types/file';
 import {
@@ -58,7 +58,7 @@ export function useMiniAppBridge({
   const cameraAccess = useCameraAccess();
   const picker = useRef<AbortController | null>(null);
   const routeController = useRef(new AbortController());
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   const webViewRef = useRef<WebView>(null);
   const { isFocused, isVisible } = usePageVisibility();

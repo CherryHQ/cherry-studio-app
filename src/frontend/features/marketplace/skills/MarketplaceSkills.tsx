@@ -1,10 +1,10 @@
 import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactElement, ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { ScrollViewProps } from 'react-native';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
+import { useI18n } from '@/frontend/i18n';
 import { formatSkillError, type SkillFeedbackMessage } from '@/frontend/utils/skillFeedback';
 import { isSkillsError } from '@/shared/contracts/skills';
 
@@ -100,9 +100,9 @@ export function SkillDiscoveryState({
   discovery: ReturnType<typeof useSkillDiscovery>;
   isSettling?: boolean;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const { hasQuery, query } = discovery;
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const language = locale;
   if (query.isPending || isSettling) return <ContentState.Loading title={t('skills.loading')} />;
   if (query.isError) {
     const message: SkillFeedbackMessage = isSkillsError(query.error)

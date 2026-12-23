@@ -1,11 +1,11 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useQuery as useQueryResource, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { useModelActions } from '@/frontend/data/providers/useCatalogActions';
 import { useProviderRegistryRefresh } from '@/frontend/data/providers/useProviderRegistryRefresh';
+import { useI18n } from '@/frontend/i18n';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -47,7 +47,7 @@ export function useProviderAutoSync({
   provider: Provider | undefined;
   providerId: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const modelsModule = useBackendModule('models');
   const setup = useBackendModule('modelSetup');

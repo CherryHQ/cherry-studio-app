@@ -1,11 +1,11 @@
 import { Button, useToast } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { useDesktopPairingInput } from '@/frontend/appShell/devicePairing';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { DesktopScanner } from '@/frontend/components/DesktopPairing';
 import { useOpenPermissionSettings } from '@/frontend/hooks/devicePermission/useOpenPermissionSettings';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -16,7 +16,7 @@ import { useScannerPermissions } from './useScannerPermissions';
 export function DeviceConnectionScannerScreen() {
   const params = useLocalSearchParams<{ connectionId?: string | string[] }>();
   const connectionId = getSingleRouteParam(params.connectionId);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const openSettings = useOpenPermissionSettings(t('settings.permissions.actionFailed'));
   const router = useRouter();
   const { toast } = useToast();

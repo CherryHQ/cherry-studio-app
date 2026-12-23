@@ -1,14 +1,14 @@
 import { ContentState, useToast } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { useAuthorizationReturn } from '@/frontend/appShell/navigation';
 import { useBackendModule } from '@/frontend/data';
 import { useApplyMcpOAuthChange } from '@/frontend/hooks/mcp/useMcpServers';
+import { useI18n } from '@/frontend/i18n';
 import { McpAuthorizationError } from '@/shared/contracts/mcp';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
-import { describeMcpError, getMcpErrorLogContext } from './mcpServerForm';
+import { describeMcpError, mcpErrorSummary, getMcpErrorLogContext } from './mcpServerForm';
 
 const logger = loggerService.withContext('McpOAuthCallbackScreen');
 
@@ -18,7 +18,7 @@ export function McpOAuthCallbackScreen() {
   const router = useRouter();
   const applyOAuthChange = useApplyMcpOAuthChange();
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   useAuthorizationReturn(
     (url) => {
       if (!url) return;
@@ -34,7 +34,7 @@ export function McpOAuthCallbackScreen() {
           const failure = describeMcpError(error, 'connect');
           logger.error('Failed to complete MCP OAuth callback', getMcpErrorLogContext(error));
           toast.show({
-            label: t(failure.summaryKey, failure.summaryParams),
+            label: mcpErrorSummary(t, failure),
             variant: 'danger',
           });
         });

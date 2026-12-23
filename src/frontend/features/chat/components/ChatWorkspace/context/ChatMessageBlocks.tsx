@@ -9,7 +9,6 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   MessageBlockContext,
@@ -21,6 +20,7 @@ import {
   cardScope,
   interruptedSummary,
 } from '@/frontend/components/Message/interactive/text';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
 import type { CardHost } from '../../GenerativeUI';
@@ -85,7 +85,7 @@ export function previousCard(
 }
 
 function IncompleteAnswer({ source }: { source: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <Typography.Description>
       {interruptedSummary(source, t('chat.interactive.incomplete'))}

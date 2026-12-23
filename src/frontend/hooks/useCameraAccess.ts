@@ -1,16 +1,16 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
 import { useOpenPermissionSettings } from '@/frontend/hooks/devicePermission/useOpenPermissionSettings';
+import { useI18n } from '@/frontend/i18n';
 
 /** Shared recovery for camera entry points in chat and avatars. */
 export function useCameraAccess() {
   const permissions = useDeviceAccess();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const openSettings = useOpenPermissionSettings(t('settings.permissions.actionFailed'));
 
   return useCallback(async () => {

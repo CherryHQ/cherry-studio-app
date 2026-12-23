@@ -20,7 +20,6 @@ import {
   useRouter,
 } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
@@ -34,6 +33,7 @@ import {
   useMcpServerMutations,
   useMcpServerRuntimeSummaries,
 } from '@/frontend/hooks/mcp/useMcpServers';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import { openAuthBrowserSession } from '@/frontend/utils/openExternalUrl';
 import type { McpServerRuntimeSummary } from '@/shared/contracts';
 import { McpAuthorizationError } from '@/shared/contracts/mcp';
@@ -47,6 +47,7 @@ import { McpToolsSection } from './components/McpToolsSection';
 import { parseMcpHeaders, serializeMcpHeaders } from './mcpHeaders';
 import {
   describeMcpError,
+  mcpErrorSummary,
   getMcpErrorLogContext,
   hasMcpUnsavedChanges,
   type McpErrorPresentation,
@@ -62,7 +63,7 @@ type McpServerFormState = McpServerFormValues;
 
 export function McpServerScreen() {
   const { serverId: rawServerId } = useLocalSearchParams<{ serverId?: string }>();
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   const isCreating = !rawServerId || rawServerId === NEW_SERVER_SENTINEL;
   const serverId = isCreating ? undefined : rawServerId;
@@ -85,7 +86,7 @@ export function McpServerScreen() {
           <ContentState.Empty title={t('settings.mcp.detail.notFound')} />
         ) : (
           <ContentState.Error
-            description={t(failure.summaryKey, failure.summaryParams)}
+            description={mcpErrorSummary(t, failure)}
             primaryAction={{
               children: t('settings.mcp.retry'),
               onPress: () => void refetch(),
@@ -136,7 +137,7 @@ export function McpServerScreen() {
  * Nothing on the page can change, so there is no save action or menu.
  */
 function ManagedMcpServerDetail({ server }: { server: RemoteMcpServer }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const summaryServers = useMemo(() => [server], [server]);
   const { summaries } = useMcpServerRuntimeSummaries(summaryServers);
 
@@ -187,7 +188,7 @@ function McpServerIdentity({
   server: McpServer;
   summary: McpServerRuntimeSummary | undefined;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const mcpIcon = useMcpIcon();
   const status = getServerStatus(server, summary);
 
@@ -216,7 +217,7 @@ function McpServerIdentity({
 }
 
 function McpServerStateScreen({ children }: { children: ReactNode }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <>
@@ -229,7 +230,7 @@ function McpServerStateScreen({ children }: { children: ReactNode }) {
 }
 
 function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { toast } = useToast();
   const mcp = useBackendModule('mcp');
@@ -627,10 +628,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
           </TextField>
         </ContentStack>
         {saveFailure ? (
-          <ContentState.Error
-            layout="leading"
-            title={t(saveFailure.summaryKey, saveFailure.summaryParams)}
-          />
+          <ContentState.Error layout="leading" title={mcpErrorSummary(t, saveFailure)} />
         ) : null}
         {server ? (
           <McpToolsSection isDisabled={isBusy} onToggleTool={handleToggleTool} server={server} />
@@ -673,7 +671,7 @@ function createFormState(server?: McpServer): McpServerFormState {
 function buildDto(
   form: McpServerFormState,
   defaultName: string,
-): { errorKey: string; ok: false } | { ok: true; value: McpServerConfigurationDto } {
+): { errorKey: TextKey; ok: false } | { ok: true; value: McpServerConfigurationDto } {
   const endpointUrl = form.endpointUrl.trim();
   try {
     const parsedUrl = new URL(endpointUrl);
