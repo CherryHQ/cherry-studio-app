@@ -7,11 +7,8 @@ import {
   useModelPickerData,
 } from '@/frontend/components/ModelPicker';
 import { useModelChoice } from '@/frontend/components/Policy';
-import {
-  CLOUD_PROVIDER_ID,
-  type CloudState,
-  getAvailableCloudSubscriptionModelIds,
-} from '@/shared/contracts/cloud';
+import { useCloud } from '@/frontend/hooks/useCloud';
+import { CLOUD_PROVIDER_ID, getAvailableCloudSubscriptionModelIds } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { UNIQUE_MODEL_ID_SEPARATOR, type UniqueModelId } from '@/shared/data/types/model';
 
@@ -20,7 +17,6 @@ import type { ChatSubscriptionModelSource } from '../../../chatSubscriptionRecov
 /** Shares the ordinary composer model mutation with the transcript's recovery actions. */
 export function ChatSubscriptionModelPicker({
   source,
-  cloudState,
   agentId,
   sessionId,
   modelId,
@@ -29,7 +25,6 @@ export function ChatSubscriptionModelPicker({
   onSelect,
 }: {
   source: ChatSubscriptionModelSource;
-  cloudState: CloudState;
   agentId: string;
   sessionId?: string;
   modelId: UniqueModelId | null;
@@ -41,6 +36,8 @@ export function ChatSubscriptionModelPicker({
   const [openScope, setOpenScope] = useState<string>();
   const { allowedModelIds, isLocked } = useModelChoice();
   const isEnterprise = isEnterpriseProfile();
+  // Recovery must track account changes even when the composer skips the full catalog.
+  const { state: cloudState } = useCloud({ enabled: !isEnterprise && !isLocked });
   const availableIds = getAvailableCloudSubscriptionModelIds(cloudState, 'agent');
   const canChoose = !isEnterprise && !isLocked && availableIds.size > 0;
   const { modelItems } = useModelPickerData({
