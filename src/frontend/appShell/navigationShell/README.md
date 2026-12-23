@@ -22,9 +22,9 @@ owns the chrome, gestures and clearance geometry.
 
 ## Platform Navigator
 
-- [MainTabsNavigator](./MainTabsNavigator/MainTabsNavigator.tsx) uses `KeepAliveTabDeck` on Android
-  and Web (and `IosTabDeck` on iOS) with a hidden tab bar so visited module stacks stay mounted
-  with memoized inactive scenes while `FloatingNavDock`, `VerticalNavRail`, and `WideNavRail` drive
+- [MainTabsNavigator](./MainTabsNavigator/MainTabsNavigator.tsx) uses Expo Router's JS tabs with a
+  hidden tab bar across iOS, Android, and Web so visited module stacks stay mounted inside
+  `RNSScreenContainer` while `FloatingNavDock`, `VerticalNavRail`, and `WideNavRail` drive
   navigation.
 - Compact iOS windows render CherryUI's borderless `BottomTabBar` inside `FloatingNavDock` (flat
   `76×44pt` capsule pill with `24pt` icons at rest and a GPU SkSL Liquid Glass loupe with

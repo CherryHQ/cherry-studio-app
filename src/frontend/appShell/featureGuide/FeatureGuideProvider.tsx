@@ -5,7 +5,6 @@ import {
   type PropsWithChildren,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -54,61 +53,6 @@ export type FeatureGuideProviderProps = PropsWithChildren<{
   storage?: GuideStoragePort;
 }>;
 
-type FeatureGuideController = {
-  getActiveScope: () => GuideScopeId | null;
-  recordAction: (actionId: GuideActionId) => void;
-  registerScope: (scope: GuideScopeId) => () => void;
-  registry: ReturnType<typeof createGuideTargetRegistry>;
-  subscribeHost: (
-    onScopeChange: (scope: GuideScopeId | null) => void,
-    onAction: (actionId: GuideActionId) => void,
-  ) => () => void;
-};
-
-function createFeatureGuideController(): FeatureGuideController {
-  const registry = createGuideTargetRegistry();
-  let activeScopes: GuideScopeId[] = [];
-  let pendingActions: GuideActionId[] = [];
-  let scopeListener: ((scope: GuideScopeId | null) => void) | null = null;
-  let actionListener: ((actionId: GuideActionId) => void) | null = null;
-
-  const getActiveScope = () => activeScopes[activeScopes.length - 1] ?? null;
-
-  return {
-    getActiveScope,
-    recordAction: (actionId) => {
-      if (actionListener) actionListener(actionId);
-      else pendingActions.push(actionId);
-    },
-    registerScope: (scope) => {
-      activeScopes = [...activeScopes, scope];
-      scopeListener?.(scope);
-      return () => {
-        const idx = activeScopes.lastIndexOf(scope);
-        if (idx !== -1) {
-          activeScopes = [...activeScopes.slice(0, idx), ...activeScopes.slice(idx + 1)];
-        }
-        scopeListener?.(getActiveScope());
-      };
-    },
-    registry,
-    subscribeHost: (onScopeChange, onAction) => {
-      scopeListener = onScopeChange;
-      actionListener = onAction;
-      onScopeChange(getActiveScope());
-      if (pendingActions.length > 0) {
-        const queued = pendingActions;
-        pendingActions = [];
-        for (const actionId of queued) onAction(actionId);
-      }
-      return () => {
-        if (scopeListener === onScopeChange) scopeListener = null;
-        if (actionListener === onAction) actionListener = null;
-      };
-    },
-  };
-}
-
 /**
  * Coordinates formal-release feature guide reconciliation, scope/overlay arbitration,
  * bounded target measurement retries, and incremental persistence for multi-version batches.
@@ -119,59 +63,24 @@ export function FeatureGuideProvider({
   children,
   storage: providedStorage,
 }: FeatureGuideProviderProps) {
-  const [controller] = useState(createFeatureGuideController);
-  const contextValue = useMemo(
-    () => ({
-      recordAction: controller.recordAction,
-      registerScope: controller.registerScope,
-      registry: controller.registry,
-    }),
-    [controller],
-  );
-
-  return (
-    <FeatureGuideContext value={contextValue}>
-      {children}
-      <FeatureGuideHost
-        admission={admission}
-        catalog={catalog}
-        controller={controller}
-        storage={providedStorage}
-      />
-    </FeatureGuideContext>
-  );
-}
-
-function FeatureGuideHost({
-  admission,
-  catalog,
-  controller,
-  storage: providedStorage,
-}: {
-  admission: GuideAdmissionSignals;
-  catalog: readonly GuideDefinition[];
-  controller: FeatureGuideController;
-  storage?: GuideStoragePort;
-}) {
-  const { registry } = controller;
   const { t } = useTranslation();
   const overlayNavigation = useOverlayNavigation();
   const { schedule: scheduleNextFrame } = useNextFrame();
 
   const [storage] = useState<GuideStoragePort>(() => providedStorage ?? createCacheGuideStorage());
+  const [registry] = useState(createGuideTargetRegistry);
   const [machine, dispatch] = useReducer(guideMachineReducer, INITIAL_GUIDE_MACHINE_STATE);
   const [anchor, setAnchor] = useState<GuideAnchorRect | null>(null);
   const [hasExternalOverlay, setHasExternalOverlay] = useState(() =>
     overlayNavigation.hasOverlays(),
   );
-  const [activeScope, setActiveScope] = useState<GuideScopeId | null>(() =>
-    controller.getActiveScope(),
-  );
+  const [activeScope, setActiveScope] = useState<GuideScopeId | null>(null);
   const [evaluationTick, setEvaluationTick] = useState(0);
 
   const stateRef = useRef<FeatureGuidePersistedState | null>(null);
   const sawFirstUseFlowRef = useRef(admission.isInFirstUseFlow);
   const autoSpotlightPlayedRef = useRef(false);
+  const activeScopesRef = useRef<GuideScopeId[]>([]);
   const measurementRunRef = useRef(0);
   const machineRef = useRef(machine);
 
@@ -215,6 +124,20 @@ function FeatureGuideHost({
     setEvaluationTick((tick) => tick + 1);
   }, []);
 
+  const registerScope = useCallback((scope: GuideScopeId) => {
+    activeScopesRef.current = [...activeScopesRef.current, scope];
+    setActiveScope(scope);
+    return () => {
+      const next = activeScopesRef.current;
+      const idx = next.lastIndexOf(scope);
+      if (idx !== -1) {
+        activeScopesRef.current = [...next.slice(0, idx), ...next.slice(idx + 1)];
+      }
+      const fallback = activeScopesRef.current[activeScopesRef.current.length - 1] ?? null;
+      setActiveScope(fallback);
+    };
+  }, []);
+
   const recordAction = useCallback(
     (actionId: GuideActionId) => {
       const next = recordGuideActionInState(
@@ -229,19 +152,6 @@ function FeatureGuideHost({
       }
     },
     [admission.currentVersion, bumpEvaluation, catalog, commitPersistedState, getPersistedState],
-  );
-
-  const recordActionRef = useRef(recordAction);
-  useLayoutEffect(() => {
-    recordActionRef.current = recordAction;
-  }, [recordAction]);
-
-  useLayoutEffect(
-    () =>
-      controller.subscribeHost(setActiveScope, (actionId) => {
-        recordActionRef.current(actionId);
-      }),
-    [controller],
   );
 
   const dismissActiveGuide = useCallback(() => {
@@ -437,6 +347,15 @@ function FeatureGuideHost({
     dispatch({ type: 'NEXT_STEP' });
   }, [admission.currentVersion, commitPersistedState, getPersistedState]);
 
+  const contextValue = useMemo(
+    () => ({
+      recordAction,
+      registerScope,
+      registry,
+    }),
+    [recordAction, registerScope, registry],
+  );
+
   const isOverlayVisible = machine.status === 'presenting' && activeStepEntry !== undefined;
   const totalSteps = machine.status === 'idle' ? 0 : machine.session.steps.length;
   const stepIndex = machine.status === 'idle' ? 0 : machine.stepIndex;
@@ -446,28 +365,33 @@ function FeatureGuideHost({
     machine.session.guideIds.length > 1 &&
     activeStepEntry !== undefined;
 
-  return activeStepEntry ? (
-    <FeatureGuideOverlay
-      allowTargetPress={activeStepEntry.step.allowTargetPress}
-      anchor={anchor}
-      body={t(activeStepEntry.step.bodyKey)}
-      isLastStep={isLastStep}
-      labels={{
-        done: t('featureGuide.actions.done'),
-        next: t('featureGuide.actions.next'),
-        skip: t('featureGuide.actions.skip'),
-        versionBadge: showVersionBadge ? `v${activeStepEntry.guideVersion}` : undefined,
-      }}
-      mode={machine.status === 'idle' ? 'popover' : machine.session.mode}
-      onDismiss={dismissActiveGuide}
-      onPrimaryPress={handlePrimaryPress}
-      onRemeasure={() => void measureActiveTarget()}
-      onSkipPress={dismissActiveGuide}
-      padding={activeStepEntry.step.padding}
-      placement={activeStepEntry.step.placement}
-      shape={activeStepEntry.step.shape}
-      title={t(activeStepEntry.step.titleKey)}
-      visible={isOverlayVisible}
-    />
-  ) : null;
+  return (
+    <FeatureGuideContext value={contextValue}>
+      {children}
+      {activeStepEntry ? (
+        <FeatureGuideOverlay
+          allowTargetPress={activeStepEntry.step.allowTargetPress}
+          anchor={anchor}
+          body={t(activeStepEntry.step.bodyKey)}
+          isLastStep={isLastStep}
+          labels={{
+            done: t('featureGuide.actions.done'),
+            next: t('featureGuide.actions.next'),
+            skip: t('featureGuide.actions.skip'),
+            versionBadge: showVersionBadge ? `v${activeStepEntry.guideVersion}` : undefined,
+          }}
+          mode={machine.status === 'idle' ? 'popover' : machine.session.mode}
+          onDismiss={dismissActiveGuide}
+          onPrimaryPress={handlePrimaryPress}
+          onRemeasure={() => void measureActiveTarget()}
+          onSkipPress={dismissActiveGuide}
+          padding={activeStepEntry.step.padding}
+          placement={activeStepEntry.step.placement}
+          shape={activeStepEntry.step.shape}
+          title={t(activeStepEntry.step.titleKey)}
+          visible={isOverlayVisible}
+        />
+      ) : null}
+    </FeatureGuideContext>
+  );
 }

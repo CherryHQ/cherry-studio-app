@@ -120,32 +120,17 @@ function GlassLensCanvasInner({
   );
 
   const uniforms = useDerivedValue(() => {
-    const lp = lensProgress.get();
-    const previous = uniformCache.isHost ? uniformCache.value : null;
-    if (
-      lp <= GLASS_LENS_DRAW_THRESHOLD &&
-      previous &&
-      previous.lp <= GLASS_LENS_DRAW_THRESHOLD &&
-      previous.colors === colors &&
-      previous.bleedX === bleedX &&
-      previous.bleedY === bleedY &&
-      previous.cornerRadius === cornerRadius &&
-      previous.magnify === magnify &&
-      previous.refract === refract &&
-      previous.dispersion === dispersion
-    ) {
-      return previous.uniforms;
-    }
-
     const cx = centerX.get();
     const cy = centerY.get();
     const hw = halfWidth.get();
     const hh = halfHeight.get();
+    const lp = lensProgress.get();
     const tg = touchGlow ? touchGlow.get() : 0;
     const tx = touchOffsetX ? touchOffsetX.get() : 0;
     const ty = touchOffsetY ? touchOffsetY.get() : 0;
     const vx = velocityX ? velocityX.get() : 0;
 
+    const previous = uniformCache.isHost ? uniformCache.value : null;
     if (
       previous &&
       previous.colors === colors &&

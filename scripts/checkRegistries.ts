@@ -218,7 +218,7 @@ function extractNavigatorScreens(repoPath: string, tagName: string): string[] {
 function checkNavigationScreens(): void {
   const defaultScreens = extractNavigatorScreens(
     'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
-    'KeepAliveMainTabs',
+    'Tabs',
   );
   const iosScreens = extractNavigatorScreens(
     'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.ios.tsx',

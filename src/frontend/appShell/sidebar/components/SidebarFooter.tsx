@@ -3,7 +3,7 @@ import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
 import { Drawer, Spinner, Surface } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import { memo, useCallback, useLayoutEffect, useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -184,27 +184,6 @@ function renderNewChatFallback() {
   return <NewChatButton disabled />;
 }
 
-function VisibleLocalTargetObserver({
-  onTargetChange,
-}: {
-  onTargetChange: (
-    updater: (current: { agentId?: string; sessionId?: string }) => {
-      agentId?: string;
-      sessionId?: string;
-    },
-  ) => void;
-}) {
-  const { agentId, sessionId } = useConversationTarget({ kind: 'local' });
-  useLayoutEffect(() => {
-    onTargetChange((current) =>
-      current.agentId === agentId && current.sessionId === sessionId
-        ? current
-        : { agentId, sessionId },
-    );
-  }, [agentId, onTargetChange, sessionId]);
-  return null;
-}
-
 function NewChatActionButton({
   bindingId,
   connectionId,
@@ -226,8 +205,7 @@ function NewChatActionButton({
 }) {
   const router = useRouter();
   const { prepareAccountNavigation, startNewConversation } = useSidebarActions('SidebarFooter');
-  const [localTarget, setLocalTarget] = useState<{ agentId?: string; sessionId?: string }>({});
-  const { agentId: localDraftAgentId, sessionId } = localTarget;
+  const { agentId: localDraftAgentId, sessionId } = useConversationTarget({ kind: 'local' });
   const currentSession = useAgentSession(enabled && sourceKind === 'local' ? sessionId : undefined);
   const [lastAgentId] = usePersistCache('chat.last_agent_id');
   const agents = useConversationAgents(enabled);
@@ -303,14 +281,7 @@ function NewChatActionButton({
       ? !resolvedAgentId
       : !resolvedAgentId && (Boolean(agents.isPending) || hasAgentsError));
 
-  return (
-    <>
-      {enabled && sourceKind === 'local' ? (
-        <VisibleLocalTargetObserver onTargetChange={setLocalTarget} />
-      ) : null}
-      <NewChatButton disabled={isDisabled} onPress={handlePress} />
-    </>
-  );
+  return <NewChatButton disabled={isDisabled} onPress={handlePress} />;
 }
 
 function NewChatButton({ disabled, onPress }: { disabled: boolean; onPress?: () => void }) {

@@ -76,8 +76,6 @@ export { MasterDetail } from './master-detail';
 export type { MasterDetailProps } from './master-detail';
 export { IosTabDeck } from './tab-deck/ios-tab-deck';
 export type { IosTabDeckProps } from './tab-deck/ios-tab-deck';
-export { KeepAliveTabDeck } from './tab-deck/keep-alive-tab-deck';
-export type { KeepAliveTabDeckProps } from './tab-deck/keep-alive-tab-deck';
 export { routeOptions } from './route-options';
 export {
   isPhonePortraitPolicyDevice,

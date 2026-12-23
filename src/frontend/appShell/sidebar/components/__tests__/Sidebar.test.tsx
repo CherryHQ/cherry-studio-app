@@ -812,16 +812,4 @@ describe('Sidebar', () => {
     act(() => renderer.update(sidebar()));
     expect(mockBodyRenderCount).toBe(1);
   });
-
-  test('does not dispatch closeDrawer when switching to a non-chat tab while drawer is already closed', () => {
-    mockDrawerStatus = 'closed';
-    mockPage = ['(chat)'];
-    render();
-    mockCloseDrawer.mockClear();
-
-    mockPage = ['agents'];
-    act(() => renderer.update(sidebar()));
-
-    expect(mockCloseDrawer).not.toHaveBeenCalled();
-  });
 });

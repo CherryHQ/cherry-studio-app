@@ -386,14 +386,8 @@ function ResolvedChatContent({
   const activeAgentId = hasComposer ? agent.agent?.id : undefined;
   useFocusEffect(
     useCallback(() => {
-      if (activeAgentId && cacheService.getPersist('chat.last_agent_id') !== activeAgentId) {
-        cacheService.setPersist('chat.last_agent_id', activeAgentId);
-      }
-      if (
-        !sessionId &&
-        activeAgentId &&
-        cacheService.getPersist('chat.interrupted_session_id') !== null
-      ) {
+      if (activeAgentId) cacheService.setPersist('chat.last_agent_id', activeAgentId);
+      if (!sessionId && activeAgentId) {
         cacheService.setPersist('chat.interrupted_session_id', null);
       }
     }, [activeAgentId, sessionId]),

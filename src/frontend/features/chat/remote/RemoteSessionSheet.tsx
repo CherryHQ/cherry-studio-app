@@ -12,7 +12,6 @@ import {
   type PropsWithChildren,
   use,
   useCallback,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -64,36 +63,27 @@ function renderSheetFallback(state: 'loading' | 'error') {
   return <ModalContentState state={state} />;
 }
 
-function RemoteSessionSheetRouteObserver({ onRouteChange }: { onRouteChange: () => void }) {
-  const pathname = usePathname();
-  const initialPathnameRef = useRef(pathname);
-  useLayoutEffect(() => {
-    if (initialPathnameRef.current !== pathname) {
-      onRouteChange();
-    }
-  }, [onRouteChange, pathname]);
-  return null;
-}
-
 export function RemoteSessionSheetHost({ children }: PropsWithChildren) {
-  const [sheet, setSheet] = useState<RemoteSessionSheetTarget>();
+  const pathname = usePathname();
+  const [sheet, setSheet] = useState<{ pathname: string; target: RemoteSessionSheetTarget }>();
+  if (sheet && sheet.pathname !== pathname) setSheet(undefined);
   const close = useCallback(() => setSheet(undefined), []);
   useFocusEffect(useCallback(() => close, [close]));
-  const open = useCallback((target: RemoteSessionSheetTarget) => {
-    Keyboard.dismiss();
-    setSheet(target);
-  }, []);
+  const open = useCallback(
+    (target: RemoteSessionSheetTarget) => {
+      Keyboard.dismiss();
+      setSheet({ pathname, target });
+    },
+    [pathname],
+  );
 
   return (
     <OpenRemoteSessionSheetContext value={open}>
       {children}
       {sheet ? (
-        <>
-          <RemoteSessionSheetRouteObserver onRouteChange={close} />
-          <SheetLayer>
-            <RemoteSessionSheet target={sheet} onClosed={close} />
-          </SheetLayer>
-        </>
+        <SheetLayer>
+          <RemoteSessionSheet target={sheet.target} onClosed={close} />
+        </SheetLayer>
       ) : null}
     </OpenRemoteSessionSheetContext>
   );

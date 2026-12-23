@@ -70,17 +70,10 @@ internal object LiquidBackdropRegistry {
   }
 
   internal fun refreshActiveConsumers() {
-    val prevActive = cachedActiveHost?.get()
     cachedActiveAtMs = 0L
     val active = pruneAndResolveActiveHost()
-    if (!hasConsumers(ACTIVE_BACKDROP_ID)) {
-      return
-    }
     forEachConsumer(ACTIVE_BACKDROP_ID) { it.onBackdropHostChanged(active) }
-    if (prevActive !== active) {
-      prevActive?.onConsumerCountChanged()
-      active?.onConsumerCountChanged()
-    }
+    active?.onConsumerCountChanged()
   }
 
   fun isActiveHost(host: LiquidBackdropHostView): Boolean {

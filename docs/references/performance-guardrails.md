@@ -45,10 +45,9 @@ relayouts, or redundant GPU shader re-evaluations.
 
 ## 2. Page & Component Keep-Alive Contract
 
-- **Visited root tabs stay mounted**: `MainTabsNavigator` keeps visited Android/Web tabs mounted
-  via `KeepAliveTabDeck` (`visitedKeys`, memoized scenes, `opacity: 0` + `pointerEvents` +
-  `importantForAccessibility`) without `<Tabs>`/`BottomTabView` multi-pass renders, Fragment
-  detach/attach spikes, Yoga `display: 'none'` relayouts, or hidden-tab HWUI overdraw.
+- **Visited root tabs stay mounted**: `MainTabsNavigator` must keep
+  `detachInactiveScreens={false}` alongside lazy mounting so switching between visited tabs never
+  detaches/re-attaches native Fragments or re-uploads textures.
 - **Overlay sidebar warms up once and stays mounted**: `Sidebar` uses `DeferredOverlaySidebar` to
   mount after startup cover dismissal and keeps the tree alive across open/close transitions.
 - **No clipping teardown on overlay drawer**: The `react-native-drawer-layout` patch must keep
@@ -118,7 +117,7 @@ owning JS/TS or Kotlin sources change.
 | `ComposerClearance` padding isolation, shrink-wrapped motion & `-0` normalization; `ComposerEditor` single animated style & Android snap; `ComposerExpansion` settled `extraHeight` | `composer-dock.test.tsx`, `composer-editor.test.tsx`, `composer-expansion.test.tsx` | Jest unit tests wired in `APP_CONTRACT_RULES` |
 | `DockedPanel` GPU handle opacity, reaction-synced touch/a11y & conditional `usePanelClip` | `packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx` | Jest unit test wired in `APP_CONTRACT_RULES` |
 | Android `LiquidMaterial` single-node rendering, resample/scroll throttling, frosted dispersion off, per-method lifecycle cleanup, `lastDrawMode`, `0.5x` scale, zero-alloc host cache, scroll intersection culling | `packages/ui/src/components/surface/surface-frame/__tests__/androidLiquidMaterialContract.test.ts` | Jest contract test wired in `APP_CONTRACT_RULES` |
-| Tab/drawer keep-alive (`KeepAliveTabDeck` memoized `opacity: 0` scenes) & local/remote sidebar memoization | `src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts`, `drawerNativePatch.test.ts` | Jest contract tests wired in `APP_CONTRACT_RULES` |
+| Tab/drawer keep-alive (JSX prop check, comment-stripped) & local/remote sidebar memoization | `src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts`, `drawerNativePatch.test.ts` | Jest contract tests wired in `APP_CONTRACT_RULES` |
 
 ## 5. Real-Device Verification Thresholds (120Hz)
 
