@@ -2,6 +2,7 @@ import * as z from 'zod';
 
 import { projectDiagnosticContext } from '@/backend/utils/diagnosticContext';
 import {
+  readAttachmentIssueCode,
   readModelLimitSource,
   readOutputBudgetSource,
   readPiCompactionDecision,
@@ -171,6 +172,7 @@ const TRACE_FIELDS = new Set([
   'plugin.error.code',
   'provider_account.error.reason',
   'provider_account.error.detail',
+  'attachment.issue.code',
   'plugin.id',
   'plugin.auth.method',
   'plugin.stage',
@@ -223,6 +225,7 @@ function metadataValue(key: string, value: unknown): string | number | boolean |
   if (key === 'pi.compaction.decision') return readPiCompactionDecision(value);
   if (key === 'provider_account.error.reason') return readProviderAccountErrorReason(value);
   if (key === 'provider_account.error.detail') return readProviderAccountErrorDetail(value);
+  if (key === 'attachment.issue.code') return readAttachmentIssueCode(value);
   if (key === 'gen_ai.request.payload_bytes' || key === 'pi.compaction.keep_recent_bytes')
     return readTraceByteCount(value);
   if (TRACE_NUMBER_FIELDS.has(key))
