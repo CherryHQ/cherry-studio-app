@@ -11,9 +11,10 @@ export const SelectionAndReview: StoryObj<typeof meta> = {
     return (
       <ContentStack gap="group">
         <CompactList.Row
-          accessibilityLabel="Example"
-          avatar={<IdentityAvatar initial="E" accessibilityLabel="Example" size={24} />}
-          label="Example"
+          accessibilityLabel="DeepSeek R1, deepseek/deepseek-r1:free"
+          avatar={<IdentityAvatar initial="D" accessibilityLabel="DeepSeek R1" size={24} />}
+          identifier="deepseek/deepseek-r1:free"
+          label="DeepSeek R1"
           selection={{
             recyclingKey: 'e',
             isSelected: selected,
@@ -31,8 +32,9 @@ export const SelectionAndReview: StoryObj<typeof meta> = {
           }
         >
           <CompactList.Row
-            accessibilityLabel="Archived"
+            accessibilityLabel="Archived, vendor/archived-model-20250514"
             avatar={<IdentityAvatar initial="A" accessibilityLabel="Archived" size={24} />}
+            identifier="vendor/archived-model-20250514"
             label="Archived"
             struck
           />

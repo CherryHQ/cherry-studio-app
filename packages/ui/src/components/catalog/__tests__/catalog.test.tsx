@@ -252,4 +252,39 @@ describe('Catalog', () => {
     expect(compactPressed.props.className).toContain('border-continuous');
     expect(compactPressed.props.className).toContain('bg-foreground/5');
   });
+
+  it('renders two-tier CompactRow with middle-ellipsized identifier and non-nested trailing control', () => {
+    const onPress = jest.fn();
+    act(() => {
+      renderer = create(
+        <CompactRow
+          accessibilityLabel="DeepSeek R1, deepseek/deepseek-r1:free"
+          avatar={<View />}
+          identifier="deepseek/deepseek-r1:free"
+          label="DeepSeek R1"
+          onPress={onPress}
+          struck
+        >
+          <View accessibilityRole="button" testID="trailing-endpoint" />
+        </CompactRow>,
+      );
+    });
+
+    const texts = renderer!.root.findAllByType(Text);
+    const labelText = texts.find((node) => node.props.children === 'DeepSeek R1');
+    const idText = texts.find((node) => node.props.children === 'deepseek/deepseek-r1:free');
+    expect(labelText?.props.ellipsizeMode).toBe('middle');
+    expect(labelText?.props.className).toContain('line-through');
+    expect(idText?.props.ellipsizeMode).toBe('middle');
+    expect(idText?.props.className).toContain('font-mono');
+    expect(idText?.props.className).not.toContain('line-through');
+
+    const primaryButton = renderer!.root.findByProps({
+      accessibilityLabel: 'DeepSeek R1, deepseek/deepseek-r1:free',
+      accessibilityRole: 'button',
+    });
+    expect(primaryButton.findAllByProps({ testID: 'trailing-endpoint' })).toHaveLength(0);
+    act(() => primaryButton.props.onPress());
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
 });

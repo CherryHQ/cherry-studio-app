@@ -7,6 +7,10 @@ import type { Provider } from '@/shared/data/types/provider';
 
 import { ProviderModelRow } from '../../models/components/ProviderModelRow';
 import { useProtectedProviderModelIds } from '../../models/hooks/useProtectedProviderModelIds';
+import {
+  getDuplicateModelNames,
+  getProviderModelIdDisplay,
+} from '../../models/utils/providerModelIdentifier';
 import { getRemovableModelIds } from '../../models/utils/providerModelPullPreview';
 
 export type ProviderStaleModelsBannerProps = {
@@ -29,6 +33,7 @@ export function ProviderStaleModelsBanner({
 }: ProviderStaleModelsBannerProps) {
   const { t } = useTranslation();
   const protectedIds = useProtectedProviderModelIds();
+  const duplicateModelNames = useMemo(() => getDuplicateModelNames(staleModels), [staleModels]);
   const removableIds = useMemo(
     () => getRemovableModelIds(staleModels, protectedIds),
     [protectedIds, staleModels],
@@ -69,6 +74,7 @@ export function ProviderStaleModelsBanner({
           <ProviderModelRow
             key={model.id}
             model={model}
+            modelIdDisplay={getProviderModelIdDisplay(model, duplicateModelNames)}
             provider={provider}
             statusLabel={
               isProtected

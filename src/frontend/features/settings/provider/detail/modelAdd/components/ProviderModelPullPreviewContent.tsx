@@ -11,6 +11,11 @@ import { ProviderModelPurposeTabs } from '../../../models/components/ProviderMod
 import { ProviderModelRow } from '../../../models/components/ProviderModelRow';
 import { useProtectedProviderModelIds } from '../../../models/hooks/useProtectedProviderModelIds';
 import {
+  getDuplicateModelNames,
+  getProviderModelIdDisplay,
+  type ProviderModelIdDisplay,
+} from '../../../models/utils/providerModelIdentifier';
+import {
   buildProviderModelPullListItems,
   filterProviderModelPullPreview,
   getRemovableModelIds,
@@ -29,6 +34,7 @@ import {
 type PullSectionMap<T> = Record<ProviderModelPullSectionKey, T>;
 
 type PullListExtraData = {
+  duplicateModelNames: ReadonlySet<string>;
   protectedIds: ReadonlySet<UniqueModelId>;
   isApplying: boolean;
   onToggleAll: (ids: readonly UniqueModelId[]) => void;
@@ -63,6 +69,7 @@ export function ProviderModelPullPreviewContent({
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const missingCount = preview.missing.length;
   const previewModels = useMemo(() => [...preview.added, ...preview.missing], [preview]);
+  const duplicateModelNames = useMemo(() => getDuplicateModelNames(previewModels), [previewModels]);
   const modelPurposeCounts = useMemo(
     () => getProviderModelPurposeCounts(previewModels),
     [previewModels],
@@ -107,6 +114,7 @@ export function ProviderModelPullPreviewContent({
   );
   const listExtraData = useMemo<PullListExtraData>(
     () => ({
+      duplicateModelNames,
       protectedIds,
       isApplying,
       onToggleAll: toggleAll,
@@ -122,6 +130,7 @@ export function ProviderModelPullPreviewContent({
     }),
     [
       displayedPreview,
+      duplicateModelNames,
       isApplying,
       protectedIds,
       provider,
@@ -193,6 +202,7 @@ function renderPullListItem({
       isProtected={item.section === 'missing' && listData.protectedIds.has(item.model.id)}
       isSelected={listData.selectedIds.has(item.model.id)}
       model={item.model}
+      modelIdDisplay={getProviderModelIdDisplay(item.model, listData.duplicateModelNames)}
       provider={listData.provider}
       section={item.section}
       onToggleModel={listData.onToggleModel}
@@ -258,6 +268,7 @@ const PullModelRow = memo(function PullModelRow({
   isProtected,
   isSelected,
   model,
+  modelIdDisplay,
   onToggleModel,
   provider,
   section,
@@ -266,6 +277,7 @@ const PullModelRow = memo(function PullModelRow({
   isProtected: boolean;
   isSelected: boolean;
   model: Model;
+  modelIdDisplay: ProviderModelIdDisplay;
   onToggleModel: (id: UniqueModelId) => void;
   provider: Provider | undefined;
   section: ProviderModelPullSectionKey;
@@ -278,6 +290,7 @@ const PullModelRow = memo(function PullModelRow({
   return (
     <ProviderModelRow
       model={model}
+      modelIdDisplay={modelIdDisplay}
       provider={provider}
       selection={{
         isDisabled: isApplying || isProtected,
