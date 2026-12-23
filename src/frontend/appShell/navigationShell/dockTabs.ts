@@ -74,7 +74,7 @@ export function getNavHref(id: NavDestinationId): string {
   return NAV_ROUTE_MANIFEST[id as StaticNavDestinationId].href;
 }
 
-export function getNavTitleKey(id: NavDestinationId): string {
+export function getNavTitleKey(id: NavDestinationId) {
   if (parseMiniAppDockTabId(id)) return NAV_ROUTE_MANIFEST.miniApps.titleKey;
   return NAV_ROUTE_MANIFEST[id as StaticNavDestinationId].titleKey;
 }

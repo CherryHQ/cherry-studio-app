@@ -67,11 +67,10 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
   });
 
   it('references valid non-empty i18n title keys in en-US', () => {
-    const catalog = enUS as Record<string, string>;
     for (const id of NAV_DESTINATION_IDS) {
-      const key = getNavTitleKey(id);
-      expect(typeof catalog[key]).toBe('string');
-      expect(catalog[key].length).toBeGreaterThan(0);
+      const key: keyof typeof enUS = getNavTitleKey(id);
+      expect(typeof enUS[key]).toBe('string');
+      expect(enUS[key].length).toBeGreaterThan(0);
     }
   });
 });
