@@ -1,5 +1,6 @@
 import { type RefObject, useMemo, useState, useSyncExternalStore } from 'react';
-import { StyleSheet, Platform, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { liquidMaterialCapabilities } from '../../../../../../modules/liquid-material';
 import { useLiquidBackdropId } from '../../../utils/liquid-backdrop-context';
@@ -12,6 +13,8 @@ import {
   type ComposerFieldFocusRect,
   ComposerFocusContext,
   type ComposerFocusContextValue,
+  ComposerMorphContext,
+  type ComposerMorphContextValue,
   ComposerStateContext,
   type ComposerStateContextValue,
   ComposerValueContext,
@@ -204,50 +207,96 @@ function ComposerRoot({
     [onChangeText, onSend, onStop],
   );
 
+  const isAndroid = Platform.OS === 'android';
   const [focusStore] = useState(() => new ComposerFocusStore());
+  const [isMorphHeld, setIsMorphHeld] = useState(false);
+  const morphShift = useSharedValue(0);
+  const morphContext = useMemo<ComposerMorphContextValue | null>(
+    () => (isAndroid ? { isMorphHeld, morphShift, setMorphHeld: setIsMorphHeld } : null),
+    [isAndroid, isMorphHeld, morphShift],
+  );
+  const isAndroidMorphActive = isAndroid && isMorphHeld && !isExpansionPresented;
+  const androidMorphShiftStyle = useAnimatedStyle(() => {
+    const shift = isAndroidMorphActive ? morphShift.get() : 0;
+    return {
+      transform: [{ translateY: shift === 0 ? 0 : shift }],
+    };
+  });
+  const surfaceLayer = (
+    <>
+      <SurfaceFrame
+        className="border border-border bg-card"
+        cornerRadius={surfaceRadius}
+        style={styles.surfaceFill}
+      />
+      <ComposerExpansionBackground />
+    </>
+  );
+  const composerContent = (
+    <ComposerMorphContext value={morphContext}>
+      <ComposerFocusContext value={focusStore.context}>
+        <ComposerValueContext value={value}>
+          <ComposerStateContext value={state}>
+            <ComposerActionsContext value={actions}>
+              {children ?? (
+                <>
+                  <ComposerInput
+                    autoFocus={autoFocus}
+                    placeholder={placeholder}
+                    testID={testID ? `${testID}-input` : undefined}
+                  />
+                  <ComposerToolbar>
+                    <ComposerSend testID={testID ? `${testID}-send` : undefined} />
+                  </ComposerToolbar>
+                </>
+              )}
+            </ComposerActionsContext>
+          </ComposerStateContext>
+        </ComposerValueContext>
+      </ComposerFocusContext>
+    </ComposerMorphContext>
+  );
 
   return (
     <View pointerEvents="box-none" style={style} testID={testID}>
-      <View
-        className={
-          isExpansionPresented || usesAndroidGpuSurface
-            ? undefined
-            : 'ios:shadow-field android:shadow-sm'
-        }
-        pointerEvents="auto"
-        style={[styles.surfaceBackground, !isExpansionPresented && styles.surfaceShadowShape]}
-      >
-        <SurfaceFrame
-          className={isExpansionPresented ? 'bg-popover' : 'border border-border bg-card'}
-          cornerRadius={surfaceRadius}
-          style={styles.surfaceFill}
+      {isAndroid ? (
+        <View
+          className={
+            isExpansionPresented || usesAndroidGpuSurface || isAndroidMorphActive
+              ? undefined
+              : 'android:shadow-sm'
+          }
+          collapsable={false}
+          pointerEvents="auto"
+          style={[
+            styles.surfaceBackground,
+            !isExpansionPresented && styles.surfaceShadowShape,
+            isAndroidMorphActive && styles.surfaceMorphClip,
+          ]}
         >
-          <ComposerExpansionBackground />
-        </SurfaceFrame>
-      </View>
+          <Animated.View style={[styles.surfaceFill, androidMorphShiftStyle]}>
+            {surfaceLayer}
+          </Animated.View>
+        </View>
+      ) : (
+        <View
+          className={isExpansionPresented ? undefined : 'ios:shadow-field android:shadow-sm'}
+          pointerEvents="auto"
+          style={[styles.surfaceBackground, !isExpansionPresented && styles.surfaceShadowShape]}
+        >
+          {surfaceLayer}
+        </View>
+      )}
       <ComposerFieldFocusOverlay store={focusStore} testID={testID} />
-      <View pointerEvents="box-none" style={surfaceStyle}>
-        <ComposerFocusContext value={focusStore.context}>
-          <ComposerValueContext value={value}>
-            <ComposerStateContext value={state}>
-              <ComposerActionsContext value={actions}>
-                {children ?? (
-                  <>
-                    <ComposerInput
-                      autoFocus={autoFocus}
-                      placeholder={placeholder}
-                      testID={testID ? `${testID}-input` : undefined}
-                    />
-                    <ComposerToolbar>
-                      <ComposerSend testID={testID ? `${testID}-send` : undefined} />
-                    </ComposerToolbar>
-                  </>
-                )}
-              </ComposerActionsContext>
-            </ComposerStateContext>
-          </ComposerValueContext>
-        </ComposerFocusContext>
-      </View>
+      {isAndroid ? (
+        <Animated.View pointerEvents="box-none" style={[surfaceStyle, androidMorphShiftStyle]}>
+          {composerContent}
+        </Animated.View>
+      ) : (
+        <View pointerEvents="box-none" style={surfaceStyle}>
+          {composerContent}
+        </View>
+      )}
     </View>
   );
 }
@@ -266,6 +315,9 @@ const styles = StyleSheet.create({
   surfaceFill: {
     borderCurve: 'continuous',
     flex: 1,
+  },
+  surfaceMorphClip: {
+    overflow: 'hidden',
   },
   surfaceShadowShape: {
     borderCurve: 'continuous',

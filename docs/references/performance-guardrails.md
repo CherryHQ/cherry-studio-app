@@ -30,14 +30,18 @@ relayouts, or redundant GPU shader re-evaluations.
 - **Pin `Composer.Editor` field height & keep one animated style mounted**: Keep a single
   `fieldFrameStyle` mounted across resting and expanded states, explicitly clearing `height: undefined`
   when expanded and `bottom: undefined` when resting so Reanimated never retains stale native layout
-  props. Pin resting `height` to the measured draft height and snap target width (`left`/`right`)
-  once. On Android, snap `morphFrame` height to avoid ~14 frames of full-tree Yoga relayout and
-  `LiquidGlassSurfaceView` resizing while keeping GPU `translateY`/`scale`/`opacity` transitions
-  smooth.
-- **Freeze `ComposerExpansion` `extraHeight` during keyboard flight**: Only commit
-  `ComposerExpansionSpacer` height at settled keyboard endpoints (`progress <= 0` or `>= 1`); hold
-  the previous settled value mid-flight so dismissing/opening the keyboard while expanded does not
-  drive per-frame Yoga commits.
+  props. Pin resting `height` to the measured draft height and hold target width (`left`/`right`)
+  through open/close while gliding the field horizontally via GPU `translateX`. On Android, hold
+  snapped `morphFrame` height across both open and close (zero per-frame Yoga relayouts and zero
+  `LiquidGlassSurfaceView` resizing) while driving smooth GPU `translateY`/`scale`/`opacity` reveal
+  and collapse on the surface, content, and counter-shifted toolbar.
+- **Keep `ComposerExpansion` layout steady during keyboard flight**: Only commit
+  `ComposerExpansionSpacer` height at settled keyboard endpoints (or once at keyboard dismissal
+  departure while staying expanded); hold the spacer constant mid-flight and pin the sheet top edge
+  plus toolbar on the GPU via `keyboardFlightDelta` and opaque overlay crossfades. Keep
+  presentation-gated `useAnimatedStyle` worklets driven by UI-thread `isPresentedSignal` (and keep
+  `ComposerExpansionSpacer` mounted at height `0`) so collapse completion never races React unmount
+  against GPU `sheetOffset`.
 - **Documented layout exception**: `packages/ui/src/components/drawer/use-branch-canvas.ts`
   reflows branch row width only when `branchedRowCount > 0` and scroll crosses depth boundaries.
   It remains an explicit exception until replaced with a pure-transform alternative and must stay

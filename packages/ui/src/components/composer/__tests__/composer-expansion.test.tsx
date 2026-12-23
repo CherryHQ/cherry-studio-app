@@ -1,11 +1,20 @@
 import { useLayoutEffect } from 'react';
-import { BackHandler, View } from 'react-native';
+import { BackHandler, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ComposerExpansion, useComposerExpansion } from '../components/composer-expansion';
+import { duration, easing } from '../../../motion';
+import {
+  ComposerExpansion,
+  ComposerExpansionBackground,
+  useComposerExpansion,
+} from '../components/composer-expansion';
 
 const mockDismissKeyboard = jest.fn();
-const mockTransitions: { complete?: (finished: boolean) => void; target: number }[] = [];
+const mockTransitions: {
+  complete?: (finished: boolean) => void;
+  config?: unknown;
+  target: number;
+}[] = [];
 const mockReactions: (() => void)[] = [];
 let mockKeyboardVisible = false;
 let mockKeyboardHeight = 0;
@@ -33,9 +42,19 @@ jest.mock('react-native-worklets', () => ({
 
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual<typeof import('react')>('react');
+  const { View: MockView } = jest.requireActual('react-native');
   return {
+    __esModule: true,
+    default: { View: MockView },
     Easing: { bezier: () => 'settle' },
+    Extrapolation: { CLAMP: 'clamp' },
     ReduceMotion: { System: 'system' },
+    interpolate: (value: number, [inStart, inEnd]: number[], [outStart, outEnd]: number[]) => {
+      const ratio =
+        inEnd === inStart ? 0 : Math.min(1, Math.max(0, (value - inStart) / (inEnd - inStart)));
+      return outStart + (outEnd - outStart) * ratio;
+    },
+    useAnimatedStyle: (factory: () => object) => factory(),
     useSharedValue: (initial: unknown) =>
       React.useRef({
         current: initial,
@@ -59,8 +78,8 @@ jest.mock('react-native-reanimated', () => {
       evaluate();
     },
     useDerivedValue: (factory: () => number) => ({ get: factory }),
-    withTiming: (target: number, _config: unknown, complete?: (finished: boolean) => void) => {
-      mockTransitions.push({ target, complete });
+    withTiming: (target: number, config: unknown, complete?: (finished: boolean) => void) => {
+      mockTransitions.push({ target, config, complete });
       return target;
     },
   };
@@ -109,6 +128,20 @@ describe('Composer expansion', () => {
     expect(expansion.state).toEqual({ isExpanded: true, isPresented: true });
   });
 
+  it('uses an unhurried sheet expand cadence and crisp collapse cadence with Reduce Motion support', () => {
+    act(() => expansion.actions.expand());
+    expect(mockTransitions.at(-1)).toMatchObject({
+      target: 1,
+      config: { duration: duration.slow, easing: easing.sheet, reduceMotion: 'system' },
+    });
+
+    act(() => expansion.actions.collapse());
+    expect(mockTransitions.at(-1)).toMatchObject({
+      target: 0,
+      config: { duration: duration.base, easing: easing.inOut, reduceMotion: 'system' },
+    });
+  });
+
   it('can close an expansion before its first render has committed', () => {
     act(() => {
       expansion.actions.expand();
@@ -119,7 +152,7 @@ describe('Composer expansion', () => {
     expect(expansion.state).toEqual({ isExpanded: false, isPresented: false });
   });
 
-  it('computes fixed expanded height below topInset and GPU slide offsets across progress', () => {
+  it('computes fixed expanded height below topInset, GPU slide offsets, and keyboard flight deltas', () => {
     act(() => {
       renderer.unmount();
       renderer = create(
@@ -136,6 +169,7 @@ describe('Composer expansion', () => {
     });
     expect(expansion.meta.extraHeight.get()).toBe(0);
     expect(expansion.meta.sheetOffset.get()).toBe(0);
+    expect(expansion.meta.keyboardFlightDelta.get()).toBe(0);
 
     act(() => expansion.actions.expand());
     // availableHeight = 844 - (100 + 12) = 732; compactDockHeight = 180 (includes 30pt extraBottomOffset).
@@ -154,34 +188,106 @@ describe('Composer expansion', () => {
     expect(expansion.meta.extraHeight.get()).toBe(552);
     expect(expansion.meta.sheetOffset.get()).toBe(276);
 
-    // Live keyboard geometry reduces availableHeight only while this composer owns tracking.
+    // Live keyboard opening holds full-height extraHeight mid-flight and tracks GPU keyboardFlightDelta,
+    // then commits the settled keyboard-open height once at progress = 1.
     expansion.meta.progress.set(1);
-    mockKeyboardHeight = -300;
-    mockKeyboardProgress = 1;
     expansion.meta.keyboardTrackingEnabled.set(true);
-    mockReactions.forEach((run) => run());
-    // stickyTranslation = (-300 + 26) + min(30, 274) = -244 -> availableHeight = 732 - 244 = 488 -> extra = 308.
-    expect(expansion.meta.extraHeight.get()).toBe(308);
-
-    // Mid-flight keyboard dismissal holds the last settled extraHeight instead of relayouting every frame.
     mockKeyboardHeight = -150;
     mockKeyboardProgress = 0.5;
     mockReactions.forEach((run) => run());
-    expect(expansion.meta.extraHeight.get()).toBe(308);
+    // liveSticky = (-150 + 13) + 30 = -107; settledSticky stays 0 -> extraHeight stays 552, delta = -107.
+    expect(expansion.meta.extraHeight.get()).toBe(552);
+    expect(expansion.meta.keyboardFlightDelta.get()).toBe(-107);
 
-    // Settled closed keyboard commits the final expanded height once.
+    mockKeyboardHeight = -300;
+    mockKeyboardProgress = 1;
+    mockReactions.forEach((run) => run());
+    // stickyTranslation = (-300 + 26) + min(30, 274) = -244 -> availableHeight = 732 - 244 = 488 -> extra = 308.
+    expect(expansion.meta.extraHeight.get()).toBe(308);
+    expect(expansion.meta.keyboardFlightDelta.get()).toBe(0);
+
+    // Dismissing keyboard while staying expanded commits full-height once at departure so the top edge
+    // stays pinned while only GPU keyboardFlightDelta updates across mid-flight frames.
+    mockKeyboardHeight = -150;
+    mockKeyboardProgress = 0.5;
+    mockReactions.forEach((run) => run());
+    expect(expansion.meta.extraHeight.get()).toBe(552);
+    expect(expansion.meta.keyboardFlightDelta.get()).toBe(-107);
+
+    mockKeyboardHeight = -75;
+    mockKeyboardProgress = 0.25;
+    mockReactions.forEach((run) => run());
+    expect(expansion.meta.extraHeight.get()).toBe(552);
+    expect(expansion.meta.keyboardFlightDelta.get()).toBeCloseTo(-38.5);
+
+    // Settled closed keyboard finishes with zero additional height change.
     mockKeyboardHeight = 0;
     mockKeyboardProgress = 0;
     mockReactions.forEach((run) => run());
     expect(expansion.meta.extraHeight.get()).toBe(552);
+    expect(expansion.meta.keyboardFlightDelta.get()).toBe(0);
 
+    // Dismissing keyboard while collapsing holds the settled keyboard-open extraHeight steady.
     mockKeyboardHeight = -300;
     mockKeyboardProgress = 1;
     mockReactions.forEach((run) => run());
     expect(expansion.meta.extraHeight.get()).toBe(308);
 
+    act(() => expansion.actions.collapse());
+    mockKeyboardHeight = -150;
+    mockKeyboardProgress = 0.5;
+    mockReactions.forEach((run) => run());
+    expect(expansion.meta.extraHeight.get()).toBe(308);
+    expect(expansion.meta.keyboardFlightDelta.get()).toBe(137);
+
     expansion.meta.keyboardTrackingEnabled.set(false);
     expect(expansion.meta.extraHeight.get()).toBe(552);
+    expect(expansion.meta.keyboardFlightDelta.get()).toBe(0);
+  });
+
+  it('crossfades ComposerExpansionBackground opacity across the opening progress instead of popping opaque', () => {
+    act(() => {
+      renderer.unmount();
+      renderer = create(
+        <ComposerExpansion>
+          <Probe />
+          <ComposerExpansionBackground />
+        </ComposerExpansion>,
+      );
+    });
+
+    const backgroundNodes = () =>
+      renderer.root.findAll(
+        (node) => node.type === View && node.props.className?.includes('bg-popover'),
+      );
+    expect(backgroundNodes()).toHaveLength(0);
+
+    act(() => expansion.actions.expand());
+    expect(backgroundNodes()).toHaveLength(1);
+    // Initial presentation commit starts transparent before progress advances.
+    expect(StyleSheet.flatten(backgroundNodes()[0]!.props.style)).toMatchObject({ opacity: 0 });
+
+    // Once mock progress reaches 1 (or >= 0.35), the opaque popover layer is fully visible.
+    act(() =>
+      renderer.update(
+        <ComposerExpansion>
+          <Probe />
+          <ComposerExpansionBackground />
+        </ComposerExpansion>,
+      ),
+    );
+    expect(StyleSheet.flatten(backgroundNodes()[0]!.props.style)).toMatchObject({ opacity: 1 });
+
+    expansion.meta.progress.set(0.175);
+    act(() =>
+      renderer.update(
+        <ComposerExpansion>
+          <Probe />
+          <ComposerExpansionBackground />
+        </ComposerExpansion>,
+      ),
+    );
+    expect(StyleSheet.flatten(backgroundNodes()[0]!.props.style).opacity).toBeCloseTo(0.5);
   });
 
   it('tracks accessories reservation and resizeContent without mutating compactDockHeight', () => {

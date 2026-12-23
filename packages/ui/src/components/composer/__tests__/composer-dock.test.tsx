@@ -90,8 +90,11 @@ jest.mock('react-native-reanimated', () => ({
   Easing: { bezier: () => 'settle', ease: 'ease', inOut: (easing: unknown) => easing },
   Extrapolation: { CLAMP: 'clamp' },
   ReduceMotion: { Never: 'never', System: 'system' },
-  interpolate: (value: number, _input: number[], output: number[]) =>
-    output[0]! + (output[1]! - output[0]!) * value,
+  interpolate: (value: number, [inStart, inEnd]: number[], [outStart, outEnd]: number[]) => {
+    const ratio =
+      inEnd === inStart ? 0 : Math.min(1, Math.max(0, (value - inStart) / (inEnd - inStart)));
+    return outStart + (outEnd - outStart) * ratio;
+  },
   runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
   useAnimatedReaction: <T,>(prepare: () => T, react: (value: T, previous: T | null) => void) => {
     const { useRef } = jest.requireActual<typeof import('react')>('react');
@@ -149,9 +152,12 @@ function compactExpansion(
       contentInset: cell(0),
       dockLift: cell(0),
       editorMorphing: cell(false),
+      editorMorphShift: cell(0),
       extraBottomOffset: cell(0),
       extraHeight: cell(0),
       hasAccessoriesRow: cell(false),
+      isPresentedSignal: cell(false),
+      keyboardFlightDelta: cell(0),
       keyboardTrackingEnabled: cell(true),
       progress,
       sheetOffset: cell(0),
@@ -483,12 +489,14 @@ describe('Composer.Dock', () => {
     const dockLift = cell(0);
     const editorMorphing = cell(false);
     const progress = cell(0);
+    const isPresentedSignal = cell(false);
     const sheetOffset = cell(0);
     mockExpansion = compactExpansion(progress, {
       compactDockHeight,
       contentInset,
       dockLift,
       editorMorphing,
+      isPresentedSignal,
       sheetOffset,
     });
     mockKeyboardMaxHeight = 300;
@@ -565,6 +573,7 @@ describe('Composer.Dock', () => {
     // the stationary bottom dock clearance never shifts, while sliding with sheetOffset.
     mockKeyboardMaxHeight = 300;
     mockExpansion.state = { isExpanded: true, isPresented: true };
+    isPresentedSignal.set(true);
     sheetOffset.set(240);
     progress.set(0.5);
     act(() => renderer!.update(renderExtraDock()));
@@ -583,6 +592,7 @@ describe('Composer.Dock', () => {
 
     // Collapsing back to compact does not re-measure stale expanded frames into contentInset.
     mockExpansion.state = { isExpanded: false, isPresented: false };
+    isPresentedSignal.set(false);
     progress.set(0);
     act(() => renderer!.update(renderExtraDock()));
     expect(compactDockHeight.get()).toBe(222);
@@ -737,5 +747,105 @@ describe('Composer.Dock', () => {
     });
     act(() => collapseButton.props.onPress());
     expect(collapse).toHaveBeenCalledTimes(1);
+  });
+
+  it('crossfades the popover layer, pins keyboard flight on UI signals, and aligns floatingAccessory to editorMorphShift', () => {
+    const progress = cell(0);
+    const isPresentedSignal = cell(false);
+    const sheetOffset = cell(240);
+    const keyboardFlightDelta = cell(-100);
+    const editorMorphShift = cell(28);
+    mockExpansion = compactExpansion(progress, {
+      editorMorphShift,
+      isPresentedSignal,
+      keyboardFlightDelta,
+      sheetOffset,
+    });
+    mockKeyboardMaxHeight = 300;
+    mockKeyboardProgress = 0;
+
+    const renderDock = () => (
+      <ComposerDock
+        floatingAccessory={<View testID="floating-pill" />}
+        layoutMode="expandable-overlay"
+      >
+        <View testID="dock-child" />
+      </ComposerDock>
+    );
+
+    act(() => {
+      renderer = create(renderDock());
+    });
+
+    const floatingWrap = () =>
+      renderer!.root.findByProps({ testID: 'composer-dock-floating-accessory' });
+    const innerDock = () =>
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) =>
+          node.children.some((c) => typeof c !== 'string' && c?.props?.testID === 'dock-child'),
+        )!;
+    const outerDock = () =>
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) => node.props.accessibilityViewIsModal !== undefined)!;
+    const popoverBackdrop = () =>
+      renderer!.root.find(
+        (node) =>
+          typeof node.type === 'string' &&
+          typeof node.props.className === 'string' &&
+          node.props.className.includes('bg-popover'),
+      );
+
+    // Compact state tracks Android GPU editorMorphShift on floatingAccessory, ignores sheetOffset,
+    // and keeps popover hidden.
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({
+      opacity: 1,
+      transform: [{ translateY: 28 }],
+    });
+    expect(StyleSheet.flatten(popoverBackdrop().props.style)).toMatchObject({ opacity: 0 });
+    expect(StyleSheet.flatten(outerDock().props.style)).toMatchObject({
+      transform: [{ translateY: 0 }],
+    });
+
+    // At progress = 0 when presented: popover starts transparent rather than popping opaque,
+    // and outer stickyStyle tracks sheetOffset via UI-thread isPresentedSignal.
+    mockExpansion.state = { isExpanded: true, isPresented: true };
+    isPresentedSignal.set(true);
+    progress.set(0);
+    act(() => renderer!.update(renderDock()));
+    expect(StyleSheet.flatten(innerDock().props.style)).toMatchObject({
+      paddingHorizontal: 0,
+    });
+    expect(StyleSheet.flatten(popoverBackdrop().props.style)).toMatchObject({ opacity: 0 });
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({
+      opacity: 1,
+      transform: [{ translateY: 0 }],
+    });
+    expect(StyleSheet.flatten(outerDock().props.style)).toMatchObject({
+      transform: [{ translateY: 240 }],
+    });
+
+    // By progress = 0.35 popover has faded fully opaque.
+    progress.set(0.35);
+    act(() => renderer!.update(renderDock()));
+    expect(StyleSheet.flatten(popoverBackdrop().props.style)).toMatchObject({ opacity: 1 });
+
+    // By progress = 1: outer stickyStyle subtracts progress * keyboardFlightDelta
+    // (-(-100) = +100) to keep the top edge pinned during mid-flight keyboard motion.
+    progress.set(1);
+    sheetOffset.set(0);
+    act(() => renderer!.update(renderDock()));
+    expect(StyleSheet.flatten(outerDock().props.style)).toMatchObject({
+      transform: [{ translateY: 100 }],
+    });
+
+    // Clearing isPresentedSignal resets sticky offset synchronously even before React updates isPresented.
+    sheetOffset.set(240);
+    isPresentedSignal.set(false);
+    act(() => renderer!.update(renderDock()));
+    expect(StyleSheet.flatten(outerDock().props.style)).toMatchObject({
+      transform: [{ translateY: 0 }],
+    });
   });
 });
