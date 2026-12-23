@@ -471,8 +471,7 @@ export function buildProviderModelCapabilityFields(
     if (baseline || capabilities.size > 0) fields.capabilities = [...capabilities];
   }
 
-  const needsImageInput =
-    vision || (fields.endpointTypes ?? endpoints)?.includes(ENDPOINT_TYPE.OPENAI_IMAGE_EDIT);
+  const needsImageInput = vision;
   const inheritedInputModalities = new Set(baseline?.inputModalities ?? [MODALITY.TEXT]);
   if (
     !baseline?.inputModalities?.length &&
@@ -487,12 +486,7 @@ export function buildProviderModelCapabilityFields(
     if (baseline?.capabilities.includes(providerModelCapabilityValues[key]))
       inheritedInputModalities.add(modality);
   }
-  if (
-    visionOverride !== undefined ||
-    drawingOverride === false ||
-    fields.endpointTypes?.includes(ENDPOINT_TYPE.OPENAI_IMAGE_EDIT) ||
-    saveVertexImageMetadata
-  ) {
+  if (visionOverride !== undefined || saveVertexImageMetadata) {
     const modalities = new Set(inheritedInputModalities);
     if (needsImageInput) modalities.add(MODALITY.IMAGE);
     else modalities.delete(MODALITY.IMAGE);

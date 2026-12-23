@@ -4,6 +4,7 @@ import { createUniqueModelId, MODEL_CAPABILITY, type Model } from '@/shared/data
 import type { Provider } from '@/shared/data/types/provider';
 import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 import { isImageGenerationModel } from '@/shared/utils/modelPurpose';
+import { resolvePaintingGenerationMode } from '@/shared/utils/paintingModelSupport';
 
 import {
   buildModelEditSettingsPatch,
@@ -395,7 +396,7 @@ describe('provider model add helpers', () => {
       openaiProvider,
       toTextSettings,
     ).patch;
-    expect(backToText?.inputModalities).toEqual([MODALITY.TEXT, MODALITY.IMAGE, MODALITY.VIDEO]);
+    expect(backToText).not.toHaveProperty('inputModalities');
     expect(
       supportsChatImageInput({
         ...drawingBaseline,
@@ -442,7 +443,7 @@ describe('provider model add helpers', () => {
         desktopDrawingBaseline,
       ).vision,
     ).toBe(true);
-    expect(desktopBackToText?.inputModalities).toEqual([MODALITY.TEXT, MODALITY.IMAGE]);
+    expect(desktopBackToText).not.toHaveProperty('inputModalities');
     expect(
       supportsChatImageInput({
         ...desktopDrawingBaseline,
@@ -525,7 +526,7 @@ describe('provider model add helpers', () => {
       vision: true,
     });
     const saved = build(textForm, baseline).input;
-    expect(saved?.inputModalities).toEqual([MODALITY.TEXT, MODALITY.IMAGE]);
+    expect(saved).not.toHaveProperty('inputModalities');
     expect(saved?.outputModalities).toEqual([MODALITY.TEXT]);
     expect(
       supportsChatImageInput({
@@ -587,7 +588,7 @@ describe('provider model add helpers', () => {
   });
 
   test.each([ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION, ENDPOINT_TYPE.OPENAI_IMAGE_EDIT])(
-    'saves %s as drawing without implying visual understanding',
+    'saves %s as drawing without implying visual understanding or polluting inputModalities',
     (endpointType) => {
       const result = build({ endpointType });
       expect(result.errors).toEqual({});
@@ -596,17 +597,19 @@ describe('provider model add helpers', () => {
         endpointTypes: [endpointType],
         outputModalities: [MODALITY.IMAGE],
       });
-      if (endpointType === ENDPOINT_TYPE.OPENAI_IMAGE_EDIT)
-        expect(result.input?.inputModalities).toContain(MODALITY.IMAGE);
+      expect(result.input).not.toHaveProperty('inputModalities');
       expect(result.input?.capabilities).not.toContain(MODEL_CAPABILITY.IMAGE_RECOGNITION);
-      expect(
-        isImageGenerationModel({
-          ...model('custom-model'),
-          capabilities: result.input?.capabilities ?? [],
-          endpointTypes: result.input?.endpointTypes,
-          outputModalities: result.input?.outputModalities,
-        }),
-      ).toBe(true);
+      const savedModel: Model = {
+        ...model('custom-model'),
+        capabilities: result.input?.capabilities ?? [],
+        endpointTypes: result.input?.endpointTypes,
+        outputModalities: result.input?.outputModalities,
+      };
+      expect(isImageGenerationModel(savedModel)).toBe(true);
+      if (endpointType === ENDPOINT_TYPE.OPENAI_IMAGE_EDIT) {
+        expect(resolvePaintingGenerationMode(savedModel, true)).toBe('edit');
+      }
+      expect(supportsChatImageInput(savedModel)).toBe(false);
     },
   );
 
@@ -679,15 +682,61 @@ describe('provider model add helpers', () => {
     });
   });
 
-  test('retains image-edit input when vision is disabled', () => {
+  test('keeps image-edit mode working via endpointType without forcing image inputModalities', () => {
     const baseline = catalogModel('custom-model', {
       capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION, MODEL_CAPABILITY.IMAGE_GENERATION],
       endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_EDIT],
       inputModalities: [MODALITY.IMAGE],
     });
-    expect(build({ capabilities: { vision: false } }, baseline).input?.inputModalities).toEqual([
-      MODALITY.IMAGE,
-    ]);
+    const disabled = build({ capabilities: { vision: false } }, baseline).input;
+    expect(disabled?.inputModalities).toEqual([MODALITY.TEXT]);
+    expect(
+      resolvePaintingGenerationMode(
+        {
+          ...baseline,
+          capabilities: disabled?.capabilities ?? baseline.capabilities,
+          inputModalities: disabled?.inputModalities ?? baseline.inputModalities,
+        },
+        true,
+      ),
+    ).toBe('edit');
+  });
+
+  test('keeps a text-only model free of chat vision across text -> image-edit -> text', () => {
+    const baseline = catalogModel('qwen3-235b-a22b', {
+      capabilities: [MODEL_CAPABILITY.REASONING, MODEL_CAPABILITY.FUNCTION_CALL],
+      inputModalities: [MODALITY.TEXT],
+      outputModalities: [MODALITY.TEXT],
+    });
+    const toEdit = buildModelEditSettingsPatch(baseline, openaiProvider, {
+      ...createModelEditSettings(baseline),
+      endpointType: ENDPOINT_TYPE.OPENAI_IMAGE_EDIT,
+    }).patch;
+    expect(toEdit?.endpointTypes).toEqual([ENDPOINT_TYPE.OPENAI_IMAGE_EDIT]);
+    expect(toEdit).not.toHaveProperty('inputModalities');
+    const editingModel: Model = {
+      ...baseline,
+      capabilities: toEdit?.capabilities ?? baseline.capabilities,
+      endpointTypes: toEdit?.endpointTypes ?? baseline.endpointTypes,
+      outputModalities: toEdit?.outputModalities ?? baseline.outputModalities,
+    };
+    expect(resolvePaintingGenerationMode(editingModel, true)).toBe('edit');
+    expect(supportsChatImageInput(editingModel)).toBe(false);
+
+    const backToText = buildModelEditSettingsPatch(editingModel, openaiProvider, {
+      ...createModelEditSettings(editingModel),
+      capabilities: { drawing: false },
+      endpointType: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+    }).patch;
+    const restoredModel: Model = {
+      ...editingModel,
+      capabilities: backToText?.capabilities ?? editingModel.capabilities,
+      endpointTypes: backToText?.endpointTypes ?? editingModel.endpointTypes,
+      inputModalities: backToText?.inputModalities ?? editingModel.inputModalities,
+      outputModalities: backToText?.outputModalities ?? editingModel.outputModalities,
+    };
+    expect(restoredModel.inputModalities).toEqual([MODALITY.TEXT]);
+    expect(supportsChatImageInput(restoredModel)).toBe(false);
   });
 
   test.each(['0', '-1', '1.5', '1e3', 'NaN', '9007199254740992'])(
@@ -744,7 +793,7 @@ describe('provider model add helpers', () => {
     expect(build({ maxInputTokens: '500000' }, windowSizedBaseline).errors).toEqual({});
   });
 
-  test('adds image input when the only configured drawing route is editing', () => {
+  test('does not pollute inputModalities when the only configured drawing route is editing', () => {
     const editProvider = provider({
       id: 'openai',
       endpointConfigs: {
@@ -755,8 +804,19 @@ describe('provider model add helpers', () => {
     expect(result.errors).toEqual({});
     expect(result.input).toMatchObject({
       endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_EDIT],
-      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
     });
+    expect(result.input).not.toHaveProperty('inputModalities');
+    expect(
+      resolvePaintingGenerationMode(
+        {
+          ...model('custom-model'),
+          capabilities: result.input?.capabilities ?? [],
+          endpointTypes: result.input?.endpointTypes,
+          outputModalities: result.input?.outputModalities,
+        },
+        true,
+      ),
+    ).toBe('edit');
   });
 
   test.each(['chat,image', 'chat，image', 'same,same', 'model,', 'chat\nimage'])(
