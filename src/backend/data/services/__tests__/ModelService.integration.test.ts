@@ -638,8 +638,21 @@ describe('ModelService limit provenance', () => {
       expect(published).toEqual([['/models', '/models/openrouter::custom-model', '/agents']]);
 
       published.length = 0;
+      const [agent] = await db.database
+        .insert(agentTable)
+        .values({
+          name: 'Linked',
+          model: createUniqueModelId('openrouter', 'custom-model'),
+          orderKey: 'a0',
+        })
+        .returning({ id: agentTable.id });
       await models.deleteByKey('openrouter', 'custom-model');
-      expect(published).toEqual([['/models', '/models/openrouter::custom-model', '/agents']]);
+      expect(published).toEqual([
+        ['/models', '/models/openrouter::custom-model', '/agents', `/agents/${agent.id}`],
+      ]);
+      published.length = 0;
+      await expect(models.deleteByKey('openrouter', 'custom-model')).rejects.toThrow();
+      expect(published).toEqual([]);
     } finally {
       unsubscribe();
     }

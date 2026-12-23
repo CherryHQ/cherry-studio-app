@@ -1,10 +1,9 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { type Href, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
-import { enableProvider } from '@/frontend/data/providers/enableProvider';
+import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { ProviderSetupError } from '@/shared/contracts';
 
@@ -14,7 +13,7 @@ export type ProviderSetupIntent = 'enable' | 'sync';
 export function useProviderSetup() {
   const providers = useBackendModule('providers');
   const router = useRouter();
-  const queryClient = useQueryClient();
+  const { enableProvider } = useProviderActions();
   const { t } = useTranslation();
   const { toast } = useToast();
   const { alert } = useAlert();
@@ -22,7 +21,7 @@ export function useProviderSetup() {
 
   async function completeSetup(providerId: string): Promise<boolean> {
     try {
-      const provider = await enableProvider(providers, queryClient, providerId);
+      const provider = await enableProvider(providerId);
       toast.show({
         label: t('settings.provider.setup.enabled', { name: provider.name }),
         variant: 'success',

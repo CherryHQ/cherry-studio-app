@@ -5,7 +5,7 @@ import { useBackendModule, useQuery } from '@/frontend/data';
 import {
   invalidateDesktopConnectionQueries,
   invalidateDesktopImportQueries,
-} from '@/frontend/data/providers/enableProvider';
+} from '@/frontend/data/providers/desktopImportQueries';
 import { type AsyncActionContext, useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { DesktopImportSelectionsDto } from '@/shared/data/api/schemas/desktopConnections';
 import type { DesktopConnection } from '@/shared/data/types/desktopConnection';

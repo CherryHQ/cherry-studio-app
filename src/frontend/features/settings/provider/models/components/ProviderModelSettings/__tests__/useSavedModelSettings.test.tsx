@@ -6,7 +6,6 @@ import type { Provider } from '@/shared/data/types/provider';
 import { useSavedModelSettings } from '../useSavedModelSettings';
 
 const mockTrigger = jest.fn();
-const mockRefresh = jest.fn();
 const mockToast = jest.fn();
 const mockAlert = jest.fn();
 const mockCache = new Map<string, unknown>();
@@ -25,9 +24,6 @@ jest.mock('@tanstack/react-query', () => ({
 jest.mock('@/frontend/data', () => ({
   queryKeys: { models: { detail: (id: string) => [`/models/${id}`] } },
   useMutation: () => ({ trigger: mockTrigger }),
-}));
-jest.mock('@/frontend/data/providers/refreshProviderModelQueries', () => ({
-  refreshProviderModelQueries: (...args: unknown[]) => mockRefresh(...args),
 }));
 
 const provider = { authType: 'api-key', id: 'custom', name: 'Custom' } as unknown as Provider;
@@ -77,7 +73,6 @@ describe('saved model settings write each change', () => {
       body: { name: 'Renamed' },
       params: { uniqueModelId: model.id },
     });
-    expect(mockRefresh).toHaveBeenCalledWith(expect.anything());
   });
 
   it('rejects an output limit that does not fit the context window without writing', async () => {

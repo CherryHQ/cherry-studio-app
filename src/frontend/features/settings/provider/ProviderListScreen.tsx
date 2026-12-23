@@ -148,12 +148,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
     resource: '/providers',
   });
 
-  const updateProviderEnabledMutation = useMutation('PATCH', '/providers/:id', {
-    refresh: ({ args }) =>
-      args
-        ? ['/providers', '/providers/page', `/providers/${args.params.id}`]
-        : ['/providers', '/providers/page'],
-  });
+  const updateProviderEnabledMutation = useMutation('PATCH', '/providers/:id');
   const updateProviderEnabled = updateProviderEnabledMutation.trigger;
   const toggleProviderEnabled = useCallback(
     (provider: Provider, isEnabled: boolean) => {

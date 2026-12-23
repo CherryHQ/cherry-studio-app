@@ -34,9 +34,7 @@ export function useNewProviderConfiguration() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const providerAvatars = useProviderAvatarActions();
-  const createProviderMutation = useMutation('POST', '/providers', {
-    refresh: ['/providers', '/providers/page'],
-  });
+  const createProviderMutation = useMutation('POST', '/providers');
   const [isCreating, setIsCreating] = useState(false);
   const draft = useProviderConfigurationDraft({
     createInitialValues: createEmptyProviderConfigurationValues,

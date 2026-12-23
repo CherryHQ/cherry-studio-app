@@ -7,7 +7,7 @@ import {
   Badge,
   DirectoryList,
 } from '@cherrystudio/ui/components';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,6 +25,7 @@ import {
   useInlineSearch,
 } from '@/frontend/components/InlineSearch';
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
 
 const CUSTOM_PROVIDER_ITEM_ID = 'custom-provider' as const;
@@ -179,7 +180,7 @@ export function ProviderCatalogContent({
       };
     }, []),
   );
-  const queryClient = useQueryClient();
+  const { importPreset } = useProviderActions();
   const { toast } = useToast();
   const providers = useBackendModule('providers');
   const catalogQuery = useQuery({
@@ -220,16 +221,11 @@ export function ProviderCatalogContent({
     else router.replace({ pathname: '/settings/provider/new', params: { returnTo } });
   }, [intent, returnTo, router]);
   const importMutation = useMutation({
-    mutationFn: providers.importPreset,
+    mutationFn: importPreset,
     onError: () => {
       toast.show({ label: t('settings.provider.catalog.importFailed'), variant: 'danger' });
     },
-    onSuccess: async (provider) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
-      ]);
+    onSuccess: (provider) => {
       if (isFocusedRef.current) openProviderSetup(provider);
     },
   });

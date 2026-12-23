@@ -4,7 +4,6 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useMutation } from '@/frontend/data';
-import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
 import type { UpdateModelDto } from '@/shared/data/api/schemas/models';
 import { ENDPOINT_TYPE, type Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -81,7 +80,6 @@ export function useSavedModelSettings(
       try {
         const saved = await mutation.trigger({ body: patch, params: { uniqueModelId: model.id } });
         queryClient.setQueryData(queryKeys.models.detail(model.id), saved);
-        void refreshProviderModelQueries(queryClient);
         return undefined;
       } catch {
         const message = t('settings.provider.models.detail.saveFailed');

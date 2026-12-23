@@ -1,21 +1,10 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { queryKeys, useMutation } from '@/frontend/data';
-import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
-import {
-  dataApiCollectionFilters,
-  removeItemsFromInfiniteData,
-  restoreQuerySnapshot,
-  updateQueriesOptimistically,
-} from '@/frontend/data/utils/optimisticQueryUpdate';
-import type { CursorPaginationResponse } from '@/shared/data/api/types';
+import { useDeleteProvider } from '@/frontend/data/providers/useDeleteProvider';
 import type { Provider } from '@/shared/data/types/provider';
-
-type ProviderListData = InfiniteData<CursorPaginationResponse<Provider>, string | undefined>;
 
 type UseProviderDeletionOptions = {
   dismissOnDeleteRequest?: boolean;
@@ -35,43 +24,7 @@ export function useProviderDeletion({
   const router = useRouter();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const deleteProviderMutation = useMutation('DELETE', '/providers/:id', {
-    onMutate: async (variables) => {
-      const providerIdToDelete = variables?.params.id;
-      const providers = await updateQueriesOptimistically<Provider[]>(
-        queryClient,
-        dataApiCollectionFilters('/providers'),
-        (current) => current?.filter((item) => item.id !== providerIdToDelete),
-      );
-      const providerPages = await updateQueriesOptimistically<ProviderListData>(
-        queryClient,
-        dataApiCollectionFilters('/providers/page'),
-        (current) =>
-          removeItemsFromInfiniteData(
-            current,
-            new Set(providerIdToDelete ? [providerIdToDelete] : []),
-          ),
-      );
-
-      return { providerPages, providers };
-    },
-    onError: (_error, _variables, context) => {
-      restoreQuerySnapshot(queryClient, context?.providerPages);
-      restoreQuerySnapshot(queryClient, context?.providers);
-    },
-    onSuccess: async (_result, variables) => {
-      if (variables) {
-        queryClient.removeQueries({ queryKey: [`/providers/${variables.params.id}`] });
-        await Promise.all([
-          refreshProviderModelQueries(queryClient),
-          queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
-        ]);
-      }
-    },
-    refresh: ['/providers', '/providers/page'],
-  });
-  const deleteProvider = deleteProviderMutation.trigger;
+  const { trigger: deleteProvider, isLoading: isDeleting } = useDeleteProvider();
   const requestDelete = useCallback(
     (provider: Provider) => {
       alert.confirm({
@@ -101,7 +54,7 @@ export function useProviderDeletion({
   );
 
   return {
-    isDeleting: deleteProviderMutation.isLoading,
+    isDeleting,
     requestDelete,
   };
 }

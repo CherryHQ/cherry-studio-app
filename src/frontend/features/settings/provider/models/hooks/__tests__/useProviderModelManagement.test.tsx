@@ -46,9 +46,6 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
     },
   }),
 }));
-jest.mock('@/frontend/data/providers/refreshProviderModelQueries', () => ({
-  refreshProviderModelQueries: async () => undefined,
-}));
 
 describe('model management deletion', () => {
   let renderer: ReactTestRenderer;

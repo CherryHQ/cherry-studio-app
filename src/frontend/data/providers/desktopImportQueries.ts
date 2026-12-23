@@ -1,7 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-import type { ProvidersModule } from '@/shared/contracts';
-
 import { queryKeys } from '../queryKeys';
 
 const DESKTOP_CONNECTION_ROOT = '/desktop-connections';
@@ -13,23 +11,6 @@ function matchesQueryRoot(queryKey: readonly unknown[], roots: readonly string[]
     typeof root === 'string' &&
     roots.some((prefix) => root === prefix || root.startsWith(`${prefix}/`))
   );
-}
-
-/** Setup, inline sync and automatic provisioning expose the same committed enablement. */
-export async function enableProvider(
-  providers: Pick<ProvidersModule, 'enable'>,
-  queryClient: QueryClient,
-  providerId: string,
-) {
-  const provider = await providers.enable(providerId);
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: queryKeys.providers.detail(providerId) }),
-    queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
-    queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
-    queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
-    queryClient.invalidateQueries({ queryKey: queryKeys.models.list() }),
-  ]);
-  return provider;
 }
 
 /** Invalidates desktop connection reads and provider/model catalogs after a desktop import. */

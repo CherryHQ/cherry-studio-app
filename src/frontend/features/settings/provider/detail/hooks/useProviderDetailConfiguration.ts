@@ -1,9 +1,9 @@
 import { useToast } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { queryKeys, useBackendModule, useMutation } from '@/frontend/data';
+import { useBackendModule, useMutation } from '@/frontend/data';
+import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
 import type {
   ProviderAddress,
   ProviderConfigurationValue,
@@ -36,7 +36,7 @@ export function useProviderDetailConfiguration({
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const queryClient = useQueryClient();
+  const { importPreset } = useProviderActions();
   const providersModule = useBackendModule('providers');
   const saved = useSavedProviderConfiguration(providerId);
   const patchProviderMutation = useMutation('PATCH', '/providers/:id');
@@ -57,21 +57,6 @@ export function useProviderDetailConfiguration({
     lookupError.code === ErrorCode.NOT_FOUND,
   );
 
-  const invalidateProviderQueries = useCallback(
-    async (id: string) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.detail(id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.apiKeys(id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.authConfig(id) }),
-      ]);
-      await saved.providerQuery.refetch();
-    },
-    [queryClient, saved.providerQuery],
-  );
-
   const ensurePresetImported = useCallback(async (): Promise<Provider | null> => {
     if (saved.provider) return saved.provider;
     if (importedProvider) return importedProvider;
@@ -79,10 +64,9 @@ export function useProviderDetailConfiguration({
 
     setIsImporting(true);
     try {
-      importPromiseRef.current ??= providersModule.importPreset(presetId);
+      importPromiseRef.current ??= importPreset(presetId);
       const created = await importPromiseRef.current;
       setImportedProvider(created);
-      await invalidateProviderQueries(created.id);
       return created;
     } catch {
       toast.show({ label: t('settings.provider.catalog.importFailed'), variant: 'danger' });
@@ -91,15 +75,7 @@ export function useProviderDetailConfiguration({
       importPromiseRef.current = null;
       setIsImporting(false);
     }
-  }, [
-    importedProvider,
-    invalidateProviderQueries,
-    presetId,
-    providersModule,
-    saved.provider,
-    t,
-    toast,
-  ]);
+  }, [importedProvider, importPreset, presetId, saved.provider, t, toast]);
 
   const importAndPatch = useCallback(
     async (buildUpdates: (provider: Provider) => UpdateProviderInput | null): Promise<boolean> => {
@@ -113,7 +89,6 @@ export function useProviderDetailConfiguration({
           return false;
         }
         await patchProviderMutation.trigger({ body: updates, params: { id: created.id } });
-        await invalidateProviderQueries(created.id);
         return true;
       } catch {
         toast.show({ label: t('settings.provider.apiService.saveFailed'), variant: 'danger' });
@@ -122,7 +97,7 @@ export function useProviderDetailConfiguration({
         setIsImporting(false);
       }
     },
-    [ensurePresetImported, invalidateProviderQueries, patchProviderMutation, t, toast],
+    [ensurePresetImported, patchProviderMutation, t, toast],
   );
 
   const virtualValue = useMemo<ProviderConfigurationValue | undefined>(() => {

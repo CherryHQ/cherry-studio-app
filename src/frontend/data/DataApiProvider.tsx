@@ -4,6 +4,7 @@ import { createContext, type PropsWithChildren, use, useEffect } from 'react';
 import type { SkillsModule } from '@/shared/contracts/skills';
 import type { ApiClient } from '@/shared/data/api/types';
 
+import { refreshCatalogChanges } from './providers/catalogChanges';
 import { isSkillQuery } from './queryKeys/skills';
 import { useSkillQueryRefresh } from './useSkillQueryRefresh';
 
@@ -37,7 +38,16 @@ export function DataApiProvider({ children, dataApi, skills }: DataApiProviderPr
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = dataApi.subscribeChanges?.((changedPaths) => {
+      const catalog = changedPaths.includes('/models') || changedPaths.includes('/providers');
+      const catalogPaths: string[] = [];
       for (const path of changedPaths) {
+        if (
+          catalog &&
+          /^\/(?:(?:models|providers)(?:\/.*)?|(?:agents|agent-sessions)(?:\/[^/]+)?)$/.test(path)
+        ) {
+          catalogPaths.push(path);
+          continue;
+        }
         if (isSkillQuery([path])) {
           queueSkillRefresh();
           continue;
@@ -46,6 +56,7 @@ export function DataApiProvider({ children, dataApi, skills }: DataApiProviderPr
         if (/^\/agent-sessions\/[^/]+\/messages$/.test(path))
           refreshedTranscripts.set(path, new Set());
       }
+      if (catalogPaths.length) refreshCatalogChanges(queryClient, catalogPaths);
       if (!paths.size) return;
       // Coalesce a burst without postponing refresh indefinitely during long tool loops.
       timer ??= setTimeout(() => {

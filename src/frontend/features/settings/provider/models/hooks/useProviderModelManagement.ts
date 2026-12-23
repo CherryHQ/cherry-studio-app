@@ -1,5 +1,4 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { usePreventRemove, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +10,6 @@ import {
 } from '@/frontend/components/ModelPicker';
 import { areAllSelected } from '@/frontend/components/Selection';
 import { useMutation } from '@/frontend/data';
-import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
 import { MODELS_DELETE_MAX_IDS } from '@/shared/data/api/schemas/models';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
@@ -25,7 +23,6 @@ export function useProviderModelManagement(
   const { alert } = useAlert();
   const { toast } = useToast();
   const router = useRouter();
-  const queryClient = useQueryClient();
   const { selections } = useModelSettingSelections();
   const deletion = useMutation('DELETE', '/models');
   const deleting = useRef(false);
@@ -105,8 +102,7 @@ export function useProviderModelManagement(
         setIsDeleting(true);
         void deletion
           .trigger({ query: { ids: targets.map((model) => model.id) } })
-          .then(async () => {
-            await refreshProviderModelQueries(queryClient);
+          .then(() => {
             setSelection(null);
             toast.show({
               label: t('settings.provider.models.management.deleted', { count: targets.length }),
@@ -114,8 +110,7 @@ export function useProviderModelManagement(
             });
             onDeleted?.();
           })
-          .catch(async (error: unknown) => {
-            await refreshProviderModelQueries(queryClient);
+          .catch((error: unknown) => {
             toast.show({
               label:
                 error &&

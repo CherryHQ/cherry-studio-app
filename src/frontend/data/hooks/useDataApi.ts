@@ -26,6 +26,7 @@ import type {
 } from '@/shared/data/api/types';
 
 import { useApiClient } from '../DataApiProvider';
+import { afterCatalogWrite } from '../providers/catalogChanges';
 
 type DataApiQueryKey = readonly [string] | readonly [string, unknown];
 type MutationMethod = 'DELETE' | 'PATCH' | 'POST' | 'PUT';
@@ -184,7 +185,10 @@ export function useMutation<
         path,
         args?.params as Record<string, string | number> | undefined,
       );
-      return request(dataApi, method, resolvedPath as ConcreteApiPaths, args);
+      const write = request(dataApi, method, resolvedPath as ConcreteApiPaths, args);
+      return /^\/(?:models|providers)(?:\/|$)/.test(path)
+        ? afterCatalogWrite(queryClient, write)
+        : write;
     },
     onError: (error, variables, context) => options?.onError?.(error, variables, context),
     onMutate: options?.onMutate,
