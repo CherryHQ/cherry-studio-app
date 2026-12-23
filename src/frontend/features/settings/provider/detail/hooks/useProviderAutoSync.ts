@@ -4,16 +4,12 @@ import { useCallback, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
-import { useModelActions, useProviderActions } from '@/frontend/data/providers/useCatalogActions';
+import { useModelActions } from '@/frontend/data/providers/useCatalogActions';
 import { useProviderRegistryRefresh } from '@/frontend/data/providers/useProviderRegistryRefresh';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
-import {
-  AUTO_SYNC_COOLDOWN_MS,
-  classifyAutoSyncPullError,
-  selectInitialModelsToAutoAdd,
-} from '../utils/providerDetailAutoSync';
+import { AUTO_SYNC_COOLDOWN_MS, classifyAutoSyncPullError } from '../utils/providerDetailAutoSync';
 
 export type ProviderAutoSyncResult = {
   authError: boolean;
@@ -54,7 +50,7 @@ export function useProviderAutoSync({
   const { t } = useTranslation();
   const { toast } = useToast();
   const modelsModule = useBackendModule('models');
-  const { enableProvider } = useProviderActions();
+  const setup = useBackendModule('modelSetup');
   const { reconcile } = useModelActions();
   const queryClient = useQueryClient();
   const provisionSession = useId();
@@ -90,29 +86,11 @@ export function useProviderAutoSync({
     enabled: shouldRunPull,
     queryFn: async ({ signal }) => {
       try {
-        const result = await modelsModule.pull(providerId, signal);
+        const result = needsInitialProvision
+          ? await setup.provisionProvider(providerId, signal)
+          : await modelsModule.pull(providerId, signal);
         signal.throwIfAborted();
-        let staleModels: Model[] = [];
-
-        if (result.status === 'changes') {
-          staleModels = result.preview.missing;
-          if (needsInitialProvision && result.preview.added.length > 0) {
-            const toAdd = selectInitialModelsToAutoAdd(result.preview.added);
-            if (toAdd.length > 0) {
-              await reconcile(providerId, { toAdd, toRemove: [] });
-            }
-          }
-        }
-
-        signal.throwIfAborted();
-        if (needsInitialProvision && provider && !provider.isEnabled) {
-          try {
-            await enableProvider(providerId);
-          } catch {
-            // Leave provider disabled silently if backend preconditions (e.g. no-models) aren't met yet.
-          }
-        }
-
+        const staleModels = result.status === 'changes' ? result.preview.missing : [];
         const synced = { authError: false, staleModels, status: 'synced' } as const;
         if (needsInitialProvision) {
           queryClient.setQueryData(passiveQueryKey, synced);

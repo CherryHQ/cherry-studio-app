@@ -214,6 +214,26 @@ export function createBackend(
       },
     });
   });
+  const getModelSetup = deferModule(() => {
+    const {
+      createModelSetupModule,
+    }: typeof import('@/backend/services/models/createModelSetupModule') = require('@/backend/services/models/createModelSetupModule');
+    return createModelSetupModule({
+      agents: services.agentData,
+      store: services.model,
+      providerData: services.provider,
+      models: getModels(),
+      providers: getProviders(),
+      finish: (modelId) =>
+        services.preference.setMultiple(
+          {
+            'agent.default_model_id': modelId,
+            'app.onboarding.status': 'completed',
+          },
+          { optimistic: false },
+        ),
+    });
+  });
   const getDiagnostics = deferModule(() => {
     const {
       createDiagnosticAgent,
@@ -954,6 +974,7 @@ export function createBackend(
       mcp: createLazyServicePort<Backend['mcp']>(() => services.mcpRuntime),
       miniApps: createLazyServicePort<Backend['miniApps']>(getMiniApps),
       models: createLazyServicePort<Backend['models']>(getModels),
+      modelSetup: createLazyServicePort<Backend['modelSetup']>(getModelSetup),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),
       get plugins() {
