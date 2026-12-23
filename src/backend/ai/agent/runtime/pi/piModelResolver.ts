@@ -249,7 +249,7 @@ export function createPiModelResolver(
         provider.authMethods?.includes('oauth') &&
         !provider.authMethods.includes('api-key')
       ) {
-        throw new ProviderAccountError('authorization');
+        throw new ProviderAccountError('authorization', { detail: 'not_signed_in' });
       }
       const adapter = oauthModel
         ? resolvePiApiAdapter(

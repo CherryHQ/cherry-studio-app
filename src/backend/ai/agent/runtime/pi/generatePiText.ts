@@ -2,6 +2,7 @@ import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
 import { normalizeAiError } from '@/backend/ai/normalizeAiError';
 import { raceAbort } from '@/backend/utils/raceAbort';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import type { RuntimeTextGenerator } from '../types';
@@ -183,7 +184,11 @@ export async function generatePiText(
       requestId,
       providerId: request.model.providerId,
       modelId: request.model.modelId,
-      ...piModelErrorAttributes(failure, failureStage),
+      ...(error instanceof ProviderAccountError ? { error } : {}),
+      ...piModelErrorAttributes(
+        error instanceof ProviderAccountError ? error : failure,
+        failureStage,
+      ),
     });
     // oxlint-disable-next-line preserve-caught-error -- Raw provider errors can contain OAuth tokens.
     throw new Error(failure.message, { cause: failure });

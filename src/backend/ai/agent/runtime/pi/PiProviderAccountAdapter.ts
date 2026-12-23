@@ -20,6 +20,7 @@ import { providerAccountError } from '@/backend/services/providers/account/provi
 import { createPkceChallenge } from '@/backend/utils/oauth';
 import {
   ProviderAccountError,
+  readProviderAccountErrorDiagnostic,
   type ProviderAccountIdentity,
   type ProviderAccountStatus,
   type ProviderSignInInteraction,
@@ -133,7 +134,12 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
       const credential = await attempt.catch((error: unknown) => {
         const failure = piProviderAccountError(error);
         // A rejected new attempt does not establish that the previous session expired.
-        throw failure.reason === 'authorization' ? new ProviderAccountError('request') : failure;
+        throw failure.reason === 'authorization'
+          ? new ProviderAccountError('request', {
+              detail: 'sign_in_rejected',
+              statusCode: readProviderAccountErrorDiagnostic(failure)?.statusCode,
+            })
+          : failure;
       });
       signal.throwIfAborted();
       await this.credentials(provider, id).modify(id, async () => credential, { signal });
@@ -145,7 +151,8 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
     if (!id) return undefined;
     return this.operation(provider.id, signal, async (operationSignal) => {
       const identity = await this.providers!.get(provider.id);
-      if (getPiOAuthProviderId(identity) !== id) throw new ProviderAccountError('configuration');
+      if (getPiOAuthProviderId(identity) !== id)
+        throw new ProviderAccountError('configuration', { detail: 'provider_mismatch' });
       const store = this.credentials(identity, id);
       const result = await resolveProviderAuth(
         { id, auth: { oauth: getFlows()[id] } },
@@ -209,10 +216,11 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
           });
           options?.signal?.throwIfAborted();
           if (!next) return current;
-          if (next.type !== 'oauth') throw new ProviderAccountError('configuration');
+          if (next.type !== 'oauth')
+            throw new ProviderAccountError('configuration', { detail: 'invalid_credential_type' });
           const latest = await this.providers!.get(provider.id);
           if (latest.createdAt !== provider.createdAt || getPiOAuthProviderId(latest) !== id) {
-            throw new ProviderAccountError('cancelled');
+            throw new ProviderAccountError('cancelled', { detail: 'provider_mismatch' });
           }
           await providerAccountStorage.writePiAccount(provider.id, {
             definitionId: id,
@@ -247,7 +255,7 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
     callerSignal: AbortSignal | undefined,
     fn: (signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
-    if (this.stopped) throw new ProviderAccountError('cancelled');
+    if (this.stopped) throw new ProviderAccountError('cancelled', { detail: 'stopped' });
     const controller = new AbortController();
     const active = this.operations.get(providerId) ?? new Set<AbortController>();
     this.operations.set(providerId, active);
@@ -265,7 +273,7 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
         this.work.delete(work);
       }
     } catch (error) {
-      if (signal.aborted) throw new ProviderAccountError('cancelled');
+      if (signal.aborted) throw new ProviderAccountError('cancelled', { detail: 'aborted' });
       throw piProviderAccountError(error);
     } finally {
       active.delete(controller);
@@ -275,7 +283,7 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
 
   private lock<T>(providerId: string, fn: () => Promise<T>): Promise<T> {
     const result = (this.tails.get(providerId) ?? Promise.resolve()).then(() => {
-      if (this.stopped) throw new ProviderAccountError('cancelled');
+      if (this.stopped) throw new ProviderAccountError('cancelled', { detail: 'stopped' });
       return fn();
     });
     const tail = result.catch(() => undefined);
@@ -294,6 +302,7 @@ function piProviderAccountError(error: unknown): ProviderAccountError {
     if (cause instanceof ProviderAccountError) return cause;
     if (isHttpError(cause)) {
       if (cause.kind === 'http') return providerAccountError(cause);
+      const statusCode = cause.status;
       return new ProviderAccountError(
         cause.kind === 'cancelled'
           ? 'cancelled'
@@ -302,14 +311,29 @@ function piProviderAccountError(error: unknown): ProviderAccountError {
             : cause.kind === 'internal'
               ? 'configuration'
               : 'request',
+        {
+          detail:
+            cause.kind === 'cancelled'
+              ? 'http_cancelled'
+              : cause.kind === 'network'
+                ? 'http_network'
+                : cause.kind === 'timeout'
+                  ? 'http_timeout'
+                  : cause.kind === 'internal'
+                    ? 'http_internal'
+                    : 'http_error',
+          ...(statusCode !== undefined ? { statusCode } : {}),
+        },
       );
     }
-    if (cause instanceof TypeError) return new ProviderAccountError('network');
+    if (cause instanceof TypeError)
+      return new ProviderAccountError('network', { detail: 'type_error' });
     if (!(cause instanceof Error) || !cause.cause) break;
     cause = cause.cause;
   }
   return new ProviderAccountError(
     error instanceof ModelsError && error.code === 'auth' ? 'storage' : 'request',
+    error instanceof ModelsError && error.code === 'auth' ? { detail: 'auth_storage' } : undefined,
   );
 }
 
@@ -320,5 +344,5 @@ function requireBrowserUrl(value: string) {
   } catch {
     /* Invalid URLs never reach the browser. */
   }
-  throw new ProviderAccountError('configuration');
+  throw new ProviderAccountError('configuration', { detail: 'invalid_auth_url' });
 }
