@@ -7,10 +7,10 @@ import type { AgentRuntime, RuntimeTextGenerator } from '@/backend/ai/agent/runt
 import type { LanguageServingSupport } from '@/backend/ai/provider/systemModelSupport';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import type { DataApiDependencies } from '@/backend/data/api/handlers/apiHandlers';
 import type { SystemModelSupportFilter } from '@/backend/data/api/handlers/models';
+import type { DataApiDependencies } from '@/backend/data/api/registry';
 import type { DbService } from '@/backend/data/db/DbService';
-import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
+import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
 import type { BackupRuntime } from '@/backend/services/backup';
 import type { BrowserRuntime } from '@/backend/services/browser';
 import type {
@@ -132,7 +132,7 @@ export function createBackend(
   const getExportFiles = deferModule(() => {
     const {
       FileEntryService,
-    }: typeof import('@/backend/data/services/FileEntryService') = require('@/backend/data/services/FileEntryService');
+    }: typeof import('@/backend/data/services/fileEntry') = require('@/backend/data/services/fileEntry');
     return new FileEntryService(dbService);
   });
   let desktopConnections: DesktopConnectionRuntime | undefined;
@@ -321,7 +321,7 @@ export function createBackend(
   const getProviders = deferModule(() => {
     const {
       providerRegistryService,
-    }: typeof import('@/backend/data/services/ProviderRegistryService') = require('@/backend/data/services/ProviderRegistryService');
+    }: typeof import('@/backend/data/services/providerRegistry') = require('@/backend/data/services/providerRegistry');
     const {
       createProvidersModule,
     }: typeof import('@/backend/services/providers/createProvidersModule') = require('@/backend/services/providers/createProvidersModule');
@@ -605,7 +605,7 @@ export function createBackend(
     }: typeof import('@/bootstrap/composition/createMiniAppHostCapabilities') = require('@/bootstrap/composition/createMiniAppHostCapabilities');
     const {
       mcpServerService,
-    }: typeof import('@/backend/data/services/McpServerService') = require('@/backend/data/services/McpServerService');
+    }: typeof import('@/backend/data/services/mcpServer') = require('@/backend/data/services/mcpServer');
     const {
       paintingFileStorage,
     }: typeof import('@/backend/services/paintings/paintingFileStorage') = require('@/backend/services/paintings/paintingFileStorage');

@@ -8,7 +8,7 @@ import { installTestHost } from '@/backend/core/application/testHost';
 import { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import type { Database } from '@/backend/data/db/DbService';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
-import { JobService } from '@/backend/data/services/JobService';
+import { JobService } from '@/backend/data/services/job';
 
 import { JobRuntime, type JobRuntimeOptions } from '../JobRuntime';
 import type { EnqueueOptions, JobHandle, JobHandler } from '../types';

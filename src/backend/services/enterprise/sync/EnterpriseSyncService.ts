@@ -18,7 +18,7 @@ import {
   appStateTable,
   ENTERPRISE_SYNC_STATE_KEY,
 } from '@/backend/data/db/schemas';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import {
   deriveSkillProfile,
   readSkillArchive,

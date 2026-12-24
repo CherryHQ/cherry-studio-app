@@ -3,9 +3,9 @@ import { Directory, File } from 'expo-file-system';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import { createOrderedUuid } from '@/backend/data/db/schemas';
 import { publishFileEntryChanges } from '@/backend/data/fileEntryChanges';
-import type { FileEntryService } from '@/backend/data/services/FileEntryService';
+import type { FileEntryService } from '@/backend/data/services/fileEntry';
 import { storageDirectory } from '@/backend/data/storage/storagePaths';
-import type { ResolvedFile } from '@/shared/contracts';
+import type { ResolvedFile } from '@/shared/contracts/file';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   FALLBACK_MEDIA_TYPE,

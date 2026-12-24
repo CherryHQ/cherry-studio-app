@@ -19,8 +19,8 @@ import type {
   AiUsageCaptureContext,
   CommittedAiInvocationUsage,
   RecordAiInvocationInput,
-} from '../AiUsageRecordService';
-import { AiUsageRecordService } from '../AiUsageRecordService';
+} from '../aiUsageRecord';
+import { AiUsageRecordService } from '../aiUsageRecord';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
 

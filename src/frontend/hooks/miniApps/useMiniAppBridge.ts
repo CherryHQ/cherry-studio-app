@@ -16,7 +16,7 @@ import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 import { readClipboard, useClipboard } from '@/frontend/hooks/useClipboard';
 import { usePageVisibility } from '@/frontend/hooks/usePageVisibility';
 import { useI18n } from '@/frontend/i18n';
-import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApp';
+import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApps';
 import { filenameExtension } from '@/shared/data/types/file';
 import {
   MINI_APP_LIMITS,

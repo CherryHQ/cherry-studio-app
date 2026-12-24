@@ -26,13 +26,13 @@ import {
   aiUsageRecordService,
   type AiUsageCaptureContext,
   type AiUsageRecordService,
-} from '@/backend/data/services/AiUsageRecordService';
-import type { ModelService } from '@/backend/data/services/ModelService';
+} from '@/backend/data/services/aiUsageRecord';
+import type { ModelService } from '@/backend/data/services/model';
+import type { ProviderService } from '@/backend/data/services/provider';
 import {
   providerRegistryService,
   type ProviderRegistryService,
-} from '@/backend/data/services/ProviderRegistryService';
-import type { ProviderService } from '@/backend/data/services/ProviderService';
+} from '@/backend/data/services/providerRegistry';
 import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/svgDownloadFormat';
 import { decodeManagedUtf8 } from '@/backend/services/file/utf8Text';
 import { modelService } from '@/backend/services/providers/modelData';

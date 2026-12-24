@@ -1,7 +1,8 @@
 import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
-import { ModelPullError, ProviderSetupError } from '@/shared/contracts';
+import { ModelPullError } from '@/shared/contracts/models';
+import { ProviderSetupError } from '@/shared/contracts/providers';
 
 import { isVertexAuthConfigured } from '../../components/ProviderConfiguration/utils/providerVertexAuth';
 

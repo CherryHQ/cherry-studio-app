@@ -45,7 +45,7 @@ import {
   jobService as hostJobService,
   type JobService,
   type TerminalJobStatus,
-} from '@/backend/data/services/JobService';
+} from '@/backend/data/services/job';
 import type {
   KeepAliveLease,
   KeepAliveSource,

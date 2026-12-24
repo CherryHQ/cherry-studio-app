@@ -4,12 +4,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { strToU8, zipSync } from 'fflate';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import { PreferenceService } from '@/backend/data/PreferenceService';
+import { PreferenceService } from '@/backend/data/preference';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import {
   AgentGlobalSkillService,
   type SkillInstallRecord,
-} from '@/backend/data/services/AgentGlobalSkillService';
+} from '@/backend/data/services/agentGlobalSkill';
 import { agentService } from '@/backend/services/agents/agentData';
 import type { HttpClient } from '@/backend/services/http';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';

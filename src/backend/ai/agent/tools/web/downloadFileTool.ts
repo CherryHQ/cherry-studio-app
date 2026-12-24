@@ -1,6 +1,6 @@
 import * as z from 'zod';
 
-import { fileEntryService } from '@/backend/data/services/FileEntryService';
+import { fileEntryService } from '@/backend/data/services/fileEntry';
 import { createInternalEntryWithPreview } from '@/backend/services/file/filePreviewStorage';
 import {
   detectOfficeDownloadFormat,

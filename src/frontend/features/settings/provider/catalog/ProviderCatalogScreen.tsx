@@ -27,7 +27,7 @@ import {
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
 import { useI18n } from '@/frontend/i18n';
-import type { ProviderCatalogEntry } from '@/shared/contracts';
+import type { ProviderCatalogEntry } from '@/shared/contracts/providers';
 
 const CUSTOM_PROVIDER_ITEM_ID = 'custom-provider' as const;
 const EMPTY_CATALOG_ENTRIES: ProviderCatalogEntry[] = [];

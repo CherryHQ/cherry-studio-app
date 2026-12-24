@@ -10,13 +10,14 @@
 
 import { BUILT_IN_SKILL_NAMES, type BuiltInSkillName } from '@cherrystudio/mobile-skills';
 
-import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
-import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import {
   estimateAutoTextTokens,
   hasEligibleAutoModelCandidate,
   mapReasoningEffortToAutoPreference,
-} from '@/backend/services/cloud/autoModelRouter';
+} from '@/backend/ai/agent/autoModel';
+import type { AutoModelRoutingInput } from '@/backend/ai/agent/autoModel';
+import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
+import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
 import {
   AgentProtocolError,
@@ -29,7 +30,6 @@ import {
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
-import type { AutoModelRoutingInput } from '@/shared/contracts/cloudAutoRouter';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';

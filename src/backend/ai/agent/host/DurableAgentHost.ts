@@ -2,15 +2,12 @@ import { ReasoningEffortOptionSchema } from '@cherrystudio/universal/types/aiSdk
 import { v7 as uuidv7 } from 'uuid';
 import { ZodError, z } from 'zod';
 
+import { computeNextAutoModelChoice, readAutoModelMetadata } from '@/backend/ai/agent/autoModel';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type {
   BackgroundReplyLifecycle,
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply';
-import {
-  computeNextAutoModelChoice,
-  readAutoModelMetadata,
-} from '@/backend/services/cloud/autoModelRouter';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';

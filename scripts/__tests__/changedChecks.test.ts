@@ -272,9 +272,11 @@ describe('planChangedChecks', () => {
   });
 
   it.each([
-    'src/shared/contracts/diagnostics.ts',
+    'src/shared/contracts/index.ts',
+    'src/shared/contracts/README.md',
+    'src/shared/contracts/diagnostics/index.ts',
     'src/shared/data/preference/preferenceNormalizers.ts',
-  ])('runs the registry integrity check when cache constant source %s changes', (filePath) => {
+  ])('runs the registry integrity check when contract or cache source %s changes', (filePath) => {
     const plan = planChangedChecks([{ path: filePath, exists: true }]);
 
     expect(plan.specialized.registries).toBe(true);

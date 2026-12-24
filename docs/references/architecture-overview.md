@@ -79,8 +79,8 @@ that knows when the operation succeeded and whether repeating it is safe.
 | Task | Start here | What decides the result |
 | --- | --- | --- |
 | Read or change a saved resource | [Data API](./data/README.md) via `useQuery`, `useInfiniteQuery` or `useMutation` | Backend handlers read and commit local records. Frontend queries cache the projection. |
-| Change a setting | [`usePreference` or `useMultiplePreferences`](../../src/frontend/data/hooks/usePreference.ts) | [PreferenceService](../../src/backend/data/PreferenceService.ts) persists changes and notifies subscribers, including rollback on failed optimistic writes. |
-| Coordinate a user action across services | `useBackendModule(key)` with a [workflow key](../../src/shared/contracts/backend.ts) | The [owning module](../../src/shared/contracts/README.md) validates current state and returns a result, event or session. |
+| Change a setting | [`usePreference` or `useMultiplePreferences`](../../src/frontend/data/hooks/usePreference.ts) | [PreferenceService](../../src/backend/data/preference/index.ts) persists changes and notifies subscribers, including rollback on failed optimistic writes. |
+| Coordinate a user action across services | `useBackendModule(key)` with a [workflow key](../../src/shared/contracts/index.ts) | The [owning module](../../src/shared/contracts/README.md) validates current state and returns a result, event or session. |
 | Call a remote API or integrate a fetch-based SDK | [HTTP transport](../../src/backend/services/http/README.md) | The service owns destination, authorization, response validation and retry. Use `createHttpClient` or `createFetchBridge` for finite responses. |
 | Transfer a file with progress | [Native download](../../src/backend/services/download/README.md) | The transfer owner handles cancellation and integrity checks before publishing the file. |
 | Send a local chat turn or run tools | [Agent Host](./agent/README.md) | Cherry persists the transcript. Pi handles unfinished execution. Leaving the page releases observation. |

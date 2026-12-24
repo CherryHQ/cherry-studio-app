@@ -180,7 +180,7 @@ coverage against the assigned desktop/mobile instances.
 
 - Assembly: [createBackend](../../../src/bootstrap/composition/createBackend.ts),
   [service registry](../../../src/backend/core/application/serviceRegistry.ts),
-  [Backend contract](../../../src/shared/contracts/backend.ts).
+  [Backend contract](../../../src/shared/contracts/index.ts).
 - Consumption: [Conversation module](../../../src/frontend/appShell/conversation/README.md),
   [shared contract](../../../src/frontend/appShell/conversation/contracts.ts),
   [remote contract](../../../src/frontend/appShell/conversation/remote/remoteContracts.ts),

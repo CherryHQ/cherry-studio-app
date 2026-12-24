@@ -1,4 +1,4 @@
-import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import { callableCloudModels } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { parseAnydocDocument } from '@/backend/services/file/anydocParser';

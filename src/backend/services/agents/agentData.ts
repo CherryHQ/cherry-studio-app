@@ -1,7 +1,7 @@
 import { application } from '@/backend/core/application/Application';
 import type { DbService } from '@/backend/data/db/DbService';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { AgentService } from '@/backend/data/services/AgentService';
+import type { PreferenceService } from '@/backend/data/preference';
+import { AgentService } from '@/backend/data/services/agent';
 import { modelService } from '@/backend/services/providers/modelData';
 import {
   CLOUD_PROVIDER_ID,

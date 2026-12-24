@@ -1,4 +1,4 @@
-import { pluginAuthorizationService } from '@/backend/data/services/PluginAuthorizationService';
+import { pluginAuthorizationService } from '@/backend/data/services/pluginAuthorization';
 import type { TraceRecorder } from '@/backend/utils/diagnosticTrace';
 import { PluginError } from '@/shared/contracts/plugins';
 import type { PluginConnectionStatus } from '@/shared/data/types/plugin';

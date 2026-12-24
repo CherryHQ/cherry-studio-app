@@ -10,9 +10,9 @@ import { installProviderRegistryTestSnapshot } from '@/backend/data/services/pro
 import { DEFAULT_INITIAL_AGENT_AVATAR } from '@/shared/data/types/agent';
 
 import { subscribeDataApiChanges } from '../../dataApiChanges';
-import type { PreferenceService } from '../../PreferenceService';
-import { agentGlobalSkillService } from '../AgentGlobalSkillService';
-import { providerRegistryService } from '../ProviderRegistryService';
+import type { PreferenceService } from '../../preference';
+import { agentGlobalSkillService } from '../agentGlobalSkill';
+import { providerRegistryService } from '../providerRegistry';
 import { agentService } from './_testAgentService';
 import { applyMigrations } from './_testDb';
 

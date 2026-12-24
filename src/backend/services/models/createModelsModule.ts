@@ -8,13 +8,10 @@ import type {
   ModelsModule,
   ReconcileModelsInput,
   ReconcileModelsResult,
-} from '@/shared/contracts';
-import {
-  ModelPullError,
-  ModelPullTimeoutError,
-  ProviderSetupError,
-  ProviderAccountError,
-} from '@/shared/contracts';
+} from '@/shared/contracts/models';
+import { ModelPullError, ModelPullTimeoutError } from '@/shared/contracts/models';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
+import { ProviderSetupError } from '@/shared/contracts/providers';
 import type { AddModelInput, ModelListQuery } from '@/shared/data/api/schemas/models';
 import { createUniqueModelId, type Model, type UniqueModelId } from '@/shared/data/types/model';
 import type { ApiKeyEntry, AuthConfig, Provider } from '@/shared/data/types/provider';

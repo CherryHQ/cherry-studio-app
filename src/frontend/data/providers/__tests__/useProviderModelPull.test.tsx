@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import * as asyncAction from '@/frontend/utils/asyncAction';
-import { ModelPullTimeoutError } from '@/shared/contracts';
+import { ModelPullTimeoutError } from '@/shared/contracts/models';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 
 import { useProviderModelPull, type ProviderModelPullLoadResult } from '../useProviderModelPull';

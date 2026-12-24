@@ -1,8 +1,5 @@
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
-import type {
-  McpServerMutations,
-  McpServerService,
-} from '@/backend/data/services/McpServerService';
+import type { McpServerMutations, McpServerService } from '@/backend/data/services/mcpServer';
 import { mcpServerPaths } from '@/shared/data/api/mcpServerPaths';
 import { agentToolBindingsPath } from '@/shared/data/api/paths';
 import type { UpdateMcpServerDto } from '@/shared/data/api/schemas/mcpServers';

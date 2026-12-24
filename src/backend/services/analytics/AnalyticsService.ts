@@ -13,7 +13,7 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import { aiUsageRecordService } from '@/backend/data/services/AiUsageRecordService';
+import { aiUsageRecordService } from '@/backend/data/services/aiUsageRecord';
 import { isDataCollectionConsented } from '@/shared/utils/privacyConsent';
 
 import { localDateKey } from './analyticsActivity';

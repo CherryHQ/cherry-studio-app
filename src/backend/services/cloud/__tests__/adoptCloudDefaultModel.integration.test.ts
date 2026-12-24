@@ -26,7 +26,7 @@ import { cloudProviderSeed } from '@/backend/data/db/seeding/seeders/cloudProvid
 import { PreferenceSeeder } from '@/backend/data/db/seeding/seeders/PreferenceSeeder';
 import { PresetProviderSeeder } from '@/backend/data/db/seeding/seeders/PresetProviderSeeder';
 import { SeedRunner } from '@/backend/data/db/seeding/SeedRunner';
-import { PreferenceService } from '@/backend/data/PreferenceService';
+import { PreferenceService } from '@/backend/data/preference';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import { agentService } from '@/backend/services/agents/agentData';

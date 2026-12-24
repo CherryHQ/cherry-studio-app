@@ -17,7 +17,7 @@ import type { Database } from '@/backend/data/db/DbService';
 import type {
   AgentGlobalSkillService,
   SkillInstallRecord,
-} from '@/backend/data/services/AgentGlobalSkillService';
+} from '@/backend/data/services/agentGlobalSkill';
 import {
   type InstallSkillInput,
   type AdaptSkillInput,

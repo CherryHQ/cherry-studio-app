@@ -198,7 +198,7 @@ a runtime-wide compatibility policy rather than a provider or model capability.
 
 ## Special Providers
 
-The managed CherryAI subscription provider is selected by [`CLOUD_PROVIDER_ID`](../../../src/shared/contracts/cloud.ts).
+The managed CherryAI subscription provider is selected by [`CLOUD_PROVIDER_ID`](../../../src/shared/contracts/cloud/index.ts).
 [CloudRuntime](../../../src/backend/services/cloud/README.md#session-and-transport) checks model
 access and signs the final request for the current guest or member session. The selected model
 determines the Chat Completions or Anthropic Messages route. A provider's display name or

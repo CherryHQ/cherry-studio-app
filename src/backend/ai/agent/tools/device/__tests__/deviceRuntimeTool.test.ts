@@ -4,7 +4,7 @@ import type {
   DevicePermissionScope,
   PermissionStatuses,
   SystemPermissionState,
-} from '@/shared/contracts';
+} from '@/shared/contracts/permissions';
 
 import type { RuntimeJsonValue, RuntimeToolResult } from '../../../runtime';
 import { createDeviceRuntimeTool } from '../deviceRuntimeTool';

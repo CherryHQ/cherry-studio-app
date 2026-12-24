@@ -14,7 +14,7 @@ import {
   preferenceTable,
   userProviderTable,
 } from '@/backend/data/db/schemas';
-import { PreferenceService } from '@/backend/data/PreferenceService';
+import { PreferenceService } from '@/backend/data/preference';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import { HttpError } from '@/backend/services/http';

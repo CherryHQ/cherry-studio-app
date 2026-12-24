@@ -4,7 +4,7 @@ import type {
   SystemAction,
   SystemEntryModule,
   SystemSharedFile,
-} from '@/shared/contracts';
+} from '@/shared/contracts/systemEntry';
 
 import {
   getSystemIntegration,

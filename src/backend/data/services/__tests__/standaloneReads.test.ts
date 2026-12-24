@@ -3,12 +3,12 @@ import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import type { DbService } from '@/backend/data/db/DbService';
 
-import { agentGlobalSkillService } from '../AgentGlobalSkillService';
-import { agentSessionService } from '../AgentSessionService';
-import { agentToolBindingService } from '../AgentToolBindingService';
+import { agentGlobalSkillService } from '../agentGlobalSkill';
+import { agentSessionService } from '../agentSession';
+import { agentToolBindingService } from '../agentToolBinding';
 import { readDiagnosticDataState } from '../diagnosticDataState';
 import { readDiagnosticPluginState } from '../diagnosticPluginState';
-import { mcpServerService } from '../McpServerService';
+import { mcpServerService } from '../mcpServer';
 import { createQueuedTestDb } from './_queuedDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));

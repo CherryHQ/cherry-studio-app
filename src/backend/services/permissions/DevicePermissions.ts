@@ -18,6 +18,7 @@ import {
 } from 'expo-notifications';
 import { AppState, Linking, PermissionsAndroid, Platform } from 'react-native';
 
+import { healthRecordSelectionType } from '@/shared/contracts/health';
 import {
   canRequestDevicePermission,
   canUseDevicePermission,
@@ -30,8 +31,7 @@ import {
   healthPermissionScope,
   type PermissionStatuses,
   type PermissionsModule,
-} from '@/shared/contracts';
-import { healthRecordSelectionType } from '@/shared/contracts/health';
+} from '@/shared/contracts/permissions';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { NotificationPermissionStatusLike } from '@/shared/notifications/notificationPermission';
 

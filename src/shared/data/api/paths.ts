@@ -1,4 +1,4 @@
-import type { ApiSchemas } from './schemas/apiSchemas';
+import type { ApiSchemas } from './schemas';
 
 export type ResolvedPath<T extends string> = T extends `${infer Prefix}/:${string}/${infer Suffix}`
   ? `${Prefix}/${string}/${ResolvedPath<Suffix>}`

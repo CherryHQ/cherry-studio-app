@@ -1,4 +1,4 @@
-import { pluginAuthorizationService } from '@/backend/data/services/PluginAuthorizationService';
+import { pluginAuthorizationService } from '@/backend/data/services/pluginAuthorization';
 import {
   ConnectPluginSchema,
   PluginError,

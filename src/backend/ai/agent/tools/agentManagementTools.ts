@@ -1,6 +1,6 @@
 import * as z from 'zod';
 
-import type { AgentService } from '@/backend/data/services/AgentService';
+import type { AgentService } from '@/backend/data/services/agent';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import { UpdateAgentSchema } from '@/shared/data/api/schemas/agents';
 import { AgentSkillUpdateSchema, SKILLS_MAX_LIMIT } from '@/shared/data/api/schemas/skills';

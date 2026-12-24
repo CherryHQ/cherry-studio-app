@@ -3,9 +3,9 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 
-import { AgentToolBindingService } from '../AgentToolBindingService';
-import { McpServerService } from '../McpServerService';
-import { PluginAuthorizationService } from '../PluginAuthorizationService';
+import { AgentToolBindingService } from '../agentToolBinding';
+import { McpServerService } from '../mcpServer';
+import { PluginAuthorizationService } from '../pluginAuthorization';
 import { createTestAgentService } from './_testAgentService';
 import { createTestDb, type TestDb } from './_testDb';
 

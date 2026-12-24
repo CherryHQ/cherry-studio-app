@@ -9,9 +9,9 @@ import {
   agentSessionTable,
   createOrderedUuid,
 } from '@/backend/data/db/schemas';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
-import type { AgentService } from '@/backend/data/services/AgentService';
-import { FileEntryService } from '@/backend/data/services/FileEntryService';
+import type { PreferenceService } from '@/backend/data/preference';
+import type { AgentService } from '@/backend/data/services/agent';
+import { FileEntryService } from '@/backend/data/services/fileEntry';
 import { writeAgentSessionMessagePartsByIdTx } from '@/backend/data/services/utils/agentSessionMessageParts';
 import { createAgentData } from '@/backend/services/agents/agentData';
 import { FileDownloadError } from '@/backend/services/download';

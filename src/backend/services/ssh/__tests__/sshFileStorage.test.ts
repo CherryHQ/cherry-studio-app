@@ -18,7 +18,7 @@ const mockCopy = jest.fn<Promise<void>, []>();
 let mockMoveGate: Promise<void> | undefined;
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => require('node:crypto').randomUUID() }));
-jest.mock('@/backend/data/services/FileEntryService', () => ({ fileEntryService: {} }));
+jest.mock('@/backend/data/services/fileEntry', () => ({ fileEntryService: {} }));
 jest.mock('@/backend/services/file/filePreviewStorage', () => ({
   createInternalEntryWithPreview: jest.fn(),
 }));

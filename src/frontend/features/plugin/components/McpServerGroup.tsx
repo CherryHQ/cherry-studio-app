@@ -7,7 +7,7 @@ import { PolicyScope } from '@/frontend/components/Policy';
 import { useMcpIcon } from '@/frontend/hooks/mcp/useMcpIcon';
 import { useMcpServerRuntimeSummaries, useMcpServersApi } from '@/frontend/hooks/mcp/useMcpServers';
 import { useI18n } from '@/frontend/i18n';
-import type { McpServerRuntimeSummary } from '@/shared/contracts';
+import type { McpServerRuntimeSummary } from '@/shared/contracts/mcp';
 import { managedResourcePolicy } from '@/shared/data/managedPolicy';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 

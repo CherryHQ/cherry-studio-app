@@ -29,7 +29,7 @@ classes.
 Mobile keeps two independent cache owners, matching Desktop's renderer/Main data ownership:
 
 - `src/frontend/data/CacheService.ts` owns frontend memory state and loseable persisted UI state.
-- `src/backend/data/CacheService.ts` owns backend memory state and a separate backend persist tier.
+- `src/backend/data/cache/index.ts` owns backend memory state and a separate backend persist tier.
 
 The backend service is the mobile counterpart of Desktop Main's `CacheService`. Provider API-key
 rotation is its first memory-cache consumer. Its persist tier uses the independent

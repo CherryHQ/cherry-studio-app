@@ -5,7 +5,7 @@ import * as fc from 'fast-check';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
-import { JobService } from '@/backend/data/services/JobService';
+import { JobService } from '@/backend/data/services/job';
 import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
 import { fastCheckParams } from '@/shared/utils/__tests__/_fastCheck';
 

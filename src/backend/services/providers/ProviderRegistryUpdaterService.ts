@@ -20,12 +20,12 @@ import {
   REGISTRY_SCHEMA_VERSION,
   REMOTE_REGISTRY_FILES,
   type RemoteRegistryFileName,
-} from '@/backend/data/services/MobileRegistryLoader';
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
+} from '@/backend/data/services/mobileRegistryLoader';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { createHttpClient, isHttpError } from '@/backend/services/http';
 import { repositorySourceOrder } from '@/backend/services/region';
 import { raceAbort } from '@/backend/utils/raceAbort';
-import type { ProviderRegistryUpdateResult } from '@/shared/contracts';
+import type { ProviderRegistryUpdateResult } from '@/shared/contracts/providers';
 
 import {
   type ActiveProviderRegistrySlot,

@@ -1,7 +1,7 @@
 import * as z from 'zod';
 
-import type { PreferenceService } from '@/backend/data/PreferenceService';
-import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
+import type { PreferenceService } from '@/backend/data/preference';
+import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
 import { DesktopUnreachableError } from '@/backend/services/desktopConnections/remoteErrors';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import type {

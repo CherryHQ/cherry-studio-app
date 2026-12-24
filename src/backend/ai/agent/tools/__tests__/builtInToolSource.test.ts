@@ -1,14 +1,14 @@
-import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
+import type { PreferenceService } from '@/backend/data/preference';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import { fileContent } from '@/backend/services/file/fileContent';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
 import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import {
   HEALTH_PERMISSION_SCOPES,
   type DevicePermissionScope,
   type SystemPermissionState,
-} from '@/shared/contracts';
-import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
+} from '@/shared/contracts/permissions';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import {
   PreferenceDefaults,

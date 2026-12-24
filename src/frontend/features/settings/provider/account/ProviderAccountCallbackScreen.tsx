@@ -6,7 +6,7 @@ import { useAuthorizationReturn } from '@/frontend/appShell/navigation';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useBackendModule } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
-import { ProviderAccountError } from '@/shared/contracts';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 
 import { refreshAccountProvider } from '../components/ProviderAccount';
 

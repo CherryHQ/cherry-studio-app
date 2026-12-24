@@ -22,20 +22,20 @@ import type { AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import {
   agentGlobalSkillService,
   type AgentGlobalSkillService,
-} from '@/backend/data/services/AgentGlobalSkillService';
-import type { ModelService } from '@/backend/data/services/ModelService';
+} from '@/backend/data/services/agentGlobalSkill';
+import type { ModelService } from '@/backend/data/services/model';
 import { agentService } from '@/backend/services/agents/agentData';
 import { fileContent } from '@/backend/services/file/fileContent';
 import { createJsSandbox, type JsSandbox } from '@/backend/services/jsSandbox';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';
 import { devicePermissions } from '@/backend/services/permissions';
 import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import {
   canRequestDevicePermission,
   canUseDevicePermission,
   type PermissionStatuses,
-} from '@/shared/contracts';
-import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
+} from '@/shared/contracts/permissions';
 import type { VoiceModule } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { isDataApiError } from '@/shared/data/api/errors';

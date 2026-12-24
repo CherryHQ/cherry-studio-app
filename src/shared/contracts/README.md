@@ -99,8 +99,8 @@ semantic rules that import restrictions cannot detect, especially shallow pass-t
 
 - Name aggregate members by capability (`agent`, `models`, `permissions`), not by storage table or
   implementation class.
-- Use one leaf file per capability. Define the aggregate and module-key helpers only in
-  `backend.ts`; re-export the public surface from `index.ts`.
+- Give each capability a directory named after its key. Import workflow values and types from
+  `@/shared/contracts/<key>`. The root exports only the aggregate and key helpers.
 - Name leaf contracts `XxxModule` and caller-owned lifecycle objects `XxxSession`. Keep the aggregate
   name `Backend` and its capability keys unchanged.
 - Prefer one operation that owns a complete workflow over exposing every internal step.
@@ -121,12 +121,22 @@ semantic rules that import restrictions cannot detect, especially shallow pass-t
 
 ## Current Modules
 
-The 20 keys in [`Backend`](./backend.ts) are public capabilities, not 20 lifecycle services.
+The keys in [`Backend`](./index.ts) are public capabilities. Each can use several lifecycle services.
 Host-owned resources stop with `ApplicationHost`; ordinary module calls use their caller's lifetime.
 Private disposers stay with bootstrap, and callers release their own observations and sessions.
 
 | Module | Workflow and implementation owner | State and release ownership |
 | --- | --- | --- |
+| `account` | Sign-in, session observation and account switching | The account service owns the current identity and credentials |
+| `teamAgent` | Discover enterprise agents and observe team sessions | Team drafts and uncertain submissions stay in memory |
+| `cloud` | Observe Cloud policy, availability and billing | Cloud owns the current policy snapshot and request admission |
+| `browser` | Control browser sessions and observe changes | The browser runtime owns native tabs and session cleanup |
+| `ssh` | Connect to remote hosts and manage terminal sessions | The SSH runtime owns active connections and credentials |
+| `uuRemote` | Bind a target, open UU Remote and handle its callback | The workflow resolves the binding for each connection |
+| `miniApps` | Review, install and run mini apps | The mini app host owns each live runtime and its capabilities |
+| `modelSetup` | Apply initial model choices | Model and provider records remain in the data layer |
+| `storage` | Inspect disk usage and request cleanup | The storage workflow applies resource policies and active-use protections |
+| `voice` | Dictate, transcribe audio and read text aloud | Voice sessions own their recording and cancellation |
 | `agent` | `MobileAgentHost` / `DurableAgentHost`: local conversation admission, branches, approvals and execution projection | Host-owned execution; Cherry owns durable transcripts. Route observation release does not cancel turns |
 | `agentAutoConfigure` | `createAgentAutoConfigureModule`: silent streaming Agent configuration from name/purpose using global default model | Per-call cancellation with timeout/unavailable fallback; no conversation lifetime |
 | `remoteAgent` | `RemoteAgentRuntime`: remote reads, observations and command recovery | Host-owned scopes; callers dispose retained sources. Desktop remains the execution and history authority |

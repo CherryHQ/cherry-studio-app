@@ -1,8 +1,8 @@
 import { File } from 'expo-file-system';
 import * as z from 'zod';
 
-import { fileEntryService } from '@/backend/data/services/FileEntryService';
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { fileEntryService } from '@/backend/data/services/fileEntry';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import type {
   CreateInternalEntryInput,
   PrepareFileAttachmentsInput,

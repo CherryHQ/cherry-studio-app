@@ -41,7 +41,7 @@ import { AxiosError } from 'axios';
 import { v7 as uuid } from 'uuid';
 import { ZodError } from 'zod';
 
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
 import {
   callableCloudModels,

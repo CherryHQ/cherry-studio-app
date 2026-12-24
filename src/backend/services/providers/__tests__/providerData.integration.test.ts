@@ -1,7 +1,7 @@
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { userModelTable } from '@/backend/data/db/schemas/userModel';
 import { userProviderTable } from '@/backend/data/db/schemas/userProvider';
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import { createServiceTestDatabase } from '@/backend/data/serviceTestDatabase';
 

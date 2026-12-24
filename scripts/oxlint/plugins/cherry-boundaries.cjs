@@ -597,7 +597,7 @@ function isLazyLoad(context, node) {
   const [factory, callback] = functions;
   const owner = callback.parent;
   const file = path.basename(context.filename, '.ts');
-  if (file === 'apiHandlers') {
+  if (toPosix(context.filename).endsWith('/data/api/registry/index.ts')) {
     return (
       factory.id?.name === 'createLazyDataApiRoutes' &&
       owner.type === 'Property' &&

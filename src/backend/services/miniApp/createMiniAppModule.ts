@@ -2,13 +2,13 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 import { Emitter } from '@/backend/core/lifecycle/event';
 import type { DbService } from '@/backend/data/db/DbService';
-import { MiniAppService } from '@/backend/data/services/MiniAppService';
+import { MiniAppService } from '@/backend/data/services/miniApp';
 import { createHttpClient, isPublicWebUrl } from '@/backend/services/http';
 import type {
   MiniAppHostCallbacks,
   MiniAppInstallOptions,
   MiniAppModule,
-} from '@/shared/contracts/miniApp';
+} from '@/shared/contracts/miniApps';
 import {
   assembleMiniAppHtml,
   encodeBytesToBase64,

@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { creationTable } from '@/backend/data/db/schemas/creation';
 
-import { paintingService } from '../PaintingService';
+import { paintingService } from '../painting';
 import { createTestDb, type TestDb } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));

@@ -9,7 +9,7 @@ import { schema } from '@/backend/data/db/schemas';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { PaintingFiles } from '@/shared/data/types/painting';
 
-import { PaintingService } from '../PaintingService';
+import { PaintingService } from '../painting';
 
 jest.mock('uuid', () => ({
   v4: jest.fn(() => '00000000-0000-4000-8000-000000000001'),

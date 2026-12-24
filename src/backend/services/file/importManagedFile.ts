@@ -1,6 +1,6 @@
 import { File } from 'expo-file-system';
 
-import type { FileEntryService } from '@/backend/data/services/FileEntryService';
+import type { FileEntryService } from '@/backend/data/services/fileEntry';
 import type { AiContentLabel } from '@/shared/data/types/aiContent';
 import type { FileEntry } from '@/shared/data/types/file';
 import { imageMediaTypeFromExtension } from '@/shared/utils/imageFileTypes';

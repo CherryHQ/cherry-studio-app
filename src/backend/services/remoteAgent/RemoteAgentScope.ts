@@ -15,7 +15,7 @@ import { randomUUID } from 'expo-crypto';
 import { AppState } from 'react-native';
 import * as z from 'zod';
 
-import type { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
+import type { RemoteAgentCommandJournal } from '@/backend/data/services/remoteAgentCommandJournal';
 import type {
   BackgroundReplyLifecycle,
   BackgroundReplyTurn,

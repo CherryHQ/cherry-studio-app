@@ -4,8 +4,8 @@ import { AppState } from 'react-native';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
-import { agentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
-import { mcpServerService } from '@/backend/data/services/McpServerService';
+import { agentToolBindingService } from '@/backend/data/services/agentToolBinding';
+import { mcpServerService } from '@/backend/data/services/mcpServer';
 import { McpOAuthRuntime } from '@/backend/services/mcp';
 import type { McpPromptEntry, McpProtocolInfo } from '@/shared/contracts/mcp';
 import { McpLegacyFallbackError } from '@/shared/contracts/mcp';

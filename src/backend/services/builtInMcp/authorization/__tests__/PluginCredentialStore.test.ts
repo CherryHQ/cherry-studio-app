@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
-import { PluginAuthorizationService } from '@/backend/data/services/PluginAuthorizationService';
+import { PluginAuthorizationService } from '@/backend/data/services/pluginAuthorization';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 
 import { PluginCredentialStore } from '../PluginCredentialStore';

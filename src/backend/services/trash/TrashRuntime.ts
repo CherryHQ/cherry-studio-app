@@ -10,9 +10,9 @@ import {
 } from '@/backend/core/lifecycle';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { DbService } from '@/backend/data/db/DbService';
-import type { AgentService } from '@/backend/data/services/AgentService';
-import { FileLibraryService } from '@/backend/data/services/FileLibraryService';
-import { TrashService } from '@/backend/data/services/TrashService';
+import type { AgentService } from '@/backend/data/services/agent';
+import { FileLibraryService } from '@/backend/data/services/fileLibrary';
+import { TrashService } from '@/backend/data/services/trash';
 import { agentAvatarImages, removeAgentAvatar } from '@/backend/services/agents/agentAvatarStorage';
 import { createAgentData } from '@/backend/services/agents/agentData';
 import {

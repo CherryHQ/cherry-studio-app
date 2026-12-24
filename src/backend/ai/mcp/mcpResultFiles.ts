@@ -1,4 +1,4 @@
-import { fileEntryService } from '@/backend/data/services/FileEntryService';
+import { fileEntryService } from '@/backend/data/services/fileEntry';
 import { createInternalEntry, discardInternalEntries } from '@/backend/services/file/fileStorage';
 import { mcpModelTextOverflow, readMcpBinaryBlock } from '@/shared/contracts/mcpContent';
 import { fileEntryUrl, type FileEntry } from '@/shared/data/types/file';

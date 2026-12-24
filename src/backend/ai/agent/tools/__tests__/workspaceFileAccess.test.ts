@@ -1,6 +1,6 @@
 import type { File } from 'expo-file-system';
 
-import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 
 import type { TurnToolResources } from '../../resources/managedFileResolver';

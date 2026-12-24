@@ -26,14 +26,14 @@ import {
   agentDatabaseSize,
   discardAgentDatabase,
 } from '@/backend/data/db/AgentSqlDatabase';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { agentGlobalSkillService } from '@/backend/data/services/AgentGlobalSkillService';
-import { agentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
-import { aiUsageRecordService } from '@/backend/data/services/AiUsageRecordService';
-import { desktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
-import { fileEntryService } from '@/backend/data/services/FileEntryService';
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
-import { mcpServerService } from '@/backend/data/services/McpServerService';
+import type { PreferenceService } from '@/backend/data/preference';
+import { agentGlobalSkillService } from '@/backend/data/services/agentGlobalSkill';
+import { agentToolBindingService } from '@/backend/data/services/agentToolBinding';
+import { aiUsageRecordService } from '@/backend/data/services/aiUsageRecord';
+import { desktopConnectionService } from '@/backend/data/services/desktopConnection';
+import { fileEntryService } from '@/backend/data/services/fileEntry';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
+import { mcpServerService } from '@/backend/data/services/mcpServer';
 import { agentAvatarImages } from '@/backend/services/agents/agentAvatarStorage';
 import { agentService } from '@/backend/services/agents/agentData';
 import { createAgentAvatars } from '@/backend/services/agents/createAgentAvatars';

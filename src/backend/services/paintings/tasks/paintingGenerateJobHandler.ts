@@ -17,9 +17,10 @@ import type {
   PaintingActivityProps,
 } from '@/shared/backgroundActivity/painting';
 import { createBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
-import type { PaintingGenerationResult, ResolvedFile } from '@/shared/contracts';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
+import type { ResolvedFile } from '@/shared/contracts/file';
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
+import type { PaintingGenerationResult } from '@/shared/contracts/paintings';
 import { JOB_ERROR_CODES } from '@/shared/data/api/schemas/jobs';
 import { type FileEntry, type FileEntryId, readableFilename } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';

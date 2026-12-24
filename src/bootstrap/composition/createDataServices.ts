@@ -1,5 +1,5 @@
-import type { CacheService } from '@/backend/data/CacheService';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { CacheService } from '@/backend/data/cache';
+import type { PreferenceService } from '@/backend/data/preference';
 import { agentService } from '@/backend/services/agents/agentData';
 
 /**
@@ -22,52 +22,52 @@ export function createDataServices({
     // CRUD data service gets the suffixed key.
     agentData: agentService,
     get agentGlobalSkill() {
-      const service: typeof import('@/backend/data/services/AgentGlobalSkillService') = require('@/backend/data/services/AgentGlobalSkillService');
+      const service: typeof import('@/backend/data/services/agentGlobalSkill') = require('@/backend/data/services/agentGlobalSkill');
       return service.agentGlobalSkillService;
     },
     get agentToolBinding() {
-      const service: typeof import('@/backend/data/services/AgentToolBindingService') = require('@/backend/data/services/AgentToolBindingService');
+      const service: typeof import('@/backend/data/services/agentToolBinding') = require('@/backend/data/services/agentToolBinding');
       return service.agentToolBindingService;
     },
     get agentSession() {
-      const service: typeof import('@/backend/data/services/AgentSessionService') = require('@/backend/data/services/AgentSessionService');
+      const service: typeof import('@/backend/data/services/agentSession') = require('@/backend/data/services/agentSession');
       return service.agentSessionService;
     },
     get agentSessionMessage() {
-      const service: typeof import('@/backend/data/services/AgentSessionMessageService') = require('@/backend/data/services/AgentSessionMessageService');
+      const service: typeof import('@/backend/data/services/agentSessionMessage') = require('@/backend/data/services/agentSessionMessage');
       return service.agentSessionMessageService;
     },
     get aiUsageRecord() {
-      const service: typeof import('@/backend/data/services/AiUsageRecordService') = require('@/backend/data/services/AiUsageRecordService');
+      const service: typeof import('@/backend/data/services/aiUsageRecord') = require('@/backend/data/services/aiUsageRecord');
       return service.aiUsageRecordService;
     },
     cache,
     get contentSearch() {
-      const service: typeof import('@/backend/data/services/ContentSearchService') = require('@/backend/data/services/ContentSearchService');
+      const service: typeof import('@/backend/data/services/contentSearch') = require('@/backend/data/services/contentSearch');
       return service.contentSearchService;
     },
     get desktopConnection() {
-      const service: typeof import('@/backend/data/services/DesktopConnectionService') = require('@/backend/data/services/DesktopConnectionService');
+      const service: typeof import('@/backend/data/services/desktopConnection') = require('@/backend/data/services/desktopConnection');
       return service.desktopConnectionService;
     },
     get sshProfile() {
-      const service: typeof import('@/backend/data/services/SshProfileService') = require('@/backend/data/services/SshProfileService');
+      const service: typeof import('@/backend/data/services/sshProfile') = require('@/backend/data/services/sshProfile');
       return service.sshProfileService;
     },
     get entitySearch() {
-      const service: typeof import('@/backend/data/services/EntitySearchService') = require('@/backend/data/services/EntitySearchService');
+      const service: typeof import('@/backend/data/services/entitySearch') = require('@/backend/data/services/entitySearch');
       return service.entitySearchService;
     },
     get fileEntry() {
-      const service: typeof import('@/backend/data/services/FileEntryService') = require('@/backend/data/services/FileEntryService');
+      const service: typeof import('@/backend/data/services/fileEntry') = require('@/backend/data/services/fileEntry');
       return service.fileEntryService;
     },
     get job() {
-      const service: typeof import('@/backend/data/services/JobService') = require('@/backend/data/services/JobService');
+      const service: typeof import('@/backend/data/services/job') = require('@/backend/data/services/job');
       return service.jobService;
     },
     get mcpServer() {
-      const service: typeof import('@/backend/data/services/McpServerService') = require('@/backend/data/services/McpServerService');
+      const service: typeof import('@/backend/data/services/mcpServer') = require('@/backend/data/services/mcpServer');
       return service.mcpServerService;
     },
     get model() {
@@ -75,11 +75,11 @@ export function createDataServices({
       return service.modelService;
     },
     get painting() {
-      const service: typeof import('@/backend/data/services/PaintingService') = require('@/backend/data/services/PaintingService');
+      const service: typeof import('@/backend/data/services/painting') = require('@/backend/data/services/painting');
       return service.paintingService;
     },
     get pluginAuthorization() {
-      const service: typeof import('@/backend/data/services/PluginAuthorizationService') = require('@/backend/data/services/PluginAuthorizationService');
+      const service: typeof import('@/backend/data/services/pluginAuthorization') = require('@/backend/data/services/pluginAuthorization');
       return service.pluginAuthorizationService;
     },
     preference,

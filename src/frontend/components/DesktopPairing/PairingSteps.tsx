@@ -1,7 +1,7 @@
 import { Verification } from '@cherrystudio/ui/components';
 
 import { useI18n } from '@/frontend/i18n';
-import type { DesktopPairingProgress } from '@/shared/contracts';
+import type { DesktopPairingProgress } from '@/shared/contracts/desktopConnections';
 
 type PairingStepsProps = {
   progress: readonly DesktopPairingProgress[];

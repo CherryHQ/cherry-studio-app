@@ -9,7 +9,7 @@
  * It is the only thing the Skill tools can read.
  */
 
-import type { AgentGlobalSkillService } from '@/backend/data/services/AgentGlobalSkillService';
+import type { AgentGlobalSkillService } from '@/backend/data/services/agentGlobalSkill';
 import {
   evaluateSkillLimitations,
   formatSkillInstructions,

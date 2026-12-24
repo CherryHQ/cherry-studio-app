@@ -9,7 +9,7 @@ import {
 import type { DesktopDispatchResult } from '@/shared/data/types/desktopDispatchTool';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
-import { agentSessionMessageService } from '../AgentSessionMessageService';
+import { agentSessionMessageService } from '../agentSessionMessage';
 import { writeAgentSessionMessagePartsTx } from '../utils/agentSessionMessageParts';
 import { createTestDb, replaceMessageParts, type TestDb } from './_testDb';
 

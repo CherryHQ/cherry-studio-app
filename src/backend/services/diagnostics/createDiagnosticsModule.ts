@@ -1,5 +1,5 @@
-import type { ModelService } from '@/backend/data/services/ModelService';
-import type { ProviderService } from '@/backend/data/services/ProviderService';
+import type { ModelService } from '@/backend/data/services/model';
+import type { ProviderService } from '@/backend/data/services/provider';
 import { createHttpClient, isHttpError } from '@/backend/services/http';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';

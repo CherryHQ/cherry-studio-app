@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
-import type { DevicePermissionStatus } from '@/shared/contracts';
+import type { DevicePermissionStatus } from '@/shared/contracts/permissions';
 
 type ScannerPermissions = {
   camera?: DevicePermissionStatus;

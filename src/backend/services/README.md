@@ -61,7 +61,7 @@ suffix.
   exists only while data collection is consented under the current privacy policy, so revoking
   consent destroys it along with anything queued. It keeps the desktop-aligned client identity in
   `app.user.id`, which a desktop pairing replaces. Local usage facts stay in
-  `src/backend/data/services/AiUsageRecordService`, which forwards each newly committed invocation
+  `src/backend/data/services/aiUsageRecord`, which forwards each newly committed invocation
   here; this module owns no persistence of its own.
 - `jsSandbox` adapts the native `modules/js-sandbox` runtime: run ids, concurrency slots,
   cancellation through the caller's `AbortSignal`, and outcome validation. `run` serves bounded

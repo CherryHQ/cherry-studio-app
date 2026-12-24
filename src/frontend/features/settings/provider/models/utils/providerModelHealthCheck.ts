@@ -1,4 +1,4 @@
-import type { ModelHealthResult } from '@/shared/contracts';
+import type { ModelHealthResult } from '@/shared/contracts/models';
 import type { Model } from '@/shared/data/types/model';
 
 export const providerModelCheckTimeoutMs = 15_000;

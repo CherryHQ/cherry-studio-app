@@ -1,9 +1,9 @@
 import * as z from 'zod';
 
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
-import type { AgentService } from '@/backend/data/services/AgentService';
-import type { AgentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
-import type { McpServerService } from '@/backend/data/services/McpServerService';
+import type { AgentService } from '@/backend/data/services/agent';
+import type { AgentToolBindingService } from '@/backend/data/services/agentToolBinding';
+import type { McpServerService } from '@/backend/data/services/mcpServer';
 import type { AgentAvatars } from '@/backend/services/agents/createAgentAvatars';
 import type { fileContent } from '@/backend/services/file/fileContent';
 import { DataApiError, DataApiErrorFactory } from '@/shared/data/api/errors';

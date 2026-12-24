@@ -6,7 +6,7 @@ import { Emitter } from '@/backend/core/lifecycle/event';
 import {
   aiUsageRecordService,
   type CommittedAiInvocationUsage,
-} from '@/backend/data/services/AiUsageRecordService';
+} from '@/backend/data/services/aiUsageRecord';
 import type { PreferenceKeyType, PreferenceSchema } from '@/shared/data/preference';
 import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
 

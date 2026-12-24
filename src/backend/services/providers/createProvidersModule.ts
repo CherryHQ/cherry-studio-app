@@ -3,16 +3,16 @@ import {
   createPresetProviderInput,
   isRecommendedPresetProvider,
 } from '@/backend/data/services/presetProviders';
-import { previewProvider } from '@/backend/data/services/ProviderService';
+import { previewProvider } from '@/backend/data/services/provider';
 import type { NetworkRegion } from '@/backend/services/region';
+import { type ProviderAccountsModule } from '@/shared/contracts/providerAccounts';
 import {
   ProviderSetupError,
-  type ProviderAccountsModule,
   type ProviderRegistryUpdateEvent,
   type ProviderRegistryUpdateResult,
   type ProviderSetupStatus,
   type ProvidersModule,
-} from '@/shared/contracts';
+} from '@/shared/contracts/providers';
 import type { ApiKeyEntry, AuthConfig, Provider } from '@/shared/data/types/provider';
 
 import { getProviderCatalogEdition } from './providerCatalogEdition';

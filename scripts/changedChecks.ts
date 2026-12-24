@@ -1254,12 +1254,11 @@ export function planChangedChecks(
           p === 'src/shared/data/types/builtInToolTitles.ts' ||
           p === 'src/shared/data/preference/preferenceSchema.ts' ||
           p === 'src/shared/data/preference/preferenceNormalizers.ts' ||
-          p === 'src/shared/data/types/agentAvatar.ts' ||
-          p === 'src/shared/contracts/agent/textReferences.ts' ||
+          p === 'src/shared/data/types/agentAvatar/index.ts' ||
           p === 'src/backend/ai/agent/host/builtInSkillOffers.ts' ||
           p === 'src/backend/ai/agent/tools/builtInToolRegistry.ts' ||
           p === 'src/backend/data/storage/storageResources.ts' ||
-          p === 'src/shared/contracts/diagnostics.ts' ||
+          p.startsWith('src/shared/contracts/') ||
           p === 'src/backend/services/backup/backupResources.ts' ||
           p === 'src/backend/services/backup/backupFormat.ts' ||
           p === 'src/frontend/components/Message/parts/artifactRegistry.tsx' ||

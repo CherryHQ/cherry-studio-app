@@ -11,9 +11,9 @@ import {
 } from '@/shared/data/types/model';
 import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 
-import type { PreferenceService } from '../../PreferenceService';
-import { ModelService } from '../ModelService';
-import { providerRegistryService } from '../ProviderRegistryService';
+import type { PreferenceService } from '../../preference';
+import { ModelService } from '../model';
+import { providerRegistryService } from '../providerRegistry';
 import { insertManyWithOrderKey } from '../utils/orderKey';
 
 jest.mock('../utils/orderKey', () => ({

@@ -17,9 +17,9 @@ import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { File } from 'expo-file-system';
 
 import { application } from '@/backend/core/application/Application';
-import { getMobileRegistryLoader } from '@/backend/data/services/MobileRegistryLoader';
+import { getMobileRegistryLoader } from '@/backend/data/services/mobileRegistryLoader';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { buildRuntimeEndpointConfigs } from '@/backend/data/services/providerRegistryProjection';
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import { fileContent } from '@/backend/services/file/fileContent';
 import { createTranslationModule } from '@/backend/services/translation';

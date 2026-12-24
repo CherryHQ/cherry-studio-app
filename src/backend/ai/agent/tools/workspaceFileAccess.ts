@@ -1,9 +1,6 @@
 import type { File } from 'expo-file-system';
 
-import {
-  fileLibraryService,
-  type FileLibraryService,
-} from '@/backend/data/services/FileLibraryService';
+import { fileLibraryService, type FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { fileContent } from '@/backend/services/file/fileContent';
 import {
   decodeManagedUtf8,

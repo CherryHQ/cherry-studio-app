@@ -35,7 +35,7 @@ import {
 } from '@/frontend/hooks/mcp/useMcpServers';
 import { useI18n, type TextKey } from '@/frontend/i18n';
 import { openAuthBrowserSession } from '@/frontend/utils/openExternalUrl';
-import type { McpServerRuntimeSummary } from '@/shared/contracts';
+import type { McpServerRuntimeSummary } from '@/shared/contracts/mcp';
 import { McpAuthorizationError } from '@/shared/contracts/mcp';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';

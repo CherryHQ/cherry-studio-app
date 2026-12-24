@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
-import type { DesktopPairingProgress } from '@/shared/contracts';
+import type { DesktopPairingProgress } from '@/shared/contracts/desktopConnections';
 import type { PairDesktopConnectionDto } from '@/shared/data/api/schemas/desktopConnections';
 import type { DesktopConnection } from '@/shared/data/types/desktopConnection';
 

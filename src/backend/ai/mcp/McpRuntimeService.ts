@@ -13,9 +13,9 @@ import {
   ServicePhase,
 } from '@/backend/core/lifecycle';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import { agentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
+import { agentToolBindingService } from '@/backend/data/services/agentToolBinding';
 import { denyUnless } from '@/backend/data/services/managedResources';
-import { mcpServerService } from '@/backend/data/services/McpServerService';
+import { mcpServerService } from '@/backend/data/services/mcpServer';
 import {
   createBuiltInMcpClient,
   getBuiltInMcpToolEffect,
@@ -26,14 +26,12 @@ import {
 import { McpOAuthRuntime } from '@/backend/services/mcp';
 import { publishMcpServerChange } from '@/backend/services/mcp/mcpServerMutations';
 import { raceAbort } from '@/backend/utils/raceAbort';
-import type {
-  McpConnectionConfig,
-  McpModule,
-  McpServerInfo,
-  McpServerRuntimeSummary,
-  McpToolSummary,
-} from '@/shared/contracts';
 import {
+  type McpConnectionConfig,
+  type McpModule,
+  type McpServerInfo,
+  type McpServerRuntimeSummary,
+  type McpToolSummary,
   McpAuthorizationError,
   McpLegacyFallbackError,
   type McpOAuthStartInput,

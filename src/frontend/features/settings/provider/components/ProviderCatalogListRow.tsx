@@ -4,7 +4,7 @@ import { memo } from 'react';
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
-import type { ProviderCatalogEntry } from '@/shared/contracts';
+import type { ProviderCatalogEntry } from '@/shared/contracts/providers';
 
 export const ProviderCatalogListRow = memo(function ProviderCatalogListRow({
   entry,

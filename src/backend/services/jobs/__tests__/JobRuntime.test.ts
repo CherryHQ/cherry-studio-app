@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { uninstallTestHost } from '@/backend/core/application/testHost';
 import type { Database } from '@/backend/data/db/DbService';
 import { type InsertJobRow, jobTable } from '@/backend/data/db/schemas/job';
-import { JobService } from '@/backend/data/services/JobService';
+import { JobService } from '@/backend/data/services/job';
 import type { KeepAliveTask } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { JOB_ERROR_CODES, type JobProgress } from '@/shared/data/api/schemas/jobs';
 

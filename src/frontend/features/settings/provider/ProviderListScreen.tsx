@@ -22,8 +22,8 @@ import { useUpdateProvider } from '@/frontend/data/providers/useCatalogMutations
 import { reorderLocally } from '@/frontend/data/utils/reorder';
 import { useI18n } from '@/frontend/i18n';
 import { toSearchKeywords } from '@/frontend/utils/search';
-import type { ProviderCatalogEntry } from '@/shared/contracts';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import type { ProviderCatalogEntry } from '@/shared/contracts/providers';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { Provider } from '@/shared/data/types/provider';

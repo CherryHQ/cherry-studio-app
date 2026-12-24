@@ -12,7 +12,7 @@ let mockStorageUri = 'file:///documents/';
 jest.mock('@/backend/data/storage/storagePaths', () => ({
   storageDirectory: () => ({ uri: mockStorageUri }),
 }));
-jest.mock('@/backend/data/services/FileEntryService', () => ({ fileEntryService: {} }));
+jest.mock('@/backend/data/services/fileEntry', () => ({ fileEntryService: {} }));
 jest.mock('@/backend/services/file/fileStorage', () => ({
   getFileUri: (...args: unknown[]) => mockGetFileUri(...args),
 }));

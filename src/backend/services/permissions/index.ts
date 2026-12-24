@@ -3,4 +3,4 @@ export type {
   DevicePermission,
   DevicePermissionStatus,
   SystemPermissionState,
-} from '@/shared/contracts';
+} from '@/shared/contracts/permissions';

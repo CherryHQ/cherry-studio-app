@@ -2,7 +2,10 @@ import { ContentState, FirstUse, Verification } from '@cherrystudio/ui/component
 import { CameraView } from 'expo-camera';
 
 import { useI18n } from '@/frontend/i18n';
-import { canRequestDevicePermission, type DevicePermissionStatus } from '@/shared/contracts';
+import {
+  canRequestDevicePermission,
+  type DevicePermissionStatus,
+} from '@/shared/contracts/permissions';
 
 type DesktopScannerProps = {
   variant?: 'setup' | 'standard';

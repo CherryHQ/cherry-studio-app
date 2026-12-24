@@ -1,17 +1,17 @@
 import type { Api, AssistantMessageEvent, Model, SimpleStreamOptions } from '@earendil-works/pi-ai';
 
+import {
+  buildAutoModelTurnPlan,
+  cloudModelUseForAutoAction,
+  estimateAutoTextTokens,
+  mapReasoningEffortToAutoPreference,
+} from '@/backend/ai/agent/autoModel';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   CLOUD_AUTO_MODEL_ID,
   CLOUD_PROVIDER_ID,
   type CloudAutoPolicyPort,
 } from '@/shared/contracts/cloud';
-import {
-  buildAutoModelTurnPlan,
-  cloudModelUseForAutoAction,
-  estimateAutoTextTokens,
-  mapReasoningEffortToAutoPreference,
-} from '@/shared/contracts/cloudAutoRouter';
 
 import type { RuntimeModel, RuntimeTextGenerator, RuntimeUsageReport } from '../types';
 import { createAutoModelFallbackStream } from './piAutoModelFallback';

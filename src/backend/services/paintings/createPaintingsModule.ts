@@ -4,14 +4,13 @@ import type { ResourceScopeCoordinator } from '@/backend/core/resources/Resource
 import type { OperationHandle } from '@/backend/core/resources/types';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { Database } from '@/backend/data/db/DbService';
+import type { FileModule, ResolvedFile } from '@/shared/contracts/file';
 import type {
-  FileModule,
   PaintingGenerationInput,
   PaintingGenerationStart,
   PaintingsModule,
-  ResolvedFile,
   ResolvedPaintingFiles,
-} from '@/shared/contracts';
+} from '@/shared/contracts/paintings';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
