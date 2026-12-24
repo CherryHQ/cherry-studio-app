@@ -10,9 +10,11 @@ import { Analytics, InteractionCard, Typography, ValueRow } from '@cherrystudio/
 import { AdaptiveGrid, ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 
+import type { LocaleFormat } from '@/frontend/i18n';
+
 // Only the remote tool detail owns this compatibility reader. Its removal leaves the
 // original tool input/output intact. Nothing here enters the local OpenUI runtime.
-export function desktopCardPreview(name: string, input: unknown): ReactNode {
+export function desktopCardPreview(name: string, input: unknown, format: LocaleFormat): ReactNode {
   if (!isGenUiToolName(name)) return null;
   try {
     const parsed = genUiInputSchema.safeParse(input);
@@ -52,7 +54,7 @@ export function desktopCardPreview(name: string, input: unknown): ReactNode {
             </ContentStack>
           );
         default:
-          return <Leaf key={id} element={element} />;
+          return <Leaf key={id} element={element} format={format} />;
       }
     }
     return render(view.root);
@@ -62,7 +64,7 @@ export function desktopCardPreview(name: string, input: unknown): ReactNode {
 }
 
 // Keep data readable without fetching media, mounting editable fields or executing buttons.
-function Leaf({ element }: { element: GenUiElement }) {
+function Leaf({ element, format }: { element: GenUiElement; format: LocaleFormat }) {
   switch (element.type) {
     case 'Text':
       return element.props.variant === 'heading' || element.props.variant === 'title' ? (
@@ -101,7 +103,12 @@ function Leaf({ element }: { element: GenUiElement }) {
     case 'Progress':
       return (
         <Typography.Body>
-          {[element.props.label, String(element.props.value) + '%'].filter(Boolean).join(' · ')}
+          {[
+            element.props.label,
+            format.percent(element.props.value / 100, { maximumSignificantDigits: 15 }),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </Typography.Body>
       );
     case 'Chart': {

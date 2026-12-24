@@ -103,7 +103,7 @@ function ConversationToolDetail({
   wireName?: string;
   tool: NonNullable<ConversationMessage['tools']>[number];
 }) {
-  const { t } = useI18n();
+  const { t, format } = useI18n();
   const input = useConversationResourceValue(tool.input);
   const output = useConversationResourceValue(tool.output);
   if (input.isError || output.isError)
@@ -125,7 +125,7 @@ function ConversationToolDetail({
   return (
     <>
       {tool.state === 'completed' && wireName === tool.title
-        ? desktopCardPreview(wireName, args)
+        ? desktopCardPreview(wireName, args, format)
         : null}
       <ReadOnlyToolContent
         name={tool.title}
