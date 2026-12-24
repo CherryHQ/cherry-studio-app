@@ -49,11 +49,11 @@ const CACHE_TEMP_UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 
 /** Single source of truth for generated top-level entries directly inside `Paths.cache`. */
 export const CACHE_ROOT_TEMP_RESOURCES = {
-  deepseekImport: {
+  conversationImport: {
     kind: 'directory',
-    clearPattern: /^deepseek-import-[\da-f-]+$/i,
-    profileResetPattern: new RegExp(`^deepseek-import-${CACHE_TEMP_UUID}$`),
-    leases: ['deepseek-import', 'download'],
+    clearPattern: /^(?:deepseek|conversation)-import-[\da-f-]+$/i,
+    profileResetPattern: new RegExp(`^(?:deepseek|conversation)-import-${CACHE_TEMP_UUID}$`),
+    leases: ['conversation-import', 'download'],
     resetOnProfileChange: true,
   },
   deepseekAsr: {
@@ -281,7 +281,7 @@ export const CACHE_STORAGE_RESOURCES = {
     category: null,
     resetOnProfileChange: true,
     restoreReset: 'none',
-    clear: { kind: 'allowlisted', leases: ['backup', 'file-import'] },
+    clear: { kind: 'allowlisted', leases: ['backup', 'file-import', 'conversation-import'] },
   },
   imageManipulator: {
     kind: 'cache',

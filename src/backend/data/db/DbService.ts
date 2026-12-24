@@ -51,6 +51,7 @@ export class DbService extends BaseService {
   private writeTail: Promise<void> = Promise.resolve();
   private activeReads = 0;
   private pendingWrites = 0;
+  private retryWalTruncation = false;
   private readIdleResolvers: (() => void)[] = [];
   private readGateResolvers: (() => void)[] = [];
   private readonly migrationProgressListeners = new Set<
@@ -293,7 +294,10 @@ export class DbService extends BaseService {
     return this.writeTail;
   }
 
-  async withWriteTx<TValue>(fn: (tx: Database) => Promise<TValue>): Promise<TValue> {
+  async withWriteTx<TValue>(
+    fn: (tx: Database) => Promise<TValue>,
+    options?: { truncateWal?: boolean },
+  ): Promise<TValue> {
     this.assertAcceptingWork();
     this.pendingWrites += 1;
 
@@ -310,7 +314,7 @@ export class DbService extends BaseService {
         await new Promise<void>((resolve) => this.readIdleResolvers.push(resolve));
       }
       this.assertAcceptingWork();
-      return await this.runExclusiveWriteTx(fn);
+      return await this.runExclusiveWriteTx(fn, options?.truncateWal);
     } finally {
       this.pendingWrites -= 1;
       if (this.pendingWrites === 0) this.flushResolvers(this.readGateResolvers);
@@ -326,6 +330,7 @@ export class DbService extends BaseService {
 
   private async runExclusiveWriteTx<TValue>(
     fn: (tx: Database) => Promise<TValue>,
+    truncateWal = false,
   ): Promise<TValue> {
     const { db, sqlite } = this.openConnection;
     // Keep write transactions on the long-lived connection. Expo's
@@ -362,6 +367,26 @@ export class DbService extends BaseService {
         throw failure;
       }
       throw error;
+    } finally {
+      // A bulk write can leave a large WAL even after rollback. Keep the write gate
+      // until SQLite finishes the checkpoint on this same connection.
+      if (
+        (truncateWal || this.retryWalTruncation) &&
+        !this.stopping &&
+        !this.disposed &&
+        !this.failure
+      ) {
+        this.retryWalTruncation = false;
+        try {
+          const row = await sqlite.getFirstAsync<{ busy: number }>(
+            'PRAGMA wal_checkpoint(TRUNCATE)',
+          );
+          // A reader on another connection can pin the WAL. Retry once at the next write.
+          this.retryWalTruncation = truncateWal && row?.busy === 1;
+        } catch {
+          // Maintenance cannot undo a commit or replace the transaction's original error.
+        }
+      }
     }
   }
 

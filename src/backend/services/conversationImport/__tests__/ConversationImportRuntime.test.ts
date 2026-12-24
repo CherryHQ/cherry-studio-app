@@ -1,14 +1,17 @@
 import { DatabaseSync } from 'node:sqlite';
 
+import { copyAsync } from 'expo-file-system/legacy';
+
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
 import { importManagedFile } from '@/backend/services/file/importManagedFile';
-import { DeepseekImportError } from '@/shared/contracts/deepseekImport';
-import { loggerService } from '@/shared/core/logger/LoggerService';
+import { ConversationImportError } from '@/shared/contracts/conversationImport';
+import { installLogWriter, type LogRecord } from '@/shared/core/logger/LoggerService';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
-import { DeepseekImportRuntime, defaultDownloadRetryDelayMs } from '../DeepseekImportRuntime';
+import { ConversationImportRuntime } from '../ConversationImportRuntime';
+import { defaultDownloadRetryDelayMs } from '../deepseekDownload';
 
 const mockConversations = new Map<string, unknown>();
 const mockArchiveFiles = new Map<string, string>();
@@ -17,10 +20,12 @@ let mockUnpackResult:
       conversations: { id: string; insertedAt?: number; updatedAt?: number }[];
       files: Map<string, string>;
       archivePrefix: string;
-      legacyConversationsUri?: string;
+      jsonFiles: string[];
+      unreadableFiles: number;
     }
   | undefined;
 const mockDeleteStaging = jest.fn();
+jest.mock('expo-file-system/legacy', () => ({ copyAsync: jest.fn() }));
 jest.mock('expo-file-system', () => {
   class Entry {
     uri: string;
@@ -31,14 +36,35 @@ jest.mock('expo-file-system', () => {
       return true;
     }
     get size() {
-      return 100;
+      return this.bytes.length;
+    }
+    get bytes() {
+      return new TextEncoder().encode(JSON.stringify(mockConversations.get(this.uri) ?? {}));
+    }
+    open() {
+      const bytes = this.bytes;
+      return {
+        offset: 0,
+        readBytesSync(length: number) {
+          return bytes.slice(this.offset, this.offset + length);
+        },
+        close() {},
+      };
+    }
+    async copy(target: Entry) {
+      mockConversations.set(target.uri, mockConversations.get(this.uri));
     }
     create() {}
     delete() {
       mockDeleteStaging();
     }
   }
-  return { File: Entry, Directory: Entry, Paths: { cache: 'file:///cache' } };
+  return {
+    File: Entry,
+    Directory: Entry,
+    FileMode: { ReadOnly: 'r' },
+    Paths: { cache: 'file:///cache', availableDiskSpace: Number.MAX_SAFE_INTEGER },
+  };
 });
 jest.mock('@/backend/services/download', () => ({
   ...jest.requireActual('@/backend/services/download'),
@@ -48,18 +74,21 @@ jest.mock('@/backend/services/file/fileStorage', () => ({
   discardInternalEntries: jest.fn(async () => {}),
 }));
 jest.mock('@/backend/services/file/importManagedFile', () => ({ importManagedFile: jest.fn() }));
-jest.mock('../deepseekArchive', () => ({
+jest.mock('../importArchive', () => ({
+  ...jest.requireActual('../importArchive'),
   readDeepseekImageMediaType: () => 'image/png',
   readDeepseekJson: async (file: { uri: string }) => {
     const entry = mockConversations.get(file.uri);
     if (entry instanceof Error) throw entry;
     return entry;
   },
-  unpackDeepseekArchive: async () =>
+  unpackArchive: async () =>
     mockUnpackResult ?? {
       conversations: ['first', 'second'].map((id) => ({ id, insertedAt: 1, updatedAt: 2 })),
       files: mockArchiveFiles,
       archivePrefix: '',
+      jsonFiles: [],
+      unreadableFiles: 0,
     },
 }));
 
@@ -67,17 +96,23 @@ const url =
   'https://deepseek-chat-history-exports-prod.obs.cn-east-3.myhuaweicloud.com/00000000-0000-4000-8000-000000000001.zip?response-content-disposition=attachment%3B%20filename%3Ddeepseek_data-2026-11-17.zip&Expires=4102444800&AccessKeyId=EXAMPLE&Signature=example%3D';
 let sqlite: DatabaseSync;
 let db: ReturnType<typeof createTestDb>;
-let importer: DeepseekImportRuntime;
+let importer: ConversationImportRuntime;
+let logs: LogRecord[];
+let stopLogging: () => void;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  logs = [];
+  stopLogging = installLogWriter((record) => {
+    if (record.module === 'ConversationImport') logs.push(record);
+  });
   mockUnpackResult = undefined;
   jest.mocked(downloadFile).mockReset().mockResolvedValue('file:///cache/export.zip');
   jest.mocked(importManagedFile).mockReset();
   mockArchiveFiles.clear();
   sqlite = new DatabaseSync(':memory:');
   db = createTestDb(sqlite);
-  importer = new DeepseekImportRuntime(
+  importer = new ConversationImportRuntime(
     db.dbService,
     {
       get: async () => null,
@@ -118,6 +153,7 @@ beforeEach(() => {
   }
 });
 afterEach(async () => {
+  stopLogging();
   await importer.dispose();
   sqlite.close();
 });
@@ -217,6 +253,15 @@ test.each([
     onProgress: () => {},
   });
   expect(result).toMatchObject({ sessions: 1, skippedConversations: 1, messages: 2 });
+  expect(logs).toEqual([
+    expect.objectContaining({
+      level: 'info',
+      message: 'Conversation import',
+      operation: 'deepseek',
+      outcome: 'completed',
+      durationMs: expect.any(Number),
+    }),
+  ]);
   expect(sqlite.prepare('SELECT count(*) AS count FROM agent_session_message').get()).toEqual({
     count: 2,
   });
@@ -367,6 +412,13 @@ test('cancelling between conversations rolls back imported rows', async () => {
       },
     }),
   ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(logs).toEqual([
+    expect.objectContaining({
+      level: 'info',
+      outcome: 'cancelled',
+      durationMs: expect.any(Number),
+    }),
+  ]);
   expect(sqlite.prepare('SELECT count(*) AS count FROM agent').get()).toEqual({ count: 1 });
   expect(sqlite.prepare('SELECT count(*) AS count FROM agent_session').get()).toEqual({ count: 0 });
   expect(importer.hasPendingStorageWork()).toBe(false);
@@ -391,7 +443,7 @@ test.each([
 
 test('retries HTTP 429 downloads with Retry-After and succeeds when a later attempt passes', async () => {
   const delays: { attempt: number; retryAfterMs?: number }[] = [];
-  const retryingImporter = new DeepseekImportRuntime(
+  const retryingImporter = new ConversationImportRuntime(
     db.dbService,
     { get: async () => null } as unknown as PreferenceService,
     {
@@ -442,7 +494,7 @@ test.each([
 
 test('reports too-large instead of invalid when every conversation JSON exceeds the size bound', async () => {
   for (const id of ['first', 'second']) {
-    mockConversations.set(`chat_sessions/${id}.json`, new DeepseekImportError('too-large'));
+    mockConversations.set(`chat_sessions/${id}.json`, new ConversationImportError('too-large'));
   }
   await expect(
     importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
@@ -457,7 +509,7 @@ test.each([
       for (const id of ['first', 'second']) {
         mockConversations.set(
           `chat_sessions/${id}.json`,
-          new DeepseekImportError('invalid', { reasonCode: 'read-failed' }),
+          new ConversationImportError('invalid', { reasonCode: 'read-failed' }),
         );
       }
     },
@@ -468,7 +520,7 @@ test.each([
       for (const id of ['first', 'second']) {
         mockConversations.set(
           `chat_sessions/${id}.json`,
-          new DeepseekImportError('invalid', { reasonCode: 'invalid-json' }),
+          new ConversationImportError('invalid', { reasonCode: 'invalid-json' }),
         );
       }
     },
@@ -482,7 +534,7 @@ test.each([
     },
   ],
 ] as const)(
-  'records diagnostic reasonCode %s when no conversation is readable',
+  'returns reasonCode %s when no conversation is readable',
   async (expectedReason, setup) => {
     setup();
     await expect(
@@ -501,7 +553,7 @@ test('defaultDownloadRetryDelayMs honors Retry-After up to 60s and stops retryin
 });
 
 test('fails fast with rate-limited without retrying early when Retry-After exceeds auto-retry budget', async () => {
-  const defaultImporter = new DeepseekImportRuntime(db.dbService, {
+  const defaultImporter = new ConversationImportRuntime(db.dbService, {
     get: async () => null,
   } as unknown as PreferenceService);
   jest
@@ -521,7 +573,7 @@ test('fails fast with rate-limited without retrying early when Retry-After excee
 });
 
 test('aborts cleanly during HTTP 429 retry backoff without starting another download', async () => {
-  const waitingImporter = new DeepseekImportRuntime(
+  const waitingImporter = new ConversationImportRuntime(
     db.dbService,
     { get: async () => null } as unknown as PreferenceService,
     { retryDelayMs: () => 30_000 },
@@ -541,10 +593,9 @@ test('aborts cleanly during HTTP 429 retry backoff without starting another down
   await waitingImporter.dispose();
 });
 
-test('logs phase write and real reasonCode when conversations disappear before second-pass read', async () => {
-  const warnSpy = jest.spyOn(loggerService, 'warn');
+test('retains the error reason when conversations disappear before the second read', async () => {
   const firstReads = new Set<string>();
-  const archiveModule = jest.requireMock('../deepseekArchive') as {
+  const archiveModule = jest.requireMock('../importArchive') as {
     readDeepseekJson: (file: { uri: string }) => Promise<unknown>;
   };
   const originalRead = archiveModule.readDeepseekJson;
@@ -553,32 +604,21 @@ test('logs phase write and real reasonCode when conversations disappear before s
       firstReads.add(file.uri);
       return originalRead(file);
     }
-    throw new DeepseekImportError('invalid', { reasonCode: 'missing-file' });
+    throw new ConversationImportError('invalid', { reasonCode: 'missing-file' });
   };
   try {
     await expect(
       importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
     ).rejects.toMatchObject({ code: 'invalid', reasonCode: 'missing-file' });
-    expect(warnSpy).toHaveBeenCalledWith(
-      'DeepSeek import failed',
-      expect.objectContaining({
-        phase: 'write',
-        code: 'invalid',
-        reasonCode: 'missing-file',
-        skippedConversations: 2,
-      }),
-    );
   } finally {
     archiveModule.readDeepseekJson = originalRead;
-    warnSpy.mockRestore();
   }
 });
 
-test('counts mixed corrupt and assistant-only conversations accurately when import is empty', async () => {
-  const warnSpy = jest.spyOn(loggerService, 'warn');
+test('reports an empty import with the parse reason for corrupt and assistant-only conversations', async () => {
   mockConversations.set(
     'chat_sessions/first.json',
-    new DeepseekImportError('invalid', { reasonCode: 'invalid-json' }),
+    new ConversationImportError('invalid', { reasonCode: 'invalid-json' }),
   );
   mockConversations.set('chat_sessions/second.json', {
     id: 'second',
@@ -596,26 +636,12 @@ test('counts mixed corrupt and assistant-only conversations accurately when impo
       },
     ],
   });
-  try {
-    await expect(
-      importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
-    ).rejects.toMatchObject({ code: 'empty', reasonCode: 'invalid-json' });
-    expect(warnSpy).toHaveBeenCalledWith(
-      'DeepSeek import failed',
-      expect.objectContaining({
-        phase: 'conversation',
-        code: 'empty',
-        reasonCode: 'invalid-json',
-        skippedConversations: 2,
-      }),
-    );
-  } finally {
-    warnSpy.mockRestore();
-  }
+  await expect(
+    importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
+  ).rejects.toMatchObject({ code: 'empty', reasonCode: 'invalid-json' });
 });
 
-test('keeps phase write when a message-bearing conversation fails second-pass read alongside an empty conversation', async () => {
-  const warnSpy = jest.spyOn(loggerService, 'warn');
+test('retains the second read failure alongside an empty conversation', async () => {
   mockConversations.set('chat_sessions/second.json', {
     id: 'second',
     title: 'Empty conversation',
@@ -624,7 +650,7 @@ test('keeps phase write when a message-bearing conversation fails second-pass re
     messages: [],
   });
   let firstReadCount = 0;
-  const archiveModule = jest.requireMock('../deepseekArchive') as {
+  const archiveModule = jest.requireMock('../importArchive') as {
     readDeepseekJson: (file: { uri: string }) => Promise<unknown>;
   };
   const originalRead = archiveModule.readDeepseekJson;
@@ -632,7 +658,7 @@ test('keeps phase write when a message-bearing conversation fails second-pass re
     if (file.uri.endsWith('chat_sessions/first.json')) {
       firstReadCount += 1;
       if (firstReadCount === 2) {
-        throw new DeepseekImportError('invalid', { reasonCode: 'missing-file' });
+        throw new ConversationImportError('invalid', { reasonCode: 'missing-file' });
       }
     }
     return originalRead(file);
@@ -641,22 +667,13 @@ test('keeps phase write when a message-bearing conversation fails second-pass re
     await expect(
       importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
     ).rejects.toMatchObject({ code: 'invalid', reasonCode: 'missing-file' });
-    expect(warnSpy).toHaveBeenCalledWith(
-      'DeepSeek import failed',
-      expect.objectContaining({
-        phase: 'write',
-        code: 'invalid',
-        reasonCode: 'missing-file',
-      }),
-    );
   } finally {
     archiveModule.readDeepseekJson = originalRead;
-    warnSpy.mockRestore();
   }
 });
 
 test('fails fast with expired-link when signed URL expires before HTTP 429 Retry-After completes', async () => {
-  const defaultImporter = new DeepseekImportRuntime(db.dbService, {
+  const defaultImporter = new ConversationImportRuntime(db.dbService, {
     get: async () => null,
   } as unknown as PreferenceService);
   const expiresSoon = Math.floor(Date.now() / 1000) + 20;
@@ -702,7 +719,8 @@ test('imports legacy conversations.json mapping exports through the shared trans
     conversations: [],
     files: mockArchiveFiles,
     archivePrefix: '',
-    legacyConversationsUri: 'conversations.json',
+    jsonFiles: ['conversations.json'],
+    unreadableFiles: 0,
   };
   const result = await importer.importFromUrl(url, {
     signal: new AbortController().signal,
@@ -712,23 +730,271 @@ test('imports legacy conversations.json mapping exports through the shared trans
   expect(sqlite.prepare('SELECT name FROM agent_session').all()).toEqual([{ name: 'Legacy chat' }]);
 });
 
-test('logs candidateConversations and extractedConversations counts on failure', async () => {
-  const warnSpy = jest.spyOn(loggerService, 'warn');
+test('logs one failure summary without recording errors, paths or per-entry counts', async () => {
   mockArchiveFiles.delete('chat_sessions/first.json');
   mockConversations.set('chat_sessions/second.json', { messages: 'bad' });
+  await expect(
+    importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
+  ).rejects.toMatchObject({ code: 'invalid' });
+  expect(logs).toEqual([
+    {
+      timestamp: expect.any(String),
+      level: 'warn',
+      module: 'ConversationImport',
+      process: 'main',
+      message: 'Conversation import',
+      operation: 'deepseek',
+      outcome: 'failed',
+      durationMs: expect.any(Number),
+    },
+  ]);
+});
+
+function fileOptions() {
+  return { signal: new AbortController().signal, onProgress: jest.fn() };
+}
+
+function chatgptHistory(id: string, title: string) {
+  return {
+    title,
+    conversation_id: id,
+    current_node: 'first',
+    mapping: {
+      q: { parent: null, message: { author: { role: 'user' }, content: { parts: ['question'] } } },
+      first: {
+        parent: 'q',
+        message: { author: { role: 'assistant' }, content: { parts: ['chosen'] } },
+      },
+      other: {
+        parent: 'q',
+        message: { author: { role: 'assistant' }, content: { parts: ['other'] } },
+      },
+    },
+  };
+}
+
+const claudeHistory = {
+  name: 'Claude history',
+  uuid: 'session',
+  chat_messages: [
+    { uuid: 'q', sender: 'human', text: 'one', files: [{ file_name: 'a.txt' }] },
+    { uuid: 'a', sender: 'assistant', text: 'two' },
+  ],
+};
+
+test('logs preparation and commit time once, excluding the wait for confirmation', async () => {
+  const write = jest.spyOn(db.dbService, 'withWriteTx');
+  const now = jest.spyOn(performance, 'now').mockReturnValue(10);
   try {
-    await expect(
-      importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
-    ).rejects.toMatchObject({ code: 'invalid' });
-    expect(warnSpy).toHaveBeenCalledWith(
-      'DeepSeek import failed',
-      expect.objectContaining({
-        candidateConversations: 2,
-        extractedConversations: 1,
-        skippedConversations: 2,
-      }),
-    );
+    mockConversations.set('history.json', claudeHistory);
+    const session = await importer.prepareFiles([{ uri: 'history.json' }], {
+      ...fileOptions(),
+      onProgress: () => {
+        now.mockReturnValue(50);
+      },
+    });
+    expect(logs).toEqual([]);
+    expect(write).not.toHaveBeenCalled();
+    now.mockReturnValue(10000);
+    await session.commit({
+      ...fileOptions(),
+      onProgress: () => {
+        now.mockReturnValue(10025);
+      },
+    });
+    expect(write).toHaveBeenCalledWith(expect.any(Function), { truncateWal: true });
+    expect(logs).toEqual([
+      {
+        timestamp: expect.any(String),
+        level: 'info',
+        module: 'ConversationImport',
+        process: 'main',
+        message: 'Conversation import',
+        operation: 'claude',
+        outcome: 'completed',
+        durationMs: 65,
+      },
+    ]);
   } finally {
-    warnSpy.mockRestore();
+    now.mockRestore();
+    write.mockRestore();
   }
+});
+
+test('preserves errors, file previews and DeepSeek link results on Hermes', async () => {
+  // Hermes invokes the argument of finally even when it is undefined. Node ignores it.
+  const original = Promise.prototype.finally;
+  const hermes = jest
+    .spyOn(Promise.prototype, 'finally')
+    .mockImplementation(function (this: Promise<unknown>, onFinally) {
+      return original.call(this, () => onFinally!());
+    });
+  try {
+    await expect(importer.prepareFiles([], fileOptions())).rejects.toMatchObject({ code: 'empty' });
+    mockConversations.set('history.json', claudeHistory);
+    const session = await importer.prepareFiles([{ uri: 'history.json' }], fileOptions());
+    expect(session.preview).toMatchObject({ source: 'claude', sessions: 1, messages: 2 });
+    await session.dispose();
+    expect(importer.hasPendingStorageWork()).toBe(false);
+    await expect(importer.importFromUrl(url, fileOptions())).resolves.toMatchObject({
+      source: 'deepseek',
+      sessions: 2,
+      messages: 4,
+    });
+  } finally {
+    hermes.mockRestore();
+  }
+});
+
+test('a provider running out of disk space discards its partial copy and stops the batch', async () => {
+  jest.mocked(copyAsync).mockRejectedValueOnce(new Error('ENOSPC'));
+  await expect(
+    importer.prepareFiles(
+      [{ uri: 'content://documents/first' }, { uri: 'content://documents/second' }],
+      fileOptions(),
+    ),
+  ).rejects.toMatchObject({ code: 'disk-space' });
+  expect(copyAsync).toHaveBeenCalledTimes(1);
+  expect(mockDeleteStaging).toHaveBeenCalledTimes(1);
+  expect(importer.hasPendingStorageWork()).toBe(false);
+});
+
+test('cancellation during a provider copy releases staging before a fresh attempt', async () => {
+  const controller = new AbortController();
+  const provider = { uri: 'content://documents/export' };
+  jest
+    .mocked(copyAsync)
+    .mockImplementationOnce(async () => controller.abort(new Error('cancelled')));
+  await expect(
+    importer.prepareFiles([provider, provider], { ...fileOptions(), signal: controller.signal }),
+  ).rejects.toThrow('cancelled');
+  expect(copyAsync).toHaveBeenCalledTimes(1);
+  expect(mockDeleteStaging).toHaveBeenCalledTimes(1);
+  expect(importer.hasPendingStorageWork()).toBe(false);
+  expect(sqlite.prepare('SELECT count(*) AS count FROM agent').get()).toEqual({ count: 1 });
+  jest.mocked(copyAsync).mockImplementationOnce(async ({ to }) => {
+    mockConversations.set(to, [chatgptHistory('retry', 'Retry')]);
+  });
+  const session = await importer.prepareFiles([provider], fileOptions());
+  expect(session.preview).toMatchObject({ sessions: 1, source: 'chatgpt' });
+  await session.dispose();
+});
+
+test('previews multiple ChatGPT files without writes, then consumes the staged history exactly once', async () => {
+  const first = chatgptHistory('one', 'First');
+  mockConversations.set('a.json', [first, chatgptHistory('conflict', 'before')]);
+  mockConversations.set('b.json', [
+    first,
+    chatgptHistory('conflict', 'after'),
+    chatgptHistory('two', 'Second'),
+    null,
+  ]);
+  const session = await importer.prepareFiles(
+    [{ uri: 'a.json' }, { uri: 'b.json' }],
+    fileOptions(),
+  );
+  expect(session.preview).toMatchObject({
+    source: 'chatgpt',
+    files: 2,
+    sessions: 2,
+    messages: 6,
+    duplicateConversations: 1,
+    conflictingConversations: 2,
+    skippedConversations: 1,
+  });
+  expect(importer.hasPendingStorageWork()).toBe(true);
+  expect(sqlite.prepare('SELECT count(*) AS count FROM agent').get()).toEqual({ count: 1 });
+  await expect(importer.importFromUrl(url, fileOptions())).rejects.toMatchObject({ code: 'busy' });
+  mockConversations.delete('a.json');
+  mockConversations.delete('b.json');
+  const result = await session.commit(fileOptions());
+  expect(result).toMatchObject(session.preview);
+  expect(sqlite.prepare('SELECT name FROM agent WHERE id=?').get(result.agentId)).toEqual({
+    name: 'ChatGPT',
+  });
+  expect(
+    sqlite
+      .prepare(`SELECT s.name, m.searchable_text FROM agent_session AS s
+    JOIN agent_session_message AS m ON m.id=s.active_node_id ORDER BY s.name`)
+      .all(),
+  ).toEqual([
+    { name: 'First', searchable_text: 'chosen' },
+    { name: 'Second', searchable_text: 'chosen' },
+  ]);
+  expect(importer.hasPendingStorageWork()).toBe(false);
+  expect(downloadFile).not.toHaveBeenCalled();
+  await expect(session.commit(fileOptions())).rejects.toMatchObject({ code: 'invalid' });
+  await session.dispose();
+  expect(mockDeleteStaging).toHaveBeenCalledTimes(1);
+});
+
+test('Claude preview can be discarded or imported, with unavailable files kept as text', async () => {
+  mockConversations.set('history.json', claudeHistory);
+  const discarded = await importer.prepareFiles([{ uri: 'history.json' }], fileOptions());
+  expect(discarded.preview).toMatchObject({
+    source: 'claude',
+    sessions: 1,
+    messages: 2,
+    missingAttachments: 1,
+  });
+  await discarded.dispose();
+  expect(importer.hasPendingStorageWork()).toBe(false);
+  const next = await importer.prepareFiles([{ uri: 'history.json' }], fileOptions());
+  await expect(discarded.commit(fileOptions())).rejects.toMatchObject({ code: 'invalid' });
+  const result = await next.commit(fileOptions());
+  expect(sqlite.prepare('SELECT name FROM agent WHERE id=?').get(result.agentId)).toEqual({
+    name: 'Claude',
+  });
+  expect(
+    sqlite.prepare('SELECT searchable_text FROM agent_session_message WHERE role=?').get('user'),
+  ).toMatchObject({
+    searchable_text: expect.stringContaining('a.txt'),
+  });
+  expect(importManagedFile).not.toHaveBeenCalled();
+  expect(downloadFile).not.toHaveBeenCalled();
+});
+
+test('rejects mixed sources and conflicts with no remaining usable conversations', async () => {
+  mockConversations.set('chat.json', [chatgptHistory('id', 'one')]);
+  mockConversations.set('another.json', [chatgptHistory('id', 'two')]);
+  mockConversations.set('claude.json', [claudeHistory]);
+  await expect(
+    importer.prepareFiles([{ uri: 'chat.json' }, { uri: 'claude.json' }], fileOptions()),
+  ).rejects.toMatchObject({ code: 'mixed-sources' });
+  await expect(
+    importer.prepareFiles([{ uri: 'chat.json' }, { uri: 'another.json' }], fileOptions()),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  expect(importer.hasPendingStorageWork()).toBe(false);
+  expect(sqlite.prepare('SELECT count(*) AS count FROM agent').get()).toEqual({ count: 1 });
+});
+
+test('cancelling a confirmed batch or losing a staged file leaves existing data intact', async () => {
+  mockConversations.set('chats.json', [chatgptHistory('one', 'One'), chatgptHistory('two', 'Two')]);
+  const controller = new AbortController();
+  const session = await importer.prepareFiles([{ uri: 'chats.json' }], fileOptions());
+  await expect(
+    session.commit({
+      signal: controller.signal,
+      onProgress: (p) => {
+        if (p.phase === 'importing' && p.completed === 1) controller.abort();
+      },
+    }),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  const missing = await importer.prepareFiles([{ uri: 'chats.json' }], fileOptions());
+  mockConversations.clear();
+  await expect(missing.commit(fileOptions())).rejects.toMatchObject({ code: 'invalid' });
+  expect(importer.hasPendingStorageWork()).toBe(false);
+  expect(sqlite.prepare('SELECT count(*) AS count FROM agent').get()).toEqual({ count: 1 });
+  expect(sqlite.prepare('SELECT count(*) AS count FROM agent_session_message').get()).toEqual({
+    count: 0,
+  });
+});
+
+test('runtime disposal releases a pending preview and prevents a stale commit', async () => {
+  mockConversations.set('history.json', [claudeHistory]);
+  const session = await importer.prepareFiles([{ uri: 'history.json' }], fileOptions());
+  await importer.dispose();
+  await expect(session.commit(fileOptions())).rejects.toMatchObject({ code: 'invalid' });
+  expect(mockDeleteStaging).toHaveBeenCalledTimes(1);
+  expect(importer.hasPendingStorageWork()).toBe(false);
 });

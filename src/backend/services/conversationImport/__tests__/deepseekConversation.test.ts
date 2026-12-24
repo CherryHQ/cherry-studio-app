@@ -1,6 +1,7 @@
 import { type FileEntry, FileEntrySchema } from '@/shared/data/types/file';
 
-import { convertDeepseekConversation, deepseekFileKey } from '../deepseekConversation';
+import { convertConversation } from '../conversation';
+import { deepseekConversation } from '../deepseekConversation';
 import * as format from '../deepseekFormat';
 
 const time = '2026-11-01T10:00:00.000Z';
@@ -44,14 +45,21 @@ function fixture() {
 function convert(value: unknown, files: ReadonlyMap<string, FileEntry> = new Map()) {
   const conversation = format.deepseekConversationSchema.parse(value);
   let id = 0;
-  return convertDeepseekConversation(conversation, {
-    agentId: 'agent',
-    conversationId: 'conversation',
-    updatedAt: Date.parse(time),
-    now: 0,
-    files,
-    createId: () => `id-${++id}`,
-  });
+  const result = convertConversation(
+    deepseekConversation(conversation, { updatedAt: Date.parse(time) }),
+    {
+      agentId: 'agent',
+      now: 0,
+      image: (path) => files.get(path),
+      createId: () => `id-${++id}`,
+    },
+  );
+  const batches = [...result.batches];
+  return {
+    session: result.session,
+    messages: batches.flatMap((batch) => batch.messages),
+    missingAttachments: batches.reduce((sum, batch) => sum + batch.missingAttachments, 0),
+  };
 }
 
 test('retains sibling answers and the selected older branch with remapped identities and original time', () => {
@@ -260,7 +268,7 @@ test.each([
       createdAt: 1,
       updatedAt: 1,
     });
-    const result = convert(source, new Map([[deepseekFileKey(value.id, file), entry]]));
+    const result = convert(source, new Map([[file.export_path, entry]]));
     expect(result.missingAttachments).toBe(1);
     expect(result.messages[0].parts).toEqual([
       expect.objectContaining({ type: 'file', fileEntryId: entry.id, filename, mediaType }),
@@ -295,34 +303,31 @@ test('accepts numeric string message IDs and converts legacy conversations.json 
   expect(numericStrings.messages).toHaveLength(2);
   expect(numericStrings.session.activeNodeId).toBe(numericStrings.messages[1].id);
 
-  const legacy = format.parseLegacyDeepseekConversations([
-    {
-      id: 'legacy-1',
-      title: 'Legacy mapping chat',
-      inserted_at: time,
-      updated_at: time,
-      mapping: {
-        'node-a': {
-          id: 'node-a',
-          parent: null,
-          message: { role: 'user', create_time: 1_790_000_000, content: 'Hello legacy' },
-        },
-        'node-b': {
-          id: 'node-b',
-          parent: 'node-a',
-          message: {
-            role: 'assistant',
-            create_time: 1_790_000_001,
-            reasoning_content: 'Thought',
-            content: 'Hi there',
-          },
+  const legacy = format.parseLegacyDeepseekConversation({
+    id: 'legacy-1',
+    title: 'Legacy mapping chat',
+    inserted_at: time,
+    updated_at: time,
+    mapping: {
+      'node-a': {
+        id: 'node-a',
+        parent: null,
+        message: { role: 'user', create_time: 1_790_000_000, content: 'Hello legacy' },
+      },
+      'node-b': {
+        id: 'node-b',
+        parent: 'node-a',
+        message: {
+          role: 'assistant',
+          create_time: 1_790_000_001,
+          reasoning_content: 'Thought',
+          content: 'Hi there',
         },
       },
     },
-  ]);
-  expect(legacy).toHaveLength(1);
-  expect(legacy[0].conversation.messages).toHaveLength(2);
-  expect(legacy[0].conversation.messages[1].fragments).toEqual([
+  });
+  expect(legacy?.conversation.messages).toHaveLength(2);
+  expect(legacy?.conversation.messages[1].fragments).toEqual([
     { type: 'THINK', content: 'Thought' },
     { type: 'RESPONSE', content: 'Hi there' },
   ]);

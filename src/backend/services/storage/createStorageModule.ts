@@ -67,7 +67,7 @@ export type StorageLeaseProbe = {
   hasPendingFileImport(): boolean;
   hasActiveDocumentExport(): boolean;
   getActiveDownloadDestinations(): readonly string[];
-  hasPendingDeepseekImport(): boolean;
+  hasPendingConversationImport(): boolean;
   hasPendingSkillStorageWork(): boolean;
   isVoiceActive(): boolean;
   getActiveDiagnosticTemporaryRootUri(): string | undefined;
@@ -108,7 +108,7 @@ function defaultLeaseProbe(overrides: StorageModuleDependencies['leases']): Stor
     hasPendingAgentWork: () => false,
     hasActiveDocumentExport: () => false,
     getActiveDownloadDestinations,
-    hasPendingDeepseekImport: () => false,
+    hasPendingConversationImport: () => false,
     hasPendingSkillStorageWork: () => false,
     isVoiceActive: () => false,
     getActiveDiagnosticTemporaryRootUri,
@@ -328,7 +328,7 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     'file-import': () => leases.hasPendingFileImport(),
     'document-export': () => leases.hasActiveDocumentExport(),
     download: () => false, // Evaluated per-path via active download URIs.
-    'deepseek-import': () => leases.hasPendingDeepseekImport(),
+    'conversation-import': () => leases.hasPendingConversationImport(),
     'skill-staging': () => leases.hasPendingSkillStorageWork(),
     voice: () => leases.isVoiceActive(),
     diagnostics: () => leases.getActiveDiagnosticTemporaryRootUri() !== undefined,

@@ -108,11 +108,11 @@ export function createBackend(
   },
 ): BackendComposition {
   const { dbService } = infrastructure;
-  const getDeepseekImport = deferModule(() => {
+  const getConversationImport = deferModule(() => {
     const {
-      DeepseekImportRuntime,
-    }: typeof import('@/backend/services/deepseekImport') = require('@/backend/services/deepseekImport');
-    return new DeepseekImportRuntime(dbService, services.preference, {
+      ConversationImportRuntime,
+    }: typeof import('@/backend/services/conversationImport') = require('@/backend/services/conversationImport');
+    return new ConversationImportRuntime(dbService, services.preference, {
       cloudState: () => infrastructure.cloud.getState(),
     });
   });
@@ -687,7 +687,8 @@ export function createBackend(
         hasPendingSshStorageWork: () => infrastructure.ssh.hasPendingStorageWork(),
         hasPendingFileImport: () => pendingFileImports > 0,
         hasActiveDocumentExport: () => documentExport?.hasActiveWork() ?? false,
-        hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
+        hasPendingConversationImport: () =>
+          getConversationImport.peek()?.hasPendingStorageWork() ?? false,
         hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
         isVoiceActive: () => {
           const current = getVoice.peek();
@@ -802,14 +803,14 @@ export function createBackend(
       },
     },
     {
-      id: 'deepseekImport',
+      id: 'conversationImport',
       backup: {
         kind: 'tracked',
-        busy: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
+        busy: () => getConversationImport.peek()?.hasPendingStorageWork() ?? false,
       },
       dispose: {
         kind: 'beforeHost',
-        run: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
+        run: () => getConversationImport.peek()?.dispose() ?? Promise.resolve(),
       },
     },
   ];
@@ -846,7 +847,8 @@ export function createBackend(
       get backup() {
         return infrastructure.backup;
       },
-      deepseekImport: createLazyServicePort<Backend['deepseekImport']>(getDeepseekImport),
+      conversationImport:
+        createLazyServicePort<Backend['conversationImport']>(getConversationImport),
       get systemEntry() {
         return getSystemEntry().module;
       },

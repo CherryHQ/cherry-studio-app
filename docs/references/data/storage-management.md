@@ -45,7 +45,8 @@ Cleanup is serialized. A second concurrent cleanup returns a busy error.
   database and its sidecars are never cleanup targets.
 - Cache cleanup matches root names and types against the allowlist and checks active work again
   for each entry. SSH staging is protected through file handoff. File imports protect picker
-  sources and `mcp-<UUID>` files. The current diagnostic run and active downloads are preserved.
+  sources and `mcp-<UUID>` files. Conversation imports protect picker copies and staged previews
+  through commit or disposal. The current diagnostic run and active downloads are preserved.
 - Remote attachment downloads use their own partial files. Their directory, SSH previews and
   remote avatars stay read only because consumers can retain paths outside a download's lifetime.
 - A listing failure leaves the affected subtree intact. Other verified siblings can still be

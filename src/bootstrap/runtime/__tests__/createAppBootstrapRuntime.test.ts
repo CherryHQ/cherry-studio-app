@@ -138,8 +138,8 @@ const mockDisposeAppUpdate = jest.fn(async () => {});
 const mockDisposeAgentTemplates = jest.fn(async () => {});
 const mockDisposeUuRemote = jest.fn(async () => {});
 const mockDisposeDiagnostics = jest.fn(async () => {});
-const mockDisposeDeepseekImport = jest.fn(async () => {});
-const mockHasPendingDeepseekImport = jest.fn(() => false);
+const mockDisposeConversationImport = jest.fn(async () => {});
+const mockHasPendingConversationImport = jest.fn(() => false);
 const mockInitializeSkills = jest.fn(async (): Promise<void> => undefined);
 const mockCleanupStorageAfterBoot = jest.fn();
 const mockCreateBackendServices = jest.fn((_infrastructure: unknown) => mockServices);
@@ -148,7 +148,7 @@ const mockCreateBackend = jest.fn((_services: unknown, _dependencies: object) =>
   resolveAgent: () => (mockCreateBackendServices.mock.lastCall?.[0] as BackendInfrastructure).agent,
   initializeSkills: mockInitializeSkills,
   moduleLifecycles: [],
-  hasPendingStorageWork: () => mockHasPendingDeepseekImport(),
+  hasPendingStorageWork: () => mockHasPendingConversationImport(),
   disposeModules: async () => {
     await Promise.all([
       mockDisposeSystemEntry(),
@@ -158,20 +158,20 @@ const mockCreateBackend = jest.fn((_services: unknown, _dependencies: object) =>
       mockDisposeAgentTemplates(),
       mockDisposeUuRemote(),
       mockDisposeDiagnostics(),
-      mockDisposeDeepseekImport(),
+      mockDisposeConversationImport(),
     ]);
   },
   dataApiDependencies: mockDataApiDependencies,
 }));
 
-const mockDeepseekImportConstructor = jest.fn(() => ({
-  hasPendingStorageWork: () => mockHasPendingDeepseekImport(),
-  dispose: () => mockDisposeDeepseekImport(),
+const mockConversationImportConstructor = jest.fn(() => ({
+  hasPendingStorageWork: () => mockHasPendingConversationImport(),
+  dispose: () => mockDisposeConversationImport(),
   importFromUrl: jest.fn(),
 }));
-jest.mock('@/backend/services/deepseekImport', () => ({
-  DeepseekImportRuntime: function DeepseekImportRuntime(...args: unknown[]) {
-    return (mockDeepseekImportConstructor as (...a: unknown[]) => unknown)(...args);
+jest.mock('@/backend/services/conversationImport', () => ({
+  ConversationImportRuntime: function ConversationImportRuntime(...args: unknown[]) {
+    return (mockConversationImportConstructor as (...a: unknown[]) => unknown)(...args);
   },
 }));
 jest.mock('@/backend/data/DataApiService', () => ({
@@ -296,7 +296,7 @@ beforeEach(() => {
   mockAccountState.needsSignIn = false;
   mockIsEnterpriseProfile.mockReturnValue(false);
   mockProviderCatalog.hasPendingStorageWork.mockReturnValue(false);
-  mockHasPendingDeepseekImport.mockReturnValue(false);
+  mockHasPendingConversationImport.mockReturnValue(false);
   mockStorageBoot.mockReturnValue({ restoring: false, resetCaches: false });
 });
 
@@ -398,21 +398,21 @@ describe('createAppBootstrapRuntime', () => {
         { id: 'agentTemplates', backup: 'none', dispose: 'beforeHost' },
         { id: 'uuRemote', backup: 'none', dispose: 'beforeHost' },
         { id: 'diagnostics', backup: 'none', dispose: 'beforeHost' },
-        { id: 'deepseekImport', backup: 'tracked', dispose: 'beforeHost' },
+        { id: 'conversationImport', backup: 'tracked', dispose: 'beforeHost' },
       ]);
       expect(composition.hasPendingStorageWork()).toBe(false);
-      expect(mockDeepseekImportConstructor).not.toHaveBeenCalled();
+      expect(mockConversationImportConstructor).not.toHaveBeenCalled();
       for (const name of postReadyServices) expect(get).not.toHaveBeenCalledWith(name);
     } finally {
       await runtime.dispose();
     }
-    expect(mockDeepseekImportConstructor).not.toHaveBeenCalled();
-    expect(mockDisposeDeepseekImport).not.toHaveBeenCalled();
+    expect(mockConversationImportConstructor).not.toHaveBeenCalled();
+    expect(mockDisposeConversationImport).not.toHaveBeenCalled();
   });
 
   test('real backend composition blocks backup on tracked module work and drains dispose before uninstall', async () => {
     let finishDispose: (() => void) | undefined;
-    mockDisposeDeepseekImport.mockImplementationOnce(
+    mockDisposeConversationImport.mockImplementationOnce(
       () =>
         new Promise<void>((resolve) => {
           finishDispose = resolve;
@@ -421,26 +421,26 @@ describe('createAppBootstrapRuntime', () => {
     const runtime = createRuntimeWithRealComposition();
     const uninstall = jest.spyOn(application, 'uninstall');
     try {
-      void runtime.backend.deepseekImport.importFromUrl('https://example.com/export', {
+      void runtime.backend.conversationImport.importFromUrl('https://example.com/export', {
         signal: new AbortController().signal,
         onProgress: jest.fn(),
       });
-      expect(mockDeepseekImportConstructor).toHaveBeenCalledTimes(1);
+      expect(mockConversationImportConstructor).toHaveBeenCalledTimes(1);
 
       const hasActiveWork = mockBackup.configure.mock.calls.at(-1)![0] as () => boolean;
       expect(hasActiveWork()).toBe(false);
-      mockHasPendingDeepseekImport.mockReturnValue(true);
+      mockHasPendingConversationImport.mockReturnValue(true);
       expect(hasActiveWork()).toBe(true);
 
       const disposing = runtime.dispose();
       await Promise.resolve();
-      expect(mockDisposeDeepseekImport).toHaveBeenCalledTimes(1);
+      expect(mockDisposeConversationImport).toHaveBeenCalledTimes(1);
       expect(uninstall).not.toHaveBeenCalled();
       finishDispose?.();
       await disposing;
       expect(uninstall).toHaveBeenCalled();
     } finally {
-      mockHasPendingDeepseekImport.mockReturnValue(false);
+      mockHasPendingConversationImport.mockReturnValue(false);
       finishDispose?.();
       await runtime.dispose();
     }
@@ -773,17 +773,17 @@ describe('createAppBootstrapRuntime', () => {
       expect(infrastructure.backup).toBe(mockBackup);
       const hasActiveWork = mockBackup.configure.mock.calls.at(-1)![0] as () => boolean;
       expect(hasActiveWork()).toBe(false);
-      mockHasPendingDeepseekImport.mockReturnValue(true);
+      mockHasPendingConversationImport.mockReturnValue(true);
       expect(hasActiveWork()).toBe(true);
     } finally {
-      mockHasPendingDeepseekImport.mockReturnValue(false);
+      mockHasPendingConversationImport.mockReturnValue(false);
       await runtime.dispose();
     }
   });
 
   test('drains DeepSeek import before uninstalling its database host', async () => {
     let finish!: () => void;
-    mockDisposeDeepseekImport.mockImplementationOnce(
+    mockDisposeConversationImport.mockImplementationOnce(
       () =>
         new Promise<void>((resolve) => {
           finish = resolve;
