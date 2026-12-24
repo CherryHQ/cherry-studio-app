@@ -7,9 +7,11 @@ import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   CLOUD_PROVIDER_ID,
   type CloudModule,
+  cloudModelUnavailable,
   isCloudModelDefinitelyUnavailable,
 } from '@/shared/contracts/cloud';
-import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
+import { isUniqueModelId, type Model, parseUniqueModelId } from '@/shared/data/types/model';
+import type { Provider } from '@/shared/data/types/provider';
 import {
   MINI_APP_LIMITS,
   encodeBytesToBase64,
@@ -20,6 +22,7 @@ import {
   type MiniAppAiChatMessage,
   type MiniAppAiChatRequest,
   type MiniAppModelSlot,
+  type MiniAppModelSlots,
   type MiniAppRecord,
 } from '@/shared/miniApp';
 import {
@@ -27,6 +30,7 @@ import {
   isAiSupportedImageMediaType,
 } from '@/shared/utils/imageFileTypes';
 import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
+import { MODEL_SELECTIONS, matchesModelTypeFilter } from '@/shared/utils/modelPurpose';
 
 type ResolvedMessage = Omit<MiniAppAiChatMessage, 'images'> & {
   images?: { mimeType: string; data: string }[];
@@ -54,6 +58,8 @@ export type MiniAppAiRunnerDependencies = {
   loadImage?: (appId: string, name: string) => Promise<Uint8Array | null>;
   cloud: Pick<CloudModule, 'getState' | 'refresh'>;
   models: Pick<ModelService, 'getById'>;
+  getProvider: (id: string) => Promise<Provider>;
+  isModelSupported: (provider: Provider, model: Model) => boolean;
   preference: {
     get(key: 'agent.default_model_id' | 'agent.session_naming.model_id'): Promise<string | null>;
   };
@@ -82,18 +88,48 @@ export class MiniAppAiRunner {
           (await this.deps.preference.get('agent.default_model_id')))
         : await this.deps.preference.get('agent.default_model_id'));
 
+    return this.resolveModel(candidateId, 'run', signal);
+  }
+
+  async validateModelSlots(slots: MiniAppModelSlots) {
+    // Validate the complete patch before persisting either slot. Clearing restores inheritance.
+    const ids = new Set([slots.defaultModelId, slots.quickModelId]);
+    await Promise.all(
+      Array.from(ids, async (id) => {
+        if (id != null && !(await this.resolveModel(id, 'select'))) {
+          throw new MiniAppError(
+            'Unavailable',
+            'The selected model is unavailable for this MiniApp.',
+          );
+        }
+      }),
+    );
+  }
+
+  private async resolveModel(
+    candidateId: string | null,
+    intent: 'select' | 'run',
+    signal?: AbortSignal,
+  ) {
     if (!candidateId || !isUniqueModelId(candidateId)) return null;
+    const { modelType, cloudUse } = MODEL_SELECTIONS.miniApp;
     const configured = await this.deps.models.getById(candidateId);
-    if (!configured) return null;
+    if (!configured || !matchesModelTypeFilter(configured, modelType)) return null;
+    if (!configured.isEnabled || configured.isHidden) return null;
 
     const parsed = parseUniqueModelId(candidateId);
+    const provider = await this.deps.getProvider(parsed.providerId);
+    if (!provider.isEnabled || !this.deps.isModelSupported(provider, configured)) return null;
     if (parsed.providerId === CLOUD_PROVIDER_ID) {
-      let unavailable = isCloudModelDefinitelyUnavailable(
-        this.deps.cloud.getState(),
-        parsed.modelId,
-        'general',
-      );
       const state = this.deps.cloud.getState();
+      // New selections need a current offer. Existing references retain request-time
+      // admission while the cloud catalog is still loading.
+      if (intent === 'select') {
+        return cloudModelUnavailable(state, parsed.modelId, cloudUse)
+          ? null
+          : { parsed, configured };
+      }
+      let unavailable = isCloudModelDefinitelyUnavailable(state, parsed.modelId, cloudUse);
       if (unavailable && state.phase === 'ready' && !state.accountIssue) {
         try {
           const refresh = this.deps.cloud.refresh('if-stale');
@@ -104,7 +140,7 @@ export class MiniAppAiRunner {
         unavailable = isCloudModelDefinitelyUnavailable(
           this.deps.cloud.getState(),
           parsed.modelId,
-          'general',
+          cloudUse,
         );
       }
       if (unavailable) return null;

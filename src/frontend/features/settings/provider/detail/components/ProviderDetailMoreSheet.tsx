@@ -90,7 +90,7 @@ export function ProviderDetailMoreSheet({
             }
             disabled={value.isBusy}
             key={`${value.providerId}:${value.connectionKey ?? ''}`}
-            models={value.models}
+
             providerId={value.providerId}
           />
         ) : null}

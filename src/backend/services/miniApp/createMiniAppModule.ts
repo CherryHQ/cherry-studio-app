@@ -400,6 +400,7 @@ export function createMiniAppModule(
     },
 
     async updateModelSlots(appId, slots: MiniAppModelSlots) {
+      await aiRunner.validateModelSlots(slots);
       const next = await store.updateRecord(appId, (record) => ({
         ...record,
         modelSlots: {

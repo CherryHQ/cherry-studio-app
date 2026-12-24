@@ -40,7 +40,7 @@ function DiagnosticModelList({
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const { groups, isLoading } = useModelPickerData({
-    modelType: 'text',
+    purpose: 'diagnosis',
     searchText: deferredSearch,
   });
   const picker = useMemo(

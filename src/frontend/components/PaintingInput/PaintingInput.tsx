@@ -144,7 +144,7 @@ function PaintingInputControls({
     if (!isModelSelectionDisabled) setIsModelPickerOpen(true);
   }, [isModelSelectionDisabled]);
   const [reopenSettingsAfterModelPick, setReopenSettingsAfterModelPick] = useState(false);
-  const modelPickerData = useModelPickerData({ modelType: modelSelection ? 'all' : 'image' });
+  const modelPickerData = useModelPickerData({ purpose: modelSelection ? 'chat' : 'painting' });
   const selectedModelItem = modelPickerData.getModelItem(selectedModelId);
   const selectedModel = selectedModelItem?.model;
   const input = usePaintingInput({
@@ -393,7 +393,7 @@ function PaintingInputControls({
         />
       ) : null}
       <ModelPickerDrawer
-        modelType={modelSelection ? 'all' : 'image'}
+        purpose={modelSelection ? 'chat' : 'painting'}
         open={!isModelSelectionDisabled && isModelPickerOpen}
         onAddProvider={() => {
           setReopenSettingsAfterModelPick(false);

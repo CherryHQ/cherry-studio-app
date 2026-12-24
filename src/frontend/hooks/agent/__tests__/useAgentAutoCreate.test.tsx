@@ -1,10 +1,24 @@
+import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import { act, create } from 'react-test-renderer';
 
 import type { AgentAutoConfigureModule } from '@/shared/contracts/agentAutoConfigure';
 import type { McpServer } from '@/shared/data/types/mcpServer';
+import { type Model, createUniqueModelId } from '@/shared/data/types/model';
 import type { SkillListItem } from '@/shared/data/types/skill';
 
 import { useAgentAutoCreate, useCelebrationHold } from '../useAgentAutoCreate';
+
+const chatModel: Model = {
+  id: createUniqueModelId('openai', 'gpt-5'),
+  providerId: 'openai',
+  modelId: 'gpt-5',
+  name: 'GPT-5',
+  capabilities: [],
+  isEnabled: true,
+  isHidden: false,
+  isDeprecated: false,
+  supportsStreaming: true,
+};
 
 const mockGenerate = jest.fn<
   ReturnType<AgentAutoConfigureModule['generate']>,
@@ -128,7 +142,7 @@ describe('useAgentAutoCreate', () => {
         avatarUri: 'file:///picked-photo.png',
         name: 'Reviewer',
         purpose: 'Review PRs',
-        model: 'openai::gpt-5',
+        model: chatModel,
       });
     });
 
@@ -178,6 +192,42 @@ describe('useAgentAutoCreate', () => {
     unmount();
   });
 
+  it('keeps an explicitly selected image model in standard mode when the generated mode is text-only', async () => {
+    mockGenerate.mockResolvedValueOnce({
+      status: 'generated',
+      draft: {
+        description: 'Images',
+        instructions: 'Draw',
+        mode: 'pure',
+        toolApprovalMode: 'default',
+        mcpServerIds: [],
+        skillIds: [],
+      },
+    });
+    const { getApi, unmount } = mountAutoCreate();
+    const id = createUniqueModelId('openai', 'image');
+    mockCreateAgent.mockResolvedValueOnce({ id: 'agent', name: 'Images', model: id });
+    await act(async () => {
+      const result = await getApi().start({
+        avatar: 'cherry-ip:fox:cobalt',
+        avatarUri: null,
+        name: 'Images',
+        purpose: 'Draw',
+        model: {
+          ...chatModel,
+          id,
+          modelId: 'image',
+          capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        },
+      });
+      expect(result).toMatchObject({ status: 'created', summary: { mode: 'standard', model: id } });
+    });
+    expect(mockCreateAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'standard', model: id }),
+    );
+    unmount();
+  });
+
   it('silently falls back to user purpose and default settings when backend falls back', async () => {
     mockGenerate.mockResolvedValueOnce({ status: 'fallback', reason: 'model-unavailable' });
 
@@ -190,7 +240,7 @@ describe('useAgentAutoCreate', () => {
         avatarUri: null,
         name: 'Writer',
         purpose: 'Help draft clear emails.',
-        model: 'openai::gpt-5',
+        model: chatModel,
       });
     });
 
@@ -233,7 +283,7 @@ describe('useAgentAutoCreate', () => {
         avatarUri: null,
         name: 'Writer',
         purpose: '',
-        model: 'openai::gpt-5',
+        model: chatModel,
       });
       getApi().cancel();
       result = await startPromise;
@@ -258,7 +308,7 @@ describe('useAgentAutoCreate', () => {
         avatarUri: null,
         name: 'Writer',
         purpose: '',
-        model: 'openai::gpt-5',
+        model: chatModel,
       });
     });
 

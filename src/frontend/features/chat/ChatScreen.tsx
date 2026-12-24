@@ -36,6 +36,7 @@ import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
 import { useI18n, type Translate } from '@/frontend/i18n';
 import { agentPolicy } from '@/shared/data/managedPolicy';
+import { getChatModelPurpose } from '@/shared/utils/modelPurpose';
 
 import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
 import { ChatHeader } from './components/ChatHeader';
@@ -495,7 +496,7 @@ function ResolvedChatContent({
                               hasComposer && target.kind === 'draft' && agent.agent
                                 ? {
                                     modelId: agent.agent.model,
-                                    modelType: agent.agent.mode === 'standard' ? 'all' : 'text',
+                                    purpose: getChatModelPurpose(agent.agent.mode),
                                     returnTo: chatReturnToHref(target),
                                   }
                                 : undefined

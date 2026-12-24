@@ -1,9 +1,15 @@
 import { zipSync } from 'fflate';
 
+import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
+import {
+  createUniqueModelId,
+  UniqueModelIdSchema,
+  parseUniqueModelId,
+} from '@/shared/data/types/model';
 import { sha256Hex } from '@/shared/utils/sha256';
 
 import { createMiniAppModule } from '../createMiniAppModule';
-import { createStore } from './_miniAppTestStore';
+import { createStore, enabledModelAccess } from './_miniAppTestStore';
 
 const enc = new TextEncoder();
 
@@ -34,6 +40,7 @@ describe('createMiniAppModule', () => {
       ai: {
         ai: { generateText: jest.fn() },
         cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
+        ...enabledModelAccess,
         models: { getById: async () => null },
         preference: { get: async () => null },
         locale: () => 'zh-CN',
@@ -128,6 +135,7 @@ describe('createMiniAppModule', () => {
       ai: {
         ai: { generateText: jest.fn() },
         cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
+        ...enabledModelAccess,
         models: { getById: async () => null },
         preference: { get: async () => null },
         locale: () => 'en-US',
@@ -155,13 +163,43 @@ describe('createMiniAppModule', () => {
 
   it('installs standalone HTML via wrapSingleHtmlAsMiniApp and updates model slots cleanly', async () => {
     const { store } = createStore();
+    const cloudId = createUniqueModelId(CLOUD_PROVIDER_ID, 'guest');
+    const guest = CloudModelSchema.parse({
+      id: 'guest',
+      requires_plan: false,
+      requires_login: false,
+      available_features: ['chat'],
+    });
+    const state: CloudState = {
+      phase: 'signed_out',
+      guestCatalog: 'ready',
+      models: [guest],
+      isRefreshing: false,
+      account: null,
+      plans: null,
+    };
     const module = createMiniAppModule({
       hostVersion: '0.9.0',
       store,
       ai: {
         ai: { generateText: jest.fn() },
-        cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
-        models: { getById: async () => null },
+        cloud: { getState: () => state, refresh: jest.fn() },
+        ...enabledModelAccess,
+        models: {
+          getById: async (key) => {
+            const id = UniqueModelIdSchema.parse(key);
+            return {
+              id,
+              ...parseUniqueModelId(id),
+              name: id,
+              isDeprecated: false,
+              isEnabled: true,
+              isHidden: false,
+              capabilities: [],
+              supportsStreaming: true,
+            };
+          },
+        },
         preference: { get: async () => null },
         locale: () => 'en-US',
       },
@@ -203,12 +241,40 @@ describe('createMiniAppModule', () => {
     ).rejects.toMatchObject({ code: 'PermissionDenied' });
 
     const updated = await module.updateModelSlots(record.id, {
-      defaultModelId: 'openai:gpt-4o',
-      quickModelId: 'openai:gpt-4o-mini',
+      defaultModelId: 'openai::gpt-4o',
+      quickModelId: 'openai::gpt-4o-mini',
     });
     expect(updated.modelSlots).toEqual({
-      defaultModelId: 'openai:gpt-4o',
-      quickModelId: 'openai:gpt-4o-mini',
+      defaultModelId: 'openai::gpt-4o',
+      quickModelId: 'openai::gpt-4o-mini',
     });
+
+    await expect(
+      module.updateModelSlots(record.id, {
+        defaultModelId: null,
+        quickModelId: cloudId,
+      }),
+    ).rejects.toMatchObject({ code: 'Unavailable' });
+    expect((await module.get(record.id))?.modelSlots).toEqual(updated.modelSlots);
+
+    guest.available_features = ['chat', 'translate'];
+    const accepted = await module.updateModelSlots(record.id, {
+      defaultModelId: null,
+      quickModelId: cloudId,
+    });
+    expect(accepted.modelSlots).toEqual({ defaultModelId: null, quickModelId: cloudId });
+    const capabilities = () =>
+      module.invokeCapability(
+        record.id,
+        'ai.getCapabilities',
+        { model: 'quick' },
+        {
+          isForegroundVisible: () => true,
+          runtimeKey: accepted.runtimeKey,
+        },
+      );
+    await expect(capabilities()).resolves.toMatchObject({ available: true });
+    guest.available_features = ['chat'];
+    await expect(capabilities()).resolves.toEqual({ available: false });
   });
 });

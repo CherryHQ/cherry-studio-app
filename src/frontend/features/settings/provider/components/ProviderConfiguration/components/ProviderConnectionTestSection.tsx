@@ -3,12 +3,11 @@ import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useMemo, useState } from 'react';
 
 import {
-  filterModelsByType,
+  useModelPickerData,
   ModelPickerDrawer,
   type ModelPickerModelItem,
 } from '@/frontend/components/ModelPicker';
 import { useI18n } from '@/frontend/i18n';
-import type { Model } from '@/shared/data/types/model';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
 import {
@@ -30,12 +29,10 @@ type ProviderCheckCredentials =
 export function ProviderConnectionTestSection({
   credentials,
   disabled,
-  models,
   providerId,
 }: {
   credentials: ProviderCheckCredentials;
   disabled: boolean;
-  models: readonly Model[];
   providerId: string;
 }) {
   const { t } = useI18n();
@@ -44,7 +41,8 @@ export function ProviderConnectionTestSection({
   const [selectedApiKeyId, setSelectedApiKeyId] = useState<string>();
   const [isKeyPickerOpen, setIsKeyPickerOpen] = useState(false);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
-  const textModels = useMemo(() => filterModelsByType(models, 'text'), [models]);
+  const { modelItems } = useModelPickerData({ purpose: 'connectionTest', providerId });
+  const textModels = useMemo(() => modelItems.map((item) => item.model), [modelItems]);
   const { isChecking, modelStatus, selectedApiKey, selectedModel, startCheck } =
     useProviderModelCheck({
       apiKeys,
@@ -160,7 +158,7 @@ export function ProviderConnectionTestSection({
         />
       ) : null}
       <ModelPickerDrawer
-        modelType="text"
+        purpose="connectionTest"
         onClose={() => setIsModelPickerOpen(false)}
         onSelect={handleModelSelect}
         open={isModelPickerOpen}

@@ -137,6 +137,7 @@
   "agent.list.myAgents": "Tác nhân của tôi",
   "agent.list.noResults": "Không có tác nhân phù hợp",
   "agent.list.title": "Tác nhân",
+  "agent.mode.chatModelRequired": "Hãy chọn một mô hình trò chuyện trước khi chuyển sang chế độ này.",
   "agent.mode.minimal.description": "Trò chuyện, hiểu hình ảnh, tệp đính kèm được hỗ trợ và tìm kiếm web tích hợp, không dùng các công cụ khác của ứng dụng, kỹ năng hay tiện ích.",
   "agent.mode.minimal.label": "Tối giản",
   "agent.mode.pure.description": "Không có lời nhắc hệ thống của ứng dụng—chỉ gửi hướng dẫn tùy chỉnh của bạn và dùng khả năng gốc của mô hình như nhận diện hình ảnh trực tiếp và tìm kiếm web gốc, không dùng công cụ ứng dụng, phân tích tệp, kỹ năng hay tiện ích.",

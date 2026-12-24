@@ -254,7 +254,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
         />
       ) : null}
       <ModelPickerDrawer
-        modelType="image"
+        purpose="painting"
         onAddProvider={() => {
           setReopenSettingsAfterModelPick(false);
           setIsModelPickerOpen(false);
