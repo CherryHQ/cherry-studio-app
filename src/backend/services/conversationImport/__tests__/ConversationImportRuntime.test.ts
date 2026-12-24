@@ -792,6 +792,31 @@ const claudeHistory = {
   ],
 };
 
+test('preserves errors, file previews and DeepSeek link results on Hermes', async () => {
+  // Hermes invokes the argument of finally even when it is undefined. Node ignores it.
+  const original = Promise.prototype.finally;
+  const hermes = jest
+    .spyOn(Promise.prototype, 'finally')
+    .mockImplementation(function (this: Promise<unknown>, onFinally) {
+      return original.call(this, () => onFinally!());
+    });
+  try {
+    await expect(importer.prepareFiles([], fileOptions())).rejects.toMatchObject({ code: 'empty' });
+    mockConversations.set('history.json', claudeHistory);
+    const session = await importer.prepareFiles(['history.json'], fileOptions());
+    expect(session.preview).toMatchObject({ source: 'claude', sessions: 1, messages: 2 });
+    await session.dispose();
+    expect(importer.hasPendingStorageWork()).toBe(false);
+    await expect(importer.importFromUrl(url, fileOptions())).resolves.toMatchObject({
+      source: 'deepseek',
+      sessions: 2,
+      messages: 4,
+    });
+  } finally {
+    hermes.mockRestore();
+  }
+});
+
 test('previews multiple ChatGPT files without writes, then consumes the staged history exactly once', async () => {
   const first = chatgptHistory('one', 'First');
   mockConversations.set('a.json', [first, chatgptHistory('conflict', 'before')]);

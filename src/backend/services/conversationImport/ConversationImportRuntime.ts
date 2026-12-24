@@ -168,7 +168,7 @@ export class ConversationImportRuntime implements ConversationImportModule {
         ctx.signal.throwIfAborted();
         return work(ctx);
       })
-      .finally(cleanup);
+      .finally(() => cleanup?.());
     this.pending = pending;
     try {
       return await pending;
