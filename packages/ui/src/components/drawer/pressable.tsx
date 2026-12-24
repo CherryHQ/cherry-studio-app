@@ -25,6 +25,10 @@ const variants = {
     className: 'items-center justify-center',
     style: { height: dockHeight, width: dockHeight },
   },
+  dockAction: {
+    className: 'min-h-11 android:min-h-12 flex-row items-center justify-center gap-1 px-2.5',
+  },
+  dockSegment: { className: 'min-w-11 android:min-w-12 shrink' },
   cancel: {
     className: 'items-center justify-center',
     style: { height: dockHeight, paddingHorizontal: layoutSpacing.sheetGutter },

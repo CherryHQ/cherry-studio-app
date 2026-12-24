@@ -1,4 +1,5 @@
 import {
+  AvatarTrigger,
   PopoverMenu,
   type PopoverMenuItem,
   type PopoverMenuProps,
@@ -110,6 +111,12 @@ jest.mock('@cherrystudio/app-icons/icons/log-out', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/message-square-text', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/server', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
+jest.mock('uniwind', () => ({
+  withUniwind: (component: unknown) => component,
+  useUniwind: () => ({ theme: 'dark' }),
+  useCSSVariable: (tokens: string[]) => tokens.map(() => 'black'),
+  useResolveClassNames: () => ({}),
+}));
 
 jest.mock('@test/cherry-ui/surface', () =>
   jest.requireActual('@test/cherry-ui').forward('Surface'),
@@ -120,6 +127,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     AvatarTrigger: jest.requireActual('@cherrystudio/ui/components').AvatarTrigger,
     Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+    Drawer: jest.requireActual('@cherrystudio/ui/components').Drawer,
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     PopoverMenu: jest.fn((props: PopoverMenuProps) => {
@@ -686,7 +694,7 @@ test('feedback menu item opens feedback form directly via subpage callback or ro
   act(() => routerMenu.renderer.unmount());
 });
 
-test('dock variant fuses signed-out avatar and subscription into one capsule and hides subscription after sign-in', () => {
+test('dock keeps subscription available after sign-in while the avatar switches to the account menu', () => {
   const { renderer: avatarRenderer } = renderMenu(true, 'avatar');
   expect(
     avatarRenderer.root.findAllByProps({ testID: 'account-avatar-menu-subscribe' }),
@@ -731,7 +739,12 @@ test('dock variant fuses signed-out avatar and subscription into one capsule and
       <AccountAvatarMenu active onBeforeNavigate={mockOnBeforeNavigate} triggerVariant="dock" />,
     ),
   );
-  expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu-subscribe' })).toHaveLength(0);
+  const signedInSubscribe = renderer.root.findByProps({ testID: 'account-avatar-menu-subscribe' });
+  expect(signedInSubscribe.findByType(Text).props.children).toBe('cloud.subscription');
+  act(() => signedInSubscribe.props.onPress());
+  expect(mockOpenSubscriptionSheet).toHaveBeenCalledTimes(2);
+  expect(mockOpenSubscriptionSheet).toHaveBeenLastCalledWith({ source: 'sidebar' });
+  expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
   expect(PopoverMenu).toHaveBeenCalled();
   expect(lastPopoverProps!.items.map((entry) => entry.id)).toContain('feedback');
 
@@ -747,6 +760,74 @@ test('dock variant fuses signed-out avatar and subscription into one capsule and
     ),
   );
   expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu-subscribe' })).toHaveLength(0);
+  expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu-usage' })).toHaveLength(0);
+  act(() => renderer.unmount());
+});
+
+test('dock switches from subscription to confirmed remaining quota and opens usage independently of the avatar', () => {
+  const openSubpage = jest.fn();
+  mockAccountState = { ...baseAccount, isSignedIn: true };
+  mockCloudState = freeState;
+  const dock = () => (
+    <AccountAvatarMenu
+      onOpenSettingsSubpage={openSubpage}
+      testID="sidebar-account-menu"
+      triggerVariant="dock"
+    />
+  );
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(dock());
+  });
+  const usage = () => renderer.root.findByProps({ testID: 'sidebar-account-menu-usage' });
+  const subscribe = () => renderer.root.findByProps({ testID: 'sidebar-account-menu-subscribe' });
+  expect(subscribe().findByType(Text).props.children).toBe('cloud.subscription');
+
+  mockCloudState = subscribedState;
+  act(() => renderer.update(dock()));
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-account-menu-subscribe' })).toHaveLength(
+    0,
+  );
+  expect(usage().findByType(Text).props.children).toBe('cloud.remainingPercentShort:0%');
+  expect(renderer.root.findByType(AvatarTrigger).props.ratios).toEqual([0]);
+  expect(usage().props.accessibilityLabel).toContain('cloud.subscriptionMonth');
+  expect(usage().props.accessibilityLabel).toContain('cloud.remainingPercent:0%');
+  act(() => usage().props.onPress());
+  expect(openSubpage).toHaveBeenCalledTimes(1);
+  expect(openSubpage).toHaveBeenCalledWith('/settings/usage');
+  expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
+
+  mockCloudState = {
+    ...subscribedState,
+    account: {
+      ...subscribedState.account!,
+      quota_pools: [{ ...pool, windows: [dailyWindow] }],
+    },
+  };
+  act(() => renderer.update(dock()));
+  expect(usage().findByType(Text).props.children).toBe('cloud.remainingPercentShort:68%');
+  expect(renderer.root.findByType(AvatarTrigger).props.ratios).toEqual([0.68]);
+
+  mockAccountState = baseAccount;
+  act(() => renderer.update(dock()));
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-account-menu-usage' })).toHaveLength(0);
+  expect(subscribe().findByType(Text).props.children).toBe('cloud.subscription');
+  act(() => renderer.unmount());
+});
+
+test('dock keeps usage available without a quota snapshot and never fabricates a percentage', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: true };
+  mockCloudState = {
+    ...subscribedState,
+    account: { ...subscribedState.account!, quota_pools: [] },
+  };
+  const { renderer } = renderMenu(true, 'dock');
+  const usage = renderer.root.findByProps({ testID: 'account-avatar-menu-usage' });
+  expect(usage.findByType(Text).props.children).toBe('Cherry Pro');
+  act(() => usage.props.onPress());
+  expect(mockPush).toHaveBeenCalledWith('/settings/usage');
+  expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
   act(() => renderer.unmount());
 });
 
@@ -776,5 +857,18 @@ test('dock variant hides fused subscription trigger when Google Play billing can
       .props.onPress(),
   );
   expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
+  mockAccountState = { ...baseAccount, isSignedIn: true };
+  act(() => renderer.update(<AccountAvatarMenu triggerVariant="dock" />));
+  expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu-subscribe' })).toHaveLength(0);
+  mockCloudState = {
+    ...subscribedState,
+    distributionChannel: mockCloudState.distributionChannel,
+    billing: mockCloudState.billing,
+  };
+  act(() => renderer.update(<AccountAvatarMenu triggerVariant="dock" />));
+  const usage = renderer.root.findByProps({ testID: 'account-avatar-menu-usage' });
+  act(() => usage.props.onPress());
+  expect(mockPush).toHaveBeenCalledWith('/settings/usage');
+  expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
   act(() => renderer.unmount());
 });
