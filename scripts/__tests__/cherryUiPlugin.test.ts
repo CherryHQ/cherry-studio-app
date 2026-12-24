@@ -808,7 +808,7 @@ const uiPackageAllowedAdapters = [
   ['materials/edge-scrim/edge-scrim.tsx', 'expo-linear-gradient', 'LinearGradient'],
 ] as const;
 const nativeAdapterAllowCases = [
-  ['packages/ui/src/components/input/index.tsx', 'TextInput'],
+  ['packages/ui/src/components/input/control/index.tsx', 'TextInput'],
   ['packages/ui/src/components/menu/menu-overlay/index.tsx', 'Modal'],
   [
     'packages/ui/src/components/loading/spinner/spinner-control/spinner-control.android.tsx',

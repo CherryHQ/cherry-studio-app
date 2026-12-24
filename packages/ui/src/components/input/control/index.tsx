@@ -20,17 +20,17 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useCSSVariable } from 'uniwind';
 
-import { duration, easing } from '../../motion';
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { cn } from '../../utils';
-import { useInputSelectionColors } from '../../utils/text-selection';
-import { useIsInLockedGroup, useLocked } from '../locked/locked-context';
-import { LockedMark } from '../locked/locked-mark';
-import { LockedTrigger } from '../locked/locked-trigger';
-import { useTextFieldState } from '../text-field/text-field-context';
-import type { InputPasswordProps, InputProps, InputTextProps } from './input.types';
-import { useAutoFocus } from './use-auto-focus';
-import { useFieldText } from './use-field-text';
+import { duration, easing } from '../../../motion';
+import { useLiveReducedMotion } from '../../../motion-preferences';
+import { cn } from '../../../utils';
+import { useInputSelectionColors } from '../../../utils/text-selection';
+import { useIsInLockedGroup, useLocked } from '../../locked/locked-context';
+import { LockedMark } from '../../locked/locked-mark';
+import { LockedTrigger } from '../../locked/locked-trigger';
+import { useTextFieldState } from '../../text-field/text-field-context';
+import type { InputPasswordProps, InputProps, InputTextProps } from '../input.types';
+import { useAutoFocus } from '../use-auto-focus';
+import { useFieldText } from '../use-field-text';
 
 const multilineVisibleLines = 4;
 const multilineVerticalPadding = 16;
@@ -378,12 +378,3 @@ const styles = StyleSheet.create({
     top: 0,
   },
 });
-
-export type {
-  InputAutoCapitalize,
-  InputKeyboardType,
-  InputPasswordVisibilityAccessibilityLabels,
-  InputProps,
-  InputReturnKeyType,
-} from './input.types';
-export { useFieldText } from './use-field-text';

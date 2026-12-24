@@ -1,9 +1,9 @@
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button } from '..';
 import { layoutSpacing } from '../../../layout/spacing';
 import { Typography } from '../../typography';
+import { Button } from '../control';
 
 export type PageActionProps = {
   disabled: boolean;

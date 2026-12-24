@@ -3,9 +3,9 @@ import { AccessibilityInfo, Platform, Text, View, type ViewInstance } from 'reac
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
-import { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '..';
 import { pressMotion } from '../../../motion';
 import { MenuInteraction } from '../../menu/menu-interaction';
+import { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '../control';
 
 let mockNativePressed = false;
 const nativeMenuInteraction = {

@@ -502,7 +502,7 @@ describe('planChangedChecks', () => {
 
   it('includes packages/ui/src hand-written files in oxlintFiles while skipping ignored generated icons', () => {
     const plan = planChangedChecks([
-      { path: 'packages/ui/src/components/button/index.tsx', exists: true },
+      { path: 'packages/ui/src/components/button/index.ts', exists: true },
       { path: 'packages/ui/src/icons-webp/provider-aliases.ts', exists: true },
       { path: 'packages/design-tokens/scripts/theme-contract.ts', exists: true },
       { path: 'packages/ui/src/icons-webp/general/index.ts', exists: true },
@@ -511,7 +511,7 @@ describe('planChangedChecks', () => {
     expect(plan.lint.mode).toBe('incremental');
     expect(plan.lint.oxlintFiles).toEqual([
       'packages/design-tokens/scripts/theme-contract.ts',
-      'packages/ui/src/components/button/index.tsx',
+      'packages/ui/src/components/button/index.ts',
       'packages/ui/src/icons-webp/provider-aliases.ts',
     ]);
   });

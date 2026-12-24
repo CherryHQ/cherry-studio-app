@@ -29,7 +29,7 @@ const adapters = {
   'index-rail': 'components/index-rail',
   'info-popover': 'components/info-popover',
   input: 'components/input',
-  'input-root': 'components/input',
+  'input-root': 'components/input/control',
   menu: 'components/menu',
   'menu-overlay': 'components/menu/menu-overlay',
   'message-part-value': 'components/message-part/utils/message-part-value',

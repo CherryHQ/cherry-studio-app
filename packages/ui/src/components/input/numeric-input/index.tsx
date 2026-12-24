@@ -1,4 +1,4 @@
-import { Input } from '..';
+import { Input } from '../control';
 import type { InputTextProps } from '../input.types';
 
 export type NumericInputProps = Pick<

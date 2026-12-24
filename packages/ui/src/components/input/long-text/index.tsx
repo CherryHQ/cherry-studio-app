@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { Input } from '..';
 import { Section } from '../../section';
 import { Typography } from '../../typography';
+import { Input } from '../control';
 import type { InputProps } from '../input.types';
 
 type PreviewProps = { value: string; placeholder: string; testID?: string };
