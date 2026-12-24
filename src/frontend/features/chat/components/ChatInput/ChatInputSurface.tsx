@@ -40,7 +40,6 @@ type ChatInputSurfaceProps = {
   compactDisabled?: boolean;
   leadingAction?: ReactNode;
   secondaryAction?: ReactNode;
-  trailingAction?: ReactNode;
   streaming: boolean;
   onLinkPress?: ComposerInputProps['onLinkPress'];
   placeholder?: string;
@@ -100,7 +99,6 @@ function ChatInputLayout({
   compactDisabled,
   leadingAction,
   secondaryAction,
-  trailingAction,
   streaming,
   onLinkPress,
   placeholder,
@@ -141,9 +139,6 @@ function ChatInputLayout({
       <Composer.EditorLeading reserveSpace>{leadingAction}</Composer.EditorLeading>
       <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>
       <Composer.EditorTrailing>
-        {trailingAction ? (
-          <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
-        ) : null}
         {ring ? <Composer.EditorSecondary>{ring}</Composer.EditorSecondary> : null}
         {standaloneStop ? (
           <Composer.Action

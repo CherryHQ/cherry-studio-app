@@ -773,16 +773,16 @@ const TextChatInput = memo(function TextChatInput({
               secondaryAction={
                 <ChatInputModelPill
                   disabled={isApprovalPending}
+                  effort={
+                    reasoningEfforts.length ? (
+                      <ChatInputEffortTrigger testID="chat-input-effort-gauge" />
+                    ) : undefined
+                  }
                   model={selectedModelItem}
                   onClearReplyModels={clearReplyModels}
                   onPress={modelPicker.open}
                   replyModels={replyModels}
                 />
-              }
-              trailingAction={
-                reasoningEfforts.length ? (
-                  <ChatInputEffortTrigger testID="chat-input-effort-gauge" />
-                ) : undefined
               }
               dictation
             />

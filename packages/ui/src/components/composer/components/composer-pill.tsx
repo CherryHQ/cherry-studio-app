@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -58,3 +59,20 @@ export function ComposerPill({
 }
 
 ComposerPill.displayName = 'Composer.Pill';
+
+/** Share the surface, never the press target or the model's lock state. */
+export function ComposerPillGroup({
+  children,
+  trailing,
+}: {
+  children: ReactNode;
+  trailing: ReactNode;
+}) {
+  return (
+    <View className="min-w-0 shrink flex-row items-center rounded-full bg-secondary">
+      <View className="min-w-0 shrink">{children}</View>
+      <View className="h-3.5 w-px shrink-0 bg-border-strong" />
+      {trailing}
+    </View>
+  );
+}

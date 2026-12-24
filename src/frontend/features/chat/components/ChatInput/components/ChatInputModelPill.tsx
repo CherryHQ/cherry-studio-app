@@ -1,5 +1,6 @@
 import { Composer } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ComposerModelPill } from '@/frontend/components/Composer';
@@ -16,19 +17,21 @@ import type { UniqueModelId } from '@/shared/data/types/model';
  */
 export function ChatInputModelPill({
   disabled,
+  effort,
   model,
   onClearReplyModels,
   onPress,
   replyModels,
 }: {
   disabled: boolean;
+  effort?: ReactNode;
   model?: ModelPickerModelItem;
   onClearReplyModels: () => void;
   onPress: () => void;
   replyModels: readonly UniqueModelId[] | null;
 }) {
-  if (!replyModels)
-    return (
+  if (!replyModels) {
+    const trigger = (
       <ComposerModelPill
         disabled={disabled}
         icon={
@@ -44,6 +47,12 @@ export function ChatInputModelPill({
         onPress={onPress}
       />
     );
+    return model && effort ? (
+      <Composer.PillGroup trailing={effort}>{trigger}</Composer.PillGroup>
+    ) : (
+      trigger
+    );
+  }
   return (
     <StackedReplyModelPill
       disabled={disabled}

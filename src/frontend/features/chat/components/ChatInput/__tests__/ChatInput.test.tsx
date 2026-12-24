@@ -41,6 +41,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useOverlayPickerSheet: jest.requireActual('@cherrystudio/ui/components').useOverlayPickerSheet,
 
   Composer: {
+    PillGroup: jest.requireActual('@cherrystudio/ui/components').Composer.PillGroup,
     EditingBanner: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerEditingBanner,
     Clear: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerClear,
     IconStack: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerIconStack,
@@ -287,16 +288,15 @@ jest.mock('../ChatInputSurface', () => ({
   ChatInputAccessories: ({ children }: { children: ReactNode }) => children,
   ChatInputComposer: (props: object) =>
     jest.requireActual('react').createElement('TextComposer', props),
-  ChatInputSurface: (props: { secondaryAction?: ReactNode; trailingAction?: ReactNode }) =>
-    jest
-      .requireActual('react')
-      .createElement('TextSurface', props, props.secondaryAction, props.trailingAction),
+  ChatInputSurface: (props: { secondaryAction?: ReactNode }) =>
+    jest.requireActual('react').createElement('TextSurface', props, props.secondaryAction),
 }));
 jest.mock('../components/AudioAttachmentNotice', () => ({ AudioAttachmentNotice: () => null }));
 jest.mock('../components/ChatInputEffortOverlay', () => ({
   ChatInputEffortOverlay: ({ children, ...props }: { children: ReactNode }) =>
     jest.requireActual('react').createElement('EffortOverlay', props, children),
-  ChatInputEffortTrigger: () => null,
+  ChatInputEffortTrigger: (props: object) =>
+    jest.requireActual('react').createElement('EffortGauge', props),
 }));
 jest.mock('../components/ChatInputMenu', () => ({ ChatInputMenu: () => null }));
 jest.mock('../components/ChatInputQueue', () => ({ ChatInputQueue: () => null }));
@@ -438,6 +438,12 @@ test('keeps the local draft and Stop accessible during approval while blocking s
   const pill = () => renderer.root.findByType('ModelPill' as never);
   const drawer = () => renderer.root.findByType('ModelPickerDrawer' as never);
   const effort = () => renderer.root.findByType('EffortOverlay' as never);
+
+  const group = renderer.root.findByType(
+    jest.requireActual('@cherrystudio/ui/components').Composer.PillGroup,
+  );
+  expect(group.findByType('EffortGauge' as never).props.testID).toBe('chat-input-effort-gauge');
+  expect(pill().findAllByType('EffortGauge' as never)).toHaveLength(0);
 
   act(() => pill().props.onPress());
   expect(drawer().props.open).toBe(true);
