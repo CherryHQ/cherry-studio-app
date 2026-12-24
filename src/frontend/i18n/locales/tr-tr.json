@@ -551,6 +551,7 @@
   "chat.builtinTool.calendar.listEvents": "Takvim etkinliklerini bulun",
   "chat.builtinTool.calendar.updateEvent": "Takvim etkinliğini güncelle",
   "chat.builtinTool.code.runJs": "JavaScript'i çalıştır",
+  "chat.builtinTool.code.workspace": "Çalışma alanında çalıştır",
   "chat.builtinTool.file.characters": "Karakterler",
   "chat.builtinTool.file.compareDocuments": "Belgeleri karşılaştır",
   "chat.builtinTool.file.compareWorkbooks": "Çalışma kitaplarını karşılaştır",

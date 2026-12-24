@@ -49,6 +49,7 @@ import { createMcpServerMutations } from '@/backend/services/mcp/mcpServerMutati
 import { modelService } from '@/backend/services/providers/modelData';
 import { providerService } from '@/backend/services/providers/providerData';
 import type { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
+import type { ProjectRunner } from '@/backend/services/runtimePlugins';
 import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
 import { skillStorage } from '@/backend/services/skills';
 import type { SshRuntime } from '@/backend/services/ssh';
@@ -284,6 +285,12 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
 
   private voice: VoiceModule | undefined;
 
+  private projects: ProjectRunner | undefined;
+  configureProjects(projects: ProjectRunner): void {
+    this.projects = projects;
+    this.lazyTools = undefined;
+  }
+
   configureVoice(voice: VoiceModule): void {
     this.voice = voice;
     this.lazyTools = undefined;
@@ -298,6 +305,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
         files: fileContent,
       },
       voice: this.voice,
+      projects: this.projects,
       ai: this.aiService,
       model: modelService,
       preference: this.preferenceService,

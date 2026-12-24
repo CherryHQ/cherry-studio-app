@@ -1586,6 +1586,28 @@ describe('createSystemCapabilitySource', () => {
     expect(unknown.value).toMatchObject({ status: 'error' });
   });
 
+  test('only an installed workspace exposes the approval-only Linux tool', async () => {
+    jest.spyOn(fileLibraryService, 'folder').mockResolvedValue({
+      id: 'folder-1',
+      parentId: null,
+      name: 'Workspace',
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt: null,
+    } as never);
+    const projects = { available: jest.fn(async () => false), execute: jest.fn() };
+    expect(capabilityIds(await resolve({}, { projects }))).not.toContain('run_workspace');
+    expect(projects.available).not.toHaveBeenCalled();
+    const scenario = { workspaceFolderId: 'folder-1' };
+    expect(capabilityIds(await resolve(scenario, { projects }))).not.toContain('run_workspace');
+    projects.available.mockResolvedValue(true);
+    const tool = (await resolve(scenario, { projects })).find(
+      (item) => item.providerName === 'run_workspace',
+    );
+    expect(tool).toMatchObject({ approval: 'ask', autoApprovalEligible: false, effect: 'write' });
+    expect(tool?.requiresApproval?.({})).toBe(true);
+  });
+
   test('exports portable JSON Schemas with object items for every built-in tool', async () => {
     jest.spyOn(fileLibraryService, 'folder').mockResolvedValue({
       id: 'folder-1',
@@ -1614,6 +1636,7 @@ describe('createSystemCapabilitySource', () => {
     const source = createSystemCapabilitySource(
       {
         ...SERVICES,
+        projects: { available: async () => true, execute: jest.fn() },
         agentConfiguration: {
           create: jest.fn(),
           get: jest.fn(),
@@ -1751,6 +1774,7 @@ async function resolve(
     acceptsImages?: boolean;
     resources?: TurnToolResources;
     agentConfiguration?: SystemCapabilityServices['agentConfiguration'];
+    projects?: SystemCapabilityServices['projects'];
     desktopDispatch?: SystemCapabilityServices['desktopDispatch'];
   } = {},
 ): Promise<readonly RuntimeTool[]> {

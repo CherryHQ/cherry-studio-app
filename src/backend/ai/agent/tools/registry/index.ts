@@ -57,6 +57,7 @@ import { createSshFileTools } from '../ssh/files';
 import { createSshListConnectionsTool, createSshTool } from '../ssh/terminal';
 import { createTranscribeAudioTool } from '../transcribeAudio';
 import { createDownloadFileTool, createWebTools } from '../web';
+import { createWorkspaceTool } from '../workspace';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const logger = loggerService.withContext('BuiltInToolRegistry');
@@ -121,6 +122,28 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'skillInventory',
     capabilities: ['list_installed_skills'],
     create: (ctx) => [createSkillInventoryTool(ctx.deps.skillLibrary, ctx.agentId)],
+  },
+  {
+    id: 'workspaceRuntime',
+    capabilities: ['run_workspace'],
+    delegated: false,
+    async create({ fileAccess, services, workspaceName }) {
+      if (!workspaceName || !fileAccess.folderId || !services.projects) return [];
+      try {
+        if (!(await services.projects.available(new AbortController().signal))) return [];
+      } catch {
+        logger.warn('Could not read the local workspace environment');
+        return [];
+      }
+      return [
+        createWorkspaceTool(
+          services.projects,
+          fileAccess,
+          managedFileResolver,
+          createWriteFileTool(fileContent, fileAccess),
+        ),
+      ];
+    },
   },
   {
     id: 'editFile',

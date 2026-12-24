@@ -113,6 +113,7 @@ export const builtInToolIconNames = {
   generate_image: 'image',
   web_search: 'web',
   run_js: 'code',
+  run_workspace: 'code',
   codemode: 'code',
   web_fetch: 'web',
   http_request: 'web',

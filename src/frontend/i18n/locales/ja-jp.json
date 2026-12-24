@@ -549,6 +549,7 @@
   "chat.builtinTool.calendar.listEvents": "Find calendar events",
   "chat.builtinTool.calendar.updateEvent": "Update calendar event",
   "chat.builtinTool.code.runJs": "JavaScript を実行する",
+  "chat.builtinTool.code.workspace": "ワークスペースで実行",
   "chat.builtinTool.file.characters": "文字",
   "chat.builtinTool.file.compareDocuments": "ドキュメントを比較",
   "chat.builtinTool.file.compareWorkbooks": "ブックを比較",
