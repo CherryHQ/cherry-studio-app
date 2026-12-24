@@ -2,8 +2,8 @@ import { Button, ContentState, Typography, Catalog } from '@cherrystudio/ui/comp
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
   formatSkillError,
@@ -17,8 +17,7 @@ import { SkillPage } from './SkillPage';
 import { useSkillCandidate } from './useSkillCandidate';
 
 export function SkillCandidateScreen() {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, format } = useI18n();
   const router = useRouter();
   const params = useLocalSearchParams<{
     candidateId?: string | string[];
@@ -47,7 +46,7 @@ export function SkillCandidateScreen() {
     );
   }
   if (inspection.isError || !inspection.data) {
-    const message = formatSkillError(toSkillErrorSummary(inspection.error), t, language);
+    const message = formatSkillError(toSkillErrorSummary(inspection.error), t, format);
     return (
       <SkillPage headerProps={{ title: name ?? t('skills.candidate.title') }}>
         <ContentState.Error
@@ -109,7 +108,7 @@ export function SkillCandidateScreen() {
           {t('skills.candidate.invalidPackage')}
         </Typography.Body>
         {issues.map((issue) => {
-          const message = formatSkillIssue(issue, t, language);
+          const message = formatSkillIssue(issue, t, format);
           return (
             <Catalog.Issue
               key={`${issue.code}:${issue.subject ?? ''}`}

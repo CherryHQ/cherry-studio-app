@@ -2,13 +2,13 @@ import { Button, ContentState, useToast, Typography } from '@cherrystudio/ui/com
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
 import { usePluginConnections } from '@/frontend/hooks/plugin';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { PluginError } from '@/shared/contracts/plugins';
 import type { PluginCatalogEntry, PluginCredentialMethod } from '@/shared/data/types/plugin';
@@ -28,7 +28,7 @@ export function CredentialConnect({
   method: PluginCredentialMethod;
   children: ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const plugins = useBackendModule('plugins');
   const refresh = useRefreshPluginConnections();

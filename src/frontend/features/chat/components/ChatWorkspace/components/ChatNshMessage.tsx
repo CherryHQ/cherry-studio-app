@@ -1,8 +1,8 @@
 import type { NshPartBinding, NshRowBinding, NshTranscriptRow } from '@cherrystudio/ui/components';
 import { lazy, Suspense, memo, useLayoutEffect, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { messageKeyExtractor, type MessageListItem } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 
 import { useQuoteLine } from '../../../quotes/MessageQuotePreview';
 import { useChatMessageSelection } from '../../../share/ChatShareControls';
@@ -37,18 +37,17 @@ export const ChatNshMessage = memo(function ChatNshMessage({
   bindPart,
   presentation,
 }: Props) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const state = useChatMessageRow(message.id);
   const selecting = useIsChatShareSelecting();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
   const session = useCardSession();
   const {
     row: content,
     attachments,
     cards,
   } = useMemo(
-    () => nshMessageContent(message, state, t, locale, session),
-    [message, state, t, locale, session],
+    () => nshMessageContent(message, state, t, format, session),
+    [message, state, t, format, session],
   );
   if (message.role === 'system' && message.systemEvent?.type === 'fork-origin')
     return (

@@ -1,17 +1,17 @@
 import { Transcript, Typography } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
 
 import { chatRouteParams } from '@/frontend/appShell/navigation/chat';
 import { useAgentSession } from '@/frontend/hooks/agent';
+import { Trans, useI18n } from '@/frontend/i18n';
 
 type ChatForkOriginDividerProps = {
   sourceSessionId: string;
 };
 
 export function useForkOrigin(sourceSessionId: string) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const source = useAgentSession(sourceSessionId);
   const title = source.data?.name?.trim();

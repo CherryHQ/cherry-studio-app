@@ -9,7 +9,6 @@ import {
   MessageActions,
 } from '@cherrystudio/ui/components';
 import { memo, useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { useMessageSelectionAction, type MessageListItem } from '@/frontend/components/Message';
@@ -18,6 +17,7 @@ import {
   hasInteractiveAnswer,
   projectAnswer,
 } from '@/frontend/components/Message/interactive/text';
+import { useI18n } from '@/frontend/i18n';
 import type { AssistantMessageActionId } from '@/shared/data/types/assistantMessageToolbar';
 import { APP_LANGUAGES, type AppLanguage } from '@/shared/utils/languages';
 
@@ -46,7 +46,7 @@ type AssistantMessageToolbarProps = {
 
 /** Shared policy and handlers for the two transcript renderers. */
 function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: () => void) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const busy = useMessageActionsBusy();
   const selection = useMessageSelectionAction();
   const { toast } = useToast();
@@ -110,7 +110,7 @@ function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: ()
           message.id,
           {
             sessionId,
-            labels: answerLabels(t, i18n.resolvedLanguage ?? i18n.language),
+            labels: answerLabels(t, format),
           },
           'plain',
         )
@@ -311,7 +311,7 @@ type AssistantAction = Omit<MenuItem, 'icon'> & Partial<MessageToolbarAction>;
 
 /** Both renderers share placement, disabled states, menu entries and the language picker. */
 export function useAssistantToolbar(message: MessageListItem) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [languagePicker, setLanguagePicker] = useState<{ messageId: string; open: boolean } | null>(
     null,
   );

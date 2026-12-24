@@ -9,7 +9,6 @@ import {
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
@@ -21,6 +20,7 @@ import {
 } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
 import { useQuery } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { AgentMessageView } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
@@ -31,7 +31,7 @@ import { type ReplyEditorText, replyEditorItems } from './replyEditorItems';
 
 /** Loads the answer once; the editor keeps its own drafts while the transcript moves on. */
 export function EditReplyScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const params = useLocalSearchParams<{ sessionId?: string; messageId?: string }>();
   const sessionId = getSingleRouteParam(params.sessionId);
   const messageId = getSingleRouteParam(params.messageId);
@@ -72,7 +72,7 @@ export function EditReplyScreen() {
 }
 
 function ReplyEditor({ message, target }: { message: AgentMessageView; target: EditReplyTarget }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { toast } = useToast();
   const { alert } = useAlert();

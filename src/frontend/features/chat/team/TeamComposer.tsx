@@ -1,6 +1,5 @@
 import { useAlert, useToast, ComposerNotice } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
 import {
@@ -12,6 +11,7 @@ import {
   useComposerActions,
   useComposerState,
 } from '@/frontend/components/Composer';
+import { useI18n } from '@/frontend/i18n';
 import {
   TeamAgentError,
   type TeamAgent,
@@ -79,7 +79,7 @@ export function TeamComposer({
     sendToken?: number,
   ): boolean | void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const { draft } = useComposerState();
@@ -92,7 +92,8 @@ export function TeamComposer({
     accepted: state.accepted,
     hasUnknown: Boolean(state.unknown),
   });
-  const tooLong = agent?.maxInputLength !== undefined && draft.length > agent.maxInputLength;
+  const limit = agent?.maxInputLength;
+  const tooLong = limit !== undefined && draft.length > limit;
   const ready = conversation
     ? state.phase === 'current' &&
       Boolean(state.view?.canSend) &&
@@ -162,7 +163,7 @@ export function TeamComposer({
       ) : null}
       {tooLong ? (
         <ComposerNotice variant="limit">
-          {t('teamAgent.textLimit', { count: agent!.maxInputLength })}
+          {t('teamAgent.textLimit', { count: limit })}
         </ComposerNotice>
       ) : null}
       <ComposerSurface
@@ -240,10 +241,7 @@ export function TeamComposer({
           })
         }
       >
-        <ChatInputSurface
-          attachmentMode="text-only"
-          streaming={Boolean(conversation && state.view?.canStop)}
-        />
+        <ChatInputSurface attachmentMode="text-only" />
       </ComposerSurface>
     </ContentStack>
   );

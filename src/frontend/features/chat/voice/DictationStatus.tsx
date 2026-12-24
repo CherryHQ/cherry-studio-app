@@ -1,7 +1,7 @@
 import { RecordingControl } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { useElapsedTime } from '@/frontend/hooks/useElapsedTime';
+import { useI18n } from '@/frontend/i18n';
 
 import type { DictationState } from './useDictation';
 
@@ -16,7 +16,7 @@ export function DictationStatus({
 }: {
   state: Extract<DictationState, 'listening' | 'finishing'>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const listening = state === 'listening';
   const elapsedMs = useElapsedTime(listening);
 

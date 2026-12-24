@@ -1,6 +1,6 @@
 import type { CanonicalParamKey } from '@cherrystudio/provider-registry';
-import type { TFunction } from 'i18next';
 
+import type { Translate, TextKey } from '@/frontend/i18n';
 import {
   parseImageRatio,
   type ImageParamDraft,
@@ -57,7 +57,7 @@ const PARAM_LABEL_KEYS = {
   upscaleFactor: 'painting.settings.param.upscaleFactor',
 } as const satisfies Record<CanonicalParamKey, string>;
 
-const OPTION_LABEL_KEYS: Partial<Record<CanonicalParamKey, Record<string, string>>> = {
+const OPTION_LABEL_KEYS: Partial<Record<CanonicalParamKey, Record<string, TextKey>>> = {
   aspectRatio: { auto: 'painting.settings.option.auto' },
   background: {
     auto: 'painting.settings.option.auto',
@@ -128,12 +128,12 @@ const OPTION_LABEL_KEYS: Partial<Record<CanonicalParamKey, Record<string, string
 
 const SUMMARY_DIMENSIONS = ['aspectRatio', 'size', 'imageResolution'] as const;
 
-export function imageParamLabel(t: TFunction, key: CanonicalParamKey): string {
+export function imageParamLabel(t: Translate, key: CanonicalParamKey): string {
   return t(PARAM_LABEL_KEYS[key]);
 }
 
 /** Pixel sizes such as `1536x1024` read as `3:2 · 1536×1024`; ratios read as `3:2`. */
-export function imageParamOptionLabel(t: TFunction, key: CanonicalParamKey, value: string): string {
+export function imageParamOptionLabel(t: Translate, key: CanonicalParamKey, value: string): string {
   const pixels = pixelSizeLabel(key, value);
   const ratio = optionRatioLabel(key, value);
   if (pixels) return `${ratio} · ${pixels}`;
@@ -203,7 +203,7 @@ function greatestCommonDivisor(a: number, b: number): number {
 }
 
 export function formatImageParamDisplay(
-  t: TFunction,
+  t: Translate,
   key: string,
   rawValue: unknown,
 ): { label: string; value: string } | null {
@@ -228,7 +228,7 @@ export function formatImageParamDisplay(
 }
 
 export function imageParamSummary(
-  t: TFunction,
+  t: Translate,
   fields: readonly ImageParamField[],
   values: ImageParamDraft,
 ): string | undefined {

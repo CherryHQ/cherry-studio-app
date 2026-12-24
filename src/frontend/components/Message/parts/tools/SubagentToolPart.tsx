@@ -1,9 +1,9 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import { MessagePart } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { subagentStatus, useSubagents } from '@/frontend/components/Subagent';
+import { useI18n } from '@/frontend/i18n';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
@@ -18,7 +18,7 @@ import {
 
 export function SubagentToolPart(props: ToolPartDetailProps) {
   const { part, messageId } = props;
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { tasks, waiting, open } = useSubagents();
   const task = tasks.find((item) => item.originId === messageId && item.callId === part.toolCallId);
   if (task && open) {

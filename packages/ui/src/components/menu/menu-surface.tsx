@@ -14,6 +14,11 @@ const elevatedContentStyle = {
   maxHeight: '100%',
 } as const;
 
+export function useMenuSurfaceRadius() {
+  const { borderRadius } = useResolveClassNames('rounded-4xl');
+  return typeof borderRadius === 'number' ? borderRadius : pressSurface.menu.outerRadiusPx;
+}
+
 /**
  * Floating menu material: official interactive-free Liquid Glass on iOS 26+
  * when elevated, falling back to an opaque popover card. Shadow stays outside
@@ -36,9 +41,7 @@ export function MenuSurface({
   style?: ComponentProps<typeof View>['style'];
   tintClassName?: string;
 }) {
-  const { borderRadius } = useResolveClassNames('rounded-4xl');
-  const cornerRadius =
-    typeof borderRadius === 'number' ? borderRadius : pressSurface.menu.outerRadiusPx;
+  const cornerRadius = useMenuSurfaceRadius();
   const resolvedContentStyle = useMemo(
     () => (contentStyle ? [elevatedContentStyle, contentStyle] : elevatedContentStyle),
     [contentStyle],

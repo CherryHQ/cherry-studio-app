@@ -8,10 +8,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { supportsLiquidGlass } from '../../materials/glass-capability';
+import { useNativeLiquidGlass } from '../../materials/use-glass-capabilities';
 import { duration, easing, glassMotion } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
-import { useLiveReducedTransparency } from '../../transparency-preferences';
 import { cn } from '../../utils';
 import { Portal } from '../portal';
 import { usePortalBackgroundIsolation } from '../portal/portal-accessibility';
@@ -47,9 +46,7 @@ export function ModalOverlay({
   testID,
 }: ModalOverlayProps) {
   const reducedMotion = useLiveReducedMotion();
-  const reducedTransparency = useLiveReducedTransparency();
-  const usesNativeLiquidGlass =
-    Platform.OS === 'ios' && supportsLiquidGlass() && !reducedTransparency;
+  const usesNativeLiquidGlass = useNativeLiquidGlass();
   const backdropProgress = useSharedValue(open ? 1 : 0);
   const scaleProgress = useSharedValue(open ? 1 : 0);
   usePortalBackgroundIsolation(open);

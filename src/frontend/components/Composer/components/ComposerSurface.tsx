@@ -10,8 +10,8 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import type { ComposerDraft } from '../ComposerDraft';
@@ -34,19 +34,16 @@ import {
 } from '../utils/composerAttachments';
 
 const logger = loggerService.withContext('ComposerSurface');
-const ComposerSubmitContext = createContext<((markdown: string) => Promise<void>) | null>(null);
-const ComposerStandaloneStopContext = createContext<(() => void) | undefined>(undefined);
+const ComposerSurfaceContext = createContext<{
+  streaming: boolean;
+  submit: (markdown: string) => Promise<void>;
+} | null>(null);
 
-/** The same guarded submission used by the surface's send button. */
-export function useComposerSubmit() {
-  const submit = use(ComposerSubmitContext);
-  if (!submit) throw new Error('useComposerSubmit must be rendered inside a ComposerSurface');
-  return submit;
-}
-
-/** The primary button's stop action while a drafted follow-up occupies the send slot. */
-export function useComposerStandaloneStop() {
-  return use(ComposerStandaloneStopContext);
+/** The session's actual stream state and guarded Return submission, independent of button layout. */
+export function useComposerSurface() {
+  const surface = use(ComposerSurfaceContext);
+  if (!surface) throw new Error('useComposerSurface must be rendered inside a ComposerSurface');
+  return surface;
 }
 
 export type ComposerSendPayload = {
@@ -139,7 +136,7 @@ export function ComposerSurface({
   streaming,
   testID,
 }: ComposerSurfaceProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const expansion = useComposerExpansion();
   const collapseEditor = expansion?.actions.collapse;
@@ -163,7 +160,6 @@ export function ComposerSurface({
   } = useComposerActions();
   const { dismissInput } = useComposerPresentationActions();
   const isStopOnly = streaming && !allowFollowUp;
-  const shouldShowStandaloneStop = streaming && allowFollowUp && hasContent;
   const isSendable =
     !isSubmitting && !hasImportingComposerAttachments(attachments) && (canSend ?? hasContent);
   // The composer's actions must not change with what was typed (see CherryUI's `Composer`), and
@@ -267,26 +263,29 @@ export function ComposerSurface({
     () => ({ send: sendLabel, stop: stopLabel }),
     [sendLabel, stopLabel],
   );
+  const surface = useMemo(
+    () => ({ streaming, submit: handleReturnSubmit }),
+    [handleReturnSubmit, streaming],
+  );
 
   return (
-    <ComposerSubmitContext value={handleReturnSubmit}>
+    <ComposerSurfaceContext value={surface}>
       {failedSend ? (
         <ComposerFailedSendObserver failedSend={failedSend} reportSendError={reportSendError} />
       ) : null}
-      <ComposerStandaloneStopContext value={shouldShowStandaloneStop ? handleStop : undefined}>
-        <ComposerValueBridge
-          canSend={isSendable}
-          labels={composerLabels}
-          occluded={occluded}
-          onChangeText={editDraft}
-          onSend={handleSend}
-          onStop={handleStop}
-          streaming={streaming && !shouldShowStandaloneStop}
-          testID={testID}
-        >
-          {children}
-        </ComposerValueBridge>
-      </ComposerStandaloneStopContext>
-    </ComposerSubmitContext>
+      <ComposerValueBridge
+        canSend={isSendable}
+        labels={composerLabels}
+        occluded={occluded}
+        onChangeText={editDraft}
+        onSend={handleSend}
+        onStop={handleStop}
+        stopPlacement={allowFollowUp && hasContent ? 'beside-send' : 'primary'}
+        streaming={streaming}
+        testID={testID}
+      >
+        {children}
+      </ComposerValueBridge>
+    </ComposerSurfaceContext>
   );
 }

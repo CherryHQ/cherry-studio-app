@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import { type AgentErrorView, AgentProtocolError } from '@/shared/contracts/agent';
 
 export class ParallelSshSendError extends Error {}
@@ -7,7 +8,7 @@ export class ParallelSshSendError extends Error {}
  * diagnostic text for logs; the label always comes from the closed `code`.
  * Codes absent here fall through to shared composer feedback.
  */
-const SEND_ERROR_LABEL_KEYS: Partial<Record<AgentErrorView['code'], string>> = {
+const SEND_ERROR_LABEL_KEYS: Partial<Record<AgentErrorView['code'], TextKey>> = {
   AGENT_NOT_FOUND: 'chat.input.sendError.agentNotFound',
   AGENT_MODEL_NOT_CONFIGURED: 'chat.input.sendError.modelNotConfigured',
   ATTACHMENT_INVALID: 'chat.input.attachmentsRejected',
@@ -24,7 +25,7 @@ const SEND_ERROR_LABEL_KEYS: Partial<Record<AgentErrorView['code'], string>> = {
   TOOL_CALLING_UNSUPPORTED: 'chat.input.sendError.toolCallingUnsupported',
 };
 
-export function getSendErrorLabelKey(error: unknown): string | undefined {
+export function getSendErrorLabelKey(error: unknown): TextKey | undefined {
   if (error instanceof ParallelSshSendError) return 'chat.input.sendError.sshParallelUnsupported';
   if (!(error instanceof AgentProtocolError)) {
     return undefined;
@@ -32,7 +33,7 @@ export function getSendErrorLabelKey(error: unknown): string | undefined {
   return getSendErrorCodeLabelKey(error.view.code);
 }
 
-export function getSendErrorCodeLabelKey(code: string | undefined): string | undefined {
+export function getSendErrorCodeLabelKey(code: string | undefined): TextKey | undefined {
   return code && Object.hasOwn(SEND_ERROR_LABEL_KEYS, code)
     ? SEND_ERROR_LABEL_KEYS[code as AgentErrorView['code']]
     : undefined;

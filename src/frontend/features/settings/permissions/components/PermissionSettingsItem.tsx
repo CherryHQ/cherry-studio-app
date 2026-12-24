@@ -1,11 +1,11 @@
 import { Button, Section, Spinner } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import {
   getPermissionStatusKey,
   type PermissionKind,
   useDevicePermissionAction,
 } from '@/frontend/hooks/devicePermission';
+import { useI18n } from '@/frontend/i18n';
 import type { PermissionStatuses } from '@/shared/contracts';
 
 import { PermissionListLeading } from './PermissionListPresentation/PermissionListPresentation';
@@ -19,7 +19,7 @@ export function PermissionSettingsItem({
   statuses: PermissionStatuses;
   refresh: () => Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { status, action, pending, handlePress } = useDevicePermissionAction({
     kind,
     statuses,

@@ -1,7 +1,7 @@
 import { MessagePart } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 
 import {
   fileSaveStatusKey,
@@ -26,7 +26,7 @@ type WriteFileToolPartProps = {
  * without drawing another file card or exposing its internal entry id.
  */
 export function WriteFileToolPart({ part }: WriteFileToolPartProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const createdWrite = part.state === 'output-available' ? parseCreatedWrite(part.output) : null;
   const rejection = getFileToolRejection(part);
   const isActive = part.state === 'input-streaming' || part.state === 'input-available';

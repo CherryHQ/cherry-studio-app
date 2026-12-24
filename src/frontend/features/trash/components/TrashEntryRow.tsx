@@ -2,10 +2,10 @@ import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-
 import { ArchiveList } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { TrashItem } from '@/shared/data/api/schemas/trash';
 
 export function TrashEntryRow({
@@ -21,7 +21,7 @@ export function TrashEntryRow({
   onDelete: (item: TrashItem) => void;
   onRestore: (item: TrashItem) => Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const title =
     item.kind === 'session' && !item.title.trim() ? t('session.list.untitled') : item.title;
   const metaParts: string[] = [];

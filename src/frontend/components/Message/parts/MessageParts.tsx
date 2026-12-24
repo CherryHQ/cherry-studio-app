@@ -1,9 +1,9 @@
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useFileOcrActive } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
@@ -35,7 +35,7 @@ function getMessagePartKey(
 }
 
 export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const parts = useMemo(
     () => omitGeneratedImageReferences(message.data.parts ?? []),
     [message.data.parts],
@@ -212,7 +212,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
 
 /** Names local attachment work, such as scan recognition, that delays the first token. */
 function PendingInputReply({ fileEntryIds }: { fileEntryIds: readonly string[] }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const recognizing = useFileOcrActive(fileEntryIds);
   return (
     <MessagePart.Pending

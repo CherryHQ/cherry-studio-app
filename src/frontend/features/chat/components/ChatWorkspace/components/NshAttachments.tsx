@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useLayoutEffect } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   fileEntryPreviewKind,
@@ -13,6 +12,7 @@ import {
 } from '@/frontend/components/FileEntryPreview';
 import { useFileTransfer } from '@/frontend/components/Message';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { useI18n } from '@/frontend/i18n';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type { FileEntryId } from '@/shared/data/types/file';
 
@@ -56,7 +56,7 @@ function FileBinding({
   uri?: string;
   cached?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const press = useCommittedCallback(() => open?.());
   const disabled = !open;
   const preview = useQuery({
@@ -102,7 +102,7 @@ function Managed({ entryId, ...props }: Slot & { entryId: FileEntryId }) {
   const { data, isLoading, refetch } = useResolvedFile(entryId);
   const { openFileEntry } = useOpenFileEntry();
   const { transfer } = useFileTransfer(entryId);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (!data)
     return (
       <FileBinding
@@ -125,7 +125,7 @@ function Managed({ entryId, ...props }: Slot & { entryId: FileEntryId }) {
 }
 
 function Remote({ item, ...props }: Slot & { item: NonNullable<NshAttachment['remote']> }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { file, kind, result, opened, setOpened } = useConversationAttachment(item);
   const unavailable = result.isSuccess && !file;
   const detail = result.isError

@@ -698,9 +698,72 @@ function tracesToAppearance(
   return false;
 }
 
+// /paintings and /files also identify Data API reads. Only treat them as
+// destinations when passed to navigation or used as a route object.
+function isHrefPosition(node) {
+  let parent = node.parent;
+  while (
+    [
+      'BinaryExpression',
+      'ConditionalExpression',
+      'LogicalExpression',
+      'TSAsExpression',
+      'JSXExpressionContainer',
+    ].includes(parent?.type)
+  ) {
+    parent = parent.parent;
+  }
+  if (parent?.type === 'JSXAttribute') return parent.name.name === 'href';
+  if (parent?.type === 'Property')
+    return ['href', 'pathname', 'returnTo'].includes(keyName(parent));
+  if (parent?.type !== 'CallExpression') return false;
+  const callee = parent.callee;
+  return (
+    callee.type === 'MemberExpression' &&
+    ['push', 'replace', 'navigate', 'dismissTo'].includes(
+      callee.property.name ?? callee.property.value,
+    )
+  );
+}
+
+function destinationVisitors(context) {
+  function check(node, path) {
+    if (typeof path !== 'string') return;
+    const route = path.split(/[?#]/, 1)[0];
+    const owned =
+      /^\/(?:agents\/(?:new|[^/]+\/edit)|onboarding\/connection|(?:settings\/provider|settings\/device-connections|devices)\/.*|files\/\[fileEntryId\])$/.test(
+        route,
+      ) ||
+      path.startsWith('/paintings?') ||
+      ((/^\/(?:paintings|files\/[^/]*)$/.test(route) ||
+        /^:param\/(?:scan|pair|\[connectionId\])$/.test(route) ||
+        (route === ':param/:param' && node.expressions?.[0]?.name === 'baseRoute')) &&
+        isHrefPosition(node));
+    if (owned) {
+      context.report({
+        node,
+        message:
+          '[cherry-navigation] Use destinations from appShell/navigation/destinations for this route.',
+      });
+    }
+  }
+  return {
+    Literal(node) {
+      check(node, node.value);
+    },
+    TemplateLiteral(node) {
+      check(node, node.quasis.map((part) => part.value.cooked).join(':param'));
+    },
+  };
+}
+
 module.exports = {
   meta: { name: 'cherry-navigation' },
   rules: {
+    'no-raw-destination': {
+      meta: { schema: [] },
+      create: destinationVisitors,
+    },
     'no-raw-route-transition': {
       meta: { schema: [] },
       create(context) {

@@ -30,7 +30,7 @@ test('only enables the corresponding store on a supported native binary', () => 
   jest.mocked(getNativeStoreBilling).mockReturnValue(storeMocks().native);
   jest
     .mocked(getNativeWechatPay)
-    .mockReturnValue({ apiVersion: 1, isWechatInstalled: jest.fn(), pay: jest.fn() });
+    .mockReturnValue({ apiVersion: 1, isWechatInstalled: jest.fn(), launchMiniProgram: jest.fn() });
   expect(isNativeWechatPayAvailable('android')).toBe(true);
   expect(isNativeWechatPayAvailable('ios')).toBe(false);
   expect(getImplementedBillingMethods('ios')).toEqual(['alipay_web', 'stripe_web', 'app_store']);

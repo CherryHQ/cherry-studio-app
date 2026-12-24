@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { AppState } from 'react-native';
 
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { type CloudStoreProvider, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
 
 import {
@@ -52,7 +52,6 @@ export function CloudStoreBillingBridge({
     let isReconciling = false;
     let pendingReconcile = false;
     let lastReconcileAt = 0;
-    let appState = AppState.currentState;
     let deferredReconcile: 'none' | 'foreground' | 'startup' = 'none';
     const deferredUpdates = new Map<string, StoreEntitlementRecord>();
     const scheduleDeferredReconcile = (fromForeground: boolean) => {
@@ -205,10 +204,11 @@ export function CloudStoreBillingBridge({
     });
 
     const updates = native.addListener('purchaseUpdate', (record) => void verify(record, true));
-    const lifecycle = AppState.addEventListener('change', (nextState) => {
-      const enteringForeground = nextState === 'active' && appState !== 'active';
-      appState = nextState;
-      if (enteringForeground) void reconcileEntitlements(true);
+    const lifecycle = observeAppLifecycle({
+      onChange: (nextState, { previous }) => {
+        const enteringForeground = nextState === 'active' && previous !== 'active';
+        if (enteringForeground) void reconcileEntitlements(true);
+      },
     });
     void reconcileEntitlements();
     return () => {

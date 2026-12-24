@@ -803,6 +803,15 @@ export function createOxlintConfig(options?: {
         },
       },
       {
+        files: [
+          'src/frontend/features/settings/provider/**/*.{ts,tsx}',
+          'src/frontend/features/settings/DeviceConnectionsScreen/**/*.{ts,tsx}',
+          'src/frontend/hooks/useDesktop*.ts',
+        ],
+        excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
+        rules: { 'cherry-boundaries/no-manual-catalog-refresh': 'error' },
+      },
+      {
         files: ['src/backend/data/**/*.{js,jsx,ts,tsx}'],
         excludeFiles: ['**/__tests__/**', '**/*.test.{js,jsx,ts,tsx}'],
         rules: { 'cherry-boundaries/data-service-access': 'error' },
@@ -981,6 +990,16 @@ export function createOxlintConfig(options?: {
         rules: {
           'cherry-navigation/no-raw-route-transition': 'error',
         },
+      },
+      {
+        files: ['src/app/**/*.{ts,tsx}', 'src/frontend/**/*.{ts,tsx}'],
+        excludeFiles: [
+          '**/__tests__/**',
+          '**/*.test.{ts,tsx}',
+          'src/frontend/appShell/navigation/destinations.ts',
+          'src/frontend/appShell/navigation/providerSetupRoute.ts',
+        ],
+        rules: { 'cherry-navigation/no-raw-destination': 'error' },
       },
       {
         files: [

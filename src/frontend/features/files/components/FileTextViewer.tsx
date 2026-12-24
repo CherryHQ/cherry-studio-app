@@ -1,28 +1,18 @@
-import {
-  Button,
-  ContentState,
-  type MenuItem,
-  useToast,
-  DocumentReader,
-} from '@cherrystudio/ui/components';
+import { Button, ContentState, type MenuItem, DocumentReader } from '@cherrystudio/ui/components';
 import { PageFooter, PageContainer, StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
-import * as Clipboard from 'expo-clipboard';
-import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import type { FileEntryKind } from '@/frontend/components/FileEntryPreview';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
-import {
-  MiniAppInstallSheet,
-  type MiniAppInstallConfirmOptions,
-} from '@/frontend/components/MiniApp';
-import { queryKeys, useBackendModule } from '@/frontend/data';
+import { MiniAppInstallSheet } from '@/frontend/components/MiniApp';
+import { queryKeys } from '@/frontend/data';
+import { useMiniAppInstaller } from '@/frontend/hooks/miniApps';
+import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 import { readFileText } from '@/frontend/utils/readFileText';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import type { MiniAppPreview } from '@/shared/miniApp';
 import { aiContentMarkdownBody } from '@/shared/utils/aiContentText';
 
 import type { FileViewerSource } from '../fileViewerSource';
@@ -42,15 +32,11 @@ export function FileTextViewer({
   sourceChat?: ChatTarget;
 }) {
   const addToChat = useAddFileToChat(file.kind === 'managed' ? file : undefined, sourceChat);
-  const { t } = useTranslation();
-  const { toast } = useToast();
-  const router = useRouter();
-  const miniApps = useBackendModule('miniApps');
+  const { t } = useI18n();
+  const copyToClipboard = useClipboard();
+  const installer = useMiniAppInstaller(t);
   const [isSourceVisible, setIsSourceVisible] = useState(false);
   const [hasHtmlFailed, setHasHtmlFailed] = useState(false);
-  const [miniAppPreview, setMiniAppPreview] = useState<MiniAppPreview | null>(null);
-  const [installingMiniApp, setInstallingMiniApp] = useState(false);
-  const [miniAppError, setMiniAppError] = useState<string | null>(null);
   const textQuery = useQuery({
     gcTime: 60_000,
     networkMode: 'always',
@@ -85,10 +71,10 @@ export function FileTextViewer({
       id: 'copy',
       label: t(content.isTruncated ? 'fileViewer.copyVisibleText' : 'fileViewer.copyText'),
       onPress: () => {
-        void Clipboard.setStringAsync(content.text).then(
-          () => toast.show({ label: t('fileViewer.copied'), variant: 'success' }),
-          () => toast.show({ label: t('fileViewer.copyFailed'), variant: 'danger' }),
-        );
+        void copyToClipboard(content.text, {
+          success: t('fileViewer.copied'),
+          failure: t('fileViewer.copyFailed'),
+        });
       },
     });
     if (isHtml && !content.isTruncated) {
@@ -105,16 +91,7 @@ export function FileTextViewer({
         label: t('miniApps.install.saveAsMiniApp'),
         onPress: () => {
           const title = file.entry.filename.replace(/\.html?$/i, '');
-          setMiniAppError(null);
-          void miniApps
-            .previewFromHtml({ html: content.text, title })
-            .then((preview) => setMiniAppPreview(preview))
-            .catch((error: unknown) => {
-              toast.show({
-                label: error instanceof Error ? error.message : t('miniApps.error.loadFailed'),
-                variant: 'danger',
-              });
-            });
+          void installer.inspect({ kind: 'html', html: content.text, title });
         },
       });
     }
@@ -179,41 +156,7 @@ export function FileTextViewer({
           </Button>
         </PageFooter>
       ) : null}
-      <MiniAppInstallSheet
-        error={miniAppError}
-        installing={installingMiniApp}
-        onClose={() => setMiniAppPreview(null)}
-        onConfirm={(options: MiniAppInstallConfirmOptions) => {
-          if (!content) return;
-          const title = file.entry.filename.replace(/\.html?$/i, '');
-          setInstallingMiniApp(true);
-          setMiniAppError(null);
-          void miniApps
-            .installFromHtml(
-              { html: content.text, title, id: miniAppPreview?.manifest.id },
-              {
-                reviewed: options.reviewed,
-                grantedOptionalPermissions: options.grantedOptionalPermissions,
-                clearExistingData: options.clearExistingData,
-              },
-            )
-            .then((installed) => {
-              setMiniAppPreview(null);
-              toast.show({ label: t('miniApps.install.success'), variant: 'success' });
-              if (options.openAfterInstall) {
-                router.push({ pathname: '/mini-apps/[appId]', params: { appId: installed.id } });
-              }
-            })
-            .catch((error: unknown) => {
-              setMiniAppError(
-                error instanceof Error ? error.message : t('miniApps.error.installFailed'),
-              );
-            })
-            .finally(() => setInstallingMiniApp(false));
-        }}
-        open={miniAppPreview !== null}
-        preview={miniAppPreview}
-      />
+      <MiniAppInstallSheet {...installer.sheetProps} />
     </>
   );
 }

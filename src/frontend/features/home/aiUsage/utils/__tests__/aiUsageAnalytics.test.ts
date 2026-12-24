@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 
+import { formatForLocale } from '@/frontend/i18n/format';
 import type {
   AiUsageRecordStatsBucket,
   AiUsageRecordTimelineBucket,
@@ -35,12 +36,18 @@ const metrics = {
 
 describe('usage analytics presentation', () => {
   test('keeps small positive costs distinct from zero and missing costs', () => {
-    expect(formatUsageCost(0.000001, 'USD', 'en-US', 'narrowSymbol')).toBe('<$0.0001');
-    expect(formatUsageCost(0.000001, 'CNY', 'en-US', 'narrowSymbol')).toBe('<¥0.0001');
-    expect(formatUsageCost(0.000001, 'USD', 'en-US')).toBe('<USD\u00a00.0001');
-    expect(formatUsageCost(0.0001, 'USD', 'en-US', 'narrowSymbol')).toBe('$0.0001');
-    expect(formatUsageCost(0, 'USD', 'en-US', 'narrowSymbol')).toBe('$0.00');
-    expect(formatUsageCost(null, 'USD', 'en-US')).toBe('—');
+    expect(formatUsageCost(0.000001, 'USD', formatForLocale('en-US'), 'narrowSymbol')).toBe(
+      '<$0.0001',
+    );
+    expect(formatUsageCost(0.000001, 'CNY', formatForLocale('en-US'), 'narrowSymbol')).toBe(
+      '<¥0.0001',
+    );
+    expect(formatUsageCost(0.000001, 'USD', formatForLocale('en-US'))).toBe('<USD\u00a00.0001');
+    expect(formatUsageCost(0.0001, 'USD', formatForLocale('en-US'), 'narrowSymbol')).toBe(
+      '$0.0001',
+    );
+    expect(formatUsageCost(0, 'USD', formatForLocale('en-US'), 'narrowSymbol')).toBe('$0.00');
+    expect(formatUsageCost(null, 'USD', formatForLocale('en-US'))).toBe('—');
   });
 
   test('keeps custom dates inclusive and rejects invalid calendar dates', () => {

@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import type { PreferenceKeyType } from '@/shared/data/preference';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
@@ -12,7 +13,7 @@ export const MODEL_SETTING_PREFERENCE_KEYS = {
   translate: 'feature.translate.model_id',
 } as const satisfies Record<ModelSettingKind, PreferenceKeyType>;
 
-export const MODEL_SETTING_KIND_TITLE_KEYS: Record<ModelSettingKind, string> = {
+export const MODEL_SETTING_KIND_TITLE_KEYS: Record<ModelSettingKind, TextKey> = {
   default: 'settings.model.default.title',
   naming: 'settings.model.naming.title',
   painting: 'settings.model.painting.title',

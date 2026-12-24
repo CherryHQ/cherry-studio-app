@@ -1,14 +1,14 @@
 import { ContentState, Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { usePluginCatalog, usePluginConnections } from '@/frontend/hooks/plugin';
+import { useI18n } from '@/frontend/i18n';
 
 import { PluginRow } from './PluginRow';
 
 export function PluginCatalogGroup() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const catalog = usePluginCatalog();
   const connections = usePluginConnections();

@@ -1,6 +1,6 @@
 import { createContext, type PropsWithChildren, type ReactNode, use } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import { isMetaToolPart, META_TOOL_TITLE_KEYS, type MetaToolName } from './metaTool/metaToolState';
@@ -38,7 +38,7 @@ export function useToolRenderer() {
 
 export function useToolTitle() {
   const getSourceTitle = use(ToolTitleContext);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (part: ToolMessagePart) => {
     const name = getToolName(part);
     if (getSourceTitle) return getSourceTitle(name);

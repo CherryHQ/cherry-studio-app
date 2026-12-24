@@ -14,6 +14,7 @@ import type { FileModule } from './file';
 import type { McpModule } from './mcp';
 import type { MiniAppModule } from './miniApp';
 import type { ModelsModule } from './models';
+import type { ModelSetupModule } from './modelSetup';
 import type { PaintingsModule } from './paintings';
 import type { PermissionsModule } from './permissions';
 import type { PluginsModule } from './plugins';
@@ -52,6 +53,7 @@ export interface Backend {
   readonly mcp: McpModule;
   readonly miniApps: MiniAppModule;
   readonly models: ModelsModule;
+  readonly modelSetup: ModelSetupModule;
   readonly paintings: PaintingsModule;
   readonly permissions: PermissionsModule;
   readonly plugins: PluginsModule;

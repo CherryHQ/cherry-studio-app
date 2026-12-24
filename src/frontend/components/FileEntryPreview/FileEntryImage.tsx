@@ -1,8 +1,8 @@
 import { TactilePressable, AttachmentImage } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { ResolvedFile } from '@/shared/contracts/file';
 
 import { useOpenFileEntry } from './hooks/useOpenFileEntry';
@@ -14,7 +14,7 @@ export function FileEntryImage({
   uri,
 }: ResolvedFile & { initialAspectRatio?: number }) {
   const { openFileEntry } = useOpenFileEntry();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const preview = useImagePreview({ entry, uri });
 
   return (

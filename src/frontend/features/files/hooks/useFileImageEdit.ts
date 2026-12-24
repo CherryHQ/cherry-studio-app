@@ -2,7 +2,6 @@ import type { ImageEdit, ImageEditorTab } from '@cherrystudio/ui/components';
 import { useToast } from '@cherrystudio/ui/components';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   getImagePreviewEditRequest,
@@ -10,6 +9,7 @@ import {
   useImagePreviewEditLease,
 } from '@/frontend/appShell/imagePreview';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import { canEditFileImage } from '@/shared/contracts/fileImageEdit';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -21,7 +21,7 @@ const logger = loggerService.withContext('useFileImageEdit');
 export function useFileImageEdit(initialFile: FileViewerSource, requestId?: string) {
   const files = useBackendModule('file');
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [editedFile, setEditedFile] = useState<FileViewerSource>();
   const file = editedFile ?? initialFile;
   const [isEditing, setIsEditing] = useState(false);

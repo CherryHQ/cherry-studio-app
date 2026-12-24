@@ -7,13 +7,14 @@ import {
   useRenderNode,
 } from '@openuidev/react-lang';
 import { createContext, use, useId, useLayoutEffect, useMemo, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   cardLibraryDefinition,
   evaluateCard,
   formatMeasurement,
+  measurementFormatter,
 } from '@/frontend/components/Message/interactive';
+import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
 
 import { useCardHost } from '../ChatWorkspace/context/ChatMessageBlocks';
@@ -73,7 +74,7 @@ function Part({
 }
 
 const root: CardRenderer<'Card'> = function Root({ props, renderNode }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const query = useRendererQuery();
   const items = props.children.map((child) => renderNode(child));
   if (query.errors.length)
@@ -156,7 +157,7 @@ const textField: CardRenderer<'TextField'> = function TextField({ props }) {
 };
 
 const stepper: CardRenderer<'Stepper'> = function Stepper({ props: { label, value, min, max } }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const field = useStateField(label, value);
   if (field.value === undefined) return null;
   return (
@@ -236,7 +237,7 @@ function text(kind: 'heading' | 'caption' | 'text' | 'badge'): CardRenderer<'Tex
 }
 
 const metric: CardRenderer<'ValueRow'> = function Metric({ props }) {
-  const { i18n } = useTranslation();
+  const { format } = useI18n();
   const result = cardComponents.ValueRow.props.safeParse(props);
   if (!result.success) return null;
   const { value, label, detail } = result.data;
@@ -246,14 +247,14 @@ const metric: CardRenderer<'ValueRow'> = function Metric({ props }) {
         kind: 'metric',
         label,
         detail,
-        value: formatMeasurement(value, i18n.resolvedLanguage ?? i18n.language),
+        value: formatMeasurement(value, format),
       }}
     />
   );
 };
 
 const table: CardRenderer<'Table'> = function Table({ props }) {
-  const { i18n } = useTranslation();
+  const { format } = useI18n();
   const result = cardComponents.Table.props.safeParse(props);
   if (!result.success) return null;
   const { headers, rows } = result.data;
@@ -262,19 +263,14 @@ const table: CardRenderer<'Table'> = function Table({ props }) {
       part={{
         kind: 'table',
         label: '',
-        rows: [
-          headers,
-          ...rows.map((row) =>
-            row.map((v) => formatMeasurement(v, i18n.resolvedLanguage ?? i18n.language)),
-          ),
-        ],
+        rows: [headers, ...rows.map((row) => row.map((v) => formatMeasurement(v, format)))],
       }}
     />
   );
 };
 
 const metrics: CardRenderer<'MetricGroup'> = function Metrics({ props }) {
-  const { i18n } = useTranslation();
+  const { format } = useI18n();
   const result = cardComponents.MetricGroup.props.safeParse(props);
   if (!result.success) return null;
   const { labels, values } = result.data;
@@ -288,7 +284,7 @@ const metrics: CardRenderer<'MetricGroup'> = function Metrics({ props }) {
           part={{
             kind: 'metric',
             label,
-            value: formatMeasurement(values[i], i18n.resolvedLanguage ?? i18n.language),
+            value: formatMeasurement(values[i], format),
           }}
         />
       ))}
@@ -296,16 +292,21 @@ const metrics: CardRenderer<'MetricGroup'> = function Metrics({ props }) {
   );
 };
 
-const series: CardRenderer<'Breakdown'> = ({ props }) => {
+const series: CardRenderer<'Breakdown'> = function Series({ props }) {
+  const { format } = useI18n();
   const result = cardComponents.Breakdown.props.safeParse(props);
   if (!result.success) return null;
   const { title, labels, values } = result.data;
+  const amount = format.numberFormatter({ maximumSignificantDigits: 17 });
   return (
     <Part
       part={{
         kind: 'table',
         label: title,
-        rows: labels.map((label, i) => [String(label), String(values[i] ?? '')]),
+        rows: labels.map((label, i) => [
+          String(label),
+          values[i] == null ? '' : amount.format(values[i]),
+        ]),
       }}
     />
   );
@@ -338,16 +339,18 @@ const nodes = {
   Metric: metric,
   MetricGroup: metrics,
   Table: table,
-  Progress: ({ props }) =>
-    Number.isFinite(props.percent) ? (
+  Progress: function Progress({ props }) {
+    const { format } = useI18n();
+    return Number.isFinite(props.percent) ? (
       <Part
         part={{
           kind: 'progress',
-          label: props.label + ' · ' + Math.round(props.percent) + '%',
+          label: props.label + ' · ' + format.percent(Math.round(props.percent) / 100),
           value: props.percent,
         }}
       />
-    ) : null,
+    ) : null;
+  },
   Input: number('number'),
   Slider: number('slider'),
   TextField: textField,
@@ -373,18 +376,22 @@ const nodes = {
       }}
     />
   ),
-  Trend: ({ props }) => (
-    <Part
-      part={{
-        kind: 'table',
-        label: props.label,
-        rows: [
-          ['', ...props.names],
-          ...props.keys.map((v, i) => [v, ...props.series.map((row) => String(row[i] ?? '—'))]),
-        ],
-      }}
-    />
-  ),
+  Trend: function Trend({ props }) {
+    const { t, format } = useI18n();
+    const amount = measurementFormatter(format, props.options, t('chat.interactive.missing'));
+    return (
+      <Part
+        part={{
+          kind: 'table',
+          label: props.label,
+          rows: [
+            ['', ...props.names],
+            ...props.keys.map((v, i) => [v, ...props.series.map((row) => amount(row[i] ?? null))]),
+          ],
+        }}
+      />
+    );
+  },
 } satisfies CardRenderers;
 // The SDK's default Content mounts native views even with a headless library.
 // Use its public composition slot, reading the same live fields and queries.

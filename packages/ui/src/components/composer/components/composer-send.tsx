@@ -1,6 +1,6 @@
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import SendIcon from '@cherrystudio/app-icons/icons/send';
-import { useLayoutEffect, useRef } from 'react';
+import { use, useLayoutEffect, useRef } from 'react';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -12,22 +12,67 @@ import { spring } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
 import { cn } from '../../../utils';
 import type { ComposerSendProps } from '../composer.types';
-import { useComposerActions, useComposerState } from '../hooks/use-composer-context';
+import { ComposerActionsContext, ComposerSeparateStopContext } from '../hooks/use-composer-context';
 import { ComposerAction } from './composer-action';
 
-// Pins itself right, so tools written before it in the toolbar pack left and
-// adding one never moves the send button.
-const sendStyle = { marginLeft: 'auto' } as const;
+// Pin the first visible action right so the two buttons stay together.
+const pinRight = { marginLeft: 'auto' } as const;
+const stopIcon = <PauseIcon className="size-6 text-foreground" />;
 
-/**
- * The primary action: a send arrow that becomes a pause icon while a reply
- * streams in. It takes nothing — everything it needs is on the composer.
- */
-export function ComposerSend({ testID }: ComposerSendProps) {
-  const { canSend, labels, streaming } = useComposerState('Composer.Send');
-  const { send, stop } = useComposerActions('Composer.Send');
-  const isStopping = streaming && stop !== undefined;
+/** Stop can take the primary slot or sit beside it while Send stays available. */
+export function ComposerSend({ renderPrimary, stopTestID, testID }: ComposerSendProps) {
+  const actions = use(ComposerActionsContext);
+  if (!actions) throw new Error('Composer.Send must be rendered inside a Composer');
+  const { canSend, labels, send, stop } = actions;
+  const hasSeparateStop = use(ComposerSeparateStopContext);
+  const isStopping = !!stop && !hasSeparateStop;
   const isActive = isStopping || canSend;
+  const handlePress = () => {
+    if (isStopping) {
+      stop?.();
+      return;
+    }
+
+    // Guard the press here so the shared send callback stays stable across edits.
+    if (canSend) send();
+  };
+
+  const primary = (
+    <ComposerAction
+      accessibilityLabel={isStopping ? labels.stop : labels.send}
+      transparent
+      disabled={!isActive}
+      onPress={handlePress}
+      style={hasSeparateStop ? undefined : pinRight}
+      testID={isStopping ? (stopTestID ?? testID) : testID}
+    >
+      <PrimaryIcons isActive={isActive} isStopping={isStopping} />
+    </ComposerAction>
+  );
+
+  return (
+    <>
+      {hasSeparateStop ? (
+        <ComposerAction
+          accessibilityLabel={labels.stop}
+          transparent
+          onPress={stop}
+          style={pinRight}
+          testID={stopTestID}
+        >
+          {stopIcon}
+        </ComposerAction>
+      ) : null}
+      {renderPrimary ? renderPrimary(primary) : primary}
+    </>
+  );
+}
+
+ComposerSend.displayName = 'Composer.Send';
+
+// Mount motion with the visible primary control so returning from a replacement
+// starts at the current icon, even if streaming changed while it was hidden.
+function PrimaryIcons({ isActive, isStopping }: { isActive: boolean; isStopping: boolean }) {
   const target = isStopping ? 1 : 0;
   const reduced = useLiveReducedMotion();
   const progress = useSharedValue(target);
@@ -43,30 +88,8 @@ export function ComposerSend({ testID }: ComposerSendProps) {
   const sendIconStyle = useAnimatedStyle(() => iconStyle(1 - (reduced ? target : progress.get())));
   const pauseIconStyle = useAnimatedStyle(() => iconStyle(reduced ? target : progress.get()));
 
-  const handlePress = () => {
-    if (isStopping) {
-      stop?.();
-      return;
-    }
-
-    // The button is already disabled when there is nothing to send. This is the
-    // belt to that pair of braces, and it is why the rule lives here rather than
-    // in the root's `send` action, which must stay free of anything derived from
-    // `value`.
-    if (canSend) {
-      send();
-    }
-  };
-
   return (
-    <ComposerAction
-      accessibilityLabel={isStopping ? labels.stop : labels.send}
-      className="bg-transparent"
-      disabled={!isActive}
-      onPress={handlePress}
-      style={sendStyle}
-      testID={testID}
-    >
+    <>
       <Animated.View
         className="absolute inset-0 items-center justify-center"
         pointerEvents="none"
@@ -81,13 +104,11 @@ export function ComposerSend({ testID }: ComposerSendProps) {
         pointerEvents="none"
         style={pauseIconStyle}
       >
-        <PauseIcon className="size-6 text-foreground" />
+        {stopIcon}
       </Animated.View>
-    </ComposerAction>
+    </>
   );
 }
-
-ComposerSend.displayName = 'Composer.Send';
 
 function iconStyle(progress: number) {
   'worklet';

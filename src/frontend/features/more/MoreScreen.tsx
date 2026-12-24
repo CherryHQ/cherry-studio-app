@@ -2,7 +2,6 @@ import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import { ScrollInteractionBoundary, ShortcutGrid } from '@cherrystudio/ui/components';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
@@ -19,6 +18,7 @@ import {
   useRootNavigationDockClearance,
   VERTICAL_RAIL_WIDTH,
 } from '@/frontend/appShell/navigationShell';
+import { useI18n } from '@/frontend/i18n';
 
 function DraggableMoreModuleCard({
   id,
@@ -33,7 +33,7 @@ function DraggableMoreModuleCard({
   onArmedChange: (id: MoreModuleId, armed: boolean) => void;
   onPress: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const label = t(getNavTitleKey(id));
   const handleArmedChange = useCallback(
     (armed: boolean) => onArmedChange(id, armed),
@@ -55,7 +55,7 @@ function DraggableMoreModuleCard({
 
 /** Hub for secondary functional modules that are not pinned onto the bottom floating dock. */
 export function MoreScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const windowClass = useWindowClass();
   const fold = useFoldRegion();

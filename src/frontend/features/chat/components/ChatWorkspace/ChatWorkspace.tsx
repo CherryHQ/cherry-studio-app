@@ -2,7 +2,6 @@ import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { Composer, BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { SharedValue } from 'react-native-reanimated';
 
 import {
@@ -22,6 +21,7 @@ import {
   isAssistantMessageWaiting,
   useCherryIpMessageState,
 } from '@/frontend/hooks/useCherryIpMessageState';
+import { useI18n } from '@/frontend/i18n';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
@@ -175,7 +175,7 @@ export function ChatWorkspace({
     [connectionId, sessionId],
   );
   useEndReadingWithConversation(speechSource);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   useComposerDeliveryReceipt(pendingSend, mergedMessages, onPendingSendDisplayed);
   const { editing } = useChatEditing();
   const projectedMessages = useMemo(() => {

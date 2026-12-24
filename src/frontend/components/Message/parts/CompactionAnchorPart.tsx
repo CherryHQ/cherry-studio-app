@@ -1,10 +1,10 @@
 import { TranscriptMarker } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { CompactionAnchorData } from '@/shared/data/types/uiParts';
 
 export function CompactionAnchorPart({ data }: { data: CompactionAnchorData }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   const isCompacting = data.status === 'compacting';
 

@@ -9,11 +9,11 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { AiUsageDetail } from '@/frontend/components/AiUsageDetail';
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { useInfiniteQuery, useQuery } from '@/frontend/data';
+import { useI18n, type LocaleFormat } from '@/frontend/i18n';
 import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
 import type { AiUsageRecordFilters } from '@/shared/data/api/schemas/aiUsageRecords';
 import {
@@ -44,16 +44,16 @@ export function AiUsageRecords({
   range,
   filters,
   costCurrency,
-  locale,
+  format,
   scopeLabel,
 }: {
   range: UsageRange;
   filters: AiUsageRecordFilters;
   costCurrency?: Currency;
-  locale: string;
+  format: LocaleFormat;
   scopeLabel?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   const [sort, setSort] = useState<RecordSort>({ field: 'createdAt' });
   const pricingQuery = useQuery('/ai-usage-records/analytics', {
@@ -70,12 +70,16 @@ export function AiUsageRecords({
   const currencies = costCurrency
     ? [costCurrency]
     : (pricingQuery.data?.timeline.costTotals.map((item) => item.currency) ?? []);
-  const sortBy =
+  const activeSort =
     sort.field === 'cost' && pricingQuery.data && !currencies.includes(sort.currency)
-      ? 'createdAt'
-      : sort.field;
-  const currency = sortBy === 'cost' && sort.field === 'cost' ? sort.currency : undefined;
-  const sortLabel = t(SORT_LABELS[sortBy], { currency });
+      ? { field: 'createdAt' as const }
+      : sort;
+  const sortBy = activeSort.field;
+  const currency = activeSort.field === 'cost' ? activeSort.currency : undefined;
+  const sortLabel =
+    activeSort.field === 'cost'
+      ? t(SORT_LABELS.cost, { currency: activeSort.currency })
+      : t(SORT_LABELS[activeSort.field]);
   const [selected, setSelected] = useState<AiUsageRecordEntry>();
   const query = useInfiniteQuery('/ai-usage-records', {
     limit: 50,
@@ -89,16 +93,16 @@ export function AiUsageRecords({
     },
   });
   const items = useMemo(() => query.pages.flatMap((page) => page.items), [query.pages]);
-  const rowFormat = useMemo(() => ({ sortBy, currency, locale }), [sortBy, currency, locale]);
+  const rowFormat = useMemo(() => ({ sortBy, currency, format }), [sortBy, currency, format]);
   const dateFormatter = useMemo(
     () =>
-      new Intl.DateTimeFormat(locale, {
+      format.dateFormatter({
         month: 'short',
         day: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
       }),
-    [locale],
+    [format],
   );
   return (
     <>
@@ -115,13 +119,13 @@ export function AiUsageRecords({
             <Typography.Caption>
               {range.period === 'all'
                 ? t('aiUsage.periodAll')
-                : `${formatUsageDate(range.from, locale)} – ${formatUsageDate(range.to, locale)}`}
+                : `${formatUsageDate(range.from, format)} – ${formatUsageDate(range.to, format)}`}
               {scopeLabel ? ` · ${scopeLabel}` : null}
               {costCurrency ? ` · ${costCurrency}` : null}
             </Typography.Caption>
             <Section.Header
               title={t('aiUsage.recordCount', {
-                value: formatUsageNumber(query.pages[0]?.total ?? 0, locale),
+                value: formatUsageNumber(query.pages[0]?.total ?? 0, format),
               })}
             >
               <ActionMenu
@@ -140,7 +144,7 @@ export function AiUsageRecords({
                   })),
                 ]}
               >
-                <Button size="sm" variant="ghost">
+                <Button accessibilityLabel={sortLabel} size="sm" variant="ghost">
                   {sortLabel}
                 </Button>
               </ActionMenu>
@@ -187,20 +191,20 @@ export function AiUsageRecords({
           const value =
             sortBy === 'cost'
               ? item.cost !== null && item.costCurrency
-                ? formatAiUsageCost(item.cost, item.costCurrency, locale)
+                ? formatAiUsageCost(item.cost, item.costCurrency, format)
                 : '—'
-              : formatUsageNumber(totalTokens, locale);
+              : formatUsageNumber(totalTokens, format);
           const unit = currency ?? t('aiUsage.tokens');
           const summary = [
             sortBy === 'cost'
               ? totalTokens === null
                 ? undefined
-                : `${formatUsageNumber(totalTokens, locale)} ${t('aiUsage.tokens')}`
+                : `${formatUsageNumber(totalTokens, format)} ${t('aiUsage.tokens')}`
               : item.cost !== null && item.costCurrency
-                ? formatAiUsageCost(item.cost, item.costCurrency, locale)
+                ? formatAiUsageCost(item.cost, item.costCurrency, format)
                 : undefined,
             item.timeCompletionMs !== null
-              ? `${formatUsageNumber(item.timeCompletionMs / 1000, locale, 2)} ${t('aiUsage.secondsUnit')}`
+              ? `${formatUsageNumber(item.timeCompletionMs / 1000, format, 2)} ${t('aiUsage.secondsUnit')}`
               : undefined,
           ]
             .filter(Boolean)
@@ -229,7 +233,7 @@ export function AiUsageRecords({
       {selected ? (
         <AiUsageRecordDetail
           entry={selected}
-          locale={locale}
+          format={format}
           onClose={() => setSelected(undefined)}
         />
       ) : null}
@@ -239,14 +243,14 @@ export function AiUsageRecords({
 
 function AiUsageRecordDetail({
   entry,
-  locale,
+  format,
   onClose,
 }: {
   entry: AiUsageRecordEntry;
-  locale: string;
+  format: LocaleFormat;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [metadataOpen, setMetadataOpen] = useState(false);
   const costLabels = {
     input: 'chat.messageUsage.input',
@@ -300,7 +304,7 @@ function AiUsageRecordDetail({
                   variant="detail"
                   key={key}
                   label={t(costLabels[key])}
-                  value={formatAiUsageCost(value, entry.costCurrency!, locale)}
+                  value={formatAiUsageCost(value, entry.costCurrency!, format)}
                 />
               );
             })}

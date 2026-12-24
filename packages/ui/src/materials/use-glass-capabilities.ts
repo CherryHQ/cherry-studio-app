@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 import { liquidMaterialCapabilities } from '../../../../modules/liquid-material';
 import { useLiveReducedTransparency } from '../transparency-preferences';
 import { supportsLiquidGlass } from './glass-capability';
@@ -19,7 +21,7 @@ export type GlassCapabilities = {
  */
 export function useGlassCapabilities(): GlassCapabilities {
   const reducedTransparency = useLiveReducedTransparency();
-  const hasLiquidGlass = supportsLiquidGlass();
+  const hasLiquidGlass = Platform.OS === 'ios' && supportsLiquidGlass();
   const hasAndroidGpuMaterial = liquidMaterialCapabilities.supportsAndroidGpuMaterial;
 
   return {
@@ -28,4 +30,10 @@ export function useGlassCapabilities(): GlassCapabilities {
     supportsAndroidGpuMaterial: hasAndroidGpuMaterial,
     supportsLiquidGlass: hasLiquidGlass,
   };
+}
+
+/** Only native iOS glass needs the matching chrome and opacity treatment. */
+export function useNativeLiquidGlass(): boolean {
+  const glass = useGlassCapabilities();
+  return glass.supportsLiquidGlass && glass.canUseGlassMaterial;
 }

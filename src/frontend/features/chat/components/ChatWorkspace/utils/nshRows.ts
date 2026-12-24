@@ -1,6 +1,5 @@
 import type { NshTranscriptRow } from '@cherrystudio/ui/components';
 import { createCodeBlockMarkdown, normalizeLatexDelimiters } from '@cherrystudio/ui/markdown';
-import type { TFunction } from 'i18next';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailureDetail';
 import type { MessageListItem } from '@/frontend/components/Message';
@@ -25,6 +24,7 @@ import {
   projectAnswer,
   replaceAnswerText,
 } from '@/frontend/components/Message/interactive/text';
+import type { LocaleFormat, Translate } from '@/frontend/i18n';
 import {
   resolveMessageCitations,
   stripInternalCitationTokens,
@@ -50,8 +50,8 @@ type Content = { row: NshTranscriptRow; attachments?: NshAttachment[]; cards?: N
 export function nshMessageContent(
   message: MessageListItem,
   state: ChatMessageRowState,
-  t: TFunction,
-  locale: string,
+  t: Translate,
+  format: LocaleFormat,
   sessionId?: string,
 ): Content {
   const { role, status, data } = message;
@@ -99,7 +99,7 @@ export function nshMessageContent(
       ? projectAnswer(
           input,
           message.id,
-          { sessionId: message.agentSessionId, labels: answerLabels(t, locale) },
+          { sessionId: message.agentSessionId, labels: answerLabels(t, format) },
           'markdown',
         ).replacements
       : undefined;
@@ -132,7 +132,7 @@ export function nshMessageContent(
     if (part.type === 'text') {
       const group = interactive.find((item) => item.index === index);
       if (sessionId && group) {
-        const labels = answerLabels(t, locale);
+        const labels = answerLabels(t, format);
         for (const block of group.blocks) {
           if (block.kind === 'markdown') {
             if (block.markdown.trim())

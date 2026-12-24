@@ -1,8 +1,8 @@
 import type { MenuItem } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import { APP_LANGUAGES, resolveAppLanguage, type AppLanguage } from '@/shared/utils/languages';
+import { useI18n } from '@/frontend/i18n';
+import { APP_LANGUAGES, type AppLanguage } from '@/shared/utils/languages';
 
 /** Shared tap-menu choices for message and Skill translation. Opening the menu makes no request. */
 export function useTranslationLanguageMenu({
@@ -13,11 +13,8 @@ export function useTranslationLanguageMenu({
   /** Undefined follows the app language; null leaves every choice unchecked. */
   selectedLanguage?: AppLanguage | null;
 }): readonly MenuItem[] {
-  const { i18n } = useTranslation();
-  const highlightedLanguage =
-    selectedLanguage === undefined
-      ? resolveAppLanguage(i18n.resolvedLanguage ?? i18n.language)
-      : selectedLanguage;
+  const { locale } = useI18n();
+  const highlightedLanguage = selectedLanguage === undefined ? locale : selectedLanguage;
 
   return useMemo(
     () =>

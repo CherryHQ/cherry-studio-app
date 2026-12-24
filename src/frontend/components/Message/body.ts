@@ -1,5 +1,4 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate } from '@/frontend/i18n';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import type { ScheduledRunReportData } from '@/shared/data/types/uiParts';
 
@@ -23,7 +22,7 @@ export { partitionUserMessageParts } from './rows/partitionUserMessageParts';
 export { getToolActivityTitle } from './parts/tools/toolActivityTitle';
 export { getToolDisplayState, getToolName, isToolMessagePart } from './parts/tools/toolPartState';
 
-export function scheduledRunReportLabel(data: ScheduledRunReportData, t: TFunction) {
+export function scheduledRunReportLabel(data: ScheduledRunReportData, t: Translate) {
   return data.taskName
     ? t('chat.scheduledTaskMarker.named', { task: data.taskName })
     : t('chat.scheduledTaskMarker.unnamed');

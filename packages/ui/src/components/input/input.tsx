@@ -2,7 +2,6 @@ import EyeIcon from '@cherrystudio/app-icons/icons/eye';
 import EyeOffIcon from '@cherrystudio/app-icons/icons/eye-off';
 import { useCallback, useRef, useState } from 'react';
 import {
-  Platform,
   Pressable,
   StyleSheet,
   type TextInputProps,
@@ -24,6 +23,7 @@ import { useCSSVariable } from 'uniwind';
 import { duration, easing } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { cn } from '../../utils';
+import { useInputSelectionColors } from '../../utils/text-selection';
 import { useIsInLockedGroup, useLocked } from '../locked/locked-context';
 import { LockedMark } from '../locked/locked-mark';
 import { LockedTrigger } from '../locked/locked-trigger';
@@ -108,17 +108,7 @@ function NativeInput({
     inputRef,
     onLayout,
   });
-  const [selectionTint, selectionHighlight, selectionFallback] = useCSSVariable([
-    '--color-muted-foreground',
-    '--color-selection-highlight',
-    '--color-secondary',
-  ]);
-  const selectionColor =
-    Platform.OS === 'android'
-      ? selectionHighlight
-      : Platform.OS === 'ios'
-        ? selectionTint
-        : selectionFallback;
+  const { tint, selectionColor } = useInputSelectionColors();
   const baseLineHeight = resolveCSSNumber(
     useCSSVariable('--ui-text-base--line-height'),
     fallbackBaseLineHeight,
@@ -132,7 +122,6 @@ function NativeInput({
   const multilineHeight = Math.ceil(
     baseLineHeight * effectiveFontScale * multilineVisibleLines + multilineVerticalPadding,
   );
-  const tint = typeof selectionTint === 'string' ? selectionTint : undefined;
   const handleFocus: NonNullable<TextInputProps['onFocus']> = (event) => {
     setIsFocused(true);
     onFocus?.(event);
@@ -148,7 +137,7 @@ function NativeInput({
     autoFocus: canEdit && autoFocusProps.autoFocus,
     ...inputProps,
     cursorColor: tint,
-    selectionColor: typeof selectionColor === 'string' ? selectionColor : undefined,
+    selectionColor,
     selectionHandleColor: tint,
     editable: canEdit,
     maxFontSizeMultiplier,

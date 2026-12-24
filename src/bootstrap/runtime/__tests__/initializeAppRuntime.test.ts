@@ -15,7 +15,7 @@ jest.mock('uniwind', () => ({
     updateCSSVariables: (...args: unknown[]) => mockUpdateCSSVariables(...args),
   },
 }));
-jest.mock('@/frontend/i18n', () => ({
+jest.mock('@/frontend/i18n/runtime', () => ({
   __esModule: true,
   default: { t: (key: string) => (key === 'agent.default.name' ? 'Cherry Agent' : key) },
   initI18n: (...args: unknown[]) => mockInitI18n(...args),

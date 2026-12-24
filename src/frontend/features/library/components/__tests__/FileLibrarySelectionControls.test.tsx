@@ -11,7 +11,7 @@ import { FileLibrarySelectionControls } from '../FileLibrarySelectionControls';
 
 const mockShareFiles = jest.fn(async () => {});
 jest.mock('@/frontend/appShell/sharing', () => ({
-  useShareFiles: () => ({ share: mockShareFiles, isSharing: false }),
+  useFileActions: () => ({ share: mockShareFiles, isSharing: false }),
 }));
 
 const mockTrigger = jest.fn();

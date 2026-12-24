@@ -7,7 +7,6 @@ import {
 import { useResetScrollOnChange } from '@cherrystudio/ui/utils';
 import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type AccessibilityActionInfo } from 'react-native';
 
 import { useLibraryMasterDetail } from '@/frontend/appShell/pane/state';
@@ -21,6 +20,7 @@ import {
 } from '@/frontend/components/Selection';
 import { useBackendModule } from '@/frontend/data';
 import { useAutoSelectMasterFile } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
@@ -90,7 +90,7 @@ export function FileLibraryList({
   openLibraryFile,
   searchQuery = '',
 }: FileLibraryListProps) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const listRef = useResetScrollOnChange<LegendListRef>(
     JSON.stringify([Boolean(directory), folderId, searchQuery]),
   );
@@ -148,15 +148,14 @@ export function FileLibraryList({
     [displayedEntries, file, refresh],
   );
   useRegisterSelectionSource(fileLibrarySelectionScope, selectionSource);
-  const locale = i18n.resolvedLanguage ?? i18n.language;
   const dateFormatter = useMemo(
     () =>
-      new Intl.DateTimeFormat(locale, {
+      format.dateFormatter({
         day: 'numeric',
         month: 'short',
         year: 'numeric',
       }),
-    [locale],
+    [format],
   );
   const masterDetail = useLibraryMasterDetail();
   const visibleFileIds = useMemo(

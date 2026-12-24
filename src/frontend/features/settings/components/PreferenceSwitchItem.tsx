@@ -7,9 +7,9 @@ import {
 } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import type {
   PreferenceKeyType,
   PreferenceSchema,
@@ -31,13 +31,13 @@ export function PreferenceSwitchItem({
   ...pressProps
 }: SectionItemPressProps & {
   preferenceKey: BooleanPreferenceKey;
-  labelKey: string;
+  labelKey: TextKey;
   badge?: string;
-  failedKey: string;
+  failedKey: TextKey;
   options?: PreferenceUpdateOptions;
   testID?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [value, setValue] = usePreference(preferenceKey);
   const label = t(labelKey);

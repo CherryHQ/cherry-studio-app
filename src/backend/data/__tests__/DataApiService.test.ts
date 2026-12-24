@@ -66,12 +66,12 @@ describe('DataApiService', () => {
     });
 
     expect(models).not.toHaveBeenCalled();
-    await expect(service.get('/models')).resolves.toBe('models');
+    await expect(service.get('/models', { query: {} })).resolves.toBe('models');
     expect(providers).not.toHaveBeenCalled();
     await expect(service.get('/providers')).resolves.toBe('providers');
-    await expect(service.get('/providers/acme/models:resolve' as never)).resolves.toBe(
-      'provider models',
-    );
+    await expect(
+      service.get('/providers/acme/models:resolve', { query: { ids: ['model'] } }),
+    ).resolves.toBe('provider models');
     expect(models).toHaveBeenCalledTimes(1);
     expect(providers).toHaveBeenCalledTimes(1);
     expect(unrelated).not.toHaveBeenCalled();
@@ -92,7 +92,9 @@ describe('DataApiService', () => {
       const service = new DataApiService({
         lazyGroups: [{ prefixes: ['models'], load: () => ({ [path]: { GET: jest.fn() } }) }],
       });
-      await expect(service.get('/models')).rejects.toThrow('requires a static first segment');
+      await expect(service.get('/models', { query: {} })).rejects.toThrow(
+        'requires a static first segment',
+      );
     },
   );
 
@@ -168,11 +170,13 @@ describe('DataApiService', () => {
       '/agents': { GET: jest.fn(async () => ({ items: [] })) },
     });
 
+    // @ts-expect-error Exercise the runtime boundary with an unsupported method.
     await expect(service.delete('/agents')).rejects.toMatchObject({
       code: ErrorCode.METHOD_NOT_ALLOWED,
     });
     for (const path of ['/', '/unknown-route']) {
-      await expect(service.get(path as never)).rejects.toMatchObject({
+      // @ts-expect-error Exercise the runtime boundary with an unregistered route.
+      await expect(service.get(path)).rejects.toMatchObject({
         code: ErrorCode.NOT_FOUND,
       });
     }

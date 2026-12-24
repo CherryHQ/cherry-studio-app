@@ -1,7 +1,7 @@
 import { ContentState, WebSurface } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
 import { htmlNavigationAction } from '../utils/htmlNavigation';
@@ -19,7 +19,7 @@ const MOBILE_VIEWPORT_SCRIPT = `
 `;
 
 export function FileHtmlBody({ html, onFailure }: { html: string; onFailure: () => void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <WebSurface

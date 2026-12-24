@@ -4,10 +4,10 @@ import {
   type TranscriptMemory,
 } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { MarkdownTextConfigProvider } from '@/frontend/components/MarkdownText';
 import { cacheService } from '@/frontend/data/CacheService';
+import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { deepEqual } from '@/shared/utils/deepEqual';
 
@@ -51,7 +51,7 @@ function MessageContent({ children }: PropsWithChildren) {
 
 /** The transcript owns its viewport. The feature decides which rows and saved positions are valid. */
 export function MessageList({ renderMessage, ...props }: MessageListProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const renderRow = useCallback(
     (message: MessageListItem, extraData: unknown) => (
       <MessageListRow message={message} renderMessage={renderMessage} extraData={extraData} />

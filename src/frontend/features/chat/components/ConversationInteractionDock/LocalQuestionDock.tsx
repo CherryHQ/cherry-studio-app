@@ -1,7 +1,8 @@
 import { InteractionCard, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 import { KeyboardController } from 'react-native-keyboard-controller';
+
+import { useI18n } from '@/frontend/i18n';
 
 import {
   type UserQuestionFormProps,
@@ -29,7 +30,7 @@ export function LocalQuestionDock({
   subtitle,
   ...formProps
 }: LocalQuestionDockProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const form = useUserQuestionForm(formProps);
 
   if (!open || collapsed) return null;

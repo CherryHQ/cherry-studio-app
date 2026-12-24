@@ -3,10 +3,10 @@ import {
   type FilePreviewTransfer,
   Typography,
 } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { FileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { useAudioTranscriptionActivity, useFileOcrState } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
@@ -17,7 +17,7 @@ type FilePartProps = {
 };
 
 export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const fileEntryId = readCherryMeta(part)?.fileEntryId as FileEntryId | undefined;
   const { transcription, transcriptionLabel, transfer, ocr, recognizing } =
     useFileTransfer(fileEntryId);
@@ -55,7 +55,7 @@ export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps)
 }
 
 export function useFileTransfer(fileEntryId: FileEntryId | undefined) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const transcription = useAudioTranscriptionActivity(fileEntryId);
   const audioProgress = transcription?.progress;
   const fraction =
@@ -65,8 +65,7 @@ export function useFileTransfer(fileEntryId: FileEntryId | undefined) {
   const transcriptionLabel =
     fraction === undefined
       ? t('attachments.audio.transcribing')
-      : fraction.toLocaleString(i18n.resolvedLanguage, {
-          style: 'percent',
+      : format.percent(fraction, {
           maximumFractionDigits: 0,
         });
   // Recognition belongs to this file, independently of other sends or file tools.

@@ -1,11 +1,11 @@
 import { useAlert, useToast } from '@cherrystudio/ui/shell';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { UuRemoteError, type UuRemoteFailure } from '@/shared/contracts/uuRemote';
 
-const FAILURE_KEYS: Record<UuRemoteFailure, string> = {
+const FAILURE_KEYS: Record<UuRemoteFailure, TextKey> = {
   'not-installed': 'uuRemote.install.description',
   'pip-unsupported': 'uuRemote.error.pipUnsupported',
   'device-offline': 'uuRemote.error.offline',
@@ -22,7 +22,7 @@ const FAILURE_KEYS: Record<UuRemoteFailure, string> = {
 export function useUuRemoteFeedback() {
   const { alert } = useAlert();
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (error: unknown, openFullscreen?: () => Promise<void>) => {
     const reason = error instanceof UuRemoteError ? error.reason : 'failed';

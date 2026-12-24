@@ -1,8 +1,8 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { FileEntryId } from '@/shared/data/types/file';
 
@@ -31,7 +31,7 @@ export function useManagedComposerAttachments(
   workspaceFolderId?: string | null,
   resolveWorkspaceFolderId?: () => Promise<string | null | undefined>,
 ): ComposerAttachmentStore {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const file = useBackendModule('file');
   const isMountedRef = useRef(true);

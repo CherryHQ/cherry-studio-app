@@ -1,8 +1,8 @@
 import { MessageActions } from '@cherrystudio/ui/components';
 import { memo, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { MessageListItem } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 
 import {
   useAssistantMessageActions,
@@ -20,7 +20,7 @@ type UserMessageToolbarProps = {
 
 export function useUserToolbar(message: MessageListItem): MessageToolbarAction[] {
   const busy = useMessageActionsBusy();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { isAssistantToolbarEnabled } = useAssistantMessageActionsState();
   const { canEditQuestion, isEditQuestionUnavailable } = useChatMessageRow(message.id);
   const { copyAssistantMessage, editQuestion, shareAssistantMessage } =

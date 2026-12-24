@@ -25,12 +25,7 @@ import {
   readSqliteRows,
   sqliteSelection,
 } from '@/backend/data/db/readSqliteRows';
-import {
-  agentSessionTable,
-  agentTable,
-  monotonicUpdateTimestamp,
-  userModelTable,
-} from '@/backend/data/db/schemas';
+import { userModelTable } from '@/backend/data/db/schemas';
 import type {
   InsertUserProviderRow,
   UserProviderRow,
@@ -67,6 +62,7 @@ import {
   guardMethods,
   providerSettingsChecks,
 } from './managedResources';
+import { touchModelReferences } from './modelReferences';
 import {
   assertCustomProviderEndpointConfiguration,
   getRemovedConfiguredChatEndpoints,
@@ -421,6 +417,22 @@ function toInsert(input: CreateProviderInput) {
   } satisfies Omit<InsertUserProviderRow, 'orderKey'>;
 }
 
+export function providerChangePaths(id: string, input: 'all' | UpdateProviderInput) {
+  const detail = `/providers/${id}`;
+  const logoOnly =
+    input !== 'all' &&
+    input.logoKey !== undefined &&
+    Object.entries(input).every(([key, value]) => key === 'logoKey' || value === undefined);
+  return [
+    '/providers',
+    '/providers/page',
+    detail,
+    ...(logoOnly ? [] : ['/models', `${detail}/auth`]),
+    // Creation changes a missing key list into a readable one, even for keyless presets.
+    ...(input === 'all' || input.apiKeys !== undefined ? [`${detail}/api-keys`] : []),
+  ];
+}
+
 /** Project an unsaved provider using the same defaults as create, without a database write. */
 export function previewProvider(input: CreateProviderInput): Provider {
   return rowToProvider(toInsert(input));
@@ -697,6 +709,7 @@ export class ProviderService {
       });
     })) as UserProviderRow;
 
+    publishDataApiChanges(providerChangePaths(row.providerId, 'all'));
     return rowToProvider(row);
   }
 
@@ -818,6 +831,7 @@ export class ProviderService {
       throw DataApiErrorFactory.notFound('Provider', providerId);
     }
 
+    publishDataApiChanges(providerChangePaths(providerId, input));
     return rowToProvider(row);
   }
 
@@ -835,6 +849,7 @@ export class ProviderService {
       throw DataApiErrorFactory.notFound('Provider', providerId);
     }
 
+    publishDataApiChanges(providerChangePaths(providerId, { apiKeys }));
     return rowToProvider(row);
   }
 
@@ -871,19 +886,12 @@ export class ProviderService {
   }
 
   async delete(providerId: string): Promise<void> {
-    await this.dbService.withWriteTx(async (tx) => {
+    const affected = await this.dbService.withWriteTx(async (tx) => {
       const providerModelIds = tx
         .select({ id: userModelTable.id })
         .from(userModelTable)
         .where(eq(userModelTable.providerId, providerId));
-      await tx
-        .update(agentSessionTable)
-        .set({ updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt) })
-        .where(inArray(agentSessionTable.model, providerModelIds));
-      await tx
-        .update(agentTable)
-        .set({ updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt) })
-        .where(inArray(agentTable.model, providerModelIds));
+      const paths = await touchModelReferences(tx, providerModelIds);
 
       const deletedProviders = await tx
         .delete(userProviderTable)
@@ -893,6 +901,7 @@ export class ProviderService {
       if (deletedProviders.length === 0) {
         throw DataApiErrorFactory.notFound('Provider', providerId);
       }
+      return paths;
     });
 
     this.cacheService.delete(apiKeyRotationCacheKey(providerId));
@@ -902,6 +911,9 @@ export class ProviderService {
       `/providers/${providerId}`,
       '/models',
       '/agents',
+      ...affected,
+      `/providers/${providerId}/api-keys`,
+      `/providers/${providerId}/auth`,
     ]);
   }
 

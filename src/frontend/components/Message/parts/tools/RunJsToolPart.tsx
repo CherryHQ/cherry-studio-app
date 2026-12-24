@@ -1,7 +1,7 @@
 import { formatMessagePartValue, MessagePart } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 import type { AgentToolProgress } from '@/shared/contracts/agent';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
@@ -27,7 +27,7 @@ const CODE_MODE_TOOL_NAME = 'codemode';
  */
 export function RunJsToolPart(detailProps: ToolPartDetailProps) {
   const { part } = detailProps;
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const status = getRunStatus(part);
 
   if (status === null) {
@@ -82,7 +82,7 @@ function getRunStatus(part: ToolMessagePart) {
 }
 
 function RunJsToolContent({ part }: { part: ToolMessagePart }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const run =
     getToolName(part) === CODE_MODE_TOOL_NAME
       ? parseScript(part)

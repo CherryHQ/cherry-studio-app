@@ -3,10 +3,11 @@ import { ContentStack, PageContainer } from '@cherrystudio/ui/layout';
 import { useQuery as useWorkflowQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { OnboardingPage } from '../components/OnboardingPage';
@@ -25,7 +26,7 @@ export function OnboardingModelScreen() {
 }
 
 function OnboardingModelSelection({ providerId }: { providerId?: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const providers = useBackendModule('providers');
   const forceRetryRef = useRef(false);
@@ -59,29 +60,20 @@ function OnboardingModelSelection({ providerId }: { providerId?: string }) {
 
   const editConnection = () => {
     cancel();
-    router.replace({
-      pathname: '/onboarding/connection',
-      params: { providerId: selectedModel?.providerId ?? providerId },
-    });
+    router.replace(
+      destinations.provider.configure(
+        { providerId: selectedModel?.providerId ?? providerId },
+        'chat',
+      ),
+    );
   };
   const start = () => {
     if (!canStart || isBusy || data.isLoading || data.error) return;
     Keyboard.dismiss();
     if (selectionMode === 'manual' && data.provider) {
-      const existing = data.localModels.find(
-        (model) => model.providerId === providerId && model.modelId === manualId.trim(),
-      );
-      void complete(
-        existing
-          ? { kind: 'catalog', model: existing, isLocal: true }
-          : { kind: 'manual', modelId: manualId.trim(), provider: data.provider },
-      );
+      void complete({ kind: 'manual', modelId: manualId.trim(), providerId: data.provider.id });
     } else if (selectedModel) {
-      void complete({
-        kind: 'catalog',
-        model: selectedModel,
-        isLocal: data.localModels.some((model) => model.id === selectedModel.id),
-      });
+      void complete({ kind: 'catalog', model: selectedModel });
     }
   };
 

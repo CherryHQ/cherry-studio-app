@@ -1,6 +1,5 @@
 import { TaskCard, type TaskAvatarDockItem } from '@cherrystudio/ui/components';
 import { memo, use, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { OpenRemoteSessionSheetContext } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -10,6 +9,7 @@ import {
   type MessageListItem,
   useDesktopAgentAvatarUris,
 } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 import { desktopTaskPipTargetKey } from '@/shared/utils/desktopTaskPipModel';
 
 import {
@@ -28,7 +28,7 @@ const DesktopTaskQuickBarContent = memo(function DesktopTaskQuickBarContent({
 }: {
   sessions: readonly DesktopTaskPipViewModel[];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const openSheet = use(OpenRemoteSessionSheetContext);
 
   const activeEntries = useMemo(() => {

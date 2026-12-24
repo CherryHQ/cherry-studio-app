@@ -6,7 +6,6 @@ import {
   useToast,
 } from '@cherrystudio/ui/components';
 import { useState, type PropsWithChildren } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   type ConversationMessage,
@@ -20,6 +19,7 @@ import {
   ReadOnlyToolContent,
   ToolRendererProvider,
 } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 import { filenameExtension } from '@/shared/data/types/file';
 
 import { conversationToolPresentation, getConversationToolTitle } from './conversationToolTitle';
@@ -34,7 +34,7 @@ export function ConversationMessageContent({
   tools?: ConversationMessage['tools'];
   attachments?: ConversationMessage['attachments'];
 }>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   // Remote rows always carry a list; wrapping only once a tool arrives would remount the message.
   if (!tools) return children;
   return (
@@ -87,7 +87,7 @@ function ConversationToolDetail({
 }: {
   tool: NonNullable<ConversationMessage['tools']>[number];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const input = useConversationResourceValue(tool.input);
   const output = useConversationResourceValue(tool.output);
   if (input.isError || output.isError)
@@ -134,7 +134,7 @@ function ConversationAttachment({
   presentation?: 'attachment' | 'result';
   item: NonNullable<ConversationMessage['attachments']>[number];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { kind, file, result, opened, setOpened } = useConversationAttachment(item);
   return (
     <>
@@ -185,7 +185,7 @@ function ConversationAttachment({
 export function useConversationAttachment(
   item: NonNullable<ConversationMessage['attachments']>[number],
 ) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [opened, setOpened] = useState(false);
   const kind = fileEntryPreviewKind({ mediaType: item.mediaType ?? 'application/octet-stream' });

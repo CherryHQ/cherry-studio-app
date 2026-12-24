@@ -10,11 +10,11 @@ import { supportsLiquidGlass } from '@cherrystudio/ui/materials';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { useInfiniteQuery, useQuery } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { TRASH_RETENTION_MS, type TrashFilter } from '@/shared/data/api/schemas/trash';
 
 import { TrashEntryRow } from './components/TrashEntryRow';
@@ -42,16 +42,14 @@ export function TrashScreen({
   applyHorizontalInsets?: boolean;
   headerTransparent?: boolean;
 } = {}) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const focused = useIsFocused();
   const [filter, setFilter] = useState<TrashFilter>('all');
   const [now, setNow] = useState(Date.now);
   useFocusEffect(
     useCallback(() => {
       setNow(Date.now());
-      const subscription = AppState.addEventListener('change', (state) => {
-        if (state === 'active') setNow(Date.now());
-      });
+      const subscription = observeAppLifecycle({ onActive: () => setNow(Date.now()) });
       return () => subscription.remove();
     }, []),
   );
@@ -73,9 +71,9 @@ export function TrashScreen({
       })),
     [t],
   );
-  const size = new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 1 }).format(
-    (summary.data?.fileBytes ?? 0) / 1_000_000,
-  );
+  const size = format.number((summary.data?.fileBytes ?? 0) / 1_000_000, {
+    maximumFractionDigits: 1,
+  });
   const refresh = () => Promise.all([list.refresh(), summary.refetch()]);
   const error = list.error ?? summary.error;
   const rightActions: HeaderToolbarAction[] = [

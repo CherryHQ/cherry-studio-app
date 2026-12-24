@@ -8,7 +8,6 @@ import {
   StateRegion,
 } from '@cherrystudio/ui/layout';
 import { type ReactElement, type ReactNode, useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { type HeaderToolbarAction, RouteHeader } from '@/frontend/appShell/header';
 import { isAcross, PaneChromeProvider, useFoldRegion } from '@/frontend/appShell/layout';
@@ -17,6 +16,7 @@ import {
   useNavigationShellLayout,
   useReportMiddleColumnWidth,
 } from '@/frontend/appShell/navigationShell/state';
+import { useI18n } from '@/frontend/i18n';
 
 import {
   LibraryMasterDetailContext,
@@ -39,7 +39,7 @@ export function LibraryMasterDetailHost({
   library,
   renderPreview,
 }: LibraryMasterDetailHostProps): ReactElement {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const fold = useFoldRegion();
   const { isFileListCollapsed, shellMode } = useNavigationShellLayout();
   const { toggleFileListCollapsed } = useNavigationShellActions();
@@ -121,7 +121,7 @@ export function LibraryMasterDetailHost({
 }
 
 function FilesMasterEmptyState() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <PageContainer flex gutter="none" surface="background">

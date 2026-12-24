@@ -10,7 +10,7 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { Platform, View } from 'react-native';
+import { View } from 'react-native';
 import {
   EnrichedMarkdownText,
   type LinkPressEvent,
@@ -22,6 +22,7 @@ import { useCSSVariable, useResolveClassNames, useUniwind } from 'uniwind';
 import { normalizeLatexDelimiters } from '../../../markdown';
 import { splitMarkdownBlocks } from '../../../markdown/split-markdown-blocks';
 import { createStreamingProseSplitter } from '../../../markdown/split-streaming-prose';
+import { resolveSelectionColor } from '../../../utils/text-selection';
 import { resolveTypographyScale, type TypographySizeStep } from '../../../utils/typography-scale';
 import { resolveSyntaxColors } from '../utils/syntax-colors';
 
@@ -455,7 +456,7 @@ function ThemedMarkdownContent({
     [selectionAction],
   );
   const markdownStyle = getMarkdownStyle(sharedTheme, fontSizeStep, citationLinkPrefix);
-  const { mutedForeground, secondary, selectionHighlight } = sharedTheme;
+  const selectionColor = resolveSelectionColor(sharedTheme);
 
   const normalizedMarkdown = useMemo(
     () => normalizeLatexDelimiters(markdown, isStreaming),
@@ -487,15 +488,8 @@ function ThemedMarkdownContent({
       md4cFlags={MD4C_FLAGS}
       onLinkPress={handleLinkPress}
       selectable={selectable}
-      // iOS derives the translucent highlight and handles from one opaque tint.
-      selectionColor={
-        Platform.OS === 'android'
-          ? selectionHighlight
-          : Platform.OS === 'ios'
-            ? mutedForeground
-            : secondary
-      }
-      selectionHandleColor={mutedForeground}
+      selectionColor={selectionColor}
+      selectionHandleColor={sharedTheme.mutedForeground}
       selectionMenuConfig={selectionMenuConfig}
       streamingAnimation={isStreaming && isTail}
     />

@@ -1,9 +1,8 @@
 import { MessageQuote, useToast } from '@cherrystudio/ui/components';
-import type { TFunction } from 'i18next';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { v7 as uuidv7 } from 'uuid';
 
+import { useI18n, type Translate } from '@/frontend/i18n';
 import type { QuoteFields } from '@/shared/contracts/agent';
 import { stripMarkdownFormatting } from '@/shared/utils/markdownFormatting';
 
@@ -37,7 +36,7 @@ function LegacyMessageQuotePreview({ fields }: { fields: QuoteFields }) {
 }
 
 /** "Author: excerpt" in plain text, or nothing for a part without a quote. */
-export function messageQuoteLine(fields: QuoteFields, t: TFunction): string | undefined {
+export function messageQuoteLine(fields: QuoteFields, t: Translate): string | undefined {
   if (!fields.quotes?.length || !fields.quoteAuthor) return undefined;
   return t('chat.quote.line', {
     author: fields.quoteAuthor.name ?? t('chat.quote.assistant'),
@@ -49,7 +48,7 @@ export function messageQuoteLine(fields: QuoteFields, t: TFunction): string | un
 
 /** The quote's line and the press that opens the source. */
 export function useQuoteLine(fields?: QuoteFields) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const actions = useChatQuoteActions();
   const [isOpening, setIsOpening] = useState(false);

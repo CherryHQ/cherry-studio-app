@@ -9,7 +9,6 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { ConversationImageResult } from '@/frontend/appShell/conversation';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -49,6 +48,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
 import { formatSshTarget, sshErrorLabel, useSshTargetCleared } from '@/frontend/hooks/ssh';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -117,7 +117,7 @@ export const ChatInput = memo(function ChatInput({
   selectionHandoff,
   subscriptionModelSource,
 }: ChatInputProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const quoteActions = useChatQuoteActions();
   const imageAttempt = useRef<ReturnType<NonNullable<typeof quoteActions>['capture']> | undefined>(
     undefined,
@@ -364,7 +364,7 @@ export const ChatInput = memo(function ChatInput({
             <Composer.EditingBanner
               title={t('chat.input.editing.title')}
               detail={
-                (editing.attachmentCount ?? 0) > 0
+                editing.attachmentCount !== undefined && editing.attachmentCount > 0
                   ? t('chat.input.editing.attachments', { number: editing.attachmentCount })
                   : undefined
               }
@@ -432,7 +432,6 @@ export const ChatInput = memo(function ChatInput({
         {subscriptionModelSource && agentId && !isApprovalPending ? (
           <ChatSubscriptionModelPicker
             source={subscriptionModelSource}
-            cloudState={modelPickerData.cloudState}
             agentId={agentId}
             sessionId={sessionId}
             modelId={selectedModelId}
@@ -501,7 +500,7 @@ const TextChatInput = memo(function TextChatInput({
   setReplyModels: (models: readonly UniqueModelId[] | null) => void;
 }) {
   const quoteActions = useChatQuoteActions();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const ssh = useBackendModule('ssh');
   const sshContextId = sessionId ?? (sshDraftId ? `draft:${sshDraftId}` : undefined);
@@ -745,7 +744,6 @@ const TextChatInput = memo(function TextChatInput({
               onCompactContext={handleCompactContext}
               compactDisabled={isBusy || controls.canSend === false}
               onLinkPress={quoteActions?.previewQuote}
-              streaming={isBusy}
               placeholder={
                 skillAction
                   ? t(skillAction === 'create' ? 'skills.create.hint' : 'skills.find.hint')

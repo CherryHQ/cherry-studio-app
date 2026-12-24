@@ -1,12 +1,12 @@
 import { AnchoredInfoPopover, type InfoPopoverAnchor } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, useCallback, useLayoutEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { v7 as uuidv7 } from 'uuid';
 
 import { useComposerEvents, useComposerMeta } from '@/frontend/components/Composer';
 import type { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { MessageSelectionActionProvider } from '@/frontend/components/Message';
 import { useNextFrame } from '@/frontend/hooks/useNextFrame';
+import { useI18n } from '@/frontend/i18n';
 import { stripInternalCitationTokens } from '@/frontend/utils/messageCitations';
 import type { MessageQuote, QuoteFields } from '@/shared/contracts/agent';
 
@@ -37,7 +37,7 @@ export function ChatQuoteProvider({
   openQuote: ChatQuoteActions['openQuote'];
   highlight?: string;
 }>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { inputRef } = useComposerMeta();
   const [highlightStore] = useState(() => createQuoteHighlightStore(highlight));
   useLayoutEffect(() => {

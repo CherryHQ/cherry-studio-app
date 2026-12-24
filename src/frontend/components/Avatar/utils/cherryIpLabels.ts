@@ -1,6 +1,8 @@
 import type { CherryIpColorId, CherryIpOutfitId } from '@cherrystudio/cherry-avatar';
 
-export const CHERRY_IP_OUTFIT_LABEL_KEYS: Record<CherryIpOutfitId, string> = {
+import type { TextKey } from '@/frontend/i18n';
+
+export const CHERRY_IP_OUTFIT_LABEL_KEYS: Record<CherryIpOutfitId, TextKey> = {
   sprout: 'agent.avatar.outfits.sprout',
   flame: 'agent.avatar.outfits.flame',
   whale: 'agent.avatar.outfits.whale',
@@ -14,7 +16,7 @@ export const CHERRY_IP_OUTFIT_LABEL_KEYS: Record<CherryIpOutfitId, string> = {
   cloud: 'agent.avatar.outfits.cloud',
 };
 
-export const CHERRY_IP_COLOR_LABEL_KEYS: Record<CherryIpColorId, string> = {
+export const CHERRY_IP_COLOR_LABEL_KEYS: Record<CherryIpColorId, TextKey> = {
   cherry: 'agent.avatar.colors.cherry',
   cobalt: 'agent.avatar.colors.cobalt',
   ink: 'agent.avatar.colors.ink',

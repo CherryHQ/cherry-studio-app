@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openAlipayAppUrl } from '@/frontend/utils/openExternalUrl';
 import type {
@@ -6,16 +7,11 @@ import type {
   CloudAlipayQuote,
   CloudModule,
   CloudWechatCreatePurchaseInput,
-  CloudWechatPayParams,
   CloudWechatPurchase,
   CloudWechatQuote,
 } from '@/shared/contracts/cloud';
 
-import {
-  getNativeWechatPay,
-  type NativeWechatPay,
-  type WechatPayRequest,
-} from '../../../../modules/wechat-pay';
+import { getNativeWechatPay, type NativeWechatPay } from '../../../../modules/wechat-pay';
 import { isNativeWechatPayAvailable } from './storeBillingClient';
 
 export type DomesticCheckoutMethod = 'alipay_app' | 'wechat_app';
@@ -46,6 +42,8 @@ export type DomesticCheckoutCloud = Pick<
   | 'createWechatPurchase'
   | 'getWechatPurchase'
   | 'checkWechatPurchase'
+  | 'refreshWechatPurchase'
+  | 'cancelWechatPurchase'
   | 'refresh'
   | 'refreshProvider'
 > &
@@ -97,8 +95,7 @@ export type DomesticLaunchResult<
   TPurchase extends DomesticCheckoutPurchase = DomesticCheckoutPurchase,
   TNotInstalled extends DomesticNotInstalledStatus = DomesticNotInstalledStatus,
 > = Readonly<
-  | { status: 'opened'; purchase: TPurchase }
-  | { status: 'sdk_succeeded'; purchase: TPurchase }
+  | { status: 'opened'; purchase: TPurchase; checkImmediately?: boolean }
   | { status: 'resume'; purchase: TPurchase }
   | { status: 'cancelled'; purchase?: TPurchase }
   | { status: 'agreements_required' }
@@ -110,27 +107,27 @@ export type DomesticLaunchResult<
 >;
 
 export type DomesticCheckoutI18nKeys = Readonly<{
-  loadingQuote: string;
-  firstCycleLabel: string;
-  renewalLabel: string;
-  paymentMethodLabel: string;
-  confirmAndPay: string;
-  consent: string;
-  consentWithLinks: string;
-  agreementsUnavailable: string;
-  resumeNotice: string;
-  checkPaymentNow: string;
-  reopenApp: string;
-  checkingPayment: string;
-  checkingPaymentHint: string;
-  paymentNotConfirmed: string;
-  paymentNotConfirmedHint: string;
-  waitingForPayment: string;
-  waitingForPaymentHint: string;
-  confirmingTimeout: string;
-  quoteExpired: string;
-  appUnavailable: string;
-  paymentCancelled?: string;
+  loadingQuote: TextKey;
+  firstCycleLabel: TextKey;
+  renewalLabel: TextKey;
+  paymentMethodLabel: TextKey;
+  confirmAndPay: TextKey;
+  consent: TextKey;
+  consentWithLinks: TextKey;
+  agreementsUnavailable: TextKey;
+  resumeNotice: TextKey;
+  checkPaymentNow: TextKey;
+  reopenApp: TextKey;
+  checkingPayment: TextKey;
+  checkingPaymentHint: TextKey;
+  paymentNotConfirmed: TextKey;
+  paymentNotConfirmedHint: TextKey;
+  waitingForPayment: TextKey;
+  waitingForPaymentHint: TextKey;
+  confirmingTimeout: TextKey;
+  quoteExpired: TextKey;
+  appUnavailable: TextKey;
+  paymentCancelled?: TextKey;
 }>;
 
 export type DomesticCheckoutDriver<
@@ -140,7 +137,7 @@ export type DomesticCheckoutDriver<
   TCreateInput extends DomesticCreatePurchaseInput = DomesticCreatePurchaseInput,
 > = Readonly<{
   method: DomesticCheckoutMethod;
-  channelLabelKey: string;
+  channelLabelKey: TextKey;
   serviceName: 'AlipayCheckout' | 'WechatCheckout';
   logFailedMessage: string;
   operationPrefix: 'alipay' | 'wechat';
@@ -148,15 +145,13 @@ export type DomesticCheckoutDriver<
   testIdPrefix: 'alipay-checkout' | 'wechat-checkout';
   supportsPendingOrderResumeOnPlan: boolean;
   keepPendingOnPanelHide: boolean;
-  persistPendingReturn: boolean;
   returnPollUsesGetAfterCheck: boolean;
-  triggerReturnCheckOnSdkReturn: boolean;
   errorCodes: Readonly<{
     purchaseConflict: string;
     quoteExpired: string;
     purchaseNotRefreshable: string;
   }>;
-  mapErrorCodeToI18nKey: (code: string | undefined) => string | undefined;
+  mapErrorCodeToI18nKey: (code: string | undefined) => TextKey | undefined;
   i18n: DomesticCheckoutI18nKeys;
   isAvailable: (platform: string) => boolean;
   canStart: (cloud: DomesticCheckoutCloud) => boolean;
@@ -166,7 +161,8 @@ export type DomesticCheckoutDriver<
   ) => DomesticCheckoutEndpoints<TQuote, TPurchase, TCreateInput>;
   getPurchaseId: (purchase: TPurchase) => string;
   isAwaitingPayment: (purchase: TPurchase) => boolean;
-  isClosedStatus: (status: string) => boolean;
+  isSignedAwaitingDebit: (purchase: TPurchase) => boolean;
+  isClosedPurchase: (purchase: TPurchase) => boolean;
   isInProgressStatus: (status: string) => boolean;
   isReviewStatus: (status: string) => boolean;
   isRevokedStatus: (status: string) => boolean;
@@ -243,7 +239,7 @@ const WECHAT_I18N: DomesticCheckoutI18nKeys = {
   paymentCancelled: 'cloud.wechat.paymentCancelled',
 };
 
-function mapAlipayErrorCodeToI18nKey(code: string | undefined): string | undefined {
+function mapAlipayErrorCodeToI18nKey(code: string | undefined): TextKey | undefined {
   switch (code) {
     case 'ALIPAY_LAUNCH_FAILED':
       return 'cloud.billing.checkoutFailed';
@@ -269,7 +265,7 @@ function mapAlipayErrorCodeToI18nKey(code: string | undefined): string | undefin
   }
 }
 
-function mapWechatErrorCodeToI18nKey(code: string | undefined): string | undefined {
+function mapWechatErrorCodeToI18nKey(code: string | undefined): TextKey | undefined {
   switch (code) {
     case 'WECHAT_LAUNCH_FAILED':
     case 'WECHAT_SDK_UNAVAILABLE':
@@ -326,18 +322,6 @@ export function isHttpsUrl(url: string | undefined): boolean {
   }
 }
 
-function toWechatPayRequest(params: CloudWechatPayParams): WechatPayRequest {
-  return {
-    appId: params.appid,
-    partnerId: params.partnerid,
-    prepayId: params.prepayid,
-    packageValue: params.package,
-    nonceStr: params.noncestr,
-    timeStamp: params.timestamp,
-    sign: params.sign,
-  };
-}
-
 export function createAlipayCheckoutDriver({
   openAlipayUrl = openAlipayAppUrl,
 }: {
@@ -358,9 +342,7 @@ export function createAlipayCheckoutDriver({
     testIdPrefix: 'alipay-checkout',
     supportsPendingOrderResumeOnPlan: true,
     keepPendingOnPanelHide: true,
-    persistPendingReturn: false,
     returnPollUsesGetAfterCheck: false,
-    triggerReturnCheckOnSdkReturn: false,
     errorCodes: {
       purchaseConflict: 'ALIPAY_PURCHASE_CONFLICT',
       quoteExpired: 'ALIPAY_QUOTE_EXPIRED',
@@ -381,7 +363,9 @@ export function createAlipayCheckoutDriver({
     }),
     getPurchaseId: (purchase) => purchase.purchase_id,
     isAwaitingPayment: (purchase) => purchase.status === 'awaiting_payment',
-    isClosedStatus: (status) => status === 'closed' || status === 'create_rejected',
+    isSignedAwaitingDebit: () => false,
+    isClosedPurchase: (purchase) =>
+      purchase.status === 'closed' || purchase.status === 'create_rejected',
     isInProgressStatus: (status) =>
       ['reserved', 'creating', 'create_unknown', 'awaiting_customer'].includes(status),
     isReviewStatus: () => false,
@@ -470,11 +454,9 @@ export function createWechatCheckoutDriver({
     operationPrefix: 'wechat',
     uuidErrorLabel: 'WeChat Pay',
     testIdPrefix: 'wechat-checkout',
-    supportsPendingOrderResumeOnPlan: false,
+    supportsPendingOrderResumeOnPlan: true,
     keepPendingOnPanelHide: true,
-    persistPendingReturn: true,
     returnPollUsesGetAfterCheck: true,
-    triggerReturnCheckOnSdkReturn: true,
     errorCodes: {
       purchaseConflict: 'WECHAT_PURCHASE_CONFLICT',
       quoteExpired: 'WECHAT_QUOTE_EXPIRED',
@@ -490,11 +472,23 @@ export function createWechatCheckoutDriver({
       createPurchase: cloud.createWechatPurchase?.bind(cloud),
       getPurchase: cloud.getWechatPurchase?.bind(cloud),
       checkPurchase: cloud.checkWechatPurchase?.bind(cloud),
+      refreshPurchase: cloud.refreshWechatPurchase?.bind(cloud),
+      cancelPurchase: cloud.cancelWechatPurchase?.bind(cloud),
     }),
     getPurchaseId: (purchase) => purchase.id,
-    isAwaitingPayment: (purchase) => purchase.status === 'pending',
-    isClosedStatus: (status) => status === 'failed',
-    isInProgressStatus: (status) => status === 'pending',
+    isAwaitingPayment: (purchase) =>
+      !purchase.signed && (purchase.status === 'awaiting_sign' || purchase.status === 'pending'),
+    isSignedAwaitingDebit: (purchase) =>
+      Boolean(
+        purchase.signed && (purchase.status === 'awaiting_sign' || purchase.status === 'pending'),
+      ),
+    isClosedPurchase: (purchase) =>
+      purchase.ended === true ||
+      (purchase.ended === undefined &&
+        purchase.status === 'failed' &&
+        !purchase.can_cancel &&
+        !purchase.signed),
+    isInProgressStatus: (status) => status === 'awaiting_sign' || status === 'pending',
     isReviewStatus: (status) => status === 'review',
     isRevokedStatus: (status) => status === 'revoked',
     getFailureCode: (purchase) => purchase.failure_code,
@@ -515,10 +509,13 @@ export function createWechatCheckoutDriver({
       offerType: quote.offer_type,
       agreementUrl: quote.agreement_url ?? '',
     }),
-    hasLaunchablePayload: (purchase) => purchase.status === 'pending' && Boolean(purchase.app_pay),
+    hasLaunchablePayload: (purchase) =>
+      purchase.status === 'awaiting_sign' && !purchase.signed && Boolean(purchase.app_entrust),
     classifyNonLaunchablePurchase: (purchase) => {
-      if (purchase.status !== 'pending') return 'status_not_launchable';
-      if (!purchase.app_pay) return 'missing_pay_params';
+      if (purchase.status !== 'awaiting_sign' && purchase.status !== 'pending') {
+        return 'status_not_launchable';
+      }
+      if (!purchase.app_entrust) return 'missing_pay_params';
       return 'not_launchable';
     },
     async checkBeforeCreate({ signal, logFailure }) {
@@ -550,8 +547,8 @@ export function createWechatCheckoutDriver({
       return undefined;
     },
     async triggerLaunch({ purchase, signal, markReturnPending, clearReturnPending, logFailure }) {
-      const params = purchase.app_pay;
-      if (!params) return { status: 'failed' };
+      const entrust = purchase.app_entrust;
+      if (!entrust) return { status: 'failed' };
       signal?.throwIfAborted();
       const native = resolveNativeWechatPay();
       if (!native) {
@@ -566,16 +563,16 @@ export function createWechatCheckoutDriver({
 
       const pendingToken = markReturnPending?.(purchase);
       try {
-        const sdkResult = await native.pay(toWechatPayRequest(params));
+        const sdkResult = await native.launchMiniProgram({
+          appId: entrust.appid,
+          userName: entrust.miniprogram_username,
+          path: entrust.miniprogram_path,
+          miniprogramType: entrust.miniprogram_type,
+        });
         signal?.throwIfAborted();
         switch (sdkResult.status) {
-          case 'ok':
-            return { status: 'sdk_succeeded', purchase };
-          case 'returned_without_callback':
+          case 'opened':
             return { status: 'opened', purchase };
-          case 'cancelled':
-            // WeChat requires server-side verification even when the SDK reports cancel.
-            return { status: 'cancelled', purchase };
           case 'not_installed':
             clearReturnPending?.(pendingToken);
             logFailure({
@@ -584,25 +581,15 @@ export function createWechatCheckoutDriver({
               reasonCode: 'app_unavailable',
             });
             return { status: 'wechat_not_installed' };
-          case 'failed': {
-            const returnedFromWechat = typeof sdkResult.errCode === 'number';
-            if (!returnedFromWechat) clearReturnPending?.(pendingToken);
+          case 'failed':
+            clearReturnPending?.(pendingToken);
             logFailure({
               operation: 'wechat.launch',
               phase: 'invoke_sdk',
               reasonCode: 'sdk_failed',
               code: 'WECHAT_LAUNCH_FAILED',
-              ...(returnedFromWechat && {
-                outcome:
-                  sdkResult.errCode! < 0
-                    ? `err_neg_${Math.abs(sdkResult.errCode!)}`
-                    : `err_${sdkResult.errCode!}`,
-              }),
             });
-            return returnedFromWechat
-              ? { status: 'opened', purchase }
-              : { status: 'failed', code: 'WECHAT_LAUNCH_FAILED' };
-          }
+            return { status: 'failed', code: 'WECHAT_LAUNCH_FAILED' };
         }
       } catch (error) {
         if (signal?.aborted) throw error;
@@ -633,7 +620,7 @@ export function getDomesticCheckoutDriver(method: DomesticCheckoutMethod): Domes
   return DOMESTIC_CHECKOUT_REGISTRY[method];
 }
 
-export function resolveDomesticBillingErrorKey(code: string | undefined): string | undefined {
+export function resolveDomesticBillingErrorKey(code: string | undefined): TextKey | undefined {
   for (const method of DOMESTIC_CHECKOUT_METHODS) {
     const key = DOMESTIC_CHECKOUT_REGISTRY[method].mapErrorCodeToI18nKey(code);
     if (key) return key;

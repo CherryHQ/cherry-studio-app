@@ -151,12 +151,23 @@ export const CloudPlanIntroOfferSchema = z
 
 export type CloudPlanIntroOffer = z.infer<typeof CloudPlanIntroOfferSchema>;
 
+export const CloudPlanPendingPurchaseSchema = z.object({
+  id: z.string().trim().pipe(z.uuid()),
+  method: z.enum(['alipay_app', 'wechat_app']).or(z.string().trim().min(1)),
+});
+
+export type CloudPlanPendingPurchase = z.infer<typeof CloudPlanPendingPurchaseSchema>;
+
 export const PlanSchema = z.object({
   id: z.string().min(1),
   display_name: z.string(),
   is_free: z.boolean(),
   purchase_available: z.boolean().optional(),
   intro_offer: CloudPlanIntroOfferSchema.nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined)
+    .optional(),
+  pending_purchase: CloudPlanPendingPurchaseSchema.nullish()
     .catch(undefined)
     .transform((value) => value ?? undefined)
     .optional(),
@@ -244,7 +255,12 @@ export const CloudPublicPlansSchema = z
     measured_at,
     entitlements: [] as z.output<typeof CloudPlansSchema>['entitlements'],
     available_plans: plans.map(
-      ({ intro_offer: _introOffer, pending_purchase_id: _pendingPurchaseId, ...plan }) => ({
+      ({
+        intro_offer: _introOffer,
+        pending_purchase: _pendingPurchase,
+        pending_purchase_id: _pendingPurchaseId,
+        ...plan
+      }) => ({
         ...plan,
         models: plan.models?.map((model) => {
           const allowance = model.monthly_allowance;
@@ -334,6 +350,7 @@ export const ALIPAY_ACTIVE_CONFLICT_REASONS = [
   'entitlement_active',
   'active_subscription',
   'paid_period_active',
+  'store_subscription_active',
 ] as const;
 
 export function isAlipayActiveConflictReason(
@@ -427,25 +444,16 @@ export function isWechatActiveConflictReason(
 }
 
 const WechatNonBlankStringSchema = z.string().trim().min(1);
-export const CloudWechatPayParamsSchema = z.object({
+export const CloudWechatAppEntrustSchema = z.object({
   appid: WechatNonBlankStringSchema,
-  partnerid: WechatNonBlankStringSchema,
-  prepayid: WechatNonBlankStringSchema,
-  package: WechatNonBlankStringSchema.default('Sign=WXPay'),
-  noncestr: WechatNonBlankStringSchema,
-  timestamp: z.union([
-    WechatNonBlankStringSchema,
-    z
-      .number()
-      .int()
-      .positive()
-      .transform((value) => String(value)),
-  ]),
-  sign: WechatNonBlankStringSchema,
+  pre_entrustweb_id: WechatNonBlankStringSchema,
+  miniprogram_username: WechatNonBlankStringSchema,
+  miniprogram_path: WechatNonBlankStringSchema,
+  miniprogram_type: z.literal(0).default(0),
 });
 
 const CloudWechatPurchaseStatusSchema = z
-  .enum(['pending', 'paid', 'failed', 'review', 'revoked'])
+  .enum(['awaiting_sign', 'pending', 'paid', 'failed', 'review', 'revoked'])
   .or(z.string().min(1));
 const WechatOptionalOfferTypeSchema = CloudWechatOfferTypeSchema.nullish()
   .catch(undefined)
@@ -465,11 +473,14 @@ export const CloudWechatPurchaseSchema = z.object({
   agreement_url: AlipayOptionalStringSchema,
   paid_until: AlipayOptionalStringSchema,
   signed: z.boolean().optional(),
+  can_cancel: z.boolean().optional(),
+  can_refresh: z.boolean().optional(),
+  close_available_at: AlipayOptionalStringSchema,
   cancel_requested: z.boolean().optional(),
   ended: z.boolean().optional(),
   failure_code: AlipayOptionalDetailSchema,
   next_retry_at: AlipayOptionalStringSchema,
-  app_pay: CloudWechatPayParamsSchema.nullish()
+  app_entrust: CloudWechatAppEntrustSchema.nullish()
     .catch(undefined)
     .transform((value) => value ?? undefined),
 });
@@ -486,7 +497,7 @@ export const CloudWechatQuoteSchema = z.object({
 });
 
 export type CloudWechatOfferType = z.infer<typeof CloudWechatOfferTypeSchema>;
-export type CloudWechatPayParams = z.infer<typeof CloudWechatPayParamsSchema>;
+export type CloudWechatAppEntrust = z.infer<typeof CloudWechatAppEntrustSchema>;
 export type CloudWechatPurchase = z.infer<typeof CloudWechatPurchaseSchema>;
 export type CloudWechatQuote = z.infer<typeof CloudWechatQuoteSchema>;
 export type CloudWechatCreatePurchaseInput = Readonly<{
@@ -836,6 +847,8 @@ export interface CloudModule {
   createWechatPurchase?(input: CloudWechatCreatePurchaseInput): Promise<CloudWechatPurchase>;
   getWechatPurchase?(purchaseId: string): Promise<CloudWechatPurchase>;
   checkWechatPurchase?(purchaseId: string): Promise<CloudWechatPurchase>;
+  refreshWechatPurchase?(purchaseId: string): Promise<CloudWechatPurchase>;
+  cancelWechatPurchase?(purchaseId: string): Promise<CloudWechatPurchase>;
   reenterSession?(): Promise<void>;
 }
 

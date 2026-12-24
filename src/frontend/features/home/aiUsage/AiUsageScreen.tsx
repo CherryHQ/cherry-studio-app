@@ -1,6 +1,4 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import {
-  ActionMenu,
   BottomSheet,
   Button,
   ContentState,
@@ -8,17 +6,16 @@ import {
   type DateRangeValue,
   Tabs,
   Typography,
-  Glyph,
   Analytics,
 } from '@cherrystudio/ui/components';
 import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useQuery } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type {
   AiUsageRecordFilters,
   AiUsageRecordGroupBy,
@@ -31,6 +28,7 @@ import {
   usageGroupLabel,
 } from './components/AiUsageBreakdown';
 import { AiUsageFilters, type UsageFilterScopes } from './components/AiUsageFilters';
+import { AiUsageMenu } from './components/AiUsageMenu';
 import { AiUsagePerformance } from './components/AiUsagePerformance';
 import { AiUsageTrend } from './components/AiUsageTrend';
 import {
@@ -55,8 +53,7 @@ const PERIOD_LABELS = {
 } as const;
 
 export function AiUsageScreen() {
-  const { i18n, t } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { format, t } = useI18n();
   const router = useRouter();
   const contentTopInset = useHeaderInset(useHeaderHeight());
 
@@ -107,7 +104,7 @@ export function AiUsageScreen() {
       to: addCalendarDays(new Date(range.to + 1), span * direction).getTime() - 1,
     });
   const rangeStart = range.period === 'all' ? (data?.firstRecordAt ?? range.to) : range.from;
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
+  const dateFormatter = format.dateFormatter({
     month: '2-digit',
     day: '2-digit',
     ...(new Date(rangeStart).getFullYear() !== new Date(range.to).getFullYear() ||
@@ -185,7 +182,7 @@ export function AiUsageScreen() {
                   <AiUsagePerformance
                     performance={data.performance}
                     models={data.performanceByModel ?? []}
-                    locale={locale}
+                    format={format}
                     onSelect={(model) =>
                       openRecords({
                         range,
@@ -208,7 +205,7 @@ export function AiUsageScreen() {
                       range={range}
                       onMetricChange={setMetric}
                       metric={metric}
-                      locale={locale}
+                      format={format}
                       onOpenRecords={(point) =>
                         openRecords({
                           range: point
@@ -220,14 +217,14 @@ export function AiUsageScreen() {
                     />
                   ) : (
                     <>
-                      <AiUsageComposition data={data} locale={locale} />
+                      <AiUsageComposition data={data} format={format} />
                       <AiUsageBreakdown
                         data={data}
                         groupBy={groupBy}
                         metric={rankingMetric}
                         range={range}
                         filters={filters}
-                        locale={locale}
+                        format={format}
                         onGroupChange={setGroupBy}
                         onMetricChange={setRankingMetric}
                         onSelect={(bucket) =>
@@ -245,7 +242,7 @@ export function AiUsageScreen() {
                       {data.composition.imageCount !== null ? (
                         <Analytics.FooterValue
                           label={t('aiUsage.images')}
-                          value={data.composition.imageCount.toLocaleString(locale)}
+                          value={format.number(data.composition.imageCount)}
                         />
                       ) : null}
                     </>
@@ -280,8 +277,7 @@ function AiUsageDateRange({
   onApply: (range: UsageRange) => void;
   onClose: () => void;
 }) {
-  const { i18n, t } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { format, t, locale } = useI18n();
   const [draft, setDraft] = useState<DateRangeValue>(() => ({
     startDate: new Date(range.from === 0 ? range.to : range.from),
     endDate: new Date(range.to),
@@ -290,7 +286,7 @@ function AiUsageDateRange({
     draft.startDate && draft.endDate
       ? customUsageRange(toLocalDateKey(draft.startDate), toLocalDateKey(draft.endDate))
       : null;
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
+  const dateFormatter = format.dateFormatter({
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -302,18 +298,14 @@ function AiUsageDateRange({
       size="large"
       title={t('aiUsage.timeRange')}
       headerAction={
-        <ActionMenu
+        <AiUsageMenu
+          label={t('aiUsage.quickRanges')}
           items={(['today', '7d', '30d', 'all'] as const).map((period) => ({
             id: period,
             label: t(PERIOD_LABELS[period]),
             onPress: () => onApply(usageRange(period)),
           }))}
-        >
-          <Button size="sm" variant="ghost">
-            <Button.Label>{t('aiUsage.quickRanges')}</Button.Label>
-            <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
-          </Button>
-        </ActionMenu>
+        />
       }
       footer={
         <Button

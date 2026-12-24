@@ -1,11 +1,12 @@
 import { TextChange } from '@cherrystudio/ui/components';
-import type { TFunction } from 'i18next';
+
+import type { Translate } from '@/frontend/i18n';
 export function TextChangePreview({
   change,
   t,
 }: {
   change: { before: string; after?: string | null; reason: string };
-  t: TFunction;
+  t: Translate;
 }) {
   return (
     <TextChange

@@ -1,11 +1,11 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { useMutation } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 
 export function useCreateFileFolder(parentId: string | null) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const create = useMutation('POST', '/files/folders');

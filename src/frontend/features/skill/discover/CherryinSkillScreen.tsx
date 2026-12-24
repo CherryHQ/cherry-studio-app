@@ -9,9 +9,9 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
@@ -31,8 +31,8 @@ export function CherryinSkillScreen() {
 }
 
 function CherryinSkill({ id }: { id: string }) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale, format } = useI18n();
+  const language = locale;
   const router = useRouter();
   const skills = useBackendModule('skills');
   const [visibleMembers, setVisibleMembers] = useState(20);
@@ -74,7 +74,7 @@ function CherryinSkill({ id }: { id: string }) {
   );
 
   if (!data) {
-    const message = formatSkillError(toSkillErrorSummary(detail.error), t, language);
+    const message = formatSkillError(toSkillErrorSummary(detail.error), t, format);
     return (
       <SkillPage headerProps={{ title: t('skills.candidate.title') }}>
         {detail.isLoading ? (
@@ -95,7 +95,7 @@ function CherryinSkill({ id }: { id: string }) {
   const body = marketplaceText(data.longDescription, language);
   const singleInstalled =
     !isCollection && data.installed.length === 1 ? data.installed[0]!.skillId : null;
-  const operationMessage = operationError ? formatSkillError(operationError, t, language) : null;
+  const operationMessage = operationError ? formatSkillError(operationError, t, format) : null;
 
   return (
     <SkillPage
@@ -160,7 +160,7 @@ function CherryinSkill({ id }: { id: string }) {
             label={t('skills.marketplace.packageSize')}
             trailing={
               <Typography.Description>
-                {formatByteSize(data.packageSize, language)}
+                {formatByteSize(data.packageSize, format)}
               </Typography.Description>
             }
           />
@@ -176,7 +176,7 @@ function CherryinSkill({ id }: { id: string }) {
             const { candidateId } = item;
             const installedId = installedIdFor(item);
             const failure = installedId ? undefined : failures[candidateId];
-            const message = failure ? formatSkillError(failure, t, language) : null;
+            const message = failure ? formatSkillError(failure, t, format) : null;
             const rejected = failure?.code === 'package-invalid';
             return (
               <Section.Item

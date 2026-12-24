@@ -1,18 +1,19 @@
-import type { TFunction } from 'i18next';
-
 import type { MessageListItem } from '@/frontend/components/Message';
+import type { Translate } from '@/frontend/i18n';
+import { formatForLocale } from '@/frontend/i18n/format';
 
 import { nshMessageContent } from '../nshRows';
 
 jest.mock('@/frontend/components/Message', () => ({ getBuiltInToolDisplay: () => undefined }));
 
-const t = ((key: string) => key) as TFunction;
+const t = ((key: string) => key) as Translate;
+const format = formatForLocale('en-US');
 const row = (message: Partial<MessageListItem>) =>
   nshMessageContent(
     { id: 'a', role: 'assistant', status: 'success', data: {}, ...message },
     { showsTimestamp: false, showsDisclaimer: false },
     t,
-    'en-US',
+    format,
   ).row;
 
 test('user Markdown remains plain text and only assistant Markdown streams', () => {
@@ -120,7 +121,7 @@ test('only settled local answer slots request interactive bindings, preserving t
       { id: 'a', role: 'assistant', status, data: { parts: [{ type: 'text', text }] } },
       { showsTimestamp: false, showsDisclaimer: false },
       t,
-      'en-US',
+      format,
       session,
     );
   const { row, cards } = build('local');
@@ -160,7 +161,7 @@ test.each(['user', 'assistant'] as const)(
       },
       { showsTimestamp: false, showsDisclaimer: false },
       t,
-      'en-US',
+      format,
     );
     expect(attachments?.[0]).toMatchObject({ entryId: 'opaque', name: 'photo.png' });
     expect(JSON.stringify(row)).not.toMatch(/opaque|private/);

@@ -1039,6 +1039,6 @@ async function createService(
 
 function createUpdateMock() {
   return jest.fn((_table: typeof agentSessionTable | typeof agentTable) => ({
-    set: jest.fn(() => ({ where: jest.fn(async () => undefined) })),
+    set: jest.fn(() => ({ where: jest.fn(() => ({ returning: async () => [] })) })),
   }));
 }

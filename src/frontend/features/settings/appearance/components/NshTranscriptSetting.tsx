@@ -1,10 +1,11 @@
 import type { SectionItemPressProps } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { PreferenceSwitchItem } from '../../components/PreferenceSwitchItem';
 
 export function NshTranscriptSetting(props: SectionItemPressProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <PreferenceSwitchItem
       {...props}

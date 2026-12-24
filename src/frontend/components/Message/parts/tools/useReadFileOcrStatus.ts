@@ -1,6 +1,5 @@
-import { useTranslation } from 'react-i18next';
-
 import { useFileOcrState } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 
 import {
   getBuiltInToolLookupName,
@@ -10,7 +9,7 @@ import {
 
 /** Recognition progress of the file a running read_file call is reading, by ID or path. */
 export function useReadFileOcrStatus(part: ToolMessagePart | undefined): string | undefined {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const builtInName = part ? getBuiltInToolLookupName(part) : undefined;
   const toolCallId =
     part &&

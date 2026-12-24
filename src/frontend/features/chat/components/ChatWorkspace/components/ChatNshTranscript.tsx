@@ -1,6 +1,5 @@
 import { NshTranscript } from '@cherrystudio/ui/components';
 import { type ComponentProps, useLayoutEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 import {
@@ -8,6 +7,7 @@ import {
   messageKeyExtractor,
   messageListMemory,
 } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 
 import type { AssistantMessagePresentation } from './ChatMessage';
 import { ChatNshMessage } from './ChatNshMessage';
@@ -44,7 +44,7 @@ function Reader({
   onReady,
   ...props
 }: Props) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [anchor] = useState(() =>
     dataKey && !initialScrollTarget ? messageListMemory.read(dataKey) : undefined,
   );

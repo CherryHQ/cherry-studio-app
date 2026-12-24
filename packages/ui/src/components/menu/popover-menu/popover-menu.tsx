@@ -14,8 +14,7 @@ import { Pressable as GesturePressable } from 'react-native-gesture-handler';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { supportsLiquidGlass } from '../../../materials/glass-capability';
-import { useLiveReducedTransparency } from '../../../transparency-preferences';
+import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
 import { cn } from '../../../utils';
 import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../../utils/press-surface';
@@ -277,9 +276,7 @@ function IosPopoverMenuContent({
 }: PopoverMenuContentProps) {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
-  const reducedTransparency = useLiveReducedTransparency();
-  const usesNativeLiquidGlass =
-    Platform.OS === 'ios' && supportsLiquidGlass() && !reducedTransparency;
+  const usesNativeLiquidGlass = useNativeLiquidGlass();
   const [panelHeight, setPanelHeight] = useState(0);
   const [isOverlayShown, setIsOverlayShown] = useState(false);
   const [presentationKey, setPresentationKey] = useState(0);

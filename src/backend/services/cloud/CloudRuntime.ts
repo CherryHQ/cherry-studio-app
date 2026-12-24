@@ -168,6 +168,7 @@ const DOMESTIC_BILLING_CHANNELS = {
       quote_version: quoteVersion,
       offer_type: offerType,
       agreement_url: agreementUrl,
+      checkout_mode: 'app_entrust',
     }),
   } satisfies DomesticBillingChannelConfig<
     CloudWechatQuote,
@@ -635,6 +636,14 @@ export class CloudRuntime extends BaseService implements CloudModule {
 
   async checkWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
     return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'check');
+  }
+
+  async refreshWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'refresh');
+  }
+
+  async cancelWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'cancel');
   }
 
   private getDomesticQuote<TQuote, TPurchase extends DomesticBillingPurchaseSummary, TCreateInput>(

@@ -10,12 +10,12 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import type { ConversationMessage } from '@/frontend/appShell/conversation';
 import { useShareSelectionTasks } from '@/frontend/appShell/sharing';
 import { areAllSelected } from '@/frontend/components/Selection';
+import { useI18n } from '@/frontend/i18n';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 
 import {
@@ -39,7 +39,7 @@ export function ChatShareSelectionProvider({
   messages?: readonly ConversationMessage[];
   initialMessageId?: string;
 }>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const scope = use(ChatShareSelectionStoreContext);
   const [store] = useState(() => scope ?? createChatShareSelectionStore(initialMessageId));

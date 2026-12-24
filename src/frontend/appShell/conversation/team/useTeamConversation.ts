@@ -1,7 +1,7 @@
 import { useIsFocused } from 'expo-router';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
 
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type {
   TeamAgentModule,
   TeamConversation,
@@ -52,7 +52,7 @@ export function useTeamConversation(
     if (!conversation) return;
     let live = true;
     const activate = () => {
-      if (live && AppState.currentState === 'active') conversation.setActive(true);
+      if (live && getAppState() === 'active') conversation.setActive(true);
     };
     const refreshAndActivate = () => {
       void module
@@ -60,13 +60,15 @@ export function useTeamConversation(
         .catch(() => {})
         .then(activate);
     };
-    if (focused && AppState.currentState === 'active') {
+    if (focused && getAppState() === 'active') {
       if (module.getState().phase === 'ready') activate();
       else refreshAndActivate();
     }
-    const subscription = AppState.addEventListener('change', (next) => {
-      if (focused && next === 'active') refreshAndActivate();
-      else conversation.setActive(false);
+    const subscription = observeAppLifecycle({
+      onChange: (next) => {
+        if (focused && next === 'active') refreshAndActivate();
+        else conversation.setActive(false);
+      },
     });
     return () => {
       live = false;

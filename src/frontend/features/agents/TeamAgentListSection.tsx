@@ -3,7 +3,6 @@ import { ContentState, IdentityList } from '@cherrystudio/ui/components';
 import { PageContainer, StateRegion } from '@cherrystudio/ui/layout';
 import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   TeamAgentDetailSheet,
@@ -12,6 +11,7 @@ import {
 } from '@/frontend/appShell/conversation/team';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
+import { useI18n } from '@/frontend/i18n';
 import type { TeamAgent } from '@/shared/contracts/teamAgent';
 
 const STATUS_LABELS = {
@@ -44,7 +44,7 @@ export function TeamAgentListSection({
   onSelectAgent,
   query,
 }: TeamAgentListSectionProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { module, state } = useTeamAgentState();
   const [detailAgentId, setDetailAgentId] = useState<string>();
   const selectedDetailAgent = state.agents.find((agent) => agent.id === detailAgentId);

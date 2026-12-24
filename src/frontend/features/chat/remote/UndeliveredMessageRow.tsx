@@ -11,7 +11,6 @@ import {
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { ConversationFailure } from '@/frontend/appShell/conversation';
 import type {
@@ -19,6 +18,7 @@ import type {
   UndeliveredMessage,
 } from '@/frontend/appShell/conversation/remote';
 import { useComposerPresentationActions } from '@/frontend/components/Composer';
+import { useI18n } from '@/frontend/i18n';
 
 import { conversationFailureKey } from '../runtime/conversationFailure';
 import { RemoteModelPicker } from './RemoteModelPicker';
@@ -91,7 +91,7 @@ export function UndeliveredMessageRow({
   message?: UndeliveredMessage;
   onEdit(input: ConversationInput): void | Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { runInputReplacement } = useComposerPresentationActions();
   // A resend replaces the record as soon as it is admitted; keep showing it until the outcome.

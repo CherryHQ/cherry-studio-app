@@ -1,6 +1,7 @@
 import { Button, ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 export function ProviderModelSetupCompletion({
   isEnabling,
@@ -13,7 +14,7 @@ export function ProviderModelSetupCompletion({
   onConfigure: () => void;
   onAddModel: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <StateRegion spacing="sheet" gap="group">
       <ContentState.Empty

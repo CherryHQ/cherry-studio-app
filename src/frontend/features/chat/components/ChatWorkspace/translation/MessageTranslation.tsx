@@ -19,14 +19,14 @@ import { haptics } from '@cherrystudio/ui/haptics';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
-import * as Clipboard from 'expo-clipboard';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import type { MessageListItem } from '@/frontend/components/Message';
+import { useClipboard } from '@/frontend/hooks/useClipboard';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useTranslationLanguageMenu } from '@/frontend/hooks/useTranslationLanguageMenu';
+import { useI18n } from '@/frontend/i18n';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import type { AppLanguage } from '@/shared/utils/languages';
@@ -74,7 +74,8 @@ function VisibleMessageTranslation({
   message: MessageListItem;
   translation: NonNullable<ReturnType<typeof useMessageTranslation>>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
+  const copyToClipboard = useClipboard();
   const { toast } = useToast();
   const { source, state, store } = translation;
   const onSelect = useCallback(
@@ -116,14 +117,8 @@ function VisibleMessageTranslation({
     }
   });
   const copy = async () => {
-    let success = false;
-    try {
-      success = await Clipboard.setStringAsync(copyText);
-    } catch {
-      reportCopy(copyText, false);
-      return;
-    }
-    reportCopy(copyText, success);
+    const result = await copyToClipboard(copyText);
+    reportCopy(copyText, result.status === 'completed');
   };
   return (
     <BackgroundPressExclusion>

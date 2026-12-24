@@ -1,3 +1,4 @@
+import type { TextKey, Translate } from '@/frontend/i18n';
 import {
   McpAuthorizationError,
   McpLegacyFallbackError,
@@ -16,10 +17,21 @@ export type McpServerFormValues = {
 
 export type McpErrorPhase = 'connect' | 'load' | 'save' | 'tools';
 
-export type McpErrorPresentation = {
-  summaryKey: string;
-  summaryParams?: Record<string, string>;
-};
+export type McpErrorPresentation =
+  | { summaryKey: TextKey; summaryParams?: never }
+  | { summaryKey: 'settings.mcp.toast.redirected'; summaryParams: { url: string } }
+  | { summaryKey: 'settings.mcp.error.httpStatus'; summaryParams: { status: string } };
+
+export function mcpErrorSummary(t: Translate, failure: McpErrorPresentation): string {
+  switch (failure.summaryKey) {
+    case 'settings.mcp.toast.redirected':
+      return t(failure.summaryKey, failure.summaryParams);
+    case 'settings.mcp.error.httpStatus':
+      return t(failure.summaryKey, failure.summaryParams);
+    default:
+      return t(failure.summaryKey);
+  }
+}
 
 /** A user-chosen local name takes precedence over remote discovery metadata. */
 export function resolveMcpServerName(
@@ -91,7 +103,8 @@ export function describeMcpError(error: unknown, phase: McpErrorPhase): McpError
       case 'timeout':
         return { summaryKey: 'settings.mcp.error.timeout' };
     }
-    if (error.stage === 'discovery' && error.code !== 'cancelled')
+    if (error.code === 'cancelled') return { summaryKey: 'plugins.errors.cancelled' };
+    if (error.stage === 'discovery')
       return { summaryKey: 'settings.mcp.oauth.errors.discoveryFailed' };
     if (error.code === 'network' && error.statusCode !== undefined)
       return httpError(error.statusCode);

@@ -1,14 +1,14 @@
 import { useAlert } from '@cherrystudio/ui/components';
 import * as Device from 'expo-device';
-import { useTranslation } from 'react-i18next';
 import { Linking } from 'react-native';
 
+import { useI18n } from '@/frontend/i18n';
 import type { VoiceEngineStatus } from '@/shared/contracts/voice';
 
 /** Guidance shared by voice settings and the composer. Device settings own service selection. */
 export function useDictationSetup() {
   const { alert } = useAlert();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isXiaomi = Device.manufacturer?.toLowerCase() === 'xiaomi';
 
   return (status?: VoiceEngineStatus) => {

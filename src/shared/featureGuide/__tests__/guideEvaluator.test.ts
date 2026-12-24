@@ -47,14 +47,14 @@ const CATALOG: readonly GuideDefinition[] = [
       {
         id: 'step.080.plus',
         targetId: 'chat.composer_plus',
-        titleKey: 't1',
-        bodyKey: 'b1',
+        titleKey: 'featureGuide.t1.title',
+        bodyKey: 'featureGuide.b1.body',
       },
       {
         id: 'step.080.header',
         targetId: 'chat.agent_header',
-        titleKey: 't2',
-        bodyKey: 'b2',
+        titleKey: 'featureGuide.t2.title',
+        bodyKey: 'featureGuide.b2.body',
       },
     ],
   },
@@ -69,8 +69,8 @@ const CATALOG: readonly GuideDefinition[] = [
       {
         id: 'step.090.plus',
         targetId: 'chat.composer_plus',
-        titleKey: 't3',
-        bodyKey: 'b3',
+        titleKey: 'featureGuide.t3.title',
+        bodyKey: 'featureGuide.b3.body',
       },
     ],
   },
@@ -85,8 +85,8 @@ const CATALOG: readonly GuideDefinition[] = [
       {
         id: 'step.090.settings',
         targetId: 'chat.agent_header',
-        titleKey: 't5',
-        bodyKey: 'b5',
+        titleKey: 'featureGuide.t5.title',
+        bodyKey: 'featureGuide.b5.body',
       },
     ],
   },
@@ -185,7 +185,14 @@ describe('guideEvaluator', () => {
         scope: 'chat',
         minVersion: '0.8.0',
         priority: 50,
-        steps: [{ id: 's1', targetId: 'chat.composer_plus', titleKey: 't', bodyKey: 'b' }],
+        steps: [
+          {
+            id: 's1',
+            targetId: 'chat.composer_plus',
+            titleKey: 'featureGuide.t.title',
+            bodyKey: 'featureGuide.b.body',
+          },
+        ],
       },
       {
         id: 'release.0_9_0.only_plus',
@@ -194,7 +201,14 @@ describe('guideEvaluator', () => {
         scope: 'chat',
         minVersion: '0.9.0',
         priority: 50,
-        steps: [{ id: 's2', targetId: 'chat.composer_plus', titleKey: 't', bodyKey: 'b' }],
+        steps: [
+          {
+            id: 's2',
+            targetId: 'chat.composer_plus',
+            titleKey: 'featureGuide.t.title',
+            bodyKey: 'featureGuide.b.body',
+          },
+        ],
       },
     ];
     const state = reconcileReleaseVersion(

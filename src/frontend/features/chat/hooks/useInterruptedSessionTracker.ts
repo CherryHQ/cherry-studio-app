@@ -1,10 +1,10 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
-import { AppState } from 'react-native';
 
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentSessionStatus } from '@/frontend/hooks/agent';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { AgentTurnView } from '@/shared/contracts/agent';
 
 function isActiveTurnStatus(status: AgentTurnView['status'] | undefined) {
@@ -34,14 +34,10 @@ export function useInterruptedSessionTracker(sessionId: string, isRouteCommitted
           cacheService.setPersist('chat.interrupted_session_id', null);
         }
       };
-      if (AppState.currentState === 'active') {
+      if (getAppState() === 'active') {
         clearIfCurrent();
       }
-      const subscription = AppState.addEventListener('change', (state) => {
-        if (state === 'active') {
-          clearIfCurrent();
-        }
-      });
+      const subscription = observeAppLifecycle({ onActive: clearIfCurrent });
       return () => subscription.remove();
     }, [isChatVisible, isRouteCommitted, isRunning, sessionId]),
   );

@@ -1,7 +1,7 @@
 import { formatMessagePartValue } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 
 import { isRecord, type ToolMessagePart, type ToolPartDetailProps } from '../toolPartState';
 import { MetaToolFrame } from './MetaToolFrame';
@@ -15,7 +15,7 @@ export function MetaToolExecPart(detailProps: ToolPartDetailProps) {
 }
 
 function MetaToolExecPartContent({ part }: { part: ToolMessagePart }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const input = isRecord(part.input) ? part.input : undefined;
   const code = typeof input?.code === 'string' ? input.code : undefined;
   const output =

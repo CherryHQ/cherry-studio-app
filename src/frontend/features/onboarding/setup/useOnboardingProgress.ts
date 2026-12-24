@@ -2,10 +2,10 @@ import { useToast } from '@cherrystudio/ui/components';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useIsFocused } from 'expo-router/react-navigation';
 import { useCallback, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useMultiplePreferences } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import type { PreferenceSchema } from '@/shared/data/preference/preferenceSchema';
 
 type OnboardingStatus = PreferenceSchema['app.onboarding.status'];
@@ -14,7 +14,7 @@ const PREFERENCES = {
 } as const;
 
 export function useOnboardingProgress() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const router = useRouter();
   const [{ status }, save] = useMultiplePreferences(PREFERENCES);

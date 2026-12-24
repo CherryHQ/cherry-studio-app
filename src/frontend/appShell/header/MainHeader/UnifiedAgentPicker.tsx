@@ -18,6 +18,7 @@ import {
   teamChatHref,
   useOptionalChatSource,
 } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
 
 export function UnifiedAgentPicker({
@@ -102,8 +103,8 @@ function UnifiedAgentPickerContent({
       open={open}
       onClose={onClose}
       onClosed={onClosed}
-      onEdit={(agentId) => router.push({ params: { agentId }, pathname: '/agents/[agentId]/edit' })}
-      onCreate={() => router.push({ params: { startChat: 'true' }, pathname: '/agents/new' })}
+      onEdit={(agentId) => router.push(destinations.agentEditor({ agentId }))}
+      onCreate={() => router.push(destinations.createAgent({ startChat: true }))}
       onSelect={(agentId, agent) => {
         if (agent.source?.kind === 'team') {
           const target = { bindingId: agent.source.bindingId, agentId };

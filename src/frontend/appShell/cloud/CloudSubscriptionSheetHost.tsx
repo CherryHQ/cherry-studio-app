@@ -14,8 +14,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import {
   isAccountRoute,
@@ -25,6 +24,8 @@ import {
 } from '@/frontend/appShell/account';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n, type Translate } from '@/frontend/i18n';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
   type CloudDefaultModelSwitch,
@@ -56,6 +57,7 @@ import {
 import { CloudStoreBillingBridge } from './CloudStoreBillingBridge';
 import { publishSubscriptionPage } from './CloudSubscriptionRoute';
 import { type CloudPlanSummary, selectCloudSubscriptionSummary } from './cloudSubscriptionSummary';
+import { createDomesticCheckoutController } from './domesticCheckoutController';
 import {
   DomesticAwaitingReturnFooter,
   DomesticCheckoutPanel,
@@ -129,7 +131,7 @@ function showDomesticReturnOutcomeFeedback(
     toast,
   }: {
     cloud: Pick<CloudModule, 'getState'>;
-    t: ReturnType<typeof useTranslation>['t'];
+    t: Translate;
     toast: ReturnType<typeof useToast>['toast'];
   },
 ) {
@@ -286,7 +288,7 @@ function CloudSubscriptionBillingBridgeHost({
   const { cloud, state } = useCloud();
   const { state: account } = useAccount();
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const accountId = state.account?.account.id;
   const onDefaultModelSwitch = useEffectEvent(({ modelName }: CloudDefaultModelSwitch) => {
     toast.show({ label: t('cloud.subscription.defaultModelSwitched', { model: modelName }) });
@@ -304,8 +306,6 @@ function CloudSubscriptionBillingBridgeHost({
     [cloud],
   );
   const { isEnterprise, isSignedIn } = account;
-  const isRestoring = account.isRestoringSession || account.isRestoringCommunitySession;
-  const isSubscribed = getActiveCloudEntitlements(state).length > 0;
   const apiOrigin = state.apiOrigin;
   const { distributionChannel, storeChannel } = resolveCloudBillingResolution({
     platform: Platform.OS,
@@ -332,9 +332,7 @@ function CloudSubscriptionBillingBridgeHost({
       toast,
     };
     if (isEnterprise || !isSignedIn) pendingExternalReturnRef.current = null;
-    domesticReturnTracker.clearForScopeChange(apiOrigin, accountId, isSignedIn && !isEnterprise, {
-      restoring: isRestoring,
-    });
+    domesticReturnTracker.clearForScopeChange(apiOrigin, accountId, isSignedIn && !isEnterprise);
   }, [
     accountId,
     apiOrigin,
@@ -342,86 +340,59 @@ function CloudSubscriptionBillingBridgeHost({
     distributionChannel,
     domesticReturnTracker,
     isEnterprise,
-    isRestoring,
     isSignedIn,
     pendingExternalReturnRef,
     t,
     toast,
   ]);
 
-  const checkRestoredReturn = useEffectEvent(() => {
-    if (!isSignedIn || isEnterprise || isRestoring || !apiOrigin || !accountId || isSubscribed) {
-      return;
-    }
-    const restored = domesticReturnTracker.restoreForScope({
-      apiOrigin,
-      accountId,
-      showPanel: getSubscriptionSheetState().open,
-    });
-    if (restored?.leftForeground) {
-      domesticReturnTracker.checkNow({
-        cloud,
-        onOutcome: (outcome) => {
-          const latest = foregroundContext.current;
-          showDomesticReturnOutcomeFeedback(outcome, {
-            cloud: latest.cloud,
-            t: latest.t,
-            toast: latest.toast,
+  useEffect(() => {
+    const subscription = observeAppLifecycle({
+      onChange: (appState) => {
+        if (appState !== 'active') {
+          if (pendingExternalReturnRef.current)
+            pendingExternalReturnRef.current.leftForeground = true;
+          domesticReturnTracker.markLeftForeground();
+          return;
+        }
+        const current = foregroundContext.current;
+        if (current.isEnterprise) return;
+        const { open } = getSubscriptionSheetState();
+        if (!current.isSignedIn) {
+          if (open) retryStoreProductsRef.current?.();
+          return;
+        }
+        const tracked = domesticReturnTracker.getSnapshot();
+        const checkedDomesticReturn = Boolean(
+          tracked?.leftForeground && tracked.accountId === current.accountId,
+        );
+        if (checkedDomesticReturn) {
+          domesticReturnTracker.checkNow({
+            cloud: current.cloud,
+            onOutcome: (outcome) => {
+              const latest = foregroundContext.current;
+              showDomesticReturnOutcomeFeedback(outcome, {
+                cloud: latest.cloud,
+                t: latest.t,
+                toast: latest.toast,
+              });
+            },
           });
-        },
-      });
-    }
-  });
-
-  useEffect(() => {
-    checkRestoredReturn();
-  }, [accountId, apiOrigin, isEnterprise, isRestoring, isSignedIn, isSubscribed]);
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (appState) => {
-      if (appState !== 'active') {
-        if (pendingExternalReturnRef.current)
-          pendingExternalReturnRef.current.leftForeground = true;
-        domesticReturnTracker.markLeftForeground();
-        return;
-      }
-      const current = foregroundContext.current;
-      if (current.isEnterprise) return;
-      const { open } = getSubscriptionSheetState();
-      if (!current.isSignedIn) {
+        }
+        const hadExternalReturn = Boolean(pendingExternalReturnRef.current?.leftForeground);
+        if (hadExternalReturn) {
+          pendingExternalReturnRef.current = null;
+          void refreshCloudBillingAccount(current.cloud).catch(() => {});
+        }
+        if (
+          !checkedDomesticReturn &&
+          !hadExternalReturn &&
+          (open || current.distributionChannel === 'production-google-play')
+        ) {
+          void current.cloud.refreshBillingMethods?.('if-stale').catch(() => {});
+        }
         if (open) retryStoreProductsRef.current?.();
-        return;
-      }
-      const tracked = domesticReturnTracker.getSnapshot();
-      const checkedDomesticReturn = Boolean(
-        tracked?.leftForeground && tracked.accountId === current.accountId,
-      );
-      if (checkedDomesticReturn) {
-        domesticReturnTracker.checkNow({
-          cloud: current.cloud,
-          onOutcome: (outcome) => {
-            const latest = foregroundContext.current;
-            showDomesticReturnOutcomeFeedback(outcome, {
-              cloud: latest.cloud,
-              t: latest.t,
-              toast: latest.toast,
-            });
-          },
-        });
-      }
-      const hadExternalReturn = Boolean(pendingExternalReturnRef.current?.leftForeground);
-      if (hadExternalReturn) {
-        pendingExternalReturnRef.current = null;
-        void refreshCloudBillingAccount(current.cloud).catch(() => {});
-      }
-      if (
-        !checkedDomesticReturn &&
-        !hadExternalReturn &&
-        (open || current.distributionChannel === 'production-google-play')
-      ) {
-        void current.cloud.refreshBillingMethods?.('if-stale').catch(() => {});
-      }
-      if (open) retryStoreProductsRef.current?.();
+      },
     });
     return () => {
       subscription.remove();
@@ -510,7 +481,7 @@ function CloudSubscriptionSheetContent({
   const { account: accountModule, state: account } = useAccount();
   const reportAccountError = useAccountErrorReporter('CloudSubscriptionSheetHost');
   const { toast } = useToast();
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const { isEnterprise, isSignedIn } = account;
   const isRestoring = account.isRestoringSession || account.isRestoringCommunitySession;
   const handledRequest = useRef<SubscriptionSheetRequest | null>(null);
@@ -617,10 +588,38 @@ function CloudSubscriptionSheetContent({
     selectedDomesticMethodState?.request === sheet.request
       ? selectedDomesticMethodState.method
       : undefined;
+  const selectedPlan =
+    summary.availablePaidPlans.find((plan) => plan.id === requestedPlanId) ??
+    summary.featuredAvailablePlan ??
+    summary.availablePaidPlans[0];
+  function resolvePlanPendingPurchase(plan: CloudPlanSummary | undefined) {
+    if (
+      Platform.OS !== 'android' ||
+      !supportsDomesticNativePay ||
+      storeChannel ||
+      resolution.region !== 'cn' ||
+      cloudState.accountIssue ||
+      !plan
+    ) {
+      return undefined;
+    }
+    if (plan.pending_purchase) return plan.pending_purchase;
+    if (plan.pending_purchase_id) {
+      return { id: plan.pending_purchase_id, method: 'alipay_app' as const };
+    }
+    return undefined;
+  }
+  const activePendingPurchase = resolvePlanPendingPurchase(selectedPlan);
+  const defaultDomesticMethod =
+    activePendingPurchase &&
+    isDomesticCheckoutMethod(activePendingPurchase.method) &&
+    availableDomesticMethods.includes(activePendingPurchase.method)
+      ? activePendingPurchase.method
+      : availableDomesticMethods[0];
   const selectedDomesticMethod =
     requestedDomesticMethod && availableDomesticMethods.includes(requestedDomesticMethod)
       ? requestedDomesticMethod
-      : availableDomesticMethods[0];
+      : defaultDomesticMethod;
   const effectivePrimaryMethod =
     availableDomesticMethods.length > 0 && selectedDomesticMethod
       ? selectedDomesticMethod
@@ -647,10 +646,6 @@ function CloudSubscriptionSheetContent({
       ? trackedReturn
       : undefined;
 
-  const selectedPlan =
-    summary.availablePaidPlans.find((plan) => plan.id === requestedPlanId) ??
-    summary.featuredAvailablePlan ??
-    summary.availablePaidPlans[0];
   const activeLaunchTokenRef = useRef<unknown>(undefined);
   const dismissedLaunchTokenRef = useRef<unknown>(undefined);
   const [dismissedLaunchToken, setDismissedLaunchToken] = useState<unknown>(undefined);
@@ -693,6 +688,13 @@ function CloudSubscriptionSheetContent({
         }
         break;
       case 'failed':
+        if (
+          result.code === 'WECHAT_LAUNCH_FAILED' ||
+          result.code === 'WECHAT_PURCHASE_CONFLICT' ||
+          result.code === 'ALIPAY_PURCHASE_CONFLICT'
+        ) {
+          void (cloud.refreshProvider?.() ?? cloud.refresh('manual')).catch(() => {});
+        }
         toast.show({
           label: t(billingErrorKey(result.code) ?? 'cloud.billing.checkoutFailed'),
           variant: 'danger',
@@ -859,27 +861,6 @@ function CloudSubscriptionSheetContent({
       if (isSignedIn) void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
     }
   }, [cloud, hideUpgradeSheet, isEnterprise, isSignedIn, sheet.open]);
-
-  const checkRestoredSheetReturn = useEffectEvent(() => {
-    if (!sheet.open || !domesticOrigin || !accountId || isEnterprise || summary.isSubscribed) {
-      return;
-    }
-    const restored = domesticReturnTracker.restoreForScope({
-      apiOrigin: domesticOrigin,
-      accountId,
-      showPanel: true,
-    });
-    if (restored?.leftForeground) {
-      domesticReturnTracker.checkNow({
-        cloud,
-        onOutcome: (outcome) => showDomesticReturnOutcomeFeedback(outcome, { cloud, t, toast }),
-      });
-    }
-  });
-
-  useEffect(() => {
-    checkRestoredSheetReturn();
-  }, [accountId, domesticOrigin, isEnterprise, sheet.open, summary.isSubscribed]);
 
   const finishSyncing = useEffectEvent(
     (outcome: 'enterprise' | 'signed_out' | 'error' | 'ready') => {
@@ -1143,8 +1124,76 @@ function CloudSubscriptionSheetContent({
       dismissedLaunchTokenRef.current = undefined;
       setDismissedLaunchToken(undefined);
     }
+    const serverPending = resolvePlanPendingPurchase(plan);
+    const selection = { planId: plan.id, planTitle: plan.display_name };
+    if (
+      serverPending &&
+      isDomesticCheckoutMethod(serverPending.method) &&
+      serverPending.method !== method
+    ) {
+      const pendingMethod = serverPending.method;
+      void runBillingAction('submitting', async () => {
+        const cancelController = createDomesticCheckoutController({
+          driver: getDomesticCheckoutDriver(pendingMethod),
+          cloud,
+        });
+        const cancelled = await cancelController.cancelPendingPurchase({
+          purchaseId: serverPending.id,
+        });
+        if (cancelled.status === 'paid') {
+          domesticReturnTracker.clearLaunch();
+          return { status: 'purchased_active' as const };
+        }
+        if (cancelled.status === 'already_active') {
+          domesticReturnTracker.clearLaunch();
+          return getActiveCloudEntitlements(cloud.getState()).length > 0
+            ? { status: 'synced_active' as const }
+            : { status: 'pending' as const };
+        }
+        if (cancelled.status === 'checking') {
+          if (
+            domesticOrigin &&
+            accountId &&
+            getDomesticCheckoutDriver(pendingMethod).isSignedAwaitingDebit(cancelled.purchase)
+          ) {
+            domesticReturnTracker.markLaunched({
+              method: pendingMethod,
+              apiOrigin: domesticOrigin,
+              accountId,
+              planId: plan.id,
+              planTitle: plan.display_name,
+              purchase: cancelled.purchase,
+            });
+            domesticReturnTracker.checkNow({
+              cloud,
+              onOutcome: (outcome) =>
+                showDomesticReturnOutcomeFeedback(outcome, { cloud, t, toast }),
+            });
+          } else {
+            void (cloud.refreshProvider?.() ?? cloud.refresh('manual')).catch(() => {});
+          }
+          return { status: 'pending' as const };
+        }
+        if (cancelled.status === 'cancelled') {
+          domesticReturnTracker.clearLaunch();
+          void (cloud.refreshProvider?.() ?? cloud.refresh('manual')).catch(() => {});
+          domesticCheckout.begin(method, selection);
+          return { status: 'cancelled' as const };
+        }
+        return {
+          status: 'failed' as const,
+          ...(cancelled.code && { code: cancelled.code }),
+        };
+      });
+      return;
+    }
+    if (serverPending && serverPending.method === method && method === 'wechat_app') {
+      domesticReturnTracker.clearIdlePanel();
+      domesticCheckout.resumeById(method, serverPending.id, selection);
+      return;
+    }
     domesticReturnTracker.clearIdlePanel();
-    domesticCheckout.begin(method, { planId: plan.id, planTitle: plan.display_name });
+    domesticCheckout.begin(method, selection);
   }
 
   function dismissDomesticPanel() {
@@ -1162,10 +1211,7 @@ function CloudSubscriptionSheetContent({
       tracked.apiOrigin === domesticOrigin &&
       tracked.accountId === accountId &&
       getDomesticCheckoutDriver(tracked.method).keepPendingOnPanelHide &&
-      (tracked.phase === 'waiting' ||
-        tracked.phase === 'checking' ||
-        (getDomesticCheckoutDriver(tracked.method).persistPendingReturn &&
-          tracked.phase === 'pending')),
+      (tracked.phase === 'waiting' || tracked.phase === 'checking'),
     );
     domesticCheckout.dismiss();
     domesticReturnTracker.hidePanel({ keepPending });
@@ -1304,7 +1350,7 @@ function CloudSubscriptionSheetContent({
               ?.subscription_price
           : undefined;
       const intervalLabel = price
-        ? formatSubscriptionPrice(price, i18n.resolvedLanguage ?? i18n.language, t).intervalLabel
+        ? formatSubscriptionPrice(price, format, t).intervalLabel
         : undefined;
       const clearPendingLaunch = () => {
         if (driver.keepPendingOnPanelHide) {
@@ -1393,22 +1439,40 @@ function CloudSubscriptionSheetContent({
       };
     }
 
-    const pendingAlipayResumeMethod: 'alipay_app' | 'alipay_web' | undefined =
-      Platform.OS === 'android' &&
-      supportsDomesticNativePay &&
-      !storeChannel &&
-      resolution.region === 'cn' &&
-      !cloudState.accountIssue &&
-      plan?.pending_purchase_id
-        ? canStartDomesticMethod('alipay_app')
-          ? 'alipay_app'
-          : availableBillingMethods.has('alipay_web')
-            ? 'alipay_web'
-            : undefined
-        : undefined;
-    const planMethod = pendingAlipayResumeMethod ?? effectivePrimaryMethod;
+    const serverPending = resolvePlanPendingPurchase(plan);
+    const pendingResumeMethod: DomesticCheckoutMethod | 'alipay_web' | undefined = serverPending
+      ? serverPending.method === 'wechat_app'
+        ? canStartDomesticMethod('wechat_app')
+          ? 'wechat_app'
+          : undefined
+        : serverPending.method === 'alipay_app'
+          ? canStartDomesticMethod('alipay_app')
+            ? 'alipay_app'
+            : availableBillingMethods.has('alipay_web')
+              ? 'alipay_web'
+              : undefined
+          : undefined
+      : undefined;
+    const canCancelPendingDomestic = Boolean(
+      serverPending &&
+      isDomesticCheckoutMethod(serverPending.method) &&
+      getDomesticCheckoutDriver(serverPending.method).getEndpoints(cloud).cancelPurchase,
+    );
+    const isSwitchingFromPending = Boolean(
+      pendingResumeMethod !== 'alipay_web' &&
+      canCancelPendingDomestic &&
+      isDomesticCheckoutMethod(effectivePrimaryMethod) &&
+      serverPending?.method !== effectivePrimaryMethod &&
+      canStartDomesticMethod(effectivePrimaryMethod),
+    );
+    const planMethod = isSwitchingFromPending
+      ? effectivePrimaryMethod
+      : (pendingResumeMethod ?? effectivePrimaryMethod);
     const planSurface = planMethod ? cloudBillingMethodSurface(planMethod) : primarySurface;
-    const hasPendingPurchase = Boolean(pendingAlipayResumeMethod);
+    const hasPendingPurchase = Boolean(pendingResumeMethod);
+    const isResumingSameChannel = Boolean(
+      pendingResumeMethod && !isSwitchingFromPending && planMethod === pendingResumeMethod,
+    );
     const planUnavailable =
       planSurface === 'web' && plan?.purchase_available === false && !hasPendingPurchase;
     const supportsPlanIntroOffer =
@@ -1416,7 +1480,7 @@ function CloudSubscriptionSheetContent({
       supportsDomesticNativePay &&
       !storeChannel &&
       resolution.region === 'cn' &&
-      (planMethod === 'alipay_app' || planMethod === 'alipay_web');
+      (planMethod === 'alipay_app' || planMethod === 'alipay_web' || planMethod === 'wechat_app');
     const introOffer =
       supportsPlanIntroOffer &&
       !cloudState.accountIssue &&
@@ -1425,7 +1489,7 @@ function CloudSubscriptionSheetContent({
         ? plan?.intro_offer
         : undefined;
     const formattedIntroOffer = introOffer
-      ? formatIntroOfferPrice(introOffer, i18n.resolvedLanguage ?? i18n.language, t)
+      ? formatIntroOfferPrice(introOffer, format, t)
       : undefined;
     const isStorePurchase = Boolean(storeChannel && primaryMethod === storeChannel);
     const storeProductQueryFailed =
@@ -1474,13 +1538,14 @@ function CloudSubscriptionSheetContent({
         ? plan.id
         : undefined;
     const domesticPaymentOptions =
-      !hasPendingPurchase && availableDomesticMethods.length > 0
+      pendingResumeMethod !== 'alipay_web' && availableDomesticMethods.length > 0
         ? availableDomesticMethods.map((method) => ({
             id: method,
             label: t(getDomesticCheckoutDriver(method).channelLabelKey),
           }))
         : undefined;
-    const canResumePendingOrder = hasPendingPurchase && !isPrimaryDisabled;
+    const canResumePendingOrder = isResumingSameChannel && !isPrimaryDisabled;
+    const hasSwitchablePendingOrder = isSwitchingFromPending && !isPrimaryDisabled;
     const primaryCtaLabel = canRetryStoreProducts
       ? t('common.retry')
       : canResumePendingOrder
@@ -1491,7 +1556,7 @@ function CloudSubscriptionSheetContent({
     const legalFootnote = storeChannel
       ? t('cloud.billing.managePlatformNote')
       : canResumePendingOrder
-        ? planMethod === 'alipay_app'
+        ? isDomesticCheckoutMethod(planMethod)
           ? t(getDomesticCheckoutDriver(planMethod).i18n.resumeNotice)
           : undefined
         : !isBillingLoading && formattedIntroOffer
@@ -1508,6 +1573,7 @@ function CloudSubscriptionSheetContent({
       }),
       canRetryStoreProducts,
       canResumePendingOrder,
+      ...(hasSwitchablePendingOrder && { hasSwitchablePendingOrder }),
       offerBadge: !isBillingLoading ? formattedIntroOffer?.badgeLabel : undefined,
       primaryCtaLabel,
       isPrimaryDisabled: isPrimaryDisabled && !canRetryStoreProducts,
