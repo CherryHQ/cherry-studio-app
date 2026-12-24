@@ -1,6 +1,7 @@
 import * as z from 'zod';
 
 import { isPublicWebUrl } from '@/backend/services/http';
+import type { BrowserViewport } from '@/shared/contracts/browser';
 
 export function browserUrl(address: string) {
   const url = new URL(address);
@@ -60,10 +61,15 @@ export const pageResult = z.discriminatedUnion('kind', [
  * a same-looking replacement button must not inherit a previous element reference.
  * No page-to-app bridge, HTML dump, storage access or form values.
  */
-export function pageScript(origin: string, command: BrowserAction, revision: string) {
-  const input = JSON.stringify({ origin, command, revision });
+export function pageScript(
+  origin: string,
+  command: BrowserAction,
+  revision: string,
+  viewport?: BrowserViewport,
+) {
+  const input = JSON.stringify({ origin, command, revision, viewport });
   return `(() => {
-    const {origin,command,revision}=${input};
+    const {origin,command,revision,viewport}=${input};
     if (location.origin !== origin) return {kind:'stale'};
     if (!document.body) return {kind:'busy'};
     const visible = el => {
@@ -93,17 +99,40 @@ export function pageScript(origin: string, command: BrowserAction, revision: str
     delete window[key];
     if(command.action==='read'||command.action==='scroll'){
       window[key]={revision,nodes,elements,url:location.href,targets:nodes.map(el=>el.href)};
+      // Keep the original node indexes for later actions. The sensitive-field check above
+      // always covers the whole page, even the part beneath the floating controls.
+      const upper=(viewport?.top ?? 0)*innerHeight;
+      const lower=(viewport?.bottom ?? 1)*innerHeight;
+      const inBand=box=>box.bottom>upper && box.top<lower && box.left<innerWidth && box.right>0;
+      const shared=elements.filter(({ref})=>inBand(nodes[ref].getBoundingClientRect()));
+      const range=document.createRange();
+      // Split only text crossing an edge. A paragraph can span several screens.
+      const excerpt=(node,start,end)=>{
+        range.setStart(node,start);
+        range.setEnd(node,end);
+        const box=range.getBoundingClientRect();
+        if(!inBand(box) || !box.width || !box.height) return '';
+        if(box.top>=upper && box.bottom<=lower && box.left>=0 && box.right<=innerWidth)
+          return node.data.slice(start,end);
+        if(end-start<=1 || (box.left>=0 && box.right<=innerWidth && range.getClientRects().length===1)){
+          const y=(box.top+box.bottom)/2;
+          return y>=upper && y<lower ? node.data.slice(start,end) : '';
+        }
+        const middle=(start+end)>>>1;
+        return excerpt(node,start,middle)+excerpt(node,middle,end);
+      };
       const lines=[];
       const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
       let size=0;
       for(let node=walker.nextNode();node && size<6000;node=walker.nextNode()){
         const el=node.parentElement;
         if(!el || el.closest('script,style,textarea,select,[contenteditable],[aria-hidden=true]')) continue;
-        const text=node.textContent.trim();
-        if(!text || !visible(el)) continue;
+        if(!node.data.trim() || !visible(el)) continue;
+        const text=excerpt(node,0,node.length).trim();
+        if(!text) continue;
         lines.push(text);size+=text.length;
       }
-      return {kind:'page',revision,elements,title:document.title.slice(0,160),text:lines.join(' ').slice(0,6000)};
+      return {kind:'page',revision,elements:shared,title:document.title.slice(0,160),text:lines.join(' ').slice(0,6000)};
     }
     if(command.action==='back')history.back();
     else {

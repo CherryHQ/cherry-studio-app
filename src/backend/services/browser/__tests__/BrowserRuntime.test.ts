@@ -141,7 +141,7 @@ test('handback supplies the new viewport only after native control has returned'
         release = resolve;
       }),
   );
-  const resume = control('resume');
+  const resume = runtime.control('session', 'turn', 'resume', { top: 0, bottom: 0.8 });
   await flush();
   expect(driver.evaluate).toHaveBeenCalledTimes(1);
   driver.evaluate.mockResolvedValueOnce(
@@ -155,7 +155,11 @@ test('handback supplies the new viewport only after native control has returned'
     text: 'New section',
   });
   expect(driver.evaluate).toHaveBeenCalledTimes(2);
+  expect(driver.evaluate.mock.calls[1][1]).toContain('"bottom":0.8');
+  expect(runtime.activity('session')?.step).toBe('answering');
+  await use('read');
   expect(runtime.activity('session')?.step).toBe('read');
+  expect(driver.evaluate.mock.calls[2][1]).not.toContain('"bottom":0.8');
 });
 
 test('a second takeover invalidates a pending handback read', async () => {
@@ -208,15 +212,22 @@ test.each([false, true])(
       }),
       closest: () => null,
     };
-    const nextNode = jest
-      .fn()
-      .mockImplementationOnce(() => ({ parentElement: node, textContent: moved ? 'New' : 'Old' }));
+    const nextNode = jest.fn().mockImplementationOnce(() => ({
+      parentElement: node,
+      data: moved ? 'New' : 'Old',
+      length: 3,
+    }));
     const result = runInNewContext(
       pageScript(site, { action: 'scroll', direction: 'down' }, 'after'),
       {
         document: {
           body: {},
           title: 'Example',
+          createRange: () => ({
+            setStart: jest.fn(),
+            setEnd: jest.fn(),
+            getBoundingClientRect: node.getBoundingClientRect,
+          }),
           querySelectorAll: (selector: string) =>
             moved && sensitive && selector.includes('password') ? [node] : [],
           createTreeWalker: () => ({ nextNode }),
@@ -239,3 +250,57 @@ test.each([false, true])(
     }
   },
 );
+
+test('handback clips overflowing text and covered links without renumbering visible targets', () => {
+  const box = (top: number, bottom: number) => ({
+    top,
+    bottom,
+    left: 0,
+    right: 20,
+    height: bottom - top,
+    width: 20,
+  });
+  const label = (text: string, y: number) => ({
+    innerText: text,
+    localName: 'button',
+    getAttribute: () => null,
+    getBoundingClientRect: () => box(y, y + 10),
+    closest: () => null,
+  });
+  const buttons = [label('Covered', 5), label('Visible', 45)];
+  const node = { data: 'ABCD', length: 4, parentElement: buttons[1] };
+  let start = 0,
+    end = 0;
+  const result = runInNewContext(
+    pageScript(site, { action: 'read' }, 'v2', { top: 0.25, bottom: 0.75 }),
+    {
+      document: {
+        body: {},
+        title: 'Article',
+        querySelectorAll: (selector: string) => (selector.includes('password') ? [] : buttons),
+        createTreeWalker: () => ({ nextNode: jest.fn().mockReturnValueOnce(node) }),
+        createRange: () => ({
+          setStart: (_: unknown, i: number) => {
+            start = i;
+          },
+          setEnd: (_: unknown, i: number) => {
+            end = i;
+          },
+          getBoundingClientRect: () => box(start * 25, end * 25),
+          getClientRects: () => Array.from({ length: end - start }),
+        }),
+      },
+      window: {},
+      location: { origin: site, href: site },
+      NodeFilter: { SHOW_TEXT: 4 },
+      innerWidth: 320,
+      innerHeight: 100,
+      getComputedStyle: () => ({ visibility: 'visible' }),
+    },
+  );
+  expect(result).toMatchObject({
+    kind: 'page',
+    text: 'BC',
+    elements: [{ ref: 1, label: 'Visible' }],
+  });
+});

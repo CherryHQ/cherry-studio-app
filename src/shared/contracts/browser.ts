@@ -1,5 +1,8 @@
 export type BrowserControl = 'agent' | 'waiting' | 'user' | 'paused';
+/** Vertical bounds of the view shared at handback, relative to the web surface height. */
+export type BrowserViewport = Readonly<{ top: number; bottom: number }>;
 export type BrowserStep =
+  | 'answering'
   | 'open'
   | 'read'
   | 'click'
@@ -29,5 +32,6 @@ export interface BrowserModule {
     sessionId: string,
     turnId: string,
     action: 'pause' | 'take' | 'resume' | 'stop' | 'forget',
+    viewport?: BrowserViewport,
   ): Promise<void>;
 }

@@ -12,7 +12,12 @@ import {
   ServicePhase,
 } from '@/backend/core/lifecycle';
 import { raceAbort } from '@/backend/utils/raceAbort';
-import type { BrowserActivity, BrowserModule, BrowserStep } from '@/shared/contracts/browser';
+import type {
+  BrowserActivity,
+  BrowserModule,
+  BrowserStep,
+  BrowserViewport,
+} from '@/shared/contracts/browser';
 import { profileScopedName } from '@/shared/data/activeProfile';
 
 import { getBrowserDriver, type BrowserDriver } from './native';
@@ -27,6 +32,7 @@ type Task = {
   profile: string;
   epoch: number;
   revision?: string;
+  handbackViewport?: BrowserViewport;
   busy: boolean;
   driver: BrowserDriver;
   lifetime: AbortController;
@@ -92,7 +98,12 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     this.update(task, { control });
   }
 
-  async control(session: string, turn: string, action: Parameters<BrowserModule['control']>[2]) {
+  async control(
+    session: string,
+    turn: string,
+    action: Parameters<BrowserModule['control']>[2],
+    viewport?: BrowserViewport,
+  ) {
     const task = this.tasks.get(session);
     if (!task || task.state.turnId !== turn) return;
     if (action === 'stop' || action === 'forget') {
@@ -112,8 +123,10 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     // Revoke agent access synchronously. Only a successful native handback unlocks reads.
     if (control !== 'agent') this.update(task, { control });
     await task.driver.manual(task.state.tabId, control === 'user');
-    if (epoch === task.epoch && control === 'agent' && AppState.currentState === 'active')
+    if (epoch === task.epoch && control === 'agent' && AppState.currentState === 'active') {
+      task.handbackViewport = viewport;
       this.update(task, { control });
+    }
   }
 
   finish(session: string, turn: string) {
@@ -293,19 +306,25 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     const afterHandback = await this.ready(scope, task);
     afterHandback();
     this.recordStep(task, 'read');
-    const page = await this.inspect(task, { action: 'read' }, afterHandback);
+    const page = await this.inspect(task, { action: 'read' }, afterHandback, task.handbackViewport);
     afterHandback();
     if (page.kind !== 'page') throw new Error('No shareable page after handback.');
+    this.recordStep(task, 'answering');
     return { ...page, handover: 'completed' as const };
   }
 
-  private async inspect(task: Task, command: BrowserAction, check: () => void) {
+  private async inspect(
+    task: Task,
+    command: BrowserAction,
+    check: () => void,
+    viewport?: BrowserViewport,
+  ) {
     const { site, tabId, tabIds } = task.state;
     if ('revision' in command && task.revision !== command.revision)
       throw new Error('Stale reference. Read again.');
     task.revision = undefined;
     const revision = randomUUID();
-    const script = pageScript(site, command, revision);
+    const script = pageScript(site, command, revision, viewport);
     const deadline = Date.now() + 12000;
     for (;;) {
       check();
