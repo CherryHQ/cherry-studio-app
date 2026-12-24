@@ -17,9 +17,9 @@ import {
 } from '@/shared/data/api/schemas/desktopConnections';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY, REASONING_EFFORT } from '@/shared/data/types/model';
 
-import { DesktopConnectionService } from '../DesktopConnectionService';
-import { ModelService } from '../ModelService';
-import { providerRegistryService } from '../ProviderRegistryService';
+import { DesktopConnectionService } from '../desktopConnection';
+import { ModelService } from '../model';
+import { providerRegistryService } from '../providerRegistry';
 import { createTestDb, type TestDb } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));

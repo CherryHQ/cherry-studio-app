@@ -38,6 +38,22 @@ function listFilesRecursively(dir: string): string[] {
   });
 }
 
+function checkWorkflowContracts(): void {
+  const source = readText('src/shared/contracts/index.ts');
+  const body = source.match(/export interface Backend\s*\{([^}]*)\}/)?.[1];
+  assert(body, 'Missing Backend aggregate');
+  const keys = Array.from(body.matchAll(/readonly\s+(\w+)\s*:/g), (match) => match[1]);
+  assert(keys.length > 0, 'Missing Backend workflow keys');
+  assertUnique(keys, 'Backend');
+  const docs = readText('src/shared/contracts/README.md').split('## Current Modules')[1];
+  const documented = Array.from(docs.matchAll(/^\| \x60(\w+)\x60 \|/gm), (match) => match[1]);
+  assert.deepEqual(documented.sort(), keys.sort(), 'Document each Backend workflow exactly once');
+  for (const key of keys) {
+    assert(source.includes("from './" + key + "'"), 'Import the contract from ./' + key);
+    readText('src/shared/contracts/' + key + '/index.ts');
+  }
+}
+
 function checkBuiltInSkills(): void {
   assertUnique(BUILT_IN_SKILL_NAMES, 'BUILT_IN_SKILL_NAMES');
   assert.deepEqual(
@@ -288,7 +304,7 @@ function checkStorageResources(): void {
   const cacheBody = source.slice(cacheStart, cacheEnd);
 
   const cacheConstants = new Map<string, string>([
-    ...parseStringConstants(readText('src/shared/contracts/diagnostics.ts')),
+    ...parseStringConstants(readText('src/shared/contracts/diagnostics/index.ts')),
   ]);
   const cacheNames = [...cacheBody.matchAll(/name:\s*(?:'([^']+)'|([A-Z0-9_]+))/g)].map((match) => {
     if (match[1] !== undefined) return match[1];
@@ -341,6 +357,7 @@ function checkPreferenceLifecycle(): void {
   );
 }
 
+checkWorkflowContracts();
 checkBuiltInSkills();
 checkBuiltInTools();
 checkNavigationScreens();

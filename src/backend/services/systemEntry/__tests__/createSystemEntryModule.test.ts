@@ -1,5 +1,5 @@
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import type { SystemSharedFile } from '@/shared/contracts';
+import type { SystemSharedFile } from '@/shared/contracts/systemEntry';
 
 import type {
   NativeSystemEntry,

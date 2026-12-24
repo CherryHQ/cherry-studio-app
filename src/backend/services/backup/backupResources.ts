@@ -6,7 +6,7 @@ import {
   SSH_PROFILE_BACKUP_PATH,
   SSH_PROFILE_SNAPSHOT_MAX_BYTES,
   sshProfileService,
-} from '@/backend/data/services/SshProfileService';
+} from '@/backend/data/services/sshProfile';
 import {
   BACKUP_FLAT_RESOURCE_DIRECTORIES,
   BACKUP_SCANNED_FLAT_PREFIXES,

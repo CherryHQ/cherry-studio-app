@@ -1,4 +1,4 @@
-import type { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
+import type { RemoteAgentCommandJournal } from '@/backend/data/services/remoteAgentCommandJournal';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { RemoteAgentActions } from '../RemoteAgentActions';

@@ -1,4 +1,4 @@
-import { fileEntryService } from '@/backend/data/services/FileEntryService';
+import { fileEntryService } from '@/backend/data/services/fileEntry';
 import {
   type ExtractedDocumentText,
   readDocumentUriText,

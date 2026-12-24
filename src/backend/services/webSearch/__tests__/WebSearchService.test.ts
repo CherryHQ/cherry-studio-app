@@ -1,6 +1,6 @@
 import { WebSearchTransportError } from '@cherrystudio/web-search';
 
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import { providerService } from '@/backend/services/providers/providerData';
 import {
   WebSearchService,

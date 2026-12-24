@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
-import type { ProviderCatalogEntry } from '@/shared/contracts';
+import type { ProviderCatalogEntry } from '@/shared/contracts/providers';
 import { formatProviderLogoKey, parseProviderLogoKey } from '@/shared/utils/providerLogo';
 
 import { buildProviderBuiltInIconSections } from '../utils/providerBuiltInIcons';

@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { application } from '@/backend/core/application/Application';
 import { ApplicationHost } from '@/backend/core/application/ApplicationHost';
 import { ServiceContainer } from '@/backend/core/lifecycle/ServiceContainer';
-import { jobService } from '@/backend/data/services/JobService';
+import { jobService } from '@/backend/data/services/job';
 import type { BackgroundActivityEnvironmentConfig } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import type { RelayGrantProvider } from '@/backend/services/cloud';
 import type { DesktopConnectionManager } from '@/backend/services/desktopConnections';
@@ -175,7 +175,7 @@ jest.mock('@/backend/services/conversationImport', () => ({
     return (mockConversationImportConstructor as (...a: unknown[]) => unknown)(...args);
   },
 }));
-jest.mock('@/backend/data/DataApiService', () => ({
+jest.mock('@/backend/data/api', () => ({
   DataApiService: jest.fn(() => mockDataApi),
 }));
 jest.mock('@/backend/data/profile', () => ({
@@ -198,7 +198,7 @@ jest.mock('@/backend/services/file/filePreviewStorage', () => ({
 jest.mock('@/backend/services/file/fileTextCache', () => ({
   resetFileTextCacheForRestore: jest.fn(),
 }));
-jest.mock('@/backend/data/api/handlers/apiHandlers', () => ({
+jest.mock('@/backend/data/api/registry', () => ({
   createLazyDataApiRoutes: jest.fn(() => mockDataApiHandlers),
 }));
 jest.mock('@/bootstrap/profile/installationAccount', () => ({

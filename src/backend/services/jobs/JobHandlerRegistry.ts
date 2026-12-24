@@ -6,7 +6,7 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import { paintingService } from '@/backend/data/services/PaintingService';
+import { paintingService } from '@/backend/data/services/painting';
 import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import type { BackgroundActivityManager } from '@/backend/services/backgroundActivity/BackgroundActivityManager';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';

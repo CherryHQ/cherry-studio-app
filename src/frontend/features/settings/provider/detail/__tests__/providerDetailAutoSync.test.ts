@@ -1,7 +1,8 @@
 import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
-import { ModelPullError, ProviderSetupError } from '@/shared/contracts';
+import { ModelPullError } from '@/shared/contracts/models';
+import { ProviderSetupError } from '@/shared/contracts/providers';
 import type { Model } from '@/shared/data/types/model';
 import {
   DEFAULT_API_FEATURES,

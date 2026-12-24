@@ -1,8 +1,8 @@
 import { Platform } from 'react-native';
 
-import { CacheService } from '@/backend/data/CacheService';
+import { CacheService } from '@/backend/data/cache';
 import { DbService } from '@/backend/data/db/DbService';
-import { PreferenceService } from '@/backend/data/PreferenceService';
+import { PreferenceService } from '@/backend/data/preference';
 import { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import { BackgroundActivityManager } from '@/backend/services/backgroundActivity/BackgroundActivityManager';
 import { BackgroundReplyRuntime } from '@/backend/services/backgroundReply';

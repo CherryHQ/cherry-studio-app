@@ -12,7 +12,7 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 
 import type { ScreenAwakeLease, ScreenAwakePort } from './screenAwakePorts';
 

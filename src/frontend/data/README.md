@@ -58,7 +58,7 @@ Its top-level `CacheService.ts` mirrors Cherry Desktop's renderer-data placement
 the renderer-owned memory and persisted UI tiers; cache schemas, types, and pure key helpers remain
 under `src/shared/data/cache`, while the MMKV adapter is a private implementation detail of the
 service.
-`src/backend/data/CacheService.ts` is a separate owner with a separate MMKV store; neither service
+`src/backend/data/cache/index.ts` is a separate owner with a separate MMKV store; neither service
 calls or imports the other.
 
 It contains no backend business persistence, AI, device, or integration implementations. Shared

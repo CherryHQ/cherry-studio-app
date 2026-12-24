@@ -8,7 +8,7 @@ import type { Database } from '@/backend/data/db/DbService';
 import { type InsertJobRow, jobTable } from '@/backend/data/db/schemas/job';
 import type { JobError } from '@/shared/data/api/schemas/jobs';
 
-import { JobService } from '../JobService';
+import { JobService } from '../job';
 import { createTestDb, type TestDb } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));

@@ -1,6 +1,6 @@
 import type { UserContentImageStorage } from '@/backend/services/file/userContentImageStorage';
-import type { ProfileModule } from '@/shared/contracts';
 import {
+  type ProfileModule,
   ChatBackgroundFramingSchema,
   ChatBackgroundSchema,
   type ChatBackground,

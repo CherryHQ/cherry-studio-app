@@ -2,8 +2,8 @@ import { File } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
-import type { FileEntryService } from '@/backend/data/services/FileEntryService';
-import type { ResolvedFileUris } from '@/shared/contracts';
+import type { FileEntryService } from '@/backend/data/services/fileEntry';
+import type { ResolvedFileUris } from '@/shared/contracts/file';
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';

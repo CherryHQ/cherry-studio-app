@@ -15,11 +15,11 @@ const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
     'src/bootstrap/composition/createBackend.ts',
     "function createBackend() { deferModule(() => { const ui: typeof import('@/frontend/data') = require('@/frontend/data'); }); }",
   ],
-  ['src/frontend/utils/probe.ts', "import '@/backend/data/services/ModelService';"],
-  ['src/frontend/utils/probe.ts', "import '../../backend/data/services/ModelService';"],
-  ['src/frontend/utils/probe.ts', "export * from '../../backend/data/services/ModelService';"],
-  ['src/frontend/utils/probe.ts', "void import('../../backend/data/services/ModelService');"],
-  ['src/frontend/utils/probe.ts', "require('../../backend/data/services/ModelService');"],
+  ['src/frontend/utils/probe.ts', "import '@/backend/data/services/model';"],
+  ['src/frontend/utils/probe.ts', "import '../../backend/data/services/model';"],
+  ['src/frontend/utils/probe.ts', "export * from '../../backend/data/services/model';"],
+  ['src/frontend/utils/probe.ts', "void import('../../backend/data/services/model');"],
+  ['src/frontend/utils/probe.ts', "require('../../backend/data/services/model');"],
   ['src/backend/data/probe.ts', "import '../services/models/createModelsModule';"],
   [
     'src/bootstrap/composition/probe.ts',
@@ -212,10 +212,7 @@ const permittedDependencyCases: ReadonlyArray<readonly [string, string]> = [
     "import '@/backend/ai/agent/runtime/pi/PiRuntimeService';",
   ],
   ['src/backend/core/application/serviceRegistry.ts', "void import('@earendil-works/pi-ai');"],
-  [
-    'src/backend/ai/agent/runtime/pi/piModelResolver.ts',
-    "import '@/backend/data/services/ModelService';",
-  ],
+  ['src/backend/ai/agent/runtime/pi/piModelResolver.ts', "import '@/backend/data/services/model';"],
   ['src/backend/ai/agent/runtime/pi/piModelResolver.ts', "void import('expo/fetch');"],
   ['src/bootstrap/profile/probe.ts', "import '../runtime/diagnosticContext';"],
 ];
@@ -487,7 +484,7 @@ const mandatoryDirectiveCases = [
   {
     file: 'src/frontend/utils/disableBoundary.ts',
     source:
-      "// oxlint-disable-next-line cherry-boundaries/no-restricted-paths -- bypass\nimport '@/backend/data/services/ModelService';",
+      "// oxlint-disable-next-line cherry-boundaries/no-restricted-paths -- bypass\nimport '@/backend/data/services/model';",
     blocked: ['cherry-boundaries/no-restricted-paths'],
   },
   {
@@ -612,7 +609,7 @@ const oxlintRegressionCases = {
 
 const backend = 'src/bootstrap/composition/createBackend.ts';
 const dataServices = 'src/bootstrap/composition/createDataServices.ts';
-const apiHandlers = 'src/backend/data/api/handlers/apiHandlers.ts';
+const apiHandlers = 'src/backend/data/api/registry/index.ts';
 const lazyLoad = "const { open }: typeof import('./files') = require('./files');";
 const directPrompts = `import { requestPermissionsAsync } from 'expo-notifications';
 import { PermissionsAndroid } from 'react-native';

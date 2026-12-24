@@ -18,14 +18,14 @@ import {
 } from '@/backend/core/application/serviceRegistry';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import { createLazyDataApiRoutes } from '@/backend/data/api/handlers/apiHandlers';
-import type { CacheService } from '@/backend/data/CacheService';
-import { DataApiService } from '@/backend/data/DataApiService';
+import { DataApiService } from '@/backend/data/api';
+import { createLazyDataApiRoutes } from '@/backend/data/api/registry';
+import type { CacheService } from '@/backend/data/cache';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { DatabaseMigrationProgress } from '@/backend/data/db/migrationRunner';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import { resetStorageGenerationCaches } from '@/backend/data/profile';
-import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
+import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
 import { configureEnterpriseSessionAdmission } from '@/backend/data/services/managedResources';
 import {
   cleanupStorageAfterBoot,
@@ -214,11 +214,9 @@ export function createAppBootstrapRuntime(
   let configuredProviderAccounts: ProviderAccountRuntime | undefined;
   function getProviderAccounts() {
     if (configuredProviderAccounts) return configuredProviderAccounts;
-    const {
-      ProviderAccountService,
-    }: typeof import('@/backend/data/services/ProviderAccountService') =
+    const { ProviderAccountService }: typeof import('@/backend/data/services/providerAccount') =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- account storage is used on demand
-      require('@/backend/data/services/ProviderAccountService');
+      require('@/backend/data/services/providerAccount');
     const {
       cherryInAccountDefinition,
     }: typeof import('@/backend/services/providers/account/providers/cherryIn') =
@@ -235,11 +233,9 @@ export function createAppBootstrapRuntime(
   let desktopStore: DesktopConnectionService | undefined;
   function getDesktopStore() {
     if (desktopStore) return desktopStore;
-    const {
-      DesktopConnectionService,
-    }: typeof import('@/backend/data/services/DesktopConnectionService') =
+    const { DesktopConnectionService }: typeof import('@/backend/data/services/desktopConnection') =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- load desktop storage when needed
-      require('@/backend/data/services/DesktopConnectionService');
+      require('@/backend/data/services/desktopConnection');
     return (desktopStore = new DesktopConnectionService(dbService, (provider) =>
       getProviderAccounts().getCapabilities(provider),
     ));
@@ -269,9 +265,9 @@ export function createAppBootstrapRuntime(
     if (configuredRemoteAgent) return configuredRemoteAgent;
     const {
       RemoteAgentCommandJournal,
-    }: typeof import('@/backend/data/services/RemoteAgentCommandJournal') =
+    }: typeof import('@/backend/data/services/remoteAgentCommandJournal') =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- load the command journal with desktop Agent work
-      require('@/backend/data/services/RemoteAgentCommandJournal');
+      require('@/backend/data/services/remoteAgentCommandJournal');
     const remoteAgent = host.container.get<RemoteAgentRuntime>('RemoteAgentRuntime');
     remoteAgent.configure({
       connections: getDesktopConnectionManager(),

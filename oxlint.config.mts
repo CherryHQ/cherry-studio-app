@@ -184,7 +184,7 @@ const appImportScopes = [
   },
   {
     // Entity declarations stay in packages/universal while packages/ai-runtime imports them.
-    files: ['src/shared/data/types/*.ts'],
+    files: ['src/shared/data/types/*/index.ts'],
     paths: retiredImports,
     patterns: tombstonePatterns.filter((pattern) => pattern !== universalDataTombstone),
   },
@@ -835,7 +835,7 @@ export function createOxlintConfig(options?: {
         files: [
           'src/bootstrap/composition/createBackend.ts',
           'src/bootstrap/composition/createDataServices.ts',
-          'src/backend/data/api/handlers/apiHandlers.ts',
+          'src/backend/data/api/registry/index.ts',
         ],
         rules: {
           'typescript/no-require-imports': 'off',

@@ -15,7 +15,7 @@ import {
   type ProviderAccountsModule,
   type ProviderSignInEvent,
   type ProviderSignInPrompt,
-} from '@/shared/contracts';
+} from '@/shared/contracts/providerAccounts';
 
 export async function refreshAccountProvider(
   queryClient: QueryClient,

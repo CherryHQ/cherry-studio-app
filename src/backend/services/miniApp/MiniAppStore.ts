@@ -2,7 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { v4 as uuid } from 'uuid';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import { MiniAppService } from '@/backend/data/services/MiniAppService';
+import { MiniAppService } from '@/backend/data/services/miniApp';
 import { storageDirectory } from '@/backend/data/storage/storagePaths';
 import { DURABLE_STORAGE_RESOURCES } from '@/backend/data/storage/storageResources';
 import { loggerService } from '@/shared/core/logger/LoggerService';

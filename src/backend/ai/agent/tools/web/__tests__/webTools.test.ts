@@ -1,7 +1,7 @@
 import { WebSearchTransportError } from '@cherrystudio/web-search';
 import { AxiosError } from 'axios';
 
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import { HttpError } from '@/backend/services/http';
 import { mapAxiosError } from '@/backend/services/http/mapAxiosError';
 import { downloadWebPage } from '@/backend/services/webSearch/http/downloadWebPage';

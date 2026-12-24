@@ -1,4 +1,4 @@
-import type { ModelPullPreview } from '@/shared/contracts';
+import type { ModelPullPreview } from '@/shared/contracts/models';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
 export type ProviderModelPullPreview = ModelPullPreview;

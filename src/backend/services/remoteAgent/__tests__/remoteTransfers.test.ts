@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { type AgentUploadState } from '@cherrystudio/remote-protocol/agent';
 
-import { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
+import { RemoteAgentCommandJournal } from '@/backend/data/services/remoteAgentCommandJournal';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { RemoteAgentError } from '../RemoteAgentError';

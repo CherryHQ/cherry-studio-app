@@ -7,7 +7,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as z from 'zod';
 
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import { fileContent } from '@/backend/services/file/fileContent';
 import {
   getDefaultMiniAppStore,

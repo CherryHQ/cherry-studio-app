@@ -1,6 +1,6 @@
 import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 
-import type { ModelService } from '@/backend/data/services/ModelService';
+import type { ModelService } from '@/backend/data/services/model';
 import type { ScreenAwakePort } from '@/backend/services/screenAwake';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';

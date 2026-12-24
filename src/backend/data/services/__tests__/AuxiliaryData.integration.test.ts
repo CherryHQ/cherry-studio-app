@@ -9,8 +9,8 @@ import { customSqlStatements, installMessageSearch } from '@/backend/data/db/cus
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { schema } from '@/backend/data/db/schemas';
 
-import { contentSearchService } from '../ContentSearchService';
-import { entitySearchService } from '../EntitySearchService';
+import { contentSearchService } from '../contentSearch';
+import { entitySearchService } from '../entitySearch';
 import { toSearchableText } from '../utils/searchSnippet';
 import { replaceMessageParts } from './_testDb';
 

@@ -2,7 +2,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { applyMigrations, createTestDb } from '@/backend/data/services/__tests__/_testDb';
-import { agentSessionMessageService } from '@/backend/data/services/AgentSessionMessageService';
+import { agentSessionMessageService } from '@/backend/data/services/agentSessionMessage';
 import {
   attachAgentSessionMessagePartsAsync,
   FULL_MESSAGE_PARTS,

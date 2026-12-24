@@ -1,4 +1,4 @@
-import type { ModelService } from '@/backend/data/services/ModelService';
+import type { ModelService } from '@/backend/data/services/model';
 import type { ScreenAwakePort } from '@/backend/services/screenAwake';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import {

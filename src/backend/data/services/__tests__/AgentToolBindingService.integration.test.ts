@@ -2,11 +2,11 @@ import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import { AgentToolBindingSchema } from '@/shared/data/types/agentToolBinding';
 
-import { AgentToolBindingService } from '../AgentToolBindingService';
-import { McpServerService } from '../McpServerService';
+import { AgentToolBindingService } from '../agentToolBinding';
+import { McpServerService } from '../mcpServer';
 import { agentService } from './_testAgentService';
 import { createTestDb, type TestDb } from './_testDb';
 

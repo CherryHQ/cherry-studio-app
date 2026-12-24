@@ -2,7 +2,7 @@ import { installTestHost, uninstallTestHost } from '@/backend/core/application/t
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import { createServiceTestDatabase } from '../../serviceTestDatabase';
-import { FileEntryService } from '../FileEntryService';
+import { FileEntryService } from '../fileEntry';
 
 const HOUR = 60 * 60 * 1000;
 const id = (suffix: number) => `00000000-0000-7000-8000-${suffix.toString().padStart(12, '0')}`;

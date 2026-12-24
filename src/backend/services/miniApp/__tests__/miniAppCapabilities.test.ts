@@ -1,6 +1,6 @@
 import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 
-import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApp';
+import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApps';
 import type { MiniAppRecord } from '@/shared/miniApp';
 
 import { MiniAppAiRunner } from '../miniAppAiRunner';

@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { zipSync, unzipSync } from 'fflate';
 
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
-import { MiniAppService } from '@/backend/data/services/MiniAppService';
+import { MiniAppService } from '@/backend/data/services/miniApp';
 import type { Provider } from '@/shared/data/types/provider';
 
 import { MiniAppStore, type MiniAppFileSystem } from '../MiniAppStore';

@@ -6,7 +6,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { DbService } from '@/backend/data/db/DbService';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
 import { HttpError } from '@/backend/services/http';
 import type {
@@ -16,7 +16,7 @@ import type {
   CloudState,
 } from '@/shared/contracts/cloud';
 
-import { classifyAutoFallbackError } from '../autoModelErrorClassifier';
+import { classifyAutoFallbackError } from '../../../utils/autoModelError';
 import { CloudGatewayRequestError, decodeCloudControlPlaneError } from '../cloudGatewayError';
 import { CloudRuntime } from '../CloudRuntime';
 import type { CloudIdentity } from '../CloudSession';

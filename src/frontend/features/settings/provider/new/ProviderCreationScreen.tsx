@@ -7,7 +7,7 @@ import { RouteHeader } from '@/frontend/appShell/header';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { parseProviderRoute } from '@/frontend/appShell/navigation/providerSetupRoute';
 import { useI18n } from '@/frontend/i18n';
-import type { ProviderConfigurationIssue } from '@/shared/contracts';
+import type { ProviderConfigurationIssue } from '@/shared/contracts/providers';
 
 import { useProviderApiServiceSheetClose } from '../apiService';
 import {

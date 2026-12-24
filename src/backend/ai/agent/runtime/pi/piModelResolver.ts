@@ -31,11 +31,11 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { createDevMockFetch } from '@/backend/ai/provider/devMockProviderFetch';
 import { resolveProviderConnection } from '@/backend/ai/provider/providerConnection';
 import { application } from '@/backend/core/application/Application';
-import type { ResolvedModelLimitSources } from '@/backend/data/services/ModelService';
+import type { ResolvedModelLimitSources } from '@/backend/data/services/model';
 import {
   projectRuntimeReasoning,
   providerRegistryService,
-} from '@/backend/data/services/ProviderRegistryService';
+} from '@/backend/data/services/providerRegistry';
 import {
   DeepseekDocumentUnavailableError,
   uploadDeepseekDocument,

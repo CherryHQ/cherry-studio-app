@@ -57,7 +57,7 @@ in-app navigation and when backgrounded or locked.
 
 ## Module Boundaries
 
-`Backend.voice` (`VoiceModule` in `src/shared/contracts/voice.ts`) is the only surface callers use.
+`Backend.voice` (`VoiceModule` in `src/shared/contracts/voice/index.ts`) is the only surface callers use.
 Callers start dictation, read text, transcribe managed audio files and observe activity; the runtime
 resolves live voice engines from preferences. File transcription has an independent engine preference,
 defaults to SenseVoice, and never falls back between engines. The cloud adapters resolve an explicit

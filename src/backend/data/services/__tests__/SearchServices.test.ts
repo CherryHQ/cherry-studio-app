@@ -2,8 +2,8 @@ import { installTestHost, uninstallTestHost } from '@/backend/core/application/t
 import type { DbService } from '@/backend/data/db/DbService';
 import { createServiceTestDatabase } from '@/backend/data/serviceTestDatabase';
 
-import { ContentSearchService } from '../ContentSearchService';
-import { EntitySearchService } from '../EntitySearchService';
+import { ContentSearchService } from '../contentSearch';
+import { EntitySearchService } from '../entitySearch';
 
 jest.mock('uuid', () => ({
   v4: () => '11111111-1111-4111-8111-111111111111',

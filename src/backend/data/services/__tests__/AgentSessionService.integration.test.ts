@@ -1,12 +1,12 @@
 import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/CacheService';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/cache';
+import type { PreferenceService } from '@/backend/data/preference';
 
-import { agentSessionService } from '../AgentSessionService';
-import { ModelService } from '../ModelService';
-import { ProviderService } from '../ProviderService';
+import { agentSessionService } from '../agentSession';
+import { ModelService } from '../model';
+import { ProviderService } from '../provider';
 import { createTestDb, type TestDb } from './_testDb';
 
 describe('AgentSessionService persistence', () => {

@@ -1,7 +1,7 @@
 import * as z from 'zod';
 
-import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
-import type { TrashService } from '@/backend/data/services/TrashService';
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
+import type { TrashService } from '@/backend/data/services/trash';
 import type { TrashRuntime } from '@/backend/services/trash';
 import type { BuiltInToolCapabilityId } from '@/shared/data/types/builtInTool';
 import { SafeNameSchema } from '@/shared/data/types/file';

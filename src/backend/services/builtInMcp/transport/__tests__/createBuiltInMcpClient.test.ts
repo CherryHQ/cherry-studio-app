@@ -43,7 +43,7 @@ jest.mock('../../plugins/github/githubOauth', () => ({
   }),
 }));
 jest.mock('expo/fetch', () => ({ fetch: (...args: unknown[]) => mockFetch(...args) }));
-jest.mock('@/backend/data/services/PluginAuthorizationService', () => ({
+jest.mock('@/backend/data/services/pluginAuthorization', () => ({
   pluginAuthorizationService: {
     async getAuthorizedGrant(...args: unknown[]) {
       const grant = await mockGetGrant(...args);

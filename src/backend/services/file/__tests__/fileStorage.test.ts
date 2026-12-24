@@ -1,7 +1,7 @@
 import { File } from 'expo-file-system';
 
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
-import type { FileEntryService } from '@/backend/data/services/FileEntryService';
+import type { FileEntryService } from '@/backend/data/services/fileEntry';
 import { type FileEntry, FileEntrySchema } from '@/shared/data/types/file';
 import { readAiContentText } from '@/shared/utils/aiContentText';
 

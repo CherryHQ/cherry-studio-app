@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { copyAsync } from 'expo-file-system/legacy';
 
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
 import { importManagedFile } from '@/backend/services/file/importManagedFile';

@@ -94,7 +94,7 @@ user-triggered deletion use the mobile `FileModule` through `BackendProvider`, w
 adaptation of Cherry Desktop's filesystem-backed File IPC boundary. [File Model](file-model.md) has
 the ownership and lifecycle rules those operations follow.
 
-`src/shared/contracts/backend.ts` aggregates workflow-only modules. Multi-step behavior belongs in
+`src/shared/contracts/index.ts` aggregates workflow-only modules. Multi-step behavior belongs in
 its owning backend domain, including:
 
 - the app-owned Mobile Agent Host under `src/backend/ai`;

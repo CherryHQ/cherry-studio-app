@@ -5,7 +5,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BackendProvider, queryKeys } from '@/frontend/data';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
-import type { Backend, ProviderAccountsModule, ProviderAccountStatus } from '@/shared/contracts';
+import type { Backend } from '@/shared/contracts';
+import type {
+  ProviderAccountsModule,
+  ProviderAccountStatus,
+} from '@/shared/contracts/providerAccounts';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
 

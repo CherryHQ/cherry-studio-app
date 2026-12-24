@@ -1,4 +1,4 @@
-import type { AgentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
+import type { AgentToolBindingService } from '@/backend/data/services/agentToolBinding';
 
 import { createAgentToolBindingHandlers } from '../agentToolBindings';
 

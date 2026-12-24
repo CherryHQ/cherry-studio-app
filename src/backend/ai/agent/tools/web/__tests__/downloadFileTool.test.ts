@@ -6,7 +6,7 @@ import { FileEntrySchema } from '@/shared/data/types/file';
 
 import { createDownloadFileTool } from '../downloadFileTool';
 
-jest.mock('@/backend/data/services/FileEntryService', () => ({ fileEntryService: {} }));
+jest.mock('@/backend/data/services/fileEntry', () => ({ fileEntryService: {} }));
 jest.mock('@/backend/services/file/filePreviewStorage', () => ({
   createInternalEntryWithPreview: jest.fn(),
 }));

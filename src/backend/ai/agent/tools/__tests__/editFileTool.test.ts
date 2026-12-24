@@ -1,4 +1,4 @@
-import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { AiContentLabelSchema, type AiContentLabel } from '@/shared/data/types/aiContent';
 import { FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';

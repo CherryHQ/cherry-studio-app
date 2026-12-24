@@ -1,5 +1,5 @@
 // Logic-only and deep-importable: hooks and their tests use it without loading the composer UI.
-import type { PaintingGenerationInput } from '@/shared/contracts';
+import type { PaintingGenerationInput } from '@/shared/contracts/paintings';
 import type { CreationAnnotationSnapshot } from '@/shared/data/types/painting';
 
 import type { PaintingInputSubmission } from './PaintingInput';

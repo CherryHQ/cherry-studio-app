@@ -61,7 +61,7 @@ it already exists. For a user action that crosses layers, start with
 | Development-only offline model provider (opt in with `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`) | [`isDevMockProviderEnabled`](../../src/shared/utils/devMockProvider.ts) gates [`createDevMockFetch`](../../src/backend/ai/provider/devMockProviderFetch.ts) for deterministic replies. At startup, [`syncDevMockProvider`](../../src/backend/data/db/seeding/seeders/devMockProviderSeed.ts) enables the model without replacing a real default or disables it while preserving transcript metadata. |
 | Whether a Provider is ready to use, and why not | `getProviderConfigurationIssue` in `src/backend/services/providers/providerConfiguration.ts` |
 | Whether a Provider may send requests without a key | `resolveAuthOptional` in `src/shared/utils/providerAuth.ts` |
-| Provider API key selection and rotation | `ProviderService.resolveApiKey` and `getRotatedApiKey` in `src/backend/data/services/ProviderService.ts` |
+| Provider API key selection and rotation | `ProviderService.resolveApiKey` and `getRotatedApiKey` in `src/backend/data/services/provider/index.ts` |
 | DeepSeek application service connections and finite requests | `src/backend/services/providers/deepseekConnection.ts` and `deepseekHttp.ts`; file/voice/search owners reuse the DeepSeek model Provider's current credentials and address; feature settings belong to their existing pages; see [DeepSeek Services](./deepseek-services.md) |
 | PDF text extraction and on-device PDF/image OCR | `modules/pdf-text-extractor`; `src/backend/services/file/fileTextExtraction.ts` shares extraction and derived disk results across `documentText.ts` and `imageText.ts` readers; `FileModule.observeFileOcr` reports one file's recognition progress |
 | App language and its fallback | `APP_LANGUAGES`, `resolveAppLanguage` in `src/shared/utils/languages.ts` |
@@ -75,7 +75,7 @@ it already exists. For a user action that crosses layers, start with
 | Message translation source text | `messageTranslationText` in `src/shared/utils/messageTranslation.ts` |
 | Initial conversation title from the first user message | [`buildFirstUserMessageTitle`](../../src/backend/ai/agent/host/conversationTitle.ts) normalizes whitespace and truncates without splitting a surrogate pair |
 | Search terms for [full-text queries](../../src/backend/data/services/utils/ftsSearch.ts) and [highlighting](../../src/frontend/utils/searchHighlight.ts) | [`splitKeywordsToTerms`](../../src/shared/utils/keywordSearch.ts) keeps quoted phrases together |
-| Session message search roles | [`ContentSearchService`](../../src/backend/data/services/ContentSearchService.ts) matches only user and assistant text. [`SESSION_MESSAGE_SEARCH_ROLES`](../../src/shared/data/api/schemas/search.ts) defines valid roles for the returned field. |
+| Session message search roles | [`ContentSearchService`](../../src/backend/data/services/contentSearch/index.ts) matches only user and assistant text. [`SESSION_MESSAGE_SEARCH_ROLES`](../../src/shared/data/api/schemas/search/index.ts) defines valid roles for the returned field. |
 | Editable assistant reply prose | `editableReplyParts` and `applyReplyEdits` in `src/shared/utils/assistantReply.ts`; every non-empty text part is editable, reasoning and tool receipts are not |
 | Safe Markdown code fences | `createCodeBlockMarkdown` from `@cherrystudio/ui/markdown` |
 | Markdown prose to plain text, code kept literal | `stripMarkdownFormatting` in `src/shared/utils/markdownFormatting.ts`, shared by search indexing and quote excerpts |
@@ -165,7 +165,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Anchored informational text | `InfoPopover` for a measured trigger, `AnchoredInfoPopover` for caller-measured text ranges, from `@cherrystudio/ui/components` |
 | Decoupled in-app feature guides and cross-version upgrade tours | CherryUI `FeatureGuideOverlay` and `GuideTarget`, pure headless engine in `src/shared/featureGuide`, and app-shell adapter in `src/frontend/appShell/featureGuide`; see [Feature Guide System](./feature-guide-design.md) |
 | Backend module access | `useBackendModule` in `src/frontend/data/BackendProvider.tsx` |
-| Team draft after late confirmation | [`stripRestoredTeamDraft`](../../src/shared/contracts/teamAgent.ts) removes the confirmed input from a recovered draft. The backend owns the in-memory draft. The composer applies the same rule only if it has not received the update. |
+| Team draft after late confirmation | [`stripRestoredTeamDraft`](../../src/shared/contracts/teamAgent/index.ts) removes the confirmed input from a recovered draft. The backend owns the in-memory draft. The composer applies the same rule only if it has not received the update. |
 | Server-owned Team Agent sessions | `Backend.teamAgent`, `appShell/conversation/team` and the shared chat workspace; inject protocol/identity differences through backend Team adapters; see [Team Agent](./team-agent.md) |
 | Live audio-file transcription progress by file or tool call | `useAudioTranscriptionActivity` from `src/frontend/hooks/file`, over the current `VoiceModule` activity |
 | SSH authentication questions | App-shell `ssh/SshAuthenticationDialog`, observing the runtime queue through `useSshAuthentication`; answers bypass Agent and transcript state |

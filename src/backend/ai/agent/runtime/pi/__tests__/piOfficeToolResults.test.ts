@@ -4,7 +4,7 @@ import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
 import type { CodemodeJsonSchema } from '@earendil-works/pi-codemode';
 import { renderToolSignature } from '@earendil-works/pi-codemode/declarations';
 
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
 import { FileEntryIdSchema, FileEntrySchema, type FileEntry } from '@/shared/data/types/file';
 

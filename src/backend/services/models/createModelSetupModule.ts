@@ -1,6 +1,6 @@
-import type { AgentService } from '@/backend/data/services/AgentService';
-import type { ModelService } from '@/backend/data/services/ModelService';
-import type { ProviderService } from '@/backend/data/services/ProviderService';
+import type { AgentService } from '@/backend/data/services/agent';
+import type { ModelService } from '@/backend/data/services/model';
+import type { ProviderService } from '@/backend/data/services/provider';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { ModelsModule } from '@/shared/contracts/models';
 import type { ModelSetupModule, OnboardingModelSelection } from '@/shared/contracts/modelSetup';

@@ -5,7 +5,7 @@ import { generateFilePreviewUri } from '../filePreviewStorage';
 import { createInternalEntry, discardInternalEntries, resolveFileEntry } from '../fileStorage';
 import { renderEditedImage } from '../renderEditedImage';
 
-jest.mock('@/backend/data/services/FileEntryService', () => ({ fileEntryService: {} }));
+jest.mock('@/backend/data/services/fileEntry', () => ({ fileEntryService: {} }));
 jest.mock('../renderEditedImage', () => ({ renderEditedImage: jest.fn() }));
 jest.mock('../filePreviewStorage', () => ({ generateFilePreviewUri: jest.fn() }));
 jest.mock('../fileStorage', () => ({

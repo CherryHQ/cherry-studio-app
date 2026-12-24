@@ -11,7 +11,7 @@ import {
   type ProviderAccountStatus,
   type ProviderSignInEvent,
   type ProviderSignInInteraction,
-} from '@/shared/contracts';
+} from '@/shared/contracts/providerAccounts';
 
 import { useProviderAccount } from '../useProviderAccount';
 

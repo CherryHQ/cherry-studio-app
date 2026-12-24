@@ -3,8 +3,8 @@ import type {
   AiUsageAttribution,
   AiUsageAttributionResolver,
 } from '@/backend/ai/AiService';
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
-import type { ModelService } from '@/backend/data/services/ModelService';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
+import type { ModelService } from '@/backend/data/services/model';
 import type { CreateInternalEntryInput } from '@/backend/services/file/fileStorage';
 import {
   AgentProtocolError,

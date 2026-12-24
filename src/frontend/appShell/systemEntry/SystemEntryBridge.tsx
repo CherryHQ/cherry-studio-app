@@ -22,7 +22,11 @@ import {
 import { useBackendModule } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
-import type { PendingSystemShare, SystemEntryModule, SystemSharedFile } from '@/shared/contracts';
+import type {
+  PendingSystemShare,
+  SystemEntryModule,
+  SystemSharedFile,
+} from '@/shared/contracts/systemEntry';
 
 import { useSystemEntryClaims } from './useSystemEntryClaims';
 

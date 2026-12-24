@@ -1,4 +1,4 @@
-import type { AgentSkillProjection } from '@/backend/data/services/AgentGlobalSkillService';
+import type { AgentSkillProjection } from '@/backend/data/services/agentGlobalSkill';
 import type { Skill } from '@/shared/data/types/skill';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 

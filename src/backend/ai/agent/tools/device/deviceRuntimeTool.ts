@@ -26,7 +26,7 @@ import {
   type DevicePermissionScope,
   type PermissionStatuses,
   type PermissionsModule,
-} from '@/shared/contracts';
+} from '@/shared/contracts/permissions';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import {

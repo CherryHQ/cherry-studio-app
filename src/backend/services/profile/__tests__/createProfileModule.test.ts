@@ -1,5 +1,4 @@
-import type { ProfileModule } from '@/shared/contracts';
-import type { ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
+import type { ProfileModule, ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
 
 import { createProfileModule, type ProfileModuleDependencies } from '../createProfileModule';
 

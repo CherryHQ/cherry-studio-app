@@ -1,9 +1,6 @@
 import * as z from 'zod';
 
-import type {
-  McpServerMutations,
-  McpServerService,
-} from '@/backend/data/services/McpServerService';
+import type { McpServerMutations, McpServerService } from '@/backend/data/services/mcpServer';
 import { DataApiError } from '@/shared/data/api/errors';
 import { CreateMcpServerSchema, UpdateMcpServerSchema } from '@/shared/data/api/schemas/mcpServers';
 import type { BuiltInToolCapabilityId } from '@/shared/data/types/builtInTool';

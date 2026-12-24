@@ -5,8 +5,8 @@ import { loggerService } from '@logger';
 import Constants from 'expo-constants';
 
 import { uninstallTestHost } from '@/backend/core/application/testHost';
-import { FileEntryService } from '@/backend/data/services/FileEntryService';
-import { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { FileEntryService } from '@/backend/data/services/fileEntry';
+import { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { createTestRuntime, type TestRuntime } from '@/backend/services/jobs/__tests__/_helpers';
 import { jobHandlerEntry } from '@/backend/services/jobs/JobHandlerRegistry';
 import { JobHandlerTimeoutError } from '@/backend/services/jobs/JobRuntime';

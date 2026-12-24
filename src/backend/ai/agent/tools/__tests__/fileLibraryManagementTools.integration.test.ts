@@ -2,8 +2,8 @@ import type { SQLInputValue } from 'node:sqlite';
 
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
-import { FileEntryService } from '@/backend/data/services/FileEntryService';
-import { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { FileEntryService } from '@/backend/data/services/fileEntry';
+import { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { createServiceTestDatabase } from '@/backend/data/serviceTestDatabase';
 import { TrashRuntime } from '@/backend/services/trash';
 

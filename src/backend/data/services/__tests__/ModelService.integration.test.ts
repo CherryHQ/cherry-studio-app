@@ -13,10 +13,10 @@ import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ErrorCode } from '@/shared/data/api/errors';
 import { createUniqueModelId, ENDPOINT_TYPE, MODEL_CAPABILITY } from '@/shared/data/types/model';
 
-import type { PreferenceService } from '../../PreferenceService';
-import { ModelService } from '../ModelService';
-import { providerRegistryService } from '../ProviderRegistryService';
-import { ProviderService } from '../ProviderService';
+import type { PreferenceService } from '../../preference';
+import { ModelService } from '../model';
+import { ProviderService } from '../provider';
+import { providerRegistryService } from '../providerRegistry';
 import { createTestDb } from './_testDb';
 
 const providers = new ProviderService(async () => {});

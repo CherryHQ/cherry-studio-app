@@ -1,4 +1,4 @@
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { MAX_IMAGE_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
 
@@ -28,7 +28,7 @@ jest.mock('expo-file-system', () => ({
     },
   })),
 }));
-jest.mock('@/backend/data/services/FileEntryService', () => ({ fileEntryService: {} }));
+jest.mock('@/backend/data/services/fileEntry', () => ({ fileEntryService: {} }));
 jest.mock('../documentText', () => ({
   DocumentTextError: class extends Error {},
   readDocumentUriText: jest.fn(),

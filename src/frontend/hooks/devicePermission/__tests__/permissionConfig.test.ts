@@ -1,4 +1,7 @@
-import { type DevicePermissionStatus, HEALTH_PERMISSION_SCOPES } from '@/shared/contracts';
+import {
+  type DevicePermissionStatus,
+  HEALTH_PERMISSION_SCOPES,
+} from '@/shared/contracts/permissions';
 
 import {
   getPermissionAction,

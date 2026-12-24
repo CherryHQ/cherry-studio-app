@@ -1,4 +1,4 @@
-import { pluginAuthorizationService } from '@/backend/data/services/PluginAuthorizationService';
+import { pluginAuthorizationService } from '@/backend/data/services/pluginAuthorization';
 import { PluginError } from '@/shared/contracts/plugins';
 import type { PluginId } from '@/shared/data/types/plugin';
 

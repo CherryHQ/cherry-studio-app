@@ -10,7 +10,7 @@ import * as Crypto from 'expo-crypto';
 import { AiService } from '@/backend/ai/AiService';
 import { downloadGeneratedImage } from '@/backend/ai/generation/downloadGeneratedImage';
 import * as providerConfig from '@/backend/ai/generation/providerConfig';
-import type { RecordAiInvocationInput } from '@/backend/data/services/AiUsageRecordService';
+import type { RecordAiInvocationInput } from '@/backend/data/services/aiUsageRecord';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 
 import { createImageGenerationModel } from '../../../../../packages/ai-runtime/src/provider/custom/imageGenerationModel';

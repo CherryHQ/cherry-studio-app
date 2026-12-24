@@ -13,13 +13,13 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
+import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
 import { isHttpError } from '@/backend/services/http';
 import type {
   DesktopConnectionsModule,
   DesktopPairingProgress,
-  ProvidersModule,
-} from '@/shared/contracts';
+} from '@/shared/contracts/desktopConnections';
+import type { ProvidersModule } from '@/shared/contracts/providers';
 import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import {

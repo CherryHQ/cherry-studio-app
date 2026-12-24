@@ -17,7 +17,7 @@ const mockDisconnect = jest.fn();
 const mockList = jest.fn();
 const mockCurrentGrant = jest.fn();
 const mockValidateConnection = jest.fn();
-jest.mock('@/backend/data/services/PluginAuthorizationService', () => ({
+jest.mock('@/backend/data/services/pluginAuthorization', () => ({
   pluginAuthorizationService: {
     listConnections: (...args: unknown[]) => mockList(...args),
     getCurrentGrant: (...args: unknown[]) => mockCurrentGrant(...args),

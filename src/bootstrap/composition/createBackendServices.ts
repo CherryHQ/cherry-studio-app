@@ -3,8 +3,8 @@ import { getLocales } from 'expo-localization';
 import type { MobileAgentHost } from '@/backend/ai/agent/host/MobileAgentHost';
 import type { AiService } from '@/backend/ai/AiService';
 import type { McpRuntimeService } from '@/backend/ai/mcp';
-import type { CacheService } from '@/backend/data/CacheService';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { CacheService } from '@/backend/data/cache';
+import type { PreferenceService } from '@/backend/data/preference';
 import {
   configureFileOcrEngine,
   configureFileOcrLanguage,

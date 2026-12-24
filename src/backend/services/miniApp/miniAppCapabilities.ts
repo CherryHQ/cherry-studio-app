@@ -7,7 +7,7 @@ import {
   type HttpMethod,
 } from '@/backend/services/http';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
-import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApp';
+import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApps';
 import {
   decodeBase64ToBytes,
   encodeBytesToBase64,
