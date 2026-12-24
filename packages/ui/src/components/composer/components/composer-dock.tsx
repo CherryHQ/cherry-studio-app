@@ -33,8 +33,7 @@ import { useResolveClassNames } from 'uniwind';
 
 import { ConversationEdgeContext } from '../../../materials/conversation-edge';
 import { EdgeScrim } from '../../../materials/edge-scrim';
-import { supportsLiquidGlass } from '../../../materials/glass-capability';
-import { useLiveReducedTransparency } from '../../../transparency-preferences';
+import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
 import { ProgressiveBlur } from '../../progressive-blur';
 import {
   composerHorizontalScreenInset,
@@ -110,9 +109,9 @@ export function ComposerDock({
 }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
   const edge = use(ConversationEdgeContext);
-  const reducedTransparency = useLiveReducedTransparency();
+  const usesNativeLiquidGlass = useNativeLiquidGlass();
   const backgroundClassName =
-    !surface || edge || (supportsLiquidGlass() && !reducedTransparency)
+    !surface || edge || usesNativeLiquidGlass
       ? undefined
       : surface === 'conversation'
         ? 'bg-chat-background'

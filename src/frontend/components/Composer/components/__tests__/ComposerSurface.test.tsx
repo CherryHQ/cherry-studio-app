@@ -1,3 +1,4 @@
+import type { ComposerProps } from '@cherrystudio/ui/components';
 import { type ReactNode, useEffect } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -18,7 +19,7 @@ import type {
 } from '../../utils/composerAttachments';
 import { ComposerAttachments } from '../ComposerAttachments';
 import { ComposerSessionProvider } from '../ComposerSessionProvider';
-import { ComposerSurface, useComposerSubmit } from '../ComposerSurface';
+import { ComposerSurface, useComposerSurface } from '../ComposerSurface';
 import { ComposerTestProvider } from './_composerTestProvider';
 
 type MockComposerProps = {
@@ -28,6 +29,8 @@ type MockComposerProps = {
   onChangeText: (text: string) => void;
   onSend: () => Promise<void> | void;
   onStop: () => void;
+  stopPlacement: ComposerProps['stopPlacement'];
+  streaming: boolean;
   value: string;
 };
 
@@ -297,31 +300,74 @@ describe('ComposerSurface', () => {
     expect(onSend).toHaveBeenNthCalledWith(2, { attachments: [], text: 'second' });
   });
 
-  it('keeps a pending interaction draft editable and blocks both Send and return-key submission', async () => {
-    const onSend = jest.fn();
-    const onStop = jest.fn();
-    let returnSubmit: ReturnType<typeof useComposerSubmit> | undefined;
-    function ReturnSubmitProbe() {
-      const submit = useComposerSubmit();
-      useEffect(() => {
-        returnSubmit = submit;
-      }, [submit]);
-      return null;
-    }
-    render(
-      <ComposerSurface allowFollowUp canSend={false} onSend={onSend} onStop={onStop} streaming>
-        <ReturnSubmitProbe />
-      </ComposerSurface>,
-      'A draft',
-    );
-    act(() => mockComposerProps!.onChangeText('Updated draft'));
-    expect(mockComposerProps?.canSend).toBe(false);
-    await act(async () => returnSubmit!('Updated draft'));
-    expect(onSend).not.toHaveBeenCalled();
-    expect(mockComposerProps?.value).toBe('Updated draft');
-    act(() => mockComposerProps!.onStop());
-    expect(onStop).toHaveBeenCalledTimes(1);
+  it('keeps the stream and stop callback live when a follow-up occupies the send slot', () => {
+    render(<ComposerSurface allowFollowUp onSend={jest.fn()} onStop={jest.fn()} streaming />);
+    const stop = mockComposerProps!.onStop;
+    expect(mockComposerProps).toMatchObject({ streaming: true, stopPlacement: 'primary' });
+    act(() => mockComposerProps!.onChangeText('Next question'));
+    expect(mockComposerProps).toMatchObject({
+      streaming: true,
+      stopPlacement: 'beside-send',
+      canSend: true,
+      onStop: stop,
+    });
+    act(() => mockComposerProps!.onChangeText('  '));
+    expect(mockComposerProps).toMatchObject({
+      streaming: true,
+      stopPlacement: 'primary',
+      canSend: false,
+      onStop: stop,
+    });
   });
+
+  it.each([
+    {
+      reason: 'pending interaction',
+      allowFollowUp: true,
+      canSend: false,
+      stopPlacement: 'beside-send',
+    },
+    {
+      reason: 'follow-ups unavailable',
+      allowFollowUp: false,
+      canSend: true,
+      stopPlacement: 'primary',
+    },
+  ])(
+    'keeps edits and ignores Return during a stream with $reason',
+    async ({ allowFollowUp, canSend, stopPlacement }) => {
+      const onSend = jest.fn();
+      const onStop = jest.fn();
+      let returnSubmit: ReturnType<typeof useComposerSurface>['submit'] | undefined;
+      function ReturnSubmitProbe() {
+        const { submit } = useComposerSurface();
+        useEffect(() => {
+          returnSubmit = submit;
+        }, [submit]);
+        return null;
+      }
+      render(
+        <ComposerSurface
+          allowFollowUp={allowFollowUp}
+          canSend={canSend}
+          onSend={onSend}
+          onStop={onStop}
+          streaming
+        >
+          <ReturnSubmitProbe />
+        </ComposerSurface>,
+        'A draft',
+      );
+      act(() => mockComposerProps!.onChangeText('Updated draft'));
+      expect(mockComposerProps).toMatchObject({ canSend, streaming: true, stopPlacement });
+      await act(async () => returnSubmit!('Updated draft'));
+      expect(onSend).not.toHaveBeenCalled();
+      expect(onStop).not.toHaveBeenCalled();
+      expect(mockComposerProps?.value).toBe('Updated draft');
+      act(() => mockComposerProps!.onStop());
+      expect(onStop).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('restores a rejected send and its feedback only in the originating conversation', async () => {
     const attachment = readyAttachment();
@@ -523,47 +569,56 @@ describe('ComposerSurface', () => {
     expect(renderer?.root.findAllByProps({ testID: 'mock-collapsible' })).toHaveLength(0);
   });
 
-  it('shows attachment progress and blocks sending until the attachment is ready', () => {
-    const importingAttachment: ComposerAttachmentDraft = {
-      id: 'file:uploading',
-      kind: 'file',
-      mediaType: 'application/pdf',
-      name: 'uploading.pdf',
-      status: 'importing',
-      uri: 'file:///source/uploading.pdf',
-    };
-    render(
-      <ComposerSurface onSend={jest.fn(async () => undefined)} onStop={jest.fn()} streaming={false}>
-        <ComposerAttachments />
-        <StateProbe />
-      </ComposerSurface>,
-      'send later',
-      [importingAttachment],
-    );
+  it.each([false, true])(
+    'blocks sending until an attachment is ready (streaming %s)',
+    (streaming) => {
+      const importingAttachment: ComposerAttachmentDraft = {
+        id: 'file:uploading',
+        kind: 'file',
+        mediaType: 'application/pdf',
+        name: 'uploading.pdf',
+        status: 'importing',
+        uri: 'file:///source/uploading.pdf',
+      };
+      render(
+        <ComposerSurface
+          allowFollowUp
+          onSend={jest.fn(async () => undefined)}
+          onStop={jest.fn()}
+          streaming={streaming}
+        >
+          <ComposerAttachments />
+          <StateProbe />
+        </ComposerSurface>,
+        streaming ? '' : 'send later',
+        [importingAttachment],
+      );
 
-    expect(renderer?.root.findAllByType('mock-spinner')).toHaveLength(1);
-    expect(renderer?.root.findByType('mock-spinner').props).toMatchObject({
-      accessibilityElementsHidden: true,
-      importantForAccessibility: 'no-hide-descendants',
-      size: 'sm',
-    });
-    expect(
-      renderer?.root.findAllByType(Text).some((node) => node.props.children === 'uploading.pdf'),
-    ).toBe(true);
-    expect(mockComposerProps?.canSend).toBe(false);
+      expect(renderer?.root.findAllByType('mock-spinner')).toHaveLength(1);
+      expect(renderer?.root.findByType('mock-spinner').props).toMatchObject({
+        accessibilityElementsHidden: true,
+        importantForAccessibility: 'no-hide-descendants',
+        size: 'sm',
+      });
+      expect(
+        renderer?.root.findAllByType(Text).some((node) => node.props.children === 'uploading.pdf'),
+      ).toBe(true);
+      expect(mockComposerProps?.canSend).toBe(false);
+      if (streaming) expect(mockComposerProps?.stopPlacement).toBe('beside-send');
 
-    act(() => {
-      mockComposerActions?.setAttachments([
-        readyAttachment({
-          id: importingAttachment.id,
-          name: importingAttachment.name,
-        }),
-      ]);
-    });
+      act(() => {
+        mockComposerActions?.setAttachments([
+          readyAttachment({
+            id: importingAttachment.id,
+            name: importingAttachment.name,
+          }),
+        ]);
+      });
 
-    expect(renderer?.root.findAllByType('mock-spinner')).toHaveLength(0);
-    expect(mockComposerProps?.canSend).toBe(true);
-  });
+      expect(renderer?.root.findAllByType('mock-spinner')).toHaveLength(0);
+      expect(mockComposerProps?.canSend).toBe(true);
+    },
+  );
 
   it('fails closed if an unready attachment reaches the imperative send boundary', async () => {
     const onSend = jest.fn(async () => undefined);
