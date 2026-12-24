@@ -130,6 +130,7 @@
   "agent.form.nameRequired": "Απαιτείται όνομα πράκτορα.",
   "agent.form.saving": "Αποθήκευση...",
   "agent.form.setAvatar": "Ορισμός avatar",
+  "agent.form.workspaceAndConnections": "Χώρος εργασίας και συνδέσεις",
   "agent.list.emptyDescription": "Δημιουργήστε έναν πράκτορα για να αποθηκεύσετε τις οδηγίες και το προεπιλεγμένο μοντέλο του.",
   "agent.list.emptyTitle": "Κανένας πράκτορας ακόμα",
   "agent.list.loadFailed": "Δεν ήταν δυνατή η φόρτωση των πρακτόρων.",

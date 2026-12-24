@@ -130,6 +130,7 @@
   "agent.form.nameRequired": "Agent name is required.",
   "agent.form.saving": "Saving...",
   "agent.form.setAvatar": "Set avatar",
+  "agent.form.workspaceAndConnections": "Workspace and connections",
   "agent.list.emptyDescription": "Create an agent to save its instructions and default model.",
   "agent.list.emptyTitle": "No agents yet",
   "agent.list.loadFailed": "Agents could not be loaded.",

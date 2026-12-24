@@ -130,6 +130,7 @@
   "agent.form.nameRequired": "Agentenname ist erforderlich.",
   "agent.form.saving": "Speichern...",
   "agent.form.setAvatar": "Avatar festlegen",
+  "agent.form.workspaceAndConnections": "Arbeitsbereich und Verbindungen",
   "agent.list.emptyDescription": "Erstellen Sie einen Agenten, um seine Anweisungen und sein Standardmodell zu speichern.",
   "agent.list.emptyTitle": "Noch keine Agenten",
   "agent.list.loadFailed": "Agenten konnten nicht geladen werden.",

@@ -130,6 +130,7 @@
   "agent.form.nameRequired": "Ajan adı gerekli.",
   "agent.form.saving": "Kaydediliyor...",
   "agent.form.setAvatar": "Avatarı ayarla",
+  "agent.form.workspaceAndConnections": "Çalışma alanı ve bağlantılar",
   "agent.list.emptyDescription": "Talimatlarını ve varsayılan modelini kaydetmek için bir ajan oluşturun.",
   "agent.list.emptyTitle": "Henüz ajan yok",
   "agent.list.loadFailed": "Ajanlar yüklenemedi.",

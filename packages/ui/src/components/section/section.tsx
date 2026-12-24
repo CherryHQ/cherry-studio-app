@@ -16,6 +16,7 @@ import { Pressable, Text, View } from 'react-native';
 import { haptics } from '../../haptics';
 import { cn } from '../../utils';
 import { pressSurface } from '../../utils/press-surface';
+import { PanelChevron } from '../disclosure/disclosure-chevron';
 import { Image, type ImageProps } from '../image';
 import { useIsInLockedGroup, useLocked } from '../locked/locked-context';
 import { LockedMark } from '../locked/locked-mark';
@@ -372,6 +373,57 @@ function SectionSwitchItem({
  */
 export type SectionItemComponent = { sectionItem?: true };
 
+/** An in-place disclosure. Keep the configured values readable when the rows are hidden. */
+function SectionDisclosureItem({
+  expanded,
+  label,
+  onPress,
+  onPressedChange,
+  summary,
+  testID,
+}: SectionItemPressProps & {
+  expanded: boolean;
+  label: string;
+  onPress: () => void;
+  summary: readonly [string, string];
+  testID?: string;
+}) {
+  const values = expanded ? [] : summary.filter(Boolean);
+  return (
+    <SectionItem
+      accessibilityLabel={label}
+      accessibilityState={{ expanded }}
+      accessibilityValue={values.length ? { text: values.join(' · ') } : undefined}
+      label={<Typography.Body emphasis="medium">{label}</Typography.Body>}
+      onPress={onPress}
+      onPressedChange={onPressedChange}
+      testID={testID}
+      trailing={
+        <View className="min-w-0 flex-row items-center gap-2">
+          {values[0] ? (
+            <Text className="min-w-0 shrink text-sm text-muted-foreground" numberOfLines={1}>
+              {values[0]}
+            </Text>
+          ) : null}
+          {values[1] ? (
+            <>
+              <Text className="text-sm text-muted-foreground">·</Text>
+              <Text className="min-w-0 shrink text-sm text-muted-foreground" numberOfLines={1}>
+                {values[1]}
+              </Text>
+            </>
+          ) : null}
+          <View className="size-6 shrink-0 items-center justify-center rounded-full bg-secondary">
+            <PanelChevron expanded={expanded} />
+          </View>
+        </View>
+      }
+    />
+  );
+}
+
+SectionDisclosureItem.sectionItem = true as const;
+
 /** What `Section` passes to each row, including custom `sectionItem` rows. */
 export type SectionItemPressProps = { onPressedChange?: (isPressed: boolean) => void };
 
@@ -583,6 +635,7 @@ export const Section = Object.assign(SectionRoot, {
   Callout,
   Facts,
   Header: SectionHeader,
+  DisclosureItem: SectionDisclosureItem,
   IdentityItem: SectionIdentityItem,
   Item: SectionItem,
   ListHeader: SectionListHeader,

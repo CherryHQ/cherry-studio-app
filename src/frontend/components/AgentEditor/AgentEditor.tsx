@@ -311,6 +311,7 @@ function AgentEditForm({
   const [isToolApprovalModePickerOpen, setIsToolApprovalModePickerOpen] = useState(false);
   const [isDefaultSshPickerOpen, setIsDefaultSshPickerOpen] = useState(false);
   const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false);
+  const [connectionsExpanded, setConnectionsExpanded] = useState(false);
   const [defaultModelPreference] = usePreference('agent.default_model_id');
   const [form, setForm] = useState<AgentFormState>(() =>
     createAgentFormState(agent, template?.content, initialDraft),
@@ -673,6 +674,41 @@ function AgentEditForm({
     />
   );
 
+  const selectedSshName =
+    selectedSshProfile?.name ??
+    t(
+      form.defaultSshProfileId
+        ? sshProfiles.isLoading
+          ? 'ssh.loading'
+          : 'agent.form.defaultSshUnavailable'
+        : 'agent.form.defaultSshNone',
+    );
+  const connectionRows =
+    form.mode === 'standard'
+      ? [
+          <Section.SelectItem
+            key="ssh"
+            label={t('agent.form.defaultSsh')}
+            onPress={() => {
+              Keyboard.dismiss();
+              setIsDefaultSshPickerOpen(true);
+              if (sshProfiles.error) void sshProfiles.refetch();
+            }}
+            value={selectedSshName}
+          />,
+          <Section.SelectItem
+            key="workspace"
+            label={t('agent.form.defaultWorkspaceFolder')}
+            onPress={() => {
+              Keyboard.dismiss();
+              setIsWorkspacePickerOpen(true);
+              if (defaultFolder.error) void defaultFolder.refetch();
+            }}
+            value={selectedWorkspaceName}
+          />,
+        ]
+      : null;
+
   const content = (
     <>
       <Profile.Editor
@@ -792,6 +828,7 @@ function AgentEditForm({
         </ContentStack>
         <PolicySecret>
           <AgentInstructionsSection
+            entry={isEditing ? 'preview' : 'button'}
             onBlur={flush}
             onChangeText={(value) => updateForm('instructions', value)}
             value={form.instructions}
@@ -824,38 +861,23 @@ function AgentEditForm({
                   value={t(`agent.toolApproval.mode.${form.toolApprovalMode}.label`)}
                 />
               ) : null}
-              {form.mode === 'standard' ? (
-                <Section.SelectItem
-                  label={t('agent.form.defaultSsh')}
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setIsDefaultSshPickerOpen(true);
-                    if (sshProfiles.error) void sshProfiles.refetch();
-                  }}
-                  value={
-                    selectedSshProfile?.name ??
-                    t(
-                      form.defaultSshProfileId
-                        ? sshProfiles.isLoading
-                          ? 'ssh.loading'
-                          : 'agent.form.defaultSshUnavailable'
-                        : 'agent.form.defaultSshNone',
-                    )
-                  }
-                />
-              ) : null}
-              {form.mode === 'standard' ? (
-                <Section.SelectItem
-                  label={t('agent.form.defaultWorkspaceFolder')}
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setIsWorkspacePickerOpen(true);
-                    if (defaultFolder.error) void defaultFolder.refetch();
-                  }}
-                  value={selectedWorkspaceName}
-                />
-              ) : null}
+              {!isEditing ? connectionRows : null}
             </Section>
+            {isEditing && connectionRows ? (
+              <Section>
+                <Section.DisclosureItem
+                  label={t('agent.form.workspaceAndConnections')}
+                  expanded={connectionsExpanded}
+                  onPress={() => setConnectionsExpanded((expanded) => !expanded)}
+                  summary={[
+                    defaultFolderId ? selectedWorkspaceName : '',
+                    form.defaultSshProfileId ? selectedSshName : '',
+                  ]}
+                  testID="agent-editor-connections"
+                />
+                {connectionsExpanded ? connectionRows : null}
+              </Section>
+            ) : null}
             {!modelPickerData.isLoading && modelPickerData.modelItems.length === 0 ? (
               <AddProviderButton onPress={handleAddProvider} size="sm" variant="secondary">
                 {t('modelPicker.addProvider')}

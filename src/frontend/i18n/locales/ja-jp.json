@@ -130,6 +130,7 @@
   "agent.form.nameRequired": "エージェント名は必須です。",
   "agent.form.saving": "保存中...",
   "agent.form.setAvatar": "アバターを設定する",
+  "agent.form.workspaceAndConnections": "ワークスペースと接続",
   "agent.list.emptyDescription": "エージェントを作成して、その命令とデフォルトのモデルを保存します。",
   "agent.list.emptyTitle": "エージェントはまだいません",
   "agent.list.loadFailed": "エージェントをロードできませんでした。",

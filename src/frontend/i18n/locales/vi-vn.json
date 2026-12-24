@@ -130,6 +130,7 @@
   "agent.form.nameRequired": "Tên tác nhân là bắt buộc.",
   "agent.form.saving": "Đang lưu...",
   "agent.form.setAvatar": "Đặt hình đại diện",
+  "agent.form.workspaceAndConnections": "Không gian làm việc và kết nối",
   "agent.list.emptyDescription": "Tạo một tác nhân để lưu các hướng dẫn và mô hình mặc định của nó.",
   "agent.list.emptyTitle": "Chưa có tác nhân nào",
   "agent.list.loadFailed": "Không thể tải tác nhân.",

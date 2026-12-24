@@ -1,16 +1,25 @@
-import { BottomSheet, Button, Section, Typography, LongText } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  Section,
+  TactilePressable,
+  Typography,
+  LongText,
+} from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 type AgentInstructionsSectionProps = {
+  entry: 'preview' | 'button';
   onBlur: () => void;
   onChangeText: (value: string) => void;
   value: string;
 };
 
-/** The form previews text; Edit opens the complete instructions in an independent sheet. */
+/** Both entries edit the same draft in the existing instructions sheet. */
 export function AgentInstructionsSection({
+  entry,
   onBlur,
   onChangeText,
   value,
@@ -22,27 +31,44 @@ export function AgentInstructionsSection({
     setIsPresented(true);
   };
 
+  const preview = (
+    <LongText.Preview
+      testID="agent-instructions-preview"
+      value={value}
+      placeholder={t('agent.form.instructionsPlaceholder')}
+    />
+  );
   return (
     <>
       <Section>
         <Section.Header title={t('agent.form.instructions')}>
-          <Button
-            touchTarget="compact"
-            onPress={open}
-            size="inline"
-            testID="agent-instructions-edit"
-            variant="ghost"
-          >
-            <Typography.Compact emphasis="medium" tone="primary">
-              {t('common.edit')}
-            </Typography.Compact>
-          </Button>
+          {entry === 'button' ? (
+            <Button
+              touchTarget="compact"
+              onPress={open}
+              size="inline"
+              testID="agent-instructions-edit"
+              variant="ghost"
+            >
+              <Typography.Compact emphasis="medium" tone="primary">
+                {t('common.edit')}
+              </Typography.Compact>
+            </Button>
+          ) : null}
         </Section.Header>
-        <LongText.Preview
-          testID="agent-instructions-preview"
-          value={value}
-          placeholder={t('agent.form.instructionsPlaceholder')}
-        />
+        {entry === 'preview' ? (
+          <TactilePressable
+            accessibilityLabel={t('agent.form.instructions')}
+            accessibilityRole="button"
+            accessibilityValue={{ text: value || t('agent.form.instructionsPlaceholder') }}
+            onPress={open}
+            testID="agent-instructions-edit"
+          >
+            {preview}
+          </TactilePressable>
+        ) : (
+          preview
+        )}
       </Section>
       {isPresented ? (
         <AgentInstructionsSheet

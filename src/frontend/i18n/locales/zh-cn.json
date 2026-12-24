@@ -130,6 +130,7 @@
   "agent.form.nameRequired": "请填写智能体名称。",
   "agent.form.saving": "正在保存...",
   "agent.form.setAvatar": "设置头像",
+  "agent.form.workspaceAndConnections": "工作区与连接",
   "agent.list.emptyDescription": "创建智能体，保存它的指令与默认模型。",
   "agent.list.emptyTitle": "还没有智能体",
   "agent.list.loadFailed": "无法加载智能体列表。",

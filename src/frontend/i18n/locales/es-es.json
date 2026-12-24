@@ -130,6 +130,7 @@
   "agent.form.nameRequired": "El nombre del agente es obligatorio.",
   "agent.form.saving": "Guardando...",
   "agent.form.setAvatar": "Establecer avatar",
+  "agent.form.workspaceAndConnections": "Espacio de trabajo y conexiones",
   "agent.list.emptyDescription": "Cree un agente para guardar sus instrucciones y modelo predeterminado.",
   "agent.list.emptyTitle": "Aún no hay agentes",
   "agent.list.loadFailed": "No se pudieron cargar los agentes.",

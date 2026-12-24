@@ -130,6 +130,7 @@
   "agent.form.nameRequired": "Требуется имя агента.",
   "agent.form.saving": "Сохранение...",
   "agent.form.setAvatar": "Установить аватар",
+  "agent.form.workspaceAndConnections": "Рабочая область и подключения",
   "agent.list.emptyDescription": "Создайте агента, чтобы сохранить его инструкции и модель по умолчанию.",
   "agent.list.emptyTitle": "Агентов пока нет",
   "agent.list.loadFailed": "Не удалось загрузить агентов.",

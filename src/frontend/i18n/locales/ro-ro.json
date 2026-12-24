@@ -130,6 +130,7 @@
   "agent.form.nameRequired": "Numele agentului este obligatoriu.",
   "agent.form.saving": "Se salvează...",
   "agent.form.setAvatar": "Setați avatarul",
+  "agent.form.workspaceAndConnections": "Spațiu de lucru și conexiuni",
   "agent.list.emptyDescription": "Creați un agent pentru a-și salva instrucțiunile și modelul implicit.",
   "agent.list.emptyTitle": "Niciun agent încă",
   "agent.list.loadFailed": "Agenții nu au putut fi încărcați.",
