@@ -1660,7 +1660,7 @@ function CloudSubscriptionSheetContent({
         ? plan.id
         : undefined;
     const domesticPaymentOptions =
-      availableDomesticMethods.length > 1
+      availableDomesticMethods.length > 0
         ? availableDomesticMethods.map((method) => ({
             id: method,
             label: t(

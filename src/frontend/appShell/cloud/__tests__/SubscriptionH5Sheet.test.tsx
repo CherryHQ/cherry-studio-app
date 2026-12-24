@@ -406,3 +406,184 @@ test('falls back to native SubscriptionSheet on HTTP error and renders Alipay Or
   expect(root.findAllByType('MockWebSurface' as never)).toHaveLength(0);
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' })).toBeTruthy();
 });
+
+test('forwards select_payment_method for available options, ignores invalid/blocked ones, and cancels pending subscribe', () => {
+  const onSelectPaymentMethod = jest.fn();
+  const onPrimaryAction = jest.fn();
+  const paymentMethods = [
+    { id: 'alipay_app' as const, label: 'Alipay' },
+    { id: 'wechat_app' as const, label: 'WeChat Pay' },
+  ];
+  const { root, update } = renderH5({
+    selectedPlanId: 'plus',
+    actionProps: {
+      paymentMethods,
+      selectedPaymentMethod: 'alipay_app',
+      onSelectPaymentMethod,
+      onPrimaryAction,
+    },
+  });
+
+  // Ignores unavailable payment method
+  post(root, { type: 'select_payment_method', paymentMethod: 'apple_pay' });
+  expect(onSelectPaymentMethod).not.toHaveBeenCalled();
+
+  // Forwards valid payment method
+  post(root, { type: 'select_payment_method', paymentMethod: 'wechat_app' });
+  expect(onSelectPaymentMethod).toHaveBeenCalledWith('wechat_app');
+
+  // Pending subscribe is cancelled by select_payment_method
+  post(root, { type: 'subscribe', planId: 'pro', paymentMethod: 'wechat_app', agreed: true });
+  onSelectPaymentMethod.mockClear();
+  post(root, { type: 'select_payment_method', paymentMethod: 'alipay_app' });
+  expect(onSelectPaymentMethod).toHaveBeenCalledWith('alipay_app');
+  update({
+    selectedPlanId: 'pro',
+    actionProps: {
+      paymentMethods,
+      selectedPaymentMethod: 'wechat_app',
+      onSelectPaymentMethod,
+      onPrimaryAction,
+    },
+  });
+  expect(onPrimaryAction).not.toHaveBeenCalled();
+
+  // Ignored while checkout panel is presented
+  onSelectPaymentMethod.mockClear();
+  update({
+    actionProps: {
+      paymentMethods,
+      selectedPaymentMethod: 'alipay_app',
+      onSelectPaymentMethod,
+      onPrimaryAction,
+      checkoutPanel: { title: 'Alipay', onDismiss: jest.fn(), body: null },
+    },
+  });
+  post(root, { type: 'select_payment_method', paymentMethod: 'wechat_app' });
+  expect(onSelectPaymentMethod).not.toHaveBeenCalled();
+});
+
+test('handles select_payment_method ignored when method is not offered by host', () => {
+  const onSelectPaymentMethod = jest.fn();
+  const { root } = renderH5({
+    selectedPlanId: 'plus',
+    actionProps: {
+      paymentMethods: [{ id: 'alipay_app', label: 'Alipay' }],
+      selectedPaymentMethod: 'alipay_app',
+      onSelectPaymentMethod,
+      onPrimaryAction: jest.fn(),
+    },
+  });
+  post(root, { type: 'select_payment_method', paymentMethod: 'wechat_app' });
+  expect(onSelectPaymentMethod).not.toHaveBeenCalled();
+});
+
+test('waits for requested plan and paymentMethod before submitting subscribe once', () => {
+  const onSelectPaymentMethod = jest.fn();
+  const alipayAction = jest.fn();
+  const wechatAction = jest.fn();
+  const paymentMethods = [
+    { id: 'alipay_app' as const, label: 'Alipay' },
+    { id: 'wechat_app' as const, label: 'WeChat Pay' },
+  ];
+  const { root, update, onSelectPlan } = renderH5({
+    selectedPlanId: 'plus',
+    actionProps: {
+      paymentMethods,
+      selectedPaymentMethod: 'alipay_app',
+      onSelectPaymentMethod,
+      onPrimaryAction: alipayAction,
+    },
+  });
+
+  // Requests both a plan change and a payment method change
+  post(root, { type: 'subscribe', planId: 'pro', paymentMethod: 'wechat_app', agreed: true });
+  expect(onSelectPlan).toHaveBeenCalledWith('pro');
+  expect(onSelectPaymentMethod).toHaveBeenCalledWith('wechat_app');
+  expect(alipayAction).not.toHaveBeenCalled();
+
+  // Only plan updated so far: keep waiting for payment method
+  update({
+    selectedPlanId: 'pro',
+    actionProps: {
+      paymentMethods,
+      selectedPaymentMethod: 'alipay_app',
+      onSelectPaymentMethod,
+      onPrimaryAction: alipayAction,
+    },
+  });
+  expect(alipayAction).not.toHaveBeenCalled();
+
+  // Payment method updated: fire exactly once
+  update({
+    selectedPlanId: 'pro',
+    actionProps: {
+      paymentMethods,
+      selectedPaymentMethod: 'wechat_app',
+      onSelectPaymentMethod,
+      onPrimaryAction: wechatAction,
+    },
+  });
+  update({
+    selectedPlanId: 'pro',
+    actionProps: {
+      paymentMethods,
+      selectedPaymentMethod: 'wechat_app',
+      onSelectPaymentMethod,
+      onPrimaryAction: wechatAction,
+    },
+  });
+  expect(wechatAction).toHaveBeenCalledTimes(1);
+  expect(wechatAction).toHaveBeenCalledWith(proPlan);
+});
+
+test('rejects unavailable paymentMethod on subscribe and enforces agreement after method switch', () => {
+  const onSelectPaymentMethod = jest.fn();
+  const onPrimaryAction = jest.fn();
+  const paymentMethods = [
+    { id: 'alipay_app' as const, label: 'Alipay' },
+    { id: 'wechat_app' as const, label: 'WeChat Pay' },
+  ];
+  const { root, update } = renderH5({
+    selectedPlanId: 'plus',
+    actionProps: {
+      paymentMethods: [{ id: 'alipay_app', label: 'Alipay' }],
+      selectedPaymentMethod: 'alipay_app',
+      onSelectPaymentMethod,
+      onPrimaryAction,
+    },
+  });
+
+  post(root, { type: 'subscribe', planId: 'plus', paymentMethod: 'wechat_app', agreed: true });
+  expect(onSelectPaymentMethod).not.toHaveBeenCalled();
+  expect(onPrimaryAction).not.toHaveBeenCalled();
+
+  // Single available method already selected submits directly
+  post(root, { type: 'subscribe', planId: 'plus', paymentMethod: 'alipay_app', agreed: true });
+  expect(onPrimaryAction).toHaveBeenCalledTimes(1);
+  expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
+  onPrimaryAction.mockClear();
+
+  // Switching from resume order (no agreement needed) to a channel requiring agreement blocks agreed: false
+  update({
+    actionProps: {
+      paymentMethods,
+      selectedPaymentMethod: 'alipay_app',
+      canResumePendingOrder: true,
+      onSelectPaymentMethod,
+      onPrimaryAction,
+    },
+  });
+  post(root, { type: 'subscribe', planId: 'plus', paymentMethod: 'wechat_app', agreed: false });
+  expect(onSelectPaymentMethod).toHaveBeenCalledWith('wechat_app');
+  update({
+    actionProps: {
+      paymentMethods,
+      selectedPaymentMethod: 'wechat_app',
+      canResumePendingOrder: false,
+      onSelectPaymentMethod,
+      onPrimaryAction,
+    },
+  });
+  expect(onPrimaryAction).not.toHaveBeenCalled();
+});

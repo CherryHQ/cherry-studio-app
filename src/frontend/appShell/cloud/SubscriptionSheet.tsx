@@ -24,8 +24,10 @@ import {
 } from './cloudSubscriptionSummary';
 import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
+export type SubscriptionPaymentMethodId = 'alipay_app' | 'wechat_app';
+
 export type SubscriptionPaymentMethodOption = Readonly<{
-  id: 'alipay_app' | 'wechat_app';
+  id: SubscriptionPaymentMethodId;
   label: string;
 }>;
 
@@ -44,8 +46,8 @@ export type SubscriptionSheetActionProps = Readonly<{
   storeChannel?: CloudStoreProvider;
   allowPlanPriceFallback?: boolean;
   paymentMethods?: readonly SubscriptionPaymentMethodOption[];
-  selectedPaymentMethod?: 'alipay_app' | 'wechat_app';
-  onSelectPaymentMethod?: (method: 'alipay_app' | 'wechat_app') => void;
+  selectedPaymentMethod?: SubscriptionPaymentMethodId;
+  onSelectPaymentMethod?: (method: SubscriptionPaymentMethodId) => void;
   isBillingLoading?: boolean;
   legalFootnote?: string;
   isPrimaryDisabled?: boolean;

@@ -29,6 +29,7 @@ import {
 } from './subscriptionH5Config';
 import {
   SubscriptionCheckoutSheet,
+  type SubscriptionPaymentMethodId,
   SubscriptionSheet,
   type SubscriptionSheetProps,
   usePresentedCheckout,
@@ -72,7 +73,11 @@ export function SubscriptionH5Sheet({
   const { theme } = useEmbeddedViewport();
   const insets = useSafeAreaInsets();
   const webViewRef = useRef<WebView>(null);
-  const pendingSubscribe = useRef<{ planId: string; agreed: boolean } | null>(null);
+  const pendingSubscribe = useRef<{
+    planId: string;
+    paymentMethod?: SubscriptionPaymentMethodId;
+    agreed: boolean;
+  } | null>(null);
 
   const [entry, setEntry] = useState({ request, planId: request?.planId });
   if (entry.request !== request) {
@@ -97,6 +102,9 @@ export function SubscriptionH5Sheet({
     () => (typeof providedActions === 'function' ? providedActions(selectedPlan) : providedActions),
     [providedActions, selectedPlan],
   );
+  const availablePaymentMethods = actionProps?.paymentMethods;
+  const selectedPaymentMethod =
+    actionProps?.selectedPaymentMethod ?? availablePaymentMethods?.[0]?.id;
 
   const checkoutSheet = usePresentedCheckout(request, actionProps);
   const { isCheckoutPresented } = checkoutSheet;
@@ -208,19 +216,29 @@ export function SubscriptionH5Sheet({
     if (
       isCheckoutPresented ||
       phase === 'fallback' ||
-      !availablePaidPlans.some((plan) => plan.id === pending.planId)
+      !availablePaidPlans.some((plan) => plan.id === pending.planId) ||
+      (pending.paymentMethod &&
+        !availablePaymentMethods?.some((method) => method.id === pending.paymentMethod))
     ) {
       pendingSubscribe.current = null;
       return;
     }
-    if (selectedPlan?.id !== pending.planId || actionProps?.isBillingLoading) return;
+    if (
+      selectedPlan?.id !== pending.planId ||
+      Boolean(pending.paymentMethod && selectedPaymentMethod !== pending.paymentMethod) ||
+      actionProps?.isBillingLoading
+    ) {
+      return;
+    }
     pendingSubscribe.current = null;
     subscribe(pending.agreed);
   }, [
     actionProps?.isBillingLoading,
     availablePaidPlans,
+    availablePaymentMethods,
     isCheckoutPresented,
     phase,
+    selectedPaymentMethod,
     selectedPlan,
     subscribe,
   ]);
@@ -264,6 +282,11 @@ export function SubscriptionH5Sheet({
         if (!availablePaidPlans.some((plan) => plan.id === command.planId)) return;
         selectPlan(command.planId);
         break;
+      case 'select_payment_method':
+        if (isCheckoutPresented) return;
+        if (!availablePaymentMethods?.some((method) => method.id === command.paymentMethod)) return;
+        actionProps?.onSelectPaymentMethod?.(command.paymentMethod);
+        break;
       case 'sign_in': {
         if (
           isCheckoutPresented ||
@@ -287,9 +310,28 @@ export function SubscriptionH5Sheet({
           ? availablePaidPlans.find((plan) => plan.id === command.planId)
           : selectedPlan;
         if (!requestedPlan) return;
-        if (requestedPlan.id !== selectedPlan?.id) {
-          pendingSubscribe.current = { planId: requestedPlan.id, agreed: command.agreed };
-          selectPlan(requestedPlan.id);
+        const requestedPaymentMethod = command.paymentMethod;
+        if (
+          requestedPaymentMethod &&
+          !availablePaymentMethods?.some((method) => method.id === requestedPaymentMethod)
+        ) {
+          return;
+        }
+        const needsPlanChange = requestedPlan.id !== selectedPlan?.id;
+        const needsPaymentMethodChange = Boolean(
+          requestedPaymentMethod && requestedPaymentMethod !== selectedPaymentMethod,
+        );
+        if (needsPaymentMethodChange && !actionProps?.onSelectPaymentMethod) return;
+        if (needsPlanChange || needsPaymentMethodChange) {
+          pendingSubscribe.current = {
+            planId: requestedPlan.id,
+            ...(requestedPaymentMethod ? { paymentMethod: requestedPaymentMethod } : {}),
+            agreed: command.agreed,
+          };
+          if (needsPlanChange) selectPlan(requestedPlan.id);
+          if (needsPaymentMethodChange && requestedPaymentMethod) {
+            actionProps?.onSelectPaymentMethod?.(requestedPaymentMethod);
+          }
           return;
         }
         pendingSubscribe.current = null;
