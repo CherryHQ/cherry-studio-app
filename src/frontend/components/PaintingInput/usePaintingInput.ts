@@ -29,8 +29,8 @@ import {
   PaintingGenerationError,
 } from '@/shared/utils/paintingGenerationStrategy';
 
-import type { PaintingInputSubmission, PaintingPromptPreparation } from './PaintingInput';
 import { usePaintingInputSession } from './PaintingInputProvider';
+import type { PaintingInputSubmission, PaintingPromptPreparation } from './types';
 
 const selectHasNonEmptyDraft = (draft: string) => draft.trim().length > 0;
 

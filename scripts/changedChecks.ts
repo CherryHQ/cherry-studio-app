@@ -346,10 +346,10 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     matches: (file) =>
       [
         'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
-        'src/frontend/appShell/sidebar/components/Sidebar.tsx',
-        'src/frontend/appShell/sidebar/components/SidebarRecents.tsx',
-        'src/frontend/appShell/sidebar/components/SidebarDesktopSource.tsx',
-        'src/frontend/appShell/sidebar/components/SidebarConversationList.tsx',
+        'src/frontend/appShell/sidebar/components/Sidebar/index.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarRecents/index.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarDesktopSource/index.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarConversationList/index.tsx',
       ].includes(file),
     tests: ['src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts'],
   },
@@ -1261,7 +1261,6 @@ export function planChangedChecks(
           p.startsWith('src/shared/contracts/') ||
           p === 'src/backend/services/backup/backupResources.ts' ||
           p === 'src/backend/services/backup/backupFormat.ts' ||
-          p === 'src/frontend/components/Message/parts/artifactRegistry.tsx' ||
           p === 'src/frontend/components/Message/parts/tools/builtInTool/definitions.ts' ||
           p === 'src/frontend/components/FileEntryPreview/utils/fileEntryPresentation.ts' ||
           p.startsWith('src/frontend/appShell/navigationShell/') ||

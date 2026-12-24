@@ -1031,11 +1031,11 @@ describe('ordinary PR contract checks', () => {
       ],
     ],
     [
-      'src/frontend/appShell/sidebar/components/SidebarRecents.tsx',
+      'src/frontend/appShell/sidebar/components/SidebarRecents/index.tsx',
       ['src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts'],
     ],
     [
-      'src/frontend/appShell/sidebar/components/SidebarDesktopSource.tsx',
+      'src/frontend/appShell/sidebar/components/SidebarDesktopSource/index.tsx',
       ['src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts'],
     ],
   ])('selects performance contracts on ordinary PRs for %s', (file, expectedTests) => {

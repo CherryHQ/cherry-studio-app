@@ -35,6 +35,7 @@ const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
   ['src/frontend/hooks/probe.ts', "import '../features/plugin';"],
   ['src/frontend/features/chat/probe.ts', "import '@/frontend/data/DataApiProvider';"],
   ['src/frontend/hooks/probe.ts', "import '../data/DataApiProvider';"],
+  ['src/frontend/hooks/probe.ts', "import '../data/BackendProvider';"],
   ['src/frontend/hooks/probe.ts', "void import('@/frontend/data/DataApiProvider');"],
   [
     'src/frontend/features/settings/probe.ts',
@@ -54,18 +55,15 @@ const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     'src/frontend/appShell/header/probe.ts',
-    "import '@/frontend/components/AgentEditor/AgentEditor';",
+    "import '@/frontend/components/AgentEditor/components/AgentToolsSection';",
   ],
   [
     'src/frontend/appShell/sidebar/probe.ts',
-    "import '@/frontend/appShell/navigationShell/navRouteManifest';",
+    "import '@/frontend/appShell/navigationShell/manifest';",
   ],
   ['src/frontend/features/more/probe.ts', "import '@/frontend/appShell/navigationShell/dockTabs';"],
   ['src/app/probe.ts', "import '@/frontend/appShell/navigationShell/FloatingNavDock';"],
-  [
-    'src/bootstrap/runtime/probe.ts',
-    "import '@/frontend/appShell/navigationShell/navRouteManifest';",
-  ],
+  ['src/bootstrap/runtime/probe.ts', "import '@/frontend/appShell/navigationShell/manifest';"],
   ['src/shared/utils/probe.ts', "import '../../frontend/data';"],
   ['src/shared/miniApp/probe.ts', "import 'react-native';"],
   ['src/shared/featureGuide/probe.ts', "import 'react';"],
@@ -534,11 +532,11 @@ const oxlintRegressionCases = {
   ] as const,
   tsExtensionAliasZone: [
     'src/frontend/features/chat/probeExtAlias.ts',
-    "import type { NavTabId } from '@/frontend/appShell/navigationShell/navRouteManifest.js'; export type ProbeTab = NavTabId;",
+    "import type { NavTabId } from '@/frontend/appShell/navigationShell/manifest/index.js'; export type ProbeTab = NavTabId;",
   ] as const,
   tsxExtensionAliasZone: [
     'src/frontend/features/chat/probeJsxExtAlias.ts',
-    "import type { NavTabId } from '@/frontend/appShell/navigationShell/navRouteManifest.jsx'; export type ProbeTab = NavTabId;",
+    "import type { NavTabId } from '@/frontend/appShell/navigationShell/manifest/index.jsx'; export type ProbeTab = NavTabId;",
   ] as const,
   tsImportTypePi: [
     'src/backend/ai/agent/runtime/probeImportType.ts',
@@ -901,6 +899,12 @@ function unrelated(notifications, PermissionsAndroid) {
 }`,
     'no-direct-system-prompt',
     0,
+  ],
+  [
+    'src/frontend/components/AgentEditor/components/probe.ts',
+    "import '..'; import type { AgentEditor } from '@/frontend/components/AgentEditor';",
+    'no-self-index',
+    2,
   ],
   [
     'src/frontend/components/ModelPicker/helpers/probe.ts',

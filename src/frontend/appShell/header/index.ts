@@ -6,7 +6,7 @@ export {
 } from './components/HeaderActionGroup/HeaderActionGroup';
 export { HeaderChrome } from './components/HeaderChrome';
 export { headerScreenOptions } from './headerScreenOptions';
-export { MainHeader } from './MainHeader/MainHeader';
+export { MainHeader } from './MainHeader';
 export { UnifiedAgentPicker } from './MainHeader/UnifiedAgentPicker';
 export {
   RouteHeader,

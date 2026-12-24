@@ -68,7 +68,7 @@ rounded corners for compact layouts and forms. Use `variant="destructive"` for d
 For product lists, compare [a catalog](../../src/frontend/features/marketplace/components/MarketplaceList.tsx)
 and [a directory](../../src/frontend/features/settings/provider/ProviderListScreen.tsx).
 Use the app's `InlineSearch` for screen-level search. In a drawer use `Drawer.Button` so dragging
-can cancel the tap. For [custom rows](../../src/frontend/components/FileEntryPreview/FileEntryImage.tsx),
+can cancel the tap. For [custom rows](../../src/frontend/components/FileEntryPreview/FileEntryImage/index.tsx),
 keep hit testing on the outer target and scale the content. Keep gesture-specific targets where
 [cancellation depends on the recognizer](./interaction-and-gesture-arbitration.md).
 

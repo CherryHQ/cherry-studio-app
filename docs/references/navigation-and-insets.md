@@ -6,7 +6,7 @@ edge-to-edge layout, and safe-area/inset strategy. Terms follow
 
 ## Principles
 
-- The [route manifest](../../src/frontend/appShell/navigationShell/navRouteManifest.ts) declares static
+- The [route manifest](../../src/frontend/appShell/navigationShell/manifest/index.ts) declares static
   screen order for both platforms and the wide rail. Settings belongs to the drawer. Chat and Agents
   stay outside the More grid. Keep saved pin IDs and their migrations in preferences. Dynamic MiniApp
   pins resolve to the existing MiniApps route through `dockTabs.ts`.

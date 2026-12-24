@@ -7,7 +7,7 @@ Status: **implemented; typecheck, unit tests, and device verification pending**.
 Cherry Mobile already has two distinct surfaces at the edges of installation and update lifecycles:
 
 - **First-use setup onboarding** ([Onboarding README](../../src/frontend/features/onboarding/README.md)) opens fresh installations into a single-screen hero login with an inline privacy policy checkbox, account sign-in, an optional custom BYOK provider setup entry, a private-deployment toggle, and **Set up later** before entering the main app (device permissions and background run guidance are handled on-demand outside onboarding).
-- **Pre-update release dialog** ([AppUpdateDialog](../../src/frontend/appShell/appUpdate/AppUpdateDialog.tsx)) renders Markdown `ReleaseNotes` before the user downloads or installs an update.
+- **Pre-update release dialog** ([AppUpdateDialog](../../src/frontend/appShell/appUpdate/AppUpdateDialog/index.tsx)) renders Markdown `ReleaseNotes` before the user downloads or installs an update.
 
 Neither surface teaches users where key controls live inside the main interface after onboarding finishes, or highlights newly shipped capabilities after a formal app release update (including silent App Store / Google Play background updates where users never saw `AppUpdateDialog`). OTA updates are intentionally excluded from automatic guide triggering.
 
@@ -20,7 +20,7 @@ This design fills that gap with a **single unified, code-first guide engine** su
 
 ### Explicit Non-Goals
 
-- **No post-update "What's New" summary sheet or modal.** Pre-update release notes already live in [AppUpdateDialog](../../src/frontend/appShell/appUpdate/AppUpdateDialog.tsx). Pointing users directly at the real interactive control is lower friction and stays automatically accurate across themes, font scaling, and UI refactors.
+- **No post-update "What's New" summary sheet or modal.** Pre-update release notes already live in [AppUpdateDialog](../../src/frontend/appShell/appUpdate/AppUpdateDialog/index.tsx). Pointing users directly at the real interactive control is lower friction and stays automatically accurate across themes, font scaling, and UI refactors.
 - **No GIFs, Lottie animations, or static feature-tour screenshots.** Every guide renders live tokens and localized copy anchored to actual UI controls.
 - **No third-party tour UI library** (such as `react-native-copilot`, `react-native-spotlight-tour`, or `rn-tourguide`). Cherry Mobile runs React Native `0.88.1` (New Architecture / Fabric) with `react-native-reanimated` `4.7.1`, `react-native-svg`, `uniwind`, and strict token enforcement in [Design Spec](../../DESIGN.md). Legacy tour packages rely on layout-mutating HOCs, JS-driven animations, or unmaintained Fabric measurement paths, and cannot satisfy `pnpm design:check`.
 - **No remote CMS or dynamic script execution** in the initial design. Guide definitions are typed, compile-time catalogs shipped with the bundle and translated across all locales alongside the feature they describe.

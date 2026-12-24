@@ -206,9 +206,12 @@ const aliasRoots = (roots: readonly string[]) =>
 const frontendPublicSurfaceZones = [
   {
     target: ['src/app', 'src/frontend/!(data)/**/!(*.test).{ts,tsx}'],
-    from: 'src/frontend/data/DataApiProvider.tsx',
+    from: [
+      'src/frontend/data/DataApiProvider/index.tsx',
+      'src/frontend/data/BackendProvider/index.tsx',
+    ],
     message:
-      'Use useApiClient from @/frontend/data for imperative resource work; DataApiProvider is the private injection boundary.',
+      'Import useApiClient and useBackendModule from @/frontend/data. Bootstrap owns provider injection.',
   },
   {
     target: [
@@ -231,7 +234,6 @@ const frontendPublicSurfaceZones = [
       'src/frontend/components/!(AgentEditor)/**/*',
     ],
     from: [
-      'src/frontend/components/AgentEditor/AgentEditor.tsx',
       'src/frontend/components/AgentEditor/components',
       'src/frontend/components/AgentEditor/hooks',
       'src/frontend/components/AgentEditor/utils',
@@ -707,8 +709,8 @@ export function createOxlintConfig(options?: {
       {
         files: [
           'src/frontend/appShell/conversation/__tests__/ConversationSourceBoundary.test.tsx',
-          'src/frontend/appShell/sidebar/components/SidebarRecents.tsx',
-          'src/frontend/appShell/sidebar/components/SidebarDesktopSource.tsx',
+          'src/frontend/appShell/sidebar/components/SidebarRecents/index.tsx',
+          'src/frontend/appShell/sidebar/components/SidebarDesktopSource/index.tsx',
           'src/frontend/features/chat/remote/RemoteChatScreen.tsx',
         ],
         rules: {

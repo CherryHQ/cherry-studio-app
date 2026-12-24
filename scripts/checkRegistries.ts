@@ -8,7 +8,7 @@ import {
   NAV_ROUTE_MANIFEST,
   MORE_MODULE_IDS,
   WIDE_RAIL_DESTINATIONS,
-} from '../src/frontend/appShell/navigationShell/navRouteManifest.ts';
+} from '../src/frontend/appShell/navigationShell/manifest/index.ts';
 import { BUILT_IN_TOOL_TITLE_KEYS } from '../src/shared/data/builtInTools/titles.ts';
 
 const ROOT = process.cwd();

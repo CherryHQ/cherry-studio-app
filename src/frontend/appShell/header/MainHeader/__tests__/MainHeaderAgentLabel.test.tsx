@@ -6,7 +6,7 @@ import { NavigationShellContext } from '@/frontend/appShell/navigationShell/stat
 import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
 import type { Agent } from '@/shared/data/types/agent';
 
-import { MainHeader } from '../MainHeader';
+import { MainHeader } from '..';
 import { MainHeaderAgentLabel, useMainHeaderAgent } from '../MainHeaderAgentLabel';
 
 const mockPush = jest.fn();

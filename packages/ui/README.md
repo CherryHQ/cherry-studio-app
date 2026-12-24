@@ -776,7 +776,7 @@ composed content. Callers do not need an Expo UI `Host`. The visually compact `x
 8-point hit slop by default so its effective touch target remains usable.
 
 `TactilePressable` adds Button's press scale and spring recovery to a custom surface. It keeps
-the [product caller](../../src/frontend/components/FileEntryPreview/FileEntryImage.tsx) responsible
+the [product caller](../../src/frontend/components/FileEntryPreview/FileEntryImage/index.tsx) responsible
 for the action, accessibility and content. Inside CherryUI, the outer React Native `Pressable`
 owns `hitSlop`. Keep placement, `active:`,
 and `disabled:` classes on `className`. Put row direction, child alignment, gaps, and the surface
