@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBackendModule, useMultiplePreferences } from '@/frontend/data';
+import { queryKeys, useBackendModule, useMultiplePreferences } from '@/frontend/data';
 import type {
   RealtimeAudioRoute,
   RealtimeNoiseReduction,
@@ -49,7 +49,7 @@ export function RealtimeCallSettings({
     ? getRealtimeCapabilities(model.vendor, parseUniqueModelId(model.value).modelId)
     : undefined;
   const voices = useQuery({
-    queryKey: ['voice', 'realtime-voices', modelId],
+    queryKey: queryKeys.voice.realtimeVoices(modelId),
     queryFn: ({ signal }) =>
       modelId ? voice.listVoices(modelId, { capability: 'realtime', signal }) : [],
     enabled: !!model,

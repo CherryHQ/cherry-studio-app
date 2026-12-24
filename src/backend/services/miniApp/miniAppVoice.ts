@@ -1,5 +1,6 @@
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import type { VoiceModule, VoiceSelectionId } from '@/shared/contracts/voice';
+import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
   MiniAppError,
   type MiniAppCapabilityMethod,
@@ -27,6 +28,12 @@ export type MiniAppVoicePort = {
     signal: AbortSignal,
   ): Promise<{ text: string; durationSeconds: number }>;
 };
+
+function externalVoiceServiceLabel(engine: VoiceSelectionId): string | null {
+  if (engine === 'deepseek') return 'DeepSeek';
+  if (isUniqueModelId(engine)) return parseUniqueModelId(engine).providerId;
+  return null;
+}
 
 export class MiniAppVoice {
   private dictation?: { key: string; stop(): void };
@@ -85,7 +92,7 @@ export class MiniAppVoice {
         linked.signal.throwIfAborted();
         if (!engine)
           throw new MiniAppError('Unavailable', 'The selected voice engine is not ready.');
-        await confirm(method, engine === 'deepseek' ? 'DeepSeek' : engine);
+        await confirm(method, externalVoiceServiceLabel(engine) ?? engine);
         linked.signal.throwIfAborted();
         if (voice.getActivity().kind !== 'idle')
           throw new MiniAppError('Unavailable', 'Another voice operation is running.');
@@ -121,7 +128,8 @@ export class MiniAppVoice {
         !isAudioMediaType(resolveAudioImportMediaType(params.name)))
     )
       throw new MiniAppError('InvalidArgument', 'Expected a private audio filename.');
-    if (engine === 'deepseek') await confirm(method, 'DeepSeek');
+    const externalService = externalVoiceServiceLabel(engine);
+    if (externalService) await confirm(method, externalService);
     signal.throwIfAborted();
     if (voice.getActivity().kind !== 'idle')
       throw new MiniAppError('Unavailable', 'Another voice operation is running.');

@@ -26,6 +26,7 @@ let mockPrefs = {
 const mockSave = jest.fn(async () => {});
 const mockListVoices = jest.fn(async () => [{ id: 'marin', name: 'Marin' }]);
 jest.mock('@/frontend/data', () => ({
+  queryKeys: jest.requireActual('@/frontend/data/queryKeys').queryKeys,
   useBackendModule: () => ({ listVoices: mockListVoices }),
   useMultiplePreferences: () => [mockPrefs, mockSave],
 }));

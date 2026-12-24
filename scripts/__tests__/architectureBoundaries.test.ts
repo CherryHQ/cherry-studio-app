@@ -235,6 +235,16 @@ const httpCases = [
     null,
   ],
   [
+    'src/backend/services/voice/cloudVoiceAdapters.ts',
+    "import { fetch as send } from 'expo/fetch';",
+    null,
+  ],
+  [
+    'src/backend/services/voice/realtimeVoiceController.ts',
+    "import { fetch as send } from 'expo/fetch';",
+    'createFetchBridge',
+  ],
+  [
     'src/backend/ai/generation/providerConfig.ts',
     'const send = runtime.fetch ?? globalThis.fetch;',
     null,
