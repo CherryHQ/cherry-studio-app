@@ -3,7 +3,7 @@ import type { FetchFunction } from '@ai-sdk/provider-utils';
 
 import { createCompatibleTextModels } from '../createCompatibleProvider';
 import { createImageGenerationModel, type ImageGenerationTransport } from '../imageGenerationModel';
-import { createModelscopeTransport, DEFAULT_MODELSCOPE_BASE_URL } from './modelscopeTransport';
+import { createModelscopeTransport, DEFAULT_MODELSCOPE_BASE_URL } from './transport';
 
 export const MODELSCOPE_PROVIDER_NAME = 'modelscope' as const;
 

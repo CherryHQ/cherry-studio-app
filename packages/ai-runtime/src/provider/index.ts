@@ -21,40 +21,31 @@ export {
   COPILOT_PLUGIN_VERSION,
   COPILOT_USER_AGENT,
 } from './constants';
-export { createAihubmixFluxTransport } from './custom/aihubmix/aihubmixFlux';
-export type {
-  AihubmixFluxTransport,
-  AihubmixFluxTransportSettings,
-} from './custom/aihubmix/aihubmixFlux';
-export { createAihubmixImageModel } from './custom/aihubmix/aihubmixImageModel';
-export type { CreateAihubmixImageModelOptions } from './custom/aihubmix/aihubmixImageModel';
-export { AIHUBMIX_PROVIDER_NAME, createAihubmix } from './custom/aihubmix/aihubmixProvider';
-export type {
-  AihubmixProvider,
-  AihubmixProviderSettings,
-} from './custom/aihubmix/aihubmixProvider';
+export { createAihubmixFluxTransport } from './custom/aihubmix/flux';
+export type { AihubmixFluxTransport, AihubmixFluxTransportSettings } from './custom/aihubmix/flux';
+export { createAihubmixImageModel } from './custom/aihubmix/imageModel';
+export type { CreateAihubmixImageModelOptions } from './custom/aihubmix/imageModel';
+export { AIHUBMIX_PROVIDER_NAME, createAihubmix } from './custom/aihubmix';
+export type { AihubmixProvider, AihubmixProviderSettings } from './custom/aihubmix';
 export {
   resolveAihubmixChatFamily,
   resolveAihubmixChatRoute,
   resolveAihubmixEndpointType,
-} from './custom/aihubmix/aihubmixRouting';
-export type { AihubmixChatFamily, AihubmixChatRoute } from './custom/aihubmix/aihubmixRouting';
+} from './custom/aihubmix/routing';
+export type { AihubmixChatFamily, AihubmixChatRoute } from './custom/aihubmix/routing';
 export {
   DASHSCOPE_PROVIDER_NAME,
   buildDashScopeTransport,
   createDashScopeProvider,
-} from './custom/dashscope/dashscopeProvider';
-export type {
-  DashScopeProvider,
-  DashScopeProviderSettings,
-} from './custom/dashscope/dashscopeProvider';
+} from './custom/dashscope';
+export type { DashScopeProvider, DashScopeProviderSettings } from './custom/dashscope';
 export {
   DEFAULT_DASHSCOPE_IMAGE_BASE_URL,
   DashScopeApiError,
   DashScopeTaskFailedError,
   createDashScopeTransport,
   isDashScopeImageDescriptorSupported,
-} from './custom/dashscope/dashscopeTransport';
+} from './custom/dashscope/transport';
 export type {
   DashScopeModelDescriptor,
   DashScopeProviderParams,
@@ -62,38 +53,38 @@ export type {
   DashScopeTaskStatus,
   DashScopeTransport,
   DashScopeTransportSettings,
-} from './custom/dashscope/dashscopeTransport';
-export { appendDashScopeWebExtractor } from './custom/dashscope/dashscopeWebExtractor';
+} from './custom/dashscope/transport';
+export { appendDashScopeWebExtractor } from './custom/dashscope/webExtractor';
 export {
   DMXAPI_PROVIDER_NAME,
   buildDmxapiTransport,
   createDmxapiProvider,
   dmxapiUsesCustomTransport,
-} from './custom/dmxapi/dmxapiProvider';
-export type { DmxapiProvider, DmxapiProviderSettings } from './custom/dmxapi/dmxapiProvider';
+} from './custom/dmxapi';
+export type { DmxapiProvider, DmxapiProviderSettings } from './custom/dmxapi';
 export {
   resolveDmxapiChatFamily,
   resolveDmxapiChatRoute,
   resolveDmxapiEndpointType,
-} from './custom/dmxapi/dmxapiRouting';
-export type { DmxapiChatFamily, DmxapiChatRoute } from './custom/dmxapi/dmxapiRouting';
+} from './custom/dmxapi/routing';
+export type { DmxapiChatFamily, DmxapiChatRoute } from './custom/dmxapi/routing';
 export {
   DEFAULT_DMXAPI_BASE_URL,
   createDmxapiTransport,
   resolveDmxapiFamily,
-} from './custom/dmxapi/dmxapiTransport';
+} from './custom/dmxapi/transport';
 export type {
   DmxapiFamily,
   DmxapiProviderParams,
   DmxapiTransport,
   DmxapiTransportSettings,
-} from './custom/dmxapi/dmxapiTransport';
+} from './custom/dmxapi/transport';
 export {
   createGatewayGeminiImageModel,
   isGatewayGeminiImageModel,
-} from './custom/gateway/gatewayImageModel';
-export { createGatewayWithImageModel } from './custom/gateway/gatewayProvider';
-export type { GatewayProviderSettings } from './custom/gateway/gatewayProvider';
+} from './custom/gateway/imageModel';
+export { createGatewayWithImageModel } from './custom/gateway';
+export type { GatewayProviderSettings } from './custom/gateway';
 export { createImageGenerationModel } from './custom/imageGenerationModel';
 export type {
   CreateImageGenerationModelOptions,
@@ -108,58 +99,47 @@ export {
 } from './custom/imageTransportRegistry';
 export { MinimaxImageModel } from './custom/minimax/MinimaxImageModel';
 export type { MinimaxImageModelConfig } from './custom/minimax/MinimaxImageModel';
-export { isMinimaxH3ImageModel } from './custom/minimax/minimaxH3Image';
-export { MINIMAX_PROVIDER_NAME, createMinimaxProvider } from './custom/minimax/minimaxProvider';
-export type { MinimaxProvider, MinimaxProviderSettings } from './custom/minimax/minimaxProvider';
+export { isMinimaxH3ImageModel } from './custom/minimax/h3Image';
+export { MINIMAX_PROVIDER_NAME, createMinimaxProvider } from './custom/minimax';
+export type { MinimaxProvider, MinimaxProviderSettings } from './custom/minimax';
 export {
   MODELSCOPE_PROVIDER_NAME,
   buildModelscopeTransport,
   createModelscopeProvider,
-} from './custom/modelscope/modelscopeProvider';
-export type {
-  ModelscopeProvider,
-  ModelscopeProviderSettings,
-} from './custom/modelscope/modelscopeProvider';
+} from './custom/modelscope';
+export type { ModelscopeProvider, ModelscopeProviderSettings } from './custom/modelscope';
 export {
   DEFAULT_MODELSCOPE_BASE_URL,
   ModelscopeApiError,
   ModelscopeTaskFailedError,
   createModelscopeTransport,
-} from './custom/modelscope/modelscopeTransport';
+} from './custom/modelscope/transport';
 export type {
   ModelscopeTaskResult,
   ModelscopeTaskStatus,
   ModelscopeTransport,
   ModelscopeTransportSettings,
-} from './custom/modelscope/modelscopeTransport';
-export { MOONSHOT_PROVIDER_NAME, createMoonshotProvider } from './custom/moonshotProvider';
-export type { MoonshotProvider, MoonshotProviderSettings } from './custom/moonshotProvider';
-export { NEWAPI_PROVIDER_NAME, createNewApi } from './custom/newapiProvider';
-export type {
-  NewApiEndpointType,
-  NewApiProvider,
-  NewApiProviderSettings,
-} from './custom/newapiProvider';
-export { OLLAMA_PROVIDER_NAME, createOllamaWithImageModel } from './custom/ollama/ollamaProvider';
-export { createOllamaTransport } from './custom/ollama/ollamaTransport';
-export type { OllamaTransport, OllamaTransportSettings } from './custom/ollama/ollamaTransport';
-export { OVMS_PROVIDER_NAME, createOvmsProvider } from './custom/ovms/ovmsProvider';
-export type { OvmsProvider, OvmsProviderSettings } from './custom/ovms/ovmsProvider';
-export { DEFAULT_OVMS_BASE_URL, createOvmsTransport } from './custom/ovms/ovmsTransport';
-export type { OvmsTransport, OvmsTransportSettings } from './custom/ovms/ovmsTransport';
-export {
-  PPIO_PROVIDER_NAME,
-  buildPpioTransport,
-  createPpioProvider,
-} from './custom/ppio/ppioProvider';
-export type { PpioProvider, PpioProviderSettings } from './custom/ppio/ppioProvider';
+} from './custom/modelscope/transport';
+export { MOONSHOT_PROVIDER_NAME, createMoonshotProvider } from './custom/moonshot';
+export type { MoonshotProvider, MoonshotProviderSettings } from './custom/moonshot';
+export { NEWAPI_PROVIDER_NAME, createNewApi } from './custom/newapi';
+export type { NewApiEndpointType, NewApiProvider, NewApiProviderSettings } from './custom/newapi';
+export { OLLAMA_PROVIDER_NAME, createOllamaWithImageModel } from './custom/ollama';
+export { createOllamaTransport } from './custom/ollama/transport';
+export type { OllamaTransport, OllamaTransportSettings } from './custom/ollama/transport';
+export { OVMS_PROVIDER_NAME, createOvmsProvider } from './custom/ovms';
+export type { OvmsProvider, OvmsProviderSettings } from './custom/ovms';
+export { DEFAULT_OVMS_BASE_URL, createOvmsTransport } from './custom/ovms/transport';
+export type { OvmsTransport, OvmsTransportSettings } from './custom/ovms/transport';
+export { PPIO_PROVIDER_NAME, buildPpioTransport, createPpioProvider } from './custom/ppio';
+export type { PpioProvider, PpioProviderSettings } from './custom/ppio';
 export {
   DEFAULT_PPIO_BASE_URL,
   PpioApiError,
   PpioTaskFailedError,
   createPpioTransport,
   isPpioImageDescriptorSupported,
-} from './custom/ppio/ppioTransport';
+} from './custom/ppio/transport';
 export type {
   PpioModelDescriptor,
   PpioProviderParams,
@@ -168,12 +148,12 @@ export type {
   PpioTaskStatus,
   PpioTransport,
   PpioTransportSettings,
-} from './custom/ppio/ppioTransport';
+} from './custom/ppio/transport';
 export { readErrorMessage } from './custom/readErrorMessage';
 export { SiliconImageModel, createSiliconImageModel } from './custom/silicon/SiliconImageModel';
 export type { SiliconImageModelConfig } from './custom/silicon/SiliconImageModel';
-export { SILICON_PROVIDER_NAME, createSiliconProvider } from './custom/silicon/siliconProvider';
-export type { SiliconProvider, SiliconProviderSettings } from './custom/silicon/siliconProvider';
+export { SILICON_PROVIDER_NAME, createSiliconProvider } from './custom/silicon';
+export type { SiliconProvider, SiliconProviderSettings } from './custom/silicon';
 export {
   createAbortError,
   createImageRequestDeadline,
@@ -185,7 +165,7 @@ export {
   uint8ToBase64,
   waitWithSignal,
 } from './custom/transportUtils';
-export { buildImageRequest, buildVendorProviderOptions } from './custom/wire/buildImageRequest';
+export { buildImageRequest, buildVendorProviderOptions } from './custom/wire';
 export {
   AIHUBMIX_WIRE_PROFILE,
   DASHSCOPE_WIRE_PROFILE,
@@ -203,10 +183,10 @@ export {
   WIRE_REGISTRY,
 } from './custom/wire/wireProfile';
 export type { WireProfile, WireRegistration, WireRule } from './custom/wire/wireProfile';
-export { ZHIPU_PROVIDER_NAME, createZhipuProvider } from './custom/zhipuProvider';
-export type { ZhipuProvider, ZhipuProviderSettings } from './custom/zhipuProvider';
-export { createDeepseekDsmlParser, DeepseekDsmlError } from './deepseek-dsml';
-export type { DeepseekDsmlCall, DeepseekDsmlPart } from './deepseek-dsml';
+export { ZHIPU_PROVIDER_NAME, createZhipuProvider } from './custom/zhipu';
+export type { ZhipuProvider, ZhipuProviderSettings } from './custom/zhipu';
+export { createDeepseekDsmlParser, DeepseekDsmlError } from './deepseekDsml';
+export type { DeepseekDsmlCall, DeepseekDsmlPart } from './deepseekDsml';
 export { emitProviderRuntimeDiagnostic } from './diagnostics';
 export type { ProviderRuntimeDiagnostic, ProviderRuntimeDiagnostics } from './diagnostics';
 export {
@@ -245,8 +225,8 @@ export {
   VoyageExtension,
   ZhipuExtension,
   extensions,
-} from './extensions';
-export { registerProviderExtensions } from './factory';
+} from './registry/definitions';
+export { registerProviderExtensions } from './registry';
 export { resolveGatewayRoute } from './gatewayRouting';
 export type { GatewayModelRoute } from './gatewayRouting';
 export {
@@ -284,7 +264,7 @@ export {
   TogetherModelsResponseSchema,
   VercelGatewayModelsResponseSchema,
   VertexPublisherModelsResponseSchema,
-} from './listModelsSchemas';
+} from './listModels/schemas';
 export {
   getVertexImageModelMetadata,
   isVertexMaasModelId,

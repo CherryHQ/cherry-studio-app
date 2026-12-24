@@ -4,7 +4,7 @@ import {
   type CompatibleProvider,
   type CompatibleProviderSettings,
   createCompatibleProvider,
-} from './createCompatibleProvider';
+} from '../createCompatibleProvider';
 
 export const ZHIPU_PROVIDER_NAME = 'zhipu' as const;
 

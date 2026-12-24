@@ -5,7 +5,7 @@
  */
 import { createGateway, type GatewayProvider, type GatewayProviderSettings } from '@ai-sdk/gateway';
 
-import { createGatewayGeminiImageModel, isGatewayGeminiImageModel } from './gatewayImageModel';
+import { createGatewayGeminiImageModel, isGatewayGeminiImageModel } from './imageModel';
 
 export type { GatewayProviderSettings };
 

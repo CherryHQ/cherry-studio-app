@@ -1,7 +1,7 @@
 import { ENDPOINT_TYPE } from '@cherrystudio/universal/data/types/model';
 import { describe, expect, it } from 'vitest';
 
-import { resolveDmxapiChatFamily, resolveDmxapiChatRoute } from '../dmxapi/dmxapiRouting';
+import { resolveDmxapiChatFamily, resolveDmxapiChatRoute } from '../dmxapi/routing';
 
 describe('resolveDmxapiChatFamily', () => {
   it.each([

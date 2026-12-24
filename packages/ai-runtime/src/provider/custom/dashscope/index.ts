@@ -12,7 +12,7 @@ import { normalizeModelId } from '@cherrystudio/provider-registry';
 
 import { createCompatibleTextModels } from '../createCompatibleProvider';
 import { createImageGenerationModel, type ImageGenerationTransport } from '../imageGenerationModel';
-import { createDashScopeTransport, DEFAULT_DASHSCOPE_IMAGE_BASE_URL } from './dashscopeTransport';
+import { createDashScopeTransport, DEFAULT_DASHSCOPE_IMAGE_BASE_URL } from './transport';
 
 export const DASHSCOPE_PROVIDER_NAME = 'dashscope' as const;
 

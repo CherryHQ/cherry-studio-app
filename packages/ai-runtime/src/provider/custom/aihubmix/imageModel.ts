@@ -32,8 +32,8 @@ import {
   type AihubmixImageTaskResult,
   recoverAihubmixLegacyEdit,
   submitAihubmixImage,
-} from './aihubmixAsyncImages';
-import { createAihubmixFluxTransport } from './aihubmixFlux';
+} from './asyncImages';
+import { createAihubmixFluxTransport } from './flux';
 
 const AIHUBMIX_IMAGE_PROVIDER = 'aihubmix.image' as const;
 const AIHUBMIX_GOOGLE_PROVIDER = 'aihubmix.google' as const;

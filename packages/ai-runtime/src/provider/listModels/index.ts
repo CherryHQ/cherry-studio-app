@@ -30,21 +30,14 @@ import {
   formatApiHost,
   getBaseUrl,
   withoutTrailingApiVersion,
-} from '../utils/provider';
-import { COPILOT_DEFAULT_HEADERS } from './constants';
+} from '../../utils/provider';
+import { COPILOT_DEFAULT_HEADERS } from '../constants';
 import {
   emitProviderRuntimeDiagnostic,
   type ProviderRuntimeDiagnostic,
   type ProviderRuntimeDiagnostics,
-} from './diagnostics';
-import {
-  createVertexModelListRequest,
-  DEFAULT_VERTEX_MODEL_PUBLISHERS,
-  getVertexModelId,
-  getVertexModelPublisher,
-  isSupportedVertexPublisherModel,
-  type VertexModelListContext,
-} from './listModels/vertex';
+} from '../diagnostics';
+import { getVertexImageModelMetadata, isVertexMaasModelId, isVertexProvider } from '../vertex';
 import {
   AIHubMixModelsResponseSchema,
   AnthropicModelsResponseSchema,
@@ -65,8 +58,15 @@ import {
   TogetherModelsResponseSchema,
   VercelGatewayModelsResponseSchema,
   VertexPublisherModelsResponseSchema,
-} from './listModelsSchemas';
-import { getVertexImageModelMetadata, isVertexMaasModelId, isVertexProvider } from './vertex';
+} from './schemas';
+import {
+  createVertexModelListRequest,
+  DEFAULT_VERTEX_MODEL_PUBLISHERS,
+  getVertexModelId,
+  getVertexModelPublisher,
+  isSupportedVertexPublisherModel,
+  type VertexModelListContext,
+} from './vertex';
 
 // ── Types ──
 

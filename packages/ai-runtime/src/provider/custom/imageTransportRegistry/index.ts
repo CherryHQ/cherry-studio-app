@@ -2,32 +2,28 @@ import {
   buildDashScopeTransport,
   DASHSCOPE_PROVIDER_NAME,
   type DashScopeProviderSettings,
-} from './dashscope/dashscopeProvider';
-import { isDashScopeImageDescriptorSupported } from './dashscope/dashscopeTransport';
+} from '../dashscope';
+import { isDashScopeImageDescriptorSupported } from '../dashscope/transport';
 import {
   buildDmxapiTransport,
   DMXAPI_PROVIDER_NAME,
   type DmxapiProviderSettings,
   dmxapiUsesCustomTransport,
-} from './dmxapi/dmxapiProvider';
-import type { ImageGenerationTransport, ImageTransportDescriptor } from './imageGenerationModel';
+} from '../dmxapi';
+import type { ImageGenerationTransport, ImageTransportDescriptor } from '../imageGenerationModel';
 import {
   buildModelscopeTransport,
   MODELSCOPE_PROVIDER_NAME,
   type ModelscopeProviderSettings,
-} from './modelscope/modelscopeProvider';
-import {
-  buildPpioTransport,
-  PPIO_PROVIDER_NAME,
-  type PpioProviderSettings,
-} from './ppio/ppioProvider';
-import { isPpioImageDescriptorSupported } from './ppio/ppioTransport';
+} from '../modelscope';
+import { buildPpioTransport, PPIO_PROVIDER_NAME, type PpioProviderSettings } from '../ppio';
+import { isPpioImageDescriptorSupported } from '../ppio/transport';
 import {
   buildTokenhubTransport,
   TOKENHUB_PROVIDER_NAME,
   type TokenhubProviderSettings,
-} from './tokenhub/tokenhub-provider';
-import { isTokenhubImageDescriptorSupported } from './tokenhub/tokenhub-transport';
+} from '../tokenhub';
+import { isTokenhubImageDescriptorSupported } from '../tokenhub/transport';
 
 /**
  * Resolve a poll-capable image transport for a custom provider. The side-effect
