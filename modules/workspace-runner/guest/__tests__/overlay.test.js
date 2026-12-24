@@ -92,3 +92,18 @@ test('a second failed range does not expose a partially updated block map', asyn
   const records = await store.getBlocks([0, 128]);
   assert.deepEqual(records, new Map([[0, block(9)]]));
 });
+
+test('a rebuilt filesystem cannot silently reinterpret a previous project block map', async () => {
+  const project = image();
+  const first = createOverlay(null, project, 'original');
+  await first.open('linux');
+  await first.save([[1, block(5)]], []);
+  project.length = first.finish();
+  await assert.rejects(
+    createOverlay(null, project, 'replacement').open('linux'),
+    /original system/,
+  );
+  const recovered = createOverlay(null, project, 'original');
+  await recovered.open('linux');
+  assert.equal((await recovered.getBlocks([1])).get(1)[0], 5);
+});
