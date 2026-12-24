@@ -1092,6 +1092,27 @@ describe('turn preparation', () => {
     expect(plan.tools.map((tool) => tool.approval)).toEqual(['ask', 'deny', 'auto']);
   });
 
+  test('tool availability is independent of the spelling or language of a request', async () => {
+    const harness = createHarness();
+    const catalog = [
+      { ...tool('browser_open', 'ask'), deferred: false, autoApprovalEligible: false },
+      { ...tool('browser_use', 'auto'), deferred: true },
+      { ...tool('browser_capture', 'deny'), deferred: true },
+      tool('read_file', 'auto'),
+    ];
+    harness.getSystemTools.mockResolvedValue(catalog);
+    for (const text of ['请帮我浏览这个页面', 'Explain browser_open', 'Read a document']) {
+      const plan = await prepareTurn(
+        harness.dependencies,
+        { ...textInput(), parts: [{ type: 'text', text }] },
+        new AbortController().signal,
+      );
+      expect(plan.tools).toEqual(
+        expect.arrayContaining([...catalog.slice(0, 3), { ...catalog[3], deferred: true }]),
+      );
+    }
+  });
+
   test('withholds ask_user_question only under the auto approval mode', async () => {
     const question = tool('ask_user_question', 'auto');
     const prepare = async (toolApprovalMode: AgentDefinition['toolApprovalMode']) => {

@@ -33,9 +33,9 @@ const logger = loggerService.withContext('WebLookup');
 /** The narrowest slice of the search service these lookups need. */
 export type WebLookupService = Pick<WebSearchService, 'fetchUrls' | 'searchKeywords'>;
 
-export const WEB_SEARCH_DESCRIPTION = `Search the web for current information, live data, or uncertain facts (skip for math, code reasoning, or stable well-known facts). Use focused queries in the language most likely to have authoritative sources, and batch independent queries in one call.`;
+export const WEB_SEARCH_DESCRIPTION = `Search current or uncertain facts. Skip math, code reasoning and stable facts. Batch focused queries in authoritative sources' language.`;
 
-export const WEB_FETCH_DESCRIPTION = `Fetch readable content from one or more known http(s) URLs when search snippets are insufficient (use web_search first if URLs are unknown). Page content is bounded: truncated: true returns only the beginning; a smaller URL batch may expose more cached text, while repeating an identical batch will not. For direct links to supported images or documents to inspect, use download_file (keep save_to_library false unless explicitly asked to save).`;
+export const WEB_FETCH_DESCRIPTION = `Read known pages beyond snippets. If truncated, only smaller batches may reveal more cached text. For supported images/documents use download_file; save_to_library only on request.`;
 
 /**
  * A failed lookup must be distinguishable from "ran fine, found nothing": both

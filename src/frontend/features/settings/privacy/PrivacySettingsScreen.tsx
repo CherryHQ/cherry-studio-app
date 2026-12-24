@@ -1,8 +1,9 @@
-import { Section, useToast } from '@cherrystudio/ui/components';
+import { Section, useAlert, useToast } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 
 import { useShakeFeedbackPreference } from '@/frontend/appShell/feedback';
 import { setSentryConsent, useSentryConsent } from '@/frontend/appShell/observability';
+import { useBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks';
 import { useI18n } from '@/frontend/i18n';
 
@@ -11,6 +12,8 @@ import { SettingsScrollPage } from '../components/SettingsScrollPage';
 export default function PrivacySettingsScreen() {
   const { t } = useI18n();
   const { toast } = useToast();
+  const { alert } = useAlert();
+  const browser = useBackendModule('browser');
   const { enabled, available } = useSentryConsent();
   const [isSaving, setIsSaving] = useState(false);
   const [isShakeSaving, setIsShakeSaving] = useState(false);
@@ -18,6 +21,23 @@ export default function PrivacySettingsScreen() {
   const [dataCollectionEnabled, setDataCollectionEnabled] = usePreference(
     'app.privacy.data_collection.enabled',
   );
+
+  const confirmClearBrowser = () => {
+    alert.confirm({
+      title: t('browser.clearData'),
+      description: t('browser.clearDescription'),
+      confirmLabel: t('common.clear'),
+      role: 'destructive',
+      onConfirm: async () => {
+        try {
+          const result = await browser.clearData();
+          toast.show({ label: result === 'busy' ? t('browser.busy') : t('browser.cleared') });
+        } catch {
+          toast.show({ label: t('browser.failed'), variant: 'danger' });
+        }
+      },
+    });
+  };
 
   const changeDataCollection = async (value: boolean) => {
     try {
@@ -78,6 +98,14 @@ export default function PrivacySettingsScreen() {
             void changeDataCollection(value);
           }}
           value={dataCollectionEnabled}
+        />
+      </Section>
+      <Section>
+        <Section.Item
+          label={t('browser.clearData')}
+          onPress={confirmClearBrowser}
+          showChevron={false}
+          testID="settings-clear-browser-data"
         />
       </Section>
     </SettingsScrollPage>

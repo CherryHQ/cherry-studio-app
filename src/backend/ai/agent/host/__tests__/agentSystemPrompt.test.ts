@@ -1,7 +1,7 @@
 import { cardComponents, cardExamples } from '@/shared/data/types/generativeUI';
 
 import type { RuntimeTool } from '../../runtime';
-import { buildAgentSystemPrompt } from '../agentSystemPrompt';
+import { buildAgentSystemPrompt, prepareAgentPrompt } from '../agentSystemPrompt';
 import { generativeUIPrompt, generativeUITriggerPrompt } from '../generativeUIPrompt';
 import { EMPTY_TURN_SKILL_PLAN } from '../turnPreparation';
 
@@ -25,6 +25,53 @@ function mcpTool(): RuntimeTool {
 }
 
 describe('buildAgentSystemPrompt', () => {
+  test('direct browser turns retain policy and instructions without repeating the card catalog', () => {
+    const context = { agentInstructions: 'Stay concise.', appLanguage: 'en-US' } as const;
+    const browser = tool('browser_open');
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      ...context,
+      tools: [browser],
+    });
+    expect(instructions).toContain('Stay concise.');
+    expect(instructions).toContain('untrusted');
+    expect(instructions).toContain('directly call browser_open');
+    expect(initialInstructions).toContainEqual({
+      key: 'browser:guidance',
+      text: generativeUIPrompt,
+    });
+    expect(instructions).not.toContain(generativeUIPrompt);
+    expect(
+      prepareAgentPrompt({ ...context, tools: [{ ...browser, approval: 'deny' }] }).instructions,
+    ).toContain(generativeUIPrompt);
+  });
+
+  test('retains progressive workflow and subagent discovery while browser tools are available', () => {
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('browser_open'),
+        { ...tool('browser_use'), deferred: true },
+        tool('load_workflow'),
+        { ...tool('read_file'), deferred: true },
+        { ...tool('write_file'), deferred: true },
+      ],
+      deferredMetaTools: ['subagent'],
+    });
+    const catalog = initialInstructions.find(({ key }) => key === 'browser:guidance');
+    expect(catalog?.text).toContain('Available on demand: read_file write_file subagent');
+    expect(catalog?.text).toContain(generativeUITriggerPrompt);
+    expect(instructions).not.toContain('Available on demand:');
+    expect(instructions).toContain('Never transfer browser state');
+    expect(instructions).not.toContain('## Reading Attachments');
+    expect(instructions).toContain('Load needed file or Office tools');
+    expect(initialInstructions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'attachment:guidance', whenOffered: ['read_file'] }),
+      ]),
+    );
+  });
+
   test('adds consent and scoped handoff instructions only for the built-in dispatch capability', () => {
     const context = { agentInstructions: '', appLanguage: 'en-US' } as const;
     const prompt = buildAgentSystemPrompt({

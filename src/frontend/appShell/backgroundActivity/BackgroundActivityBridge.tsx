@@ -28,13 +28,19 @@ export function BackgroundActivityBridge() {
   const [hasSeenGuidance, setHasSeenGuidance] = usePreference('app.background_run_guidance.seen');
   const [audioConsent, setAudioConsent] = usePreference('app.background_audio.consent');
   const hasShownGuidance = useRef(false);
+  const pendingAndroidGuidance = useRef(false);
   useEffect(() => {
     if (
       (Platform.OS === 'ios' ? audioConsent !== null : hasSeenGuidance) ||
-      hasShownGuidance.current ||
-      (status !== 'active' && status !== 'limited')
+      hasShownGuidance.current
     )
       return;
+    const running = status === 'active' || status === 'limited';
+    if (Platform.OS === 'android') {
+      // Approval and manual control keep execution active. Never put optional settings over them.
+      if (running) pendingAndroidGuidance.current = true;
+      if (!pendingAndroidGuidance.current || status !== 'idle') return;
+    } else if (!running) return;
     let cancelled = false;
     const showGuidance = () => {
       if (getAppState() !== 'active') return;
@@ -49,29 +55,31 @@ export function BackgroundActivityBridge() {
           )
             return;
           hasShownGuidance.current = true;
+          if (Platform.OS === 'android') {
+            toast.show({
+              label: t('backgroundRun.android.tip'),
+              placement: 'top',
+              actions: [
+                {
+                  label: t('backgroundRun.settings'),
+                  onPress: () => router.push('/settings/notifications'),
+                },
+              ],
+            });
+            void setHasSeenGuidance(true).catch(() => {});
+            return;
+          }
           const reportConsentFailure = () => {
             toast.show({ label: t('backgroundRun.ios.saveFailed'), variant: 'danger' });
           };
-          // A shown prompt suppresses repeated asks but leaves audio unauthorized.
-          // Only the confirmation below can persist a true opt-in.
-          if (Platform.OS === 'ios')
-            void setAudioConsent(false, { optimistic: false }).catch(reportConsentFailure);
-          else void setHasSeenGuidance(true).catch(() => {});
+          // Only an explicit confirmation grants audio consent.
+          void setAudioConsent(false, { optimistic: false }).catch(reportConsentFailure);
           alert.confirm({
             title: t('backgroundRun.title'),
-            description: t(
-              Platform.OS === 'android'
-                ? 'backgroundRun.android.guide'
-                : 'backgroundRun.ios.audioGuide',
-            ),
-            confirmLabel: t(
-              Platform.OS === 'ios' ? 'backgroundRun.ios.enable' : 'backgroundRun.settings',
-            ),
-            onConfirm: () => {
-              if (Platform.OS === 'ios')
-                return setAudioConsent(true, { optimistic: false }).catch(reportConsentFailure);
-              router.push('/settings/notifications');
-            },
+            description: t('backgroundRun.ios.audioGuide'),
+            confirmLabel: t('backgroundRun.ios.enable'),
+            onConfirm: () =>
+              setAudioConsent(true, { optimistic: false }).catch(reportConsentFailure),
           });
         })
         .catch(() => {});

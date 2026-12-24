@@ -7,6 +7,7 @@ import {
 } from '@earendil-works/pi-durable';
 import { z } from 'zod';
 
+import type { RuntimePromptSection } from '../durableTypes';
 import type { RuntimeToolResult } from '../types';
 
 /** Shared cap covering active Skills plus built-in/plugin workflow instruction sections. */
@@ -18,7 +19,7 @@ const instructionsSchema = z.strictObject({
 });
 
 /** Current execution only; the Host rebuilds applicable instructions for the next configuration. */
-export const ToolInstructions = defineDoc<{ sections: { key: string; text: string }[] }>({
+export const ToolInstructions = defineDoc<{ sections: RuntimePromptSection[] }>({
   kind: 'cherry.tool-instructions',
   version: 1,
   scope: 'conversation',
@@ -33,9 +34,14 @@ export const toolInstructionsSection = section(
   'cherry-tool-instructions',
   async (input, context) => {
     const document = await input.read.snapshot(ToolInstructions, input.conversationId, context);
-    return document?.sections.length
-      ? document.sections.map(({ text }) => text).join('\n\n')
-      : undefined;
+    if (!document?.sections.length) return undefined;
+    const offered = new Set(input.agent.tools.map(({ name }) => name));
+    return (
+      document.sections
+        .filter(({ whenOffered }) => !whenOffered || whenOffered.some((name) => offered.has(name)))
+        .map(({ text }) => text)
+        .join('\n\n') || undefined
+    );
   },
   { tag: false },
 );

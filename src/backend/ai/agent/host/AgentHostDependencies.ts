@@ -306,6 +306,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
       preference: this.preferenceService,
       webSearch: this.webSearchService,
       trash: this.trash,
+      browser: this.browser,
       ssh: this.ssh,
       desktopDispatch: this.remoteAgent && {
         connections: desktopConnectionService,

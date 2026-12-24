@@ -4287,19 +4287,70 @@ describe('durable capability boundary', () => {
     }
   });
 
-  test('a trusted adaptation replaces selected instructions and survives reopening without old system text', async () => {
-    const readInstructions = async (harness: Harness, conversation: Conversation) => {
-      const agent = await conversation.agent(BACKGROUND_CONTEXT);
-      const sections = await Promise.all(
-        agent.sections.map((section) =>
-          section.render(
-            { conversationId: conversation.id, agent, env: undefined, shown: {}, read: harness },
-            BACKGROUND_CONTEXT,
-          ),
+  const readInstructions = async (harness: Harness, conversation: Conversation) => {
+    const agent = await conversation.agent(BACKGROUND_CONTEXT);
+    const sections = await Promise.all(
+      agent.sections.map((section) =>
+        section.render(
+          { conversationId: conversation.id, agent, env: undefined, shown: {}, read: harness },
+          BACKGROUND_CONTEXT,
         ),
+      ),
+    );
+    return sections.filter(Boolean).join('\n\n');
+  };
+
+  test('only renders resource guides and script rules when their tools are offered', async () => {
+    const sandbox = createTestSandbox();
+    const extension = capabilityExtension({
+      name: 'cherry',
+      tools: [{ ...scriptCapability(), deferred: true }],
+      codemode: createCodemodeExtension({ sandbox, models: false }),
+      approve: async () => true,
+    });
+    const harness = await open(new MemoryStorage(), extension);
+    try {
+      const conversation = await harness.createConversation(
+        { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+        BACKGROUND_CONTEXT,
       );
-      return sections.filter(Boolean).join('\n\n');
-    };
+      await conversation.commit(async (tx) => {
+        (await tx.doc(ToolInstructions, conversation.id)).sections = [
+          { key: 'always', text: 'General constraints' },
+          { key: 'script', text: 'Additional rules', whenOffered: ['codemode'] },
+        ];
+      }, BACKGROUND_CONTEXT);
+      const agent = await conversation.agent(BACKGROUND_CONTEXT);
+      expect(agent.tools.map(({ name }) => name)).toContain('tool_search');
+      const initial = await readInstructions(harness, conversation);
+      expect(initial).toContain('General constraints');
+      expect(initial).not.toContain('Additional rules');
+      expect(initial).not.toContain('office.script');
+      const search = await toolTask(
+        conversation,
+        'tool_search',
+        { query: 'codemode', limit: 1 },
+        'search',
+      );
+      await harness.waitForTask(search, BACKGROUND_CONTEXT);
+      expect((await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1)).toMatchObject({
+        content: [expect.objectContaining({ text: expect.stringContaining('codemode') })],
+      });
+      const script = agent.deferred.find(({ name }) => name === 'codemode')!;
+      await conversation.commit(
+        (tx) => configure(tx, conversation.id, { modelTools: { add: [script] } }),
+        BACKGROUND_CONTEXT,
+      );
+      const loaded = await readInstructions(harness, conversation);
+      expect(loaded).toContain('Additional rules');
+      expect(loaded).toContain('office.script');
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+      await sandbox.close();
+    }
+  });
+
+  test('a trusted adaptation replaces selected instructions and survives reopening without old system text', async () => {
     const extension = capabilityExtension({
       name: 'cherry',
       approve: async () => true,
@@ -4503,6 +4554,53 @@ describe('durable capability boundary', () => {
           ref: { source: 'mcp', serverId: 'server', rawToolName: 'create_file' },
           output: result,
         },
+      });
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+    }
+  });
+
+  test('only promotes authorized deferred browser tools from an approved open', async () => {
+    const extension = capabilityExtension({
+      name: 'cherry',
+      tools: [
+        capability({
+          ref: { source: 'builtin', capabilityId: 'browser_open' },
+          providerName: 'browser_open',
+          execute: async () => ({
+            value: { status: 'ok' },
+            artifacts: [],
+            addTools: ['browser_use', 'browser_capture', 'missing', 'browser_use'],
+          }),
+        }),
+        capability({
+          ref: { source: 'builtin', capabilityId: 'browser_use' },
+          providerName: 'browser_use',
+          approval: 'auto',
+          deferred: true,
+        }),
+        capability({
+          ref: { source: 'builtin', capabilityId: 'browser_capture' },
+          providerName: 'browser_capture',
+          approval: 'deny',
+          deferred: true,
+        }),
+      ],
+      approve: async () => true,
+    });
+    const harness = await open(new MemoryStorage(), extension);
+    try {
+      const conversation = await harness.createConversation(
+        { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+        BACKGROUND_CONTEXT,
+      );
+      const settled = await harness.waitForTask(
+        await toolTask(conversation, 'browser_open', { name: 'Example' }, 'open'),
+        BACKGROUND_CONTEXT,
+      );
+      expect(settled.state.outcome).toMatchObject({
+        status: 'completed',
+        result: { kind: 'model', control: { addTools: ['browser_use'] } },
       });
     } finally {
       await harness.close(BACKGROUND_CONTEXT);

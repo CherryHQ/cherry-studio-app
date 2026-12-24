@@ -1,5 +1,8 @@
 import type { AgentMode, AgentToolApprovalMode } from '@/shared/data/types/agent';
-import { isDelegatableBuiltInCapability } from '@/shared/data/types/builtInTool';
+import {
+  builtInToolsWithPromptRole,
+  isDelegatableBuiltInCapability,
+} from '@/shared/data/types/builtInTool';
 import { applyToolApprovalMode } from '@/shared/utils/agentToolApproval';
 
 import type { RuntimeCapabilities, RuntimeModelPreflight, RuntimeWebTools } from '../runtime';
@@ -75,6 +78,30 @@ export function selectTurnTools(
     );
   }
   return { tools, pluginGuides, mcpNamespaces };
+}
+
+const resourceTools = new Set([
+  ...builtInToolsWithPromptRole('managedFile'),
+  'read_file',
+  'search_file_content',
+  'transcribe_audio',
+  'mini_app_read',
+  'list_skill_files',
+  'read_skill_file',
+  RUN_JS_TOOL_NAME,
+]);
+
+// Discovery changes presentation only. Explicit grants and direct tools that
+// collect a user's input are independent of the resource context.
+export function deferResourceTools(tools: ToolCatalog['tools']) {
+  return tools.map((tool) =>
+    tool.ref.source === 'builtin' &&
+    tool.deferred === undefined &&
+    tool.approval !== 'deny' &&
+    resourceTools.has(tool.ref.capabilityId)
+      ? { ...tool, deferred: true }
+      : tool,
+  );
 }
 
 // Model-native web access is independent of function calling.
