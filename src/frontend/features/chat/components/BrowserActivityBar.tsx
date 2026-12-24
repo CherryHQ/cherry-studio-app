@@ -5,11 +5,17 @@ import { Keyboard } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { useI18n, type TextKey } from '@/frontend/i18n';
-import type { BrowserActivity, BrowserModule, BrowserStep } from '@/shared/contracts/browser';
+import type {
+  BrowserActivity,
+  BrowserModule,
+  BrowserStep,
+  BrowserViewport,
+} from '@/shared/contracts/browser';
 
 import { BrowserSurface } from '../../../../../modules/agent-browser';
 
 const steps = {
+  answering: 'browser.answering',
   open: 'browser.open',
   read: 'browser.read',
   click: 'browser.click',
@@ -56,9 +62,9 @@ function BrowserControls({
     tabIds.length > 1
       ? `  ·  ${format.number(tabIds.indexOf(tabId) + 1)}/${format.number(tabIds.length)}`
       : '';
-  function command(action: Parameters<BrowserModule['control']>[2]) {
+  function command(action: Parameters<BrowserModule['control']>[2], viewport?: BrowserViewport) {
     void browser
-      .control(sessionId, turnId, action)
+      .control(sessionId, turnId, action, viewport)
       .catch(() => toast.show({ label: t('browser.failed'), variant: 'danger' }));
   }
   function show() {
@@ -90,7 +96,7 @@ function BrowserControls({
       actions.push({
         label: t('browser.resume'),
         testID: 'browser-resume',
-        onPress: () => command('resume'),
+        onPress: (viewport?: BrowserViewport) => command('resume', viewport),
       });
     actions.push({
       label: t('chat.subagent.stop'),
@@ -150,7 +156,9 @@ function BrowserControls({
               status,
               detail:
                 control === 'agent'
-                  ? t('chat.tool.running')
+                  ? step === 'answering'
+                    ? undefined
+                    : t('chat.tool.running')
                   : control === 'user'
                     ? undefined
                     : recent.at(-1),
