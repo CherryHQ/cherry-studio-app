@@ -2,8 +2,7 @@ import { GlassView } from 'expo-glass-effect';
 import { useMemo } from 'react';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
-import { supportsLiquidGlass } from '../../../materials/glass-capability';
-import { useLiveReducedTransparency } from '../../../transparency-preferences';
+import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
 import type { SurfaceMaterial } from '../surface.types';
 import { FallbackSurfaceFrame, getShapeStyle } from './surface-frame-base';
 import type { SurfaceFrameProps } from './surface-frame.types';
@@ -69,8 +68,8 @@ export function SurfaceFrame({
   tintClassName,
   tintColor,
 }: SurfaceFrameProps) {
-  const reducedTransparency = useLiveReducedTransparency();
-  if (supportsLiquidGlass() && !reducedTransparency) {
+  const usesNativeLiquidGlass = useNativeLiquidGlass();
+  if (usesNativeLiquidGlass) {
     const glassProps = { children, cornerRadius, interactive, material, style, testID };
     return tintClassName !== undefined && tintColor === undefined ? (
       <TintedGlassSurfaceFrame {...glassProps} tintClassName={tintClassName} />

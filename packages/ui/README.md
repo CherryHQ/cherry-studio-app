@@ -32,7 +32,8 @@ edge-anchored blur. `Surface` keeps native clipping and fallback radii aligned a
 `supportsLiquidGlass()` checks both system and effect API availability.
 `isLiquidGlassAvailable()` exposes the system check alone. `useGlassCapabilities()` combines those
 hardware/OS checks with `useLiveReducedTransparency()` (the live iOS Reduce Transparency preference;
-`false` on platforms without that OS API) and exposes `canUseGlassMaterial`.
+`false` on platforms without that OS API) and exposes `canUseGlassMaterial`. Android GPU
+support also qualifies for that flag. Only native iOS glass needs an opaque ancestor on mount.
 
 `EdgeScrim` fades from `color` toward `transparentColor` in the specified direction. It defaults to
 a top-to-bottom background fade. Pass `colors` for explicit stops, with optional `locations`.
