@@ -8,6 +8,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as z from 'zod';
 
 import { fileLibraryService } from '@/backend/data/services/fileLibrary';
+import { CACHE_STORAGE_RESOURCES } from '@/backend/data/storage/manifest';
 import { fileContent } from '@/backend/services/file';
 import {
   getDefaultMiniAppStore,
@@ -404,7 +405,7 @@ export function createMiniAppPackTool(
         }
       }
 
-      const tempDir = new Directory(Paths.cache, 'MiniAppPackTemp');
+      const tempDir = new Directory(Paths.cache, CACHE_STORAGE_RESOURCES.miniAppPackTemp.name);
       if (!tempDir.exists) tempDir.create({ intermediates: true, idempotent: true });
       const tempFile = new File(
         tempDir,

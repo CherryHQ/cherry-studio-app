@@ -89,6 +89,7 @@
     "verify:features": "tsx scripts/deviceVerify.ts check-map",
     "i18n:check": "tsx scripts/i18n.ts check",
     "i18n:sync": "tsx scripts/i18n.ts sync",
+    "architecture": "tsx scripts/checks/organization/index.ts --list && tsx scripts/checks/registries/index.ts",
     "check:plan": "node scripts/changedChecks.ts plan",
     "check:changed": "node scripts/changedChecks.ts all --no-tests",
     "check:full": "node scripts/changedChecks.ts all --full",

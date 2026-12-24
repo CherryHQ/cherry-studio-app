@@ -3,6 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Emitter } from '@/backend/core/lifecycle/event';
 import type { DbService } from '@/backend/data/db/DbService';
 import { MiniAppService } from '@/backend/data/services/miniApp';
+import { CACHE_STORAGE_RESOURCES } from '@/backend/data/storage/manifest';
 import { createHttpClient, isPublicWebUrl } from '@/backend/services/http';
 import type {
   MiniAppHostCallbacks,
@@ -433,7 +434,7 @@ export function createMiniAppModule(
       }
       const slug = record.id.replace(/[^a-z0-9.-]/g, '-');
       const filename = `${slug}-${record.manifest.version}.miniapp`;
-      const exportDir = new Directory(Paths.cache, 'MiniAppExports');
+      const exportDir = new Directory(Paths.cache, CACHE_STORAGE_RESOURCES.miniAppExports.name);
       if (!exportDir.exists) exportDir.create({ intermediates: true, idempotent: true });
       const destination = new File(exportDir, filename);
       if (destination.exists) destination.delete();

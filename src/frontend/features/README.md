@@ -62,23 +62,9 @@ The implementation name may use repository `camelCase` conventions even when the
 
 ## Current Top-Level Pages
 
-- `chat/`: the main Agent Session conversation page.
-- `agents/`: Agent list plus the shared create/edit child page.
-- `drawings/`: paintings home (templates and boards) and the template stage.
-- `files/`: shared managed-file viewer reached from chat, attachments, and the file library.
-- `aiUsage/`: usage overview and records, reached from the home routes.
-- `library/`: file library page.
-- `onboarding/`: onboarding page.
-- `paintings/`: painting composer plus `viewer/` and `viewer/conversation/` child pages.
-- `plugin/`: the Plugins page, grouping plugins, user-added MCP servers, and built-in tools, plus
-  plugin detail, connection, MCP server (`mcpServer/`), and built-in tool (`toolSettings/`) child
-  pages.
-- `search/`: transient search result page; its cross-page request session lives in
-  `appShell/search`.
-- `remoteTask/`: desktop scheduled-task list with expandable conversation groups; transcript
-  routes are owned by `chat/`.
-- `settings/`: settings home and all settings child pages, including provider and model
-  configuration.
+Run `pnpm architecture` to list the current top-level page entries alongside shared components,
+app shell modules, services and contracts. Page URLs stay with Expo Router. The `aiUsage` page,
+for example, serves the existing home routes for usage and records.
 
 `src/frontend/features` is intentionally page-shaped. It must not become a flat collection of product
 domains or a home for non-page application infrastructure.

@@ -350,6 +350,25 @@ export const CACHE_STORAGE_RESOURCES = {
     clear: { kind: 'protected' },
   },
 
+  // Exported packages may still be in use by the share destination. The packer owns
+  // removal of its own staging file after the managed file handoff.
+  miniAppExports: {
+    kind: 'cache',
+    name: 'MiniAppExports',
+    category: null,
+    resetOnProfileChange: false,
+    restoreReset: 'none',
+    clear: { kind: 'protected' },
+  },
+  miniAppPackTemp: {
+    kind: 'cache',
+    name: 'MiniAppPackTemp',
+    category: null,
+    resetOnProfileChange: false,
+    restoreReset: 'none',
+    clear: { kind: 'protected' },
+  },
+
   // Protected preview, remote, and browser caches
   filePreviewImages: {
     kind: 'cache',

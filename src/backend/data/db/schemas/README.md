@@ -9,8 +9,9 @@ Mobile Drizzle schemas migrated from the desktop `src/main/data/db/schemas` dire
 - `_columnHelpers.ts` mirrors desktop `_columnHelpers.ts` but keeps Expo-compatible UUID generation
   for drizzle-kit and React Native runtime loading.
 - Agent, Agent tool binding, Agent Session, Skill, MCP, file, job, painting, provider/model, preference,
-  and AI usage tables are the active mobile subset. Knowledge, translate, miniapp, and Agent
-  workspace domains are not migrated yet.
+  AI usage, desktop connections, plugin authorization, and [MiniApp](./miniApp.ts) tables are
+  active on mobile. [Migration 0028](../../../../../migrations/sqlite-drizzle/0028_mini_apps.sql)
+  created the MiniApp tables. Knowledge, translate, and Agent workspace remain outside this subset.
 - Skill tables match desktop except that `agent_global_skill` omits `namespace` and appends the
   mobile `manifest`, `profile`, and `invocation` columns; see
   [Agent Skills](../../../../../docs/references/agent/agent-skills.md#persistence-and-lifecycle).
