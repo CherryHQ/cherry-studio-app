@@ -1,0 +1,64 @@
+import { installTools, withWorkspace } from './index.js';
+import { executeProject } from './project.js';
+
+/**
+ * Entry point of the separately built Linux plugin. The channel supplies the unkernel SDK,
+ * its matching sparse seed and a network adapter. Only a dependency job gets a network.
+ */
+export async function runGuest(sdk, seed, network, handles, request, signal) {
+  const { mode, installation, operation, systemLength, projectLength } = request;
+  const { key, rootfs, packages, checks } = installation;
+  function read(name, offset = 0, length = 0) {
+    signal.throwIfAborted();
+    const raw = handles.read(name, offset, length);
+    if (!raw) throw new Error('Unavailable workspace object');
+    return new Uint8Array(raw);
+  }
+  const installing = mode === 'prepare';
+  const online = mode === 'execute' && operation.kind === 'install';
+  if (!installing && !systemLength) throw new Error('Missing installed image');
+  if (online && !network) throw new Error('Unavailable package transport');
+  const options = {
+    identity: key,
+    systemDigest: installation.systemDigest,
+    signal,
+    kernel: () => read('kernel'),
+    seed,
+    rootfs: { identity: rootfs.sha256, size: rootfs.bytes, read: (o, n) => read('root', o, n) },
+    memoryMiB: installing ? 128 : online ? 112 : 80,
+    net: online ? network(operation.manager, operation.registry) : undefined,
+    system: installing ? null : { length: systemLength, read: (o, n) => read('system', o, n) },
+    project: {
+      length: projectLength,
+      read: (o, n) => read('project', o, n),
+      write(offset, bytes) {
+        signal.throwIfAborted();
+        if (!handles.write(offset, bytes.buffer)) throw new Error('Workspace image write failed');
+      },
+    },
+  };
+  const { result, length } = await withWorkspace(sdk, options, async (vm) => {
+    signal.throwIfAborted();
+    if (installing) {
+      await installTools(
+        vm,
+        packages.map((asset) => ({ ...asset, read: (o, n) => read(asset.sha256, o, n) })),
+        signal,
+      );
+      return null;
+    }
+    if (mode === 'probe') {
+      const statuses = [];
+      for (const [program, ...args] of checks) {
+        const result = await vm.exec(program, args, { user: 'user', signal, maxBuffer: 131072 });
+        statuses.push(result.exitCode ?? -1);
+      }
+      return statuses;
+    }
+    if (mode !== 'execute') throw new Error('Unknown operation');
+    const { stdout, stderr, exitCode } = await executeProject(vm, operation, signal);
+    return { stdout, stderr, exitCode };
+  });
+  signal.throwIfAborted();
+  return { result, length };
+}

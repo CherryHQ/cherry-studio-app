@@ -22,6 +22,7 @@ import {
 export type Installation = {
   key: string;
   systemImage: string;
+  systemDigest?: string;
   releases: readonly RuntimeRelease[];
   objects: ReadonlyMap<string, string>;
 };
@@ -56,7 +57,10 @@ function reference({ sha256, bytes }: RuntimeAsset) {
   return { sha256, bytes };
 }
 
-function toNative(scope: string, { key, releases }: Installation): WorkspaceInstallation {
+function toNative(
+  scope: string,
+  { key, releases, systemDigest }: Installation,
+): WorkspaceInstallation {
   const linux = releases[0];
   if (linux?.kind !== 'linux') throw new Error('Missing Linux base');
   const packages = new Map<string, RuntimeAsset>();
@@ -68,6 +72,7 @@ function toNative(scope: string, { key, releases }: Installation): WorkspaceInst
   return {
     scope,
     key,
+    ...(systemDigest ? { systemDigest } : {}),
     host: reference(linux.host),
     kernel: reference(linux.kernel),
     rootfs: reference(linux.rootfs),

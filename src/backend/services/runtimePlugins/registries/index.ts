@@ -3,18 +3,7 @@ import { regionalOrder, type NetworkRegion } from '@/backend/services/region';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import { RuntimePluginError } from '@/shared/contracts/runtimePlugins';
 
-const registries = {
-  npm: {
-    domestic: 'https://registry.npmmirror.com/',
-    global: 'https://registry.npmjs.org/',
-    probe: 'npm',
-  },
-  pip: {
-    domestic: 'https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple/',
-    global: 'https://pypi.org/simple/',
-    probe: 'pip/',
-  },
-} as const;
+import registries from '../../../../../modules/workspace-runner/registries.json';
 
 /** Resolve before spawning the installer. Trying another source after scripts start may repeat writes. */
 export async function selectRegistry(

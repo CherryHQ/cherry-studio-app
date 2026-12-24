@@ -19,7 +19,7 @@ import {
 } from './catalog';
 import { getRuntimeDevice, type Installation, type RuntimePluginEngine } from './device';
 import { createRuntimeDownloads, type RuntimeDownloadOptions } from './downloads';
-import { publishInstallation, readInstallation } from './installation';
+import { ensureProbed, publishInstallation, readInstallation } from './installation';
 import { createProjectBindings, ProjectJob, type ProjectRunner } from './projects';
 import { selectRegistry } from './registries';
 import { describeRelease, pluginFailure } from './workflow';
@@ -159,7 +159,6 @@ export function createRuntimePlugins(
     const key = sha256HexOfText(
       JSON.stringify([
         digest,
-        engine.fingerprint,
         engine.target.architecture,
         engine.target.kernelAbi,
         engine.target.protocol,
@@ -169,18 +168,57 @@ export function createRuntimePlugins(
     return { ...plan, key, directory: `${root}/installations/${key}` };
   }
 
-  async function inspect(selection: RuntimeSelection, signal: AbortSignal) {
+  async function inputs(selection: RuntimeSelection, signal: AbortSignal) {
     const plan = await resolve(selection, signal);
+    const installed = await readInstallation(plan.directory, plan.key, signal);
+    // The published image already contains the Alpine packages. Missing archives should
+    // neither break an offline launch nor cause a repair prompt or unexpected download.
+    const base = plan.releases[0];
+    const assets =
+      installed.status === 'ready' && base?.kind === 'linux'
+        ? [base.host, base.kernel, base.rootfs]
+        : plan.assets;
+    return { plan, installed, assets };
+  }
+
+  async function inspect(selection: RuntimeSelection, signal: AbortSignal) {
+    const { plan, installed, assets } = await inputs(selection, signal);
     const objects = new Map<string, string>();
     let missingBytes = 0;
-    for (const asset of plan.assets) {
+    for (const asset of assets) {
       const uri = await downloads.inspect(asset, signal);
       if (uri) objects.set(asset.sha256, uri);
       else missingBytes += asset.bytes;
     }
-    const installed = await readInstallation(plan.directory, plan.key, signal);
     signal.throwIfAborted();
     return { plan, objects, installed, missingBytes };
+  }
+
+  async function probe(installation: Installation, signal: AbortSignal) {
+    const codes = await engine.probe(installation, signal);
+    signal.throwIfAborted();
+    if (
+      codes.length !==
+        installation.releases.reduce((total, item) => total + item.checks.length, 0) ||
+      Array.from(codes).some((code) => code !== 0)
+    )
+      throw new RuntimePluginError('probe');
+  }
+
+  async function verified(
+    directory: string,
+    installation: Installation & { systemDigest: string },
+    signal: AbortSignal,
+  ) {
+    await ensureProbed(
+      directory,
+      installation.systemDigest,
+      engine.fingerprint,
+      () => probe(installation, signal),
+      signal,
+    );
+    signal.throwIfAborted();
+    return installation;
   }
 
   async function install(
@@ -189,9 +227,9 @@ export function createRuntimePlugins(
     progress?: (event: RuntimeInstallProgress) => void,
   ) {
     const digest = selection.catalog;
-    const plan = await resolve(selection, signal);
+    const { plan, assets, installed } = await inputs(selection, signal);
     const objects = new Map<string, string>();
-    for (const asset of plan.assets) {
+    for (const asset of assets) {
       const uri = await downloads.acquire(asset, signal, (event) =>
         progress?.({ ...event, name: asset.name }),
       );
@@ -210,13 +248,23 @@ export function createRuntimePlugins(
       };
       const current = await readInstallation(directory, key, signal);
       signal.throwIfAborted();
-      if (current.status === 'ready') return await activate();
+      if (current.status === 'ready') {
+        await verified(
+          directory,
+          { key, objects, releases, systemImage: current.path, systemDigest: current.sha256 },
+          signal,
+        );
+        return await activate();
+      }
+      // Invalidation after preview requires a new plan, including all setup archives.
+      if (installed.status === 'ready') throw new RuntimePluginError('not-ready');
       if (plan.extraDiskBytes && (await FileSystem.getFreeDiskStorageAsync()) < plan.extraDiskBytes)
         throw new RuntimePluginError('disk-space');
       signal.throwIfAborted();
       await publishInstallation(
         directory,
         key,
+        engine.fingerprint,
         async (systemImage) => {
           const installation = { key, systemImage, releases, objects };
           progress?.({ status: 'preparing' });
@@ -225,13 +273,7 @@ export function createRuntimePlugins(
           signal.throwIfAborted();
           progress?.({ status: 'probing' });
           signal.throwIfAborted();
-          const codes = await engine.probe(installation, signal);
-          signal.throwIfAborted();
-          if (
-            codes.length !== releases.reduce((total, item) => total + item.checks.length, 0) ||
-            Array.from(codes).some((code) => code !== 0)
-          )
-            throw new RuntimePluginError('probe');
+          await probe(installation, signal);
         },
         signal,
       );
@@ -244,7 +286,17 @@ export function createRuntimePlugins(
   async function open(selection: RuntimeSelection, signal: AbortSignal): Promise<Installation> {
     const { plan, objects, installed, missingBytes } = await inspect(selection, signal);
     if (missingBytes || installed.status !== 'ready') throw new RuntimePluginError('not-ready');
-    return { key: plan.key, releases: plan.releases, objects, systemImage: installed.path };
+    return verified(
+      plan.directory,
+      {
+        key: plan.key,
+        releases: plan.releases,
+        objects,
+        systemImage: installed.path,
+        systemDigest: installed.sha256,
+      },
+      signal,
+    );
   }
 
   return {
@@ -315,7 +367,14 @@ export function createRuntimePlugins(
     },
     /** Backend-only launch input. Opening never initiates repairs or network access. */
     open(selection: RuntimeSelection, signal: AbortSignal): Promise<Installation> {
-      return run(signal, (linked) => open(selection, linked));
+      return run(signal, async (linked) => {
+        const release = await writer.acquire(linked);
+        try {
+          return await open(selection, linked);
+        } finally {
+          release();
+        }
+      });
     },
     async dispose() {
       lifetime.abort();

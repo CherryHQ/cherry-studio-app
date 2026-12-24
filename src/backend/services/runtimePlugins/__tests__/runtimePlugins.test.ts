@@ -187,15 +187,40 @@ test('opening a corrupt image or missing artifact is strictly offline, repair on
   expect(requests).toHaveLength(7);
 });
 
-test('a new engine must re-probe and cannot activate a prior engine receipt', async () => {
-  const { runtime, create, probe, requests } = setup();
+test('offline use still works after deleting setup archives', async () => {
+  const { runtime, contents, requests } = setup();
+  await runtime.readCatalog(catalog, 'download', signal);
+  await runtime.install(selection, signal);
+  contents.delete(objectUri('4'.repeat(64)));
+  contents.delete(objectUri('a'.repeat(64)));
+  await expect(runtime.preview(selection, signal)).resolves.toMatchObject({
+    status: 'ready',
+    downloadBytes: 0,
+  });
+  await runtime.install(selection, signal);
+  await expect(
+    runtime.execute('orders', { kind: 'run', argv: ['node', '-v'], files: [] }, signal),
+  ).resolves.toMatchObject({ exitCode: 0 });
+  expect(requests).toHaveLength(6);
+});
+
+test('an OS change rechecks the original disk offline without moving an existing project', async () => {
+  const { runtime, create, probe, requests, prepare, execute } = setup();
   await runtime.readCatalog(catalog, 'download', signal);
   const original = await runtime.install(selection, signal);
+  const job = { kind: 'run' as const, argv: ['pwd'], files: [] };
+  await runtime.execute('orders', job, signal);
   await runtime.dispose();
   const updated = create('engine-2');
-  await expect(updated.open(selection, signal)).rejects.toMatchObject({ code: 'not-ready' });
-  expect(await updated.install(selection, signal)).not.toBe(original);
-  expect(probe).toHaveBeenCalledTimes(2);
+  probe.mockResolvedValueOnce([1]);
+  await expect(updated.execute('orders', job, signal)).rejects.toMatchObject({ code: 'probe' });
+  expect(execute).toHaveBeenCalledTimes(1);
+  await updated.execute('orders', job, signal);
+  expect((await updated.open(selection, signal)).key).toBe(original);
+  expect(probe).toHaveBeenCalledTimes(3);
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(execute.mock.calls[1][0].key).toBe(original);
+  expect(execute.mock.calls[1][1].project).toBe(execute.mock.calls[0][1].project);
   expect(requests).toHaveLength(6);
 });
 
