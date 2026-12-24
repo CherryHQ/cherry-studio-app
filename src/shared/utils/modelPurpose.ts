@@ -5,7 +5,7 @@ import {
   MODEL_CAPABILITY,
 } from '@cherrystudio/provider-registry';
 
-import type { CloudModelUse } from '@/shared/contracts/cloud';
+import { CLOUD_AUTO_MODEL_ID, type CloudModelUse } from '@/shared/contracts/cloud';
 import type { AgentMode } from '@/shared/data/types/agent';
 import type { Model } from '@/shared/data/types/model';
 
@@ -35,6 +35,19 @@ export const MODEL_SELECTIONS = {
 } as const satisfies Record<string, { modelType: ModelTypeFilter; cloudUse: CloudModelUse }>;
 
 export type ModelSelectionPurpose = keyof typeof MODEL_SELECTIONS;
+
+// Auto routes each operation independently. Ordinary cloud models retain the general entitlement.
+export function cloudUseForModel(purpose: ModelSelectionPurpose, modelId: string): CloudModelUse {
+  if (modelId === CLOUD_AUTO_MODEL_ID) {
+    if (purpose === 'naming') return 'agent';
+    if (purpose === 'translate') return 'translate';
+  }
+  return MODEL_SELECTIONS[purpose].cloudUse;
+}
+
+export function isAgentModelCompatible(mode: AgentMode, model: Model): boolean {
+  return matchesModelTypeFilter(model, MODEL_SELECTIONS[getChatModelPurpose(mode)].modelType);
+}
 
 export function matchesModelTypeFilter(model: Model, filter: ModelTypeFilter): boolean {
   switch (filter) {

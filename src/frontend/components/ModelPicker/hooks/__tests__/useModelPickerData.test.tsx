@@ -39,6 +39,7 @@ jest.mock('@/shared/data/activeProfile', () => ({
 jest.mock('@/frontend/hooks/useCloud', () => ({ useCloud: () => ({ state: mockCloudState }) }));
 const mockModelQueries: unknown[] = [];
 const mockModelOptions: unknown[] = [];
+const mockProviderQueries: unknown[] = [];
 const mockProviderOptions: unknown[] = [];
 const mockLoadedQuery = { data: mockEmptyList };
 const mockRefetch = jest.fn();
@@ -55,7 +56,8 @@ jest.mock('@/frontend/hooks/chat', () => ({
       refetch: mockRefetch,
     };
   },
-  useProviders: (_query: unknown, options?: unknown) => {
+  useProviders: (query: unknown, options?: unknown) => {
+    mockProviderQueries.push(query);
     mockProviderOptions.push(options);
     return {
       isLoading: false,
@@ -74,6 +76,7 @@ describe('useModelPickerData', () => {
     mockProviders = mockEmptyList;
     mockModelQueries.length = 0;
     mockModelOptions.length = 0;
+    mockProviderQueries.length = 0;
     mockProviderOptions.length = 0;
     mockProviderQueryError = null;
   });
@@ -108,6 +111,22 @@ describe('useModelPickerData', () => {
       isSystemSupported: true,
       providerId: 'provider-1',
     });
+  });
+
+  test('includes disabled providers only for an explicit provider connection test', () => {
+    renderHookTwice(() =>
+      useModelPickerData({ purpose: 'connectionTest', providerId: 'provider-1' }),
+    );
+    expect(mockProviderQueries.at(-1)).toEqual({});
+    expect(mockModelQueries.at(-1)).toEqual({
+      enabled: true,
+      isSystemSupported: true,
+      providerId: 'provider-1',
+    });
+    renderHookTwice(() => useModelPickerData({ purpose: 'connectionTest' }));
+    expect(mockProviderQueries.at(-1)).toEqual({ enabled: true });
+    renderHookTwice(() => useModelPickerData({ purpose: 'textChat', providerId: 'provider-1' }));
+    expect(mockProviderQueries.at(-1)).toEqual({ enabled: true });
   });
 
   test('requests painting eligibility and credential issues for image selection', () => {
@@ -405,6 +424,10 @@ describe('useModelPickerData', () => {
       isCloudFree: true,
     });
     expect(cloudGroup?.items[0]?.model.description).toBeUndefined();
+    const [naming] = renderHookTwice(() => useModelPickerData({ purpose: 'naming' }));
+    const autoId = `${CLOUD_PROVIDER_ID}::${CLOUD_AUTO_MODEL_ID}`;
+    expect(naming?.getModelItem(autoId)?.modelId).toBe(autoId);
+    expect(naming?.getModelItem(`${CLOUD_PROVIDER_ID}::alpha`)).toBeUndefined();
     const [miniApp] = renderHookTwice(() => useModelPickerData({ purpose: 'miniApp' }));
     expect(miniApp?.modelItems.map((item) => item.model.modelId)).not.toContain('alpha');
     expect(miniApp?.getModelItem(`${CLOUD_PROVIDER_ID}::alpha`)).toBeUndefined();

@@ -179,7 +179,7 @@ function ModelPickerDrawerContent({
   selectedBadge: ModelPickerBadge | null;
   setSelectedBadge: (badge: ModelPickerBadge | null) => void;
 }) {
-  const { modelType, cloudUse } = MODEL_SELECTIONS[purpose];
+  const { modelType } = MODEL_SELECTIONS[purpose];
   const { t } = useI18n();
   const {
     cloudState: catalogState,
@@ -244,7 +244,7 @@ function ModelPickerDrawerContent({
     offers,
     press,
     signInAgain,
-  } = useCloudModelBrowser(canOfferCherryAi && open, cloudUse);
+  } = useCloudModelBrowser(canOfferCherryAi && open, purpose);
   const returnTo = loginReturnTo ?? '/';
   const resumeAfterLogin = !cloudSubscriptionOnly && variant === 'chat' && Boolean(loginReturnTo);
   const pressCloudOffer = useCallback(

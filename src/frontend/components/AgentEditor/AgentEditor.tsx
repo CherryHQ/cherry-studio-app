@@ -76,7 +76,7 @@ import type { FileFolder } from '@/shared/data/types/fileLibrary';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { SkillListItem } from '@/shared/data/types/skill';
-import { getChatModelPurpose } from '@/shared/utils/modelPurpose';
+import { getChatModelPurpose, isAgentModelCompatible } from '@/shared/utils/modelPurpose';
 
 import { AgentInstructionsSection } from './components/AgentInstructionsSection';
 import { AgentSkillsSection } from './components/AgentSkillsSection';
@@ -430,10 +430,19 @@ function AgentEditForm({
   }, [refetchWorkspaceFolders]);
   const handleModeSelect = useCallback(
     (mode: AgentMode) => {
-      updateForm('mode', mode);
       setIsModePickerOpen(false);
+      if (mode === form.mode) return;
+      if (
+        mode !== 'standard' &&
+        form.model &&
+        (!selectedModel || !isAgentModelCompatible(mode, selectedModel.model))
+      ) {
+        toast.show({ label: t('agent.mode.chatModelRequired'), variant: 'danger' });
+        return;
+      }
+      updateForm('mode', mode);
     },
-    [updateForm],
+    [form.mode, form.model, selectedModel, t, toast, updateForm],
   );
   const handleAddProvider = useCallback(() => {
     setIsModelPickerOpen(false);
@@ -523,6 +532,10 @@ function AgentEditForm({
   const handleSave = useCallback(async () => {
     if (isEditing || creating.current) return;
 
+    if (hasPickedModel && form.model && !selectedModel) {
+      toast.show({ label: t('settings.model.unavailable'), variant: 'danger' });
+      return;
+    }
     const dto = buildAgentDto(form, {
       inheritDefaultModel: !hasPickedModel,
     });
@@ -580,6 +593,7 @@ function AgentEditForm({
     createAgent,
     form,
     hasPickedModel,
+    selectedModel,
     isEditing,
     replaceAgentToolBindings,
     router,
@@ -665,7 +679,10 @@ function AgentEditForm({
       field="model"
       label={t('agent.form.model')}
       onPress={openModelSelect}
-      value={selectedModel?.model.name ?? t('agent.model.none')}
+      value={
+        selectedModel?.model.name ??
+        t(form.model ? 'settings.model.unavailable' : 'agent.model.none')
+      }
       valueLeading={
         selectedModel ? (
           <ModelPickerIcon

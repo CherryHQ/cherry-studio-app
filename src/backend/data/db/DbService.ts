@@ -10,7 +10,12 @@ import {
 import { startStartupStage } from '@/shared/core/logger/startupDiagnostics';
 import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 
-import { backfillSearchableText, CUSTOM_SQL_JOURNAL_KEY, customSqlStatements } from './customSql';
+import {
+  backfillSearchableText,
+  CUSTOM_SQL_JOURNAL_KEY,
+  customSqlStatements,
+  installMessageSearch,
+} from './customSql';
 import { applyDatabaseMigrations, type DatabaseMigrationProgress } from './migrationRunner';
 import { migrations } from './migrations';
 import { type DatabaseSchema, schema } from './schemas';
@@ -382,10 +387,7 @@ export class DbService extends BaseService {
       return;
     }
 
-    for (const statement of customSqlStatements) {
-      // react-doctor-disable-next-line async-await-in-loop -- FTS statements must apply in order
-      await this.sqlite.execAsync(statement);
-    }
+    const indexIsCurrent = await installMessageSearch(this.sqlite);
     // Rows indexed by an older trigger body, including restored backups, may
     // still hold source Markdown. A failure only degrades search, so startup
     // continues and the unjournaled run repeats on the next launch.
@@ -396,6 +398,7 @@ export class DbService extends BaseService {
       return;
     }
 
+    if (!indexIsCurrent) return;
     const now = Date.now();
     await this.sqlite.runAsync(
       `INSERT INTO app_state (key, value, description, created_at, updated_at)

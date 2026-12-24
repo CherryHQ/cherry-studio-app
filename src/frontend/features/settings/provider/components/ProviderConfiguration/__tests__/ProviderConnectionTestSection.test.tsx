@@ -21,7 +21,7 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/frontend/components/ModelPicker', () => ({
-  filterModelsForPurpose: (models: unknown) => models,
+  useModelPickerData: () => ({ modelItems: [] }),
   ModelPickerDrawer: () => null,
 }));
 jest.mock('../../../models/hooks/useProviderModelCheck', () => ({
@@ -44,7 +44,7 @@ describe('ProviderConnectionTestSection', () => {
         <ProviderConnectionTestSection
           credentials={{ kind: 'api-key', keys: apiKeys, optional: false }}
           disabled={false}
-          models={[]}
+
           providerId="provider"
         />,
       );
@@ -72,7 +72,7 @@ describe('ProviderConnectionTestSection', () => {
         <ProviderConnectionTestSection
           credentials={{ kind: 'service-account', ready }}
           disabled={false}
-          models={[]}
+
           providerId="vertex"
         />,
       );

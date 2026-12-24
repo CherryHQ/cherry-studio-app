@@ -24,27 +24,19 @@ export function useSelectedModelItem({
 }: UseSelectedModelItemOptions) {
   const requested = enabled && Boolean(modelId);
   const id = requested ? UniqueModelIdSchema.safeParse(modelId).data : undefined;
-  const {
-    modelType,
-    error,
-    hasLoadedCatalog,
-    isLoading,
-    selectableModels,
-    models,
-    providers,
-    reason,
-  } = useModelAvailability({
-    enabled: !!id,
-    id,
-    purpose,
-  });
+  const { error, hasLoadedCatalog, isLoading, selectableModels, models, providers, reason } =
+    useModelAvailability({
+      enabled: !!id,
+      id,
+      purpose,
+    });
   const hasResolved = requested && (!id || hasLoadedCatalog);
   const item = useMemo(
     () =>
       id
-        ? getModelPickerModelItem(id, { modelType, models: selectableModels, providers })
+        ? getModelPickerModelItem(id, { purpose, models: selectableModels, providers })
         : undefined,
-    [id, modelType, selectableModels, providers],
+    [id, purpose, selectableModels, providers],
   );
   return useMemo(() => {
     const snapshot = { error, hasResolved, isLoading, item };

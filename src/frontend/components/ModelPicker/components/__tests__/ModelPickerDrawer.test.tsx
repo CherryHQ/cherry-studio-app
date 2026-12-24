@@ -209,7 +209,10 @@ jest.mock('@/frontend/appShell/cloud/subscriptionSheetStore', () => ({
 jest.mock('@/frontend/appShell/cloud', () => ({
   toCloudModelPreview: jest.requireActual('@/frontend/appShell/cloud/cloudModelPreview')
     .toCloudModelPreview,
-  useCloudModelBrowser: (_enabled: boolean, use: 'agent' | 'general') => ({
+  useCloudModelBrowser: (
+    _enabled: boolean,
+    use: import('@/shared/utils/modelPurpose').ModelSelectionPurpose,
+  ) => ({
     state: mockCloudState,
     accountState: mockAccountState,
     offers: jest

@@ -4,7 +4,6 @@ import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import {
   matchesModelTypeFilter,
-  type ModelTypeFilter,
   type ModelSelectionPurpose,
   MODEL_SELECTIONS,
 } from '@/shared/utils/modelPurpose';
@@ -32,16 +31,16 @@ export type ModelPickerGroup = {
 export function getModelPickerModelItem(
   modelId: string | null,
   {
-    modelType = 'all',
+    purpose = 'chat',
     models,
     providers,
   }: {
-    modelType?: ModelTypeFilter;
+    purpose?: ModelSelectionPurpose;
     models: readonly PaintingModelListItem[];
     providers: readonly Provider[];
   },
 ): ModelPickerModelItem | undefined {
-  const selectableModels = getSelectableModelPickerModels(models, providers, modelType);
+  const selectableModels = getSelectableModelPickerModels(models, providers, purpose);
   const model = selectableModels.find((item) => item.id === modelId && !item.paintingIssue);
   const provider = model ? providers.find((item) => item.id === model.providerId) : undefined;
 
@@ -53,19 +52,19 @@ export function getModelPickerModelItem(
 }
 
 export function buildModelPickerGroups({
-  modelType = 'all',
+  purpose = 'chat',
   models,
   providers,
   searchText,
 }: {
-  modelType?: ModelTypeFilter;
+  purpose?: ModelSelectionPurpose;
   models: readonly PaintingModelListItem[];
   providers: readonly Provider[];
   searchText: string;
 }): ModelPickerGroup[] {
   const providerById = new Map(providers.map((provider) => [provider.id, provider]));
   const keywords = getSearchKeywords(searchText);
-  const selectableModels = getSelectableModelPickerModels(models, providers, modelType);
+  const selectableModels = getSelectableModelPickerModels(models, providers, purpose);
   const filteredModels = selectableModels.filter((model) => {
     const provider = providerById.get(model.providerId);
 
@@ -74,10 +73,6 @@ export function buildModelPickerGroups({
   const groups: ModelPickerGroup[] = [];
 
   for (const provider of providers) {
-    if (!provider.isEnabled) {
-      continue;
-    }
-
     const providerModels = filteredModels.filter((model) => model.providerId === provider.id);
 
     if (providerModels.length === 0) {
@@ -118,10 +113,12 @@ function createModelPickerItem({
 function getSelectableModelPickerModels(
   models: readonly PaintingModelListItem[],
   providers: readonly Provider[],
-  modelType: ModelTypeFilter,
+  purpose: ModelSelectionPurpose,
 ) {
   const enabledProviderIds = new Set(
-    providers.flatMap((provider) => (provider.isEnabled ? [provider.id] : [])),
+    providers.flatMap((provider) =>
+      provider.isEnabled || purpose === 'connectionTest' ? [provider.id] : [],
+    ),
   );
 
   return models.filter(
@@ -129,7 +126,7 @@ function getSelectableModelPickerModels(
       model.isEnabled &&
       !model.isHidden &&
       enabledProviderIds.has(model.providerId) &&
-      matchesModelTypeFilter(model, modelType),
+      matchesModelTypeFilter(model, MODEL_SELECTIONS[purpose].modelType),
   );
 }
 

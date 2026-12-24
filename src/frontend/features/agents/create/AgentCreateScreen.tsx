@@ -201,8 +201,12 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
 
   const handleStartCreate = useCallback(async () => {
     if (view !== 'entry' || !draft.name.trim()) return;
+    if (draft.model && !selectedModel) {
+      toast.show({ label: t('settings.model.unavailable'), variant: 'danger' });
+      return;
+    }
     setView('working');
-    const result = await start(draft);
+    const result = await start({ ...draft, model: selectedModel?.model ?? null });
     if (result.status === 'created') {
       setCreatedSummary(result.summary);
       setView('result');
@@ -212,7 +216,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
       toast.show({ label: t('agent.toast.saveFailed'), variant: 'danger' });
     }
     setView('entry');
-  }, [draft, start, t, toast, view]);
+  }, [draft, selectedModel, start, t, toast, view]);
 
   const handleCancelWorking = useCallback(() => {
     cancel();

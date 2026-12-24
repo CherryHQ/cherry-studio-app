@@ -11,6 +11,7 @@ import {
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { isUniqueModelId, parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
+import { cloudUseForModel } from '@/shared/utils/modelPurpose';
 
 import type { RuntimeTextGenerator, RuntimeUsageReport } from '../runtime';
 import type { AgentSessionStore } from '../sessionStore/AgentSessionStore';
@@ -232,7 +233,7 @@ export class AgentSessionNaming {
         isCloudModelDefinitelyUnavailable(
           this.dependencies.getCloudState(),
           modelId,
-          modelId === CLOUD_AUTO_MODEL_ID ? 'agent' : 'general',
+          cloudUseForModel('naming', modelId),
         )
       )
         continue;

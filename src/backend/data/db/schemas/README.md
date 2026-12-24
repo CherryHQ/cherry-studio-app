@@ -45,3 +45,13 @@ After changing a schema file, run `pnpm db:generate` and add the generated SQL i
 
 Custom SQL that Drizzle cannot generate, such as Agent Session message FTS5 and triggers, is
 executed idempotently through `src/backend/data/db/customSql.ts`.
+
+Mobile uses a trigram index with `detail=none` to store one posting per message and trigram.
+Content search uses `LIKE` against visible text for longer terms. Direct FTS5 `MATCH` expressions
+must use individual trigrams because the index omits positions.
+
+When the custom SQL version changes, startup checks the installed table definition. It replaces
+a positional index in one transaction using `searchable_text` and the stable `fts_rowid` values.
+A failed rebuild rolls back to the old index and leaves the upgrade pending for the next launch.
+SQLite can reuse freed pages for future writes. Startup skips a full database rewrite, so the
+existing database file may keep its previous size.

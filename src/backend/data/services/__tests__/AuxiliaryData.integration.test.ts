@@ -5,7 +5,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import { customSqlStatements } from '@/backend/data/db/customSql';
+import { customSqlStatements, installMessageSearch } from '@/backend/data/db/customSql';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { schema } from '@/backend/data/db/schemas';
 
@@ -222,6 +222,38 @@ describe('auxiliary Data API integration', () => {
     expect(plan.map(({ detail }) => detail)).toContainEqual(
       expect.stringMatching(/^SCAN fts VIRTUAL TABLE INDEX 0:L/),
     );
+  });
+
+  test('preserves visible hits, snippets and cursors when a positional index is upgraded', async () => {
+    sqlite.exec(`DROP TABLE agent_session_message_fts;
+      CREATE VIRTUAL TABLE agent_session_message_fts USING fts5(
+        searchable_text, content='agent_session_message', content_rowid='fts_rowid', tokenize='trigram'
+      )`);
+    insertSearchMessages(sqlite, [
+      { id: 'older', text: '中文🙂 CherryStudio **计划** 100%_', createdAt: 1 },
+      { id: 'newer', text: '今天的计划 中文🙂 Cherry`Studio` 100%_', createdAt: 2 },
+      { id: 'hidden', text: '中文🙂 CherryStudio 计划 100%_', createdAt: 3, role: 'system' },
+      { id: 'partial', text: '中文🙂 [无关](https://CherryStudio.example)', createdAt: 4 },
+    ]);
+    const query = { q: 'cherrystudio 中文🙂 计划', limit: 1 };
+    const first = await contentSearchService.search(query);
+    const next = { ...query, cursor: first.nextCursor };
+    const second = await contentSearchService.search(next);
+    expect(first.items.map((item) => item.messageId)).toEqual(['newer']);
+    expect(second.items.map((item) => item.messageId)).toEqual(['older']);
+    const literal = await contentSearchService.search({ q: '100%_' });
+    expect(literal.items.map((item) => item.messageId)).toEqual(['newer', 'older']);
+
+    await expect(
+      installMessageSearch({
+        execAsync: async (sql) => sqlite.exec(sql),
+        getFirstAsync: async <T>(sql: string) =>
+          (sqlite.prepare(sql).get() as T | undefined) ?? null,
+      }),
+    ).resolves.toBe(true);
+    await expect(contentSearchService.search(query)).resolves.toEqual(first);
+    await expect(contentSearchService.search(next)).resolves.toEqual(second);
+    await expect(contentSearchService.search({ q: '100%_' })).resolves.toEqual(literal);
   });
 
   test('continues a short-word search beyond a full batch with no matches', async () => {
