@@ -405,6 +405,7 @@ export function useSavedProviderConfiguration(providerId: string) {
     // Only writes hold the screen. An account sign-in can wait on a browser or device code
     // indefinitely, and leaving the screen cancels it.
     isSaving: pendingCount > 0,
+    onAccountBusyChange: setIsAccountBusy,
     provider,
     providerQuery,
     retry: () => {

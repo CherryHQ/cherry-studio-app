@@ -1,19 +1,12 @@
 import { Button, Section, RecoveryNotice, DisclosurePanel } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { useMemo, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Keyboard } from 'react-native';
 
-import { BackendProvider, useBackendModule } from '@/frontend/data';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
-import {
-  type Backend,
-  ProviderAccountError,
-  type ProviderAccountsModule,
-  type ProviderAccountStatus,
-} from '@/shared/contracts';
 
 import { FirstApiKeyField } from '../../components/ProviderConfiguration/components/FirstApiKeyField';
 import { ProviderAccountSection } from '../../components/ProviderConfiguration/components/ProviderAccountSection';
@@ -29,7 +22,7 @@ export type ProviderDetailConfigPanelProps = {
   isVirtualPreset: boolean;
   onClose: () => void;
   onCredentialsCommitted: () => void;
-  onEnsurePresetImported: () => Promise<unknown>;
+  onEnsurePresetImported: () => Promise<{ id: string } | null>;
   value: ProviderConfigurationValue | undefined;
 };
 
@@ -91,17 +84,24 @@ function ConfigDrawer({
   const { t } = useI18n();
   const { account, actions, address, apiKeys, vertexAuth } = value;
 
-  const commitSetup = useCommittedCallback(() => {
+  const commitSetup = useCommittedCallback((next: ProviderConfigurationValue) => {
+    if (!isProviderConfigurationReady(next)) return;
     haptics.success();
     Keyboard.dismiss();
     onCredentialsCommitted();
+  });
+
+  // Capture eligibility at the start of the action. Published credentials can
+  // reconfigure this editor while the account is still being confirmed.
+  const completeSignIn = useCommittedCallback(() => {
+    if (account) commitSetup({ ...value, account: { ...account, signedIn: true } });
   });
 
   async function saveSetup(save: () => Promise<boolean>, next: ProviderConfigurationValue) {
     if (!isConfigured) onSetupPendingChange(true);
     try {
       const saved = await save();
-      if (saved && !isConfigured && isProviderConfigurationReady(next)) commitSetup();
+      if (saved && !isConfigured) commitSetup(next);
       return saved;
     } finally {
       if (!isConfigured) onSetupPendingChange(false);
@@ -165,7 +165,7 @@ function ConfigDrawer({
     await saveSetup(async () => Boolean(await onEnsurePresetImported()), value);
   };
 
-  return (
+  const fields = (accountSection: ReactNode) => (
     <>
       <DisclosurePanel.Fields
         sortable={
@@ -179,17 +179,7 @@ function ConfigDrawer({
             : undefined
         }
       >
-        {account ? (
-          <ConfigAccountSection
-            isConfigured={isConfigured}
-            isVirtualPreset={isVirtualPreset}
-            onEnsurePresetImported={onEnsurePresetImported}
-            onSetupCommitted={commitSetup}
-            onSetupPendingChange={onSetupPendingChange}
-            value={value}
-            account={account}
-          />
-        ) : null}
+        {accountSection}
         {vertexAuth ? (
           <ProviderVertexAuthSection
             auth={{
@@ -247,80 +237,10 @@ function ConfigDrawer({
       ) : null}
     </>
   );
-}
 
-const SIGNED_OUT_ACCOUNT: ProviderAccountStatus = {
-  balance: null,
-  displayName: null,
-  email: null,
-  signedIn: false,
-  updatedAt: null,
-};
-
-function ConfigAccountSection({
-  account,
-  isConfigured,
-  isVirtualPreset,
-  onEnsurePresetImported,
-  onSetupCommitted,
-  onSetupPendingChange,
-  value,
-}: {
-  account: NonNullable<ProviderConfigurationValue['account']>;
-  isConfigured: boolean;
-  isVirtualPreset: boolean;
-  onEnsurePresetImported: () => Promise<unknown>;
-  onSetupCommitted: () => void;
-  onSetupPendingChange: (pending: boolean) => void;
-  value: ProviderConfigurationValue;
-}) {
-  const providers = useBackendModule('providers');
-  const onStatusChange = useCommittedCallback((status: ProviderAccountStatus) => {
-    if (
-      !isConfigured &&
-      status.signedIn &&
-      isProviderConfigurationReady({ ...value, account: { ...account, signedIn: true } })
-    ) {
-      onSetupCommitted();
-    }
-  });
-  const { providerId } = value;
-  const [startedFromVirtualPreset] = useState(isVirtualPreset);
-  const imported = useRef(false);
-  const shouldReadAccount = useCommittedCallback(() => !isVirtualPreset || imported.current);
-  const ensureImported = useCommittedCallback(async () => {
-    if (!isVirtualPreset || imported.current) return;
-    if (!(await onEnsurePresetImported())) throw new ProviderAccountError('cancelled');
-    imported.current = true;
-  });
-  const accountBackend = useMemo(() => {
-    if (!startedFromVirtualPreset) return null;
-    const accounts = providers.accounts;
-    const scopedAccounts: ProviderAccountsModule = {
-      begin: async (id) => {
-        await ensureImported();
-        return accounts.begin(id);
-      },
-      signIn: async (id, interaction) => {
-        await ensureImported();
-        interaction.signal.throwIfAborted();
-        return accounts.signIn(id, interaction);
-      },
-      getStatus: (id) =>
-        shouldReadAccount() ? accounts.getStatus(id) : Promise.resolve(SIGNED_OUT_ACCOUNT),
-      refresh: (id) =>
-        shouldReadAccount() ? accounts.refresh(id) : Promise.resolve(SIGNED_OUT_ACCOUNT),
-      cancel: (id) => accounts.cancel(id),
-      getCapabilities: (provider) => accounts.getCapabilities(provider),
-      logout: (id) => accounts.logout(id),
-      receiveRedirect: (url) => accounts.receiveRedirect(url),
-    };
-    // Scope the preflight to the shared account section, whose only backend dependency is
-    // providers.accounts. Keep the boundary mounted when the preset becomes a saved provider.
-    return { providers: { ...providers, accounts: scopedAccounts } } as Backend;
-  }, [ensureImported, providers, shouldReadAccount, startedFromVirtualPreset]);
-
-  const section = (
+  // Keep login alive when the first saved key moves the fields into a sortable list.
+  if (!account) return fields(null);
+  return (
     <ProviderAccountSection
       account={{
         ...account,
@@ -329,14 +249,12 @@ function ConfigAccountSection({
           if (!isConfigured) onSetupPendingChange(busy);
         },
       }}
-      onStatusChange={onStatusChange}
-      providerId={providerId}
+      importPreset={isVirtualPreset ? onEnsurePresetImported : undefined}
+      onSignedIn={isConfigured ? undefined : completeSignIn}
+      providerId={value.providerId}
       providerName={value.name}
-    />
-  );
-  return accountBackend ? (
-    <BackendProvider backend={accountBackend}>{section}</BackendProvider>
-  ) : (
-    section
+    >
+      {fields}
+    </ProviderAccountSection>
   );
 }

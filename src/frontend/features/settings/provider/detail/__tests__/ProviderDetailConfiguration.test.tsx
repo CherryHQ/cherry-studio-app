@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -14,12 +14,17 @@ import {
   ProviderDetailMoreSheet,
   hasProviderDetailMoreItems,
 } from '../components/ProviderDetailMoreSheet';
+import { useProviderAutoSync } from '../hooks/useProviderAutoSync';
 import { useProviderDetailConfiguration } from '../hooks/useProviderDetailConfiguration';
 
+jest.mock('@/frontend/data/providers/useProviderRegistryRefresh', () => ({
+  useProviderRegistryRefresh: jest.fn(),
+}));
 const mockPatch = jest.fn();
 const mockSaved = jest.fn();
 const mockHaptic = jest.fn();
 const mockReadClipboard = jest.fn();
+const mockOpenAuth = jest.fn();
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }),
@@ -139,6 +144,7 @@ jest.mock('@/frontend/components/Policy', () => ({
 }));
 jest.mock('@/frontend/utils/openExternalUrl', () => ({
   openExternalUrl: jest.fn(),
+  openAuthBrowserSession: () => mockOpenAuth(),
 }));
 jest.mock(
   '../../components/ProviderConfiguration/components/ProviderConnectionTestSection',
@@ -244,6 +250,7 @@ describe('Provider detail credential and tool surfaces', () => {
     queryClient.clear();
   });
 
+  const provisionProvider = jest.fn(async () => ({ status: 'unchanged' }));
   const importPreset: jest.MockedFunction<Backend['providers']['importPreset']> = jest.fn();
   function wrap(element: ReactNode) {
     const providers: Pick<Backend['providers'], 'accounts' | 'getPresetPreview' | 'importPreset'> =
@@ -254,7 +261,13 @@ describe('Provider detail credential and tool surfaces', () => {
       };
     return (
       <QueryClientProvider client={queryClient}>
-        <BackendProvider backend={{ providers } as Backend}>{element}</BackendProvider>
+        <BackendProvider
+          backend={
+            { providers, models: {}, modelSetup: { provisionProvider } } as unknown as Backend
+          }
+        >
+          {element}
+        </BackendProvider>
       </QueryClientProvider>
     );
   }
@@ -393,8 +406,8 @@ describe('Provider detail credential and tool surfaces', () => {
       onEnsurePresetImported,
       value: configValue({ apiKeys: [] }),
     };
-    queryClient.setQueryData(queryKeys.providers.account(provider.id), signedOut);
     mount(renderPanel({ ...props, isVirtualPreset: true }));
+    expect(accounts.getStatus).not.toHaveBeenCalled();
 
     expect(onEnsurePresetImported).not.toHaveBeenCalled();
     act(() => findControl('SectionItem', 'provider-account-login').props.onPress());
@@ -409,22 +422,142 @@ describe('Provider detail credential and tool surfaces', () => {
     expect(mockHaptic).toHaveBeenCalledTimes(1);
   });
 
-  test('releases the initial setup lock when sign-in configures the provider before completion', async () => {
-    const value = configValue();
-    const login = Promise.withResolvers<void>();
-    jest.mocked(accounts.signIn).mockReturnValueOnce(login.promise);
-    queryClient.setQueryData(queryKeys.providers.account(provider.id), signedOut);
-    mount(renderPanel({ value }));
-    act(() => findControl('SectionItem', 'provider-account-login').props.onPress());
-    expect(value.account!.onBusyChange).toHaveBeenCalledWith(true);
+  test.each([false, true])(
+    'keeps the initiating setup intent across a credentials refresh (already configured: %s)',
+    async (isConfigured) => {
+      const value = configValue();
+      const onCredentialsCommitted = jest.fn();
+      const login = Promise.withResolvers<void>();
+      jest.mocked(accounts.signIn).mockReturnValueOnce(login.promise);
+      queryClient.setQueryData(queryKeys.providers.account(provider.id), signedOut);
+      mount(renderPanel({ value, onCredentialsCommitted, isConfigured, isOpen: isConfigured }));
+      act(() => findControl('SectionItem', 'provider-account-login').props.onPress());
+      expect(value.account!.onBusyChange).toHaveBeenCalledWith(true);
 
+      accountStatus = { ...signedOut, signedIn: true };
+      act(() =>
+        renderer.update(
+          wrap(
+            renderPanel({
+              value,
+              onCredentialsCommitted,
+              isConfigured: !isConfigured,
+              isOpen: isConfigured,
+            }),
+          ),
+        ),
+      );
+      expect(onCredentialsCommitted).not.toHaveBeenCalled();
+      await act(async () => login.resolve());
+
+      expect(onCredentialsCommitted).toHaveBeenCalledTimes(isConfigured ? 0 : 1);
+      expect(value.account!.onBusyChange).toHaveBeenLastCalledWith(false);
+      if (!isConfigured) expect(renderer.root.findAllByType('KeySwitch' as never)).toHaveLength(0);
+    },
+  );
+
+  test('holds automatic setup through preset import and provisions once after browser confirmation', async () => {
+    const capabilities = { signIn: true, apiKeys: true, balance: true };
+    const refresh = Promise.withResolvers<ProviderAccountStatus>();
+    jest.mocked(accounts.getCapabilities).mockReturnValue(capabilities);
+    jest.mocked(accounts.begin).mockResolvedValue({
+      attemptId: 'preset',
+      authorizationUrl: 'https://example.com',
+      redirectUrl: 'cherrystudio://oauth/callback',
+    });
+    mockOpenAuth.mockResolvedValue({
+      type: 'success',
+      url: 'cherrystudio://oauth/callback?code=code',
+    });
+    jest.mocked(accounts.receiveRedirect).mockResolvedValue(provider.id);
+    jest.mocked(accounts.refresh).mockReturnValue(refresh.promise);
+    importPreset.mockResolvedValueOnce(provider);
+    let keysPublished = false;
+    mockSaved.mockImplementation(function useSaved() {
+      const [busy, onAccountBusyChange] = useState(false);
+      return {
+        onAccountBusyChange,
+        providerQuery: {
+          error: keysPublished ? null : DataApiErrorFactory.notFound('Provider', provider.id),
+        },
+        provider: keysPublished ? provider : undefined,
+        value: keysPublished
+          ? configValue({
+              apiKeys: [{ ...disabledKey, isEnabled: true }],
+              account: { capabilities, onBusyChange: onAccountBusyChange },
+              isBusy: busy,
+            })
+          : undefined,
+      };
+    });
+    function Preview() {
+      const detail = useProviderDetailConfiguration({
+        providerId: provider.id,
+        presetId: provider.id,
+      });
+      const sync = useProviderAutoSync({
+        autoEnable: true,
+        currentModels: [],
+        isModelsLoaded: keysPublished,
+        isConfigured: detail.isConfigured && !detail.value?.isBusy,
+        isVirtualPreset: detail.isVirtualPreset,
+        provider: detail.provider,
+        providerId: provider.id,
+      });
+      return renderPanel({
+        isConfigured: detail.isConfigured,
+        isVirtualPreset: detail.isVirtualPreset,
+        onEnsurePresetImported: detail.ensurePresetImported,
+        onCredentialsCommitted: sync.triggerPostConfigureSync,
+        value: detail.value,
+      });
+    }
+    mount(<Preview />);
+    await act(async () => findControl('SectionItem', 'provider-account-login').props.onPress());
+    expect(accounts.refresh).toHaveBeenCalledWith(provider.id);
+    keysPublished = true;
+    await act(async () => renderer.update(wrap(<Preview />)));
+    const beforeConfirmation = provisionProvider.mock.calls.length;
     accountStatus = { ...signedOut, signedIn: true };
-    act(() => renderer.update(wrap(renderPanel({ value, isConfigured: true }))));
-    await act(async () => login.resolve());
-
-    expect(value.account!.onBusyChange).toHaveBeenLastCalledWith(false);
-    expect(renderer.root.findAllByType('KeySwitch' as never)).toHaveLength(0);
+    await act(async () => refresh.resolve(accountStatus));
+    expect(beforeConfirmation).toBe(0);
+    expect(provisionProvider).toHaveBeenCalledTimes(1);
   });
+
+  test.each([provider.id, null])(
+    'provisions only a confirmed browser login after keys arrive first (redirect provider %s)',
+    async (redirectProvider) => {
+      const value = configValue({ apiKeys: [] });
+      value.account!.capabilities = { signIn: true, apiKeys: true, balance: true };
+      const onCredentialsCommitted = jest.fn();
+      const refresh = Promise.withResolvers<ProviderAccountStatus>();
+      jest.mocked(accounts.begin).mockResolvedValue({
+        attemptId: 'login',
+        authorizationUrl: 'https://example.com',
+        redirectUrl: 'cherrystudio://oauth/callback',
+      });
+      mockOpenAuth.mockResolvedValue({
+        type: 'success',
+        url: 'cherrystudio://oauth/callback?code=code',
+      });
+      jest.mocked(accounts.receiveRedirect).mockResolvedValue(redirectProvider);
+      jest.mocked(accounts.refresh).mockReturnValue(refresh.promise);
+      queryClient.setQueryData(queryKeys.providers.account(provider.id), signedOut);
+      mount(renderPanel({ value, onCredentialsCommitted }));
+      await act(async () => findControl('SectionItem', 'provider-account-login').props.onPress());
+      expect(accounts.refresh).toHaveBeenCalledWith(provider.id);
+      const updated = { ...value, apiKeys: [{ ...disabledKey, isEnabled: true }] };
+      act(() =>
+        renderer.update(
+          wrap(renderPanel({ value: updated, isConfigured: true, onCredentialsCommitted })),
+        ),
+      );
+      expect(onCredentialsCommitted).not.toHaveBeenCalled();
+      accountStatus = { ...signedOut, signedIn: true };
+      await act(async () => refresh.resolve(accountStatus));
+      expect(onCredentialsCommitted).toHaveBeenCalledTimes(redirectProvider ? 1 : 0);
+    },
+  );
 
   test('commits Vertex setup only after the service account is complete', async () => {
     const vertexProvider: Provider = {

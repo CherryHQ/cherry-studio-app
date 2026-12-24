@@ -2,11 +2,11 @@ import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, Section, Spinner, Typography } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
+import type { ReactNode } from 'react';
 
 import { useProviderAccount } from '@/frontend/appShell/account';
 import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationAccount } from '@/frontend/types/providerConfiguration';
-import type { ProviderAccountStatus } from '@/shared/contracts';
 
 import { ProviderSignInPromptRow } from '../../ProviderAccount/ProviderSignInPromptRow';
 
@@ -16,29 +16,40 @@ import { ProviderSignInPromptRow } from '../../ProviderAccount/ProviderSignInPro
  */
 export function ProviderAccountSection({
   account,
-  onStatusChange,
+  children,
+  importPreset,
+  onSignedIn,
   providerId,
   providerName,
 }: {
   account: ProviderConfigurationAccount;
-  onStatusChange?: (status: ProviderAccountStatus) => void;
+  children?: (section: ReactNode) => ReactNode;
+  importPreset?: () => Promise<{ id: string } | null>;
+  onSignedIn?: () => void;
   providerId: string;
   providerName: string;
 }) {
   const { t, format } = useI18n();
   const interactive = account.capabilities.flow === 'interactive';
-  const state = useProviderAccount(providerId, onStatusChange, account.onBusyChange, interactive);
-  const status = state.status.data;
+  const state = useProviderAccount({
+    providerId,
+    onSignedIn,
+    onBusyChange: account.onBusyChange,
+    interactive,
+    importPreset,
+  });
+  const status = importPreset ? undefined : state.status.data;
+  const pending = !importPreset && state.status.isPending;
   const busyIndicator = state.busy ? (
     <Spinner accessibilityLabel={t('settings.provider.loading')} size="sm" />
   ) : undefined;
 
-  return (
+  const section = (
     <Section
       footer={state.error ? t(`settings.provider.account.errors.${state.error}`) : undefined}
       title={t('settings.provider.config.account')}
     >
-      {state.status.isPending ? (
+      {pending ? (
         <Section.Item
           label={t('settings.provider.account.title', { name: providerName })}
           trailing={<Spinner accessibilityLabel={t('settings.provider.loading')} size="sm" />}
@@ -100,7 +111,7 @@ export function ProviderAccountSection({
           trailing={busyIndicator}
         />
       )}
-      {!state.status.isPending && account.capabilities.enterpriseDomain ? (
+      {!pending && account.capabilities.enterpriseDomain ? (
         <Section.Item
           description={t('settings.provider.account.enterpriseLoginHint')}
           disabled={state.busy}
@@ -147,4 +158,5 @@ export function ProviderAccountSection({
       ) : null}
     </Section>
   );
+  return children ? children(section) : section;
 }
