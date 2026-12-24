@@ -272,7 +272,7 @@ const productSymbolImportRestrictions: SymbolImportRestriction[] = [
     packageName: 'expo-image',
     importName: 'Image',
     // The preview decoder uses Image.loadAsync to validate image bytes without rendering.
-    exemptFiles: ['src/backend/services/file/filePreviewStorage.ts'],
+    exemptFiles: ['src/backend/services/file/preview/index.ts'],
     message: productUiReplacements.Image,
   },
 ];

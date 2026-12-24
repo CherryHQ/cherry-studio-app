@@ -13,7 +13,7 @@ import { ZodError } from 'zod';
 import type { AiService, AiUsageAttribution } from '@/backend/ai/AiService';
 import type { PreferenceService } from '@/backend/data/preference';
 import type { ModelService } from '@/backend/data/services/model';
-import type { CreateInternalEntryInput } from '@/backend/services/file/fileStorage';
+import type { CreateInternalEntryInput } from '@/backend/services/file/storage';
 import { isAbortError } from '@/backend/services/webSearch/utils/errors';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import type { ResolvedFile } from '@/shared/contracts/file';

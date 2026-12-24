@@ -87,7 +87,7 @@ only searchable text parts.
 
 Choose the [AI entry point](../../src/backend/ai/README.md) first. Declare only the operations
 the workflow needs and inject them in [createBackend](../../src/bootstrap/composition/createBackend.ts).
-For example, [translation](../../src/backend/services/translation/createTranslationModule.ts)
+For example, [translation](../../src/backend/services/translation/index.ts)
 selects the model from preferences and receives a text generator. Pi resolves its credentials.
 For a new Provider, follow the [compatibility rules](../references/ai/provider-serving-boundaries.md#compatibility-rules).
 

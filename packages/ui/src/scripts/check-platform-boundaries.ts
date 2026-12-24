@@ -37,7 +37,7 @@ const platformUiPackages = [
  * Every exemption names the boundary it owns. Stale entries fail this check.
  */
 const platformImportExemptions: Record<string, Record<string, string>> = {
-  'src/backend/services/file/renderEditedImage.ts': {
+  'src/backend/services/file/imageEditing/renderEditedImage.ts': {
     '@shopify/react-native-skia':
       'file editing gateway: renders and encodes the edited image at source resolution',
   },

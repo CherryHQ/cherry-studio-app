@@ -11,9 +11,9 @@ the narrow dependency a service needs. Frontend callers use [workflow contracts]
 | --- | --- | --- |
 | Chat and tools | [MobileAgentHost](./agent/host/MobileAgentHost.ts) through `Backend.agent` | Cherry owns the complete transcript. Pi maintains the resumable working copy and tool loop. |
 | Translate, name a Session, auto-configure an Agent or stream MiniApp text | [RuntimeTextGenerator.generateText](./agent/runtime/types.ts) → [generatePiText](./agent/runtime/pi/generatePiText.ts) | One language invocation with the bound provider and account. No stored conversation or tools. [Workflow language](./createWorkflowLanguage.ts) records each reported invocation for translation, Agent configuration and MiniApps. The Host owns Session naming usage. |
-| Check a chat model | [Backend.models](../services/models/createModelsModule.ts) → [checkChatModel](./agent/modelCheck/checkChatModel.ts) | `checkHealth` and `checkChat` open an isolated probe through `AgentRuntime.open()`. An explicit test key disables key switching. |
-| Discover models | [ModelsModule.pull](../services/models/createModelsModule.ts) | Bootstrap first asks [the bound runtime](./agent/runtime/pi/PiRuntimeService.ts) for an authenticated catalog. Otherwise [AiService.listModels](./AiService.ts) uses the provider ID to select registry or remote discovery. |
-| Generate or edit images | [AiService.generateImage](./AiService.ts) | Accepts an explicit model ID. The [painting job](../services/paintings/tasks/paintingGenerateJobHandler.ts) or calling capability owns output import and recovery. |
+| Check a chat model | [Backend.models](../services/models/index.ts) → [checkChatModel](./agent/modelCheck/checkChatModel.ts) | `checkHealth` and `checkChat` open an isolated probe through `AgentRuntime.open()`. An explicit test key disables key switching. |
+| Discover models | [ModelsModule.pull](../services/models/index.ts) | Bootstrap first asks [the bound runtime](./agent/runtime/pi/PiRuntimeService.ts) for an authenticated catalog. Otherwise [AiService.listModels](./AiService.ts) uses the provider ID to select registry or remote discovery. |
+| Generate or edit images | [AiService.generateImage](./AiService.ts) | Accepts an explicit model ID. The [painting job](../services/paintings/tasks/generate/index.ts) or calling capability owns output import and recovery. |
 
 For an endpoint or adapter change, start with [Provider Integration](../../../docs/references/ai/provider-integration.md).
 The [vendor package](../../../packages/ai-runtime/README.md) supplies portable connection,

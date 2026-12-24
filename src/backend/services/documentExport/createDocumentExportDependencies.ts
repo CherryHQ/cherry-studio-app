@@ -5,7 +5,7 @@ import {
   createInternalEntry,
   getInternalFileUri,
   resolveFileEntry,
-} from '@/backend/services/file/fileStorage';
+} from '@/backend/services/file/storage';
 
 import type { DocumentExportDependencies } from './createDocumentExportSession';
 import { MAX_EXPORT_IMAGE_BYTES } from './resolveDocumentAssets';

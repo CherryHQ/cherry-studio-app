@@ -22,10 +22,7 @@ import {
   toSshProfile,
 } from '@/backend/data/services/sshProfile';
 import { createAgentData } from '@/backend/services/agents/agentData';
-import type {
-  KeepAliveLease,
-  KeepAliveSource,
-} from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveLease, KeepAliveSource } from '@/backend/services/keepAlive';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type {

@@ -8,14 +8,14 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as z from 'zod';
 
 import { fileLibraryService } from '@/backend/data/services/fileLibrary';
-import { fileContent } from '@/backend/services/file/fileContent';
+import { fileContent } from '@/backend/services/file';
 import {
   getDefaultMiniAppStore,
   inspectMiniAppFileUri,
   validateMiniAppFiles,
   writeMiniAppZipFile,
   type MiniAppStore,
-} from '@/backend/services/miniApp';
+} from '@/backend/services/miniApps';
 import {
   type FileEntry,
   type FileEntryId,

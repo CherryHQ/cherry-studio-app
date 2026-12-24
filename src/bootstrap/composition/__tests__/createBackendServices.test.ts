@@ -3,10 +3,10 @@ import type { AiService } from '@/backend/ai/AiService';
 import type { McpRuntimeService } from '@/backend/ai/mcp';
 import type { CacheService } from '@/backend/data/cache';
 import type { PreferenceService } from '@/backend/data/preference';
-import { fileContent } from '@/backend/services/file/fileContent';
-import type { JobRuntime } from '@/backend/services/jobs/JobRuntime';
+import { fileContent } from '@/backend/services/file';
+import type { JobRuntime } from '@/backend/services/jobs/runtime';
 import { devicePermissions } from '@/backend/services/permissions';
-import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import type { WebSearchService } from '@/backend/services/webSearch';
 
 import { createBackendServices } from '../createBackendServices';
 

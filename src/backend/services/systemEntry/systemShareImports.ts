@@ -1,6 +1,6 @@
 import type { FileEntryService } from '@/backend/data/services/fileEntry';
-import { getInternalFileUri } from '@/backend/services/file/fileStorage';
-import { importManagedFile } from '@/backend/services/file/importManagedFile';
+import { importManagedFile } from '@/backend/services/file/importFile';
+import { getInternalFileUri } from '@/backend/services/file/storage';
 import type { SystemSharedFile } from '@/shared/contracts/systemEntry';
 
 import type { NativeSystemEntry } from '../../../../modules/system-integration';

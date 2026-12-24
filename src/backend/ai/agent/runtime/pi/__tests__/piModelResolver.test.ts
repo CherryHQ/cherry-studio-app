@@ -21,7 +21,7 @@ import { getMobileRegistryLoader } from '@/backend/data/services/mobileRegistryL
 import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { buildRuntimeEndpointConfigs } from '@/backend/data/services/providerRegistryProjection';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { fileContent } from '@/backend/services/file/fileContent';
+import { fileContent } from '@/backend/services/file';
 import { createTranslationModule } from '@/backend/services/translation';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';

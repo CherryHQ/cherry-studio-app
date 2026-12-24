@@ -12,7 +12,7 @@ import {
 } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
-import { createModelsModule, type ModelsModuleDependencies } from '../createModelsModule';
+import { createModelsModule, type ModelsModuleDependencies } from '..';
 
 const provider = {
   id: 'openai',

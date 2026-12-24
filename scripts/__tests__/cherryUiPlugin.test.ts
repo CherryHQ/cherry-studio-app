@@ -879,7 +879,7 @@ beforeAll(() => {
     registerConfigCase(productFiles[0], importSnippet([name], source));
   }
   registerConfigCase(
-    'src/backend/services/file/filePreviewStorage.ts',
+    'src/backend/services/file/preview/index.ts',
     "import { useReducedMotion as useMotion } from 'react-native-reanimated'; export { useMotion };",
   );
   registerConfigCase(
@@ -902,7 +902,7 @@ beforeAll(() => {
     importSnippet(['useReducedMotion'], 'react-native-reanimated'),
   );
   for (const filePath of [
-    'src/backend/services/file/filePreviewStorage.ts',
+    'src/backend/services/file/preview/index.ts',
     'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
   ]) {
     registerConfigCase(
@@ -912,8 +912,8 @@ beforeAll(() => {
   }
   const previewDecoderCode =
     "import { Image } from 'expo-image'; export const decode = Image.loadAsync;";
-  registerConfigCase('src/backend/services/file/filePreviewStorage.ts', previewDecoderCode);
-  registerConfigCase('src/backend/services/file/fileStorage.ts', previewDecoderCode);
+  registerConfigCase('src/backend/services/file/preview/index.ts', previewDecoderCode);
+  registerConfigCase('src/backend/services/file/storage/index.ts', previewDecoderCode);
   registerConfigCase(
     'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
     "import { useImage, type ImageRef } from 'expo-image'; export { useImage, type ImageRef };",
@@ -1095,7 +1095,7 @@ describe('React Native UI imports', () => {
 
   it('blocks aliased startup reads even where other product imports are exempt', () => {
     const messages = lintWithConfig(
-      'src/backend/services/file/filePreviewStorage.ts',
+      'src/backend/services/file/preview/index.ts',
       "import { useReducedMotion as useMotion } from 'react-native-reanimated'; export { useMotion };",
     );
     expect(messages).toMatchObject([
@@ -1127,7 +1127,7 @@ describe('React Native UI imports', () => {
   });
 
   it.each([
-    'src/backend/services/file/filePreviewStorage.ts',
+    'src/backend/services/file/preview/index.ts',
     'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
   ])('keeps expo-image display types restricted in %s', (filePath) => {
     const messages = lintWithConfig(
@@ -1144,8 +1144,8 @@ describe('React Native UI imports', () => {
 
   it('allows only the preview decoder to import the native expo-image Image', () => {
     const code = "import { Image } from 'expo-image'; export const decode = Image.loadAsync;";
-    const owner = lintWithConfig('src/backend/services/file/filePreviewStorage.ts', code);
-    const neighbor = lintWithConfig('src/backend/services/file/fileStorage.ts', code);
+    const owner = lintWithConfig('src/backend/services/file/preview/index.ts', code);
+    const neighbor = lintWithConfig('src/backend/services/file/storage/index.ts', code);
     expect(owner).toEqual([]);
     expect(neighbor).toMatchObject([{ ruleId: 'no-restricted-imports' }]);
   });

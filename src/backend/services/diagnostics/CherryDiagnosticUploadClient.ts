@@ -1,7 +1,7 @@
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto';
 import { z } from 'zod';
 
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import {
   diagnosticDescriptionByteLength,
   DIAGNOSTIC_DESCRIPTION_MAX_BYTES,

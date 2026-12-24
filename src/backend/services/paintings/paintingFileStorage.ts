@@ -1,13 +1,13 @@
 import { fileEntryService } from '@/backend/data/services/fileEntry';
-import { createInternalEntryWithPreview } from '@/backend/services/file/filePreviewStorage';
+import { createInternalEntryWithPreview } from '@/backend/services/file/preview';
 import {
   discardInternalEntries,
   getInternalFileUri,
   imageUriToDataUrl,
   resolveFileEntry,
-} from '@/backend/services/file/fileStorage';
+} from '@/backend/services/file/storage';
 
-import type { PaintingFileStorage } from './tasks/paintingGenerateJobHandler';
+import type { PaintingFileStorage } from './tasks/generate';
 
 /**
  * The managed-file port painting work writes through: the job handler stores

@@ -7,9 +7,9 @@ import {
   projectDiagnosticLog,
   projectDiagnosticTrace,
 } from '@/backend/services/diagnostics/diagnosticMetadata';
-import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveLease } from '@/backend/services/keepAlive';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
-import type { AgentSkillWorkflow } from '@/backend/services/skill';
+import type { AgentSkillWorkflow } from '@/backend/services/skills';
 import {
   AgentEventSchema,
   AgentProtocolError,

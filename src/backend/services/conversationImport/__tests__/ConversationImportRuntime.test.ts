@@ -5,12 +5,12 @@ import { copyAsync } from 'expo-file-system/legacy';
 import type { PreferenceService } from '@/backend/data/preference';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
-import { importManagedFile } from '@/backend/services/file/importManagedFile';
+import { importManagedFile } from '@/backend/services/file/importFile';
 import { ConversationImportError } from '@/shared/contracts/conversationImport';
 import { installLogWriter, type LogRecord } from '@/shared/core/logger/LoggerService';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
-import { ConversationImportRuntime } from '../ConversationImportRuntime';
+import { ConversationImportRuntime } from '..';
 import { defaultDownloadRetryDelayMs } from '../deepseekDownload';
 
 const mockConversations = new Map<string, unknown>();
@@ -70,10 +70,10 @@ jest.mock('@/backend/services/download', () => ({
   ...jest.requireActual('@/backend/services/download'),
   downloadFile: jest.fn(async () => 'file:///cache/export.zip'),
 }));
-jest.mock('@/backend/services/file/fileStorage', () => ({
+jest.mock('@/backend/services/file/storage', () => ({
   discardInternalEntries: jest.fn(async () => {}),
 }));
-jest.mock('@/backend/services/file/importManagedFile', () => ({ importManagedFile: jest.fn() }));
+jest.mock('@/backend/services/file/importFile', () => ({ importManagedFile: jest.fn() }));
 jest.mock('../importArchive', () => ({
   ...jest.requireActual('../importArchive'),
   readDeepseekImageMediaType: () => 'image/png',

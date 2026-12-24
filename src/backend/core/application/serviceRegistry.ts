@@ -3,8 +3,8 @@ import { Platform } from 'react-native';
 import { CacheService } from '@/backend/data/cache';
 import { DbService } from '@/backend/data/db/DbService';
 import { PreferenceService } from '@/backend/data/preference';
+import { BackgroundActivityManager } from '@/backend/services/backgroundActivity';
 import { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
-import { BackgroundActivityManager } from '@/backend/services/backgroundActivity/BackgroundActivityManager';
 import { BackgroundReplyRuntime } from '@/backend/services/backgroundReply';
 import { BackupRuntime } from '@/backend/services/backup/BackupRuntime';
 import {
@@ -13,13 +13,13 @@ import {
   RemoteConnectionNotificationRuntime,
 } from '@/backend/services/desktopConnections';
 import { DocumentExportRuntime } from '@/backend/services/documentExport';
-import { KeepAliveCoordinator } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import { KeepAliveCoordinator } from '@/backend/services/keepAlive';
 import { ProviderAccountRuntime } from '@/backend/services/providers/account';
 import { ProviderCatalogRuntime } from '@/backend/services/providers/ProviderCatalogRuntime';
 import { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { RegionService } from '@/backend/services/region';
 import { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
-import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import { WebSearchService } from '@/backend/services/webSearch';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -157,14 +157,12 @@ const loadMobileAgentHost = () =>
   ).MobileAgentHost;
 
 const loadJobHandlerRegistry = () =>
-  (
-    require('@/backend/services/jobs/JobHandlerRegistry') as typeof import('@/backend/services/jobs/JobHandlerRegistry')
-  ).JobHandlerRegistry;
+  (require('@/backend/services/jobs/registry') as typeof import('@/backend/services/jobs/registry'))
+    .JobHandlerRegistry;
 
 const loadJobRuntime = () =>
-  (
-    require('@/backend/services/jobs/JobRuntime') as typeof import('@/backend/services/jobs/JobRuntime')
-  ).JobRuntime;
+  (require('@/backend/services/jobs/runtime') as typeof import('@/backend/services/jobs/runtime'))
+    .JobRuntime;
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 type GateServiceDefinition<T extends ServiceConstructor = ServiceConstructor> = {

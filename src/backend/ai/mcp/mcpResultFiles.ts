@@ -1,5 +1,5 @@
 import { fileEntryService } from '@/backend/data/services/fileEntry';
-import { createInternalEntry, discardInternalEntries } from '@/backend/services/file/fileStorage';
+import { createInternalEntry, discardInternalEntries } from '@/backend/services/file/storage';
 import { mcpModelTextOverflow, readMcpBinaryBlock } from '@/shared/contracts/mcpContent';
 import { fileEntryUrl, type FileEntry } from '@/shared/data/types/file';
 import { MAX_TEXT_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';

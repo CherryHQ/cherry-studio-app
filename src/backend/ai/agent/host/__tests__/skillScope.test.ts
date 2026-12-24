@@ -4,7 +4,7 @@ import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { createSkillScopeSource } from '../skillScope';
 
-jest.mock('@/backend/services/skill/skillStorage', () => ({}));
+jest.mock('@/backend/services/skills/skillStorage', () => ({}));
 
 const encoder = new TextEncoder();
 

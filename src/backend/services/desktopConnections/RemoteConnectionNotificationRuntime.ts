@@ -11,10 +11,7 @@ import {
 } from '@/backend/core/lifecycle';
 import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import type { RemoteConnectionNotices } from '@/backend/services/backgroundActivity/presenter';
-import type {
-  KeepAliveCoordinator,
-  KeepAliveLease,
-} from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveCoordinator, KeepAliveLease } from '@/backend/services/keepAlive';
 
 import type { DesktopConnectionManager } from './DesktopConnectionManager';
 

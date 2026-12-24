@@ -1,4 +1,4 @@
-import { parseAnydocDocument } from '@/backend/services/file/anydocParser';
+import { parseAnydocDocument } from '@/backend/services/file/readers/document/anydocParser';
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
@@ -11,7 +11,7 @@ import {
 } from '../readFileTool';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 
-jest.mock('@/backend/services/file/anydocParser', () => ({
+jest.mock('@/backend/services/file/readers/document/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));

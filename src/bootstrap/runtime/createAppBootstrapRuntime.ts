@@ -35,10 +35,10 @@ import {
   rejectStorageCandidate,
 } from '@/backend/data/storage/storagePaths';
 import { runningUpdate } from '@/backend/services/appUpdate/runningUpdate';
+import type { BackgroundActivityManager } from '@/backend/services/backgroundActivity';
 import { subscribeBackgroundActivityActions } from '@/backend/services/backgroundActivity/actionTransport';
 import type { AndroidBackgroundActivityRuntime } from '@/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime';
 import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
-import type { BackgroundActivityManager } from '@/backend/services/backgroundActivity/BackgroundActivityManager';
 import { createLiveActivityPresenter } from '@/backend/services/backgroundActivity/liveActivityPresenter';
 import type { BackgroundReplyRuntime } from '@/backend/services/backgroundReply';
 import { createReplyCompletionNotifier } from '@/backend/services/backgroundReply/replyCompletionNotifications';
@@ -52,10 +52,10 @@ import type {
 import type { DiagnosticBundleService } from '@/backend/services/diagnostics';
 import type { DocumentExportRuntime } from '@/backend/services/documentExport';
 import type { EnterpriseSyncService } from '@/backend/services/enterprise';
-import { resetFilePreviewsForRestore } from '@/backend/services/file/filePreviewStorage';
-import { resetFileTextCacheForRestore } from '@/backend/services/file/fileTextCache';
-import type { JobRuntime } from '@/backend/services/jobs/JobRuntime';
-import type { KeepAliveCoordinator } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import { resetFilePreviewsForRestore } from '@/backend/services/file/preview';
+import { resetFileTextCacheForRestore } from '@/backend/services/file/textExtraction/cache';
+import type { JobRuntime } from '@/backend/services/jobs/runtime';
+import type { KeepAliveCoordinator } from '@/backend/services/keepAlive';
 import type { ProviderAccountRuntime } from '@/backend/services/providers/account';
 import type { ProviderCatalogRuntime } from '@/backend/services/providers/ProviderCatalogRuntime';
 import type { ProviderRegistryUpdaterService } from '@/backend/services/providers/ProviderRegistryUpdaterService';
@@ -67,7 +67,7 @@ import type { SshRuntime } from '@/backend/services/ssh';
 import { isSshNativeAvailable } from '@/backend/services/ssh/availability';
 import type { TeamAgentRuntime } from '@/backend/services/teamAgent';
 import type { TrashRuntime } from '@/backend/services/trash';
-import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import type { WebSearchService } from '@/backend/services/webSearch';
 import { createBackend } from '@/bootstrap/composition/createBackend';
 import { createBackendServices } from '@/bootstrap/composition/createBackendServices';
 import { createDeferredProviderAccountAdapter } from '@/bootstrap/composition/createDeferredProviderAccountAdapter';

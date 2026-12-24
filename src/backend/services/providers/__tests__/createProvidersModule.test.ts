@@ -3,7 +3,7 @@ import type { NetworkRegion } from '@/backend/services/region';
 import { ProviderSetupError } from '@/shared/contracts/providers';
 import type { ApiKeyEntry, Provider } from '@/shared/data/types/provider';
 
-import { createProvidersModule, type ProvidersModuleDependencies } from '../createProvidersModule';
+import { createProvidersModule, type ProvidersModuleDependencies } from '..';
 
 let mockDeviceRegion: string | null = 'CN';
 

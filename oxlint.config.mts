@@ -297,7 +297,7 @@ const expoFetchOwners = [
   'src/backend/services/cloud/CloudRuntime.ts',
   'src/backend/services/documentExport/resolveDocumentAssets.ts',
   'src/backend/services/enterprise/teamAgent/createEnterpriseTeamAdapter.ts',
-  'src/backend/services/mcp/McpOAuthRuntime.ts',
+  'src/backend/services/mcp/index.ts',
 ];
 
 type BoundaryPattern = {
@@ -777,7 +777,7 @@ export function createOxlintConfig(options?: {
       {
         files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
         excludeFiles: [
-          'src/backend/services/permissions/DevicePermissions.ts',
+          'src/backend/services/permissions/index.ts',
           '**/__tests__/**',
           '**/*.test.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
         ],

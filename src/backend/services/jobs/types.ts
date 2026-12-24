@@ -14,10 +14,10 @@
 import type { LoggerService } from '@logger';
 
 import type { ResourceScope } from '@/backend/core/resources/types';
-import type { KeepAliveTask } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveTask } from '@/backend/services/keepAlive';
 import type { JobError, JobSnapshot, JobStatus, RetryPolicy } from '@/shared/data/api/schemas/jobs';
 
-import type { JobPayloadOf, JobType } from './jobRegistry';
+import type { JobPayloadOf, JobType } from './definitions';
 
 /**
  * What guarantee a handler's work actually requires from the OS execution

@@ -19,8 +19,8 @@ import {
   getSystemIntegration,
   type SystemIntegrationNativeModule,
 } from '../../../../modules/system-integration';
-import type { KeepAliveLease, KeepAliveSource, KeepAliveTask } from './KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from './KeepAliveInterruptionError';
+import type { KeepAliveLease, KeepAliveSource, KeepAliveTask } from './types';
 
 type Holder = {
   onInterrupt?: (reason: Error) => void | Promise<void>;

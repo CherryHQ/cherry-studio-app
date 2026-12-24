@@ -1,7 +1,7 @@
 import { tagCherryIpAvatar } from '@cherrystudio/cherry-avatar';
 
 import type { AgentService } from '@/backend/data/services/agent';
-import type { UserContentImageStorage } from '@/backend/services/file/userContentImageStorage';
+import type { UserContentImageStorage } from '@/backend/services/file/storage/userImages';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { SetAgentAvatarDto } from '@/shared/data/api/schemas/agents';
 import type { Agent } from '@/shared/data/types/agent';

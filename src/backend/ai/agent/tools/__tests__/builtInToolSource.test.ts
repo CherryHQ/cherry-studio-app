@@ -1,8 +1,8 @@
 import type { PreferenceService } from '@/backend/data/preference';
 import { fileLibraryService } from '@/backend/data/services/fileLibrary';
-import { fileContent } from '@/backend/services/file/fileContent';
+import { fileContent } from '@/backend/services/file';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
-import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import { WebSearchService } from '@/backend/services/webSearch';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import {
   HEALTH_PERMISSION_SCOPES,

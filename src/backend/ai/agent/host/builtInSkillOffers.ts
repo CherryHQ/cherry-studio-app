@@ -1,6 +1,6 @@
 import { BUILT_IN_SKILLS, type BuiltInSkillName } from '@cherrystudio/mobile-skills';
 
-import type { BuiltInSkillOffer } from '@/backend/services/skill';
+import type { BuiltInSkillOffer } from '@/backend/services/skills';
 import type { AgentInputPart } from '@/shared/contracts/agent';
 import { OFFICE_AUTHORING_TOOL_NAMES } from '@/shared/data/types/builtInToolNames';
 

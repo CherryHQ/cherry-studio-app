@@ -10,7 +10,7 @@
 
 import * as z from 'zod';
 
-import { decodeUtf8, type BuiltInSkillOffer } from '@/backend/services/skill';
+import { decodeUtf8, type BuiltInSkillOffer } from '@/backend/services/skills';
 import type { AgentUserAnswer } from '@/shared/contracts/agent';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,

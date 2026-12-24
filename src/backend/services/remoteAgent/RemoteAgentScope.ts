@@ -31,7 +31,7 @@ import {
   RemoteFailureError,
   RemoteTransportError,
 } from '@/backend/services/desktopConnections/remoteErrors';
-import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveSource } from '@/backend/services/keepAlive';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import type { JsonValue } from '@/shared/contracts/agent';

@@ -10,7 +10,7 @@ import {
 import type { PreferenceKeyType, PreferenceSchema } from '@/shared/data/preference';
 import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
 
-import { AnalyticsService } from '../AnalyticsService';
+import { AnalyticsService } from '..';
 
 const DESKTOP_CLIENT_ID = '99999999-8888-4777-8666-555555555555';
 const LOCAL_CLIENT_ID = '11111111-2222-4333-8444-555555555555';

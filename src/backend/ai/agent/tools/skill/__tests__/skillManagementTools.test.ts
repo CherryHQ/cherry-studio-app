@@ -11,7 +11,7 @@ import type { RuntimeTool } from '../../../runtime';
 import { createSkillManagementTools } from '../skillManagementTools';
 import { createSkillTools } from '../skillTools';
 
-jest.mock('@/backend/services/skill/skillStorage', () => ({}));
+jest.mock('@/backend/services/skills/skillStorage', () => ({}));
 
 const installed: Skill = {
   id: '00000000-0000-4000-8000-000000000001',

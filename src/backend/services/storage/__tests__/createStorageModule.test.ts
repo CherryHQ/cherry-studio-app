@@ -1,7 +1,7 @@
 import { BackupError } from '@/shared/contracts/backup';
 import { StorageError } from '@/shared/contracts/storage';
 
-import { createStorageModule, type StorageLeaseProbe } from '../createStorageModule';
+import { createStorageModule, type StorageLeaseProbe } from '..';
 import type { StorageFileSystem, StorageFsEntry, StorageFsNodeKind } from '../storageFileSystem';
 import { normalizeFileUri } from '../storagePathGuard';
 

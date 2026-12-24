@@ -1,6 +1,6 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
 
-import { codePointStart } from '@/backend/services/file/utf8Text';
+import { codePointStart } from '@/backend/services/file/text';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { getActiveProfile } from '@/shared/data/activeProfile';
 import { isDataApiError } from '@/shared/data/api/errors';

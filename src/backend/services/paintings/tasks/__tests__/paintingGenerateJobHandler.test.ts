@@ -8,8 +8,8 @@ import { uninstallTestHost } from '@/backend/core/application/testHost';
 import { FileEntryService } from '@/backend/data/services/fileEntry';
 import { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { createTestRuntime, type TestRuntime } from '@/backend/services/jobs/__tests__/_helpers';
-import { jobHandlerEntry } from '@/backend/services/jobs/JobHandlerRegistry';
-import { JobHandlerTimeoutError } from '@/backend/services/jobs/JobRuntime';
+import { jobHandlerEntry } from '@/backend/services/jobs/registry';
+import { JobHandlerTimeoutError } from '@/backend/services/jobs/runtime';
 import type { JobContext } from '@/backend/services/jobs/types';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
@@ -22,7 +22,7 @@ import {
   createPaintingGenerateJobHandler,
   type PaintingGenerateJobDependencies,
   type PaintingGenerateJobInput,
-} from '../paintingGenerateJobHandler';
+} from '../generate';
 
 jest.mock('expo-constants', () => ({
   ...jest.requireActual('expo-constants'),

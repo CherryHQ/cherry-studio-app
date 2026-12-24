@@ -2,17 +2,17 @@ import { Image } from 'expo-image';
 
 import { FileEntrySchema } from '@/shared/data/types/file';
 
-import { imageThumbnailCacheKey } from '../filePreviewCache';
 import {
   createInternalEntryWithPreview,
   getTrashedImagePreviewUri,
   resolveCachedFilePreviewUris,
   resolveFilePreviewUris,
-} from '../filePreviewStorage';
-import { createInternalEntry, type CreateInternalEntryInput } from '../fileStorage';
+} from '../preview';
+import { imageThumbnailCacheKey } from '../preview/filePreviewCache';
+import { createInternalEntry, type CreateInternalEntryInput } from '../storage';
 
-jest.mock('../fileStorage', () => ({
-  ...jest.requireActual('../fileStorage'),
+jest.mock('../storage', () => ({
+  ...jest.requireActual('../storage'),
   createInternalEntry: jest.fn(),
 }));
 

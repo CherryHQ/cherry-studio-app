@@ -26,8 +26,8 @@ changes to `packages/universal`, and no new native dependency (reuses installed
 | Public pure-TS entry consumed by `src/shared` and `src/backend` | `@cherrystudio/ui/image-annotations` (`packages/ui/src/image-annotations/index.ts`) | None (re-exports pure TS only) |
 | Live preview overlay, gesture canvas, annotation toolbar, and darkroom `Crop / Adjust / Annotate` mode switch | `packages/ui/src/components/image-editor/` | CherryUI (`react-native`, `react-native-gesture-handler`, `@shopify/react-native-skia`) |
 | Strict Zod input contract & animated/vector exclusion (`canEditFileImage`) | `src/shared/contracts/fileImageEdit.ts` | `zod`, `@cherrystudio/ui/image-annotations` |
-| Full-resolution CPU Skia raster baking (transform + crop + mosaic + vector + text) | `src/backend/services/file/renderEditedImage.ts` | `@shopify/react-native-skia`, `expo-file-system`, `@cherrystudio/ui/image-annotations` |
-| Managed-file derivative creation without mutating original bytes | `src/backend/services/file/editFileImage.ts` | Existing file storage boundary |
+| Full-resolution CPU Skia raster baking (transform + crop + mosaic + vector + text) | `src/backend/services/file/imageEditing/renderEditedImage.ts` | `@shopify/react-native-skia`, `expo-file-system`, `@cherrystudio/ui/image-annotations` |
+| Managed-file derivative creation without mutating original bytes | `src/backend/services/file/imageEditing/index.ts` | Existing file storage boundary |
 | Composer attachment & library edit handoff (`Edit` / `Annotate` in `FileImageViewer`) | `src/frontend/features/files/components/FileImageViewer.tsx`, `useFileImageEdit.ts`, `src/frontend/utils/imageEditorLabels.ts` | Existing `imageEditRequestId` lease & `replacePreviewImage` |
 
 ### Non-Goals & Preserved Invariants
@@ -144,7 +144,7 @@ Hard schema bounds (shared between `annotation-types.ts` and `FileImageEditSchem
 
 ## Skia Export & Mosaic Privacy Redaction Guarantees
 
-### Export Pipeline (`src/backend/services/file/renderEditedImage.ts`)
+### Export Pipeline (`src/backend/services/file/imageEditing/renderEditedImage.ts`)
 
 1. **Base rasterization**: Decodes original bytes via `Skia.Data.fromURI` +
    `Skia.Image.MakeImageFromEncoded`, validates safe `crop` inside `geometry.bounds`, allocates an

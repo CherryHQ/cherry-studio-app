@@ -9,13 +9,13 @@
  * access for the affected service this turn. Cancellation still propagates to the caller.
  */
 
-import { isAbortError, toWebSearchFailure } from '@/backend/services/webSearch/utils/errors';
-import type { WebSearchConfigErrorCode } from '@/backend/services/webSearch/WebSearchConfigError';
 import {
   type WebSearchService,
   WebSearchServiceDriftError,
   type WebSearchServiceIdentity,
-} from '@/backend/services/webSearch/WebSearchService';
+} from '@/backend/services/webSearch';
+import { isAbortError, toWebSearchFailure } from '@/backend/services/webSearch/utils/errors';
+import type { WebSearchConfigErrorCode } from '@/backend/services/webSearch/WebSearchConfigError';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type {
   WebSearchCapability,

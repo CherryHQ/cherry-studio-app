@@ -1,4 +1,4 @@
-import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveLease } from '@/backend/services/keepAlive';
 import type { CloudAutoPolicyPort } from '@/shared/contracts/cloud';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { LanguageVarious } from '@/shared/data/preference';

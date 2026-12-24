@@ -1,11 +1,11 @@
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { SystemSharedFile } from '@/shared/contracts/systemEntry';
 
+import { createSystemEntryModule } from '..';
 import type {
   NativeSystemEntry,
   SystemIntegrationNativeModule,
 } from '../../../../../modules/system-integration';
-import { createSystemEntryModule } from '../createSystemEntryModule';
 
 const id = '42f7f701-37d6-4731-b7a8-8e7f3040be55';
 const file: SystemSharedFile = {

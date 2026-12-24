@@ -8,8 +8,8 @@ import type {
   BackgroundReplyLifecycle,
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply';
-import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
-import type { AgentSkillWorkflow } from '@/backend/services/skill';
+import type { KeepAliveLease } from '@/backend/services/keepAlive';
+import type { AgentSkillWorkflow } from '@/backend/services/skills';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import {
   AgentCancelSubmissionInputSchema,

@@ -364,7 +364,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'packages/mobile-skills/src/__tests__/files.test.ts',
       'src/backend/ai/agent/tools/skill/__tests__/skillTools.test.ts',
       'src/backend/services/office/__tests__/cherryOffice.test.ts',
-      'src/backend/services/skill/__tests__/cherryHtml.test.ts',
+      'src/backend/services/skills/__tests__/cherryHtml.test.ts',
     ],
   },
   {

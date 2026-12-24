@@ -10,7 +10,7 @@ import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
 import { fastCheckParams } from '@/shared/utils/__tests__/_fastCheck';
 
 import { JobExecutionError } from '../JobExecutionError';
-import { DISPOSE_DRAIN_TIMEOUT_MS, JobRuntime } from '../JobRuntime';
+import { DISPOSE_DRAIN_TIMEOUT_MS, JobRuntime } from '../runtime';
 import type { JobContext, JobHandler } from '../types';
 import {
   createTestDb,

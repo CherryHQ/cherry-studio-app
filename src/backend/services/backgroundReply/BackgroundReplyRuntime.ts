@@ -11,12 +11,12 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import type {
   BackgroundActivitySession,
   BackgroundActivitySessionInput,
-} from '@/backend/services/backgroundActivity/BackgroundActivityManager';
-import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+} from '@/backend/services/backgroundActivity';
+import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
+import type { KeepAliveSource } from '@/backend/services/keepAlive';
 import type {
   BackgroundActivityActions,
   BackgroundActivityActionResponse,
