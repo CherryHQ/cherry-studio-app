@@ -1,6 +1,8 @@
+import type { AgentToolBinding } from '@/shared/data/types/agentToolBinding';
 import type { ImageGenerationSupport } from '@/shared/data/types/model';
 import type { Painting } from '@/shared/data/types/painting';
 
+import { agentToolBindingsPath } from '../paths';
 import type { AgentSessionMessagePage } from '../schemas/agentSessionMessages';
 import type { AgentSessionEntity } from '../schemas/agentSessions';
 import type { ApiClient, CursorPaginationResponse } from '../types';
@@ -17,6 +19,11 @@ function compileTimeContract(client: ApiClient, sessionId: string) {
     `/agent-sessions/${sessionId}/messages`,
     { query: { aroundMessageId: 'message-1', limit: 12 } },
   );
+  const bindings: Promise<{ items: AgentToolBinding[] }> = client.get(
+    agentToolBindingsPath('agent-1'),
+  );
+  // @ts-expect-error a binding collection requires an Agent ID
+  agentToolBindingsPath();
   const painting: Promise<Painting> = client.get('/paintings/painting-1');
   const removed: Promise<void> = client.delete('/models/provider::org/model');
   const modelReordered: Promise<void> = client.patch('/model-orders/provider::org/model', {
@@ -60,6 +67,7 @@ function compileTimeContract(client: ApiClient, sessionId: string) {
   void client.post('/models', { body: { modelId: 'm', providerId: 'p' } });
 
   return {
+    bindings,
     imageSupport,
     messages,
     modelReordered,

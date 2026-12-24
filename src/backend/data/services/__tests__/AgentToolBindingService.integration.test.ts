@@ -201,8 +201,16 @@ describe('AgentToolBindingService', () => {
     });
     expect(specific.id).toBe(initialSpecific.id);
 
-    await mcpServerService.delete(server.id);
+    await expect(mcpServerService.delete(server.id)).resolves.toEqual([agent.id]);
 
+    await expect(
+      bindingService.upsert(agent.id, {
+        displayNameSnapshot: 'Example',
+        serverId: server.id,
+        source: 'mcp',
+        enabled: true,
+      }),
+    ).resolves.toMatchObject({ enabled: false });
     const dangling = (await bindingService.list(agent.id)).items;
     expect(dangling).toHaveLength(2);
     expect(dangling).toEqual(
@@ -228,7 +236,7 @@ describe('AgentToolBindingService', () => {
           {
             approval: 'ask',
             displayNameSnapshot: 'Example',
-            enabled: false,
+            enabled: true,
             serverId: server.id,
             source: 'mcp',
           },
@@ -244,7 +252,7 @@ describe('AgentToolBindingService', () => {
       }),
     ).resolves.toMatchObject({
       items: expect.arrayContaining([
-        expect.objectContaining({ id: serverDefault.id }),
+        expect.objectContaining({ id: serverDefault.id, enabled: false }),
         expect.objectContaining({ id: specific.id }),
       ]),
     });

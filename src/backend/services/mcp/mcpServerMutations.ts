@@ -4,14 +4,22 @@ import type {
   McpServerService,
 } from '@/backend/data/services/McpServerService';
 import { mcpServerPaths } from '@/shared/data/api/mcpServerPaths';
+import { agentToolBindingsPath } from '@/shared/data/api/paths';
 import type { UpdateMcpServerDto } from '@/shared/data/api/schemas/mcpServers';
 import { isSameMcpConnectionConfig } from '@/shared/utils/mcpConnectionConfig';
 
-export function publishMcpServerChange(id: string, { toolsChanged }: { toolsChanged: boolean }) {
+export function publishMcpServerChange(
+  id: string,
+  {
+    toolsChanged,
+    affectedAgentIds = [],
+  }: { toolsChanged: boolean; affectedAgentIds?: readonly string[] },
+) {
   publishDataApiChanges([
     mcpServerPaths.list,
     mcpServerPaths.detail(id),
     ...(toolsChanged ? [mcpServerPaths.tools(id)] : []),
+    ...affectedAgentIds.map(agentToolBindingsPath),
   ]);
 }
 
@@ -44,11 +52,14 @@ export function createMcpServerMutations(dependencies: {
 
     async removeServer(id) {
       const previous = await servers.getById(id);
-      await servers.delete(id);
-      runtime.invalidateServer(id);
+      const affectedAgentIds = await servers.delete(id);
+      try {
+        runtime.invalidateServer(id);
+      } finally {
+        publishMcpServerChange(id, { toolsChanged: true, affectedAgentIds });
+      }
       if (previous.origin !== 'builtin' && previous.oauth)
         await runtime.forgetOAuthAuthorization(previous.oauth.authorizationId);
-      publishMcpServerChange(id, { toolsChanged: true });
     },
 
     async updateServer(id, input, options) {

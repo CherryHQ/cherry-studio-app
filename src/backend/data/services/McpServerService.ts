@@ -294,19 +294,20 @@ export class McpServerService {
     return rowToMcpServer(row);
   }
 
-  async delete(id: string): Promise<void> {
+  async delete(id: string): Promise<string[]> {
     const existing = await this.getById(id);
     if (existing.origin === 'builtin') {
       throw DataApiErrorFactory.validation({ origin: ['Disconnect this connection from Plugins'] });
     }
-    await this.dbService.withWriteTx(async (tx) => {
-      await tx
+    return this.dbService.withWriteTx(async (tx) => {
+      const bindings = await tx
         .update(agentToolBindingTable)
         .set({
           enabled: false,
           updatedAt: monotonicUpdateTimestamp(agentToolBindingTable.updatedAt),
         })
-        .where(eq(agentToolBindingTable.mcpServerId, id));
+        .where(eq(agentToolBindingTable.mcpServerId, id))
+        .returning({ agentId: agentToolBindingTable.agentId });
 
       const [deleted] = await tx
         .delete(mcpServerTable)
@@ -315,6 +316,7 @@ export class McpServerService {
       if (!deleted) {
         throw DataApiErrorFactory.notFound('McpServer', id);
       }
+      return [...new Set(bindings.map(({ agentId }) => agentId))];
     });
   }
 

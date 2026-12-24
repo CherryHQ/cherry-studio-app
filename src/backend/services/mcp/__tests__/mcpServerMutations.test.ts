@@ -24,7 +24,7 @@ function createMutationsSubject() {
   };
   const servers = {
     create: jest.fn(async () => current),
-    delete: jest.fn(async () => undefined),
+    delete: jest.fn(async () => ['a', 'b']),
     getById: jest.fn(async () => current),
     update: jest.fn(async (_id: string, input: Partial<RemoteMcpServer>) => server(input)),
   };
@@ -47,7 +47,11 @@ describe('createMcpServerMutations', () => {
       await mutations.removeServer('server-1');
       const profile = ['/mcp-servers', '/mcp-servers/server-1'];
       const connection = [...profile, '/mcp-servers/server-1/tools'];
-      expect(changed.mock.calls).toEqual([[profile], [connection], [connection]]);
+      expect(changed.mock.calls).toEqual([
+        [profile],
+        [connection],
+        [[...connection, '/agents/a/tool-bindings', '/agents/b/tool-bindings']],
+      ]);
     } finally {
       unsubscribe();
     }
@@ -59,9 +63,30 @@ describe('createMcpServerMutations', () => {
     servers.getById.mockResolvedValue(server({ oauth }));
     servers.delete.mockImplementation(async () => {
       expect(runtime.forgetOAuthAuthorization).not.toHaveBeenCalled();
+      return [];
     });
     await mutations.removeServer('server-1');
     expect(runtime.forgetOAuthAuthorization).toHaveBeenCalledWith(oauth.authorizationId);
+  });
+
+  it('publishes deletions even when post-commit authorization cleanup fails', async () => {
+    const { mutations, runtime, servers } = createMutationsSubject();
+    servers.getById.mockResolvedValue(
+      server({ oauth: { authorizationId: 'grant-id', clientId: 'client-id' } }),
+    );
+    runtime.forgetOAuthAuthorization.mockRejectedValueOnce(new Error('cleanup failed'));
+    const changed = jest.fn();
+    const unsubscribe = subscribeDataApiChanges(changed);
+    try {
+      servers.delete.mockRejectedValueOnce(new Error('rollback'));
+      await expect(mutations.removeServer('server-1')).rejects.toThrow('rollback');
+      expect(changed).not.toHaveBeenCalled();
+      await expect(mutations.removeServer('server-1')).rejects.toThrow('cleanup failed');
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(changed).toHaveBeenCalledWith(expect.arrayContaining(['/agents/a/tool-bindings']));
+    } finally {
+      unsubscribe();
+    }
   });
 
   it('creates without touching the runtime', async () => {

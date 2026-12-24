@@ -463,3 +463,48 @@ async function waitForCondition(predicate: () => boolean) {
   }
   throw new Error('Timed out waiting for painting file projections');
 }
+
+it('evicts inactive Agent bindings and refreshes active drafts only for affected agents', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+  });
+  let changed!: (paths: readonly string[]) => void;
+  const api: ApiClient = {
+    ...dataApi,
+    subscribeChanges: (listener) => {
+      changed = listener;
+      return () => {};
+    },
+  };
+  const active = '/agents/a/tool-bindings';
+  const inactive = '/agents/b/tool-bindings';
+  const other = '/agents/c/tool-bindings';
+  for (const key of [active, inactive, other]) client.setQueryData([key], true);
+  const read = jest.fn(async () => false);
+  const release = new QueryObserver(client, { queryKey: [active], queryFn: read }).subscribe(
+    () => {},
+  );
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={client}>
+          <DataApiProvider dataApi={api} />
+        </QueryClientProvider>,
+      );
+    });
+    await act(async () => {
+      changed([active, inactive]);
+    });
+    expect(client.getQueryData([inactive])).toBeUndefined();
+    expect(client.getQueryData([active])).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(client.getQueryData([other])).toBe(true);
+  } finally {
+    release();
+    await act(async () => {
+      renderer?.unmount();
+    });
+    client.clear();
+  }
+});

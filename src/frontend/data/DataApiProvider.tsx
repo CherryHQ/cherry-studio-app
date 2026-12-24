@@ -60,6 +60,14 @@ export function DataApiProvider({ children, dataApi, skills }: DataApiProviderPr
           queueSkillRefresh();
           continue;
         }
+        if (/^\/agents\/[^/]+\/tool-bindings$/.test(path)) {
+          // Editors seed their local draft once. Never reopen from an invalidated snapshot.
+          const filters = { queryKey: [path] };
+          queryClient.removeQueries({ ...filters, type: 'inactive' });
+          void queryClient.cancelQueries(filters);
+          void queryClient.invalidateQueries(filters);
+          continue;
+        }
         paths.add(path);
         if (
           path === mcpServerPaths.list ||

@@ -104,3 +104,8 @@ export function resolveTemplate(path: string, params?: Record<string, string | n
     return String(value);
   });
 }
+
+export const agentToolBindingsPath = (agentId: string) =>
+  resolveTemplate('/agents/:agentId/tool-bindings', {
+    agentId,
+  } satisfies ApiSchemas['/agents/:agentId/tool-bindings']['GET']['params']);
