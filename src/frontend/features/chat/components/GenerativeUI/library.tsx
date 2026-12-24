@@ -140,6 +140,7 @@ const renderers = {
     return (
       <InteractionCard.Inline
         title={props.title}
+        surface={props.surface}
         navigation={hasTabs ? renderNode(first) : undefined}
         busy={busy}
         footer={

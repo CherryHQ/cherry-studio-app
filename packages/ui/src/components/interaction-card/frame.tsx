@@ -2,6 +2,7 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import { useWindowDimensions, View, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CardContainer } from '../../layout/card-container';
 import { Inline } from '../../layout/content-stack';
 import { KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { KeyboardSpacer } from '../../layout/keyboard-spacer';
@@ -12,19 +13,21 @@ import { Typography } from '../typography';
 
 const TOP_CLEARANCE_OFFSET = 72;
 const MIN_SHEET_HEIGHT = 240;
-// Inline answers share the transcript's surface and gutters. Only the still-pending
+// Inline answers share the transcript's surface by default. Only the still-pending
 // part is busy. Completed controls stay accessible while their siblings arrive.
 export function InlineCard({
   busy,
   children,
   title,
   navigation,
+  surface,
   footer,
   loadingLabel,
 }: PropsWithChildren<{
   busy?: boolean;
   title?: string;
   navigation?: ReactNode;
+  surface?: 'inline' | 'panel';
   footer?: ReactNode;
   loadingLabel?: string;
 }>) {
@@ -42,7 +45,7 @@ export function InlineCard({
       </View>
     );
   }
-  return (
+  const content = (
     <View className="gap-3" accessibilityState={{ busy }}>
       {title || navigation ? (
         <Inline wrap gap="compact" justify="between">
@@ -59,6 +62,7 @@ export function InlineCard({
       {footer}
     </View>
   );
+  return surface === 'panel' ? <CardContainer bordered>{content}</CardContainer> : content;
 }
 
 export function InteractionCardRoot({

@@ -1760,7 +1760,8 @@ consistent left Y-axis when shown, and clean empty/edge states.
 
 Progress rings used by loading/import screens remain in `components/ring-chart` as `RingChart`.
 
-`InteractionCard.Inline` inherits its background and gutters from the message. Its busy state
+`InteractionCard.Inline` inherits its background and gutters from the message by default. Pass
+`surface="panel"` for an explicitly requested separate background and inset. Its busy state
 indicates unfinished content. The caller decides which controls are ready. Use `AdaptiveGrid`
 for peers or a main view with one supporting detail, and `Accordion` with the inline variant for
 optional details. Only mark a step as connected when the next step follows it.
