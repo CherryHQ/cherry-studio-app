@@ -2,10 +2,13 @@ import type { LucideIconComponent } from '@cherrystudio/app-icons';
 import { LegendList, type LegendListProps, type LegendListRef } from '@legendapp/list/react-native';
 import { type ReactNode, type Ref, useMemo } from 'react';
 import { Pressable, StyleSheet, View, type ViewProps } from 'react-native';
+import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { PageContainer } from '../../layout/page-container';
+import { useReadingWidthConstrained } from '../../layout/reading-frame';
 import { layoutSpacing } from '../../layout/spacing';
+import { supportsLiquidGlass } from '../../materials/glass-capability';
 import { cn } from '../../utils';
 import { pressSurface } from '../../utils/press-surface';
 import { ScrollInteractionBoundary, type ScrollInteractionHandlers } from '../scroll-interaction';
@@ -96,10 +99,20 @@ function Item(props: Omit<SortableItemProps, 'estimatedHeight'>) {
 }
 
 function Controls({ children }: { children: ReactNode }) {
-  return (
+  const wide = useReadingWidthConstrained();
+  const controls = (
     <PageContainer className="pt-2 pb-2" maxWidth="reading">
       {children}
     </PageContainer>
+  );
+
+  // Only the transparent module header overlaps fixed controls. Follow the native screen's
+  // top inset as search expands and collapses, leaving the list's automatic insets alone.
+  if (wide || !supportsLiquidGlass()) return controls;
+  return (
+    <SafeAreaView edges={{ top: true }} style={styles.controls}>
+      {controls}
+    </SafeAreaView>
   );
 }
 
@@ -215,6 +228,7 @@ function Row({
                 pressSurface.card.itemRadiusClassName,
                 pressed && 'bg-foreground/5',
               )}
+              collapsable={false}
             >
               {content}
             </View>
@@ -240,6 +254,7 @@ function Row({
             pressSurface.card.itemRadiusClassName,
             pressed && 'bg-foreground/5',
           )}
+          collapsable={false}
         >
           {content}
           {selection ? (
@@ -253,6 +268,9 @@ function Row({
   );
 }
 
-const styles = StyleSheet.create({ list: { flex: 1 } });
+const styles = StyleSheet.create({
+  controls: { flex: 0 },
+  list: { flex: 1 },
+});
 
 export const IdentityList = Object.assign(List, { Controls, Ordered, Item, Slice, Row });

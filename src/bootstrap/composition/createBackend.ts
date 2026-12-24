@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { getLocales } from 'expo-localization';
 
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
@@ -6,16 +7,10 @@ import type { AgentRuntime, RuntimeTextGenerator } from '@/backend/ai/agent/runt
 import type { LanguageServingSupport } from '@/backend/ai/provider/systemModelSupport';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import type { McpServerMutations } from '@/backend/data/api/handlers/mcpServers';
+import type { DataApiDependencies } from '@/backend/data/api/handlers/apiHandlers';
 import type { SystemModelSupportFilter } from '@/backend/data/api/handlers/models';
-import type { PluginCatalogReader } from '@/backend/data/api/handlers/pluginCatalog';
-import type {
-  SkillAvailabilityReader,
-  SkillInstructionReader,
-} from '@/backend/data/api/handlers/skills';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
-import type { AgentAvatars } from '@/backend/services/agents/createAgentAvatars';
 import type { BackupRuntime } from '@/backend/services/backup';
 import type {
   DesktopConnectionManager,
@@ -44,33 +39,44 @@ import { supportsAnyCloudVoiceModel } from '@/shared/utils/voiceModelSupport';
 
 import { createLazyServicePort } from './createLazyServicePort';
 
+export type BackendDataApiDependencies = Pick<
+  DataApiDependencies,
+  | 'agentAvatars'
+  | 'mcpServerMutations'
+  | 'pluginCatalog'
+  | 'skillAvailability'
+  | 'skillInstructions'
+  | 'systemModelSupport'
+>;
+
+export type BootstrapModuleLifecycle = {
+  readonly id: string;
+  readonly backup:
+    | { readonly kind: 'none' }
+    | { readonly kind: 'tracked'; readonly busy: () => boolean };
+  readonly dispose:
+    | { readonly kind: 'none' }
+    | { readonly kind: 'beforeHost'; readonly run: () => Promise<void> };
+};
+
 export type BackendComposition = {
   backend: Backend;
   resolveAgent(): MobileAgentHost;
   initializeSkills(): Promise<void>;
-  hasPendingSkillStorageWork(): boolean;
-  hasPendingDeepseekImport(): boolean;
-  disposeDeepseekImport(): Promise<void>;
-  disposeSkills(): Promise<void>;
-  disposeSystemEntry(): Promise<void>;
-  disposeVoice(): Promise<void>;
-  disposeAppUpdate(): Promise<void>;
-  disposeAgentTemplates(): Promise<void>;
-  disposeUuRemote(): Promise<void>;
-  disposeDiagnostics(): Promise<void>;
-  dataApiDependencies: {
-    agentAvatars: AgentAvatars;
-    mcpServerMutations: McpServerMutations;
-    pluginCatalog: PluginCatalogReader;
-    skillAvailability: SkillAvailabilityReader;
-    skillInstructions: SkillInstructionReader;
-    systemModelSupport: SystemModelSupportFilter;
-  };
+  moduleLifecycles: readonly BootstrapModuleLifecycle[];
+  hasPendingStorageWork(): boolean;
+  disposeModules(): Promise<void>;
+  dataApiDependencies: BackendDataApiDependencies;
 };
 
 function deferModule<T>(create: () => T) {
   let instance: T | undefined;
   return Object.assign(() => (instance ??= create()), { peek: () => instance });
+}
+
+function trackStorageWrite<T>(writes: Set<Promise<unknown>>, pending: Promise<T>): Promise<T> {
+  writes.add(pending);
+  return pending.finally(() => writes.delete(pending));
 }
 
 export function createBackend(
@@ -107,7 +113,9 @@ export function createBackend(
     const {
       DeepseekImportRuntime,
     }: typeof import('@/backend/services/deepseekImport') = require('@/backend/services/deepseekImport');
-    return new DeepseekImportRuntime(dbService, services.preference);
+    return new DeepseekImportRuntime(dbService, services.preference, {
+      cloudState: () => infrastructure.cloud.getState(),
+    });
   });
   const getLanguageServing = () => infrastructure.prepareLanguageServing();
   // Capture this host's database; late work never resolves a replacement host.
@@ -276,6 +284,7 @@ export function createBackend(
       }),
     });
   });
+  const paintingStorageWrites = new Set<Promise<unknown>>();
   const getPaintings = deferModule(() => {
     const {
       createPaintingsModule,
@@ -284,7 +293,9 @@ export function createBackend(
       get scopes() {
         return infrastructure.resourceScopes;
       },
-      db: { withWriteTx: (fn) => dbService.withWriteTx(fn) },
+      db: {
+        withWriteTx: (fn) => trackStorageWrite(paintingStorageWrites, dbService.withWriteTx(fn)),
+      },
       files: services.fileContent,
       jobs: {
         cancelGenerate: async (jobId) => {
@@ -453,6 +464,11 @@ export function createBackend(
     );
     return createSkillsModule({
       marketplace: createLazyServicePort(getSkillMarketplace),
+      withStorageWrite(write) {
+        storageMutationGate.assertWritable();
+        if (skillsStopped) throw new Error('Skill storage has stopped');
+        return trackStorageWrite(skillStorageWrites, Promise.resolve().then(write));
+      },
       db: {
         async withWriteTx(fn) {
           storageMutationGate.assertWritable();
@@ -461,12 +477,7 @@ export function createBackend(
             if (skillsStopped) throw new Error('Skill storage has stopped');
             return fn(tx);
           });
-          skillStorageWrites.add(pending);
-          try {
-            return await pending;
-          } finally {
-            skillStorageWrites.delete(pending);
-          }
+          return trackStorageWrite(skillStorageWrites, pending);
         },
       },
       skills: services.agentGlobalSkill,
@@ -643,6 +654,90 @@ export function createBackend(
     });
   });
 
+  const getMiniApps = deferModule(() => {
+    const {
+      createMiniAppModule,
+      MiniAppHostCapabilityRunner,
+    }: typeof import('@/backend/services/miniApp') = require('@/backend/services/miniApp');
+    const {
+      createMiniAppHostCapabilityExecutor,
+    }: typeof import('@/bootstrap/composition/createMiniAppHostCapabilities') = require('@/bootstrap/composition/createMiniAppHostCapabilities');
+    const {
+      mcpServerService,
+    }: typeof import('@/backend/data/services/McpServerService') = require('@/backend/data/services/McpServerService');
+    const {
+      paintingFileStorage,
+    }: typeof import('@/backend/services/paintings/paintingFileStorage') = require('@/backend/services/paintings/paintingFileStorage');
+    const {
+      fileContent,
+    }: typeof import('@/backend/services/file/fileContent') = require('@/backend/services/file/fileContent');
+    const locale = () => appLanguage(services.preference.readCached('app.language'));
+    const hostCapabilities = new MiniAppHostCapabilityRunner(
+      createMiniAppHostCapabilityExecutor({
+        webSearch: services.webSearch,
+        translation: () => getTranslation(),
+        painting: {
+          ai: services.ai,
+          files: {
+            createInternalEntry: paintingFileStorage.createInternalEntry,
+            discard: paintingFileStorage.discard,
+            readDataUrl: paintingFileStorage.readDataUrl,
+            resolve: fileContent.resolve,
+          },
+          preference: services.preference,
+          models: services.model,
+        },
+        mcp: {
+          listServers: () => mcpServerService.list(),
+          listExecutableToolDescriptors: (serverId, onUnavailable, signal) =>
+            services.mcpRuntime.listExecutableToolDescriptors(serverId, onUnavailable, signal),
+          createRuntimeTools: (selections) => services.mcpRuntime.createRuntimeTools(selections),
+        },
+        locale,
+      }),
+    );
+    return createMiniAppModule({
+      database: () => dbService,
+      voice: getVoice,
+      hostVersion: Constants.expoConfig?.version ?? '0.0.0',
+      hostCapabilities,
+      ai: {
+        ai: {
+          generateText: (request, options) =>
+            getLanguageServing().generateText(request, {
+              signal: options.signal,
+              onChunk: options.onChunk,
+              onUsage: async (report) => {
+                try {
+                  await services.aiUsageRecord.recordInvocation({
+                    ...report,
+                    context: {
+                      ...report.context,
+                      messageRef: null,
+                      source: options.source ?? null,
+                    },
+                    modality: 'language',
+                  });
+                } catch {
+                  loggerService
+                    .withContext('MiniAppModule')
+                    .warn('Failed to record MiniApp AI usage');
+                }
+              },
+            }),
+        },
+        cloud: {
+          getState: () => infrastructure.cloud.getState(),
+          refresh: (mode) => infrastructure.cloud.refresh(mode),
+        },
+        models: services.model,
+        preference: services.preference,
+        screenAwake: { acquire: (tag) => infrastructure.screenAwake.acquire(tag) },
+        locale,
+      },
+    });
+  });
+
   const getTranslation = deferModule(() => {
     const {
       createTranslationModule,
@@ -677,9 +772,41 @@ export function createBackend(
     });
   });
 
+  let pendingFileImports = 0;
+  const getStorage = deferModule(() => {
+    const {
+      createStorageModule,
+    }: typeof import('@/backend/services/storage') = require('@/backend/services/storage');
+    return createStorageModule({
+      getWorkingStorageSize: () => agent.getWorkingStorageSize(),
+      clearWorkingStorage: () => agent.clearWorkingStorage(),
+      leases: {
+        isBackupActive: () => infrastructure.backup.getState().phase !== 'idle',
+        hasPendingAgentWork: () => configuredAgent?.hasPendingStorageWork() ?? false,
+        hasPendingSshStorageWork: () => infrastructure.ssh.hasPendingStorageWork(),
+        hasPendingFileImport: () => pendingFileImports > 0,
+        hasActiveDocumentExport: () => documentExport?.hasActiveWork() ?? false,
+        hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
+        hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
+        isVoiceActive: () => {
+          const current = getVoice.peek();
+          return current ? current.module.getActivity().kind !== 'idle' : false;
+        },
+      },
+    });
+  });
+
   const getFile = deferModule((): Backend['file'] => ({
     observeFileOcr: services.fileContent.observeFileOcr,
-    createInternalEntry: services.fileContent.createInternalEntry,
+    async createInternalEntry(input) {
+      // Picker and MCP sources stay live until the managed copy is complete.
+      pendingFileImports++;
+      try {
+        return await services.fileContent.createInternalEntry(input);
+      } finally {
+        pendingFileImports--;
+      }
+    },
     prepareWorkspaceAttachment: services.fileContent.prepareWorkspaceAttachment,
     editImage: services.fileContent.editImage,
     delete: services.fileContent.delete,
@@ -691,20 +818,112 @@ export function createBackend(
     resolveUris: services.fileContent.resolveUris,
   }));
 
+  const moduleLifecycles: readonly BootstrapModuleLifecycle[] = [
+    {
+      id: 'systemEntry',
+      backup: {
+        kind: 'tracked',
+        busy: () => getSystemEntry.peek()?.module.isReceiving() ?? false,
+      },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getSystemEntry.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'miniApps',
+      backup: { kind: 'tracked', busy: () => getMiniApps.peek()?.busy() ?? false },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getMiniApps.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'skills',
+      backup: {
+        kind: 'tracked',
+        busy: () => skillStorageWrites.size > 0,
+      },
+      dispose: {
+        kind: 'beforeHost',
+        run: async () => {
+          skillsStopped = true;
+          await Promise.allSettled([...skillStorageWrites]);
+        },
+      },
+    },
+    {
+      id: 'painting',
+      backup: {
+        kind: 'tracked',
+        busy: () => paintingStorageWrites.size > 0,
+      },
+      dispose: { kind: 'none' },
+    },
+    {
+      id: 'voice',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getVoice.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'appUpdate',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getAppUpdate.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'agentTemplates',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getAgentTemplates.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'uuRemote',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getUuRemote.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'diagnostics',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getDiagnostics.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'deepseekImport',
+      backup: {
+        kind: 'tracked',
+        busy: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
+      },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+  ];
+
   return {
     resolveAgent,
-    disposeVoice: () => getVoice.peek()?.dispose() ?? Promise.resolve(),
-    disposeAppUpdate: () => getAppUpdate.peek()?.dispose() ?? Promise.resolve(),
-    disposeAgentTemplates: () => getAgentTemplates.peek()?.dispose() ?? Promise.resolve(),
-    disposeUuRemote: () => getUuRemote.peek()?.dispose() ?? Promise.resolve(),
-    disposeDiagnostics: () => getDiagnostics.peek()?.dispose() ?? Promise.resolve(),
-    disposeDeepseekImport: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
-    hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
-    disposeSystemEntry: () => getSystemEntry.peek()?.dispose() ?? Promise.resolve(),
-    hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
-    disposeSkills: async () => {
-      skillsStopped = true;
-      await Promise.allSettled([...skillStorageWrites]);
+    moduleLifecycles,
+    hasPendingStorageWork: () =>
+      moduleLifecycles.some((entry) => entry.backup.kind === 'tracked' && entry.backup.busy()),
+    disposeModules: async () => {
+      await Promise.all(
+        moduleLifecycles.flatMap((entry) =>
+          entry.dispose.kind === 'beforeHost' ? [entry.dispose.run()] : [],
+        ),
+      );
     },
     initializeSkills: async () => {
       try {
@@ -763,6 +982,7 @@ export function createBackend(
       },
       file: createLazyServicePort<Backend['file']>(getFile),
       mcp: createLazyServicePort<Backend['mcp']>(() => services.mcpRuntime),
+      miniApps: createLazyServicePort<Backend['miniApps']>(getMiniApps),
       models: createLazyServicePort<Backend['models']>(getModels),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),
@@ -785,6 +1005,7 @@ export function createBackend(
       get skills() {
         return getSkills();
       },
+      storage: createLazyServicePort<Backend['storage']>(getStorage),
       translation: createLazyServicePort<Backend['translation']>(getTranslation),
       get webSearch() {
         return services.webSearch;

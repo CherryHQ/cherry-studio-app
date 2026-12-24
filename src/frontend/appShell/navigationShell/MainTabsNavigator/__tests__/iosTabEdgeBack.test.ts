@@ -1,4 +1,4 @@
-import { resolveIosTabEdgeBack } from '../iosTabEdgeBack';
+import { resolveIosTabEdgeBack, resolveIosTabTransitionMode } from '../iosTabEdgeBack';
 
 const dockStackRoutes = new Set(['(chat)', 'agents', 'more']);
 
@@ -176,6 +176,29 @@ describe('resolveIosTabEdgeBack', () => {
       visitedKeys: new Set(['chat-key']),
     });
     expect(coldRemoteChat).toEqual({ kind: 'disabled' });
+
+    const coldTeamChat = resolveIosTabEdgeBack({
+      dockStackRoutes,
+      focusedRoute: {
+        key: 'chat-key',
+        name: '(chat)',
+        state: {
+          index: 0,
+          routes: [{ key: 'chat-team', name: 'team' }],
+          type: 'stack',
+        },
+      },
+      hasLocalEdgeBack: false,
+      history: [
+        { key: 'agents-key', type: 'route' },
+        { key: 'chat-key', type: 'route' },
+      ],
+      isShellNavVisible: true,
+      routes: baseRoutes,
+      shellMode: 'compact-dock',
+      visitedKeys: new Set(['agents-key', 'chat-key']),
+    });
+    expect(coldTeamChat).toEqual({ kind: 'disabled' });
   });
 
   it('prioritizes focused local-handler over tab-back and keeps wide-rail tab-back disabled', () => {
@@ -208,5 +231,173 @@ describe('resolveIosTabEdgeBack', () => {
       visitedKeys: new Set(['chat-key', 'plugins-key']),
     });
     expect(wideRailUnpinned).toEqual({ kind: 'disabled' });
+  });
+});
+
+describe('resolveIosTabTransitionMode', () => {
+  const pluginsIndex = { index: 0, routes: [{ key: 'p-i', name: 'index' }], type: 'stack' };
+  const pluginsRestored = {
+    index: 1,
+    routes: [
+      { key: 'p-i', name: 'index' },
+      { key: 'p-d', name: '[pluginId]/index' },
+    ],
+    type: 'stack',
+  };
+
+  it('uses horizontal push/pop slides between More and unpinned modules in compact/vertical-rail postures', () => {
+    expect(
+      resolveIosTabTransitionMode({
+        dockStackRoutes,
+        fromRoute: { key: 'more-key', name: 'more' },
+        moreStackRoute: 'more',
+        shellMode: 'compact-dock',
+        toRoute: { key: 'plugins-key', name: 'plugins', state: pluginsIndex },
+      }),
+    ).toBe('push');
+
+    expect(
+      resolveIosTabTransitionMode({
+        dockStackRoutes,
+        fromRoute: { key: 'plugins-key', name: 'plugins', state: pluginsIndex },
+        moreStackRoute: 'more',
+        shellMode: 'vertical-rail',
+        toRoute: { key: 'more-key', name: 'more' },
+        updatedFromState: pluginsIndex,
+      }),
+    ).toBe('pop');
+  });
+
+  it('returns instant when exiting nested state was synchronously mutated on back', () => {
+    expect(
+      resolveIosTabTransitionMode({
+        dockStackRoutes,
+        fromRoute: { key: 'plugins-key', name: 'plugins', state: pluginsIndex },
+        moreStackRoute: 'more',
+        shellMode: 'compact-dock',
+        toRoute: { key: 'more-key', name: 'more' },
+        updatedFromState: pluginsRestored,
+      }),
+    ).toBe('instant');
+
+    expect(
+      resolveIosTabTransitionMode({
+        dockStackRoutes,
+        fromRoute: { key: 'agents-key', name: 'agents', state: pluginsRestored },
+        moreStackRoute: 'more',
+        shellMode: 'compact-dock',
+        toRoute: { key: 'chat-key', name: '(chat)' },
+        updatedFromState: pluginsIndex,
+      }),
+    ).toBe('instant');
+  });
+
+  it('distinguishes unpinned mini-apps hub from pinned mini-app runners when a single mini-app is pinned', () => {
+    const miniAppDockRoutes = new Set(['(chat)', 'agents', 'mini-apps', 'more']);
+    const hubState = { index: 0, routes: [{ key: 'ma-hub', name: 'index' }], type: 'stack' };
+    const pinnedRunnerState = {
+      index: 0,
+      routes: [{ key: 'ma-run', name: 'pinned/[appId]' }],
+      type: 'stack',
+    };
+
+    expect(
+      resolveIosTabTransitionMode({
+        dockStackRoutes: miniAppDockRoutes,
+        fromRoute: { key: 'more-key', name: 'more' },
+        isMiniAppsHubPinned: false,
+        moreStackRoute: 'more',
+        shellMode: 'compact-dock',
+        toRoute: { key: 'ma-key', name: 'mini-apps', state: hubState },
+      }),
+    ).toBe('push');
+    expect(
+      resolveIosTabTransitionMode({
+        dockStackRoutes: miniAppDockRoutes,
+        fromRoute: { key: 'ma-key', name: 'mini-apps', state: hubState },
+        isMiniAppsHubPinned: false,
+        moreStackRoute: 'more',
+        shellMode: 'compact-dock',
+        toRoute: { key: 'more-key', name: 'more' },
+        updatedFromState: hubState,
+      }),
+    ).toBe('pop');
+    expect(
+      resolveIosTabEdgeBack({
+        dockStackRoutes: miniAppDockRoutes,
+        focusedRoute: { key: 'ma-key', name: 'mini-apps', state: hubState },
+        hasLocalEdgeBack: false,
+        history: [
+          { key: 'chat-key', type: 'route' },
+          { key: 'more-key', type: 'route' },
+          { key: 'ma-key', type: 'route' },
+        ],
+        isMiniAppsHubPinned: false,
+        isShellNavVisible: true,
+        routes: [
+          { key: 'chat-key', name: '(chat)' },
+          { key: 'more-key', name: 'more' },
+          { key: 'ma-key', name: 'mini-apps', state: hubState },
+        ],
+        shellMode: 'compact-dock',
+        visitedKeys: new Set(['chat-key', 'more-key', 'ma-key']),
+      }),
+    ).toEqual({ kind: 'tab-back', revealRouteKey: 'more-key' });
+
+    expect(
+      resolveIosTabTransitionMode({
+        dockStackRoutes: miniAppDockRoutes,
+        fromRoute: { key: 'more-key', name: 'more' },
+        isMiniAppsHubPinned: false,
+        moreStackRoute: 'more',
+        shellMode: 'compact-dock',
+        toRoute: { key: 'ma-key', name: 'mini-apps', state: pinnedRunnerState },
+      }),
+    ).toBe('fade');
+    expect(
+      resolveIosTabEdgeBack({
+        dockStackRoutes: miniAppDockRoutes,
+        focusedRoute: { key: 'ma-key', name: 'mini-apps', state: pinnedRunnerState },
+        hasLocalEdgeBack: false,
+        history: [
+          { key: 'chat-key', type: 'route' },
+          { key: 'ma-key', type: 'route' },
+        ],
+        isMiniAppsHubPinned: false,
+        isShellNavVisible: true,
+        routes: [
+          { key: 'chat-key', name: '(chat)' },
+          { key: 'ma-key', name: 'mini-apps', state: pinnedRunnerState },
+        ],
+        shellMode: 'compact-dock',
+        visitedKeys: new Set(['chat-key', 'ma-key']),
+      }),
+    ).toEqual({ kind: 'disabled' });
+  });
+
+  it('uses fade for peer switches, unpinned-to-chat, pinned-from-more, and wide-rail mode', () => {
+    for (const [fromRoute, toRoute, shellMode] of [
+      [{ key: 'chat-key', name: '(chat)' }, { key: 'agents-key', name: 'agents' }, 'compact-dock'],
+      [{ key: 'agents-key', name: 'agents' }, { key: 'more-key', name: 'more' }, 'compact-dock'],
+      [{ key: 'more-key', name: 'more' }, { key: 'agents-key', name: 'agents' }, 'compact-dock'],
+      [
+        { key: 'plugins-key', name: 'plugins' },
+        { key: 'chat-key', name: '(chat)' },
+        'compact-dock',
+      ],
+      [{ key: 'more-key', name: 'more' }, { key: 'plugins-key', name: 'plugins' }, 'wide-rail'],
+      [{ key: 'plugins-key', name: 'plugins' }, { key: 'more-key', name: 'more' }, 'wide-rail'],
+    ] as const) {
+      expect(
+        resolveIosTabTransitionMode({
+          dockStackRoutes,
+          fromRoute,
+          moreStackRoute: 'more',
+          shellMode,
+          toRoute,
+          updatedFromState: undefined,
+        }),
+      ).toBe('fade');
+    }
   });
 });

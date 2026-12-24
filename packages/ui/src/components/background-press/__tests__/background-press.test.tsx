@@ -50,4 +50,18 @@ describe('background press boundary', () => {
     act(() => area().props.onBackgroundPress());
     expect(onPress).not.toHaveBeenCalled();
   });
+
+  test('supports dismiss mode for simultaneous keyboard dismissal while keeping background default', () => {
+    expect(area().props.mode).toBe('background');
+    act(() =>
+      renderer!.update(
+        <BackgroundPressArea mode="dismiss" onPress={onPress}>
+          <BackgroundPressExclusion />
+        </BackgroundPressArea>,
+      ),
+    );
+    expect(area().props).toMatchObject({ enabled: true, mode: 'dismiss' });
+    act(() => area().props.onBackgroundPress());
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
 });

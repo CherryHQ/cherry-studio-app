@@ -22,7 +22,6 @@ describe('AgentSessionService persistence', () => {
       CacheService: cacheService,
       DbService: testDb.dbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
-      ProviderCatalogRuntime: { ensureReady: async () => {} },
     });
     insertAgent(sqlite, 'agent-1');
     insertAgent(sqlite, 'agent-2');
@@ -138,7 +137,7 @@ describe('AgentSessionService persistence', () => {
     const beforeProviderDelete = Date.parse(
       (await agentSessionService.getById('session-b')).updatedAt,
     );
-    await new ProviderService().delete('other');
+    await new ProviderService(async () => {}).delete('other');
     const afterProviderDelete = await agentSessionService.getById('session-b');
     expect(afterProviderDelete.model).toBeUndefined();
     expect(Date.parse(afterProviderDelete.updatedAt)).toBeGreaterThan(beforeProviderDelete);

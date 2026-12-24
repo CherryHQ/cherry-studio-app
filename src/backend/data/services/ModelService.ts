@@ -40,6 +40,7 @@ import { assertUserOwnedProvider, guardMethods, providerSettingsChecks } from '.
 import { assertCustomProviderModelEndpointTypes } from './providerModelEndpointIntegrity';
 import {
   createCustomModel,
+  enforceDisallowedChatImageInput,
   type ModelRegistryLookup,
   mergePresetModel,
   providerRegistryService,
@@ -367,26 +368,27 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
     providerConfig,
   );
 
-  if (!row.presetModelId && registryBaseline) {
-    return {
-      ...model,
-      ...(registryBaseline.capabilities.length > 0 &&
-      !row.capabilitiesExplicit &&
-      !model.capabilities.length
-        ? { capabilities: registryBaseline.capabilities }
-        : {}),
-      ...(registryBaseline.imageGeneration
-        ? { imageGeneration: registryBaseline.imageGeneration }
-        : {}),
-      ...(registryBaseline.ownedBy ? { ownedBy: registryBaseline.ownedBy } : {}),
-      ...(registryBaseline.reasoning && !row.reasoning
-        ? { reasoning: registryBaseline.reasoning }
-        : {}),
-      ...(registryBaseline.supportsFastMode ? { supportsFastMode: true } : {}),
-    };
-  }
+  const resolved =
+    !row.presetModelId && registryBaseline
+      ? {
+          ...model,
+          ...(registryBaseline.capabilities.length > 0 &&
+          !row.capabilitiesExplicit &&
+          !model.capabilities.length
+            ? { capabilities: registryBaseline.capabilities }
+            : {}),
+          ...(registryBaseline.imageGeneration
+            ? { imageGeneration: registryBaseline.imageGeneration }
+            : {}),
+          ...(registryBaseline.ownedBy ? { ownedBy: registryBaseline.ownedBy } : {}),
+          ...(registryBaseline.reasoning && !row.reasoning
+            ? { reasoning: registryBaseline.reasoning }
+            : {}),
+          ...(registryBaseline.supportsFastMode ? { supportsFastMode: true } : {}),
+        }
+      : model;
 
-  return model;
+  return enforceDisallowedChatImageInput(resolved, registryData.registryOverride);
 }
 
 function customInputToInsert(input: CreateModelInput): ModelInputWithoutOrderKey {
@@ -575,6 +577,8 @@ function resolveStoredLimitSource(
 }
 
 export class ModelService {
+  constructor(private readonly prepareRegistry?: () => Promise<void>) {}
+
   /**
    * Resolved per call rather than injected once, so the instance holds no
    * reference to a particular host generation and a replaced host cannot leave
@@ -614,21 +618,16 @@ export class ModelService {
     return configs;
   }
 
-  private async ensureRegistryReady(): Promise<void> {
-    if (providerRegistryService.isReady()) return;
-    if (application.current?.container.has('ProviderRegistryUpdaterService')) {
-      await application.get('ProviderRegistryUpdaterService').ensureReady();
-    }
-    providerRegistryService.assertReady();
-  }
-
   private async enrichModels(
     rows: UserModelRow[],
     options?: { allowStoredFallback?: boolean },
   ): Promise<Model[]> {
     if (rows.length === 0) return [];
     const useStored = options?.allowStoredFallback && !providerRegistryService.isReady();
-    if (!useStored) await this.ensureRegistryReady();
+    if (!useStored && !providerRegistryService.isReady()) {
+      await this.prepareRegistry?.();
+      providerRegistryService.assertReady();
+    }
     const configs = await this.getProviderConfigs(rows.map((row) => row.providerId));
     return rows.map((row) => {
       const config = configs.get(row.providerId);
@@ -1241,8 +1240,6 @@ guardMethods(ModelService, {
     }),
   createFromRegistry: (input) => assertUserOwnedProvider(input.providerId),
 });
-
-export const modelService = new ModelService();
 
 function chunks<TValue>(values: TValue[], size: number): TValue[][] {
   const result: TValue[][] = [];

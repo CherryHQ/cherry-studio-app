@@ -10,6 +10,12 @@ import { requestLiquidBackdropRescan } from '../../../../modules/liquid-material
 const LiquidOverlayBackdropContext = createContext<string | undefined>(undefined);
 
 /**
+ * Tracks whether a component sits inside `ProgressiveBlur.Target` so even `backdropSampling="active"`
+ * never samples its own host `RenderNode`.
+ */
+const LiquidInsideTargetContext = createContext<boolean>(false);
+
+/**
  * Scope ID preserved inside `ProgressiveBlur.Target` so deeply nested scroll content (such as
  * `ChatTranscript`) can notify the enclosing iOS host to re-scan for a newly mounted `UIScrollView`.
  */
@@ -38,8 +44,30 @@ export function LiquidBackdropScope({ backdropId, children }: LiquidBackdropScop
  * Clears overlay sampling context for children mounted *inside* `ProgressiveBlur.Target`,
  * structurally preventing self-sampling recursion on Android `RenderNode` hosts.
  */
-export function LiquidBackdropTargetBoundary({ children }: PropsWithChildren) {
-  return <LiquidOverlayBackdropContext value={undefined}>{children}</LiquidOverlayBackdropContext>;
+export function LiquidBackdropTargetBoundary({ backdropId, children }: LiquidBackdropScopeProps) {
+  const scopeId = use(LiquidScopeBackdropContext);
+  return (
+    <LiquidScopeBackdropContext value={backdropId ?? scopeId}>
+      <LiquidInsideTargetContext value={true}>
+        <LiquidOverlayBackdropContext value={undefined}>{children}</LiquidOverlayBackdropContext>
+      </LiquidInsideTargetContext>
+    </LiquidScopeBackdropContext>
+  );
+}
+
+/** A separate native window is outside the recorded subtree even when its trigger is inside it. */
+export function LiquidBackdropWindowBoundary({ children }: PropsWithChildren) {
+  const backdropId = use(LiquidScopeBackdropContext);
+  return (
+    <LiquidInsideTargetContext value={false}>
+      <LiquidOverlayBackdropContext value={backdropId}>{children}</LiquidOverlayBackdropContext>
+    </LiquidInsideTargetContext>
+  );
+}
+
+/** Returns true when mounted inside `ProgressiveBlur.Target` (guards against self-sampling). */
+export function useIsInsideLiquidBackdropTarget(): boolean {
+  return use(LiquidInsideTargetContext);
 }
 
 /** Returns the enclosing overlay backdrop ID (undefined inside `ProgressiveBlur.Target`). */

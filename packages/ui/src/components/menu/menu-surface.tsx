@@ -3,8 +3,10 @@ import { View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
 import { cn } from '../../utils';
+import { GestureTouchBarrier } from '../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../utils/press-surface';
 import { SurfaceFrame } from '../surface/surface-frame/surface-frame';
+import type { SurfaceMaterial } from '../surface/surface.types';
 
 const elevatedContentStyle = {
   borderCurve: 'continuous',
@@ -22,6 +24,7 @@ export function MenuSurface({
   className = 'bg-popover',
   contentStyle,
   elevated = true,
+  material = 'tinted',
   style,
   tintClassName,
 }: {
@@ -29,6 +32,7 @@ export function MenuSurface({
   className?: string;
   contentStyle?: ComponentProps<typeof View>['style'];
   elevated?: boolean;
+  material?: SurfaceMaterial;
   style?: ComponentProps<typeof View>['style'];
   tintClassName?: string;
 }) {
@@ -42,38 +46,46 @@ export function MenuSurface({
 
   if (!elevated) {
     return (
-      <View className={cn(pressSurface.menu.outerRadiusClassName, className)} style={style}>
-        <View
-          className={cn(
-            'max-h-full shrink overflow-hidden',
-            pressSurface.menu.outerRadiusClassName,
-          )}
-          style={contentStyle}
-        >
-          {children}
+      <GestureTouchBarrier>
+        <View className={cn(pressSurface.menu.outerRadiusClassName, className)} style={style}>
+          <View
+            className={cn(
+              'max-h-full shrink overflow-hidden',
+              pressSurface.menu.outerRadiusClassName,
+            )}
+            style={contentStyle}
+          >
+            {children}
+          </View>
         </View>
-      </View>
+      </GestureTouchBarrier>
     );
   }
 
   return (
-    <View
-      className={cn(
-        pressSurface.menu.outerRadiusClassName,
-        'shadow-2xl shadow-constant-black/15 dark:shadow-constant-black/60',
-      )}
-      style={style}
-    >
-      <SurfaceFrame
-        className={cn('max-h-full shrink', pressSurface.menu.outerRadiusClassName, className) ?? ''}
-        cornerRadius={cornerRadius}
-        fallbackOverlayClassName="dark:bg-secondary"
-        style={resolvedContentStyle}
-        tintClassName={tintClassName}
-        tintColor={undefined}
+    <GestureTouchBarrier>
+      <View
+        className={cn(
+          pressSurface.menu.outerRadiusClassName,
+          'shadow-2xl shadow-constant-black/15 dark:shadow-constant-black/60',
+        )}
+        style={style}
       >
-        {children}
-      </SurfaceFrame>
-    </View>
+        <SurfaceFrame
+          backdropSampling="active"
+          className={
+            cn('max-h-full shrink', pressSurface.menu.outerRadiusClassName, className) ?? ''
+          }
+          cornerRadius={cornerRadius}
+          fallbackOverlayClassName="dark:bg-secondary"
+          material={material}
+          style={resolvedContentStyle}
+          tintClassName={tintClassName}
+          tintColor={undefined}
+        >
+          {children}
+        </SurfaceFrame>
+      </View>
+    </GestureTouchBarrier>
   );
 }

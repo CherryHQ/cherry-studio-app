@@ -15,6 +15,7 @@ const mockSpeak = jest.fn<Promise<void>, [string, SpeakOptions]>(() => new Promi
 const mockVoice = { speak: mockSpeak };
 
 jest.mock('@/frontend/data', () => ({
+  queryKeys: jest.requireActual('@/frontend/data/queryKeys').queryKeys,
   useBackendModule: () => mockVoice,
   usePreference: (key: string) =>
     key === 'feature.voice.system_voice'
@@ -146,6 +147,25 @@ test('cloud audition forwards the provider model and saves only the chosen cloud
     expect(mockSetCloudVoice).toHaveBeenCalledWith('candidate');
     expect(mockSetSystemVoice).not.toHaveBeenCalled();
     expect(mockSpeak.mock.calls[0]![1].signal?.aborted).toBe(true);
+  } finally {
+    act(() => renderer.unmount());
+  }
+});
+
+test('does not overwrite system voice when an unknown DeepSeek voice ID is selected', () => {
+  let renderer!: ReactTestRenderer;
+  mockSetSystemVoice.mockClear();
+  mockSetDeepseekVoice.mockClear();
+  act(() => {
+    renderer = create(<SpeechVoiceSetting engine="deepseek" />);
+  });
+  try {
+    act(() => renderer.root.findByType(Section.SelectItem).props.onPress());
+    const options = renderer.root.findAllByType(Section.RadioItem);
+    const candidate = options.find((item) => item.props.label === 'Candidate')!;
+    act(() => candidate.props.onPress());
+    expect(mockSetDeepseekVoice).not.toHaveBeenCalled();
+    expect(mockSetSystemVoice).not.toHaveBeenCalled();
   } finally {
     act(() => renderer.unmount());
   }

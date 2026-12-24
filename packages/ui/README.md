@@ -204,9 +204,9 @@ The caller decides whether a workspace retains editing and owns its draft.
 
 Use `FoldRegionProvider` with `FoldRegionReporter` for a pane and `WindowFoldRegion` for the entire window. Discard stale snapshots when the current dimensions change. `useWindowClass` accounts for safe areas and text scaling. `resolveNavigationShellMode` selects dock or rail. `MasterDetail` consumes the top inset at both pane boundaries. Route ownership and the selected item stay in the app.
 
-`IosTabDeck` presents already-visited iOS tabs in host-supplied order. It tracks the foreground, the revealed layer and their gesture, including right-to-left and reduced-motion paths. The host supplies the history identity, validates pending commits against current navigation state and dispatches the return action.
+`IosTabDeck` presents already-visited iOS tabs in host-supplied static paint order. Each mounted screen keeps a single permanent `useAnimatedStyle` over its own UI-thread shared values (`opacity`, `translateX`, `scrimOpacity`), initialized cleanly to avoid first-frame flashes and stale transforms. Programmatic `transitionMode` supports peer cross-fade (`140ms` DOM-ordered dissolve, instant under Reduce Motion) and `push`/`pop` horizontal slides (`250ms` `easing.sheet` with underlay parallax/scrim, degrading to `200ms` fade under Reduce Motion), with token-guarded interruption and zero replay after interactive edge-back commits. It tracks the foreground, the revealed layer and their gesture, including right-to-left and live Reduce Motion paths (`pendingValue: 'native'`), while matching route fields (`key`, `state`, `params`, `path`) so recreated Expo Router wrappers still skip inactive renders. The host supplies the history identity, validates pending commits against current navigation state and dispatches the return action.
 
-Use `useStackAppearance` for native header and scene surfaces. `routeOptions` holds static presets and the paired search transition and settle timings. `useNavigationTheme` applies the semantic palette to a native theme. Keep route declarations, history and destinations with the host.
+Use `useStackAppearance` for native header, scene surfaces, and unified route transitions (with automatic live Reduce Motion degradation). `routeOptions` holds static header/chrome constants, semantic frozen helpers (`authLock`, `mediaViewerMode`, `headerVisibility`), and search transition/exit-fallback timings. `useNavigationTheme` applies the semantic palette to a native theme. Keep route declarations, history and destinations with the host.
 
 Use `useSidebarLayout` with the active route, rail visibility and saved collapse preference.
 Report its reserved width to the host. Use `useDrawerAppearance` for the native drawer, passing
@@ -420,9 +420,9 @@ also includes `open` for callers that use one error reporter for both operations
 logging, or translation dependency.
 
 `FileAttachmentPreview` is the compact horizontal result variant. It requires the same `onPress`
-callback while showing filename metadata and a caller-supplied category label. It accepts metadata
-without a resolved URI, and `disabled` covers pending transfers or unavailable sources; square
-thumbnail callers continue to use `FilePreview`.
+callback while showing the shared file-type icon preset, filename metadata, and a caller-supplied
+category label. It accepts metadata without a resolved URI, and `disabled` covers pending transfers
+or unavailable sources; square thumbnail callers continue to use `FilePreview`.
 
 `FilePreview` has four explicit visual variants. The default `thumbnail` uses the plugin and
 platform rendering described above. `icon` keeps image thumbnails but represents other files with
@@ -648,12 +648,17 @@ or cancellation removes it immediately. Backgrounding and Reduce Motion remove t
 leave static dots; the surrounding status row retains its text-line height.
 
 `Surface` is the semantic material boundary for shared product chrome. Callers choose a token-backed
-`tone` and a `shape`, then size and align the content inside it. CherryUI maps that specification to
-the complete non-glass fallback and, where supported, regular Liquid Glass with the app's light or
-dark appearance. The `default` and `popover` tones supply neutral card and elevated popover
-treatments (with `dark:bg-secondary` lifted interior contrast for `popover`), while `tone="chrome"`
-marks floating navigation controls using untinted Liquid Glass on supported iOS versions and a 95%
-opaque card fill with a border elsewhere.
+`tone`, a `shape`, and optional `material` (`'frosted' | 'clear' | 'tinted'`, defaulting to `'tinted'`
+for `tone="popover-tinted"` and `'frosted'` otherwise) or `backdropSampling` (`'scoped' | 'active'`
+for cross-window Portal/Modal overlays on Android API 31+). CherryUI maps that specification to the
+complete non-glass fallback and, where supported, native Liquid Glass (`GlassView` on iOS 26+,
+`LiquidGlassSurfaceView` on Android API 31+) with the app's light or dark appearance. `Surface.Group`
+wraps sibling floating surfaces in UIKit's `GlassContainer` on iOS 26+ so adjacent pills blend
+smoothly. The `default`, `popover`, and `popover-tinted` tones supply neutral card and elevated
+popover treatments (with `bg-popover` tint on `popover-tinted` and `dark:bg-secondary` lifted
+interior contrast on non-glass fallbacks), while `tone="chrome"` marks floating navigation controls
+using untinted Liquid Glass on supported iOS versions and a 95% opaque card fill with a border
+elsewhere.
 
 ```tsx
 <Surface interactive shape="pill" tone="chrome">
@@ -781,8 +786,10 @@ uses `pressed` to provide its own feedback. `useTactilePress` and `useTactilePre
 are available from the component entry point for controls that own their press target.
 
 `MorphSlot` cross-fades and scales an in-place state swap when the caller changes `slotKey`.
-`className` and `style` apply to the persistent slot container. Pass `animated={false}` for
-instant swaps. The slot also swaps instantly when system Reduce Motion is enabled.
+Pass `variant="glass-swap"` for subtle lifted liquid-glass transitions (used by `Button.Status` and
+`SlideToConfirm`). `className` and `style` apply to the persistent slot container. Pass
+`animated={false}` for instant swaps. The slot also swaps instantly when system Reduce Motion is
+enabled.
 
 ```tsx
 <TactilePressable
@@ -797,7 +804,9 @@ instant swaps. The slot also swaps instantly when system Reduce Motion is enable
 ```
 
 `Picker.Search` places a controlled `SearchField` in the page, a sheet, an embedded slot or a
-toolbar (with an optional trailing action). `Picker.List` fits a
+toolbar (with an optional trailing action). `SearchField` also supports `variant="glass"` for
+floating optical capsules over scrolling surfaces alongside its default `surface` and `subtle`
+variants. `Picker.List` fits a
 sheet with regular body insets. `Picker.InsetList` takes ownership of the bottom safe area
 inside a sheet with `bodyInset="none"`. Choose `Picker.Option` for an overlay with first-row
 focus, `Picker.Choice` for a simple selection and `Picker.Group` with `Picker.Result` for
@@ -1725,12 +1734,36 @@ the reference amount. `ProgressTrack` can show an accessible download or a decor
 comparison next to its text equivalent. `Section separators={false}` groups rows cleanly when card rows
 need no hairline dividers.
 
-`BarChart` displays nonnegative values on a zero baseline. Provide a stable key, label and value
-for each point. Use `null` for a gap, and optional `segments` for stacked bars in top-to-bottom
-order. Colors index the five chart tokens. The caller owns `selectedIndex`, tick formatting and
-accessible descriptions. Multiple charts can share one selection. Taps, horizontal drags and
-accessibility adjustments call `onSelectIndex`. Cancelling a drag restores the previous selection.
-An empty data set or `isEmpty` shows a noninteractive placeholder.
+All data-visualization charts live under `packages/ui/src/charts/` and export from
+`@cherrystudio/ui/charts` (also re-exported from `@cherrystudio/ui/components`). Every chart in this
+module is **strictly pure display** — zero gestures, zero animations, direct key-point value labels,
+consistent left Y-axis when shown, and clean empty/edge states.
+
+- `ChartFrame`: lightweight conclusion-first header wrapper (`title`, `value`, `subtitle`, `legend`).
+- `BarChart`: single, signed zero-baseline, and stacked `segments` vertical bars capped at `24pt`
+  width with peak emphasis and direct value labels (omits redundant Y-axis when values are shown).
+- `LineChart`: one to three series on a shared scale with solid/dashed/dotted strokes, gap breaking
+  at `null`, and global key-point value labels across all series.
+- `AreaChart`: single-series area chart with a 20%→0% vertical gradient fade to zero, gap breaking,
+  and key-point value labels.
+- `DonutChart`: 144pt donut with center total, clockwise proportional arcs, chromatic categorical
+  palette, legend reflow, and read-only `ValueRow` fallback for zero/negative/missing values.
+- `RankingBarChart`: read-only horizontal bars scaled to the largest positive value, with exact
+  right-aligned tabular amounts.
+- `SparklineChart`: inline trend line beside start and end values, centered flat for constant
+  series, stacking below values at large font sizes.
+
+Progress rings used by loading/import screens remain in `components/ring-chart` as `RingChart`.
+
+`InteractionCard.Inline` inherits its background and gutters from the message. Its busy state
+indicates unfinished content. The caller decides which controls are ready. Use `AdaptiveGrid`
+for peers or a main view with one supporting detail, and `Accordion` with the inline variant for
+optional details. Only mark a step as connected when the next step follows it.
+
+`Drawing` takes a description and typed shapes in a 320 × 180 viewport. The caller validates
+shapes and resolves bound values. For an existing image, `AttachmentImage` accepts optional
+read-only markers in normalized image coordinates. The host resolves the attachment and opens
+the full image viewer.
 
 Use `Analytics.Trend` with `Analytics.Plot` for synchronized views of the same period.
 The host supplies the selected index, display units and labels for assistive technology.
@@ -1826,13 +1859,16 @@ divides attachment and tool actions. Use `BrandAvatar.Tile` for a catalog mark o
 glyph on a rounded card.
 
 `TranscriptMarker` keeps the spoken label when a completed divider has no visible text.
-`TaskCard` presents a receipt. Provide `action` only for a reachable destination. Use
-`TaskCard.Result` for a saved entity with an edit action and optional primary action,
+`TaskCard` presents a compact two-line receipt with optional leading avatar artwork, metadata, and
+attention/error notices. Provide `action` only for a reachable destination. Use
+`TaskCard.AvatarDock` for floating circular active Agent buttons pinned above the composer without
+a horizontal background bar, exiting downward when completed. Use `TaskCard.Result` for a saved
+entity with an edit action and optional primary action,
 and `TaskCard.Progress` to pair an operation label with its status above the details.
-`TaskCard.Operation` lists a selectable operation name, and `TaskCard.Preview`
-fits an image result without cropping. The caller resolves live data, approval state
-and navigation targets. Use `BackgroundPressExclusion fullWidth` to prevent a tap on
-a generated file from also activating the conversation background.
+`TaskCard.Operation` lists a selectable operation name, and `TaskCard.Preview` fits an image result
+without cropping. The caller resolves live data, approval state and navigation targets. Use
+`BackgroundPressExclusion fullWidth` to prevent a tap on a generated file from also activating the
+conversation background.
 
 `DocumentReader` keeps plain text and long source files virtualized. Supply formatted
 children when a host owns the renderer. `DocumentReader.Preview` shows four stable live
@@ -1844,7 +1880,11 @@ retry action to `ComposerNotice.Retry`. `Composer.SheetBackdrop` fills the safe
 edge behind the sheet input without capturing touches.
 
 `SessionHistory.Page` contains a scroll interaction boundary, `SessionHistory.Group` a
-controlled disclosure, and `SessionHistory.Item` a link target. `Toolbar.Session`
+controlled disclosure with an optional trailing badge, `SessionHistory.SectionLabel` a
+subheading inside an expanded group, and `SessionHistory.Item` an interactive link target
+or passive (`interactive={false}`) status row. Plain items keep the title and timestamp on
+one line. With a badge or description, the title gets up to two lines above the details,
+and the badge and timestamp can wrap together below. `Toolbar.Session`
 switches between a named identity with activity and a selection count. Keep routing,
 selection keys and formatted timestamps in the host.
 
@@ -1885,7 +1925,7 @@ Use `DisclosurePanel.Title` for a centered toggle. Omit `onToggle` for a static 
 
 `Section.Note` explains a section outside its card. `Section.Fields` groups summaries or prompts while `SheetContent.Fields` uses editor insets in bottom sheets. The `settings` sheet layout coordinates nested scroll and keyboard dismissal. Reserve `Badge.Slot` for alignment when the parent already announces a row marker.
 
-Use `CompactList` for tall collections with small one-line identities. The list, sortable group and item share the same 44-point estimate. `.Preview` supports reviewing changes. `.Row` separates a trailing action while browsing and treats the whole row as one checkbox during selection. `.Warning` expands inline without deciding which entries are actionable. Keep keys, grouping, protected items and mutations with the caller.
+Use `CompactList` for tall collections with compact one- or two-line identities. The list, sortable group and item share the same 60-point estimate. `.Preview` supports reviewing changes. `.Row` supports an optional quiet monospace `identifier` on the second line (middle-truncated alongside `statusLabel`), separates a trailing action onto the second line while browsing so line 1 stays uncluttered, and treats the whole row as one checkbox during selection. `.Warning` shows a compact inline notice with an optional description and trailing action without expanding rows into the list chrome. Keep keys, grouping, protected items and mutations with the caller.
 
 `DirectoryList` renders ordered sections with a shared drag controller and suspends row transitions during drag or reduced motion. `.Catalog` browses non-sticky sections. Use `.Slice` for card boundaries or an organization-wide locked group. The caller supplies membership and allowed moves, never heights or animation parameters.
 
@@ -1917,8 +1957,9 @@ export. Use `fadeEnter` or `fadeFastEnter` for `entering`, `fadeExit` for `exiti
 Pass them directly to the animated view. Chaining modifiers mutates the shared builders.
 
 `Presence` mounts its children when `visible` is true (the default) and removes them when false.
-Choose `fade` (default) or `fade-scale`. Both skip transitions while the system setting is pending
-or Reduce Motion is on. For keyed replacements in a stable slot, use `MorphSlot`.
+Choose `fade` (default), `fade-scale`, or `glass-swap`. All skip transitions while the system
+setting is pending or Reduce Motion is on. For keyed replacements in a stable slot, use
+`MorphSlot`.
 
 `useBreathingOpacity({ active, minOpacity, maxOpacity, restingOpacity, durationMs })` returns a
 shared opacity value. It pulses only during active foreground work with motion enabled. Defaults
@@ -1938,6 +1979,9 @@ translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle
 - **Springs (`spring`)**: `tactile` (fast soft-landing press/icon recovery, zeta ~0.91), `morph`
   (warm, gently lively in-place state transitions, zeta ~0.73), `settle` (critically damped snap
   targets with zero overshoot), and `gentle` (unhurried spatial entrance).
+- **Glass transitions (`glassMotion`)**: shared `lensStretchMax`, `popupEnter`, `gelWaveX`,
+  `gelWaveY`, `gelRelease`, `pullReachY`, and `swapLift` tokens consumed by `BottomTabBar`,
+  `GlassLens` controls, `ModalOverlay`, and `glass-swap` transitions.
 - **Durations (`duration`)**: `instant` (120ms tactile feedback), `fast` (200ms cross-fades),
   `base` (250ms size/position changes), and `slow` (350ms overshoot arrivals).
 - **Tier presets**: `pressMotion` (`scale`, `subtleScale`, `pressIn`, `pressOut`) and

@@ -1,11 +1,20 @@
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { pressSurface } from '../../../utils/press-surface';
 import { MenuSurface } from '../menu-surface';
 
 let mockResolvedRadius: { borderRadius?: number } = { borderRadius: 32 };
+
+jest.mock('react-native-gesture-handler', () => {
+  const React = jest.requireActual('react');
+  return {
+    GestureDetector: ({ children, gesture }: { children?: ReactNode; gesture: unknown }) =>
+      React.createElement('GestureDetectorMock', { gesture }, children),
+    useTapGesture: (config: unknown) => config,
+  };
+});
 
 jest.mock('../../surface/surface-frame/surface-frame', () => {
   const React = jest.requireActual('react');
@@ -31,6 +40,7 @@ describe('MenuSurface', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    jest.restoreAllMocks();
   });
 
   it('keeps elevated bg-popover opaque and layers dark:bg-secondary on fallbackOverlayClassName', () => {
@@ -50,10 +60,25 @@ describe('MenuSurface', () => {
     expect(classes).toContain('border-continuous');
     expect(classes).not.toContain('dark:bg-secondary');
     expect(surfaceFrame.props.fallbackOverlayClassName).toBe('dark:bg-secondary');
+    expect(surfaceFrame.props.backdropSampling).toBe('active');
+    expect(surfaceFrame.props.material).toBe('tinted');
     expect(surfaceFrame.props.tintClassName).toBeUndefined();
     expect(surfaceFrame.props.tintColor).toBeUndefined();
     expect(surfaceFrame.props.cornerRadius).toBe(32);
     expect(surfaceFrame.props.style).toMatchObject({ borderCurve: 'continuous' });
+  });
+
+  it('allows overriding the default tinted material', () => {
+    act(() => {
+      renderer = create(
+        <MenuSurface material="frosted">
+          <Text>Item</Text>
+        </MenuSurface>,
+      );
+    });
+
+    const surfaceFrame = renderer!.root.findByProps({ testID: 'surface-frame' });
+    expect(surfaceFrame.props.material).toBe('frosted');
   });
 
   it('falls back to the concentric rounded-4xl token radius when class resolution omits a number', () => {
@@ -97,4 +122,25 @@ describe('MenuSurface', () => {
       renderer!.root.findAll((node) => node.type === View && node.props.testID === 'menu-child'),
     ).toHaveLength(1);
   });
+
+  it.each([true, false])(
+    'wraps the Android surface container in a disabled gesture barrier (elevated: %s)',
+    (elevated) => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+
+      act(() => {
+        renderer = create(
+          <MenuSurface elevated={elevated}>
+            <View testID="menu-child" />
+          </MenuSurface>,
+        );
+      });
+
+      const detector = renderer!.root.findByType('GestureDetectorMock' as never);
+      expect(detector.props.gesture).toEqual({ disableReanimated: true, enabled: false });
+      expect(
+        detector.findAll((node) => node.type === View && node.props.testID === 'menu-child'),
+      ).toHaveLength(1);
+    },
+  );
 });

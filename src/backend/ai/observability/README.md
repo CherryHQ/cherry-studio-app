@@ -90,7 +90,9 @@ If that ID fails identifier validation, `gen_ai.request.model_omitted` records t
 `gen_ai.request.message_roles` includes up to the first and last four roles, with unknown roles
 replaced by `other`. It contains no message content. Cherry Cloud model calls can also carry
 `cherry.gateway.request_id` from the final transport attempt's response. This 32-character hex ID
-joins the Cloud gateway's `request_id` in its model request records. The client's turn/request ID
+joins the Cloud gateway's `request_id` in its model request records. When Auto reports usage,
+`cherry.usage.request_id` links that span and its `gen_ai.provider.api` to the local invocation
+record, which references the assistant message. The client's turn/request ID
 and the device signing nonce have different owners.
 
 Model requests retain the resolved model's context window, optional separate input limit and output

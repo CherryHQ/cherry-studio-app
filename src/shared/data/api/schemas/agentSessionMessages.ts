@@ -94,6 +94,8 @@ export const AgentTranscriptSelectionSchema = z.strictObject({
 });
 export type AgentTranscriptSelection = {
   assistantName?: string;
+  assistantAvatar?: string | null;
+  assistantAvatarUri?: string | null;
   session: AgentSessionView;
   messages: AgentMessageView[];
 };

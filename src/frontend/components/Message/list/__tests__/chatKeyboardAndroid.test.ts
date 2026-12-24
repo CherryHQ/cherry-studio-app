@@ -20,17 +20,43 @@ let mockScrollState: {
   size: Cell<{ height: number }>;
 };
 const mockScrollTo = jest.fn();
+let mockCapturedAnimatedProps: (() => Record<string, unknown>) | undefined;
 
-jest.mock('react', () => ({ useCallback: (callback: unknown) => callback }));
-jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
+jest.mock('react', () => ({
+  __esModule: true,
+  default: {
+    createElement: (type: unknown, props: Record<string, unknown>, children: unknown) => ({
+      type,
+      props: { ...props, children },
+    }),
+  },
+  forwardRef: (render: unknown) => render,
+  useCallback: (callback: unknown) => callback,
+  useEffect: () => undefined,
+}));
+jest.mock('react-native', () => ({
+  Platform: { OS: 'android' },
+  StyleSheet: { create: <T>(styles: T) => styles },
+}));
 jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { createAnimatedComponent: (component: unknown) => component },
+  runOnJS: (fn: unknown) => fn,
   scrollTo: (...args: unknown[]) => mockScrollTo(...args),
   useSharedValue: <T>(value: T) => ({ value }),
 }));
+jest.mock('react-native-keyboard-controller/lib/commonjs/bindings', () => ({
+  ClippingScrollView: () => null,
+}));
 jest.mock('react-native-keyboard-controller/lib/commonjs/reanimated', () => ({
+  useAnimatedProps: (factory: () => Record<string, unknown>) => {
+    mockCapturedAnimatedProps = factory;
+    return factory;
+  },
   useAnimatedReaction: (_read: unknown, changed: typeof mockInsetChanged) => {
     mockInsetChanged = changed;
   },
+  useDerivedValue: <T>(factory: () => T) => ({ value: factory() }),
 }));
 jest.mock('react-native-keyboard-controller/lib/commonjs/hooks', () => ({
   useKeyboardHandler: (handlers: KeyboardHandlers) => {
@@ -303,5 +329,56 @@ describe('Android keyboard with a growing composer', () => {
     expect(read(view)).toContain('keyboardPinnedToEnd: pinnedToEnd');
     expect(read(keyboard)).toMatch(/const target = pinnedToEnd\.value\s*\?/);
     expect(read(keyboard)).toContain('extraPaddingOnOpen.value = extraContentPadding.value');
+  });
+
+  test.each([
+    'src/components/ScrollViewWithBottomPadding/index.tsx',
+    'lib/module/components/ScrollViewWithBottomPadding/index.js',
+    'lib/commonjs/components/ScrollViewWithBottomPadding/index.js',
+  ])('splits ScrollViewWithBottomPadding animatedProps by platform in %s', (file) => {
+    const source = readFileSync(
+      `${process.cwd()}/node_modules/react-native-keyboard-controller/${file}`,
+      'utf8',
+    );
+    expect(source).toMatch(
+      /if \(OS === "android"\) \{\s*return \{\s*contentInsetBottom: dynamic\.bottom,\s*contentInsetTop: dynamic\.top,?\s*\};\s*\}/,
+    );
+    expect(source).toMatch(/animatedProps[:=]\s*\{?OS === "android" \? animatedProps : undefined/);
+    expect(source).toMatch(/animatedProps[:=]\s*\{?OS === "android" \? undefined : animatedProps/);
+  });
+
+  test('renders Android ScrollViewWithBottomPadding with animatedProps only on ReanimatedClippingScrollView', () => {
+    mockCapturedAnimatedProps = undefined;
+    const { default: ScrollViewWithBottomPadding } = jest.requireActual<{
+      default: (
+        props: Record<string, unknown>,
+        ref: unknown,
+      ) => {
+        props: {
+          animatedProps?: () => Record<string, unknown>;
+          children: { props: { animatedProps?: unknown } };
+        };
+      };
+    }>(
+      'react-native-keyboard-controller/lib/commonjs/components/ScrollViewWithBottomPadding/index.js',
+    );
+    const mockScrollView = () => null;
+
+    const element = ScrollViewWithBottomPadding(
+      {
+        ScrollViewComponent: mockScrollView,
+        bottomPadding: { value: 180 },
+        inverted: false,
+        contentInset: { top: 8, bottom: 12, left: 0, right: 0 },
+      },
+      null,
+    );
+
+    expect(element.props.animatedProps).toBe(mockCapturedAnimatedProps);
+    expect(element.props.children.props.animatedProps).toBeUndefined();
+    expect(element.props.animatedProps?.()).toEqual({
+      contentInsetBottom: 180,
+      contentInsetTop: 0,
+    });
   });
 });

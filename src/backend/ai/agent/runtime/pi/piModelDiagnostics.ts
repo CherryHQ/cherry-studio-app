@@ -8,6 +8,7 @@ import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { classifyAiFailureReason } from '@/shared/utils/aiFailure';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 import {
+  diagnosticResponsesRequestOption,
   summarizeMessageRoles,
   summarizeResponsesRequestParameters,
 } from '@/shared/utils/providerDiagnostics';
@@ -164,6 +165,12 @@ export function piModelPayloadAttributes(
     ...(typeof body.model === 'string' && {
       'gen_ai.request.model': model,
       'gen_ai.request.model_omitted': model === undefined ? true : undefined,
+    }),
+    ...(api === 'openai-completions' && {
+      'gen_ai.request.reasoning.effort': diagnosticResponsesRequestOption(
+        'gen_ai.request.reasoning.effort',
+        body.reasoning_effort,
+      ),
     }),
     ...(isResponses
       ? summarizeResponsesRequestParameters(body)

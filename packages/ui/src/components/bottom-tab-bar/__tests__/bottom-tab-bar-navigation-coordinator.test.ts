@@ -159,4 +159,50 @@ describe('createTabBarNavigationCoordinator', () => {
     expect(coordinator.getEffectiveValue()).toBe('more');
     coordinator.cancel();
   });
+
+  it('deduplicates opposite commit sources within the window without blocking same-source, expired, or cleared commits', () => {
+    const coordinator = createTabBarNavigationCoordinator<'chat' | 'agents' | 'more'>('chat');
+
+    // Opposite source within 120ms deduplicates once.
+    coordinator.recordCommitSource('more', 'touch');
+    expect(coordinator.consumeOppositeCommitSource('more', 'touch')).toBe(false);
+    expect(coordinator.consumeOppositeCommitSource('agents', 'press')).toBe(false);
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(true);
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(false);
+
+    // Reverse direction (press -> touch) also deduplicates once.
+    coordinator.recordCommitSource('agents', 'press');
+    expect(coordinator.consumeOppositeCommitSource('agents', 'touch')).toBe(true);
+
+    // Expired (>120ms) does not deduplicate.
+    coordinator.recordCommitSource('more', 'touch');
+    jest.advanceTimersByTime(121);
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(false);
+
+    // scheduleNavigation's internal cancel() preserves commit dedup until the opposite event or explicit clear.
+    coordinator.recordCommitSource('more', 'touch');
+    coordinator.scheduleNavigation('more', jest.fn(), { immediate: false, isTabSwitch: true });
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(true);
+
+    // clearCommitDedup() and beginScrub() clear recorded source.
+    coordinator.recordCommitSource('more', 'touch');
+    coordinator.clearCommitDedup();
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(false);
+
+    coordinator.recordCommitSource('more', 'touch');
+    coordinator.beginScrub();
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(false);
+  });
+
+  it('preserves A trailing press dedup when rapid A -> B touch commits overlap within 120ms', () => {
+    const coordinator = createTabBarNavigationCoordinator<'chat' | 'agents' | 'more'>('chat');
+
+    coordinator.recordCommitSource('agents', 'touch');
+    jest.advanceTimersByTime(30);
+    coordinator.recordCommitSource('more', 'touch');
+
+    expect(coordinator.consumeOppositeCommitSource('agents', 'press')).toBe(true);
+    expect(coordinator.consumeOppositeCommitSource('agents', 'press')).toBe(false);
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(true);
+  });
 });

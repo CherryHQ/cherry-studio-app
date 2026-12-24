@@ -18,7 +18,9 @@ import {
 } from '@/shared/contracts/fileAttachment';
 import type { ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
 import {
+  DEFAULT_DEEPSEEK_SPEECH_VOICE,
   DEFAULT_SPEECH_PLAYBACK_RATE,
+  type DeepseekSpeechVoiceId,
   type RealtimeAudioRoute,
   type RealtimeNoiseReduction,
   type RealtimeVadEagerness,
@@ -49,17 +51,43 @@ export type FontSizeStep = (typeof FONT_SIZE_STEPS)[number];
 
 export const NAVIGATION_PINNABLE_TAB_IDS = [
   'agents',
-  'skills',
+  'marketplace',
+  'miniApps',
   'drawings',
   'files',
-  'mcp',
   'plugins',
   'builtinTools',
   'devices',
-  'ssh',
-  'agentMarket',
 ] as const;
 export type NavigationPinTabId = (typeof NAVIGATION_PINNABLE_TAB_IDS)[number];
+
+export const MINI_APP_DOCK_TAB_PREFIX = 'miniApp:';
+export type MiniAppDockTabId = `${typeof MINI_APP_DOCK_TAB_PREFIX}${string}`;
+export type NavigationDockPinId = NavigationPinTabId | MiniAppDockTabId;
+
+const VALID_MINI_APP_DOCK_APP_ID = /^[a-z0-9.-]+$/;
+
+export function toMiniAppDockTabId(appId: string): MiniAppDockTabId {
+  return `${MINI_APP_DOCK_TAB_PREFIX}${appId}`;
+}
+
+export function parseMiniAppDockTabId(id: string): string | null {
+  if (!id.startsWith(MINI_APP_DOCK_TAB_PREFIX)) return null;
+  const appId = id.slice(MINI_APP_DOCK_TAB_PREFIX.length);
+  if (
+    !appId ||
+    appId.length > 120 ||
+    appId.includes('..') ||
+    !VALID_MINI_APP_DOCK_APP_ID.test(appId)
+  ) {
+    return null;
+  }
+  return appId;
+}
+
+export function isMiniAppDockTabId(id: string): id is MiniAppDockTabId {
+  return parseMiniAppDockTabId(id) !== null;
+}
 
 /** These defaults are delivered by the organization in enterprise profiles. */
 export const ENTERPRISE_DEFAULT_MODEL_KEYS = [
@@ -76,6 +104,12 @@ export interface PreferenceSchema {
   /** Device-local opt-in to foreground shake detection and feedback screenshots. */
   'app.feedback.shake_enabled': boolean;
   'app.feedback.shake_hint_decision': 'unseen' | 'accepted' | 'ignored';
+  /**
+   * Keep the screen awake while a generation or task is running. On by default: the OS
+   * suspends the app once the screen auto-locks, which reads to the user as a task that
+   * silently died. The lease is dropped as soon as no run is active, or the run is waiting
+   * for an approval, so idle auto-lock and battery behaviour are unchanged.
+   */
   'app.keep_screen_on.enabled': boolean;
   /** A prompt was reserved in this local profile. Only Agent bindings grant Skill access. */
   'app.skills.suggestions_seen': string[];
@@ -158,7 +192,7 @@ export interface PreferenceSchema {
   'feature.voice.transcription_language': LanguageVarious | null;
   /** Empty uses the system default voice for the app language. */
   'feature.voice.system_voice': string;
-  'feature.voice.deepseek_voice': 'stella' | 'tide';
+  'feature.voice.deepseek_voice': DeepseekSpeechVoiceId;
 
   'file.document_parser.mode': DocumentParserMode;
   'file.ocr.engine': OcrEngine;
@@ -170,7 +204,8 @@ export interface PreferenceSchema {
   'ui.chat.assistant_toolbar_actions': AssistantMessageToolbarConfig;
   'ui.chat.background': ChatBackground | null;
   'ui.font_size_step': FontSizeStep;
-  'ui.navigation.pinned_tabs': NavigationPinTabId[];
+  'ui.haptics.enabled': boolean;
+  'ui.navigation.pinned_tabs': NavigationDockPinId[];
   'ui.sidebar.background': SidebarBackground;
   /** The user hid the sidebar a wide window would otherwise keep beside the content. */
   'ui.sidebar.collapsed': boolean;
@@ -182,7 +217,7 @@ export interface PreferenceSchema {
 export const PreferenceDefaults = {
   'app.feedback.shake_enabled': false,
   'app.feedback.shake_hint_decision': 'unseen',
-  'app.keep_screen_on.enabled': false,
+  'app.keep_screen_on.enabled': true,
   'app.skills.suggestions_seen': [],
   'app.language': null,
   'app.onboarding.status': 'unseen',
@@ -233,7 +268,7 @@ export const PreferenceDefaults = {
   'feature.voice.realtime_noise_reduction': 'near_field',
   'feature.voice.background_reading': false,
   'feature.voice.system_voice': '',
-  'feature.voice.deepseek_voice': 'stella',
+  'feature.voice.deepseek_voice': DEFAULT_DEEPSEEK_SPEECH_VOICE,
   'feature.voice.transcription_engine': 'sensevoice',
   'feature.voice.transcription_language': null,
 
@@ -247,6 +282,7 @@ export const PreferenceDefaults = {
   'ui.chat.assistant_toolbar_actions': DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
   'ui.chat.background': null,
   'ui.font_size_step': 0,
+  'ui.haptics.enabled': true,
   'ui.navigation.pinned_tabs': ['agents'],
   'ui.sidebar.background': null,
   'ui.sidebar.collapsed': false,
@@ -257,62 +293,145 @@ export const PreferenceDefaults = {
 
 export type PreferenceKeyType = keyof PreferenceSchema;
 
+export type PreferenceLifecycle = {
+  readonly inherit: 'never' | 'copy' | 'normalize';
+  readonly restore: 'portable' | 'keepDeviceValue';
+};
+
+/**
+ * Exhaustive lifecycle policy for every persisted preference key.
+ * Adding a key to `PreferenceSchema` fails typecheck until both policies are declared here.
+ */
+export const PREFERENCE_LIFECYCLE = {
+  'app.feedback.shake_enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'app.feedback.shake_hint_decision': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'app.keep_screen_on.enabled': { inherit: 'never', restore: 'keepDeviceValue' },
+  'app.skills.suggestions_seen': { inherit: 'never', restore: 'keepDeviceValue' },
+  'app.language': { inherit: 'copy', restore: 'portable' },
+  'app.onboarding.status': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'app.privacy.data_collection.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'app.privacy.policy_version': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'app.user.avatar': { inherit: 'never', restore: 'portable' },
+  'app.user.id': { inherit: 'never', restore: 'keepDeviceValue' },
+  'app.user.name': { inherit: 'never', restore: 'portable' },
+
+  'app.background_run_guidance.seen': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'app.background_audio.consent': { inherit: 'never', restore: 'keepDeviceValue' },
+  'app.ios_continued_processing.enabled': { inherit: 'never', restore: 'keepDeviceValue' },
+
+  'chat.background_reply.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'chat.completion_notifications.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'chat.multi_model.cards_enabled': { inherit: 'never', restore: 'portable' },
+  'chat.process.auto_collapse': { inherit: 'never', restore: 'portable' },
+  'agent.subagents.enabled': { inherit: 'never', restore: 'portable' },
+  'agent.default_model_id': { inherit: 'never', restore: 'portable' },
+  'chat.web_search.compression.cutoff_limit': { inherit: 'never', restore: 'portable' },
+  'chat.web_search.compression.method': { inherit: 'never', restore: 'portable' },
+  'chat.web_search.default_fetch_urls_provider': { inherit: 'never', restore: 'portable' },
+  'chat.web_search.default_search_keywords_provider': { inherit: 'never', restore: 'portable' },
+  'chat.web_search.max_results': { inherit: 'never', restore: 'portable' },
+  'chat.web_search.model_tools': { inherit: 'never', restore: 'portable' },
+  'chat.web_search.provider_overrides': { inherit: 'never', restore: 'portable' },
+  'chat.input.enter_to_send': { inherit: 'never', restore: 'portable' },
+  'chat.deepseek.safety_check': { inherit: 'never', restore: 'portable' },
+
+  'desktop.dispatch.last_target': { inherit: 'never', restore: 'keepDeviceValue' },
+
+  'feature.paintings.default_model_id': { inherit: 'never', restore: 'portable' },
+  'feature.translate.model_id': { inherit: 'never', restore: 'portable' },
+  'feature.voice.dictation_engine': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.dictation_language': { inherit: 'never', restore: 'portable' },
+  'feature.voice.speech_engine': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.speech_voice_id': { inherit: 'never', restore: 'keepDeviceValue' },
+  [SPEECH_PLAYBACK_RATE_PREFERENCE]: { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_model_id': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_voice_id': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_audio_route': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_delegate_work': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_language': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_vad_eagerness': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_noise_reduction': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.background_reading': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.transcription_engine': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.transcription_language': { inherit: 'never', restore: 'portable' },
+  'feature.voice.system_voice': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.deepseek_voice': { inherit: 'never', restore: 'portable' },
+
+  'file.document_parser.mode': { inherit: 'normalize', restore: 'portable' },
+  'file.ocr.engine': { inherit: 'never', restore: 'portable' },
+  'file.export.watermark_enabled': { inherit: 'copy', restore: 'portable' },
+
+  'agent.session_naming.enabled': { inherit: 'never', restore: 'portable' },
+  'agent.session_naming.model_id': { inherit: 'never', restore: 'portable' },
+
+  'ui.chat.assistant_toolbar_actions': { inherit: 'copy', restore: 'portable' },
+  'ui.chat.background': { inherit: 'never', restore: 'keepDeviceValue' },
+  'ui.font_size_step': { inherit: 'copy', restore: 'portable' },
+  'ui.haptics.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'ui.navigation.pinned_tabs': { inherit: 'copy', restore: 'portable' },
+  'ui.sidebar.background': { inherit: 'never', restore: 'keepDeviceValue' },
+  'ui.sidebar.collapsed': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'ui.sidebar.recent_view_mode': { inherit: 'copy', restore: 'portable' },
+  'ui.sidebar.session_tree_enabled': { inherit: 'never', restore: 'portable' },
+  'ui.theme_mode': { inherit: 'copy', restore: 'portable' },
+} as const satisfies Record<PreferenceKeyType, PreferenceLifecycle>;
+
+type PreferenceKeysMatching<Policy> = {
+  [K in PreferenceKeyType]: (typeof PREFERENCE_LIFECYCLE)[K] extends Policy ? K : never;
+}[PreferenceKeyType];
+
+export type InheritablePreferenceKey = PreferenceKeysMatching<{
+  readonly inherit: 'copy' | 'normalize';
+}>;
+
+export type DeviceLocalPreferenceKey = PreferenceKeysMatching<{
+  readonly restore: 'keepDeviceValue';
+}>;
+
+const PREFERENCE_KEYS = Object.keys(PREFERENCE_LIFECYCLE) as PreferenceKeyType[];
+
 /** Application choices inherited once by a newly created account/organization profile. */
-export const INHERITABLE_PREFERENCE_KEYS = [
-  'app.background_run_guidance.seen',
-  'app.feedback.shake_enabled',
-  'app.feedback.shake_hint_decision',
-  'app.language',
-  'app.onboarding.status',
-  'app.privacy.data_collection.enabled',
-  'app.privacy.policy_version',
-  'chat.background_reply.enabled',
-  'chat.completion_notifications.enabled',
-  'file.document_parser.mode',
-  'file.export.watermark_enabled',
-  'ui.chat.assistant_toolbar_actions',
-  'ui.font_size_step',
-  'ui.navigation.pinned_tabs',
-  'ui.sidebar.collapsed',
-  'ui.sidebar.recent_view_mode',
-  'ui.theme_mode',
-] as const satisfies readonly PreferenceKeyType[];
+export const INHERITABLE_PREFERENCE_KEYS = PREFERENCE_KEYS.filter(
+  (key) => PREFERENCE_LIFECYCLE[key].inherit !== 'never',
+) as readonly InheritablePreferenceKey[];
 
 /**
  * Preferences that describe this device or its consent rather than the user's content.
  * Restoring a backup keeps the target device's values for these keys.
  */
-export const DEVICE_LOCAL_PREFERENCE_KEYS = [
-  'app.background_audio.consent',
-  'app.background_run_guidance.seen',
-  'app.feedback.shake_enabled',
-  'app.feedback.shake_hint_decision',
-  'app.ios_continued_processing.enabled',
-  'app.keep_screen_on.enabled',
-  'app.skills.suggestions_seen',
-  'app.onboarding.status',
-  'app.privacy.data_collection.enabled',
-  'app.privacy.policy_version',
-  'app.user.id',
-  'chat.background_reply.enabled',
-  'chat.completion_notifications.enabled',
-  'desktop.dispatch.last_target',
-  // Engine support and system voices differ per device.
-  'feature.voice.dictation_engine',
-  'feature.voice.speech_engine',
-  'feature.voice.speech_voice_id',
-  SPEECH_PLAYBACK_RATE_PREFERENCE,
-  'feature.voice.realtime_model_id',
-  'feature.voice.realtime_voice_id',
-  'feature.voice.realtime_audio_route',
-  'feature.voice.realtime_delegate_work',
-  'feature.voice.realtime_language',
-  'feature.voice.realtime_vad_eagerness',
-  'feature.voice.realtime_noise_reduction',
-  'feature.voice.background_reading',
-  'feature.voice.transcription_engine',
-  'feature.voice.system_voice',
-  'ui.chat.background',
-  'ui.sidebar.background',
-  'ui.sidebar.collapsed',
-] as const satisfies readonly PreferenceKeyType[];
+export const DEVICE_LOCAL_PREFERENCE_KEYS = PREFERENCE_KEYS.filter(
+  (key) => PREFERENCE_LIFECYCLE[key].restore === 'keepDeviceValue',
+) as readonly DeviceLocalPreferenceKey[];
+
+type NormalizedInheritedPreferenceKey = PreferenceKeysMatching<{
+  readonly inherit: 'normalize';
+}>;
+
+const INHERITED_PREFERENCE_NORMALIZERS: {
+  readonly [K in NormalizedInheritedPreferenceKey]: (value: unknown) => PreferenceSchema[K];
+} = {
+  'file.document_parser.mode': (value) =>
+    value === 'anydoc' || value === 'builtin' ? value : DEFAULT_DOCUMENT_PARSER_MODE,
+};
+
+/** Normalizes provider-bound inherited preferences before seeding a fresh profile. */
+export function normalizeInheritedPreferences<T extends Partial<PreferenceSchema>>(
+  values: T,
+): {
+  [K in keyof T]: K extends NormalizedInheritedPreferenceKey ? PreferenceSchema[K] : T[K];
+} {
+  let next: Record<string, unknown> | undefined;
+  for (const key of Object.keys(
+    INHERITED_PREFERENCE_NORMALIZERS,
+  ) as NormalizedInheritedPreferenceKey[]) {
+    if (!Object.hasOwn(values, key) || values[key] === undefined) continue;
+    const normalized = INHERITED_PREFERENCE_NORMALIZERS[key](values[key]);
+    if (normalized !== values[key]) {
+      next ??= { ...values };
+      next[key] = normalized;
+    }
+  }
+  return (next ?? values) as {
+    [K in keyof T]: K extends NormalizedInheritedPreferenceKey ? PreferenceSchema[K] : T[K];
+  };
+}

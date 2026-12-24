@@ -132,7 +132,7 @@ function AccordionRoot(props: AccordionProps) {
 
 AccordionRoot.displayName = 'Accordion';
 
-function AccordionItem({ children, disabled = false, testID, value }: AccordionItemProps) {
+function AccordionItem({ children, disabled = false, step, testID, value }: AccordionItemProps) {
   const { isExpanded, variant } = useAccordionContext();
   const expanded = isExpanded(value);
   const itemContext = useMemo<AccordionItemContextValue>(
@@ -140,19 +140,58 @@ function AccordionItem({ children, disabled = false, testID, value }: AccordionI
     [disabled, expanded, value],
   );
 
+  if (variant === 'inline') {
+    return (
+      <AccordionItemContext value={itemContext}>
+        <View testID={testID} className={cn(step && 'flex-row gap-3', disabled && 'opacity-45')}>
+          {step ? (
+            <View className="items-center pt-2.5" accessible={false} pointerEvents="none">
+              <View
+                className={cn(
+                  'size-6 items-center justify-center rounded-full',
+                  expanded ? 'bg-foreground' : 'border border-border-strong',
+                )}
+              >
+                <Text
+                  maxFontSizeMultiplier={1.4}
+                  className={cn(
+                    'font-medium text-xs tabular-nums',
+                    expanded ? 'text-background' : 'text-muted-foreground',
+                  )}
+                >
+                  {step.number}
+                </Text>
+              </View>
+              {step.connected ? (
+                <View className="-mb-3 mt-1.5 w-px flex-1 bg-border-strong" />
+              ) : null}
+            </View>
+          ) : null}
+          {step ? <View className="min-w-0 flex-1">{children}</View> : children}
+        </View>
+      </AccordionItemContext>
+    );
+  }
   if (variant === 'pills') {
     return (
       <AccordionItemContext value={itemContext}>
-        {/* Keep one stable host View around children so toggling pills never remounts triggers or DisclosureContent. */}
+        {/* Keep shadow outside overflow-hidden so iOS shadows remain visible, and keep one stable host around children. */}
         <View
           className={cn(
-            'relative overflow-hidden border bg-card border-continuous shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
+            'relative border bg-card border-continuous shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
             expanded ? 'rounded-3xl border-border-strong' : 'rounded-2xl border-border-subtle',
             disabled && 'opacity-45',
           )}
           testID={testID}
         >
-          {children}
+          <View
+            className={cn(
+              'overflow-hidden border-continuous',
+              expanded ? 'rounded-3xl' : 'rounded-2xl',
+            )}
+          >
+            {children}
+          </View>
         </View>
       </AccordionItemContext>
     );
@@ -192,7 +231,11 @@ function AccordionTrigger({ children, subtitle, testID }: AccordionTriggerProps)
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled || undefined, expanded }}
-      className={cn('min-h-12', pressSurface.card.containerPaddingClassName)}
+      className={
+        variant === 'inline'
+          ? 'min-h-11 justify-center'
+          : cn('min-h-12', pressSurface.card.containerPaddingClassName)
+      }
       disabled={disabled}
       onPress={() => toggleItem(value)}
       onPressIn={handlePressIn}
@@ -200,14 +243,28 @@ function AccordionTrigger({ children, subtitle, testID }: AccordionTriggerProps)
       testID={testID}
     >
       {({ pressed }) => (
-        <View className={cn(highlightRadiusClassName, pressed && 'bg-secondary/60')}>
+        <View
+          className={cn(highlightRadiusClassName, pressed && 'bg-secondary/60')}
+          collapsable={false}
+        >
           <Animated.View
-            className="min-h-9 flex-row items-center justify-between gap-3 px-2.5 py-1.5"
+            className={cn(
+              'min-h-9 flex-row items-center justify-between gap-3',
+              variant !== 'inline' && 'px-2.5 py-1.5',
+            )}
             style={animatedStyle}
           >
             <View className="min-w-0 flex-1 gap-0.5">
               {typeof children === 'string' || typeof children === 'number' ? (
-                <Text className="font-medium text-base text-foreground">{children}</Text>
+                <Text
+                  className={
+                    variant === 'inline'
+                      ? 'font-medium text-sm text-muted-foreground'
+                      : 'font-medium text-base text-foreground'
+                  }
+                >
+                  {children}
+                </Text>
               ) : (
                 children
               )}
@@ -229,11 +286,16 @@ AccordionTrigger.displayName = 'Accordion.Trigger';
 
 function AccordionContent({ children, testID }: AccordionContentProps) {
   const { expanded } = useAccordionItemContext();
+  const { variant } = useAccordionContext();
 
   return (
     <DisclosureContent testID={testID}>
       {expanded ? (
-        <View className="border-t border-border-subtle px-4 pt-3 pb-4">{children}</View>
+        <View
+          className={variant === 'inline' ? 'pt-1' : 'border-t border-border-subtle px-4 pt-3 pb-4'}
+        >
+          {children}
+        </View>
       ) : null}
     </DisclosureContent>
   );

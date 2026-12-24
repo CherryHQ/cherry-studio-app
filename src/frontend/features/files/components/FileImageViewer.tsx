@@ -10,6 +10,7 @@ import {
   ContentStack,
   PageFooter,
   PageContainer,
+  routeOptions,
   StateRegion,
   useImageBalanceInset,
 } from '@cherrystudio/ui/layout';
@@ -83,14 +84,24 @@ export function FileImageViewer({
 
   const items: MenuItem[] = [];
   if (editing.canEdit && (isDocument || stillImageUri === file.uri)) {
-    items.push({
-      id: 'edit',
-      label: t('common.edit'),
-      onPress: () => {
-        setIsZoomed(false);
-        editing.start();
+    items.push(
+      {
+        id: 'edit',
+        label: t('common.edit'),
+        onPress: () => {
+          setIsZoomed(false);
+          editing.start('crop');
+        },
       },
-    });
+      {
+        id: 'annotate',
+        label: t('imageEditor.annotate'),
+        onPress: () => {
+          setIsZoomed(false);
+          editing.start('annotate');
+        },
+      },
+    );
   }
   if (!isSvgMediaType(file.entry.mediaType)) {
     items.push({
@@ -108,11 +119,12 @@ export function FileImageViewer({
         surface="background"
         safeArea={isInPane ? 'sidesAndBottom' : 'all'}
       >
-        {isInPane ? null : <Stack.Screen options={{ gestureEnabled: false, headerShown: false }} />}
+        {isInPane ? null : <Stack.Screen options={routeOptions.mediaViewerMode('editing')} />}
         <SurfaceStatusBar />
         <ImageEditor
           uri={file.uri}
           getGeometry={imageEditGeometry}
+          initialTab={editing.initialTab}
           isSaving={editing.isSaving}
           labels={imageEditorLabels(t)}
           onCancel={editing.cancel}
@@ -129,7 +141,7 @@ export function FileImageViewer({
   return (
     <>
       {isInPane ? null : (
-        <Stack.Screen options={{ gestureEnabled: !isZoomed, headerShown: true }} />
+        <Stack.Screen options={routeOptions.mediaViewerMode(isZoomed ? 'zoomed' : 'default')} />
       )}
       <FileViewerHeader file={file} items={items} />
       <PageContainer

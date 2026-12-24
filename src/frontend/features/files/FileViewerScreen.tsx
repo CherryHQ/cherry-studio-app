@@ -12,12 +12,17 @@ import {
   type ChatTarget,
   useLocalChat,
 } from '@/frontend/appShell/navigation/chat';
-import { fileEntryPreviewKind, useResolvedFile } from '@/frontend/components/FileEntryPreview';
+import {
+  isMiniAppFileEntry,
+  resolveFilePresentation,
+  useResolvedFile,
+} from '@/frontend/components/FileEntryPreview';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { type FileEntryId, FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { FileDocumentViewer } from './components/FileDocumentViewer';
 import { FileImageViewer } from './components/FileImageViewer';
+import { FileMiniAppViewer } from './components/FileMiniAppViewer';
 import { FileTextViewer } from './components/FileTextViewer';
 import type { FileViewerSource } from './fileViewerSource';
 
@@ -155,15 +160,18 @@ function FileViewerContent({
   imageEditRequestId?: string;
   sourceChat?: ChatTarget;
 }) {
-  const kind = fileEntryPreviewKind(file.entry);
-  return kind === 'image' ? (
+  if (isMiniAppFileEntry(file.entry)) {
+    return <FileMiniAppViewer file={file} key={file.entry.id} />;
+  }
+  const { kind, viewer } = resolveFilePresentation(file.entry);
+  return viewer === 'image' ? (
     <FileImageViewer
       file={file}
       imageEditRequestId={imageEditRequestId}
       key={`${file.entry.updatedAt}:${file.uri}`}
       sourceChat={sourceChat}
     />
-  ) : kind === 'document' || kind === 'audio' ? (
+  ) : viewer === 'document' ? (
     <FileDocumentViewer file={file} sourceChat={sourceChat} key={file.entry.id} />
   ) : (
     <FileTextViewer

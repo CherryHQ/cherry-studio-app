@@ -205,3 +205,29 @@ describe('splitMarkdownBlocks', () => {
     expect(parts[1]).toMatchObject({ kind: 'block', source: 'flowchart LR\nA --> B\n' });
   });
 });
+
+test('only registered answer renderers can recover an unterminated program', () => {
+  const markdown = 'Intro\n\n~~~openui-lang\nroot = Card("Trip", [a])\na =';
+  const renderer = Object.assign(jest.fn(), { interruptedFallback: jest.fn() });
+  const recovered = splitMarkdownBlocks(markdown, false, { 'openui-lang': renderer });
+  expect(recovered[1]).toMatchObject({
+    kind: 'block',
+    pending: true,
+    key: 'block:openui-lang:0',
+    source: expect.stringContaining('Card'),
+  });
+  expect(splitMarkdownBlocks(markdown, false, { 'openui-lang': true })).toEqual([
+    { kind: 'markdown', key: '0', markdown },
+  ]);
+});
+
+test('source mode preserves every line once when projecting multiple blocks and references', () => {
+  const markdown =
+    'Intro [link][n]\r\n\r\n~~~openui-lang\r\nfirst\r\n~~~\r\n\r\nSee [link][n]\r\n\r\n[n]: https://example.org\r\n~~~openui-lang\r\nsecond';
+  const blocks = splitMarkdownBlocks(markdown, false, languages, 'source');
+  expect(blocks.map((block) => block.markdown).join('')).toBe(markdown);
+  expect(blocks.filter((block) => block.kind === 'block').map((block) => block.key)).toEqual([
+    'block:openui-lang:0',
+    'block:openui-lang:1',
+  ]);
+});

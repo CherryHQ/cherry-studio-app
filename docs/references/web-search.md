@@ -34,7 +34,9 @@ editable on either built-in tool page:
 - `fallback` uses available external services first, then provider-native tools.
 - `disabled` uses only available external services; an unavailable capability has no web tool.
   Newly configured turns never attach provider-native web tools or fall back to them, including
-  when tool references are missing in minimal mode.
+  when tool references are missing in minimal or pure mode. Pure mode disables external web
+  services while keeping provider-native web search available under `preferred` and `fallback`,
+  without injecting application web guidance into the system prompt.
 
 Seeding migrates exact legacy `true` to `preferred` and `false` to `fallback`. Without a valid
 legacy boolean, an existing search-provider preference selects `fallback`; otherwise it selects

@@ -36,7 +36,9 @@ describe('PresetProviderSeeder', () => {
     });
     await new PresetProviderSeeder().run(database);
 
-    expect(batchUpsertProviders).toHaveBeenCalledWith(database.getDb(), []);
+    expect(batchUpsertProviders).toHaveBeenCalledWith(expect.anything(), []);
+    const [transaction] = jest.mocked(batchUpsertProviders).mock.calls[0]!;
+    expect(transaction.select).toHaveBeenCalledTimes(1);
   });
 
   test('preserves an empty provider list', async () => {
@@ -84,13 +86,12 @@ function createDbService({
   existingProviders?: { providerId: string; presetProviderId: string | null }[];
 } = {}): DbService {
   const db = {
-    select: () => ({
+    select: jest.fn(() => ({
       from: () => Promise.resolve(existingProviders),
-    }),
+    })),
   };
 
   return {
-    getDb: () => db,
     withWriteTx: (callback: (tx: unknown) => Promise<void>) => callback(db),
   } as unknown as DbService;
 }

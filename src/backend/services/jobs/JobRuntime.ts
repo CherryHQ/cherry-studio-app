@@ -771,6 +771,9 @@ export class JobRuntime extends BaseService {
         }),
     };
     try {
+      // enqueueTx can launch this detached pump inside its caller's transaction. Let that
+      // transaction settle before recovery requests its first independent read.
+      if (this.pendingTxVerifications.size > 0) await this.dbService.waitForQueuedWrites();
       const stats = await runStartupRecovery(
         repo,
         this.handlers,

@@ -57,7 +57,7 @@ export function ProviderModelList({
   const { t } = useTranslation();
   const { toast } = useToast();
   const [selectedModel, setSelectedModel] = useState<Model>();
-  const { updateEndpoint, updatingModelId } = useProviderModelEndpointUpdate(provider?.id ?? '');
+  const { updateEndpoint, updatingModelId } = useProviderModelEndpointUpdate();
   const { reorder } = useReorder<Model>({
     getId: (model) => model.id,
     onError: () => toast.show({ label: t('common.reorderFailed'), variant: 'danger' }),

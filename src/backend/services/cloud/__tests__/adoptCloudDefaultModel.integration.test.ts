@@ -28,9 +28,9 @@ import { PresetProviderSeeder } from '@/backend/data/db/seeding/seeders/PresetPr
 import { SeedRunner } from '@/backend/data/db/seeding/SeedRunner';
 import { PreferenceService } from '@/backend/data/PreferenceService';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
-import { agentService } from '@/backend/data/services/AgentService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { CLOUD_PROVIDER_ID, type CloudModel } from '@/shared/contracts/cloud';
+import { agentService } from '@/backend/services/agents/agentData';
+import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID, type CloudModel } from '@/shared/contracts/cloud';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import { createUniqueModelId } from '@/shared/data/types/model';
 
@@ -592,3 +592,26 @@ test.each([
     expect(initial?.model).toBe(changeAgent ? paidId : agentModel);
   },
 );
+
+test('adopts virtual auto model into agent.default_model_id and initial agent when projected', async () => {
+  const autoUniqueId = createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID);
+  await db.dbService.withWriteTx((tx) =>
+    projectCloudModels(
+      tx,
+      'https://cloud.example',
+      [{ ...defaultCloudModel, id: CLOUD_AUTO_MODEL_ID, display_name: '默认' }],
+      () => {},
+    ),
+  );
+
+  await expect(
+    adoptCloudDefaultModel({ db: db.dbService, preference }, CLOUD_AUTO_MODEL_ID, () => {}),
+  ).resolves.toBe(true);
+
+  expect(preference.readCached('agent.default_model_id')).toBe(autoUniqueId);
+  const [agentRow] = await db.database
+    .select()
+    .from(agentTable)
+    .where(eq(agentTable.id, initialAgentId));
+  expect(agentRow?.model).toBe(autoUniqueId);
+});

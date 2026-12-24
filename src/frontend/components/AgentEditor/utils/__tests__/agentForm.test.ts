@@ -149,6 +149,28 @@ describe('buildAgentDto', () => {
     });
   });
 
+  it('keeps custom instructions and omits workspace and SSH defaults in pure mode', () => {
+    const result = buildAgentDto({
+      ...baseForm,
+      defaultSshProfileId: '00000000-0000-4000-8000-000000000001',
+      defaultWorkspaceFolderId: '00000000-0000-7000-8000-000000000001',
+      instructions: 'Plain custom prompt',
+      mode: 'pure',
+      name: 'Pure Chat',
+      toolApprovalMode: 'default',
+    });
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        instructions: 'Plain custom prompt',
+        mode: 'pure',
+        model: null,
+        name: 'Pure Chat',
+        toolApprovalMode: 'default',
+      },
+    });
+  });
+
   it('includes a selected Cherry IP preset in the create DTO and excludes managed file refs', () => {
     const withPreset = buildAgentDto({
       ...baseForm,

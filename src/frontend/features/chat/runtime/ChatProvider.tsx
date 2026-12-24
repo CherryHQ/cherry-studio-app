@@ -3,6 +3,7 @@ import { usePathname, useRouter } from 'expo-router';
 import {
   createContext,
   type PropsWithChildren,
+  type RefObject,
   use,
   useCallback,
   useLayoutEffect,
@@ -40,6 +41,7 @@ import {
   type AgentEditUserMessageInput,
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
+import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 import { latestAgentImageResult, latestConversationImageResult } from './agentImageResult';
@@ -141,15 +143,23 @@ function shouldInvalidateTranscriptQueryForSnapshot(
 
 const AgentChatContext = createContext<AgentChatContextValue | null>(null);
 
+function ChatPathnameObserver({ pathnameRef }: { pathnameRef: RefObject<string> }) {
+  const pathname = usePathname();
+  useLayoutEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname, pathnameRef]);
+  return null;
+}
+
 /** Owns the local Session observation client together with composer navigation. */
 export function ChatProvider({ children }: PropsWithChildren) {
   const agent = useBackendModule('agent');
   const queryClient = useQueryClient();
-  const pathname = usePathname();
+  const pathnameRef = useRef('/');
   const router = useRouter();
   const openSession = useCommittedCallback((sessionId: string) => {
     const target = { kind: 'session' as const, sessionId };
-    if (pathname === '/') router.setParams(chatRouteParams(target));
+    if (pathnameRef.current === '/') router.setParams(chatRouteParams(target));
     else router.replace(chatHref(target));
   });
   const [composers] = useState(() => new ChatComposers());
@@ -227,6 +237,19 @@ export function ChatProvider({ children }: PropsWithChildren) {
           agentId,
           ...(sessionModelId ? { sessionModelId } : {}),
         });
+        if (session?.id && session.agentId) {
+          queryClient.setQueryData<AgentSessionEntity>(
+            queryKeys.agentSessions.detail(session.id),
+            (existing) =>
+              existing
+                ? undefined
+                : {
+                    ...session,
+                    lastActivityAt: session.updatedAt ?? session.createdAt,
+                  },
+            { updatedAt: 0 },
+          );
+        }
         if (isCurrent()) {
           handoffCreatedSession({ agentId, sessionId: session.id });
         }
@@ -261,6 +284,7 @@ export function ChatProvider({ children }: PropsWithChildren) {
 
   return (
     <AgentChatContext value={value}>
+      <ChatPathnameObserver pathnameRef={pathnameRef} />
       <ToolInputPreviewProvider source={client.toolInputPreviews}>
         {children}
       </ToolInputPreviewProvider>
@@ -455,11 +479,20 @@ export function useAgentChatControls(
     const state = client.getState(cancellationSessionId);
     const messageId = selectRunningAnswerId(state);
     if (messageId) return client.cancelTurn(cancellationSessionId, messageId);
+    const awaitingAnswerId =
+      !isAdmitting &&
+      !isSubmitting &&
+      pendingSend?.isNewSession &&
+      cancellationSessionId === pendingSend.sessionId &&
+      (state.status === 'idle' || state.status === 'observing')
+        ? pendingSend.messages[1]?.id
+        : undefined;
+    if (awaitingAnswerId) return client.cancelTurn(cancellationSessionId, awaitingAnswerId);
     // A settled or historical branch must not stop another model's background reply.
     return isAgentSessionExecuting(state)
       ? Promise.resolve()
       : client.cancelTurn(cancellationSessionId);
-  }, [client, cancellationSessionId]);
+  }, [cancellationSessionId, client, isAdmitting, isSubmitting, pendingSend]);
   const voiceCreation = useRef<Promise<string | undefined> | undefined>(undefined);
   const [isCreatingVoiceSession, setIsCreatingVoiceSession] = useState(false);
   const ensureRealtimeSession = useCallback(
@@ -508,7 +541,6 @@ export function useAgentChatControls(
       workspaceFolderId,
     ],
   );
-
   const send = useCallback(
     async ({
       additionalModelIds,
@@ -671,6 +703,11 @@ export function useAgentChatControls(
         : Promise.resolve('unavailable' as const),
     [client, sessionId],
   );
+  const isAwaitingNewSessionObservation = Boolean(
+    pendingSend?.isNewSession &&
+    sessionId === pendingSend.sessionId &&
+    (observationStatus === 'idle' || observationStatus === 'observing'),
+  );
   const canSend =
     !isHostAccepting ||
     isAdmitting ||
@@ -682,7 +719,7 @@ export function useAgentChatControls(
       : undefined;
   const isApprovalPending =
     activeTurnStatus === 'awaiting-approval' || activeTurnStatus === 'awaiting-input';
-  const isBusy = isAdmitting || isComposerBusy || isSubmitting;
+  const isBusy = isAdmitting || isComposerBusy || isSubmitting || isAwaitingNewSessionObservation;
   const enteringUserMessageId = currentSubmission?.userMessageId;
   return useMemo(
     () => ({

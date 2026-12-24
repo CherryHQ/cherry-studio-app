@@ -1,8 +1,13 @@
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import { haptics } from '../../../haptics';
 import { LockedAppearanceProvider, LockedGroup } from '../../locked';
 import { Section, type SectionItemPressProps } from '../section';
+
+jest.mock('../../../haptics', () => ({
+  haptics: { selection: jest.fn() },
+}));
 
 jest.mock('@cherrystudio/app-icons/icons/check', () => {
   const React = jest.requireActual('react');
@@ -695,7 +700,9 @@ describe('Section', () => {
       (node) => node.props.testID === 'grouped-row' && typeof node.props.children === 'function',
     );
     expect(groupedPressable.props.className).toContain('px-1.5 py-0.5');
+    expect(groupedPressable.props.children({ pressed: false }).props.collapsable).toBe(false);
     const groupedPressed = groupedPressable.props.children({ pressed: true });
+    expect(groupedPressed.props.collapsable).toBe(false);
     expect(groupedPressed.props.className).toContain('min-h-9');
     expect(groupedPressed.props.className).toContain('rounded-lg');
     expect(groupedPressed.props.className).toContain('border-continuous');
@@ -757,5 +764,28 @@ describe('Section', () => {
       (node) => node.props.testID === 'overlay-row' && typeof node.props.children === 'function',
     );
     expect(overlayPressable.props.className).toContain('px-1.5 py-0.5');
+  });
+
+  test('triggers selection haptics once when toggling Section.SwitchItem', () => {
+    jest.mocked(haptics.selection).mockClear();
+    const onValueChange = jest.fn();
+    const tree = render(
+      <Section>
+        <Section.SwitchItem
+          label="Haptic feedback"
+          onValueChange={onValueChange}
+          testID="haptics-switch-row"
+          value={false}
+        />
+      </Section>,
+    );
+
+    const row = tree.root.find(
+      (node) =>
+        node.props.testID === 'haptics-switch-row' && typeof node.props.onPress === 'function',
+    );
+    act(() => row.props.onPress());
+    expect(haptics.selection).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith(true);
   });
 });

@@ -47,6 +47,7 @@ import { getBackupStorage } from '../../../../modules/backup-storage';
 import { archiveFile, packBackup, unpackBackup } from './backupArchive';
 import {
   BACKUP_FORMAT_VERSION,
+  MINI_APP_PREFIX,
   BACKUP_LIMITS,
   type BackupManifest,
   validateManifest,
@@ -391,7 +392,7 @@ export class BackupRuntime extends BaseService implements BackupModule {
     try {
       await this.quiesceAgent();
       const database = archiveFile(work, 'database/cherry.db');
-      await captureDatabase(this.dbService.getSqlite(), database);
+      await this.dbService.withRead((sqlite) => captureDatabase(sqlite, database), signal);
       requireDiskSpace(database.size);
       await normalizeBackupDatabase(database, version, 'export');
       await withBackupDatabase(database, prepareEnterpriseBackup);
@@ -450,6 +451,9 @@ export class BackupRuntime extends BaseService implements BackupModule {
       entries,
       counts: resources.counts,
     });
+    if (entries.some((entry) => entry.path.startsWith(MINI_APP_PREFIX + '/'))) {
+      await validateResourceReferences(work, manifest, archiveFile, signal);
+    }
     const json = JSON.stringify(manifest);
     const manifestBytes = new TextEncoder().encode(json).length;
     if (
@@ -489,7 +493,7 @@ export class BackupRuntime extends BaseService implements BackupModule {
       requireDiskSpace(database.size);
       await normalizeBackupDatabase(database, manifest);
       await withBackupDatabase(database, assertBackupBelongsToActiveProfile);
-      await validateResourceReferences(extracted, manifest);
+      await validateResourceReferences(extracted, manifest, archiveFile, signal);
       signal.throwIfAborted();
       this.candidate = { directory: work, manifest };
       completed = true;

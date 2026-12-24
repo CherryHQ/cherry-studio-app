@@ -30,7 +30,8 @@ namespace margelo::nitro::cherrystudio::ui {
    */
   enum class BackgroundPressMode {
     BACKGROUND      SWIFT_NAME(background) = 0,
-    EXCLUSION      SWIFT_NAME(exclusion) = 1,
+    DISMISS      SWIFT_NAME(dismiss) = 1,
+    EXCLUSION      SWIFT_NAME(exclusion) = 2,
   } CLOSED_ENUM;
 
 } // namespace margelo::nitro::cherrystudio::ui
@@ -44,6 +45,7 @@ namespace margelo::nitro {
       std::string unionValue = JSIConverter<std::string>::fromJSI(runtime, arg);
       switch (hashString(unionValue.c_str(), unionValue.size())) {
         case hashString("background"): return margelo::nitro::cherrystudio::ui::BackgroundPressMode::BACKGROUND;
+        case hashString("dismiss"): return margelo::nitro::cherrystudio::ui::BackgroundPressMode::DISMISS;
         case hashString("exclusion"): return margelo::nitro::cherrystudio::ui::BackgroundPressMode::EXCLUSION;
         default: [[unlikely]]
           throw std::invalid_argument("Cannot convert \"" + unionValue + "\" to enum BackgroundPressMode - invalid value!");
@@ -52,6 +54,7 @@ namespace margelo::nitro {
     static inline jsi::Value toJSI(jsi::Runtime& runtime, margelo::nitro::cherrystudio::ui::BackgroundPressMode arg) {
       switch (arg) {
         case margelo::nitro::cherrystudio::ui::BackgroundPressMode::BACKGROUND: return JSIConverter<std::string>::toJSI(runtime, "background");
+        case margelo::nitro::cherrystudio::ui::BackgroundPressMode::DISMISS: return JSIConverter<std::string>::toJSI(runtime, "dismiss");
         case margelo::nitro::cherrystudio::ui::BackgroundPressMode::EXCLUSION: return JSIConverter<std::string>::toJSI(runtime, "exclusion");
         default: [[unlikely]]
           throw std::invalid_argument("Cannot convert BackgroundPressMode to JS - invalid value: "
@@ -65,6 +68,7 @@ namespace margelo::nitro {
       std::string unionValue = JSIConverter<std::string>::fromJSI(runtime, value);
       switch (hashString(unionValue.c_str(), unionValue.size())) {
         case hashString("background"):
+        case hashString("dismiss"):
         case hashString("exclusion"):
           return true;
         default:

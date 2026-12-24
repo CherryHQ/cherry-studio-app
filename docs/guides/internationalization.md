@@ -7,7 +7,7 @@ Mobile owns its locale catalogs and language behavior independently of desktop.
 [`APP_LANGUAGES`](../../src/shared/utils/languages.ts) defines the supported languages, native
 display names, and shared resolver. It currently covers Simplified Chinese, Traditional Chinese,
 English, German, Japanese, Russian, Greek, Spanish, French, Portuguese, Romanian, Vietnamese,
-and Turkish.
+Turkish, and Italian.
 
 - `app.language: null` follows the device's ordered language preferences. Settings exposes this
   as **Follow system**; selecting a language stores its canonical code.
@@ -24,7 +24,7 @@ and Turkish.
 - In both standard and minimal modes, reply language follows the user's explicit language request,
   then the Agent Instructions' language preference, then the user's message and conversation context.
   The resolved app language is only a fallback when those do not establish a language. Replies may
-  use languages outside the supported UI locales.
+  use languages outside the supported UI locales. Pure mode injects no app language prompt.
 - `app.config.ts` derives the native supported-language declaration from the same list. Native
   configuration changes need a new development build; changing JavaScript does not rebuild it.
   It registers `tsx/cjs` to import the shared TypeScript module, following

@@ -17,14 +17,13 @@ import { RemoteChatSession } from './RemoteChatScreen';
 export function RemoteTaskSessionScreen() {
   const params = useLocalSearchParams();
   const connectionId = getSingleRouteParam(params.connectionId);
-  const taskId = getSingleRouteParam(params.taskId);
   const sessionId = getSingleRouteParam(params.sessionId);
-  return connectionId && taskId && sessionId ? (
+  return connectionId && sessionId ? (
     <ConversationSourceBoundary
       source={{ kind: 'desktop', connectionId }}
       fallback={renderUnavailable}
     >
-      <TaskSession connectionId={connectionId} taskId={taskId} sessionId={sessionId} />
+      <TaskSession connectionId={connectionId} sessionId={sessionId} />
     </ConversationSourceBoundary>
   ) : (
     renderUnavailable('error')
@@ -56,17 +55,9 @@ function TaskSessionStatus({ state, retry }: { state: 'loading' | 'error'; retry
   );
 }
 
-function TaskSession({
-  connectionId,
-  taskId,
-  sessionId,
-}: {
-  connectionId: string;
-  taskId: string;
-  sessionId: string;
-}) {
+function TaskSession({ connectionId, sessionId }: { connectionId: string; sessionId: string }) {
   const source = useRemoteConversationSource();
-  const opened = useConversation({ source: source.ref, sessionId }, source, taskId);
+  const opened = useConversation({ source: source.ref, sessionId }, source);
   if (!opened.session)
     return <TaskSessionStatus state={opened.error ? 'error' : 'loading'} retry={opened.retry} />;
   return <RemoteChatSession target={{ connectionId, sessionId }} opened={opened} />;

@@ -31,6 +31,7 @@ They are the source of truth for how the repository works today.
 | Document | Description |
 | --- | --- |
 | [Architecture Overview](./references/architecture-overview.md) | Runtime model, source ownership, dependency boundaries, and frontend/backend interfaces |
+| [Request Routing](./references/architecture-overview.md#request-routing) | Choose an entry point for data, settings, workflows, HTTP, AI, downloads, jobs or remote sessions |
 | [Code Organization](./references/code-organization.md) | Module placement, domain promotion, layer ownership, public surfaces, and retiring superseded code |
 | [Shared Building Blocks](./references/shared-building-blocks.md) | Index of capabilities that already have one owner, to check before writing a helper |
 | [Domain Language](./references/domain-language.md) | Shared product and architecture terminology |
@@ -50,6 +51,7 @@ They are the source of truth for how the repository works today.
 | Document | Description |
 | --- | --- |
 | [Enterprise Edition](./references/enterprise.md) | Cloud/private accounts, data profiles, organization-owned resources, synchronization, and backup rules |
+| [Feature Guide System](./references/feature-guide-design.md) | Decoupled in-app feature guide and formal-release cross-version upgrade engine using unified spotlight and non-blocking popover modes (implemented; typecheck, unit tests, and device verification pending) |
 | [Agent Architecture](./references/agent/README.md) | Implemented Agent Host, Pi Runtime, persistence, tools, and current boundaries |
 | [Office Tools Design](./references/agent/office-tools-design.md) | DOCX/XLSX/PPTX generation, bounded editing, preview selections and QuickJS/Pi Durable integration; acceptance pending |
 | [Built-In MCP Integrations](./references/agent/built-in-mcp-design.md) | As-built GitHub, Amap and Feishu cloud MCP connectors, GitHub and Feishu browser authorization, the plugin registry and the six-platform scope |
@@ -70,7 +72,7 @@ They are the source of truth for how the repository works today.
 | [Job Runtime](./references/job-runtime.md) | Durable job ledger, dispatch, cancellation, recovery, and painting generation |
 | [Lifecycle](./references/lifecycle/README.md) | Service host, startup phases, teardown, and resource-scope coordination |
 | [Storage Engine](./references/data/storage-engine.md) | Current SQLite engine, workarounds, and migration criteria |
-| [Remote Access](./references/remote-access/README.md) | Plan for pairing, configuration sync, and Agent access over the desktop's encrypted channel |
+| [Remote Access](./references/remote-access/README.md) | Pairing, configuration sync, and Agent access over the desktop's encrypted channel |
 | [Voice Input And Speech](./references/voice.md) | Dictation and read-aloud engines, AI voice models, and audio attachment transcription |
 | [Web Search](./references/web-search.md) | External search providers and provider-native web search |
 | [DeepSeek Services](./references/deepseek-services.md) | Shared model credentials, built-in file tool settings, cloud voice and native web tools; acceptance pending |

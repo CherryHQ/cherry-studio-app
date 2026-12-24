@@ -1,6 +1,6 @@
 import { Drawer, type RenderDrawerViewport, ContentState } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
+import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -10,7 +10,7 @@ import {
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 
-export function SidebarDesktopSource({
+export const SidebarDesktopSource = memo(function SidebarDesktopSource({
   header,
   navigationRow,
   renderViewport,
@@ -30,7 +30,16 @@ export function SidebarDesktopSource({
   const connectionId = remoteTarget.connectionId;
   const isSelectingDevice =
     isLoadingDevices || connections.some((connection) => connection.status === 'paired');
-  const selected = connections.find((connection) => connection.id === connectionId);
+  const selectedName = connections.find((connection) => connection.id === connectionId)?.name ?? '';
+  const remoteHeader = useMemo(
+    () => (
+      <RemoteSidebarHeader
+        header={header}
+        status={<RemoteConnectionStatus name={selectedName} />}
+      />
+    ),
+    [header, selectedName],
+  );
   const loading = showLoading ? (
     <Drawer.Inset role="loading">
       <ContentState.Loading title={t('remoteAgent.loading')} />
@@ -60,12 +69,7 @@ export function SidebarDesktopSource({
         )
       }
     >
-      {children(
-        <RemoteSidebarHeader
-          header={header}
-          status={<RemoteConnectionStatus name={selected?.name ?? ''} />}
-        />,
-      )}
+      {children(remoteHeader)}
     </ConversationSourceBoundary>
   ) : (
     fallback(
@@ -85,7 +89,7 @@ export function SidebarDesktopSource({
       ),
     )
   );
-}
+});
 
 function RemoteSidebarHeader({ header, status }: { header: ReactNode; status?: ReactNode }) {
   return (

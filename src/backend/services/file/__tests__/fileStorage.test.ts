@@ -763,6 +763,48 @@ describe('fileStorage', () => {
     );
   });
 
+  test('forwards saveToLibrary guard to both assertCurrentTx checks during rewrite', async () => {
+    const entry = {
+      ...internalEntry(),
+      provenance: 'generated' as const,
+      isConversationOnly: true,
+    };
+    const uri = `file:///documents/Data/Files/${entry.id}.txt`;
+    testState.files.set(uri, entry.size);
+    const tx = {};
+    const entries = {
+      findByIdTx: jest.fn(async () => entry),
+      assertCurrentTx: jest.fn(async () => undefined),
+      updateSizeTx: jest.fn(async (_tx: unknown, id: string, size: number) => ({
+        ...entry,
+        id,
+        size,
+      })),
+      withWriteTx: jest.fn(async (callback: (value: unknown) => Promise<unknown>) => callback(tx)),
+    };
+
+    await rewriteInternalTextEntry(entries as never, {
+      data: 'updated',
+      id: entry.id,
+      expectedName: entry.filename,
+      saveToLibrary: false,
+    });
+
+    expect(entries.assertCurrentTx).toHaveBeenCalledTimes(2);
+    expect(entries.assertCurrentTx).toHaveBeenNthCalledWith(
+      1,
+      tx,
+      entry.id,
+      expect.objectContaining({ saveToLibrary: false }),
+    );
+    expect(entries.assertCurrentTx).toHaveBeenNthCalledWith(
+      2,
+      tx,
+      entry.id,
+      expect.objectContaining({ saveToLibrary: false }),
+    );
+  });
+
   test('refuses to rewrite a draft whose bytes are missing', async () => {
     const entry = { ...internalEntry(), provenance: 'generated' as const };
     const entries = {

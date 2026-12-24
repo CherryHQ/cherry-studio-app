@@ -46,6 +46,7 @@ export function DrawerNavigation({
                 isSelected && 'bg-secondary/70',
                 pressed && 'bg-sidebar-accent',
               )}
+              collapsable={false}
             >
               <Icon className="size-4.5 text-sidebar-foreground" strokeWidth={1.6} />
               <Text

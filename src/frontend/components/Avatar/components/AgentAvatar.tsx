@@ -1,9 +1,4 @@
-import {
-  type CherryIpColorId,
-  type CherryIpOutfitId,
-  type CherryIpState,
-  parseCherryIpAvatarSpec,
-} from '@cherrystudio/cherry-avatar';
+import type { CherryIpColorId, CherryIpOutfitId, CherryIpState } from '@cherrystudio/cherry-avatar';
 import {
   AvatarMirror,
   type AvatarMirrorProps,
@@ -15,13 +10,11 @@ import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useTransientValue } from '@cherrystudio/ui/utils';
 import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 
-import { AgentEmojiAvatarSchema, DEEPSEEK_AGENT_AVATAR } from '@/shared/data/types/agent';
+import { resolveAgentFallbackArtwork } from '@/shared/data/types/agentAvatar';
 
 const DEEPSEEK_AVATAR_IMAGE = require('@/assets/avatars/deepseek.webp');
 const AGENT_AVATAR_SIZE = 40;
 const MIRROR_VECTOR_SCALE = 1.12;
-const DEFAULT_EMPTY_AVATAR_OUTFIT: CherryIpOutfitId = 'mochi';
-const DEFAULT_EMPTY_AVATAR_COLOR: CherryIpColorId = 'cherry';
 const PLAYFUL_TAP_STATES: readonly CherryIpState[] = [
   'success',
   'thinking',
@@ -158,21 +151,17 @@ export const AgentAvatar = memo(function AgentAvatar({
   const cachePolicy = uri?.startsWith('data:') ? 'memory' : 'memory-disk';
   const label = accessibilityLabel ?? name;
 
-  const builtInImage = avatar === DEEPSEEK_AGENT_AVATAR ? DEEPSEEK_AVATAR_IMAGE : undefined;
+  const fallbackArtwork = useMemo(
+    () => (uri ? undefined : resolveAgentFallbackArtwork({ avatar, emoji })),
+    [avatar, emoji, uri],
+  );
+  const builtInImage = fallbackArtwork?.kind === 'builtin' ? DEEPSEEK_AVATAR_IMAGE : undefined;
   const source = useMemo(() => (uri ? { uri } : builtInImage), [builtInImage, uri]);
-  const explicitCherrySpec = source
-    ? undefined
-    : (parseCherryIpAvatarSpec(emoji?.trim()) ?? parseCherryIpAvatarSpec(avatar ?? undefined));
-  const avatarEmoji =
-    source || explicitCherrySpec
-      ? undefined
-      : emoji?.trim() ||
-        (avatar && AgentEmojiAvatarSchema.safeParse(avatar).success ? avatar : undefined);
+  const avatarEmoji = fallbackArtwork?.kind === 'emoji' ? fallbackArtwork.value : undefined;
   const cherrySpec =
-    explicitCherrySpec ??
-    (!source && !avatarEmoji
-      ? { color: DEFAULT_EMPTY_AVATAR_COLOR, outfit: DEFAULT_EMPTY_AVATAR_OUTFIT }
-      : undefined);
+    fallbackArtwork?.kind === 'cherryIp'
+      ? { color: fallbackArtwork.color, outfit: fallbackArtwork.outfit }
+      : undefined;
 
   if (variant === 'mirror') {
     return (

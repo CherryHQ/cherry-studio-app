@@ -63,7 +63,11 @@ jest.mock('@cherrystudio/ui/components', () => ({
 }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockRouterPush }) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('react-native-gesture-handler', () => ({ Pressable: 'GesturePressable' }));
+jest.mock('react-native-gesture-handler', () => ({
+  GestureDetector: ({ children }: { children?: ReactNode }) => children,
+  Pressable: 'GesturePressable',
+  useTapGesture: (config: unknown) => config,
+}));
 jest.mock('react-native-reanimated', () => ({
   ...jest.requireActual('react-native-reanimated/mock'),
   __esModule: true,
@@ -185,7 +189,7 @@ describe('SidebarFooter', () => {
     expect(pressable).toBeTruthy();
   });
 
-  it('updates settings button selection when destination changes without re-rendering selection controls', () => {
+  it('updates settings button selection when destination changes while keeping hidden selection controls unmounted', () => {
     mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
     act(() => {
       renderer = create(atDestination());
@@ -199,7 +203,7 @@ describe('SidebarFooter', () => {
     expect(settingsBtn().props.accessibilityState.selected).toBe(true);
     expect(
       renderer.root.findAllByProps({ testID: 'sidebar-cancel-selection' }, { deep: false }),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(renderer.root.findByType(SidebarProfileButton)).toBeTruthy();
   });
 

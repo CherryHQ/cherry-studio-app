@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 
 import type {
+  CloudPlanIntroOffer,
   CloudPlanMonthlyAllowance,
   CloudPlans,
   CloudQuotaWindow,
@@ -85,7 +86,9 @@ export function getQuotaRemainingRatio(window: CloudQuotaWindow): number {
 }
 
 export function formatQuotaPercent(ratio: number, language: string): string {
-  return formatCloudNumber(ratio, language, { style: 'percent', maximumFractionDigits: 0 });
+  const clamped = Math.min(Math.max(ratio, 0), 1);
+  const floored = Math.floor(clamped * 100 + 1e-9) / 100;
+  return formatCloudNumber(floored, language, { style: 'percent', maximumFractionDigits: 0 });
 }
 
 export function formatPlanModelAllowance(
@@ -151,25 +154,63 @@ export function formatQuotaResetLabel(
   return t(isRecovery ? 'cloud.recoverOnDate' : 'cloud.resetOnDate', { date });
 }
 
+function formatCurrencyMinorUnits(unitAmount: number, currency: string, language: string): string {
+  const upperCurrency = currency.toUpperCase();
+  const amount = unitAmount / 100;
+  const fractionDigits = unitAmount % 100 === 0 ? 0 : 2;
+  try {
+    return formatCloudNumber(amount, language, {
+      style: 'currency',
+      currency: upperCurrency,
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    });
+  } catch {
+    return `${upperCurrency} ${amount.toFixed(fractionDigits)}`;
+  }
+}
+
+export function formatIntroOfferPrice(
+  offer: CloudPlanIntroOffer,
+  language: string,
+  t: TFunction,
+): {
+  firstCycleAmount: string;
+  recurringAmount: string;
+  badgeLabel: string;
+  renewalFootnote: string;
+  primaryCtaLabel: string;
+} {
+  const firstCycleAmount = formatCurrencyMinorUnits(
+    offer.first_cycle_amount_fen,
+    offer.currency,
+    language,
+  );
+  const recurringAmount = formatCurrencyMinorUnits(
+    offer.recurring_amount_fen,
+    offer.currency,
+    language,
+  );
+  return {
+    firstCycleAmount,
+    recurringAmount,
+    badgeLabel: t('cloud.sheet.limitedTimeOffer'),
+    renewalFootnote: t('cloud.sheet.thenMonthlyPrice', { price: recurringAmount }),
+    primaryCtaLabel:
+      offer.discounted_cycles === 1
+        ? t('cloud.sheet.subscribeFirstMonth', { price: firstCycleAmount })
+        : t('cloud.sheet.subscribeWithPrice', {
+            price: t('cloud.pricePerMonth', { price: firstCycleAmount }),
+          }),
+  };
+}
+
 export function formatSubscriptionPrice(
   price: NonNullable<CloudPlans['available_plans'][number]['subscription_price']>,
   language: string,
   t: TFunction,
 ): { formattedAmount: string; intervalLabel: string; combinedLabel: string } {
-  const currency = price.currency.toUpperCase();
-  const amount = price.unit_amount / 100;
-  const fractionDigits = price.unit_amount % 100 === 0 ? 0 : 2;
-  let formattedAmount: string;
-  try {
-    formattedAmount = formatCloudNumber(amount, language, {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    });
-  } catch {
-    formattedAmount = `${currency} ${amount.toFixed(fractionDigits)}`;
-  }
+  const formattedAmount = formatCurrencyMinorUnits(price.unit_amount, price.currency, language);
 
   switch (price.interval.toLowerCase()) {
     case 'week':

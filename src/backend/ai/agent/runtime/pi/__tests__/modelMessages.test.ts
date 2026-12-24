@@ -129,6 +129,20 @@ test('an attached image names its managed file, in the prompt and in rebuilt his
   expect(conversation.history[0]).toMatchObject({ role: 'user', content: [label, pixels] });
 });
 
+test('raw media mode omits the managed image label in prompts and rebuilt history', () => {
+  const pixels = { type: 'image', data: 'cGl4ZWxz', mimeType: 'image/png' };
+  const conversation = toPiConversation(
+    request({
+      history: [{ turnId: 'earlier', messages: [{ role: 'user', parts: [image] }] }],
+      input: [{ type: 'text', text: 'Compare them.' }, image],
+    }),
+    model,
+    { rawMedia: true },
+  );
+  expect(conversation.prompt.content).toEqual([{ type: 'text', text: 'Compare them.' }, pixels]);
+  expect(conversation.history[0]).toMatchObject({ role: 'user', content: [pixels] });
+});
+
 test('an image omitted for a text-only model still names its managed file', () => {
   const conversation = toPiConversation(request({ input: [image] }), {
     input: ['text'],
@@ -136,6 +150,15 @@ test('an image omitted for a text-only model still names its managed file', () =
   // generate_image reads the original by id even when the chat model cannot see the pixels.
   expect(conversation.prompt.content).toBe(
     '[image attachment omitted: this model does not accept image input] Cherry managed file: {"fileEntryId":"00000000-0000-7000-8000-000000000001","name":"chart.png"}',
+  );
+
+  const rawConversation = toPiConversation(
+    request({ input: [image] }),
+    { input: ['text'] } as unknown as Model<Api>,
+    { rawMedia: true },
+  );
+  expect(rawConversation.prompt.content).toBe(
+    '[image attachment omitted: this model does not accept image input]',
   );
 });
 

@@ -73,3 +73,20 @@ test.each(patches)('$path cannot apply twice to its installed package', ({ spec,
 
   expect(reapplicable).toEqual([]);
 });
+
+test('every ByteDance image patch hunk replaces its original block in both SDK entry points', () => {
+  const name = '@ai-sdk/bytedance';
+  const patch = patches.find(({ spec }) => spec.startsWith(`${name}@`));
+  if (!patch) throw new Error('Missing ByteDance image patch');
+  const files = patchedFiles(readFileSync(patch.path, 'utf8'));
+  const roots = installedRoots(name, patch.spec.slice(name.length + 1));
+  expect(roots.length).toBeGreaterThan(0);
+  for (const file of ['dist/index.js', 'dist/index.mjs']) {
+    const hunks = files.get(file) ?? [];
+    expect(hunks.length).toBeGreaterThan(0);
+    for (const root of roots) {
+      const source = readFileSync(join(root, file), 'utf8').split('\n');
+      for (const hunk of hunks) expect(contains(source, hunk.original)).toBe(false);
+    }
+  }
+});

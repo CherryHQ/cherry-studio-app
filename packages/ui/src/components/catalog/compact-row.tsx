@@ -17,6 +17,8 @@ export type CompactRowProps = Pick<
   children?: ReactNode;
   disabled?: boolean;
   endMark?: ReactNode;
+  /** Quiet monospace technical identifier shown on the second line with middle truncation. */
+  identifier?: string;
   label: string;
   onPress?: () => void;
   statusLabel?: string;
@@ -29,7 +31,10 @@ export type CompactRowProps = Pick<
   };
 };
 
-/** Browsing separates a primary button and trailing control. In selection mode the whole row is a checkbox. */
+/**
+ * Two-tier catalog row: primary label + badges/endMark on line 1, optional status/monospace
+ * identifier + trailing control on line 2. In selection mode the whole row is one checkbox.
+ */
 export function CompactRow({
   accessibilityLabel,
   accessibilityActions,
@@ -40,53 +45,151 @@ export function CompactRow({
   children,
   disabled = false,
   endMark,
+  identifier,
   label,
   onPress,
   selection,
   statusLabel,
   struck,
 }: CompactRowProps) {
-  const rowClassName =
-    onPress && !selection
-      ? 'min-h-11 flex-row items-center gap-3 px-4'
-      : 'flex-row items-center gap-3 px-4 py-2';
-  const content = (
-    <>
-      {avatar}
-      <ContentStack size="remaining">
-        <Text
-          className={
-            struck ? 'text-base text-foreground line-through' : 'text-base text-foreground'
-          }
-          numberOfLines={1}
-        >
-          {label}
-        </Text>
-        {statusLabel ? <Typography.Caption tone="subtle">{statusLabel}</Typography.Caption> : null}
-      </ContentStack>
+  const hasSecondLine = Boolean(identifier || statusLabel || children);
+  const rowHeightClassName = hasSecondLine ? 'min-h-14' : 'min-h-12';
 
-      {badges ? <Inline gap="tight">{badges}</Inline> : null}
+  const line1Content = (
+    <>
+      <Text
+        className={cn(
+          'min-w-0 flex-1 text-base font-medium text-foreground',
+          struck && 'line-through',
+        )}
+        ellipsizeMode="middle"
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+      {badges ? (
+        <Inline gap="tight" size="fixed">
+          {badges}
+        </Inline>
+      ) : null}
       {endMark ? <View className="max-w-[45%] shrink-0">{endMark}</View> : null}
     </>
   );
-  if (!selection && onPress) {
-    return (
-      <View className={rowClassName}>
-        <Pressable
-          accessibilityHint={accessibilityHint}
-          accessibilityLabel={accessibilityLabel}
-          accessibilityRole="button"
-          disabled={disabled}
-          accessibilityState={{ disabled }}
-          accessibilityActions={accessibilityActions}
-          onAccessibilityAction={onAccessibilityAction}
-          className="min-h-11 min-w-0 flex-1 flex-row items-center gap-3 py-1 active:opacity-60"
-          onPress={onPress}
+
+  const metaContent =
+    statusLabel && identifier ? (
+      <View className="min-w-0 flex-1 flex-row items-center gap-1">
+        <View className="max-w-[50%] min-w-0 shrink">
+          <Typography.Caption numberOfLines={1} tone="subtle">
+            {statusLabel}
+          </Typography.Caption>
+        </View>
+        <Typography.Caption fit="fixed" tone="subtle">
+          ·
+        </Typography.Caption>
+        <Typography.Caption
+          ellipsizeMode="middle"
+          fit="remaining"
+          format="code"
+          numberOfLines={1}
+          tone="subtle"
         >
-          {content}
-        </Pressable>
-        {children}
+          {identifier}
+        </Typography.Caption>
       </View>
+    ) : identifier ? (
+      <Typography.Caption
+        ellipsizeMode="middle"
+        fit="remaining"
+        format="code"
+        numberOfLines={1}
+        tone="subtle"
+      >
+        {identifier}
+      </Typography.Caption>
+    ) : statusLabel ? (
+      <Typography.Caption fit="remaining" numberOfLines={1} tone="subtle">
+        {statusLabel}
+      </Typography.Caption>
+    ) : (
+      <View className="flex-1" />
+    );
+
+  const trailingSlot = children ? <View className="max-w-[55%] shrink-0">{children}</View> : null;
+
+  const line1 = <View className="min-w-0 flex-row items-center gap-2">{line1Content}</View>;
+  const line2 = hasSecondLine ? (
+    <View className="min-w-0 flex-row items-center gap-2">
+      {metaContent}
+      {trailingSlot}
+    </View>
+  ) : null;
+
+  if (!selection && onPress) {
+    if (children) {
+      return (
+        <View className="min-h-14 flex-row items-center gap-3 px-4 py-2">
+          <Pressable
+            accessible={false}
+            className="shrink-0 active:opacity-60"
+            disabled={disabled}
+            importantForAccessibility="no-hide-descendants"
+            onPress={onPress}
+          >
+            {avatar}
+          </Pressable>
+          <View className="min-w-0 flex-1 gap-0.5">
+            <Pressable
+              accessibilityActions={accessibilityActions}
+              accessibilityHint={accessibilityHint}
+              accessibilityLabel={accessibilityLabel}
+              accessibilityRole="button"
+              accessibilityState={{ disabled }}
+              className="min-w-0 flex-row items-center gap-2 active:opacity-60"
+              disabled={disabled}
+              onAccessibilityAction={onAccessibilityAction}
+              onPress={onPress}
+            >
+              {line1Content}
+            </Pressable>
+            <View className="min-w-0 flex-row items-center gap-2">
+              <Pressable
+                accessible={false}
+                className="min-w-0 flex-1 flex-row items-center active:opacity-60"
+                disabled={disabled}
+                importantForAccessibility="no-hide-descendants"
+                onPress={onPress}
+              >
+                {metaContent}
+              </Pressable>
+              {trailingSlot}
+            </View>
+          </View>
+        </View>
+      );
+    }
+
+    return (
+      <Pressable
+        accessibilityActions={accessibilityActions}
+        accessibilityHint={accessibilityHint}
+        accessibilityLabel={accessibilityLabel}
+        accessibilityRole="button"
+        accessibilityState={{ disabled }}
+        className={cn(
+          rowHeightClassName,
+          'flex-row items-center gap-3 px-4 py-2 active:opacity-60',
+        )}
+        disabled={disabled}
+        onAccessibilityAction={onAccessibilityAction}
+        onPress={onPress}
+      >
+        {avatar}
+        <ContentStack gap="detail" size="remaining">
+          {line1}
+          {line2}
+        </ContentStack>
+      </Pressable>
     );
   }
 
@@ -95,10 +198,13 @@ export function CompactRow({
       <View
         accessibilityLabel={children ? undefined : accessibilityLabel}
         accessible={!children}
-        className={rowClassName}
+        className={cn(rowHeightClassName, 'flex-row items-center gap-3 px-4 py-2')}
       >
-        {content}
-        {children}
+        {avatar}
+        <ContentStack gap="detail" size="remaining">
+          {line1}
+          {line2}
+        </ContentStack>
       </View>
     );
   }
@@ -115,18 +221,23 @@ export function CompactRow({
       {({ pressed }) => (
         <View
           className={cn(
-            'min-h-10 flex-row items-center gap-3 px-2 py-1.5',
+            rowHeightClassName,
+            'flex-row items-center gap-3 px-2 py-2',
             pressSurface.list.itemRadiusClassName,
             pressed && 'bg-foreground/5',
           )}
+          collapsable={false}
         >
           <SelectionIndicator
             disabled={selection.isDisabled}
             recyclingKey={selection.recyclingKey}
             selected={selection.isSelected}
           />
-          {content}
-          {children}
+          {avatar}
+          <ContentStack gap="detail" size="remaining">
+            {line1}
+            {line2}
+          </ContentStack>
         </View>
       )}
     </Pressable>

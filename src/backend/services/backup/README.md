@@ -4,7 +4,7 @@ Tracks [issue #1060](https://github.com/CherryHQ/cherry-studio-app/issues/1060).
 `BackupRuntime` owns operations, cancellation, progress and candidate lifetime. It is exposed as
 `Backend.backup`; the settings screen only chooses files, renders progress and requests confirmation.
 
-## Portable format v3
+## Portable format v4
 
 A streaming ZIP contains `manifest.json`, `database/cherry.db`, `files/<id>.<ext>` and
 `avatars/{user,agents,providers}/<name>`, plus
@@ -14,9 +14,15 @@ The manifest records product/version, migration SQL hashes,
 counts, relative paths, byte sizes and SHA-256 hashes. Every referenced resource is present. The whole database preserves
 chats, agents, settings, provider keys, tool bindings, paintings and file metadata.
 
-New exports use format v3 so older readers reject inline-quote data before replacing their storage.
-The reader still accepts portable v1 backups; experimental paired-database v2 remains rejected.
-The ZIP layout is unchanged. This is a mobile format. Desktop physical backups are rejected.
+Version 4 includes `miniapps/packages/<package_key>.miniapp` and
+`miniapps/data/<data_key>/<filename>`. The installation table selects the live package and data
+directory. Staging files and unreferenced archives are excluded. Capture and restore verify
+the package ID, version, manifest, size and desktop-compatible tree hash. The restored database
+keeps private storage, record and file permissions. The user re-enables all other permissions
+in each app's details on the destination device.
+
+Readers accept portable v1 and v3 backups. Experimental paired-database v2 and desktop physical
+backups remain unsupported.
 Restore compatibility requires an exact prefix of bundled SQLite migrations; different migration
 lineage and future formats are rejected.
 Exports rebuild their private database copy from the running app's bundled migrations; imports use

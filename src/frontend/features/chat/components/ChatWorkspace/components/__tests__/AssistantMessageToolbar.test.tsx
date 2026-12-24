@@ -120,7 +120,11 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-const mockTranslation = { t: (key: string) => key };
+const mockQuote = jest.fn();
+jest.mock('@/frontend/components/Message', () => ({
+  useMessageSelectionAction: () => ({ label: 'Quote', onPress: mockQuote }),
+}));
+const mockTranslation = { t: (key: string) => key, i18n: { language: 'en-US' } };
 jest.mock('react-i18next', () => ({ useTranslation: () => mockTranslation }));
 
 jest.mock('@/shared/core/logger/LoggerService', () => ({
@@ -156,6 +160,26 @@ describe('AssistantMessageToolbar', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  test('only local inline results can enter the existing quote action, on request', () => {
+    const text = 'Here\n\n~~~openui-lang\nroot = Card("",[Metric("Total", 90)])\n~~~';
+    const message = createMessage('success', text);
+    renderToolbar(message);
+    expect(menuItem('quote-result')).toBeUndefined();
+    renderToolbar({ ...message, agentSessionId: 'local' });
+    expect(mockQuote).not.toHaveBeenCalled();
+    act(() => menuItem('quote-result')!.onPress());
+    expect(mockQuote).toHaveBeenCalledWith({ messageId: message.id, text: 'Total · 90' });
+    expect(mockSetStringAsync).not.toHaveBeenCalled();
+  });
+
+  test('an unavailable result cannot quote the raw program or silently send a draft', () => {
+    const message = createMessage('success', '~~~openui-lang\nroot = Bad()\n~~~');
+    renderToolbar({ ...message, agentSessionId: 'local' });
+    act(() => menuItem('quote-result')!.onPress());
+    expect(mockQuote).not.toHaveBeenCalled();
+    expect(mockToastShow).toHaveBeenCalledWith({ label: 'chat.interactive.incomplete' });
   });
 
   test('disables retry while the session is busy', () => {

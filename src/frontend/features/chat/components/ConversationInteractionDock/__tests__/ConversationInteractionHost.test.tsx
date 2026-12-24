@@ -4,7 +4,12 @@ import { type PropsWithChildren, useEffect } from 'react';
 import { StyleSheet, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ConversationSnapshot, ResourceValue } from '@/frontend/appShell/conversation';
+import type {
+  ConversationInteraction,
+  ConversationSnapshot,
+  OperationOutcome,
+  ResourceValue,
+} from '@/frontend/appShell/conversation';
 import {
   type NavigationShellActions,
   NavigationShellActionsContext,
@@ -13,6 +18,7 @@ import type { InteractionForm } from '@/shared/contracts/interaction';
 
 import { LocalInteractionHost, SubagentDetail } from '../../SubagentActivity';
 import { ConversationInteractionHost } from '../ConversationInteractionHost';
+import { LocalApprovalDock } from '../LocalApprovalDock';
 
 const mockToast = jest.fn();
 const mockDismissInput = jest.fn();
@@ -52,10 +58,14 @@ const mockChild = {
 };
 const mockAnswers = jest.fn((id?: string) => ({ answers: new Map(), isError: Boolean(id) }));
 let mockChildSnapshot: ConversationSnapshot;
+let mockOtherPendingApprovalCount = 0;
 jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
 jest.mock('@/frontend/components/Subagent', () => ({
   ...jest.requireActual('@/frontend/components/Subagent/subagentStatus'),
-  useSubagents: () => ({ waiting: mockChild }),
+  useSubagents: () => ({
+    waiting: mockChild,
+    otherPendingApprovalCount: mockOtherPendingApprovalCount,
+  }),
 }));
 jest.mock('../../../runtime', () => ({
   useAgentChatClient: () => ({}),
@@ -184,12 +194,12 @@ jest.mock('react-native-reanimated', () => ({
 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, params?: Record<string, unknown>) =>
-      params?.current !== undefined && params?.total !== undefined
-        ? `${params.current} / ${params.total}`
-        : params?.title !== undefined
-          ? `${key}:${String(params.title)}`
-          : key,
+    t: (key: string, params?: Record<string, unknown>) => {
+      if (params?.current !== undefined && params?.total !== undefined)
+        return `${params.current} / ${params.total}`;
+      if (params?.count !== undefined) return `${key}:${params.count}`;
+      return params?.title !== undefined ? `${key}:${String(params.title)}` : key;
+    },
   }),
 }));
 
@@ -321,7 +331,7 @@ afterEach(async () => {
   queryClient.clear();
 });
 
-it('replaces composer with local approval dock and submits approve/deny cleanly', async () => {
+it('shows the local tool title and expandable preview above the composer and submits approval', async () => {
   const test = fixture();
   await renderHost(test);
 
@@ -337,6 +347,10 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
   expect(composerSlot.props.pointerEvents).toBe('none');
   expect(StyleSheet.flatten(composerSlot.props.style)).toMatchObject({ opacity: 0 });
   expect(findByTestID('tool-approval-preview')).toBeDefined();
+  expect(dock.findByProps({ children: 'Run shell' })).toBeDefined();
+  expect(dock.findAllByProps({ children: 'bash' })).toHaveLength(0);
+  expect(findByTestID('tool-approval-approve').props.tone).toBe('primary');
+  expect(findByTestID('tool-approval-deny').props.tone).toBe('secondary');
 
   await act(async () => findByTestID('tool-approval-approve').props.onPress());
   expect(test.respond).toHaveBeenCalledWith({ kind: 'approve' });
@@ -354,6 +368,110 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
 
   await renderHost(test, 'session-1', true);
   expect(queryByTestID('interaction-dock-keyboard-spacer')).toHaveLength(0);
+});
+
+it('submits only once per active approval and isolates a new request from a late response', async () => {
+  const test = fixture();
+  const creation = Promise.withResolvers<OperationOutcome<void>>();
+  const installation = Promise.withResolvers<OperationOutcome<void>>();
+  const respondToCreation = jest.fn(() => creation.promise);
+  const respondToInstallation = jest.fn(() => installation.promise);
+  const first: ConversationInteraction = {
+    ...test.snapshot.interactions[0],
+    id: 'create',
+    title: 'Create Skill',
+    toolName: 'create_skill',
+    input: {
+      kind: 'inline',
+      value: {
+        kind: 'json',
+        complete: true,
+        value: { name: 'notes', description: 'Organize notes', instructions: 'Summarize.' },
+      },
+    },
+    respond: { availability: { state: 'enabled' }, execute: respondToCreation },
+  };
+  const next: ConversationInteraction = {
+    ...first,
+    id: 'install',
+    title: 'Install Skill',
+    toolName: 'install_skill',
+    input: {
+      kind: 'inline',
+      value: { kind: 'json', complete: true, value: { url: 'https://skills.cherryin.ai/example' } },
+    },
+    respond: { availability: { state: 'enabled' }, execute: respondToInstallation },
+  };
+  test.update({ ...test.snapshot, interactions: [first, next] });
+  await renderHost(test);
+  expect(
+    renderer.root.findByProps({ children: 'chat.tool.approval.pendingCount:2' }),
+  ).toBeDefined();
+  expect(renderer.root.findAllByProps({ children: first.title })).toHaveLength(0);
+  expect(findByTestID('tool-approval-approve').props.label).toBe('skills.create.name');
+  await act(async () => findPressableByTestID('tool-approval-preview').props.onPress());
+  expect(
+    renderer.root.findByProps({ children: 'skills.approval.createDescription' }),
+  ).toBeDefined();
+
+  // Both taps can reach the handlers before React renders the disabled buttons.
+  await act(async () => {
+    findByTestID('tool-approval-approve').props.onPress();
+    findByTestID('tool-approval-deny').props.onPress();
+  });
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  expect(findByTestID('tool-approval-deny').props.disabled).toBe(true);
+  await act(async () => findByTestID('tool-approval-deny').props.onPress());
+  expect(respondToCreation).toHaveBeenCalledTimes(1);
+  expect(respondToCreation).toHaveBeenCalledWith({ kind: 'approve' });
+  expect(respondToInstallation).not.toHaveBeenCalled();
+
+  test.update({ ...test.snapshot, interactions: [next] });
+  await renderHost(test);
+  expect(queryByTestID('interaction-dock-inline-detail')).toHaveLength(0);
+  expect(findByTestID('tool-approval-approve').props).toMatchObject({
+    label: 'skills.candidate.install',
+    disabled: false,
+  });
+  expect(findByTestID('tool-approval-deny').props).toMatchObject({
+    label: 'common.cancel',
+    disabled: false,
+  });
+  act(() => {
+    const dock = renderer.root.findByType(LocalApprovalDock);
+    void dock.props.onRespond({ approvalId: first.id, approved: true });
+  });
+  expect(respondToInstallation).not.toHaveBeenCalled();
+  await act(async () => findByTestID('tool-approval-deny').props.onPress());
+  expect(respondToInstallation).toHaveBeenCalledWith({ kind: 'deny' });
+  expect(respondToCreation).toHaveBeenCalledTimes(1);
+
+  await act(async () => creation.resolve({ state: 'applied', value: undefined }));
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  await act(async () => installation.resolve({ state: 'applied', value: undefined }));
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(false);
+});
+
+it('allows only denial when the health data recipient is unavailable', async () => {
+  const test = fixture();
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'health_get_summary',
+        healthDataSharing: { providerId: 'model-provider' },
+      },
+    ],
+  });
+  await renderHost(test);
+  expect(renderer.root.findByProps({ children: 'health.recipientUnavailable' })).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  expect(findByTestID('tool-approval-deny').props.disabled).toBe(false);
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond).not.toHaveBeenCalled();
+  await act(async () => findByTestID('tool-approval-deny').props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({ kind: 'deny' });
 });
 
 it('collapses the interaction dock into a pending strip above the composer and retains typed drafts on expand', async () => {
@@ -454,7 +572,9 @@ it('keeps dock visible but disabled during cached freshness, re-enables on recov
   await renderHost(test);
   expect(findByTestID('tool-approval-dock')).toBeDefined();
   expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  expect(findByTestID('tool-approval-deny').props.disabled).toBe(true);
   await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  await act(async () => findByTestID('tool-approval-deny').props.onPress());
   expect(test.respond).not.toHaveBeenCalled();
   expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(1);
 
@@ -718,6 +838,31 @@ it('keeps the child question step and typed answers while both observations refr
   expect(composerMountCount).toBe(1);
   await show({ state: 'retired' });
   expect(queryByTestID('user-question-dock')).toHaveLength(0);
+});
+
+it('labels a subagent approval dock and collapsed banner with its task description and aggregate pending approval count', async () => {
+  const parent = fixture();
+  const child = fixture();
+  mockOtherPendingApprovalCount = 2;
+  mockChildSnapshot = child.snapshot;
+  parent.update({ ...parent.snapshot, interactions: [] });
+  try {
+    await renderHost(parent, 'parent', false, undefined, LocalInteractionHost);
+    expect(findByTestID('interaction-dock-subtitle').props.children).toBe('Read notes');
+    expect(
+      renderer.root.findByProps({ children: 'chat.tool.approval.pendingCount:3' }),
+    ).toBeDefined();
+
+    await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+    const collapsed = findByTestID('interaction-dock-collapsed');
+    expect(
+      collapsed.findAllByProps({
+        children: 'chat.interaction.pendingBanner:Read notes · Run shell',
+      }).length,
+    ).toBeGreaterThan(0);
+  } finally {
+    mockOtherPendingApprovalCount = 0;
+  }
 });
 
 it('offers a single stop while awaiting input and keeps the task open on failure', async () => {
@@ -1433,4 +1578,84 @@ it('submits a mixed local control batch through the existing question response',
       ],
     },
   });
+});
+
+it('renders desktop dispatch approval in LocalApprovalDock preview strip without raw fallback IDs', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      connectionId: 'conn-uuid-1',
+      connectionName: 'Mac Studio',
+      agentId: 'agent-uuid-1',
+      agentName: 'agent-uuid-1',
+      workspace: { kind: 'registered', id: 'ws-uuid-1' },
+      workspaceName: 'cherry-studio-app',
+      title: 'Fix task card style',
+      text: 'Update the desktop dispatch card and quick bar.',
+      textCharLength: 46,
+      attachments: [],
+    },
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'desktop_dispatch_task',
+        title: 'Dispatch task to desktop',
+      },
+    ],
+  });
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(findByTestID('tool-approval-preview')).toBeDefined();
+  expect(
+    renderer.root.findByProps({
+      children: 'Mac Studio › desktopDispatch.approval.unverifiedTarget · Fix task card style',
+    }),
+  ).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.label).toBe(
+    'desktopDispatch.approval.confirm',
+  );
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({ kind: 'approve' });
+});
+
+it('does not leak raw desktop dispatch arguments in LocalApprovalDock when approval payload is invalid', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      connection_id: 'conn-raw-1',
+      agent_id: 'agent-raw-1',
+      title: '   ',
+    },
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'desktop_dispatch_task',
+        title: 'Dispatch task to desktop',
+      },
+    ],
+  });
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(queryByTestID('tool-approval-preview')).toHaveLength(0);
+  expect(
+    renderer.root.findByProps({ children: 'remoteAgent.interactionUnavailable' }),
+  ).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  expect(findByTestID('tool-approval-deny').props.disabled).toBe(false);
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond).not.toHaveBeenCalled();
+  await act(async () => findByTestID('tool-approval-deny').props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({ kind: 'deny' });
 });

@@ -4,6 +4,8 @@ import { pathToFileURL } from 'node:url';
 
 import { parseSync } from 'oxc-parser';
 
+import { GLOBAL_MANDATORY_RULES, PRODUCTION_MANDATORY_RULES } from './mandatoryRules.mts';
+
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 const LINE_BREAK_RE = /\r\n|[\r\n\u2028\u2029]/;
 const SOURCE_EXT_RE = /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/;
@@ -39,25 +41,6 @@ const IGNORED_EXACT = new Set([
   'src/types/uniwind-types.d.ts',
 ]);
 
-const GLOBALLY_MANDATORY_RULES = new Set([
-  'cherry/require-todo-issue-ref',
-  'cherry/no-disable-mandatory-rules',
-  'unicorn/no-abusive-eslint-disable',
-]);
-
-const CHERRY_UI_MANDATORY_RULES = new Set([
-  'no-restricted-imports',
-  'eslint/no-restricted-imports',
-  '@typescript-eslint/no-restricted-imports',
-]);
-
-const CHERRY_UI_MANDATORY_PREFIXES = [
-  'cherry-ui/',
-  'cherry-motion/',
-  'cherry-reanimated/',
-  'cherry-haptics/',
-] as const;
-
 function toPosix(filePath: string): string {
   return filePath.split(path.sep).join('/');
 }
@@ -81,7 +64,7 @@ function isTestOrStoryPath(relPath: string): boolean {
   );
 }
 
-function isCherryUiEnforcedPath(relPath: string): boolean {
+function isProductionPath(relPath: string): boolean {
   return (
     (relPath.startsWith('src/') || relPath.startsWith('packages/ui/src/')) &&
     !isTestOrStoryPath(relPath)
@@ -118,7 +101,9 @@ export function checkMandatoryCommentsInSource(relPath: string, source: string):
     return [`${normalized}: failed to parse: ${details}`];
   }
 
-  const enforceUiDirectives = isCherryUiEnforcedPath(normalized);
+  const { rules, prefixes } = isProductionPath(normalized)
+    ? PRODUCTION_MANDATORY_RULES
+    : GLOBAL_MANDATORY_RULES;
   const violations: string[] = [];
 
   for (const comment of parsed.comments) {
@@ -140,12 +125,7 @@ export function checkMandatoryCommentsInSource(relPath: string, source: string):
     }
 
     for (const rule of disabledRules) {
-      if (
-        GLOBALLY_MANDATORY_RULES.has(rule) ||
-        (enforceUiDirectives &&
-          (CHERRY_UI_MANDATORY_RULES.has(rule) ||
-            CHERRY_UI_MANDATORY_PREFIXES.some((prefix) => rule.startsWith(prefix))))
-      ) {
+      if (rules.includes(rule) || prefixes.some((prefix) => rule.startsWith(prefix))) {
         violations.push(
           `${normalized}:${line}: Rule "${rule}" cannot be suppressed via inline disable directives.`,
         );

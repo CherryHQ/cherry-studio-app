@@ -13,7 +13,13 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { useResolveClassNames } from 'uniwind';
 
 import { BottomSheet, BottomSheetBoundsProvider } from '..';
+import { haptics } from '../../../haptics';
 import { OverlayNavigationProvider, useOverlayNavigation } from '../../portal/overlay-navigation';
+import { useIsInsideBottomSheet } from '../sheet-presentation-context';
+
+jest.mock('../../../haptics', () => ({
+  haptics: { selection: jest.fn(), threshold: jest.fn() },
+}));
 
 let mockBottomSheetProps: Record<string, unknown> = {};
 let mockBottomSheetIndices: unknown[] = [];
@@ -1182,5 +1188,90 @@ describe('BottomSheet', () => {
     act(() => flushFrames());
     expect(mockBottomSheetProps.index).toBe(1);
     expect(onClosed).toHaveBeenCalledTimes(1);
+  });
+
+  test('triggers threshold haptics only on interactive swipe-down dismissal and selection on detent change', () => {
+    jest.mocked(haptics.threshold).mockClear();
+    jest.mocked(haptics.selection).mockClear();
+    const onClose = jest.fn();
+
+    act(() => {
+      renderer = create(
+        <BottomSheet
+          closeAction={{ accessibilityLabel: 'Close' }}
+          onClose={onClose}
+          open
+          sizes={['medium', 'full']}
+          title="Models"
+        >
+          <Text>Body</Text>
+        </BottomSheet>,
+      );
+    });
+
+    // Interactive resize detent snap fires selection haptic.
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(2));
+    expect(haptics.selection).toHaveBeenCalledTimes(1);
+    expect(haptics.threshold).not.toHaveBeenCalled();
+
+    // Interactive swipe-down crossing CLOSED_INDEX fires threshold haptic once.
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(0));
+    expect(haptics.threshold).toHaveBeenCalledTimes(1);
+
+    // Duplicate exit callback does not fire a second threshold haptic.
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(0));
+    expect(haptics.threshold).toHaveBeenCalledTimes(1);
+
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+
+    // Close button press calls dismiss() before native index change -> no threshold haptic.
+    jest.mocked(haptics.threshold).mockClear();
+    act(() => {
+      renderer!.update(
+        <BottomSheet
+          closeAction={{ accessibilityLabel: 'Close' }}
+          onClose={onClose}
+          open={false}
+          sizes={['medium', 'full']}
+          title="Models"
+        >
+          <Text>Body</Text>
+        </BottomSheet>,
+      );
+      renderer!.update(
+        <BottomSheet
+          closeAction={{ accessibilityLabel: 'Close' }}
+          onClose={onClose}
+          open
+          sizes={['medium', 'full']}
+          title="Models"
+        >
+          <Text>Body</Text>
+        </BottomSheet>,
+      );
+    });
+    act(() => {
+      renderer!.root.findByProps({ accessibilityLabel: 'Close' }).props.onPress();
+    });
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(0));
+    expect(haptics.threshold).not.toHaveBeenCalled();
+  });
+
+  test('reports inside-bottom-sheet context for default presentation sheets', () => {
+    let observed = false;
+    function Probe() {
+      observed = useIsInsideBottomSheet();
+      return null;
+    }
+
+    act(() => {
+      renderer = create(
+        <BottomSheet onClose={jest.fn()} open presentation="default" size="medium" title="Models">
+          <Probe />
+        </BottomSheet>,
+      );
+    });
+
+    expect(observed).toBe(true);
   });
 });

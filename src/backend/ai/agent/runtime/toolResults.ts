@@ -1,6 +1,6 @@
 import type { AiRequestError } from '@/shared/contracts/aiFailure';
 
-import type { RuntimeError, RuntimeToolResult } from './types';
+import type { RuntimeError, RuntimeJsonValue, RuntimeToolResult } from './types';
 
 /** Persist full display results while avoiding duplicate bodies in the model's compactable history. */
 export function toModelToolResult(result: RuntimeToolResult): RuntimeToolResult {
@@ -17,11 +17,15 @@ export function createDeniedToolResult(reason: string): RuntimeToolResult {
   return { value: { status: 'denied', reason }, artifacts: [] };
 }
 
-export function createErrorToolResult(error: RuntimeError): RuntimeToolResult {
+export function createErrorToolResult(
+  error: RuntimeError,
+  details?: RuntimeJsonValue,
+): RuntimeToolResult {
   return {
     value: {
       status: 'error',
       error: { code: error.code, message: error.message, retryable: error.retryable },
+      ...(details !== undefined ? { details } : {}),
     },
     artifacts: [],
   };

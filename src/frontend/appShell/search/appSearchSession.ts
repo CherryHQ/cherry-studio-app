@@ -17,8 +17,8 @@ let nextSessionNumber = 1;
 const sessions = new Map<string, StoredAppSearchSession>();
 const scheduledFinishes = new Map<string, ReturnType<typeof setTimeout>>();
 
-export const APP_SEARCH_TRANSITION_DURATION_MS = routeOptions.searchDuration;
-export const APP_SEARCH_SETTLE_DELAY_MS = routeOptions.searchSettleDelay;
+export const APP_SEARCH_TRANSITION_DURATION_MS = routeOptions.transitionDuration;
+export const APP_SEARCH_SETTLE_DELAY_MS = routeOptions.searchExitFallbackDelay;
 
 export function createAppSearchSession<TItem, TFilters, TFilterContext>(
   request: AppSearchRequest<TItem, TFilters, TFilterContext>,

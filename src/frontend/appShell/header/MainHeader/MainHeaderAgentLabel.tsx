@@ -2,10 +2,11 @@ import BotIcon from '@cherrystudio/app-icons/icons/bot';
 import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { AvatarNamePill, Toolbar } from '@cherrystudio/ui/components';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
+import { FeatureGuideTarget, useRecordGuideAction } from '@/frontend/appShell/featureGuide';
 import {
   type ChatRouteParamsInput,
   createChatComposerHandoff,
@@ -13,6 +14,7 @@ import {
   parseChatRoute,
   useStartNewChat,
 } from '@/frontend/appShell/navigation/chat';
+import { useOptionalSidebarPresence } from '@/frontend/appShell/sidebar';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
 import { usePersistCache } from '@/frontend/data';
@@ -69,6 +71,20 @@ export function MainHeaderAgentSwitch({ onPress }: { onPress: () => void }) {
   );
 }
 
+function ActiveHeaderAvatarMotionObserver({
+  onAnimatedChange,
+}: {
+  onAnimatedChange: (animated: boolean) => void;
+}) {
+  const isFocused = useIsFocused();
+  const presence = useOptionalSidebarPresence();
+  const animated = isFocused && presence !== 'open';
+  useLayoutEffect(() => {
+    onAnimatedChange(animated);
+  }, [animated, onAnimatedChange]);
+  return null;
+}
+
 export function MainHeaderAgentLabel({
   agent,
   agentActivity = 'idle',
@@ -82,33 +98,46 @@ export function MainHeaderAgentLabel({
   pressed?: boolean;
 }) {
   const { t } = useTranslation();
-  const isFocused = useIsFocused();
-  const label = agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name;
-  return (
-    <AvatarNamePill.Stack
-      avatar={
-        <AgentAvatar
-          accessibilityLabel={label}
-          animated={isFocused}
-          avatar={agent.avatar}
-          badge={agent.isCloud ? <CloudMark /> : undefined}
-          cherryState={agentActivity}
-          emoji={agent.emoji}
-          name={agent.name}
-          onPress={onPress}
-          testID="current-agent-label"
-          uri={agent.avatarUri}
-          variant="mirror"
-        />
+  const recordGuideAction = useRecordGuideAction();
+  const [canAnimateActive, setCanAnimateActive] = useState(true);
+  const handlePress = onPress
+    ? () => {
+        recordGuideAction('chat.agent_header_opened');
+        onPress();
       }
-      pressed={pressed}
-    >
-      <AvatarNamePill
-        accessibilityLabel={label}
-        name={agent.name}
-        onPress={onPress}
-        testID="current-agent-name-pill"
-      />
-    </AvatarNamePill.Stack>
+    : undefined;
+  const label = agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name;
+  const isActive = agentActivity !== 'idle';
+  return (
+    <FeatureGuideTarget targetId="chat.agent_header">
+      {isActive ? (
+        <ActiveHeaderAvatarMotionObserver onAnimatedChange={setCanAnimateActive} />
+      ) : null}
+      <AvatarNamePill.Stack
+        avatar={
+          <AgentAvatar
+            accessibilityLabel={label}
+            animated={isActive && canAnimateActive}
+            avatar={agent.avatar}
+            badge={agent.isCloud ? <CloudMark /> : undefined}
+            cherryState={agentActivity}
+            emoji={agent.emoji}
+            name={agent.name}
+            onPress={handlePress}
+            testID="current-agent-label"
+            uri={agent.avatarUri}
+            variant="mirror"
+          />
+        }
+        pressed={pressed}
+      >
+        <AvatarNamePill
+          accessibilityLabel={label}
+          name={agent.name}
+          onPress={handlePress}
+          testID="current-agent-name-pill"
+        />
+      </AvatarNamePill.Stack>
+    </FeatureGuideTarget>
   );
 }

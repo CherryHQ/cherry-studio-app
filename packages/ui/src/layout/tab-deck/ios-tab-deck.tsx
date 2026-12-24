@@ -1,250 +1,33 @@
 import {
-  type ComponentProps,
-  memo,
   type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
-import {
-  I18nManager,
-  type StyleProp,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-  type ViewStyle,
-} from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  cancelAnimation,
-  ReduceMotion,
-  type SharedValue,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
-import { Screen, ScreenContainer } from 'react-native-screens';
-import { scheduleOnRN } from 'react-native-worklets';
+import { I18nManager, StyleSheet, useWindowDimensions } from 'react-native';
+import { cancelAnimation, useSharedValue } from 'react-native-reanimated';
+import { ScreenContainer } from 'react-native-screens';
 
 import { useLiveReducedMotion } from '../../motion-preferences';
-import { spring } from '../../motion/tokens';
 import { useThemeColor } from '../../utils/use-theme-color';
+import { IosTabEdgeBackSurface } from './ios-tab-edge-back-surface';
 import {
-  IOS_EDGE_BACK_ACTIVE_OFFSET,
-  IOS_EDGE_BACK_FAIL_OFFSET_Y,
-  IOS_EDGE_BACK_HIT_WIDTH,
-  IOS_EDGE_BACK_MAX_SCRIM_OPACITY,
-  IOS_EDGE_BACK_UNDERLAY_PARALLAX,
-  resolveEdgeBackVisualOffset,
-  shouldCommitEdgeBack,
-} from './edge-back';
+  type ActiveTransition,
+  type IosTabRoute,
+  IosTabScreen,
+  type IosTabTransitionMode,
+  resolveScreenMotion,
+} from './ios-tab-screen';
 
-const edgeBackSpring = {
-  ...spring.settle,
-  overshootClamping: true,
-  reduceMotion: ReduceMotion.Never,
-} as const;
+export type { IosTabTransitionMode } from './ios-tab-screen';
 
-type AnimatedViewStyle = ComponentProps<typeof Animated.View>['style'];
-type IosTabRoute = { key: string };
-
-type IosTabScreenProps = {
-  activityState: 0 | 1 | 2;
-  animatedStyle?: AnimatedViewStyle;
-  baseScreenStyle: StyleProp<ViewStyle>;
-  isRevealed: boolean;
-  render?: () => ReactNode;
-  route: IosTabRoute;
-  scrimBaseStyle: StyleProp<ViewStyle>;
-  underlayScrimStyle?: AnimatedViewStyle;
+type EdgeCommitGuard = {
+  readonly fromKey: string;
+  readonly toKey: string;
 };
-
-function areIosTabScreenPropsEqual(prev: IosTabScreenProps, next: IosTabScreenProps) {
-  if (
-    prev.activityState !== next.activityState ||
-    prev.animatedStyle !== next.animatedStyle ||
-    prev.baseScreenStyle !== next.baseScreenStyle ||
-    prev.isRevealed !== next.isRevealed ||
-    (next.isRevealed &&
-      (prev.scrimBaseStyle !== next.scrimBaseStyle ||
-        prev.underlayScrimStyle !== next.underlayScrimStyle))
-  ) {
-    return false;
-  }
-
-  if (prev.activityState === 0 && next.activityState === 0 && prev.route === next.route) {
-    return true;
-  }
-
-  return prev.render === next.render;
-}
-
-const IosTabScreen = memo(function IosTabScreen({
-  activityState,
-  animatedStyle,
-  baseScreenStyle,
-  isRevealed,
-  render,
-  scrimBaseStyle,
-  underlayScrimStyle,
-}: IosTabScreenProps) {
-  return (
-    <Screen activityState={activityState} enabled style={StyleSheet.absoluteFill}>
-      <Animated.View
-        className="relative flex-1 overflow-hidden"
-        style={[baseScreenStyle, animatedStyle]}
-      >
-        {render?.()}
-        {isRevealed ? (
-          <Animated.View pointerEvents="none" style={[scrimBaseStyle, underlayScrimStyle]} />
-        ) : null}
-      </Animated.View>
-    </Screen>
-  );
-}, areIosTabScreenPropsEqual);
-
-type IosTabEdgeBackSurfaceProps = {
-  backgroundColor: string;
-  children: ReactNode;
-  clearReveal: () => void;
-  commitEdgeBack: () => void;
-  dragOffset: SharedValue<number>;
-  enabled: boolean;
-  isRTL: boolean;
-  reducedMotion: boolean;
-  revealRouteKey: string | null;
-  rtlSign: number;
-  safeWidth: number;
-  startReveal: (key: string) => void;
-};
-
-/** Animate a previous tab when available or provide a short peek for local back actions. */
-function IosTabEdgeBackSurface({
-  backgroundColor,
-  children,
-  clearReveal,
-  commitEdgeBack,
-  dragOffset,
-  enabled,
-  isRTL,
-  reducedMotion,
-  revealRouteKey,
-  rtlSign,
-  safeWidth,
-  startReveal,
-}: IosTabEdgeBackSurfaceProps) {
-  const revealsUnderlay = revealRouteKey !== null;
-
-  const gesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .enabled(enabled)
-        .hitSlop(
-          isRTL
-            ? { right: 0, width: IOS_EDGE_BACK_HIT_WIDTH }
-            : { left: 0, width: IOS_EDGE_BACK_HIT_WIDTH },
-        )
-        .maxPointers(1)
-        .activeOffsetX(isRTL ? -IOS_EDGE_BACK_ACTIVE_OFFSET : IOS_EDGE_BACK_ACTIVE_OFFSET)
-        .failOffsetX(isRTL ? IOS_EDGE_BACK_ACTIVE_OFFSET : -IOS_EDGE_BACK_ACTIVE_OFFSET)
-        .failOffsetY([-IOS_EDGE_BACK_FAIL_OFFSET_Y, IOS_EDGE_BACK_FAIL_OFFSET_Y])
-        .onStart(() => {
-          'worklet';
-          cancelAnimation(dragOffset);
-          if (revealRouteKey != null) {
-            scheduleOnRN(startReveal, revealRouteKey);
-          }
-        })
-        .onUpdate((event) => {
-          'worklet';
-          if (reducedMotion) {
-            dragOffset.set(0);
-            return;
-          }
-          const directional = event.translationX * rtlSign;
-          dragOffset.set(resolveEdgeBackVisualOffset(directional, safeWidth, revealsUnderlay));
-        })
-        .onEnd((event, success) => {
-          'worklet';
-          const directional = event.translationX * rtlSign;
-          const velocity = event.velocityX * rtlSign;
-          if (success && shouldCommitEdgeBack(directional, velocity, safeWidth, revealsUnderlay)) {
-            if (revealsUnderlay && !reducedMotion) {
-              dragOffset.set(
-                withSpring(
-                  safeWidth,
-                  {
-                    ...edgeBackSpring,
-                    velocity: Math.max(0, velocity),
-                  },
-                  (finished) => {
-                    if (finished) {
-                      scheduleOnRN(commitEdgeBack);
-                    }
-                  },
-                ),
-              );
-            } else {
-              scheduleOnRN(commitEdgeBack);
-              if (dragOffset.get() !== 0) {
-                dragOffset.set(reducedMotion ? 0 : withSpring(0, edgeBackSpring));
-              }
-            }
-            return;
-          }
-
-          if (reducedMotion) {
-            dragOffset.set(0);
-            if (revealsUnderlay) {
-              scheduleOnRN(clearReveal);
-            }
-            return;
-          }
-
-          dragOffset.set(
-            withSpring(
-              0,
-              {
-                ...edgeBackSpring,
-                velocity,
-              },
-              (finished) => {
-                if (finished && revealsUnderlay) {
-                  scheduleOnRN(clearReveal);
-                }
-              },
-            ),
-          );
-        }),
-    [
-      clearReveal,
-      commitEdgeBack,
-      dragOffset,
-      enabled,
-      isRTL,
-      reducedMotion,
-      revealRouteKey,
-      revealsUnderlay,
-      rtlSign,
-      safeWidth,
-      startReveal,
-    ],
-  );
-
-  return (
-    <GestureDetector gesture={gesture}>
-      <View
-        collapsable={false}
-        className="relative flex-1 overflow-hidden"
-        style={{ backgroundColor }}
-      >
-        {children}
-      </View>
-    </GestureDetector>
-  );
-}
 
 export type IosTabDeckProps = {
   /** Stable route objects in native paint order. Unvisited tabs must be omitted. */
@@ -255,7 +38,17 @@ export type IosTabDeckProps = {
   enabled: boolean;
   revealRouteKey: string | null;
   renderFor: (key: string) => (() => ReactNode) | undefined;
-  onCommit: () => void;
+  /** Returns `true` only when a tab-back navigation was actually dispatched. */
+  onCommit: () => boolean | void;
+  /** Visual transition for programmatic focus changes. Defaults to peer cross-fade. */
+  transitionMode?: IosTabTransitionMode;
+};
+
+type DeckTransitionState = {
+  trackedFocusedKey: string;
+  edgeCommitted: EdgeCommitGuard | null;
+  nextToken: number;
+  active: ActiveTransition | null;
 };
 
 export function IosTabDeck({
@@ -266,16 +59,40 @@ export function IosTabDeck({
   revealRouteKey,
   renderFor,
   onCommit,
+  transitionMode = 'fade',
 }: IosTabDeckProps) {
   const [backgroundColor, scrimColor] = useThemeColor(['background', 'constant-black']);
   const { width: windowWidth } = useWindowDimensions();
   const safeWidth = Math.max(1, windowWidth);
-  const reducedMotion = useLiveReducedMotion();
+  const reducedMotion = useLiveReducedMotion({ pendingValue: 'native' });
 
   const isRTL = I18nManager.isRTL;
   const rtlSign = isRTL ? -1 : 1;
 
   const dragOffset = useSharedValue(0);
+  const isDraggingEdge = useSharedValue(0);
+  // Primitive epoch passed across Worklets instead of `history` array (SerializableArray clones
+  // arrays across threads, which would break strict reference checks in scheduleOnRN callbacks).
+  const [gestureGuard, setGestureGuard] = useState({
+    focusedKey,
+    history,
+    revealRouteKey,
+    epoch: 1,
+  });
+  let guardEpoch = gestureGuard.epoch;
+  if (
+    gestureGuard.focusedKey !== focusedKey ||
+    gestureGuard.history !== history ||
+    gestureGuard.revealRouteKey !== revealRouteKey
+  ) {
+    guardEpoch = gestureGuard.epoch + 1;
+    setGestureGuard({ focusedKey, history, revealRouteKey, epoch: guardEpoch });
+  }
+  const latestFocusRef = useRef({ epoch: guardEpoch, focusedKey, history, revealRouteKey });
+  useLayoutEffect(() => {
+    latestFocusRef.current = { epoch: guardEpoch, focusedKey, history, revealRouteKey };
+  }, [focusedKey, guardEpoch, history, revealRouteKey]);
+
   const [revealedState, setRevealedState] = useState<{
     focusedKey: string;
     revealKey: string;
@@ -289,65 +106,136 @@ export function IosTabDeck({
       ? revealedState.revealKey
       : null;
 
+  const [deckState, setDeckState] = useState<DeckTransitionState>(() => ({
+    trackedFocusedKey: focusedKey,
+    edgeCommitted: null,
+    nextToken: 1,
+    active: null,
+  }));
+
+  let activeTransition = deckState.active;
+  if (deckState.trackedFocusedKey !== focusedKey) {
+    const prevKey = deckState.trackedFocusedKey;
+    const skipReplay =
+      deckState.edgeCommitted?.fromKey === prevKey && deckState.edgeCommitted?.toKey === focusedKey;
+    const fromIndex = routes.findIndex((route) => route.key === prevKey);
+    const toIndex = routes.findIndex((route) => route.key === focusedKey);
+    const isInstantDetach = transitionMode === 'instant';
+    const shouldAnimate =
+      !skipReplay &&
+      !isInstantDetach &&
+      fromIndex >= 0 &&
+      toIndex >= 0 &&
+      !(reducedMotion && transitionMode === 'fade');
+
+    const resolvedMode: ActiveTransition['mode'] =
+      reducedMotion && (transitionMode === 'push' || transitionMode === 'pop')
+        ? 'drill-fade'
+        : transitionMode === 'instant'
+          ? 'fade'
+          : transitionMode;
+
+    activeTransition = shouldAnimate
+      ? {
+          token: deckState.nextToken,
+          mode: resolvedMode,
+          fromKey: prevKey,
+          toKey: focusedKey,
+          enteringOnTop: toIndex > fromIndex,
+        }
+      : null;
+
+    setDeckState({
+      trackedFocusedKey: focusedKey,
+      edgeCommitted: null,
+      nextToken: deckState.nextToken + 1,
+      active: activeTransition,
+    });
+  }
+
   useLayoutEffect(() => {
     cancelAnimation(dragOffset);
     dragOffset.set(0);
-  }, [dragOffset, focusedKey]);
+    isDraggingEdge.set(0);
+  }, [dragOffset, focusedKey, isDraggingEdge]);
 
   useEffect(() => {
     if (enabled) return;
     cancelAnimation(dragOffset);
     dragOffset.set(0);
-  }, [dragOffset, enabled]);
+    isDraggingEdge.set(0);
+  }, [dragOffset, enabled, isDraggingEdge]);
 
-  const startReveal = useCallback(
-    (key: string) => {
-      setRevealedState({ focusedKey, revealKey: key, history });
+  const startReveal = useCallback((expectedEpoch: number, key: string) => {
+    const current = latestFocusRef.current;
+    if (current.epoch !== expectedEpoch || current.revealRouteKey !== key) {
+      return;
+    }
+    setDeckState((prev) => (prev.active ? { ...prev, active: null } : prev));
+    setRevealedState({
+      focusedKey: current.focusedKey,
+      revealKey: key,
+      history: current.history,
+    });
+  }, []);
+
+  const clearReveal = useCallback((expectedEpoch: number) => {
+    const current = latestFocusRef.current;
+    if (current.epoch !== expectedEpoch) {
+      return;
+    }
+    setRevealedState((prev) =>
+      prev && prev.focusedKey === current.focusedKey && prev.history === current.history
+        ? null
+        : prev,
+    );
+  }, []);
+
+  const commitEdgeBack = useCallback(
+    (expectedEpoch: number, expectedRevealKey: string | null) => {
+      const current = latestFocusRef.current;
+      if (current.epoch !== expectedEpoch || current.revealRouteKey !== expectedRevealKey) {
+        return;
+      }
+      const didCommitTabBack = onCommit() === true;
+      setRevealedState((prev) =>
+        prev && prev.focusedKey === current.focusedKey && prev.history === current.history
+          ? null
+          : prev,
+      );
+      if (didCommitTabBack && expectedRevealKey !== null) {
+        setDeckState((prev) => ({
+          ...prev,
+          edgeCommitted: { fromKey: current.focusedKey, toKey: expectedRevealKey },
+          active: null,
+        }));
+      }
     },
-    [focusedKey, history],
+    [onCommit],
   );
 
-  const clearReveal = useCallback(() => {
-    setRevealedState((prev) =>
-      prev && prev.focusedKey === focusedKey && prev.history === history ? null : prev,
-    );
-  }, [focusedKey, history]);
+  const handleTransitionEnd = useCallback((token: number) => {
+    setDeckState((prev) => (prev.active?.token === token ? { ...prev, active: null } : prev));
+  }, []);
 
-  const commitEdgeBack = useCallback(() => {
-    clearReveal();
-    onCommit();
-  }, [clearReveal, onCommit]);
-
-  const foregroundAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: dragOffset.get() * rtlSign }],
-  }));
-  const underlayAnimatedStyle = useAnimatedStyle(() => {
-    const progress = Math.min(1, Math.max(0, dragOffset.get() / safeWidth));
-    return {
-      transform: [
-        { translateX: -safeWidth * IOS_EDGE_BACK_UNDERLAY_PARALLAX * (1 - progress) * rtlSign },
-      ],
-    };
-  });
-  const underlayScrimStyle = useAnimatedStyle(() => {
-    const progress = Math.min(1, Math.max(0, dragOffset.get() / safeWidth));
-    return {
-      opacity: IOS_EDGE_BACK_MAX_SCRIM_OPACITY * (1 - progress),
-    };
-  });
+  const isPushingIn = activeTransition?.mode === 'push' && activeTransition.toKey === focusedKey;
+  const effectiveEdgeEnabled = enabled && !isPushingIn;
 
   const baseScreenStyle = useMemo(() => ({ backgroundColor }), [backgroundColor]);
   const scrimBaseStyle = useMemo(
     () => [StyleSheet.absoluteFill, { backgroundColor: scrimColor }],
     [scrimColor],
   );
+
   return (
     <IosTabEdgeBackSurface
       backgroundColor={backgroundColor}
       clearReveal={clearReveal}
       commitEdgeBack={commitEdgeBack}
       dragOffset={dragOffset}
-      enabled={enabled}
+      enabled={effectiveEdgeEnabled}
+      guardEpoch={guardEpoch}
+      isDraggingEdge={isDraggingEdge}
       isRTL={isRTL}
       reducedMotion={reducedMotion}
       revealRouteKey={revealRouteKey}
@@ -359,23 +247,25 @@ export function IosTabDeck({
         {routes.map((route) => {
           const isFocused = route.key === focusedKey;
           const isRevealed = revealedKey === route.key;
-          const animatedStyle =
-            isFocused && enabled
-              ? foregroundAnimatedStyle
-              : isRevealed
-                ? underlayAnimatedStyle
-                : undefined;
+          const isExiting = activeTransition?.fromKey === route.key;
+          const motion = resolveScreenMotion(route.key, focusedKey, activeTransition);
           return (
             <IosTabScreen
-              activityState={isFocused ? 2 : isRevealed ? 1 : 0}
-              animatedStyle={animatedStyle}
+              activityState={isFocused ? 2 : isRevealed || isExiting ? 1 : 0}
               baseScreenStyle={baseScreenStyle}
-              isRevealed={isRevealed}
+              dragOffset={dragOffset}
+              isDraggingEdge={isDraggingEdge}
+              isEdgeForeground={isFocused && effectiveEdgeEnabled}
+              isEdgeUnderlay={isRevealed}
               key={route.key}
+              motion={motion}
+              onTransitionEnd={handleTransitionEnd}
+              reducedMotion={reducedMotion}
               render={renderFor(route.key)}
               route={route}
+              rtlSign={rtlSign}
+              safeWidth={safeWidth}
               scrimBaseStyle={scrimBaseStyle}
-              underlayScrimStyle={isRevealed ? underlayScrimStyle : undefined}
             />
           );
         })}

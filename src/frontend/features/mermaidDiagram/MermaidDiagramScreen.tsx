@@ -37,7 +37,7 @@ function MermaidDiagramBody({ source }: { source: string }) {
   const theme = useProductColorScheme();
   const result = useMermaidRender(source, theme === 'dark');
 
-  if (result?.status === 'rendered') return <MermaidSvgView diagram={result} variant="viewer" />;
+  if (result?.status === 'rendered') return <MermaidSvgView {...result.view} variant="viewer" />;
   return (
     <StateRegion placement="fill" spacing="card">
       {result ? (

@@ -164,7 +164,9 @@ describe('Drawer list press surface geometry', () => {
       resolvedClassName: 'min-h-12 w-11 items-center justify-center py-0.5',
     });
 
+    expect(pressable.props.renderChildren({ pressed: false }).props.collapsable).toBe(false);
     const highlight = pressable.props.renderChildren({ pressed: true });
+    expect(highlight.props.collapsable).toBe(false);
     const classes = String(highlight.props.className).split(/\s+/);
     expect(classes).toContain('min-h-11');
     expect(classes).toContain('rounded-xl');
@@ -193,7 +195,11 @@ describe('Drawer list press surface geometry', () => {
     const wrapper = pressable.props.renderChildren({ pressed: true });
     expect(wrapper.props.className).toContain('px-2 py-0.5');
 
+    expect(
+      pressable.props.renderChildren({ pressed: false }).props.children.props.collapsable,
+    ).toBe(false);
     const highlight = wrapper.props.children;
+    expect(highlight.props.collapsable).toBe(false);
     const classes = String(highlight.props.className).split(/\s+/);
     expect(classes).toContain('rounded-xl');
     expect(classes).toContain('border-continuous');

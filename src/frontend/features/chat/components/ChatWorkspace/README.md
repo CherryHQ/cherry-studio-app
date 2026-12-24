@@ -49,8 +49,9 @@ Busy/queued Sessions disable the menu item, and remote sources do not offer it.
 Several answers to one question are equal-height cards. Swiping settles on an answer and shows it,
 so the next message continues it; only the reader's own swipe chooses, never a scroll that ends
 after layout. A card previews the result text the full answer shows outside its process, with
-citations resolved as in the answer, and names its length when it folds. The shown answer uses the
-composer for its running state and stop action; other cards show their own running or failed state.
+citations resolved as in the answer, and names its length when it folds. For local interactive
+results, its read-only preview follows in-memory edits to that answer until eviction or app restart. The full reader
+owns the native controls. The shown answer uses the composer for its running state and stop action; other cards show their own running or failed state.
 
 Tapping any card opens that answer in full over the whole screen: the model and the answers' dots
 stay at the top, the answer's toolbar at the bottom, and there is no composer. Swiping across moves

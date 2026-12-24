@@ -42,8 +42,9 @@ This module owns the model selection surface, model metadata UI, and model setti
   subscription/access tags (`Plus`, lock, or activation tags) share a wrapping metadata line
   beneath the model name so rows align consistently and the trailing slot stays reserved for
   selection indicators; provider management retains its default chip style.
-  The list supplies one `BlurTargetView` for the index and preview, rendered before both effects.
-  Android uses `dimezisBlurViewSdk31Plus`, with a translucent fallback on older systems. Material
+  The list wraps its scrollable rows in `ProgressiveBlur.Scope` and `ProgressiveBlur.Target` so
+  CherryUI `Surface` renders native Liquid Glass on iOS 26+ and GPU AGSL glass on Android API 31+,
+  with a translucent fallback on older systems. Material
   overlays, borders, and foregrounds use the shared light/dark theme tokens.
   Rows span the sheet width, including their touch targets and neutral selected backgrounds,
   without cards or outlines. Dark selection retains a neutral fill against the raised sheet;

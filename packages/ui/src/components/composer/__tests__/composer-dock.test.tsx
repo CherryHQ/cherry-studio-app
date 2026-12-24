@@ -4,7 +4,7 @@ import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ConversationFrame } from '../../../layout/conversation-frame';
-import { ComposerDock } from '../components/composer-dock';
+import { ComposerClearance, ComposerDock } from '../components/composer-dock';
 import type { useComposerExpansion } from '../components/composer-expansion';
 import { useComposerDockLayout } from '../hooks/use-composer-dock-layout';
 
@@ -90,8 +90,11 @@ jest.mock('react-native-reanimated', () => ({
   Easing: { bezier: () => 'settle', ease: 'ease', inOut: (easing: unknown) => easing },
   Extrapolation: { CLAMP: 'clamp' },
   ReduceMotion: { Never: 'never', System: 'system' },
-  interpolate: (value: number, _input: number[], output: number[]) =>
-    output[0]! + (output[1]! - output[0]!) * value,
+  interpolate: (value: number, [inStart, inEnd]: number[], [outStart, outEnd]: number[]) => {
+    const ratio =
+      inEnd === inStart ? 0 : Math.min(1, Math.max(0, (value - inStart) / (inEnd - inStart)));
+    return outStart + (outEnd - outStart) * ratio;
+  },
   runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
   useAnimatedReaction: <T,>(prepare: () => T, react: (value: T, previous: T | null) => void) => {
     const { useRef } = jest.requireActual<typeof import('react')>('react');
@@ -149,9 +152,12 @@ function compactExpansion(
       contentInset: cell(0),
       dockLift: cell(0),
       editorMorphing: cell(false),
+      editorMorphShift: cell(0),
       extraBottomOffset: cell(0),
       extraHeight: cell(0),
       hasAccessoriesRow: cell(false),
+      isPresentedSignal: cell(false),
+      keyboardFlightDelta: cell(0),
       keyboardTrackingEnabled: cell(true),
       progress,
       sheetOffset: cell(0),
@@ -391,9 +397,13 @@ describe('Composer.Dock', () => {
     // A dock without a tracking cell always follows, and the expansion rides the same keyboard.
     expect(mockExpansion.meta.keyboardTrackingEnabled.get()).toBe(true);
     onRender.mockClear();
+    const layoutNode = () =>
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) => typeof node.props.onLayout === 'function')!;
     for (const height of [100, 110, 125, 148]) {
       act(() =>
-        renderer!.root.findAllByProps({ pointerEvents: 'box-none' })[0].props.onLayout({
+        layoutNode().props.onLayout({
           nativeEvent: { layout: { height } },
         }),
       );
@@ -426,7 +436,7 @@ describe('Composer.Dock', () => {
     act(() => renderer!.update(renderDock()));
     expect(StyleSheet.flatten(restingBackground().props.style)).toMatchObject({ opacity: 0 });
     act(() =>
-      renderer!.root.findAllByProps({ pointerEvents: 'box-none' })[0].props.onLayout({
+      layoutNode().props.onLayout({
         nativeEvent: { layout: { height: 600 } },
       }),
     );
@@ -479,12 +489,14 @@ describe('Composer.Dock', () => {
     const dockLift = cell(0);
     const editorMorphing = cell(false);
     const progress = cell(0);
+    const isPresentedSignal = cell(false);
     const sheetOffset = cell(0);
     mockExpansion = compactExpansion(progress, {
       compactDockHeight,
       contentInset,
       dockLift,
       editorMorphing,
+      isPresentedSignal,
       sheetOffset,
     });
     mockKeyboardMaxHeight = 300;
@@ -561,6 +573,7 @@ describe('Composer.Dock', () => {
     // the stationary bottom dock clearance never shifts, while sliding with sheetOffset.
     mockKeyboardMaxHeight = 300;
     mockExpansion.state = { isExpanded: true, isPresented: true };
+    isPresentedSignal.set(true);
     sheetOffset.set(240);
     progress.set(0.5);
     act(() => renderer!.update(renderExtraDock()));
@@ -579,9 +592,260 @@ describe('Composer.Dock', () => {
 
     // Collapsing back to compact does not re-measure stale expanded frames into contentInset.
     mockExpansion.state = { isExpanded: false, isPresented: false };
+    isPresentedSignal.set(false);
     progress.set(0);
     act(() => renderer!.update(renderExtraDock()));
     expect(compactDockHeight.get()).toBe(222);
     expect(contentInset.get()).toBe(222);
+  });
+
+  it('keeps floatingAccessory mounted with zero re-renders and zero background/inset pollution across composer expansion', () => {
+    const compactDockHeight = cell(0);
+    const contentInset = cell(0);
+    const progress = cell(0);
+    const sheetOffset = cell(0);
+    mockExpansion = compactExpansion(progress, {
+      compactDockHeight,
+      contentInset,
+      sheetOffset,
+    });
+    const onFloatingRender = jest.fn();
+    const stableFloatingAccessory = (
+      <Profiler id="floating-accessory" onRender={onFloatingRender}>
+        <View testID="floating-buttons" />
+      </Profiler>
+    );
+    const renderDock = () => (
+      <ComposerDock
+        floatingAccessory={stableFloatingAccessory}
+        layoutMode="expandable-overlay"
+        surface="conversation"
+      >
+        <View testID="editor" />
+      </ComposerDock>
+    );
+
+    act(() => {
+      renderer = create(renderDock());
+    });
+    expect(onFloatingRender).toHaveBeenCalledTimes(1);
+    onFloatingRender.mockClear();
+
+    const floatingWrap = () =>
+      renderer!.root.findByProps({ testID: 'composer-dock-floating-accessory' });
+    // Sits outside the composer surface fade/blur background and passes empty-area taps through.
+    expect(floatingWrap().props.pointerEvents).toBe('box-none');
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 1 });
+    expect(floatingWrap().findAllByProps({ testID: 'composer-dock-fade' })).toHaveLength(0);
+
+    // Measuring the inner composer surface never triggers floatingAccessory re-renders.
+    const layoutNode = () =>
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) => typeof node.props.onLayout === 'function')!;
+    act(() => {
+      layoutNode().props.onLayout({ nativeEvent: { layout: { height: 112 } } });
+      mockReactions.forEach((reaction) => reaction());
+    });
+    expect(compactDockHeight.get()).toBe(112);
+    expect(contentInset.get()).toBe(112);
+    expect(onFloatingRender).not.toHaveBeenCalled();
+
+    // Expanding fullscreen fades floatingAccessory via restingBackgroundStyle without unmounting or re-rendering it.
+    mockExpansion.state = { isExpanded: true, isPresented: true };
+    sheetOffset.set(180);
+    progress.set(0.5);
+    act(() => renderer!.update(renderDock()));
+    expect(floatingWrap().props.pointerEvents).toBe('none');
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 0.5 });
+
+    sheetOffset.set(0);
+    progress.set(1);
+    act(() => renderer!.update(renderDock()));
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 0 });
+    expect(
+      renderer!.root.findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'floating-buttons',
+      ),
+    ).toHaveLength(1);
+    expect(onFloatingRender).not.toHaveBeenCalled();
+
+    // Collapsing back restores floatingAccessory visibility with zero re-renders.
+    mockExpansion.state = { isExpanded: false, isPresented: false };
+    progress.set(0);
+    act(() => renderer!.update(renderDock()));
+    expect(floatingWrap().props.pointerEvents).toBe('box-none');
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 1 });
+    expect(onFloatingRender).not.toHaveBeenCalled();
+  });
+
+  it('isolates ComposerClearance paddingBottom from keyboard dockLift and shrinks centered motion bounds', () => {
+    const contentInset = cell(120);
+    const dockLift = cell(0);
+    const compactDockHeight = cell(120);
+    mockExpansion = compactExpansion(cell(0), {
+      compactDockHeight,
+      contentInset,
+      dockLift,
+    });
+    mockKeyboardProgress = 0;
+
+    const renderClearance = () => (
+      <ComposerClearance layout="greeting">
+        <View testID="greeting-content" />
+      </ComposerClearance>
+    );
+
+    act(() => {
+      renderer = create(renderClearance());
+    });
+
+    const animatedViews = () => renderer!.root.findAllByType(View);
+    const outerView = () => animatedViews()[0]!;
+    const boundaryView = () => animatedViews()[1]!;
+    const innerView = () => animatedViews()[2]!;
+
+    expect(outerView().props.style).toEqual({ paddingBottom: 120 });
+    expect(outerView().props.style).not.toHaveProperty('transform');
+    expect(boundaryView().props.collapsable).toBe(false);
+    expect(boundaryView().props.className).toBe('w-full items-center');
+    expect(innerView().props.className).toBe('w-full items-center');
+    expect(innerView().props.style).toEqual({ transform: [{ translateY: 0 }] });
+
+    dockLift.set(200);
+    mockKeyboardProgress = 1;
+    act(() => renderer!.update(renderClearance()));
+
+    expect(outerView().props.style).toEqual({ paddingBottom: 120 });
+    expect(outerView().props.style).not.toHaveProperty('transform');
+    expect(innerView().props.style).toEqual({ transform: [{ translateY: -100 }] });
+  });
+
+  it('keeps the expandable collapse backdrop transparent without bg-scrim and collapses on press', () => {
+    const collapse = jest.fn();
+    mockExpansion = compactExpansion(cell(1));
+    mockExpansion.actions.collapse = collapse;
+    mockExpansion.state = { isExpanded: true, isPresented: true };
+
+    act(() => {
+      renderer = create(
+        <ComposerDock collapseLabel="Collapse editor" layoutMode="expandable-overlay">
+          <View testID="editor" />
+        </ComposerDock>,
+      );
+    });
+
+    const backdrop = renderer!.root.find(
+      (node) => typeof node.type === 'string' && node.props.className === 'absolute inset-0',
+    );
+    expect(backdrop.props.className).not.toContain('bg-scrim');
+    expect(backdrop.props.pointerEvents).toBe('auto');
+
+    const collapseButton = backdrop.findByProps({
+      accessibilityLabel: 'Collapse editor',
+      accessibilityRole: 'button',
+    });
+    act(() => collapseButton.props.onPress());
+    expect(collapse).toHaveBeenCalledTimes(1);
+  });
+
+  it('crossfades the popover layer, pins keyboard flight on UI signals, and aligns floatingAccessory to editorMorphShift', () => {
+    const progress = cell(0);
+    const isPresentedSignal = cell(false);
+    const sheetOffset = cell(240);
+    const keyboardFlightDelta = cell(-100);
+    const editorMorphShift = cell(28);
+    mockExpansion = compactExpansion(progress, {
+      editorMorphShift,
+      isPresentedSignal,
+      keyboardFlightDelta,
+      sheetOffset,
+    });
+    mockKeyboardMaxHeight = 300;
+    mockKeyboardProgress = 0;
+
+    const renderDock = () => (
+      <ComposerDock
+        floatingAccessory={<View testID="floating-pill" />}
+        layoutMode="expandable-overlay"
+      >
+        <View testID="dock-child" />
+      </ComposerDock>
+    );
+
+    act(() => {
+      renderer = create(renderDock());
+    });
+
+    const floatingWrap = () =>
+      renderer!.root.findByProps({ testID: 'composer-dock-floating-accessory' });
+    const innerDock = () =>
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) =>
+          node.children.some((c) => typeof c !== 'string' && c?.props?.testID === 'dock-child'),
+        )!;
+    const outerDock = () =>
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) => node.props.accessibilityViewIsModal !== undefined)!;
+    const popoverBackdrop = () =>
+      renderer!.root.find(
+        (node) =>
+          typeof node.type === 'string' &&
+          typeof node.props.className === 'string' &&
+          node.props.className.includes('bg-popover'),
+      );
+
+    // Compact state tracks Android GPU editorMorphShift on floatingAccessory, ignores sheetOffset,
+    // and keeps popover hidden.
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({
+      opacity: 1,
+      transform: [{ translateY: 28 }],
+    });
+    expect(StyleSheet.flatten(popoverBackdrop().props.style)).toMatchObject({ opacity: 0 });
+    expect(StyleSheet.flatten(outerDock().props.style)).toMatchObject({
+      transform: [{ translateY: 0 }],
+    });
+
+    // At progress = 0 when presented: popover starts transparent rather than popping opaque,
+    // and outer stickyStyle tracks sheetOffset via UI-thread isPresentedSignal.
+    mockExpansion.state = { isExpanded: true, isPresented: true };
+    isPresentedSignal.set(true);
+    progress.set(0);
+    act(() => renderer!.update(renderDock()));
+    expect(StyleSheet.flatten(innerDock().props.style)).toMatchObject({
+      paddingHorizontal: 0,
+    });
+    expect(StyleSheet.flatten(popoverBackdrop().props.style)).toMatchObject({ opacity: 0 });
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({
+      opacity: 1,
+      transform: [{ translateY: 0 }],
+    });
+    expect(StyleSheet.flatten(outerDock().props.style)).toMatchObject({
+      transform: [{ translateY: 240 }],
+    });
+
+    // By progress = 0.35 popover has faded fully opaque.
+    progress.set(0.35);
+    act(() => renderer!.update(renderDock()));
+    expect(StyleSheet.flatten(popoverBackdrop().props.style)).toMatchObject({ opacity: 1 });
+
+    // By progress = 1: outer stickyStyle subtracts progress * keyboardFlightDelta
+    // (-(-100) = +100) to keep the top edge pinned during mid-flight keyboard motion.
+    progress.set(1);
+    sheetOffset.set(0);
+    act(() => renderer!.update(renderDock()));
+    expect(StyleSheet.flatten(outerDock().props.style)).toMatchObject({
+      transform: [{ translateY: 100 }],
+    });
+
+    // Clearing isPresentedSignal resets sticky offset synchronously even before React updates isPresented.
+    sheetOffset.set(240);
+    isPresentedSignal.set(false);
+    act(() => renderer!.update(renderDock()));
+    expect(StyleSheet.flatten(outerDock().props.style)).toMatchObject({
+      transform: [{ translateY: 0 }],
+    });
   });
 });

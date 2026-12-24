@@ -104,7 +104,13 @@ async function fixture() {
     calls.set(callId, ids);
     const result = await coordinator.invoke(
       { parentId, originId, ...ids, workspaceFolderId },
-      { action: 'start', description: 'Research', prompt: 'Find sources', fork: false },
+      {
+        action: 'start',
+        description: 'Research',
+        prompt: 'Find sources',
+        fork: false,
+        read_only: false,
+      },
       abort,
     );
     if (Array.isArray(result)) throw new Error('Expected one task');
@@ -232,7 +238,21 @@ test('a restarted coordinator checks the requested branch without reading tool r
       title: 'Research',
       state: 'output-available',
       input: { prompt: 'Research' },
-      output: { value: {}, artifacts: [] },
+      output: {
+        value: {
+          id: child!.id,
+          delegation: {
+            fork: false,
+            readOnly: false,
+            fileEntryIds: [],
+            primedTools: [],
+            inheritedFileEntryIds: [],
+            inheritedSkillIds: [],
+            inheritedWorkflowIds: [],
+          },
+        },
+        artifacts: [],
+      },
     },
   ]);
   const next = uuid();
@@ -284,7 +304,13 @@ test('a child cannot delegate even if a recursive call reaches the coordinator',
   await expect(
     coordinator.invoke(
       { parentId: child!.id, originId: child!.answerId, ...call('nested') },
-      { action: 'start', description: 'Nested', prompt: 'Delegate again', fork: false },
+      {
+        action: 'start',
+        description: 'Nested',
+        prompt: 'Delegate again',
+        fork: false,
+        read_only: false,
+      },
       signal,
     ),
   ).rejects.toThrow('Recursive delegation is disabled');
@@ -562,3 +588,145 @@ test.each(['origin', 'follow-up'])(
     expect(await store.listMessages(child!.id)).toEqual([]);
   },
 );
+
+test('preserves read_only, file_entry_ids, and primed tools across start and restart continuations', async () => {
+  const { parentId, originId, store, submit, settle, create, drain, signal } = await fixture();
+  const fileId = uuid();
+  const startCall = call('start-read-only');
+  const first = coordinator.invoke(
+    { parentId, originId, ...startCall, workspaceFolderId: null },
+    {
+      action: 'start',
+      description: 'Audit report',
+      prompt: 'Inspect the attachment',
+      fork: false,
+      read_only: true,
+      file_entry_ids: [fileId],
+      tools: ['inspect_office_file'],
+    },
+    signal,
+  );
+  await drain();
+  const [child] = await coordinator.activity(parentId);
+  expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: child!.id,
+      readOnly: true,
+      fileEntryIds: [fileId],
+      primedTools: ['inspect_office_file'],
+    }),
+    expect.anything(),
+    false,
+    expect.anything(),
+  );
+  await settle(child!.answerId);
+  await drain();
+  await first;
+
+  // Record the parent's subagent tool call and simulate process restart.
+  await settle(originId, 'success', [
+    {
+      id: 'tool-1',
+      type: 'dynamic-tool',
+      toolCallId: startCall.callId,
+      toolRef: { source: 'meta', name: 'subagent' },
+      toolName: 'subagent',
+      title: 'Audit report',
+      state: 'output-available',
+      input: {
+        description: 'Audit report',
+        prompt: 'Inspect the attachment',
+        fork: false,
+        read_only: true,
+        file_entry_ids: [fileId],
+        tools: ['inspect_office_file'],
+      },
+      output: {
+        value: {
+          id: child!.id,
+          delegation: {
+            fork: false,
+            readOnly: true,
+            fileEntryIds: [fileId],
+            primedTools: ['inspect_office_file'],
+            inheritedFileEntryIds: [],
+            inheritedSkillIds: [],
+            inheritedWorkflowIds: [],
+          },
+        },
+        artifacts: [],
+      },
+    },
+  ]);
+  const followOrigin = uuid();
+  await store.reserveSubmission({
+    ...facts,
+    sessionId: parentId,
+    userMessageId: uuid(),
+    assistantMessageId: followOrigin,
+  });
+  coordinator.suspend();
+  coordinator = create();
+  submit.mockClear();
+
+  const continued = coordinator.invoke(
+    { parentId, originId: followOrigin, ...call('follow-read-only', child!.id) },
+    { action: 'message', id: child!.id, message: 'Check section 2' },
+    signal,
+  );
+  await drain();
+  const [resumed] = await coordinator.activity(parentId);
+  expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: child!.id,
+      readOnly: true,
+      fileEntryIds: [fileId],
+      primedTools: ['inspect_office_file'],
+    }),
+    expect.anything(),
+    false,
+    expect.anything(),
+  );
+  await settle(resumed!.answerId);
+  await drain();
+  await continued;
+});
+
+test('model validation failure leaves no orphan private session row', async () => {
+  const { parentId, originId, store, submit, stop, isolated, signal } = await fixture();
+  const resolveModel = jest.fn(async () => {
+    throw new Error('Model is not allowed.');
+  });
+  coordinator.suspend();
+  coordinator = new SubagentCoordinator({
+    store,
+    tasks: store.subagents,
+    submit,
+    stop,
+    enabled: () => true,
+    resolveModel,
+    status: () => null,
+    isIsolated: (id: string) => isolated.has(id),
+  });
+  const ids = call('bad-model');
+  await expect(
+    coordinator.invoke(
+      { parentId, originId, ...ids, workspaceFolderId: null },
+      {
+        action: 'start',
+        description: 'Run with bad model',
+        prompt: 'Analyze',
+        fork: false,
+        read_only: false,
+        model: 'blocked::model',
+      },
+      signal,
+    ),
+  ).rejects.toThrow('Model is not allowed.');
+  expect(resolveModel).toHaveBeenCalledWith(
+    'blocked::model',
+    expect.objectContaining({ fallbackModelId: modelId }),
+  );
+  expect(await store.getSession(ids.sessionId)).toBeNull();
+  expect(await store.subagents.list(parentId)).toEqual([]);
+});

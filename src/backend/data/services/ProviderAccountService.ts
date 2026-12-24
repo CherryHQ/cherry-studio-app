@@ -12,13 +12,14 @@ export class ProviderAccountService {
   constructor(private readonly db: DbService) {}
 
   async get(providerId: string) {
-    const [row] = await this.db
-      .getDb()
-      .select()
-      .from(userProviderTable)
-      .where(eq(userProviderTable.providerId, providerId))
-      .limit(1);
-    if (!row) throw new ProviderAccountError('configuration');
+    const [row] = await this.db.withReadDb((db) =>
+      db
+        .select()
+        .from(userProviderTable)
+        .where(eq(userProviderTable.providerId, providerId))
+        .limit(1),
+    );
+    if (!row) throw new ProviderAccountError('configuration', { detail: 'provider_not_found' });
     return {
       id: row.providerId,
       presetProviderId: row.presetProviderId ?? undefined,

@@ -198,6 +198,7 @@ export type {
   McpServerRuntimeSummary,
   McpToolSummary,
 } from './mcp';
+export type { MiniAppHostCallbacks, MiniAppInstallOptions, MiniAppModule } from './miniApp';
 export { ModelPullError, ModelPullTimeoutError, isModelPullTimeoutError } from './models';
 export type {
   ChatModelCheckFailure,
@@ -288,3 +289,14 @@ export type {
   SystemEntryModule,
   SystemSharedFile,
 } from './systemEntry';
+export { STORAGE_CATEGORY_IDS, StorageError } from './storage';
+export type {
+  ClearTempCacheResult,
+  StorageBreakdownSnapshot,
+  StorageCategoryBreakdown,
+  StorageCategoryId,
+  StorageErrorCode,
+  StorageLeaseKind,
+  StorageModule,
+  StorageRequestOptions,
+} from './storage';

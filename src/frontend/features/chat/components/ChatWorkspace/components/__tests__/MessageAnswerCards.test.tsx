@@ -3,6 +3,8 @@ import { View, type ViewInstance } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MessageListItem } from '@/frontend/components/Message';
+import { inputState, readProgram } from '@/frontend/components/Message/interactive';
+import { cardScope } from '@/frontend/components/Message/interactive/text';
 
 import { ExpandAnswerContextProvider } from '../../context/ExpandAnswerContext';
 import { MessageAnswerCards } from '../MessageAnswerCards';
@@ -181,6 +183,23 @@ describe('MessageAnswerCards', () => {
     renderCards();
     act(() => dots()[2]!.props.onPress());
     expect(mockSelectBranch).toHaveBeenCalledWith({ messageId: 'a1', targetId: 'a3' });
+  });
+
+  test('a local folded answer updates with edits in the full reader, without displaying the program', () => {
+    const source =
+      'root = Card("",[Stepper("Days",$days,1,9),Metric("Total",$days*90)])\n$days = 3\n';
+    const text = '~~~openui-lang\n' + source + '~~~';
+    mockAnswers.set('a2', answerItem('a2', text, 'success', { agentSessionId: 'preview' }));
+    const scope = cardScope('preview', 'a2', 'answer:0', 'block:openui-lang:0');
+    const inputs = inputState(scope, source, readProgram(source)!.fields);
+    renderCards();
+    expect(markdown()[1]).toContain('Total · 270');
+    expect(markdown()[1]).not.toContain('openui-lang');
+    act(() => inputs.save({ $days: 7 }));
+    expect(markdown()[1]).toContain('Total · 630');
+    act(() => inputs.save({ $days: 3 }));
+    expect(markdown()[1]).toContain('Total · 270');
+    expect(mockSelectBranch).not.toHaveBeenCalled();
   });
 
   test('folds a long answer to its opening and names its length instead of a button', () => {

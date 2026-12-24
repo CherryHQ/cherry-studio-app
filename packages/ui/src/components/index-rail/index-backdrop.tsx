@@ -1,34 +1,25 @@
-import type { RefObject } from 'react';
-import { StyleSheet, View, type ViewInstance } from 'react-native';
-import { useUniwind } from 'uniwind';
+import type { ReactNode } from 'react';
+import { StyleSheet } from 'react-native';
 
-import { BlurBackdrop } from '../../materials';
+import { Surface } from '../surface';
 
 type IndexBackdropProps = {
-  blurTarget: RefObject<ViewInstance | null>;
+  children?: ReactNode;
   variant: 'rail' | 'preview';
 };
 
-/** The picker index and its identity preview blur the same list viewport. */
-export function IndexBackdrop({ blurTarget, variant }: IndexBackdropProps) {
-  const { theme } = useUniwind();
+/**
+ * The picker index and its identity preview float over the enclosing `ProgressiveBlur.Scope`,
+ * rendering native Liquid Glass on iOS 26+ and GPU AGSL glass on Android API 31+.
+ */
+export function IndexBackdrop({ children, variant }: IndexBackdropProps) {
+  if (variant === 'preview') {
+    return (
+      <Surface className="shadow-none" shape="card" tone="popover-tinted">
+        {children}
+      </Surface>
+    );
+  }
 
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <BlurBackdrop
-        blurTarget={blurTarget}
-        intensity={variant === 'rail' ? 30 : 40}
-        pointerEvents="auto"
-        style={StyleSheet.absoluteFill}
-        tint={theme === 'dark' ? 'systemUltraThinMaterialDark' : 'systemUltraThinMaterialLight'}
-      />
-      <View
-        className={
-          variant === 'rail'
-            ? 'absolute inset-0 bg-card/35 dark:bg-card/45'
-            : 'absolute inset-0 bg-card/60 dark:bg-popover/65'
-        }
-      />
-    </View>
-  );
+  return <Surface shape="pill" style={StyleSheet.absoluteFill} tone="chrome" />;
 }

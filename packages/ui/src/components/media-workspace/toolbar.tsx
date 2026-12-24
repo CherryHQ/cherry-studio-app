@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Inline } from '../../layout/content-stack';
 import { supportsLiquidGlass } from '../../materials/glass-capability';
+import { useLiveReducedTransparency } from '../../transparency-preferences';
 import { ActionMenu, type MenuItem } from '../menu';
 import { Surface } from '../surface';
 import { Typography } from '../typography';
@@ -93,13 +94,14 @@ function Floating({
 
 /** The system header already provides the background when its glass surface is available. */
 function Title({ title, accessibilityLabel, onPress, testID }: Destination) {
+  const reducedTransparency = useLiveReducedTransparency();
   return (
     <View className="max-w-56 items-start">
       <Pressable
         accessibilityLabel={accessibilityLabel}
         accessibilityRole="button"
         className={
-          supportsLiquidGlass()
+          supportsLiquidGlass() && !reducedTransparency
             ? 'min-h-10 max-w-full flex-row items-center gap-1.5 rounded-full px-3 py-1 active:opacity-70'
             : 'max-w-full flex-row items-center gap-1.5 rounded-full bg-card/95 px-3.5 py-2 active:opacity-70'
         }

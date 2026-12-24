@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { TextInputWrapper } from 'expo-paste-input';
-import { createRef, useLayoutEffect, useState } from 'react';
+import { createRef, use, useLayoutEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
 import { ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
@@ -14,6 +14,7 @@ import { findPressTarget } from '../../__tests__/_press-target';
 import { Composer } from '../components/composer';
 import { RecordingControl } from '../components/recording-control';
 import type { ComposerInputHandle, ComposerProps } from '../composer.types';
+import { ComposerMorphContext } from '../hooks/use-composer-context';
 
 jest.mock('../../background-press/background-press-adapter/background-press-adapter', () => ({
   BackgroundPressAdapter: ({ children, ...props }: { children?: React.ReactNode }) =>
@@ -876,5 +877,82 @@ describe('Composer', () => {
       findFocusArea(tree).props.onBackgroundPress();
     });
     expect(inputRef.current!.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('clips and shifts Android Composer surface and content while Composer.Editor holds an active morph', () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      const renderAndroidEditor = (active: boolean) => (
+        <Composer onChangeText={jest.fn()} onSend={jest.fn()} testID="composer" value="">
+          <Composer.Editor
+            active={active}
+            expandLabel="Expand"
+            field={<Composer.Input placeholder="Write a message" />}
+          />
+        </Composer>
+      );
+      let tree!: ReactTestRenderer;
+      act(() => {
+        tree = create(renderAndroidEditor(false));
+      });
+      renderer = tree;
+
+      const surfaceShell = () =>
+        tree.root.find((node) => node.type === View && node.props.pointerEvents === 'auto');
+      // At rest, Android fallback shadow stays unclipped (no overflow: hidden).
+      expect(surfaceShell().props.className).toBe('android:shadow-sm');
+      expect(StyleSheet.flatten(surfaceShell().props.style).overflow).toBeUndefined();
+
+      // Entering active editing holds the morph clip on Android without remounting SurfaceFrame.
+      act(() => {
+        tree.update(renderAndroidEditor(true));
+      });
+      expect(surfaceShell().props.className).toBeUndefined();
+      expect(StyleSheet.flatten(surfaceShell().props.style).overflow).toBe('hidden');
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+    }
+  });
+
+  it('keeps morph state local to Composer.Editor on iOS without publishing ComposerMorphContext updates', () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+    const observedMorphValues: unknown[] = [];
+    let setActive!: (next: boolean) => void;
+    function MorphProbe() {
+      observedMorphValues.push(use(ComposerMorphContext));
+      return null;
+    }
+    function LocalEditor() {
+      const [active, setLocalActive] = useState(false);
+      setActive = setLocalActive;
+      return (
+        <Composer.Editor
+          active={active}
+          expandLabel="Expand"
+          field={<Composer.Input placeholder="Write a message" />}
+        />
+      );
+    }
+    try {
+      let tree!: ReactTestRenderer;
+      act(() => {
+        tree = create(
+          <Composer onChangeText={jest.fn()} onSend={jest.fn()} testID="composer" value="">
+            <MorphProbe />
+            <LocalEditor />
+          </Composer>,
+        );
+      });
+      renderer = tree;
+      expect(observedMorphValues).toEqual([null]);
+
+      act(() => setActive(true));
+      act(() => setActive(false));
+      expect(observedMorphValues).toEqual([null]);
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+    }
   });
 });

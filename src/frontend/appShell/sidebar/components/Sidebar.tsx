@@ -417,7 +417,7 @@ function SidebarContent({
           }
         >
           <SidebarBody dockHeight={dockHeight} photo={photo} />
-          <SidebarHeader />
+          <SidebarHeader overPhoto={Boolean(photo)} />
           <SidebarFooter
             overPhoto={Boolean(photo)}
             accountMenuCovered={isSearching}

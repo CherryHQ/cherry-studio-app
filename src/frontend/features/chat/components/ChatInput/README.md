@@ -51,9 +51,12 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   attachments; only that row reserves its width. The expanded field below uses the full content
   width and scrolls natively. The compact height cap remains unchanged.
 - Expansion preserves spatial continuity without per-frame layout reflow: the sheet adopts its
-  final expanded bounds on presentation and animates purely with GPU `translateY` and `opacity`
-  using the shared 250ms sheet curve (`easing.sheet`), keeping toolbar actions anchored at the
-  dock's bottom edge and keeping the top edge free of overshoot.
+  final expanded bounds on presentation and animates purely with GPU `translateY` and surface
+  `opacity` crossfades (`duration.slow` + `easing.sheet` on expand, `duration.base` +
+  `easing.inOut` on collapse), keeping toolbar actions anchored at
+  the dock's bottom edge and keeping the top edge pinned and free of overshoot even while the
+  keyboard animates. Presentation-gated animated styles read UI-thread signals so collapse landing
+  resets height and `sheetOffset` atomically without a 1-frame flicker.
   Repeated actions reverse the current animation; stale close completions cannot hide a reopened
   editor. System Reduce Motion lands directly on the target layout. Keyboard motion uses live
   controller coordinates and does not receive another timing curve.

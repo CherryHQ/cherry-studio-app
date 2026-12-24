@@ -79,7 +79,12 @@ export function createLocalConversationProjector(input: {
   const cache = createAgentMessageListProjectionCache();
   const messages = new WeakMap<
     AgentMessageView,
-    { hasLostObservation: boolean; retrying: boolean; message: ConversationMessage }
+    {
+      hasLostObservation: boolean;
+      retrying: boolean;
+      switchingModelName: string | null;
+      message: ConversationMessage;
+    }
   >();
   let history:
     | {
@@ -143,8 +148,19 @@ export function createLocalConversationProjector(input: {
       const retrying =
         isSettled && message.status !== 'success' && state.pendingRetryMessageId === message.id;
       const hasLostObservation = !isSettled && state.status === 'error';
+      const switchingModelName =
+        !isSettled &&
+        message.role === 'assistant' &&
+        state.activeTurn?.status === 'running' &&
+        state.activeTurn.assistantMessageId === message.id
+          ? (state.activeTurn.switchingModelName ?? null)
+          : null;
       const cached = messages.get(message);
-      if (cached?.retrying === retrying && cached.hasLostObservation === hasLostObservation)
+      if (
+        cached?.retrying === retrying &&
+        cached.hasLostObservation === hasLostObservation &&
+        cached.switchingModelName === switchingModelName
+      )
         return cached.message;
       const isVoiceTurn = isVoiceOnlyAgentMessageParts(message.parts);
       const canModify = isSettled && !retrying && message.role !== 'system' && !isVoiceTurn;
@@ -153,12 +169,13 @@ export function createLocalConversationProjector(input: {
         retrying ? { ...message, status: 'pending', parts: [], stats: null } : message,
         cache,
       );
+      const display = hasLostObservation
+        ? { ...transcript.display, status: 'error' as const }
+        : transcript.display;
       const projected: ConversationMessage = {
         ...transcript,
         // Stop withholding a partial citation without inventing a terminal runtime message.
-        display: hasLostObservation
-          ? { ...transcript.display, status: 'error' }
-          : transcript.display,
+        display: switchingModelName ? { ...display, switchingModelName } : display,
         actions: {
           ...(!isVoiceTurn &&
           message.role === 'assistant' &&
@@ -230,7 +247,12 @@ export function createLocalConversationProjector(input: {
             : {}),
         },
       };
-      messages.set(message, { hasLostObservation, retrying, message: projected });
+      messages.set(message, {
+        hasLostObservation,
+        retrying,
+        switchingModelName,
+        message: projected,
+      });
       return projected;
     },
     /** Rows keep their array while only live state streams, so history consumers stay put. */
@@ -394,6 +416,7 @@ export function createLocalConversationProjector(input: {
           ? [
               {
                 id: turn.id,
+                assistantMessageId: turn.assistantMessageId,
                 state: turn.status === 'cancelling' ? 'finalizing' : turn.status,
                 ...(isAgentSessionExecuting(state) || state.isSubmitting
                   ? {

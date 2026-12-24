@@ -7,10 +7,10 @@ import type {
   InteractionForm,
 } from '@/shared/contracts/interaction';
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
-import { DesktopDispatchApprovalInputSchema } from '@/shared/data/types/desktopDispatchTool';
-import { CreateSkillInputSchema } from '@/shared/data/types/skill';
+import { readableDesktopTargetName } from '@/shared/utils/desktopTaskPipModel';
 
-import type { PendingToolApproval } from '../ToolApprovalSheet';
+import { parseLocalApprovalPresentation } from '../ToolApprovalContent/localApprovalPresentation';
+import type { PendingToolApproval } from '../ToolApprovalContent/ToolApprovalContent';
 
 export type DockPreviewSummary = {
   kind: 'code' | 'summary';
@@ -141,45 +141,45 @@ export function summarizeToolApproval(
   const titleKey = getBuiltInToolTitleKey(approval.toolName ?? '');
   const title = titleKey ? t(titleKey) : approval.displayName;
 
-  if (approval.toolName === 'desktop_dispatch_task') {
-    const parsed = DesktopDispatchApprovalInputSchema.safeParse(approval.input);
-    if (parsed.success) {
+  const presentation = parseLocalApprovalPresentation(approval);
+  switch (presentation.kind) {
+    case 'desktopDispatch': {
+      const connection =
+        readableDesktopTargetName(
+          presentation.input.connectionName,
+          presentation.input.connectionId,
+        ) ??
+        t('desktopDispatch.approval.unverifiedTarget', { id: presentation.input.connectionId });
+      const agent =
+        readableDesktopTargetName(presentation.input.agentName, presentation.input.agentId) ??
+        t('desktopDispatch.approval.unverifiedTarget', { id: presentation.input.agentId });
       return {
         kind: 'summary',
-        text: `${parsed.data.connectionName} › ${parsed.data.agentName} · ${parsed.data.title}`,
+        text: `${connection} › ${agent} · ${presentation.input.title}`,
         hasDetails: true,
         title,
       };
     }
-  }
-
-  if (approval.toolName === 'create_skill') {
-    const parsed = CreateSkillInputSchema.safeParse(approval.input);
-    if (parsed.success) {
+    case 'invalidDesktopDispatch':
+      return undefined;
+    case 'createSkill':
       return {
         kind: 'summary',
-        text: parsed.data.description
-          ? `${parsed.data.name} · ${parsed.data.description}`
-          : parsed.data.name,
+        text: presentation.input.description
+          ? `${presentation.input.name} · ${presentation.input.description}`
+          : presentation.input.name,
         hasDetails: true,
         title,
       };
-    }
-  }
-
-  if (
-    approval.toolName === 'install_skill' &&
-    typeof approval.input === 'object' &&
-    approval.input !== null &&
-    'url' in approval.input &&
-    typeof approval.input.url === 'string'
-  ) {
-    return {
-      kind: 'code',
-      text: approval.input.url,
-      hasDetails: true,
-      title,
-    };
+    case 'installSkill':
+      return {
+        kind: 'code',
+        text: presentation.url,
+        hasDetails: true,
+        title,
+      };
+    case 'generic':
+      break;
   }
 
   if (approval.input === undefined || approval.input === null) {

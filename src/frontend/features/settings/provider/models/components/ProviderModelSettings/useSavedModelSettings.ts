@@ -81,7 +81,7 @@ export function useSavedModelSettings(
       try {
         const saved = await mutation.trigger({ body: patch, params: { uniqueModelId: model.id } });
         queryClient.setQueryData(queryKeys.models.detail(model.id), saved);
-        void refreshProviderModelQueries(queryClient, provider.id);
+        void refreshProviderModelQueries(queryClient);
         return undefined;
       } catch {
         const message = t('settings.provider.models.detail.saveFailed');

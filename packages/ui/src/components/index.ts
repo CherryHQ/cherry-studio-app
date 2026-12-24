@@ -41,8 +41,28 @@ export type {
 } from './avatar';
 export { BackgroundPressArea, BackgroundPressExclusion } from './background-press';
 export type { BackgroundPressAreaProps } from './background-press';
-export { BarChart, type BarChartPoint, type BarChartProps } from './bar-chart';
-export { LineChart, type LineChartProps } from './line-chart';
+export {
+  AreaChart,
+  BarChart,
+  ChartFrame,
+  DonutChart,
+  LineChart,
+  RankingBarChart,
+  SparklineChart,
+  type AreaChartPoint,
+  type AreaChartProps,
+  type BarChartPoint,
+  type BarChartProps,
+  type ChartFrameProps,
+  type DonutChartItem,
+  type DonutChartProps,
+  type LineChartProps,
+  type LineSample,
+  type RankingBarChartItem,
+  type RankingBarChartProps,
+  type SparklineChartProps,
+} from '../charts';
+export { Drawing, type DrawingProps } from './drawing';
 export { BottomSheet, BottomSheetBoundsProvider, BottomSheetProvider } from './bottom-sheet';
 export type {
   BottomSheetBackAction,
@@ -138,6 +158,19 @@ export { DateRangePicker } from './date-range-picker';
 export type { DateRangePickerProps, DateRangeValue } from './date-range-picker';
 export { Dialog } from './dialog';
 export type { DialogProps } from './dialog';
+export { FeatureGuideOverlay, GuideTarget } from './feature-guide';
+export type {
+  FeatureGuideOverlayProps,
+  GuideAnchorRect,
+  GuideOverlayMode,
+  GuidePopoverLabels,
+  GuidePopoverPlacement,
+  GuideSpotlightShape,
+  GuideTargetMeasure,
+  GuideTargetProps,
+  SpotlightCutoutRect,
+  SpotlightOverlayProps,
+} from './feature-guide';
 export { FileBrowserRow } from './file-browser-row';
 export type {
   FileBrowserRowProps,
@@ -182,7 +215,19 @@ export type {
 export { Image } from './image';
 export type { ImageProps, ImageSource } from './image';
 export { ImageEditor } from './image-editor';
-export type { ImageCrop, ImageEdit, ImageEditorLabels } from './image-editor';
+export type {
+  AnnotationColorId,
+  AnnotationStrokeSize,
+  AnnotationTool,
+  ImageAnnotationItem,
+  ImageCrop,
+  ImageEdit,
+  ImageEditGeometry,
+  ImageEditorLabels,
+  ImageEditorTab,
+  MosaicShape,
+  MosaicStyle,
+} from './image-editor';
 export { ImagePreviewToolbar } from './image-preview-toolbar';
 export { AnchoredInfoPopover, InfoPopover } from './info-popover';
 export type { InfoPopoverAnchor, InfoPopoverProps } from './info-popover';
@@ -289,7 +334,14 @@ export type { RadioGroupItemProps, RadioGroupItemState, RadioGroupProps } from '
 export { RollingNumber } from './rolling-number';
 export type { RollingNumberProps } from './rolling-number';
 export { Surface } from './surface';
-export type { SurfaceProps, SurfaceShape, SurfaceTone } from './surface';
+export type {
+  SurfaceBackdropSampling,
+  SurfaceGroupProps,
+  SurfaceMaterial,
+  SurfaceProps,
+  SurfaceShape,
+  SurfaceTone,
+} from './surface';
 export { SearchField } from './search-field';
 export type { SearchFieldProps, SearchFieldVariant } from './search-field';
 export { ScrollInteractionBoundary } from './scroll-interaction';
@@ -396,6 +448,8 @@ export { Typography } from './typography';
 export type { TypographyProps } from './typography';
 export { ProgressBar } from './progress/progress-bar';
 export type { ProgressBarProps } from './progress/progress-bar';
+export { RingChart } from './ring-chart';
+export type { RingChartProps, RingChartSegment, RingChartTone } from './ring-chart';
 export { PlaybackWaveform } from './progress/playback-waveform';
 export type { PlaybackWaveformProps } from './progress/playback-waveform';
 export { ActivityDot } from './progress/activity-dot';
@@ -567,6 +621,11 @@ export type { ActionEditorItem, ActionEditorProps } from './message-row/action-e
 export { FormPage } from './form-page/form-page';
 export { SheetContent } from './bottom-sheet/sheet-content';
 export { WebSurface } from './web-surface/web-surface';
+export {
+  FloatingWebBanner,
+  FloatingWebChrome,
+  type FloatingWebChromeAction,
+} from './web-surface/floating-chrome';
 export { ImagePages } from './image-viewport/image-pages';
 export type { ImagePage } from './image-viewport/image-pages';
 export { Citation } from './message-part/components/citation';
@@ -577,6 +636,10 @@ export { TranscriptMarker } from './message-part/components/transcript-marker';
 export type { TranscriptMarkerProps } from './message-part/components/transcript-marker';
 export { TaskCard } from './message-part/components/task-card';
 export type { TaskCardProps } from './message-part/components/task-card';
+export type {
+  TaskAvatarDockItem,
+  TaskAvatarDockProps,
+} from './message-part/components/task-avatar-dock';
 export { DocumentReader } from './document-reader/document-reader';
 export type { DocumentReaderProps } from './document-reader/document-reader';
 export { ComposerNotice } from './composer/components/composer-notice';
@@ -625,3 +688,15 @@ export type {
   RealtimeVoiceFloatingPillProps,
   RealtimeVoiceWorkBanner,
 } from './realtime-voice';
+export {
+  computeSegmentShares,
+  STORAGE_BREAKDOWN_TONES,
+  StorageBreakdownBar,
+} from './storage-breakdown-bar';
+export type {
+  StorageBreakdownBarProps,
+  StorageBreakdownSegment,
+  StorageBreakdownShare,
+  StorageBreakdownSwatchProps,
+  StorageBreakdownTone,
+} from './storage-breakdown-bar';

@@ -1,4 +1,5 @@
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { CloudAutoPolicyPort } from '@/shared/contracts/cloud';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { LanguageVarious } from '@/shared/data/preference';
 
@@ -22,6 +23,8 @@ import type { AgentSessionUsageRecorder } from './AgentSessionUsageRecorder';
 import type { AgentInferenceModelResolver } from './inferenceSnapshot';
 import type { SkillScopeSource } from './skillScope';
 
+export type { CloudAutoPolicyPort };
+
 export type MobileAgentHostNaming = Pick<
   AgentSessionNaming,
   'drain' | 'maybeRenameFromConversationSummary' | 'maybeRenameFromFirstUserMessage'
@@ -34,7 +37,13 @@ export type MobileAgentHostNaming = Pick<
  */
 export type MobileAgentHostPorts = {
   subagentsEnabled?(): boolean;
-  resolveSubagentModel?(name: string): Promise<import('@/shared/data/types/model').UniqueModelId>;
+  resolveSubagentModel?(
+    name: string,
+    options?: {
+      allowedModelIds?: readonly import('@/shared/data/types/model').UniqueModelId[] | null;
+    },
+  ): Promise<import('@/shared/data/types/model').UniqueModelId>;
+  workspaceContainsFile?(folderId: string, fileEntryId: string): Promise<boolean>;
   scriptSandbox?(): RuntimeScriptSandbox | undefined;
   imageProcessor?: RuntimeImageProcessor;
   writeToolOutput?(
@@ -82,6 +91,7 @@ export type MobileAgentHostPorts = {
   usage: Pick<AgentSessionUsageRecorder, 'drain' | 'record'>;
   tools: SystemCapabilitySource;
   webTools?(): Promise<RuntimeWebTools>;
+  cloud?: CloudAutoPolicyPort;
   onSessionDeleted?(sessionId: string): Promise<void> | void;
   traces?: TraceRecorder;
 };

@@ -32,6 +32,7 @@ export function createTranscribeAudioTool(
     ref: { source: 'builtin', capabilityId: 'transcribe_audio' },
     providerName: 'transcribe_audio',
     displayName: 'Transcribe audio',
+    deferred: true,
     description: `Transcribe an attached or workspace audio recording. ${processing} Accepts platform-decodable audio up to 100 MiB and two hours. Saves a text document in the current workspace (library root otherwise). Use read_file on its returned fileEntryId to read the transcript. Recognition can contain errors and does not identify speakers.`,
     inputSchema: toRuntimeInputSchema(inputSchema),
     executionSettingsKey: engine,

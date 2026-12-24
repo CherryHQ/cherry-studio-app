@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 
 import { fromByteArray } from 'base64-js';
 
-import { peekCachedRemoteAvatarUri, resolveRemoteAvatarUri } from '../remoteAvatarCache';
+import {
+  peekCachedRemoteAvatarUri,
+  readCachedRemoteAvatarUri,
+  resolveRemoteAvatarUri,
+  subscribeCachedRemoteAvatarUri,
+} from '../remoteAvatarCache';
 
 const mockFiles = new Map<string, Uint8Array>();
 jest.mock('expo-file-system', () => {
@@ -39,7 +44,7 @@ jest.mock('expo-file-system', () => {
       this.uri = destination.uri;
     }
     delete() {
-      mockFiles.delete(this.uri);
+      if (!mockFiles.delete(this.uri)) throw new Error('File does not exist');
     }
   }
   return { Directory, File, Paths: { cache: 'file:///cache' } };
@@ -87,6 +92,25 @@ it('reuses a verified file on disk before fetching and warms the memory lookup',
   await expect(resolveRemoteAvatarUri(result.digest, fetchAvatar)).resolves.toBe(uri);
   expect(fetchAvatar).not.toHaveBeenCalled();
   expect(peekCachedRemoteAvatarUri(result.digest)).toBe(uri);
+});
+
+it('reads a verified cached file passively without opening a remote fetch, deduplicates concurrent reads, and notifies subscribers', async () => {
+  const { bytes, result } = avatar('passive disk avatar', 'image/webp');
+  const uri = path(result.digest, 'webp');
+  mockFiles.set(uri, bytes);
+  const listener = jest.fn();
+  const stop = subscribeCachedRemoteAvatarUri(result.digest, listener);
+  expect(peekCachedRemoteAvatarUri(result.digest)).toBeUndefined();
+  const [first, second] = await Promise.all([
+    readCachedRemoteAvatarUri(result.digest),
+    readCachedRemoteAvatarUri(result.digest),
+  ]);
+  expect(first).toBe(uri);
+  expect(second).toBe(uri);
+  expect(peekCachedRemoteAvatarUri(result.digest)).toBe(uri);
+  expect(listener).toHaveBeenCalledTimes(1);
+  stop();
+  await expect(readCachedRemoteAvatarUri('../invalid')).resolves.toBeUndefined();
 });
 
 it('shares one fetch per digest even when the first caller cancels its wait', async () => {
@@ -144,4 +168,56 @@ it('falls back for invalid digests, invalid lengths, and failed requests', async
     ).resolves.toBeUndefined();
   }
   expect(mockFiles.size).toBe(0);
+});
+
+it('returns undefined without caching when the fetcher reports the avatar capability unavailable and allows later retry', async () => {
+  const { result } = avatar('eventually available');
+  const fetchAvatar = jest.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(result);
+
+  await expect(resolveRemoteAvatarUri(result.digest, fetchAvatar)).resolves.toBeUndefined();
+  expect(mockFiles.size).toBe(0);
+  expect(peekCachedRemoteAvatarUri(result.digest)).toBeUndefined();
+
+  await expect(resolveRemoteAvatarUri(result.digest, fetchAvatar)).resolves.toBe(
+    path(result.digest),
+  );
+  expect(fetchAvatar).toHaveBeenCalledTimes(2);
+});
+
+it('isolates in-flight fetches when dedupe is disabled while sharing verified results once cached', async () => {
+  const { result } = avatar('multi desktop avatar');
+  const slowUnavailable = Promise.withResolvers<undefined>();
+  const abortedController = new AbortController();
+  const fetchA = jest.fn(() => slowUnavailable.promise);
+  const fetchB = jest.fn(async () => result);
+
+  const pendingA = resolveRemoteAvatarUri(result.digest, fetchA, abortedController.signal, {
+    dedupe: false,
+  });
+  abortedController.abort();
+  const pendingB = resolveRemoteAvatarUri(result.digest, fetchB, undefined, { dedupe: false });
+
+  await expect(pendingA).resolves.toBeUndefined();
+  await expect(pendingB).resolves.toBe(path(result.digest));
+  expect(fetchB).toHaveBeenCalledTimes(1);
+
+  slowUnavailable.resolve(undefined);
+  expect(peekCachedRemoteAvatarUri(result.digest)).toBe(path(result.digest));
+});
+
+it('coordinates corrupted disk cleanup across unshared fetches without throwing when both recover', async () => {
+  const { bytes, result } = avatar('corrupted recovery');
+  const uri = path(result.digest);
+  mockFiles.set(uri, new Uint8Array(bytes.byteLength));
+  const fetchA = jest.fn(async () => result);
+  const fetchB = jest.fn(async () => result);
+
+  const [resolvedA, resolvedB] = await Promise.all([
+    resolveRemoteAvatarUri(result.digest, fetchA, undefined, { dedupe: false }),
+    resolveRemoteAvatarUri(result.digest, fetchB, undefined, { dedupe: false }),
+  ]);
+
+  expect(resolvedA).toBe(uri);
+  expect(resolvedB).toBe(uri);
+  expect(mockFiles.get(uri)).toEqual(bytes);
 });

@@ -27,8 +27,8 @@ icon registry. A custom logo or a model-specific canvas keeps its native proport
   adapting to dark mode, OS Reduce Motion, and app foreground state, and accepts `reactionTrigger`
   for interactive gaze glances.
 - `AgentAvatarPickerSheet` (built on `AvatarPresetPickerSheet` from `@cherrystudio/ui/components`)
-  presents the BottomSheet character/palette picker alongside camera and photo library selection for
-  Agent avatars.
+  presents the BottomSheet character/palette picker alongside native keyboard single-emoji input
+  and camera/photo library selection for Agent avatars.
 - `deriveCherryIpStateFromMessage` maps mobile message status and streaming parts to a semantic
   `CherryIpState`.
 - `AvatarImagePicker` owns the shared camera/library and square-crop interaction while leaving

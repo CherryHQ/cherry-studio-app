@@ -1,4 +1,4 @@
-import { withAbortSignal, type Context } from '@earendil-works/chord/context';
+import type { Context } from '@earendil-works/chord/context';
 import type { JsonValue } from '@earendil-works/chord/json';
 import {
   defineExtension,
@@ -8,11 +8,12 @@ import {
   ToolTask,
   type Extension,
   type HookApi,
-  type NestedToolCall,
+  type JsonObject,
   type TaskId,
   type ToolExecutionApi,
   type ToolExecutionResult,
   type ToolHookCall,
+  type ToolOutcome,
   type ToolPark,
   type ToolTaskInput,
   type Tx,
@@ -67,6 +68,8 @@ type PiDurableToolOptions = {
   tools: readonly RuntimeTool[];
   acceptsImages?: boolean;
   codemode?: Extension;
+  /** Set false when the shared runtime Registry already installs Code Mode's deadline task once. */
+  registerCodemodeTasks?: boolean;
   previousFailures?(
     api: Pick<HookApi, 'conversationId' | 'snapshot'>,
     context: Context,
@@ -104,15 +107,12 @@ type PiDurableToolOptions = {
   ): Promise<boolean>;
 };
 
-const CODEMODE_PARK_REASON = Symbol('cherry.codemode.park');
-
 const codemodeRulesSection = section(
   'cherry-codemode',
   () =>
-    `Use store/load for small values across scripts. Cache writes commit only on script success. For long source, save each chunk in a short successful call before fallible work, e.g. store("office.script", (load("office.script") ?? "") + chunk). Separate data from source. Interrupted text is unsaved. After a reset recreate only missing chunks.
-Pass load("office.script") directly to tools.run_office_script or locally parsed cached JSON to tools.create_workbook. Run only complete scripts. A cached script may never have run.
-Use the library only for requested files. After saving, store value.fileEntryId if needed later and return the receipt. Confirmed artifacts survive script errors. For uncertain writes, inspect prior results before retrying. Run required checks or edits separately. Do not read a file just to confirm a successful save.
-Read store:<key> via load(key). Print only needed slices. If you need managed-file:<id> content, use read_file with file_entry_id <id> and the smallest range. For full transfers join value.text by offset/max_characters via value.nextOffset until value.complete, or start_line/limit via value.lineCount until !value.truncated. For value.lineTruncated continue by offset from value.nextOffset. Never retype saved content into model arguments.`,
+    `Use store/load for small values across scripts (commits only on script success). For long source, cache each chunk in a short successful call before fallible work, e.g. store("office.script", (load("office.script") ?? "") + chunk); keep data separate and recreate only missing chunks after a reset. Pass cached scripts/JSON directly to tools.run_office_script or tools.create_workbook; run only complete scripts.
+Use the file library only for requested deliverables; store value.fileEntryId if needed later and return the receipt. Confirmed artifacts survive script errors; inspect prior results before retrying uncertain writes and do not re-read just to confirm a save.
+Read store:<key> via load(key) and print only needed slices. For managed-file:<id>, use read_file with the smallest range (follow its paging contract for full transfers); never retype saved content into arguments.`,
   { tag: false },
 );
 
@@ -130,6 +130,17 @@ const TOOL_SETTINGS_CHANGED_MESSAGE =
   'Tool settings changed since it was offered. Start a new turn to retry.';
 const TOOL_DISCOVERY_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000] as const;
 const SCRIPT_TIMEOUT_SETTLE_GRACE_MS = 20;
+/**
+ * Built-in context loaders mutate system instructions and/or model tool offers (`control.addTools`)
+ * and rely on top-level branch receipts for cross-turn restoration, so they must run directly
+ * from the model rather than as nested Code Mode calls.
+ */
+const MODEL_ONLY_BUILTIN_TOOLS = new Set([
+  'load_workflow',
+  'load_skill',
+  'install_skill',
+  'adapt_skill',
+]);
 
 /**
  * Adapt existing capabilities to Pi's task boundary. Side effects are unsafe to replay after intent.
@@ -140,7 +151,6 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
   const codemode =
     scriptCapability && scriptCapability.approval !== 'deny' ? options.codemode : undefined;
   const interactions = options.durableInteractions;
-  const codemodeRuns = new Map<number, (childTaskId: TaskId) => void>();
   // A handoff belongs to one admitted, uninterrupted invocation only.
   const handoffs = new Map<
     string,
@@ -242,9 +252,6 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
       ]!;
     const retryAt =
       deadline !== undefined ? Math.min(deadline, api.now() + delay) : api.now() + delay;
-    if (parentTaskId !== undefined) {
-      codemodeRuns.get(Number(parentTaskId))?.(api.taskId);
-    }
     return { retryAt };
   }
 
@@ -404,8 +411,15 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
       } finally {
         cleanupGuards();
       }
-      // Only trusted application callbacks can contribute system instructions. MCP payloads cannot.
-      const { instructions, instructionsFailureValue, modelValue, modelImages, ...output } = result;
+      // Only trusted application callbacks can contribute system instructions or tool promotions. MCP payloads cannot.
+      const {
+        instructions,
+        instructionsFailureValue,
+        addTools,
+        modelValue,
+        modelImages,
+        ...output
+      } = result;
       // Callbacks cross into durable JSON here; reject invalid payloads before native persistence.
       let stored = RuntimeJsonValueSchema.parse(
         JSON.parse(
@@ -461,9 +475,17 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
         }
       }
       // Built-in vision output decides its own model support; MCP images follow the model's.
-      return modelImages && (tool.ref.source === 'builtin' || options.acceptsImages !== false)
-        ? { ...stored, modelImages }
-        : stored;
+      const promotedTools =
+        tool.ref.source === 'builtin' && !stored.failure && addTools?.length
+          ? [...new Set(addTools)]
+          : undefined;
+      return {
+        ...stored,
+        ...(modelImages && (tool.ref.source === 'builtin' || options.acceptsImages !== false)
+          ? { modelImages }
+          : {}),
+        ...(promotedTools ? { addTools: promotedTools } : {}),
+      };
     } catch (error) {
       signal.throwIfAborted();
       const failure = { ...normalizeAiError(error), origin: 'tool' as const };
@@ -586,7 +608,6 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           retryable: false,
         }),
       );
-    if (task?.owner !== undefined) codemodeRuns.get(Number(task.owner))?.(api.taskId);
     return {
       kind: 'sleep',
       checkpoint: { question },
@@ -602,10 +623,13 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
         interactions &&
         tool.ref.source === 'builtin' &&
         tool.ref.capabilityId === DURABLE_QUESTION_TOOL_NAME;
+      const modelOnly =
+        tool.ref.source === 'builtin' && MODEL_ONLY_BUILTIN_TOOLS.has(tool.ref.capabilityId);
       return defineTool({
         name: tool.providerName,
         description: tool.description,
         parameters: toolParameters(tool),
+        ...(modelOnly ? { callers: ['model'] as const } : {}),
         structuredOutputSchema: {
           type: 'object',
           properties: {
@@ -633,8 +657,9 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           },
           required: ['value', 'artifacts'],
         },
-        ...(tool.ref.source === 'mcp' || tool.deferred ? { deferred: true as const } : {}),
+        ...((tool.deferred ?? tool.ref.source === 'mcp') ? { deferred: true as const } : {}),
         replay: durableQuestion ? 'safe' : 'unsafe',
+        subject: (args: unknown, outcome?: ToolOutcome) => extractPiToolSubject(args, outcome),
         async execute(args: unknown, api: ToolExecutionApi, context: Context) {
           if (durableQuestion && interactions)
             return executeQuestion(tool, args, api, context, interactions);
@@ -651,6 +676,9 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
 
   return defineExtension({
     name: options.name,
+    ...(options.registerCodemodeTasks !== false && codemode?.tasks?.length
+      ? { tasks: [...codemode.tasks] }
+      : {}),
     tools: [
       ...tools,
       ...(codemode?.tools ?? []).map((tool) => ({
@@ -664,265 +692,60 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           if (current.approval === 'deny') throw new Error('JavaScript execution is disabled.');
           // The capability's execute is the Host's boundary for tool diagnostics; it sees the
           // script's outcome while Pi keeps the upstream result.
-
-          const parentSignal = requireSignal(context);
-          const runController = new AbortController();
-          const onParentAbort = () => runController.abort(parentSignal.reason);
-          if (parentSignal.aborted) onParentAbort();
-          else parentSignal.addEventListener('abort', onParentAbort, { once: true });
-
-          let finished = false;
-          let started = false;
-          let vmIdle = false;
-          let launching = 0;
-          let commitsInFlight = 0;
-          let queuedOutcomes = 0;
-          let journalEntriesCount = 0;
-          let journalIssuedCount = 0;
-          const replayedKeys = new Set<string>();
-          const activeChildren = new Set<TaskId>();
-          const parkedChildren = new Set<TaskId>();
-          let parkTimer: ReturnType<typeof setTimeout> | undefined;
-
-          const canPark = () =>
-            !finished &&
-            vmIdle &&
-            !runController.signal.aborted &&
-            launching === 0 &&
-            commitsInFlight === 0 &&
-            queuedOutcomes === 0 &&
-            activeChildren.size > 0 &&
-            activeChildren.size === parkedChildren.size &&
-            journalEntriesCount + parkedChildren.size === journalIssuedCount;
-
-          const schedulePark = () => {
-            if (parkTimer !== undefined || !canPark()) return;
-            parkTimer = setTimeout(() => {
-              parkTimer = undefined;
-              if (canPark()) runController.abort(CODEMODE_PARK_REASON);
-            }, 0);
-          };
-
-          const parkForChild = (childTaskId: TaskId) => {
-            parkedChildren.add(childTaskId);
-            schedulePark();
-          };
-          const parentTaskId = Number(api.taskId);
-          codemodeRuns.set(parentTaskId, parkForChild);
-
+          const signal = requireSignal(context);
+          let capturedDeadline = false;
           const wrappedApi: ToolExecutionApi = {
             ...api,
             commit: (async (change, commitContext, commitOptions) => {
-              commitsInFlight += 1;
-              const flushedOutcomes = queuedOutcomes;
-              let journalBatchDelta: number | undefined;
-              let journalCaughtUp = false;
-              let nextJournalEntriesCount = 0;
-              let nextJournalIssuedCount = 0;
-              const observedChange: typeof change = async (tx) => {
-                journalBatchDelta = undefined;
-                journalCaughtUp = false;
-                nextJournalEntriesCount = 0;
-                nextJournalIssuedCount = 0;
-                let journalDoc:
-                  | { firstIssued?: number; entries: { issuedAfter?: number }[] }
-                  | undefined;
-                let beforeEntries = 0;
-                const deadlineDoc = !started
-                  ? await tx.doc(PiCodemodeDeadlineDoc, api.taskId)
-                  : undefined;
-                const wrappedTx = new Proxy(tx, {
-                  get(target, prop) {
-                    if (prop === 'doc') {
-                      return async (...docArgs: Parameters<Tx['doc']>) => {
-                        const doc = await target.doc(...docArgs);
-                        const token = docArgs[0] as { definition?: { kind?: unknown } } | undefined;
-                        if (
-                          started &&
-                          token?.definition?.kind === 'pi.codemode.journal' &&
-                          doc &&
-                          typeof doc === 'object' &&
-                          'entries' in doc &&
-                          Array.isArray(doc.entries)
-                        ) {
-                          journalDoc = doc as {
-                            firstIssued?: number;
-                            entries: { issuedAfter?: number }[];
-                          };
-                          beforeEntries = journalDoc.entries.length;
-                        }
-                        return doc;
-                      };
+              if (capturedDeadline) return api.commit(change, commitContext, commitOptions);
+              let sawStartedDeadline = false;
+              const committed = await api.commit(
+                async (tx) => {
+                  // Run upstream's change first so disarmDeadline (tx.signal) precedes any doc write.
+                  const outcome = await change(tx);
+                  if (
+                    typeof outcome === 'object' &&
+                    outcome !== null &&
+                    'kind' in outcome &&
+                    outcome.kind === 'started' &&
+                    'start' in outcome &&
+                    typeof outcome.start === 'object' &&
+                    outcome.start !== null &&
+                    'deadline' in outcome.start &&
+                    typeof outcome.start.deadline === 'number'
+                  ) {
+                    const deadlineDoc = await tx.doc(PiCodemodeDeadlineDoc, api.taskId);
+                    if (deadlineDoc.deadline !== outcome.start.deadline) {
+                      deadlineDoc.deadline = outcome.start.deadline;
                     }
-                    const value = Reflect.get(target, prop, target);
-                    return typeof value === 'function' ? value.bind(target) : value;
-                  },
-                });
-                const outcome = await change(wrappedTx);
-                if (
-                  deadlineDoc !== undefined &&
-                  typeof outcome === 'object' &&
-                  outcome !== null &&
-                  'kind' in outcome &&
-                  outcome.kind === 'started' &&
-                  'start' in outcome &&
-                  typeof outcome.start === 'object' &&
-                  outcome.start !== null &&
-                  'deadline' in outcome.start &&
-                  typeof outcome.start.deadline === 'number' &&
-                  deadlineDoc.deadline !== outcome.start.deadline
-                ) {
-                  deadlineDoc.deadline = outcome.start.deadline;
-                }
-                if (journalDoc !== undefined) {
-                  const { entries, firstIssued } = journalDoc;
-                  journalBatchDelta = entries.length - beforeEntries;
-                  nextJournalEntriesCount = entries.length;
-                  nextJournalIssuedCount = entries.reduce(
-                    (max, entry) => Math.max(max, entry.issuedAfter ?? 0),
-                    firstIssued ?? 0,
-                  );
-                  journalCaughtUp =
-                    entries.length === 0
-                      ? firstIssued !== undefined
-                      : entries[entries.length - 1]?.issuedAfter !== undefined;
-                }
-                return outcome;
-              };
-              let commitFailed = false;
-              try {
-                const committed = await api.commit(observedChange, commitContext, commitOptions);
-                if (
-                  !started &&
-                  typeof committed === 'object' &&
-                  committed !== null &&
-                  'kind' in committed &&
-                  committed.kind === 'started' &&
-                  'journal' in committed &&
-                  Array.isArray(committed.journal)
-                ) {
-                  started = true;
-                  const startupFirstIssued = (committed as { firstIssued?: number }).firstIssued;
-                  journalEntriesCount = committed.journal.length;
-                  journalIssuedCount = (committed.journal as { issuedAfter?: number }[]).reduce(
-                    (max, entry) => Math.max(max, entry.issuedAfter ?? 0),
-                    startupFirstIssued ?? 0,
-                  );
-                  for (const entry of committed.journal) {
-                    if (
-                      typeof entry === 'object' &&
-                      entry !== null &&
-                      typeof (entry as { id?: unknown }).id === 'number' &&
-                      (entry as { global?: unknown }).global === undefined
-                    ) {
-                      replayedKeys.add(`c${(entry as { id: number }).id}`);
-                    }
+                    sawStartedDeadline = true;
                   }
-                } else if (journalBatchDelta !== undefined) {
-                  journalEntriesCount = nextJournalEntriesCount;
-                  journalIssuedCount = nextJournalIssuedCount;
-                  vmIdle = journalBatchDelta === 0 && journalCaughtUp;
-                }
-                queuedOutcomes -= flushedOutcomes;
-                return committed;
-              } catch (error) {
-                commitFailed = true;
-                if (parkTimer !== undefined) {
-                  clearTimeout(parkTimer);
-                  parkTimer = undefined;
-                }
-                throw error;
-              } finally {
-                commitsInFlight -= 1;
-                if (!commitFailed) schedulePark();
-              }
+                  return outcome;
+                },
+                commitContext,
+                commitOptions,
+              );
+              if (sawStartedDeadline) capturedDeadline = true;
+              return committed;
             }) as ToolExecutionApi['commit'],
-            executeTool: (async (
-              name: string,
-              toolArgs: Record<string, JsonValue>,
-              callContext: Context,
-              execOptions?: Parameters<ToolExecutionApi['executeTool']>[3],
-            ) => {
-              if (execOptions?.wait === false) {
-                return api.executeTool(name, toolArgs, callContext, execOptions);
-              }
-              const replayed =
-                execOptions?.key !== undefined && replayedKeys.delete(execOptions.key);
-              launching += 1;
-              let handle: NestedToolCall;
-              let childTaskId: TaskId | undefined;
-              try {
-                handle = await api.executeTool(name, toolArgs, callContext, {
-                  ...execOptions,
-                  wait: false,
-                });
-                childTaskId = handle.taskId;
-                activeChildren.add(childTaskId);
-                const child = await api.getTask(childTaskId, context);
-                if (child?.state.status === 'sleeping') parkForChild(childTaskId);
-              } finally {
-                launching -= 1;
-                schedulePark();
-              }
-              try {
-                const outcome = await handle.result(callContext);
-                activeChildren.delete(childTaskId);
-                parkedChildren.delete(childTaskId);
-                if (!replayed) queuedOutcomes += 1;
-                return outcome;
-              } catch (error) {
-                activeChildren.delete(childTaskId);
-                if (runController.signal.reason !== CODEMODE_PARK_REASON)
-                  parkedChildren.delete(childTaskId);
-                throw error;
-              }
-            }) as ToolExecutionApi['executeTool'],
           };
 
-          let result: ToolExecutionResult | undefined;
-          let parked: ToolPark | undefined;
-          try {
-            await current.execute({
-              input: RuntimeJsonValueSchema.parse(args),
-              signal: runController.signal,
-              toolCallId: api.callId,
-              turnId,
-              run: async () => {
-                try {
-                  const outcome = await tool.execute(
-                    args,
-                    wrappedApi,
-                    withAbortSignal(runController.signal, context),
-                  );
-                  finished = true;
-                  if (outcome.kind !== undefined)
-                    throw new Error('The JavaScript tool cannot park.');
-                  result = outcome;
-                  const value: RuntimeJsonValue = result.isError
-                    ? { status: 'error', code: piCodemodeFailureCode(result) }
-                    : { status: 'ok' };
-                  return { value, artifacts: [] };
-                } catch (error) {
-                  if (
-                    !parentSignal.aborted &&
-                    runController.signal.aborted &&
-                    runController.signal.reason === CODEMODE_PARK_REASON &&
-                    parkedChildren.size > 0
-                  ) {
-                    parked = { kind: 'wait', on: [...parkedChildren], policy: 'any' };
-                    return { value: { status: 'parked' }, artifacts: [] };
-                  }
-                  throw error;
-                }
-              },
-            });
-          } finally {
-            finished = true;
-            if (parkTimer !== undefined) clearTimeout(parkTimer);
-            codemodeRuns.delete(parentTaskId);
-            parentSignal.removeEventListener('abort', onParentAbort);
-          }
-          if (parked) return parked;
+          let result: ToolExecutionResult | ToolPark | undefined;
+          await current.execute({
+            input: RuntimeJsonValueSchema.parse(args),
+            signal,
+            toolCallId: api.callId,
+            turnId,
+            run: async () => {
+              const outcome = await tool.execute(args, wrappedApi, context);
+              result = outcome;
+              if (outcome.kind !== undefined) return { value: { status: 'parked' }, artifacts: [] };
+              const value: RuntimeJsonValue = outcome.isError
+                ? { status: 'error', code: piCodemodeFailureCode(outcome) }
+                : { status: 'ok' };
+              return { value, artifacts: [] };
+            },
+          });
           if (!result) throw new Error('The JavaScript capability did not run its script.');
           return result;
         },
@@ -936,6 +759,7 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
       ...(codemode ? [...(codemode.sections ?? []), codemodeRulesSection] : []),
     ],
     hooks: [
+      ...(codemode?.hooks ?? []),
       hook(ToolTask, {
         async beforeTool(call, api, context) {
           const key = call.id;
@@ -1019,9 +843,6 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
                 };
               }
               if (hasParkedPendingApproval) {
-                if (call.parent !== undefined) {
-                  codemodeRuns.get(Number(call.parent.taskId))?.(api.taskId);
-                }
                 return {
                   sleep: {
                     signals: [ToolApprovalSignal.key(key)],
@@ -1175,8 +996,6 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
                 return { block: 'Script timed out before this tool call could run.' };
               return { block: TOOL_SETTINGS_CHANGED_MESSAGE };
             }
-            if (call.parent !== undefined)
-              codemodeRuns.get(Number(call.parent.taskId))?.(api.taskId);
             return {
               sleep: {
                 signals: [ToolApprovalSignal.key(key)],
@@ -1304,6 +1123,125 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
   });
 }
 
+const SUBJECT_ARG_KEYS = [
+  'path',
+  'file_path',
+  'filePath',
+  'file_entry_id',
+  'fileEntryId',
+  'filename',
+  'fileName',
+  'url',
+  'query',
+  'title',
+  'name',
+  'skill',
+  'command',
+  'workbook_id',
+  'document_id',
+] as const;
+const MAX_SUBJECT_VALUE_CHARS = 180;
+const MAX_SUBJECT_JSON_CHARS = 1024;
+const MAX_SUBJECT_DISPLAY_CHARS = 255;
+
+function truncateUtf16Safe(value: string, maxUnits: number): string {
+  if (value.length <= maxUnits) return value;
+  let end = Math.max(0, maxUnits);
+  if (end > 0) {
+    const code = value.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  }
+  return value.slice(0, end);
+}
+
+function fitSubjectToJsonLimit(subject: JsonObject): JsonObject {
+  if (JSON.stringify(subject).length <= MAX_SUBJECT_JSON_CHARS) return subject;
+  const keys = Object.keys(subject);
+  if (keys.length > 1) {
+    const firstKey = keys[0]!;
+    const narrowed: JsonObject = { [firstKey]: subject[firstKey] };
+    if (JSON.stringify(narrowed).length <= MAX_SUBJECT_JSON_CHARS) return narrowed;
+    subject = narrowed;
+  }
+  const key = Object.keys(subject)[0];
+  if (key === undefined) return {};
+  const raw = subject[key];
+  if (typeof raw !== 'string') return {};
+  let low = 0;
+  let high = raw.length;
+  let best = '';
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = truncateUtf16Safe(raw, mid);
+    if (JSON.stringify({ [key]: candidate }).length <= MAX_SUBJECT_JSON_CHARS) {
+      best = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return best ? { [key]: best } : {};
+}
+
+export function extractPiToolSubject(args: unknown, outcome?: ToolOutcome): JsonObject {
+  const subject: JsonObject = {};
+  if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
+    const record = args as Record<string, unknown>;
+    let count = 0;
+    for (const key of SUBJECT_ARG_KEYS) {
+      const value = record[key];
+      if (typeof value !== 'string') continue;
+      const trimmed = value.trim();
+      if (!trimmed) continue;
+      subject[key] = truncateUtf16Safe(trimmed, MAX_SUBJECT_VALUE_CHARS);
+      if (++count >= 2) break;
+    }
+  }
+  if (
+    Object.keys(subject).length === 0 &&
+    outcome?.structuredOutput !== null &&
+    typeof outcome?.structuredOutput === 'object' &&
+    !Array.isArray(outcome.structuredOutput)
+  ) {
+    const artifacts = (outcome.structuredOutput as Record<string, unknown>).artifacts;
+    if (Array.isArray(artifacts) && artifacts.length > 0) {
+      const first = artifacts[0];
+      if (first !== null && typeof first === 'object' && !Array.isArray(first)) {
+        const entry = first as Record<string, unknown>;
+        const ref =
+          entry.ref !== null && typeof entry.ref === 'object' && !Array.isArray(entry.ref)
+            ? (entry.ref as Record<string, unknown>)
+            : undefined;
+        const label =
+          typeof entry.name === 'string' && entry.name.trim()
+            ? entry.name.trim()
+            : typeof ref?.fileEntryId === 'string' && ref.fileEntryId.trim()
+              ? ref.fileEntryId.trim()
+              : undefined;
+        if (label) subject.artifact = truncateUtf16Safe(label, MAX_SUBJECT_VALUE_CHARS);
+      }
+    }
+  }
+  return fitSubjectToJsonLimit(subject);
+}
+
+export function formatPiToolSubject(subject: unknown): string | undefined {
+  if (subject === null || typeof subject !== 'object' || Array.isArray(subject)) return undefined;
+  const record = subject as Record<string, unknown>;
+  for (const key of [...SUBJECT_ARG_KEYS, 'artifact']) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) {
+      return truncateUtf16Safe(value.trim(), MAX_SUBJECT_DISPLAY_CHARS);
+    }
+  }
+  for (const value of Object.values(record)) {
+    if (typeof value === 'string' && value.trim()) {
+      return truncateUtf16Safe(value.trim(), MAX_SUBJECT_DISPLAY_CHARS);
+    }
+  }
+  return undefined;
+}
+
 function toolApprovalId(api: Pick<HookApi, 'taskId'>, callId: string) {
   return `pi:${api.taskId}:${callId}`;
 }
@@ -1343,7 +1281,7 @@ function requireSignal(context: Context): AbortSignal {
 }
 
 function resultWithDetails(tool: RuntimeTool, output: RuntimeToolResult): ToolExecutionResult {
-  const { modelImages, failure, ...stored } = output;
+  const { modelImages, addTools, failure, ...stored } = output;
   const effectiveFailureGroup =
     failure?.scope === 'tool' ? (failure.failureGroup ?? tool.failureGroup) : undefined;
   const storedGroup = effectiveFailureGroup ?? tool.failureGroup;
@@ -1401,6 +1339,9 @@ function resultWithDetails(tool: RuntimeTool, output: RuntimeToolResult): ToolEx
             },
           ],
         }
+      : {}),
+    ...(tool.ref.source === 'builtin' && !output.failure && addTools?.length
+      ? { control: { addTools: [...addTools] } }
       : {}),
     details: JSON.parse(JSON.stringify(details)) as JsonValue,
   };

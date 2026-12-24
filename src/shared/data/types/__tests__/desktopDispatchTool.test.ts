@@ -41,6 +41,15 @@ describe('desktop dispatch schemas', () => {
       ...lastTarget,
       workspace: savedWorkspace,
     });
+    const namedLastTarget = {
+      ...lastTarget,
+      agentName: target.agentName,
+      ...(workspace.kind === 'registered' ? { workspaceName: target.workspaceName } : {}),
+    };
+    expect(DesktopDispatchLastTargetSchema.parse(namedLastTarget)).toEqual({
+      ...namedLastTarget,
+      workspace: savedWorkspace,
+    });
   });
 
   test.each([

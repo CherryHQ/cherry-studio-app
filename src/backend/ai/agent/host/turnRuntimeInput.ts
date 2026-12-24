@@ -12,15 +12,13 @@ import {
   AgentInputPartSchema,
   AgentToolResultSchema,
   isVoiceOnlyAgentMessageParts,
+  pickTextReferenceFields,
   type AgentInputPart,
   type AgentMessagePart,
   type MessageQuote,
   type AgentMessageView,
+  type TextReferenceFields,
 } from '@/shared/contracts/agent';
-import type { PluginTextReference } from '@/shared/data/types/plugin';
-import type { SelectionTextReference } from '@/shared/data/types/selectionReference';
-import type { SkillTextReference } from '@/shared/data/types/skill';
-import type { SshTextReference } from '@/shared/data/types/ssh';
 
 import type { TurnResourceLedger } from '../resources/managedFileResolver';
 import type {
@@ -251,22 +249,17 @@ function contextAnchor(
 }
 
 /** Preserve message-scoped composer intent as user content, without changing the stored text. */
-export function runtimeUserText(part: {
-  text: string;
-  quotes?: MessageQuote[];
-  pluginReferences?: PluginTextReference[];
-  selectionReferences?: SelectionTextReference[];
-  skillReferences?: SkillTextReference[];
-  sshReferences?: SshTextReference[];
-}): string {
+export function runtimeUserText(
+  part: {
+    text: string;
+    quotes?: MessageQuote[];
+  } & TextReferenceFields,
+): string {
   AgentInputPartSchema.parse({
     type: 'text',
     text: part.text,
     ...(part.quotes ? { quotes: part.quotes, quoteAuthor: { role: 'assistant' } } : {}),
-    ...(part.pluginReferences ? { pluginReferences: part.pluginReferences } : {}),
-    ...(part.skillReferences ? { skillReferences: part.skillReferences } : {}),
-    ...(part.selectionReferences ? { selectionReferences: part.selectionReferences } : {}),
-    ...(part.sshReferences ? { sshReferences: part.sshReferences } : {}),
+    ...pickTextReferenceFields(part),
   });
   let text = part.text;
   // Expand recorded ranges from the end so quote and Office references cannot shift each other.

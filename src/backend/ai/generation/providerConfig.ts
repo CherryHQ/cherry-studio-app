@@ -32,6 +32,7 @@ import {
   stripArkUnsupportedIncludes,
   supportsVertexImageEndpoint,
   transformZhipuRequestBody,
+  usesArkImageProtocol,
   withoutTrailingApiVersion,
 } from '@cherrystudio/ai-runtime/provider';
 import type { CherryInProviderSettings } from '@cherrystudio/ai-sdk-provider';
@@ -331,7 +332,22 @@ export async function resolveProviderAiSdkConfig(
       })),
     },
     {
-      match: (p, id) => isPreset(p, 'doubao') && id === 'openai',
+      // Ark serves both text-to-image and reference-image edits on POST /images/generations
+      // for Doubao OpenAI-wire endpoints and custom Volcengine Ark providers.
+      match: (p, id) =>
+        isImageRequest(model, options?.modality) &&
+        usesArkImageProtocol({ provider: p, aiSdkProviderId: id, baseUrl: baseURL }),
+      build: withSelectedApiKey((builderContext) => ({
+        providerId: 'doubao',
+        endpoint: builderContext.endpoint,
+        providerSettings: {
+          ...builderContext.baseConfig,
+          headers: buildCommonOptions(builderContext).headers,
+        },
+      })),
+    },
+    {
+      match: (p, id) => (p.presetProviderId ?? p.id) === 'doubao' && id === 'openai',
       build: withSelectedApiKey((builderContext) => {
         const config = buildGenericProviderConfig(builderContext);
         config.providerSettings.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
@@ -358,7 +374,7 @@ export async function resolveProviderAiSdkConfig(
       match: (p, id) =>
         id === 'openai-compatible' &&
         isImageGenerationModel(model) &&
-        (['modelscope', 'ppio', 'silicon', 'doubao', 'ovms', 'tokenhub'].some((providerId) =>
+        (['modelscope', 'ppio', 'silicon', 'ovms', 'tokenhub'].some((providerId) =>
           isPreset(p, providerId),
         ) ||
           (isPreset(p, 'dmxapi') && dmxapiUsesCustomTransport(model.apiModelId ?? model.id))),
@@ -368,7 +384,6 @@ export async function resolveProviderAiSdkConfig(
           | 'modelscope'
           | 'ppio'
           | 'silicon'
-          | 'doubao'
           | 'ovms'
           | 'tokenhub'
           | 'dmxapi',
@@ -859,6 +874,10 @@ function buildNewApiConfig(ctx: BuilderContext): ProviderConfig<'newapi'> {
 
 function isPreset(provider: Provider, presetId: string): boolean {
   return provider.id === presetId || provider.presetProviderId === presetId;
+}
+
+function isImageRequest(model: Model, modality?: BuilderContext['modality']): boolean {
+  return modality === 'image' || (modality === undefined && isImageGenerationModel(model));
 }
 
 function isOllamaProvider(provider: Provider): boolean {

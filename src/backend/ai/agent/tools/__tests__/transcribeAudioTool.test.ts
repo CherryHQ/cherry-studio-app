@@ -49,6 +49,7 @@ test('returns a managed artifact for read_file without returning audio or transc
     { folderId, resolveRead: async () => sourceId },
     'deepseek',
   );
+  expect(tool.deferred).toBe(true);
   expect(tool.description).toContain('sent to DeepSeek');
   const result = await execute(tool);
   expect(voice.transcribeAudio).toHaveBeenCalledWith(

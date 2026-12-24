@@ -22,9 +22,11 @@
 export {
   isActiveSubagentRun,
   SubagentCommandSchema,
+  SubagentDelegationSchema,
   SubagentTaskSchema,
   type SubagentActivity,
   type SubagentCommand,
+  type SubagentDelegation,
   type SubagentRun,
   type SubagentTask,
   type SubagentSummary,
@@ -166,3 +168,18 @@ export {
   type QuoteAuthor,
   type QuoteFields,
 } from './messageQuote';
+
+export {
+  TEXT_REFERENCE_FIELD_NAMES,
+  TEXT_REFERENCE_SCHEMAS,
+  collectTextReferences,
+  hasTextReferences,
+  hasValidTextReferenceRanges,
+  parseTextReferenceValue,
+  pickTextReferenceFields,
+  remapEditedTextReferences,
+  textReferenceFields,
+  type TextReferenceField,
+  type TextReferenceFields,
+  type TextReferenceValue,
+} from './textReferences';

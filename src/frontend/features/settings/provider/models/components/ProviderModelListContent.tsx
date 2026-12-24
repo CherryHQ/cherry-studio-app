@@ -17,6 +17,11 @@ import {
   shouldShowProviderModelEndpointPicker,
 } from '../utils/providerModelEndpoint';
 import {
+  getDuplicateModelNames,
+  getProviderModelIdDisplay,
+  type ProviderModelIdDisplay,
+} from '../utils/providerModelIdentifier';
+import {
   buildProviderModelListItems,
   type ProviderModelListItem,
 } from '../utils/providerModelListItems';
@@ -53,6 +58,7 @@ type ModelSortableGroup = {
 
 type ProviderModelListExtraData = {
   canReorder: boolean;
+  duplicateModelNames: ReadonlySet<string>;
   supportedModelIds?: ReadonlySet<string>;
   management?: ReturnType<typeof useProviderModelManagement>;
   isEndpointSelectionDisabled: boolean;
@@ -79,6 +85,7 @@ export function ProviderModelListContent({
 }: ProviderModelListContentProps) {
   const { t } = useTranslation();
   const bottomInset = useListBottomInset();
+  const duplicateModelNames = useMemo(() => getDuplicateModelNames(models), [models]);
   const listItems = useMemo(
     () => buildProviderModelListItems(models, groupByPurpose),
     [groupByPurpose, models],
@@ -130,6 +137,7 @@ export function ProviderModelListContent({
   const extraData = useMemo<ProviderModelListExtraData>(
     () => ({
       canReorder,
+      duplicateModelNames,
       management,
       supportedModelIds,
       isEndpointSelectionDisabled,
@@ -141,6 +149,7 @@ export function ProviderModelListContent({
     }),
     [
       canReorder,
+      duplicateModelNames,
       supportedModelIds,
       management,
       isEndpointSelectionDisabled,
@@ -185,6 +194,11 @@ export function ProviderModelListContent({
         <Sortable.Exclusion>{rawEndpointButton}</Sortable.Exclusion>
       ) : null;
 
+      const modelIdDisplay = getProviderModelIdDisplay(
+        item.model,
+        itemExtraData.duplicateModelNames,
+      );
+
       if (itemExtraData.management) {
         const position = itemExtraData.modelPositionById.get(item.model.id) ?? {
           groupId: 'models',
@@ -199,6 +213,7 @@ export function ProviderModelListContent({
             isSelected={itemExtraData.management.selectedIds.has(item.model.id)}
             isSelecting={itemExtraData.management.isSelecting}
             model={item.model}
+            modelIdDisplay={modelIdDisplay}
             onDelete={itemExtraData.management.requestDelete}
             onMoveToTop={() =>
               itemExtraData.onReorderGroup(position.groupId, position.groupIndex, 0)
@@ -219,7 +234,7 @@ export function ProviderModelListContent({
         );
       }
       return (
-        <DetailModelRow model={item.model} provider={itemProvider}>
+        <DetailModelRow model={item.model} modelIdDisplay={modelIdDisplay} provider={itemProvider}>
           {rawEndpointButton}
         </DetailModelRow>
       );
@@ -257,16 +272,19 @@ export function ProviderModelListContent({
 function DetailModelRow({
   children,
   model,
+  modelIdDisplay,
   provider,
 }: {
   children: ReactElement | null;
   model: Model;
+  modelIdDisplay: ProviderModelIdDisplay;
   provider: Provider | undefined;
 }) {
   const router = useRouter();
   return (
     <ProviderModelRow
       model={model}
+      modelIdDisplay={modelIdDisplay}
       provider={provider}
       variant="management"
       onPress={() => openModelDetails(router, model)}
@@ -286,6 +304,7 @@ function openModelDetails(router: ReturnType<typeof useRouter>, model: Model) {
 function ManagedModelRow({
   canReorder,
   model,
+  modelIdDisplay,
   position,
   provider,
   isSelecting,
@@ -300,6 +319,7 @@ function ManagedModelRow({
 }: {
   canReorder: boolean;
   model: Model;
+  modelIdDisplay: ProviderModelIdDisplay;
   position: ModelSortablePosition;
   provider: Provider | undefined;
   isSelecting: boolean;
@@ -347,6 +367,7 @@ function ManagedModelRow({
     return (
       <ProviderModelRow
         model={model}
+        modelIdDisplay={modelIdDisplay}
         provider={provider}
         variant="management"
         statusLabel={statusLabel}
@@ -375,6 +396,7 @@ function ManagedModelRow({
     >
       <ProviderModelRow
         model={model}
+        modelIdDisplay={modelIdDisplay}
         provider={provider}
         variant="management"
         statusLabel={statusLabel}

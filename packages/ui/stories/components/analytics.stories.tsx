@@ -1,7 +1,6 @@
 import { Analytics } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
-import { useState } from 'react';
 import { fn } from 'storybook/test';
 
 const meta = { title: 'Components/Analytics' } satisfies Meta;
@@ -14,40 +13,13 @@ const points = [
   { key: 'three', label: 'Wed', value: null },
 ];
 
-function Selectable() {
-  const [index, setIndex] = useState<number>();
-  const selected = index === undefined ? undefined : points[index];
-  const value = String(selected?.value ?? '—');
-  return (
-    <Analytics.Trend
-      title="36"
-      showTotal
-      picker={null}
-      legend={[{ label: 'Requests', series: 1 }]}
-      selection={
-        selected
-          ? {
-              label: selected.label,
-              value,
-              clearLabel: 'Clear',
-              onClear: () => setIndex(undefined),
-            }
-          : undefined
-      }
-    >
-      <Analytics.Plot
-        accessibilityLabel="Requests by day"
-        accessibilityValueText={selected ? selected.label + ' ' + value : 'Total'}
-        points={points}
-        selectedIndex={index}
-        onSelectIndex={setIndex}
-        formatTick={String}
-      />
+export const Trend: Story = {
+  render: () => (
+    <Analytics.Trend title="36" showTotal picker={null} legend={[{ label: 'Requests', series: 1 }]}>
+      <Analytics.Plot accessibilityLabel="Requests by day" points={points} formatTick={String} />
     </Analytics.Trend>
-  );
-}
-
-export const Trend: Story = { render: () => <Selectable /> };
+  ),
+};
 export const Ranked: Story = {
   render: () => (
     <Analytics.Ranking

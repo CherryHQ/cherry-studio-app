@@ -25,6 +25,15 @@ const cherryUiLayoutClipPrimitives = [
   'packages/ui/src/layout/keyboard-spacer.tsx',
 ];
 
+// Only these CherryUI primitives legitimately own measured modal/sheet/overlay viewport clips
+// driven by keyboard or panel-height signals. Do not add composer or docked-panel handle files.
+const cherryUiKeyboardLayoutPrimitives = [
+  'packages/ui/src/components/bottom-sheet/bottom-sheet.tsx',
+  'packages/ui/src/components/docked-panel/use-panel-clip.ts',
+  'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
+  'packages/ui/src/layout/keyboard-spacer.tsx',
+];
+
 const productOnlyRules = new Set([
   'no-presentation-props',
   'no-manual-press-scale',
@@ -38,6 +47,7 @@ const namespaces: Record<string, readonly string[]> = {
     'no-inline-motion-config',
     'require-reduce-motion',
     'no-layout-animated-style',
+    'no-keyboard-layout-animated-style',
     'no-manual-press-scale',
   ],
   'cherry-reanimated': ['no-native-deps-array'],
@@ -53,6 +63,7 @@ const namespaces: Record<string, readonly string[]> = {
     'no-numeric-font-weight',
     'no-identical-ternary-style',
     'no-square-press-background',
+    'no-flattenable-rounded-view',
   ],
 };
 
@@ -75,7 +86,9 @@ export function uiRuleOverrides(files: string[]): OxlintOverride[] {
           excludeFiles:
             !isProduct && name === 'no-layout-animated-style'
               ? [...uiIgnores, ...cherryUiLayoutClipPrimitives]
-              : uiIgnores,
+              : !isProduct && name === 'no-keyboard-layout-animated-style'
+                ? [...uiIgnores, ...cherryUiKeyboardLayoutPrimitives]
+                : uiIgnores,
           rules: { [`${namespace}/${name}`]: 'error' },
         }),
       ),

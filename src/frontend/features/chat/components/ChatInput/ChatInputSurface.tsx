@@ -7,7 +7,7 @@ import {
   ComposerEditor,
   ComposerEditorAccessories,
   ComposerSurface,
-  useComposerHasSendableContent,
+  useComposerStandaloneStop,
   useComposerSubmit,
 } from '@/frontend/components/Composer';
 import { usePreference } from '@/frontend/data/hooks';
@@ -43,7 +43,6 @@ type ChatInputSurfaceProps = {
   trailingAction?: ReactNode;
   realtimeAction?: ReactNode;
   streaming: boolean;
-  onStop?: () => void;
   onLinkPress?: ComposerInputProps['onLinkPress'];
   placeholder?: string;
   attachmentMode?: 'images' | 'text-only';
@@ -105,7 +104,6 @@ function ChatInputLayout({
   trailingAction,
   realtimeAction,
   streaming,
-  onStop,
   onLinkPress,
   placeholder,
   attachmentMode = 'images',
@@ -116,12 +114,10 @@ function ChatInputLayout({
   const { t } = useTranslation();
   const [submitOnReturn] = usePreference('chat.input.enter_to_send');
   const submit = useComposerSubmit();
-  const hasSendableContent = useComposerHasSendableContent();
-  const hasFollowUp = onStop !== undefined && hasSendableContent;
-  const showFollowUpStop = streaming && hasFollowUp && onStop !== undefined;
+  const standaloneStop = useComposerStandaloneStop();
   const send = (
     <Composer.Send
-      testID={streaming && !hasFollowUp ? 'chat-composer-stop' : 'chat-composer-send'}
+      testID={streaming && !standaloneStop ? 'chat-composer-stop' : 'chat-composer-send'}
     />
   );
   const ring = contextUsage ? (
@@ -136,7 +132,7 @@ function ChatInputLayout({
   ) : null;
   return (
     <ComposerEditor
-      restingTrailingActionCount={showFollowUpStop ? 2 : 1}
+      restingTrailingActionCount={standaloneStop ? 2 : 1}
       attachmentMode={attachmentMode}
       onLinkPress={onLinkPress}
       onReturnSubmit={submit}
@@ -154,11 +150,11 @@ function ChatInputLayout({
           <Composer.EditorSecondary>{realtimeAction}</Composer.EditorSecondary>
         ) : null}
         {ring ? <Composer.EditorSecondary>{ring}</Composer.EditorSecondary> : null}
-        {showFollowUpStop ? (
+        {standaloneStop ? (
           <Composer.Action
             accessibilityLabel={t('chat.input.action.stopGenerating')}
             transparent
-            onPress={onStop}
+            onPress={standaloneStop}
             testID="chat-composer-stop"
           >
             <Glyph icon={PauseIcon} size="action" />

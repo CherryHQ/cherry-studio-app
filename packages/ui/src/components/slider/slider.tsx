@@ -1,5 +1,8 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Text, View } from 'react-native';
 
+import { haptics } from '../../haptics';
+import { useCommittedCallback } from '../../utils';
 import { SliderControl } from './slider-control/slider-control';
 import type { SliderProps } from './slider.types';
 
@@ -18,6 +21,20 @@ export function Slider({
   testID,
   value,
 }: SliderProps) {
+  const lastValueRef = useRef(value);
+  useLayoutEffect(() => {
+    lastValueRef.current = value;
+  }, [value]);
+
+  const handleValueChange = useCommittedCallback((nextValue: number) => {
+    if (disabled || nextValue === lastValueRef.current) {
+      return;
+    }
+    lastValueRef.current = nextValue;
+    haptics.selection({ continuous: true });
+    onValueChange(nextValue);
+  });
+
   const hasValueLabels = Boolean(minimumValueLabel || maximumValueLabel);
   const slider = (
     <SliderControl
@@ -25,7 +42,7 @@ export function Slider({
       disabled={disabled}
       max={max}
       min={min}
-      onValueChange={onValueChange}
+      onValueChange={handleValueChange}
       step={step}
       style={hasValueLabels ? flexibleControlStyle : style}
       testID={testID}

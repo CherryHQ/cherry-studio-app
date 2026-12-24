@@ -91,6 +91,37 @@ describe('MermaidBlock', () => {
     act(() => renderer.unmount());
   });
 
+  test('rebuilds one lost display, then falls back locally without poisoning the SVG cache', () => {
+    const source = 'flowchart LR\nLost --> Page';
+    const other = 'flowchart LR\nNew --> Page';
+    settle(source, 'rendered');
+    settle(other, 'rendered');
+    const renderer = mount(source);
+    const first = renderer.root.findByType('WebView');
+    const terminate = first.props.onContentProcessDidTerminate;
+    act(() => {
+      terminate();
+      terminate();
+    });
+    const second = renderer.root.findByType('WebView');
+    expect(second).not.toBe(first);
+    expect(second.props.javaScriptEnabled).toBe(false);
+    act(() => terminate());
+    expect(renderer.root.findByType('WebView')).toBe(second);
+    const gone = second.props.onRenderProcessGone;
+    act(() => gone());
+    expect(renderer.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+    expect(mermaidRenderer.peek(source, false)?.status).toBe('rendered');
+
+    act(() => renderer.update(<MermaidBlock fallback={fallback} source={other} />));
+    const fresh = renderer.root.findByType('WebView');
+    act(() => gone());
+    expect(renderer.root.findByType('WebView')).toBe(fresh);
+    act(() => fresh.props.onRenderProcessGone());
+    expect(renderer.root.findByType('WebView')).not.toBe(fresh);
+    act(() => renderer.unmount());
+  });
+
   test('opens the viewer through a handoff instead of putting source in the route', () => {
     settle('flowchart LR\nE --> F', 'rendered');
     const renderer = mount('flowchart LR\nE --> F');

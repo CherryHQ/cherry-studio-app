@@ -212,6 +212,7 @@ function Result({
             selected && 'bg-secondary/70',
             pressed && 'bg-foreground/5',
           )}
+          collapsable={false}
         >
           {children}
         </View>

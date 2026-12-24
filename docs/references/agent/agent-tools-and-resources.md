@@ -196,11 +196,14 @@ live listing fails closed.
 The snapshot contains the real executable callbacks. Pi cannot execute arbitrary application
 functions: every target must still exist in the current authorized catalog.
 
-MCP capabilities and built-in tools marked `deferred` (managed-file read/write/edit, file-library and
-workspace tools, Skill creation/installation/adaptation, Office operations, Health, Reminders,
-Calendar, Location, SSH, image generation and Agent management) register as upstream `deferred`
-tools. The system prompt's Tools On Demand section names each deferred built-in tool of the turn,
-because the model searches only for names it knows exist. Upstream `tool_search`
+MCP capabilities and built-in tools marked `deferred` (workspace search/folder creation, file-library
+search/read/management, Skill creation/installation/adaptation/inventory, Office operations, Health,
+Reminders, Calendar, Location, SSH, desktop dispatch, HTTP requests, file downloads, image
+generation, and Agent/MCP management) register as upstream `deferred` tools. Core file tools
+(`read_file`, `write_file`, `edit_file`, `search_file_content`, `list_workspace`,
+`transcribe_audio`), web search/fetch, `run_js`, `ask_user_question`, `load_workflow`, and bound
+Skill readers remain directly exposed. The system prompt's Tools On Demand section names each
+deferred built-in tool of the turn, because the model searches only for names it knows exist. Upstream `tool_search`
 ranks names, descriptions and parameter metadata with BM25, then loads matching real tools for the next model
 request through `control.addTools`. The default result limit is eight; the query must be nonempty.
 Loaded tools remain available in that Pi conversation, including after compaction, so the prompt
@@ -246,6 +249,39 @@ Configuration changes therefore still affect the next turn only.
 Mobile exposes no shell, device working directory, dynamic extension loader, or unrestricted filesystem.
 Code Mode can call only the authorized application tools; scripts have no direct network, device,
 or filesystem access.
+
+## Delegated Subagent Capabilities
+
+Subagents run through the same Host turn-preparation pipeline under an explicit delegated scope rather
+than inheriting the full main-conversation catalog:
+
+- **Main-conversation exclusions (`delegatable: false`)**: app and Agent configuration (`agent_*`,
+  `mcp_*`, `list_installed_skills`), Skill-library mutations (`create_skill`, `find_skills`,
+  `install_skill`, `adapt_skill`), structural global file-library writes (`library_create_folder`,
+  `library_move_item`, `library_rename_item`, `library_trash_item`, `library_restore_item`), SSH
+  (`ssh_*`), desktop dispatch (`desktop_*`), direct user questions (`ask_user_question`),
+  recursive subagent orchestration, and the interactive UI card prompt (`openui-lang`) are omitted
+  on both normal execution and crash recovery.
+- **Read-only delegation (`read_only: true`)**: keeps only `effect: 'read'` capabilities, bound
+  Skill readers, `load_workflow` for plugins with surviving read tools, and pure-compute `run_js`
+  (managed binary output writes and automatic MCP result file-library writes are suppressed).
+- **Explicit context transfer & priming**: fresh subagents (`fork: false`) may receive parent-
+  authorized `file_entry_ids` (validated against the parent's turn resource ledger or workspace
+  before child session creation, with a minimal `## Shared Files` metadata manifest surfaced in the
+  child prompt) and up to eight deferred tool names via `tools` (including MCP tools) to expose
+  eagerly on round one after all policy filters run.
+- **Inherited history (`fork: true`)**: inherits the parent branch's latest valid compaction
+  checkpoint, post-checkpoint history, referenced file grants (retained even after the child creates
+  its own compaction checkpoint), and the parent's point-in-time active Skill receipts and loaded
+  plugin workflow guides (including loads completed earlier in the same parent turn).
+- **Private session isolation & fail-closed continuation**: public chat submission, edit, retry,
+  fork, and turn-deletion endpoints refuse private subagent sessions; continuations restore the
+  canonical host-validated delegation record persisted in the settled `subagent` receipt and fail
+  closed if it cannot be verified.
+- **Approval identity**: external write or consent approvals triggered by a subagent surface in the
+  main chat dock (with task subtitle and exact aggregate pending approval count across waiting
+  subagents) and background reply notification labeled with the originating subagent's task
+  description across suspend and resume.
 
 ## Controlled File Ledger
 
@@ -543,8 +579,8 @@ through `tool_search`. The `health` Agent capability contains these tools:
 | `health_get_record` | Record details, waveform/route/quantity points and attachments |
 
 All personal-data tools require application approval even in automatic approval mode. Only public
-catalog discovery can run automatically. The approval sheet names the receiving model service and
-explains sharing and conversation retention; it blocks approval when that service cannot be
+catalog discovery can run automatically. The approval dock names the receiving model service and
+explains sharing and conversation retention. It blocks approval when that service cannot be
 resolved. The first-run Agent enables health; manually created Agents start with it disabled.
 Existing Agents retain their stored preference. Android has no Health Connect bridge or health entry.
 
@@ -747,9 +783,20 @@ extensions return `unsupported_file_format` before storage. Text source files an
 
 Creating an occupied workspace path fails. For `append` or `overwrite`, supply both
 `base_file_entry_id` and `base_revision` from the same read or saved result. Keep any directory
-prefix when reusing the saved filename. Without a workspace the root permits duplicate names.
-Only `append` to a text draft granted in this turn is allowed there after creation, even when
-the first write was empty. It checks the id, filename, root membership and revision.
+prefix when reusing the saved filename. Repeating a create write to the same filename in a single
+turn updates that turn's draft in place (`draft_updated`) instead of creating duplicates; draft
+identity is derived live from the turn's granted draft ids and re-verified against the file library
+so mid-turn approvals, directory renames, and "Save to Library" actions stay safe. Without a
+workspace, creating a file whose name matches a unique active root file authorized in the
+conversation advances a new version on that logical file (returning `sourceFileEntryId` and
+`previousRevision`) instead of creating a duplicate root entry; ambiguous duplicate names create a
+fresh file. Set `save_to_library: false` for intermediate or scratch source files (such as MiniApp
+sources before `mini_app_pack`) to create a conversation-only entry (`library_file_id = null`) that
+stays accessible to `read_file`, `edit_file`, same-turn `append`, and packing tools without
+appearing in the File Library. Segmented writes isolate library and conversation-only staging
+directories and inherit `save_to_library: false` once started on `part: 1`. Only `append` to a text
+draft granted in this turn is allowed at root after creation, even when the first write was empty.
+It checks the id, filename, storage target (`library_file_id`), root membership and revision.
 
 For a new CSV or TSV created in one call, set `line_ending` to `lf` or `crlf` only when a
 specific record separator is requested. Omitting it preserves all bytes. Conversion keeps breaks
@@ -955,9 +1002,9 @@ again if its pixels are needed. Arbitrary paths and directory enumeration remain
 ## Approval And Failure Policy
 
 Tool configuration, OS permission, turn resource ledger, and per-call approval are independent
-gates. All must allow execution. `auto` skips only the interactive approval sheet; it does not
-bypass the other gates, expose a missing tool, or broaden application-managed data access. `deny`
-is fail-closed and no callback runs.
+gates. All must allow execution. `auto` skips the interactive decision only for calls eligible for
+automatic approval. It cannot bypass the other gates, expose a missing tool, or broaden
+application-managed data access. `deny` is fail-closed and no callback runs.
 
 Every callback receives the turn `AbortSignal`, applies a capability-specific timeout, redacts
 credentials and private payloads from errors, and returns portable values. Cancellation propagates

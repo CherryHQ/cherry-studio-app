@@ -106,6 +106,7 @@ export function createVoice({
     ): Promise<{ text: string; durationSeconds: number }>;
   }): TranscriptionEngine => ({
     status: engine.status,
+    transcribePrivate: engine.transcribe,
     run: (input, options) => transcribeAudioFile(fileContent, engine.transcribe, input, options),
   });
   const bindDictation = (engine: DictationEngine): DictationEngine => ({
@@ -316,6 +317,7 @@ export function createVoice({
 
   return {
     module: { ...runtime.module, localModel: model.module, realtime },
+    transcribePrivate: runtime.transcribePrivate,
     async dispose() {
       unsubscribePreference();
       // Stop admission/downloads immediately; runtime joins native recognition before disposal ends.

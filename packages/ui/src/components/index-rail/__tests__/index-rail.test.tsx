@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { haptics } from '../../../haptics';
@@ -23,7 +23,22 @@ let mockPreviewDragHandlers: { onStart?: () => void; onUpdate?: (event: { y: num
 let mockNativeScrollHandlers: { onFinalize?: (event: object, success: boolean) => void };
 let mockScrollHandlers: ScrollHandlers;
 
-jest.mock('../index-backdrop', () => ({ IndexBackdrop: () => null }));
+let mockGlassCapabilities = {
+  canUseGlassMaterial: false,
+  reducedTransparency: false,
+  supportsAndroidGpuMaterial: false,
+  supportsLiquidGlass: false,
+};
+let mockTimingReturnValue: number | undefined;
+let mockDeferHide = false;
+let mockPendingHideCallback: ((finished: boolean) => void) | undefined;
+
+jest.mock('../index-backdrop', () => ({
+  IndexBackdrop: ({ children }: { children?: ReactNode }) => children ?? null,
+}));
+jest.mock('../../../materials/use-glass-capabilities', () => ({
+  useGlassCapabilities: () => mockGlassCapabilities,
+}));
 jest.mock('../../../haptics', () => ({ haptics: { selection: jest.fn() } }));
 jest.mock('react-native-gesture-handler', () => {
   const chain = (handlers: object = {}) => {
@@ -88,8 +103,14 @@ jest.mock('react-native-reanimated', () => {
     },
     withTiming: (target: number, config?: object, callback?: (finished: boolean) => void) => {
       mockWithTimingCalls.push({ target, config });
-      if (target === 0) callback?.(true);
-      return target;
+      if (target === 0) {
+        if (mockDeferHide) {
+          mockPendingHideCallback = callback;
+        } else {
+          callback?.(true);
+        }
+      }
+      return mockTimingReturnValue ?? target;
     },
     useAnimatedScrollHandler: (handlers: ScrollHandlers) => {
       mockScrollHandlers = handlers;
@@ -115,10 +136,7 @@ describe('IndexRail interactions', () => {
       mockTapHandlers.onEnd?.({}, success);
     });
 
-  beforeEach(() => {
-    jest.mocked(haptics.selection).mockClear();
-    mockWithTimingCalls = [];
-    onNavigate = jest.fn();
+  const mountRail = () => {
     act(() => {
       renderer = create(
         <IndexRail
@@ -130,7 +148,6 @@ describe('IndexRail interactions', () => {
           previewTestID="index-preview"
           activeIndex={0}
           anchors={anchors}
-          blurTarget={{ current: null }}
           onNavigate={onNavigate}
         />,
       );
@@ -141,8 +158,27 @@ describe('IndexRail interactions', () => {
       );
       rail.props.onLayout({ nativeEvent: { layout: { height: 200 } } });
     });
+  };
+
+  beforeEach(() => {
+    jest.mocked(haptics.selection).mockClear();
+    mockWithTimingCalls = [];
+    mockGlassCapabilities = {
+      canUseGlassMaterial: false,
+      reducedTransparency: false,
+      supportsAndroidGpuMaterial: false,
+      supportsLiquidGlass: false,
+    };
+    mockTimingReturnValue = undefined;
+    mockDeferHide = false;
+    mockPendingHideCallback = undefined;
+    onNavigate = jest.fn();
+    mountRail();
   });
-  afterEach(() => act(() => renderer.unmount()));
+  afterEach(() => {
+    act(() => renderer.unmount());
+    jest.restoreAllMocks();
+  });
 
   test('previews on press and navigates only after a completed release', () => {
     beginTap(80);
@@ -267,5 +303,95 @@ describe('IndexRail interactions', () => {
     beginTap();
     finishTap();
     expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps the preview glass container opaque while opening on iOS 26+ and fades it on close', () => {
+    act(() => renderer.unmount());
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    mockGlassCapabilities = {
+      canUseGlassMaterial: true,
+      reducedTransparency: false,
+      supportsAndroidGpuMaterial: false,
+      supportsLiquidGlass: true,
+    };
+    mockTimingReturnValue = 0;
+    mockDeferHide = true;
+    mountRail();
+
+    beginTap(80);
+    const openingPreview = preview()[0]!;
+    const openingContent = openingPreview.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('min-h-36'),
+    );
+    expect(StyleSheet.flatten(openingPreview.props.style).opacity).toBe(1);
+    expect(StyleSheet.flatten(openingContent.props.style).opacity).toBe(0);
+
+    mockTimingReturnValue = 0.4;
+    finishTap(false);
+    // In this mock, useAnimatedStyle reads shared values during render (before useLayoutEffect runs).
+    act(() => preview()[0]!.props.onLayout({ nativeEvent: { layout: { height: 150 } } }));
+    const closingPreview = preview()[0]!;
+    const closingContent = closingPreview.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('min-h-36'),
+    );
+    expect(StyleSheet.flatten(closingPreview.props.style).opacity).toBe(0.4);
+    expect(StyleSheet.flatten(closingContent.props.style).opacity).toBe(1);
+
+    act(() => mockPendingHideCallback?.(true));
+    expect(preview()).toHaveLength(0);
+  });
+
+  test('omits artificial outer borders and preserves elevation shadows on both iOS and Android', () => {
+    beginTap(80);
+    const defaultRailBackdrop = renderer.root.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('inset-y-0 w-9'),
+    );
+    const defaultPreviewCard = preview()[0]!.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('w-38 rounded-3xl'),
+    );
+    expect(String(defaultRailBackdrop.props.className).split(/\s+/)).not.toContain('border');
+    expect(String(defaultPreviewCard.props.className).split(/\s+/)).not.toContain('border');
+    expect(defaultRailBackdrop.props.className).toContain('shadow-sm');
+    expect(defaultPreviewCard.props.className).toContain('shadow-md');
+
+    act(() => renderer.unmount());
+    jest.replaceProperty(Platform, 'OS', 'android');
+    mockGlassCapabilities = {
+      canUseGlassMaterial: true,
+      reducedTransparency: false,
+      supportsAndroidGpuMaterial: true,
+      supportsLiquidGlass: false,
+    };
+    mountRail();
+    beginTap(80);
+
+    const androidRailBackdrop = renderer.root.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('inset-y-0 w-9'),
+    );
+    const androidPreviewCard = preview()[0]!.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('w-38 rounded-3xl'),
+    );
+    expect(String(androidRailBackdrop.props.className).split(/\s+/)).not.toContain('border');
+    expect(String(androidPreviewCard.props.className).split(/\s+/)).not.toContain('border');
+    expect(androidRailBackdrop.props.className).toContain('shadow-sm');
+    expect(androidPreviewCard.props.className).toContain('shadow-md');
   });
 });

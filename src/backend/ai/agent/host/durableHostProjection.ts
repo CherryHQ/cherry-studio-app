@@ -10,6 +10,10 @@ import {
   type AgentMessageView,
   type AgentTurnView,
 } from '@/shared/contracts/agent';
+import type {
+  AutoModelExecutionDecision,
+  AutoModelRoutingInput,
+} from '@/shared/contracts/cloudAutoRouter';
 import type { MessageRuntimeSpan, MessageRuntimeTiming } from '@/shared/data/types/message';
 
 import {
@@ -29,12 +33,16 @@ export const DurableTurnMetadataSchema = z.object({
   workspaceFolderId: z.string().min(1).nullable().default(null),
   referencedFileEntryIds: z.array(z.string()),
   hasHistoryBeforeActiveTurn: z.boolean(),
-  /** One answer of a multi-model question: its tools are limited to automatic reads. */
+  /** True when this turn executes inside a delegated subagent session. */
+  delegated: z.boolean().optional(),
+  /** One answer of a multi-model question or a read-only subagent: tools are limited to reads. */
   readOnlyTools: z.boolean().optional(),
   /** The question's parent in the message tree, so live rows can be placed on a branch. */
   parentMessageId: z.string().nullable().optional(),
   /** The question's original creation time, preserved when retrying or adding sibling answers. */
   userCreatedAt: z.string().optional(),
+  autoRouting: z.custom<AutoModelRoutingInput>().optional(),
+  autoDecision: z.custom<AutoModelExecutionDecision>().optional(),
 });
 
 // The metadata and part boundaries validate these two fields before assembly. safeExtend
@@ -104,13 +112,17 @@ export function projectDurableHostTurn(turn: RuntimeDurableTurn): {
       turn.error && (turn.status === 'failed' || turn.status === 'interrupted')
         ? toAgentErrorView(turn.error)
         : null;
+    const resolvedModel = turn.resolvedAutoModel ?? metadata.inferenceSnapshot.model;
+    const resolvedInferenceSnapshot = turn.resolvedAutoModel
+      ? { ...metadata.inferenceSnapshot, model: turn.resolvedAutoModel }
+      : metadata.inferenceSnapshot;
     const common = {
       sessionId: turn.identity.sessionId,
       turnId: turn.identity.turnId,
       createdAt: new Date(turn.createdAt).toISOString(),
       updatedAt: new Date(turn.updatedAt).toISOString(),
-      modelId: metadata.inferenceSnapshot.model.uniqueModelId,
-      inferenceSnapshot: { status: 'supported' as const, snapshot: metadata.inferenceSnapshot },
+      modelId: resolvedModel.uniqueModelId,
+      inferenceSnapshot: { status: 'supported' as const, snapshot: resolvedInferenceSnapshot },
       stats: null,
     };
     const user = DurableMessageViewSchema.parse({
@@ -169,6 +181,7 @@ export function projectDurableHostTurn(turn: RuntimeDurableTurn): {
           ? new Date(turn.retryAt).toISOString()
           : null,
       isPaused: turn.isPaused === true,
+      switchingModelName: turn.switchingModelName ?? null,
       startedAt: common.createdAt,
       endedAt: terminal ? common.updatedAt : null,
     });

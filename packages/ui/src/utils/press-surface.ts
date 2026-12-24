@@ -15,6 +15,15 @@
  *
  * Square-cornered press backgrounds are forbidden; `cherry-ui/no-square-press-background` enforces
  * that every pressed fill carries a non-zero corner radius.
+ *
+ * Android Fabric view-flattening workaround (React Native 0.88.1):
+ * `ViewShadowNode` omits `borderRadii` from `formsView`, while both
+ * `enableAccumulatedUpdatesInRawPropsAndroid` and `enablePropsUpdateReconciliationAndroid` are
+ * false. An always-mounted `<View>` that carries `rounded-*` while flattened at rest drops its
+ * unchanged `borderRadius` on Android when it later gains a fill, border, shadow, or clip.
+ * `cherry-ui/no-flattenable-rounded-view` enforces `collapsable={false}` (or conditional mounting)
+ * on those views; remove the workaround once React Native enables accumulated rawProps updates or
+ * preserves `borderRadii` across view-flattening transitions on Android.
  */
 export const PRESS_SURFACE_INSET_PX = {
   framed: 6,

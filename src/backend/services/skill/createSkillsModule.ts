@@ -52,7 +52,7 @@ import {
   type SkillSourceAdapter,
   type SkillSourceCandidate,
 } from './skillSources';
-import type { SkillStorage } from './skillStorage';
+import type { SkillRevisionRef, SkillStorage } from './skillStorage';
 
 const CANDIDATE_TTL_MS = 30 * 60 * 1000;
 const CANDIDATE_MAX_BYTES = 64 * 1024 * 1024;
@@ -62,6 +62,7 @@ export type SkillsModuleDependencies = {
   db: { withWriteTx<T>(fn: (tx: Database) => Promise<T>): Promise<T> };
   skills: AgentGlobalSkillService;
   storage: SkillStorage;
+  withStorageWrite<T>(write: () => Promise<T>): Promise<T>;
   sources: {
     github: SkillSourceAdapter & {
       resolveUrl(url: string, signal?: AbortSignal): Promise<SkillSourceCandidate>;
@@ -290,6 +291,29 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
     };
   }
 
+  function publishRevision<T>(
+    files: SkillPackageFiles,
+    ref: SkillRevisionRef,
+    save: (tx: Database) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    // Cache cleanup and backup must see the write before staging starts, outside the transaction.
+    return deps.withStorageWrite(async () => {
+      const handle = await deps.storage.stage(files);
+      try {
+        return await deps.db.withWriteTx(async (tx) => {
+          signal?.throwIfAborted();
+          // Publish before commit so a failed commit leaves only an orphan for reconciliation.
+          await deps.storage.publish(handle, ref);
+          return save(tx);
+        });
+      } catch (error) {
+        deps.storage.discardStaging(handle);
+        throw error;
+      }
+    });
+  }
+
   async function provision(name: BuiltInSkillName) {
     const installed = await deps.skills.findByFolderName(name);
     if (installed && installed.source !== 'builtin') return;
@@ -306,20 +330,12 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
     if (!validation.ok)
       throw new SkillsError('package-invalid', `Invalid built-in Skill package: ${name}.`);
     const record = toRecord(validation.package);
-    const handle = await deps.storage.stage(files);
-    try {
-      await deps.db.withWriteTx(async (tx) => {
-        await deps.storage.publish(handle, {
-          folderName: record.name,
-          contentHash: record.contentHash,
-        });
-        await deps.skills.saveBuiltInTx(tx, record);
-      });
-      changes.fire();
-    } catch (error) {
-      deps.storage.discardStaging(handle);
-      throw error;
-    }
+    await publishRevision(
+      files,
+      { folderName: record.name, contentHash: record.contentHash },
+      (tx) => deps.skills.saveBuiltInTx(tx, record),
+    );
+    changes.fire();
   }
 
   const module: SkillsBackend = {
@@ -477,18 +493,13 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
         changes.fire();
         return existing;
       }
-      const handle = await deps.storage.stage(files);
       try {
-        const skill = await deps.db.withWriteTx(async (tx) => {
-          signal?.throwIfAborted();
-          // Publish before the row commits: a failed commit leaves an orphan
-          // directory that reconciliation reclaims, never a row without bytes.
-          await deps.storage.publish(handle, {
-            folderName: pkg.name,
-            contentHash: pkg.contentHash,
-          });
-          return deps.skills.createTx(tx, toRecord(pkg, candidate), input.agentIds ?? []);
-        });
+        const skill = await publishRevision(
+          files,
+          { folderName: pkg.name, contentHash: pkg.contentHash },
+          (tx) => deps.skills.createTx(tx, toRecord(pkg, candidate), input.agentIds ?? []),
+          signal,
+        );
         const key = candidate.archiveMember?.key ?? candidate.candidateId;
         const group = candidateGroups.get(key);
         if (group?.candidates.get(candidate.candidateId) === candidate) {
@@ -498,8 +509,6 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
         changes.fire();
         return skill;
       } catch (error) {
-        deps.storage.discardStaging(handle);
-        // Startup reconciliation removes a revision no committed row references.
         if (isDataApiError(error) && error.code === ErrorCode.CONFLICT) {
           if (await findInstalled(candidate))
             throw new SkillsError('already-installed', 'This Skill is already installed.', {
@@ -541,23 +550,15 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
       if (pkg.contentHash === current.contentHash && deps.storage.hasRevision(current)) {
         return { outcome: 'unchanged', skill: current };
       }
-      const handle = await deps.storage.stage(files);
-      try {
-        const skill = await deps.db.withWriteTx(async (tx) => {
-          signal?.throwIfAborted();
-          await deps.storage.publish(handle, {
-            folderName: current.folderName,
-            contentHash: pkg.contentHash,
-          });
-          return deps.skills.updateRevisionTx(tx, skillId, toRecord(pkg, candidate));
-        });
-        changes.fire();
-        // The previous revision stays until reconciliation so an active turn can finish reading it.
-        return { outcome: 'updated', skill };
-      } catch (error) {
-        deps.storage.discardStaging(handle);
-        throw error;
-      }
+      const skill = await publishRevision(
+        files,
+        { folderName: current.folderName, contentHash: pkg.contentHash },
+        (tx) => deps.skills.updateRevisionTx(tx, skillId, toRecord(pkg, candidate)),
+        signal,
+      );
+      changes.fire();
+      // The previous revision stays until reconciliation so an active turn can finish reading it.
+      return { outcome: 'updated', skill };
     },
 
     async create(input, signal) {
@@ -565,20 +566,16 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
       if (await deps.skills.findByFolderName(pkg.name))
         throw new SkillsError('already-installed', 'A Skill with this name already exists.');
       signal?.throwIfAborted();
-      const handle = await deps.storage.stage(files);
       try {
-        const skill = await deps.db.withWriteTx(async (tx) => {
-          signal?.throwIfAborted();
-          await deps.storage.publish(handle, {
-            folderName: pkg.name,
-            contentHash: pkg.contentHash,
-          });
-          return deps.skills.createTx(tx, toRecord(pkg), []);
-        });
+        const skill = await publishRevision(
+          files,
+          { folderName: pkg.name, contentHash: pkg.contentHash },
+          (tx) => deps.skills.createTx(tx, toRecord(pkg), []),
+          signal,
+        );
         changes.fire();
         return skill;
       } catch (error) {
-        deps.storage.discardStaging(handle);
         if (isDataApiError(error) && error.code === ErrorCode.CONFLICT)
           throw new SkillsError('already-installed', 'A Skill with this name already exists.', {
             cause: error,
@@ -598,15 +595,11 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
 
     async adapt(input, signal) {
       const prepared = await prepareAdaptation(input, signal);
-      const handle = await deps.storage.stage(prepared.files);
-      try {
-        const skill = await deps.db.withWriteTx(async (tx) => {
-          signal?.throwIfAborted();
-          await deps.storage.publish(handle, {
-            folderName: prepared.skill.folderName,
-            contentHash: prepared.package.contentHash,
-          });
-          return deps.skills.updateRevisionTx(
+      const skill = await publishRevision(
+        prepared.files,
+        { folderName: prepared.skill.folderName, contentHash: prepared.package.contentHash },
+        (tx) =>
+          deps.skills.updateRevisionTx(
             tx,
             input.skillId,
             {
@@ -615,14 +608,11 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
               manifest: prepared.package.manifest,
             },
             input.expectedContentHash,
-          );
-        });
-        changes.fire();
-        return skill;
-      } catch (error) {
-        deps.storage.discardStaging(handle);
-        throw error;
-      }
+          ),
+        signal,
+      );
+      changes.fire();
+      return skill;
     },
 
     async uninstall(skillId) {

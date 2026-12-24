@@ -154,6 +154,39 @@ export class FileLibraryService {
     };
   }
 
+  async findActiveFileByName(
+    folderId: string | null,
+    name: string,
+  ): Promise<{ libraryFileId: string; currentEntryId: FileEntryId; mediaType: string } | null> {
+    const key = fileNameKey(name);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select({
+          libraryFileId: libraryFileTable.id,
+          currentEntryId: fileEntryTable.id,
+          mediaType: fileEntryTable.mediaType,
+        })
+        .from(libraryFileTable)
+        .innerJoin(fileEntryTable, eq(libraryFileTable.currentEntryId, fileEntryTable.id))
+        .where(
+          and(
+            isNull(libraryFileTable.deletedAt),
+            isNull(fileEntryTable.deletedAt),
+            folderId ? eq(libraryFileTable.folderId, folderId) : isNull(libraryFileTable.folderId),
+            eq(libraryFileTable.nameKey, key),
+          ),
+        )
+        .limit(1),
+    );
+    return row
+      ? {
+          libraryFileId: row.libraryFileId,
+          currentEntryId: FileEntryIdSchema.parse(row.currentEntryId),
+          mediaType: row.mediaType,
+        }
+      : null;
+  }
+
   async fileForEntry(id: string): Promise<LibraryFileRow | null> {
     const [row] = await this.dbService.withReadDb((db) =>
       db

@@ -138,6 +138,239 @@ function createModuleLoadVisitors(onModuleLoad) {
   };
 }
 
+function propertyName(node) {
+  const property = node.property ?? node.key;
+  return node.computed ? staticString(property) : (property.name ?? property.value);
+}
+
+function httpGuidance(file) {
+  if (file.startsWith('src/frontend/') || file.startsWith('src/app/'))
+    return 'Use Data API hooks for resources or useBackendModule() for workflows. See docs/references/architecture-overview.md#request-routing.';
+  if (/^src\/(shared|backend\/(data|core)|bootstrap\/preboot)\//.test(file))
+    return 'Keep network I/O in the owning backend service. Pass validated data into this layer. See docs/guides/extending.md#add-an-external-request.';
+  if (file.startsWith('src/backend/ai/agent/runtime/'))
+    return 'Use the injected transport. Bind the model client in piModelResolver.ts or account access in PiProviderAccountAdapter.ts. See src/backend/ai/README.md.';
+  return 'Use createHttpClient for finite requests or createFetchBridge for a fetch-based SDK from @/backend/services/http. See src/backend/services/http/README.md for stream owners.';
+}
+
+function directHttpVisitors(context) {
+  const { basePath, expoFetchOwners, globalFetchOwner } = context.options[0];
+  const file = toPosix(path.relative(basePath, context.filename));
+  const report = (node) => context.report({ node, message: httpGuidance(file) });
+  const isTransport = (name) => name === 'fetch' || name === 'XMLHttpRequest';
+
+  // Inspect references, not spellings. SDK adapters accept a local fetch and use typeof fetch.
+  function checkGlobal({ identifier, resolved }) {
+    if (resolved?.defs.length) return;
+    const { name, parent } = identifier;
+    if (parent.type === 'TSTypeQuery' || parent.type === 'TSQualifiedName') return;
+    if (isTransport(name)) return report(identifier);
+    if (parent.type === 'MemberExpression' && parent.object === identifier) {
+      const property = propertyName(parent);
+      if (name === 'globalThis' && property === 'fetch' && file === globalFetchOwner) return;
+      if (isTransport(property)) report(parent);
+    }
+    const pattern =
+      parent.type === 'VariableDeclarator' && parent.init === identifier
+        ? parent.id
+        : parent.type === 'AssignmentExpression' && parent.right === identifier
+          ? parent.left
+          : undefined;
+    if (pattern?.type === 'ObjectPattern') {
+      for (const property of pattern.properties) {
+        if (property.type === 'Property' && isTransport(propertyName(property))) report(property);
+      }
+    }
+  }
+
+  return {
+    ...createModuleLoadVisitors((node, source) => {
+      if (/^axios(?:\/|$)/.test(source) && !file.startsWith('src/backend/services/http/'))
+        report(node);
+      if (/^expo\/fetch(?:[./]|$)/.test(source) && !expoFetchOwners.includes(file)) report(node);
+    }),
+    Program(node) {
+      if (!/\b(?:fetch|XMLHttpRequest)\b/.test(context.sourceCode.text)) return;
+      const scope = context.sourceCode.getScope(node);
+      const names = ['fetch', 'XMLHttpRequest', 'globalThis', 'window', 'global', 'self'];
+      for (const name of names) {
+        for (const reference of scope.set.get(name)?.references ?? []) checkGlobal(reference);
+      }
+      // The configured environment may leave a host global unresolved.
+      for (const reference of scope.through) {
+        if (names.includes(reference.identifier.name)) checkGlobal(reference);
+      }
+    },
+  };
+}
+
+// Resolving a runtime by name bypasses import boundaries. Only direct, typed data dependencies
+// and the coordinator that fences Data API deletes belong in this layer.
+const dataDependencies = new Set([
+  'DbService',
+  'CacheService',
+  'PreferenceService',
+  'ResourceScopeCoordinator',
+]);
+
+function dataServiceAccess(context) {
+  const report = (node) =>
+    context.report({
+      node,
+      message:
+        'Pass workflow decisions into data services. Resolve only data dependencies through application.get().',
+    });
+  return createModuleLoadVisitors((node, source) => {
+    if (!/(?:^|\/)core\/application\/Application(?:\.[cm]?[jt]s)?$/.test(source)) return;
+    if (node.importKind === 'type' || node.exportKind === 'type' || node.type === 'TSImportType')
+      return;
+    if (node.type !== 'ImportDeclaration') return report(node);
+    for (const specifier of node.specifiers) {
+      if (specifier.importKind === 'type') continue;
+      if (specifier.imported?.name !== 'application') {
+        report(specifier);
+        continue;
+      }
+      const [binding] = context.sourceCode.getDeclaredVariables(specifier);
+      for (const { identifier } of binding?.references ?? []) {
+        const access = identifier.parent;
+        const call = access.parent;
+        if (
+          access.type !== 'MemberExpression' ||
+          access.object !== identifier ||
+          (access.computed ? staticString(access.property) : access.property.name) !== 'get' ||
+          call.type !== 'CallExpression' ||
+          call.callee !== access ||
+          !dataDependencies.has(staticString(call.arguments[0]))
+        )
+          report(identifier);
+      }
+    }
+  });
+}
+
+// Follow only the two native exports. Speech and media permissions use the same method name.
+function systemPromptVisitors(context) {
+  const { sourceCode } = context;
+  const visited = new Set();
+  const fields = new Map();
+  const fieldReads = [];
+  const fieldOwner = (node) =>
+    sourceCode.getAncestors(node).findLast((parent) => parent.type === 'ClassBody');
+  const report = (node) =>
+    context.report({
+      node,
+      message:
+        'Request system permissions through DevicePermissions or Backend.permissions to serialize prompts.',
+    });
+
+  function followBinding(target, path) {
+    if (path.length === 0) return report(target);
+    if (target.type === 'ObjectPattern') {
+      for (const property of target.properties) {
+        if (property.type === 'Property' && propertyName(property) === path[0])
+          followBinding(property.value, path.slice(1));
+      }
+    } else if (
+      target.type === 'PropertyDefinition' ||
+      (target.type === 'MemberExpression' && target.object.type === 'ThisExpression')
+    ) {
+      const owner = fieldOwner(target);
+      const name = propertyName(target);
+      if (!owner || !name) return;
+      if (!fields.has(owner)) fields.set(owner, new Map());
+      fields.get(owner).set(name, path);
+    } else if (target.type === 'Identifier') {
+      for (let scope = sourceCode.getScope(target); scope; scope = scope.upper) {
+        const binding = scope.set.get(target.name);
+        if (!binding) continue;
+        if (visited.has(binding)) return;
+        visited.add(binding);
+        for (const ref of binding.references) {
+          if (ref.isRead()) followValue(ref.identifier, path);
+        }
+        return;
+      }
+    }
+  }
+
+  function followValue(node, path) {
+    if (path.length === 0) return report(node);
+    const parent = node.parent;
+    if (
+      ['TSAsExpression', 'TSNonNullExpression', 'ChainExpression', 'AwaitExpression'].includes(
+        parent.type,
+      )
+    ) {
+      followValue(parent, path);
+    } else if (
+      parent.type === 'MemberExpression' &&
+      parent.object === node &&
+      propertyName(parent) === path[0]
+    ) {
+      followValue(parent, path.slice(1));
+    } else if (parent.type === 'PropertyDefinition' && parent.value === node) {
+      followBinding(parent, path);
+    } else if (parent.type === 'VariableDeclarator' && parent.init === node) {
+      followBinding(parent.id, path);
+    } else if (parent.type === 'AssignmentExpression' && parent.right === node) {
+      followBinding(parent.left, path);
+    } else if (parent.type === 'ReturnStatement' || parent.type === 'ArrowFunctionExpression') {
+      // A lazy native loader exposes the module to callers of the function.
+      const fn =
+        parent.type === 'ArrowFunctionExpression'
+          ? parent
+          : sourceCode
+              .getAncestors(parent)
+              .findLast((ancestor) => ancestor.type.includes('Function'));
+      if (fn?.parent.type === 'VariableDeclarator') followBinding(fn.parent.id, ['()', ...path]);
+      else if (fn?.id) followBinding(fn.id, ['()', ...path]);
+    } else if (parent.type === 'CallExpression' && parent.callee === node && path[0] === '()') {
+      followValue(parent, path.slice(1));
+    }
+  }
+
+  return {
+    ...createModuleLoadVisitors((node, source) => {
+      if (source !== 'expo-notifications' && source !== 'react-native') return;
+      const path =
+        source === 'expo-notifications'
+          ? ['requestPermissionsAsync']
+          : ['PermissionsAndroid', 'request'];
+      if (node.type === 'ImportDeclaration' && node.importKind !== 'type') {
+        for (const specifier of node.specifiers) {
+          if (specifier.importKind === 'type') continue;
+          const imported = specifier.imported?.name ?? specifier.imported?.value;
+          if (!imported || imported === 'default') followBinding(specifier.local, path);
+          else if (imported === path[0]) followBinding(specifier.local, path.slice(1));
+        }
+      } else if (
+        node.type === 'ExportNamedDeclaration' &&
+        node.exportKind !== 'type' &&
+        path.length === 1
+      ) {
+        for (const specifier of node.specifiers) {
+          if (specifier.exportKind !== 'type' && specifier.local.name === path[0])
+            report(specifier);
+        }
+      } else if (node.type === 'TSImportEqualsDeclaration') followBinding(node.id, path);
+      else if (node.type === 'CallExpression' || node.type === 'ImportExpression')
+        followValue(node, path);
+    }),
+    MemberExpression(node) {
+      if (node.object.type === 'ThisExpression' && node.parent.type === 'MemberExpression')
+        fieldReads.push(node);
+    },
+    'Program:exit'() {
+      if (!fields.size) return;
+      for (const node of fieldReads) {
+        const path = fields.get(fieldOwner(node))?.get(propertyName(node));
+        if (path) followValue(node, path);
+      }
+    },
+  };
+}
+
 const PARENT_RELATIVE_ASSETS_RE = /^\.\.\/(?:[^/]+\/)*assets\//;
 
 function resolveRelativeToRoot(resolved, basePath, resolveRoot) {
@@ -296,6 +529,32 @@ function findCaseMismatch(resolvedPath, rootDir) {
 module.exports = {
   meta: { name: 'cherry-boundaries' },
   rules: {
+    'no-direct-http': {
+      meta: {
+        type: 'problem',
+        schema: [
+          {
+            type: 'object',
+            properties: {
+              basePath: { type: 'string' },
+              expoFetchOwners: { type: 'array', items: { type: 'string' } },
+              globalFetchOwner: { type: 'string' },
+            },
+            required: ['basePath', 'expoFetchOwners', 'globalFetchOwner'],
+            additionalProperties: false,
+          },
+        ],
+      },
+      create: directHttpVisitors,
+    },
+    'data-service-access': {
+      meta: { type: 'problem', schema: [] },
+      create: dataServiceAccess,
+    },
+    'no-direct-system-prompt': {
+      meta: { type: 'problem', schema: [] },
+      create: systemPromptVisitors,
+    },
     'typed-lazy-require': {
       meta: { type: 'problem', schema: [] },
       create(context) {
@@ -464,7 +723,10 @@ module.exports = {
 
         const matchingZones = zones.filter((zone) => {
           const targets = Array.isArray(zone.target) ? zone.target : [zone.target];
-          return targets.some((target) => matchesTargetOrFrom(relFile, target));
+          return (
+            targets.some((target) => matchesTargetOrFrom(relFile, target)) &&
+            !zone.excludeTargets?.some((target) => matchesTargetOrFrom(relFile, target))
+          );
         });
 
         const resolve =

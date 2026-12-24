@@ -27,9 +27,10 @@ selection was requested, never that reading was granted. Reselection shares the 
 permission queue with ordinary system requests.
 
 Each authorization sheet uses an explicitly retained, visible app view controller as its presenter.
-The native request waits for the sheet to finish dismissing, including on errors, before starting
-another health sheet or releasing the application permission queue. HealthKit's authorization
-callback alone does not mean its presentation has finished.
+The permission queue waits for the HealthKit decision without a deadline. After the callback,
+including on errors, the native request waits up to two seconds for that sheet to disappear.
+A replacement view controller does not extend the wait. A stalled dismissal ends the batch with
+an error and releases the presenter. A completed record selection still counts as requested.
 The module explicitly links HealthKitUI, which implements the HealthKit store's presenter property.
 
 The workout overview uses a bounded, newest-first sample query and preserves absent distance

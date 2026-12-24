@@ -17,6 +17,7 @@ import {
   createPiContextCheckpoint,
   createWorkingPiEntries,
   fitWorkingPiEntries,
+  isPiContextCheckpointCompatible,
   MAX_PI_CONTEXT_CHECKPOINT_BYTES,
 } from '../piWorkingHistory';
 
@@ -402,6 +403,42 @@ test('checkpoint reconstruction leaves already-materialized quote envelopes byte
   const entries = createWorkingPiEntries(input, model);
   expect(entries[1]?.model?.[0]).toMatchObject({ content: text });
   expect(JSON.stringify(entries).match(/> Snapshot/g)).toHaveLength(1);
+});
+
+test('checkpoints record raw promptMode and stay isolated across managed/raw boundaries', () => {
+  const managed = createPiContextCheckpoint('turn-1', [
+    { role: 'user', content: 'Managed turn', timestamp: 0 },
+  ])!;
+  const raw = createPiContextCheckpoint(
+    'turn-1',
+    [{ role: 'user', content: 'Pure turn', timestamp: 0 }],
+    { promptMode: 'raw' },
+  )!;
+
+  expect(isPiContextCheckpointCompatible(managed, 'managed')).toBe(true);
+  expect(isPiContextCheckpointCompatible(managed, 'raw')).toBe(false);
+  expect(isPiContextCheckpointCompatible(raw, 'raw')).toBe(true);
+  expect(isPiContextCheckpointCompatible(raw, 'managed')).toBe(false);
+  expect(
+    isPiContextCheckpointCompatible(
+      {
+        version: 1,
+        anchorTurnId: 'turn-1',
+        payload: { kind: PI_CONTEXT_CHECKPOINT_KIND, summary: 'legacy' },
+      },
+      'raw',
+    ),
+  ).toBe(false);
+  expect(
+    isPiContextCheckpointCompatible(
+      {
+        version: 1,
+        anchorTurnId: 'turn-1',
+        payload: { kind: PI_CONTEXT_CHECKPOINT_KIND, summary: 'legacy' },
+      },
+      'managed',
+    ),
+  ).toBe(true);
 });
 
 describe('fitWorkingPiEntries', () => {

@@ -1,4 +1,11 @@
+import type { IosTabTransitionMode } from '@cherrystudio/ui/layout';
+
+import { CHAT_ROOT_ROUTE_NAMES } from '../navRouteManifest';
 import type { NavigationShellMode } from '../state';
+
+export type { IosTabTransitionMode };
+
+const CHAT_ROOT_ROUTE_SET: ReadonlySet<string> = new Set(CHAT_ROOT_ROUTE_NAMES);
 
 export type IosTabEdgeBackMode =
   | { kind: 'disabled' }
@@ -23,6 +30,7 @@ export type ResolveIosTabEdgeBackInput = {
   focusedRoute: EdgeBackRouteLike | undefined;
   hasLocalEdgeBack: boolean;
   history: readonly { key?: string; type: string }[] | undefined;
+  isMiniAppsHubPinned?: boolean;
   isShellNavVisible: boolean;
   routes: readonly EdgeBackRouteLike[];
   shellMode: NavigationShellMode;
@@ -42,6 +50,26 @@ function isStackLikeState(nested: unknown): nested is NestedStackLike & {
 }
 
 /**
+ * Distinguishes the Mini Apps Hub (`index`) from pinned mini-app runners (`pinned/[appId]`)
+ * when they share the `mini-apps` stack route.
+ */
+function isRoutePinnedInDock(
+  route: EdgeBackRouteLike,
+  dockStackRoutes: ReadonlySet<string>,
+  isMiniAppsHubPinned: boolean,
+): boolean {
+  if (route.name !== 'mini-apps') {
+    return dockStackRoutes.has(route.name);
+  }
+  const nested = isStackLikeState(route.state) ? route.state : undefined;
+  const topName = nested
+    ? nested.routes[nested.index ?? nested.routes.length - 1]?.name
+    : undefined;
+  if (topName === 'pinned/[appId]') return true;
+  return isMiniAppsHubPinned;
+}
+
+/**
  * Resolves whether a leading-edge swipe on the active iOS tab should handle a local back layer,
  * pop back in tab history (optionally revealing More underneath), or stay disabled so the drawer
  * or nested native Stack keeps the gesture.
@@ -51,6 +79,7 @@ export function resolveIosTabEdgeBack({
   focusedRoute,
   hasLocalEdgeBack,
   history,
+  isMiniAppsHubPinned,
   isShellNavVisible,
   routes,
   shellMode,
@@ -59,6 +88,8 @@ export function resolveIosTabEdgeBack({
   if (!focusedRoute) return { kind: 'disabled' };
   if (hasLocalEdgeBack) return { kind: 'local-handler' };
 
+  const hubPinned = isMiniAppsHubPinned ?? dockStackRoutes.has('mini-apps');
+  const isFocusedPinned = isRoutePinnedInDock(focusedRoute, dockStackRoutes, hubPinned);
   const nested = isStackLikeState(focusedRoute.state) ? focusedRoute.state : undefined;
   const nestedIndex = nested ? (nested.index ?? nested.routes.length - 1) : 0;
   const nestedTopRoute = nested?.routes[nestedIndex];
@@ -71,7 +102,8 @@ export function resolveIosTabEdgeBack({
     nestedIndex === 0 &&
     nestedTopRoute != null &&
     nestedTopRoute.name !== 'index' &&
-    !(focusedRoute.name === '(chat)' && nestedTopRoute.name === 'remote');
+    !(focusedRoute.name === 'mini-apps' && nestedTopRoute.name === 'pinned/[appId]') &&
+    !(focusedRoute.name === '(chat)' && CHAT_ROOT_ROUTE_SET.has(nestedTopRoute.name ?? ''));
 
   const routeHistory = (history ?? []).filter(
     (item): item is { key: string; type: 'route' } =>
@@ -88,7 +120,7 @@ export function resolveIosTabEdgeBack({
     prev.name === 'more' &&
     visitedKeys.has(prev.key) &&
     focusedRoute.name !== 'more' &&
-    !dockStackRoutes.has(focusedRoute.name)
+    !isFocusedPinned
       ? prev.key
       : null;
 
@@ -101,7 +133,7 @@ export function resolveIosTabEdgeBack({
   if (
     shellMode !== 'wide-rail' &&
     isShellNavVisible &&
-    !dockStackRoutes.has(focusedRoute.name) &&
+    !isFocusedPinned &&
     nestedIndex === 0 &&
     previousRoute != null
   ) {
@@ -109,4 +141,55 @@ export function resolveIosTabEdgeBack({
   }
 
   return { kind: 'disabled' };
+}
+
+export type ResolveIosTabTransitionModeInput = {
+  dockStackRoutes: ReadonlySet<string>;
+  fromRoute: EdgeBackRouteLike | undefined;
+  isMiniAppsHubPinned?: boolean;
+  moreStackRoute: string;
+  shellMode: NavigationShellMode;
+  toRoute: EdgeBackRouteLike | undefined;
+  updatedFromState?: unknown;
+};
+
+/**
+ * Resolves the visual transition when switching between tabs in `IosTabDeck`.
+ * Returns `'instant'` whenever the exiting tab's nested stack was synchronously mutated (e.g.
+ * `restoreCrossTabEntryStack` / `resetNestedStackToRoot` on `GO_BACK`) so `RNSScreenStack`
+ * cannot run a competing native pop animation while exiting. Unpinned modules pushed from or
+ * popped back to More use horizontal slides; peer switches and wide-rail mode use cross-fade.
+ */
+export function resolveIosTabTransitionMode({
+  dockStackRoutes,
+  fromRoute,
+  isMiniAppsHubPinned,
+  moreStackRoute,
+  shellMode,
+  toRoute,
+  updatedFromState,
+}: ResolveIosTabTransitionModeInput): IosTabTransitionMode {
+  if (!fromRoute || !toRoute || fromRoute.key === toRoute.key) {
+    return 'fade';
+  }
+  if (updatedFromState !== undefined && updatedFromState !== fromRoute.state) {
+    return 'instant';
+  }
+  if (shellMode === 'wide-rail') {
+    return 'fade';
+  }
+  const hubPinned = isMiniAppsHubPinned ?? dockStackRoutes.has('mini-apps');
+  if (
+    fromRoute.name === moreStackRoute &&
+    !isRoutePinnedInDock(toRoute, dockStackRoutes, hubPinned)
+  ) {
+    return 'push';
+  }
+  if (
+    toRoute.name === moreStackRoute &&
+    !isRoutePinnedInDock(fromRoute, dockStackRoutes, hubPinned)
+  ) {
+    return 'pop';
+  }
+  return 'fade';
 }

@@ -70,6 +70,7 @@ export function DrawerPressable({
                 pressSurface.list.itemRadiusClassName,
                 pressed && 'bg-sidebar-accent',
               )}
+              collapsable={false}
             >
               {children as ReactNode}
             </View>

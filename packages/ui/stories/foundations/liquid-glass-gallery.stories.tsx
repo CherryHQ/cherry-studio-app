@@ -11,8 +11,12 @@ import {
   ButtonGroup,
   type ButtonStatusValue,
   RollingNumber,
+  SearchField,
   SlideToConfirm,
   type SlideToConfirmState,
+  Slider,
+  Surface,
+  Switch,
   Tabs,
 } from '@cherrystudio/ui/components';
 import type { Meta, StoryObj } from '@storybook/react-native';
@@ -67,6 +71,9 @@ function GalleryContent() {
   const [tokens, setTokens] = useState(1284);
   const [buttonStatus, setButtonStatus] = useState<ButtonStatusValue>('idle');
   const [slideState, setSlideState] = useState<SlideToConfirmState>('idle');
+  const [lensSwitch, setLensSwitch] = useState(true);
+  const [lensSlider, setLensSlider] = useState(64);
+  const [glassQuery, setGlassQuery] = useState('');
 
   const cycleButtonStatus = () => {
     const next = statusCycle[(statusCycle.indexOf(buttonStatus) + 1) % statusCycle.length];
@@ -268,6 +275,67 @@ function GalleryContent() {
             value={dockTab}
           />
         </View>
+      </Group>
+
+      <Group
+        hint="Surface material tiers (frosted / clear / tinted) grouped with Surface.Group (native GlassContainer on iOS 26+)."
+        title="8. Surface Materials & Group"
+      >
+        <Surface.Group className="flex-row flex-wrap items-center gap-2.5" spacing={8}>
+          <Surface interactive material="frosted" shape="pill" tone="chrome">
+            <View className="h-10 justify-center px-3.5">
+              <Text className="font-medium text-xs text-foreground">Frosted</Text>
+            </View>
+          </Surface>
+          <Surface interactive material="clear" shape="pill" tone="chrome">
+            <View className="h-10 justify-center px-3.5">
+              <Text className="font-medium text-xs text-foreground">Clear Lens</Text>
+            </View>
+          </Surface>
+          <Surface interactive material="tinted" shape="pill" tone="chrome">
+            <View className="h-10 justify-center px-3.5">
+              <Text className="font-medium text-xs text-foreground">Tinted</Text>
+            </View>
+          </Surface>
+        </Surface.Group>
+      </Group>
+
+      <Group
+        hint="Android Switch & Slider bloom into transient clear Skia lenses during interaction; iOS 26+ uses native SwiftUI Liquid Glass."
+        title="9. Switch & Slider Lenses"
+      >
+        <View className="gap-4 rounded-2xl border border-border bg-card p-4 border-continuous">
+          <View className="flex-row items-center justify-between">
+            <Text className="text-sm text-foreground">Interactive refraction switch</Text>
+            <Switch
+              accessibilityLabel="Interactive refraction switch"
+              onValueChange={setLensSwitch}
+              value={lensSwitch}
+            />
+          </View>
+          <Slider
+            accessibilityLabel="Interactive refraction slider"
+            max={100}
+            min={0}
+            onValueChange={setLensSlider}
+            step={1}
+            value={lensSlider}
+          />
+        </View>
+      </Group>
+
+      <Group
+        hint="Optional glass SearchField capsule with animated clear droplet reveal."
+        title="10. SearchField (glass)"
+      >
+        <SearchField
+          accessibilityLabel="Search glass demo"
+          clearAccessibilityLabel="Clear search"
+          onChangeText={setGlassQuery}
+          placeholder="Search commands, models..."
+          value={glassQuery}
+          variant="glass"
+        />
       </Group>
     </View>
   );

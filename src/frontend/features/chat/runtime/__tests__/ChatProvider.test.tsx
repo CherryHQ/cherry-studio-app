@@ -29,6 +29,7 @@ import { localImageResult } from '../localImageResult';
 const mockCancelTurn = jest.fn(async () => undefined);
 const mockDispose = jest.fn();
 const mockInvalidateQueries = jest.fn();
+const mockSetQueryData = jest.fn();
 const mockPauseObservedSessions = jest.fn();
 const mockResumeObservedSessions = jest.fn();
 const mockReplace = jest.fn();
@@ -69,7 +70,10 @@ const mockSubscribe = jest.fn((_sessionId: string, listener: () => void) => {
 
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual<typeof import('@tanstack/react-query')>('@tanstack/react-query'),
-  useQueryClient: jest.fn(() => ({ invalidateQueries: mockInvalidateQueries })),
+  useQueryClient: jest.fn(() => ({
+    invalidateQueries: mockInvalidateQueries,
+    setQueryData: mockSetQueryData,
+  })),
 }));
 
 jest.mock('expo-router', () => ({
@@ -1606,6 +1610,94 @@ describe('ChatProvider Draft handoff', () => {
     expect(mockReplace).not.toHaveBeenCalled();
     expect(cacheService.getPersist('chat.interrupted_session_id')).toBe('different-session');
     expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ['agent-sessions'] });
+  });
+
+  it('seeds the session detail cache before draft handoff so the header keeps the agent on frame 0', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    jest.mocked(useQueryClient).mockReturnValueOnce(queryClient);
+    let cachedAtHandoff: unknown;
+    mockStartSession.mockImplementationOnce(async (input) => ({
+      activeNodeId: null,
+      agentId: input.agentId,
+      createdAt: '2026-09-01T00:00:00.000Z',
+      forkBoundaryMessageId: null,
+      forkedFromSessionId: null,
+      id: input.sessionId,
+      isNameManuallyEdited: false,
+      name: '',
+      updatedAt: '2026-09-01T00:00:05.000Z',
+    }));
+    mockSetParams.mockImplementationOnce((params: { sessionId?: string }) => {
+      if (params.sessionId) {
+        cachedAtHandoff = queryClient.getQueryData(
+          queryKeys.agentSessions.detail(params.sessionId),
+        );
+      }
+    });
+
+    try {
+      act(() => {
+        renderer = create(<Harness />);
+      });
+      await act(async () => {
+        await currentControls().sendMessage({ parts: [{ type: 'text', text: 'Hello' }] });
+      });
+
+      const { sessionId } = mockStartSession.mock.calls[0][0];
+      expect(cachedAtHandoff).toEqual(
+        expect.objectContaining({
+          agentId: 'agent-1',
+          id: sessionId,
+          lastActivityAt: '2026-09-01T00:00:05.000Z',
+        }),
+      );
+      // Seeded detail must be immediately stale so authoritative server fields (e.g. lastActivityAt) load.
+      expect(
+        queryClient.getQueryState(queryKeys.agentSessions.detail(sessionId))?.dataUpdatedAt,
+      ).toBe(0);
+    } finally {
+      queryClient.clear();
+    }
+  });
+
+  it('keeps isBusy true and targets the primary answer on cancel while a handed-off new session observes', async () => {
+    mockStartSession.mockImplementationOnce(async (input) => ({
+      agentId: input.agentId,
+      createdAt: '2026-09-01T00:00:00.000Z',
+      id: input.sessionId,
+      updatedAt: '2026-09-01T00:00:00.000Z',
+    }));
+    act(() => {
+      renderer = create(<Harness />);
+    });
+    await act(async () => {
+      await currentControls().sendMessage({
+        parts: [{ type: 'text', text: 'Hello' }],
+        additionalModelIds: ['provider::model-b'],
+      });
+    });
+
+    const { assistantMessageId, sessionId } = mockStartSession.mock.calls[0][0];
+    mockChatState.status = 'observing';
+    mockChatState.activeTurn = null;
+    act(() => {
+      renderer?.update(<Harness sessionId={sessionId} />);
+    });
+
+    expect(currentControls().isBusy).toBe(true);
+    expect(currentControls().canSend).toBe(false);
+
+    await act(async () => {
+      await currentControls().cancel();
+    });
+    expect(mockCancelTurn).toHaveBeenCalledWith(sessionId, assistantMessageId);
+
+    act(() => {
+      mockChatState.status = 'ready';
+      for (const listener of mockChatListeners) listener();
+    });
+
+    expect(currentControls().isBusy).toBe(false);
   });
 });
 

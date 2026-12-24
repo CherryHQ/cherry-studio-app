@@ -3,6 +3,7 @@ import { KeyboardController, KeyboardEvents } from 'react-native-keyboard-contro
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { easing } from '../../../motion';
+import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../../utils/press-surface';
 import { popoverCloseMotion, popoverOpenMotion } from '../menu-motion';
 import { PopoverMenu } from '../popover-menu/popover-menu';
@@ -57,6 +58,11 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View: MockView },
     Easing: { bezier: (...args: number[]) => ({ bezier: args }), linear: 'linear' },
+    interpolate: (value: number, input: number[], output: number[]) => {
+      const span = input[1] - input[0];
+      const ratio = span === 0 ? 0 : (value - input[0]) / span;
+      return output[0] + (output[1] - output[0]) * ratio;
+    },
     useAnimatedStyle: (factory: () => object) => factory(),
   };
 });
@@ -240,11 +246,14 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
       testID: 'menu-header',
     });
     for (const target of [headerButton, rowSub]) {
-      const surfaceClasses = shouldUseNativePresses
-        ? String(target.props.children({ pressed: true }).props.className)
-        : String(target.props.className);
+      const surface = shouldUseNativePresses ? target.props.children({ pressed: true }) : target;
+      const surfaceClasses = String(surface.props.className);
       expect(surfaceClasses).toContain('rounded-2xl');
       expect(surfaceClasses).toContain('border-continuous');
+      if (shouldUseNativePresses) {
+        expect(target.props.children({ pressed: false }).props.collapsable).toBe(false);
+        expect(surface.props.collapsable).toBe(false);
+      }
     }
 
     act(() => {
@@ -509,5 +518,89 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     act(() => showListener?.(KeyboardController.state()));
     expect(renderer!.root.findAllByProps({ testID: 'account-popover' })).toHaveLength(0);
     expect(remove).toHaveBeenCalledTimes(2);
+  });
+
+  it('wraps the popover trigger in GestureTouchBarrier', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+
+    act(() => {
+      renderer = create(
+        <PopoverMenu
+          items={[{ id: 'sub', label: 'Subscription', onPress: jest.fn(), testID: 'row-sub' }]}
+          menuTestID="account-popover"
+          testID="avatar-trigger"
+        >
+          <View />
+        </PopoverMenu>,
+      );
+    });
+
+    const barrier = renderer!.root.findByType(GestureTouchBarrier);
+    expect(barrier.findByType('AnchoredTriggerMock' as never).props.testID).toBe('avatar-trigger');
+  });
+
+  it('uses AnchoredMenuSurface with default expanding overshoot motion on Android without waiting for onShow', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const onHeaderPress = jest.fn();
+    const onSubPress = jest.fn();
+
+    act(() => {
+      renderer = create(
+        <PopoverMenu
+          header={<Text>Profile Header</Text>}
+          headerTestID="menu-header"
+          items={[
+            {
+              id: 'sub',
+              label: 'Subscription',
+              onPress: onSubPress,
+              testID: 'row-sub',
+            },
+          ]}
+          menuTestID="account-popover"
+          onHeaderPress={onHeaderPress}
+          preferredAlign="start"
+          preferredPlacement="above"
+          preferredWidth={256}
+          testID="avatar-trigger"
+        >
+          <View />
+        </PopoverMenu>,
+      );
+    });
+
+    act(() => {
+      renderer!.root.findByType('AnchoredTriggerMock' as never).props.onPress();
+    });
+
+    // Mounts the expanding menu panel immediately without iOS GlassView's deferred onShow gate.
+    expect(renderer!.root.findByProps({ role: 'menu' })).toBeTruthy();
+    expect(mockUseMenuMotionCalls.at(-1)).toEqual({
+      isOpen: true,
+      isMeasured: false,
+      motion: undefined,
+    });
+
+    // Only one ScrollView (owned by MenuPanel), never a nested ScrollView.
+    expect(renderer!.root.findAllByType(ScrollView)).toHaveLength(1);
+    expect(renderer!.root.findByType(ScrollView).props.contentContainerClassName).toContain(
+      pressSurface.menu.containerPaddingClassName,
+    );
+
+    const headerButton = renderer!.root.findByProps({
+      accessibilityRole: 'button',
+      testID: 'menu-header',
+    });
+    const rowSub = renderer!.root.findByProps({ accessibilityRole: 'menuitem', testID: 'row-sub' });
+    for (const target of [headerButton, rowSub]) {
+      const surface = shouldUseNativePresses ? target.props.children({ pressed: true }) : target;
+      expect(String(surface.props.className)).toContain('rounded-2xl');
+      expect(String(surface.props.className)).toContain('border-continuous');
+    }
+
+    act(() => {
+      headerButton.props.onPress();
+    });
+    expect(onHeaderPress).toHaveBeenCalledTimes(1);
   });
 });

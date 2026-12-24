@@ -13,6 +13,7 @@ export type MorphSlotProps = {
   className?: string;
   style?: StyleProp<ViewStyle>;
   animated?: boolean;
+  variant?: 'fade-scale' | 'glass-swap';
 };
 
 export function MorphSlot({
@@ -22,6 +23,7 @@ export function MorphSlot({
   className,
   slotKey,
   style,
+  variant = 'fade-scale',
 }: MorphSlotProps) {
   const reducedMotion = useLiveReducedMotion();
   const shouldAnimate = animated && !reducedMotion;
@@ -43,7 +45,7 @@ export function MorphSlot({
       style={style}
     >
       <LayoutAnimationConfig key={previous.boundaryKey} skipEntering skipExiting>
-        <Animated.View key={slotKey} {...getPresenceMotion('fade-scale', !shouldAnimate)}>
+        <Animated.View key={slotKey} {...getPresenceMotion(variant, !shouldAnimate)}>
           {children}
         </Animated.View>
       </LayoutAnimationConfig>

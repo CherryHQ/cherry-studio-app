@@ -17,6 +17,9 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.plus
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -49,8 +52,9 @@ class VoiceInputModule : Module() {
   private var playbackId: String? = null
   private val lock = Any()
   private var transcription: SystemAudioTranscription? = null
-  private var capture: VoiceCapture? = null
+  @Volatile private var capture: VoiceCapture? = null
   @Volatile private var duplexAudio: DuplexAudioEngine? = null
+  @Volatile private var backgrounded = false
 
   override fun definition() = ModuleDefinition {
     Name("VoiceInput")
@@ -175,42 +179,50 @@ class VoiceInputModule : Module() {
       if (transcription?.id == id) transcription?.cancel()
     }.runOnQueue(Queues.MAIN)
 
+    // The three JS commands are ordered even when a stop must wait for a WAV header.
+    val captureQueue = appContext.backgroundCoroutineScope + Dispatchers.IO.limitedParallelism(1)
     AsyncFunction("start") { id: String ->
+      val context = requireNotNull(appContext.reactContext)
+      val directory = File(context.cacheDir, "VoiceInput")
+      val next = VoiceCapture(id, File(directory, "${UUID.randomUUID()}.wav")) { event, body ->
+        if (event == "finished") synchronized(lock) {
+          if (capture?.id == id) capture = null
+        }
+        sendEvent(event, body)
+      }
       synchronized(lock) {
         check(capture == null && duplexAudio == null) { "Voice capture is busy" }
-        val context = requireNotNull(appContext.reactContext)
+        capture = next
+      }
+      try {
+        check(!backgrounded) { "Voice capture was interrupted" }
         check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
           "Microphone permission required"
         }
-        val directory = File(context.cacheDir, "VoiceInput")
         check(directory.isDirectory || directory.mkdirs()) { "Recording storage unavailable" }
         directory.listFiles()?.forEach { it.delete() }
-        val next = VoiceCapture(id, File(directory, "${UUID.randomUUID()}.wav")) { event, body ->
-          if (event == "finished") synchronized(lock) {
-            if (capture?.id == id) capture = null
-          }
-          sendEvent(event, body)
-        }
-        capture = next
-        try { next.start() } catch (error: Exception) {
-          capture = null
-          next.cancel()
-          throw error
-        }
+        next.start()
+      } catch (error: Exception) {
+        capture = null
+        next.cancel()
+        throw error
       }
-    }
+    }.runOnQueue(captureQueue)
 
     AsyncFunction("stop") { id: String ->
-      synchronized(lock) { capture?.takeIf { it.id == id } }?.stop()
-    }
+      capture?.takeIf { it.id == id }?.stop()
+    }.runOnQueue(captureQueue)
     AsyncFunction("cancel") { id: String ->
-      synchronized(lock) { capture?.takeIf { it.id == id } }?.cancel()
-    }
+      capture?.takeIf { it.id == id }?.cancel()
+    }.runOnQueue(captureQueue)
+    OnActivityEntersForeground { backgrounded = false }
     OnActivityEntersBackground {
-      synchronized(lock) { capture }?.interrupt()
+      backgrounded = true
+      capture?.interrupt()
     }
     OnDestroy {
-      synchronized(lock) { capture }?.cancel()
+      backgrounded = true
+      capture?.interrupt(cancel = true)
       Handler(Looper.getMainLooper()).post {
         runCatching { stopDuplexAudio() }.onFailure { Log.w("VoiceInput", "Duplex audio cleanup failed", it) }
         playbackId?.let { SpeechPlaybackService.end(it) }
@@ -239,10 +251,11 @@ private class VoiceCapture(
   @Volatile private var running = true
   @Volatile private var cancelled = false
   @Volatile private var interrupted = false
-  private var recorder: AudioRecord? = null
+  @Volatile private var recorder: AudioRecord? = null
   private var worker: Thread? = null
 
   fun start() {
+    check(running) { "Voice capture was interrupted" }
     val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
     check(minimum > 0) { "PCM recording is unavailable" }
     val audio = AudioRecord(
@@ -251,6 +264,7 @@ private class VoiceCapture(
     )
     recorder = audio
     check(audio.state == AudioRecord.STATE_INITIALIZED) { "PCM recorder initialization failed" }
+    check(running) { "Voice capture was interrupted" }
     audio.startRecording()
     check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not start" }
     worker = Thread({ record(audio) }, "CherryVoiceInput").also { it.start() }
@@ -296,9 +310,7 @@ private class VoiceCapture(
       failure = "recording-failed"
     } finally {
       running = false
-      runCatching { audio.stop() }
-      audio.release()
-      recorder = null
+      stopRecorder(release = true)
       if (cancelled || interrupted || failure != null || samplesWritten == 0) {
         file.delete()
         emit("finished", mapOf("id" to id, "error" to (if (cancelled) "cancelled" else if (interrupted) "interrupted" else failure ?: "no-speech")))
@@ -310,22 +322,32 @@ private class VoiceCapture(
 
   fun stop() {
     running = false
-    runCatching { recorder?.stop() }
+    stopRecorder()
     worker?.join()
   }
 
-  fun interrupt() {
-    interrupted = true
-    stop()
+  // Activity callbacks must not wait for AudioRecord, the file writer, or its finished event.
+  // Module destruction also cancels the Expo scope, so the unblock must survive that scope.
+  fun interrupt(cancel: Boolean = false) {
+    if (cancel) cancelled = true else interrupted = true
+    running = false
+    Dispatchers.IO.asExecutor().execute { stopRecorder() }
+  }
+
+  @Synchronized
+  private fun stopRecorder(release: Boolean = false) {
+    val audio = recorder ?: return
+    runCatching { audio.stop() }
+    if (release) {
+      audio.release()
+      recorder = null
+    }
   }
 
   fun cancel() {
     cancelled = true
     stop()
-    if (worker == null) {
-      recorder?.release()
-      recorder = null
-    }
+    if (worker == null) stopRecorder(release = true)
     file.delete()
   }
 }

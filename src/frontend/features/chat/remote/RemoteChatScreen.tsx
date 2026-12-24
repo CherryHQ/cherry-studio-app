@@ -21,8 +21,10 @@ import {
   useResolvedConversationAgent,
 } from '@/frontend/appShell/conversation';
 import {
+  type RemoteConversationSource,
   remoteDraftKey,
   useConversation,
+  useRemoteAgentAvatarUri,
   useRemoteConversationSource,
 } from '@/frontend/appShell/conversation/remote';
 import { MainHeaderView } from '@/frontend/appShell/header';
@@ -32,7 +34,8 @@ import {
   type RemoteChatTarget,
 } from '@/frontend/appShell/navigation/chat';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
-import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
+import { type AgentPickerItem, AgentPickerSheet } from '@/frontend/components/AgentPicker';
+import { AgentAvatar } from '@/frontend/components/Avatar';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { RemoteConversationBody, useRemoteConversation } from './RemoteConversationBody';
@@ -99,6 +102,36 @@ function UnresolvedRemoteHeader(props: {
   return <MainHeaderView {...props} />;
 }
 
+function RemoteAgentPickerAvatar({
+  agent,
+  enabled,
+  source,
+  size,
+}: {
+  agent: AgentPickerItem;
+  enabled: boolean;
+  source: RemoteConversationSource;
+  size: number;
+}) {
+  // Pass source.state explicitly because BottomSheet portals outside ConversationSourceBoundary,
+  // and pause reads while the retained sheet is dismissed so queued picker reads never starve chat.
+  const remoteAvatarUri = useRemoteAgentAvatarUri(
+    agent.remoteAvatar,
+    source.catalog,
+    source.state,
+    enabled,
+  );
+  return (
+    <AgentAvatar
+      avatar={agent.avatar}
+      emoji={agent.emoji}
+      name={agent.name}
+      size={size}
+      uri={remoteAvatarUri ?? agent.avatarUri}
+    />
+  );
+}
+
 const HeaderContext = createContext<{
   agent?: AgentSummary;
   agents: ComponentProps<typeof AgentPickerSheet>['catalog'];
@@ -111,6 +144,19 @@ function RemoteHeader(props: {
   selection?: { selectedCount: number; onExit(): void };
 }) {
   const { agent, agents, navigation } = use(HeaderContext)!;
+  const source = useRemoteConversationSource();
+  const remoteAvatarUri = useRemoteAgentAvatarUri(
+    agent?.remoteAvatar,
+    source.catalog,
+    source.state,
+  );
+  const headerAgent = useMemo(
+    () =>
+      agent && remoteAvatarUri && agent.avatarUri !== remoteAvatarUri
+        ? { ...agent, avatarUri: remoteAvatarUri }
+        : agent,
+    [agent, remoteAvatarUri],
+  );
   const [pickerOpen, setPickerOpen] = useState(false);
   const agentId = agent?.id;
   const handleNewChat = useCallback(() => {
@@ -120,12 +166,18 @@ function RemoteHeader(props: {
     Keyboard.dismiss();
     setPickerOpen(true);
   }, []);
-  if (!navigation) return <MainHeaderView {...props} agent={agent} />;
+  const renderPickerAvatar = useCallback(
+    (item: AgentPickerItem, size: number) => (
+      <RemoteAgentPickerAvatar agent={item} enabled={pickerOpen} source={source} size={size} />
+    ),
+    [pickerOpen, source],
+  );
+  if (!navigation) return <MainHeaderView {...props} agent={headerAgent} />;
   return (
     <>
       <MainHeaderView
         {...props}
-        agent={agent}
+        agent={headerAgent}
         onNewChat={handleNewChat}
         onAgentPress={handleAgentPress}
       />
@@ -136,6 +188,7 @@ function RemoteHeader(props: {
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         onSelect={navigation.selectAgent}
+        renderAvatar={renderPickerAvatar}
       />
     </>
   );
@@ -155,17 +208,25 @@ type RemoteChatSessionProps = { opened: ReturnType<typeof useConversation> } & (
   | { target: RemoteChatTarget & { sessionId: string }; navigation?: never }
 );
 
-export function RemoteChatSession({ target, opened, navigation }: RemoteChatSessionProps) {
+function RemoteChatNotificationObserver({
+  connectionId,
+  sessionId,
+}: {
+  connectionId?: string;
+  sessionId?: string;
+}) {
   const sidebarPresence = useSidebarPresence();
+  useBackgroundTaskNotifications(
+    connectionId && sessionId ? { kind: 'remote-chat', connectionId, sessionId } : undefined,
+    sidebarPresence !== 'open',
+  );
+  return null;
+}
+
+export function RemoteChatSession({ target, opened, navigation }: RemoteChatSessionProps) {
   const source = useRemoteConversationSource();
   const connectionId = source.ref.connectionId;
   const conversation = useRemoteConversation(opened);
-  useBackgroundTaskNotifications(
-    connectionId && target.sessionId
-      ? { kind: 'remote-chat', connectionId, sessionId: target.sessionId }
-      : undefined,
-    sidebarPresence !== 'open',
-  );
   const { agent, agents } = useResolvedConversationAgent(
     conversation.snapshot.agentId ?? target.agentId,
     !target.sessionId,
@@ -203,6 +264,7 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
   );
   return (
     <HeaderContext value={header}>
+      <RemoteChatNotificationObserver connectionId={connectionId} sessionId={target.sessionId} />
       <RemoteConversationBody
         {...conversation}
         source={source}

@@ -379,3 +379,29 @@ describe('enterprise backups', () => {
     }
   });
 });
+
+test('restores private MiniApp data while discarding permissions bound to the previous device', async () => {
+  const { raw, adapter } = database();
+  try {
+    raw.exec(`
+      INSERT INTO mini_app (app_id, name, url, order_key, created_at, updated_at)
+        VALUES ('app', 'Notes', 'cherry-miniapp://app/index.html', 'a0', 1, 1);
+      INSERT INTO mini_app_grant (id, app_id, permission, granted_version, created_at, updated_at) VALUES
+        ('1', 'app', 'db.read', '1.0.0', 1, 1),
+        ('2', 'app', 'voice.dictate', '1.0.0', 1, 1),
+        ('3', 'app', 'host.mcp', '1.0.0', 1, 1),
+        ('4', 'app', 'ai.chat', '1.0.0', 1, 1);
+      INSERT INTO mini_app_record (app_id, collection, id, data, created_at, updated_at)
+        VALUES ('app', 'notes', 'note', '{"text":"keep"}', 1, 1);
+    `);
+    await restoreDeviceState(adapter, []);
+    expect(raw.prepare('SELECT permission FROM mini_app_grant').all()).toEqual([
+      { permission: 'db.read' },
+    ]);
+    expect(raw.prepare('SELECT data FROM mini_app_record').get()).toEqual({
+      data: '{"text":"keep"}',
+    });
+  } finally {
+    raw.close();
+  }
+});

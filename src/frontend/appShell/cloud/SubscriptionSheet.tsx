@@ -26,6 +26,8 @@ import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
+  offerBadge?: string;
+  canResumePendingOrder?: boolean;
   checkoutScopeKey?: string;
   checkoutPanel?: {
     title: string;
@@ -51,7 +53,7 @@ export type SubscriptionSheetActionProps = Readonly<{
   onWebCheckout?: () => void;
 }>;
 
-type SubscriptionSheetProps = {
+export type SubscriptionSheetProps = {
   onClose: () => void;
   request: SubscriptionSheetRequest | null;
   summary: CloudSubscriptionSummary;
@@ -62,61 +64,10 @@ type SubscriptionSheetProps = {
     | ((plan: CloudPlanSummary | undefined) => SubscriptionSheetActionProps);
 };
 
-export function SubscriptionSheet({
-  onClose,
-  request,
-  summary,
-  selectedPlanId: controlledPlanId,
-  onSelectPlan,
-  actionProps: providedActions,
-}: SubscriptionSheetProps) {
-  const { t, i18n } = useTranslation();
-  const [entry, setEntry] = useState({
-    request,
-    planId: request?.planId,
-    agreed: Boolean(request?.agreed),
-  });
-  if (entry.request !== request) {
-    setEntry({ request, planId: request?.planId, agreed: Boolean(request?.agreed) });
-  }
-
-  const { activePlan, availablePaidPlans, featuredAvailablePlan, isSubscribed } = summary;
-  const selectedPlan =
-    availablePaidPlans.find((plan) => plan.id === (controlledPlanId ?? entry.planId)) ??
-    featuredAvailablePlan ??
-    availablePaidPlans[0];
-  const actionPlan = isSubscribed ? activePlan : selectedPlan;
-  const actionProps = useMemo(
-    () => (typeof providedActions === 'function' ? providedActions(actionPlan) : providedActions),
-    [actionPlan, providedActions],
-  );
-  const planTitle = actionPlan?.display_name ?? CLOUD_PROVIDER_NAME;
-  const language = i18n.resolvedLanguage ?? i18n.language;
-  const expiryTime = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
-  const expiryDate = Number.isFinite(expiryTime)
-    ? formatMediumDate(expiryTime, language)
-    : undefined;
-  const display = resolveCloudPlanDisplay(actionPlan?.display, language);
-  const contextualSubtitle =
-    !isSubscribed &&
-    request?.modelName &&
-    (!request.modelId || selectedPlan?.models?.some((model) => model.id === request.modelId))
-      ? t('cloud.sheet.unlockModelSubtitle', { model: request.modelName })
-      : undefined;
-  const badge = display?.badge;
-  const highlights = display?.highlights ?? [];
-  const price =
-    (!actionProps?.storeChannel || actionProps?.allowPlanPriceFallback) &&
-    actionPlan?.subscription_price
-      ? formatSubscriptionPrice(actionPlan.subscription_price, language, t)
-      : undefined;
-  const isLoading = actionProps?.isBillingLoading;
-  const resolvedPriceLabel = isLoading
-    ? undefined
-    : (actionProps?.priceOverrideLabel ?? price?.combinedLabel);
-  const storeDescription =
-    !isSubscribed && !contextualSubtitle ? actionProps?.storeDescription : undefined;
-  const hasAllowance = summary.planAllowanceGroups.length > 0;
+export function usePresentedCheckout(
+  request: SubscriptionSheetRequest | null,
+  actionProps?: SubscriptionSheetActionProps,
+) {
   const checkout = actionProps?.checkoutPanel;
   const checkoutScopeKey = actionProps?.checkoutScopeKey;
   const [checkoutExit, setCheckoutExit] = useState<{
@@ -144,15 +95,112 @@ export function SubscriptionSheet({
   }
   const presentedCheckout =
     checkout ?? (canRetainClosingCheckout ? checkoutExit?.panel : undefined);
-  const isCheckoutPresented = Boolean(presentedCheckout);
   const dismissedCheckoutRef = useRef<NonNullable<
     SubscriptionSheetActionProps['checkoutPanel']
   > | null>(null);
-  const dismissPresentedCheckout = () => {
+  const dismiss = () => {
     if (!presentedCheckout || dismissedCheckoutRef.current === presentedCheckout) return;
     dismissedCheckoutRef.current = presentedCheckout;
     presentedCheckout.onDismiss();
   };
+  const onClosed = () => {
+    if (dismissedCheckoutRef.current === presentedCheckout) {
+      dismissedCheckoutRef.current = null;
+    }
+    setCheckoutExit((current) =>
+      current && current.panel === presentedCheckout ? { ...current, settled: true } : current,
+    );
+  };
+  return {
+    isCheckoutPresented: Boolean(presentedCheckout),
+    presentedCheckout,
+    open: Boolean(checkout),
+    dismiss,
+    onClosed,
+  };
+}
+
+export function SubscriptionCheckoutSheet({
+  checkout,
+}: {
+  checkout: ReturnType<typeof usePresentedCheckout>;
+}) {
+  const { t } = useTranslation();
+  const { presentedCheckout, open, dismiss, onClosed } = checkout;
+  if (!presentedCheckout) return null;
+  return (
+    <Order.Sheet
+      closeLabel={t('common.close')}
+      footer={presentedCheckout.footer}
+      onClose={dismiss}
+      onClosed={onClosed}
+      onDismissStart={dismiss}
+      open={open}
+      testID="alipay-checkout-sheet"
+      title={presentedCheckout.title}
+    >
+      {presentedCheckout.body}
+    </Order.Sheet>
+  );
+}
+
+export function SubscriptionSheet({
+  onClose,
+  request,
+  summary,
+  selectedPlanId: controlledPlanId,
+  onSelectPlan,
+  actionProps: providedActions,
+}: SubscriptionSheetProps) {
+  const { t, i18n } = useTranslation();
+  const [entry, setEntry] = useState({
+    request,
+    planId: request?.planId,
+    agreed: false,
+  });
+  if (entry.request !== request) {
+    setEntry({ request, planId: request?.planId, agreed: false });
+  }
+
+  const { activePlan, availablePaidPlans, featuredAvailablePlan, isSubscribed } = summary;
+  const selectedPlan =
+    availablePaidPlans.find((plan) => plan.id === (controlledPlanId ?? entry.planId)) ??
+    featuredAvailablePlan ??
+    availablePaidPlans[0];
+  const actionPlan = isSubscribed ? activePlan : selectedPlan;
+  const actionProps = useMemo(
+    () => (typeof providedActions === 'function' ? providedActions(actionPlan) : providedActions),
+    [actionPlan, providedActions],
+  );
+  const planTitle = actionPlan?.display_name ?? CLOUD_PROVIDER_NAME;
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  const expiryTime = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
+  const expiryDate = Number.isFinite(expiryTime)
+    ? formatMediumDate(expiryTime, language)
+    : undefined;
+  const display = resolveCloudPlanDisplay(actionPlan?.display, language);
+  const contextualSubtitle =
+    !isSubscribed &&
+    request?.modelName &&
+    (!request.modelId || selectedPlan?.models?.some((model) => model.id === request.modelId))
+      ? t('cloud.sheet.unlockModelSubtitle', { model: request.modelName })
+      : undefined;
+  const badge = (!isSubscribed ? actionProps?.offerBadge : undefined) ?? display?.badge;
+  const highlights = display?.highlights ?? [];
+  const price =
+    (!actionProps?.storeChannel || actionProps?.allowPlanPriceFallback) &&
+    actionPlan?.subscription_price
+      ? formatSubscriptionPrice(actionPlan.subscription_price, language, t)
+      : undefined;
+  const isLoading = actionProps?.isBillingLoading;
+  const resolvedPriceLabel = isLoading
+    ? undefined
+    : (actionProps?.priceOverrideLabel ?? price?.combinedLabel);
+  const storeDescription =
+    !isSubscribed && !contextualSubtitle ? actionProps?.storeDescription : undefined;
+  const hasAllowance = summary.planAllowanceGroups.length > 0;
+  const checkoutSheet = usePresentedCheckout(request, actionProps);
+  const { isCheckoutPresented } = checkoutSheet;
   const hasModelAllowance = summary.planAllowanceGroups.some((group) =>
     group.models.some((model) => model.allowance !== undefined),
   );
@@ -240,27 +288,7 @@ export function SubscriptionSheet({
           </ContentStack>
         ) : null}
       </Offer>
-      {presentedCheckout ? (
-        <Order.Sheet
-          closeLabel={t('common.close')}
-          footer={presentedCheckout.footer}
-          onClose={dismissPresentedCheckout}
-          onClosed={() => {
-            if (dismissedCheckoutRef.current === presentedCheckout) {
-              dismissedCheckoutRef.current = null;
-            }
-            setCheckoutExit((current) =>
-              current?.panel === presentedCheckout ? { ...current, settled: true } : current,
-            );
-          }}
-          onDismissStart={dismissPresentedCheckout}
-          open={Boolean(checkout)}
-          testID="alipay-checkout-sheet"
-          title={presentedCheckout.title}
-        >
-          {presentedCheckout.body}
-        </Order.Sheet>
-      ) : null}
+      <SubscriptionCheckoutSheet checkout={checkoutSheet} />
     </>
   );
 }
@@ -445,7 +473,8 @@ function SubscriptionSheetFooter({
   const { t } = useTranslation();
   const showPrimary = !isSubscribed || Boolean(actionProps?.onPrimaryAction);
   const actionsBusy = Boolean(actionProps?.isPrimaryBusy || actionProps?.isRestoreBusy);
-  const showAgreement = !isSubscribed && !actionProps?.requiresSignIn;
+  const showAgreement =
+    !isSubscribed && !actionProps?.requiresSignIn && !actionProps?.canResumePendingOrder;
   const requiresAgreement = showAgreement && !actionProps?.canRetryStoreProducts;
   const isPrimaryDisabled = Boolean(
     inert ||

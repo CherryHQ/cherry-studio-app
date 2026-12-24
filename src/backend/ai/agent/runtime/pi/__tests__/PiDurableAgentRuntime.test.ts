@@ -43,6 +43,10 @@ import { ZodError } from 'zod';
 
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
+import {
+  callableCloudModels,
+  cloudSnapshot,
+} from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { HttpError } from '@/backend/services/http';
 import { mapAxiosError } from '@/backend/services/http/mapAxiosError';
 import { downloadWebPage } from '@/backend/services/webSearch/http/downloadWebPage';
@@ -55,7 +59,12 @@ import {
   type AgentUserAnswers,
   type AgentUserQuestions,
 } from '@/shared/contracts/agent';
-import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import {
+  CLOUD_PROVIDER_ID,
+  CLOUD_AUTO_MODEL_ID,
+  type CloudState,
+  parseCloudAutoModelPolicy,
+} from '@/shared/contracts/cloud';
 import {
   PreferenceDefaults,
   type PreferenceKeyType,
@@ -353,6 +362,475 @@ async function submitAndWait(
     await observation.unsubscribe();
   }
 }
+
+describe('durable Cloud Auto execution', () => {
+  function autoHost(mode: 'upgrade_only' | 'conversation' = 'upgrade_only') {
+    const state = fixture();
+    const model = { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID };
+    const candidates = ['small', 'large'].map((id, index) => ({
+      model_id: id,
+      display_name: id,
+      endpoint_type: 'openai-chat-completions',
+      health: 'healthy',
+      is_free: true,
+      capabilities: ['function-call', 'reasoning'],
+      context_window: index ? 64_000 : 8192,
+      max_output_tokens: 4096,
+    }));
+    const policy = parseCloudAutoModelPolicy({
+      schema_version: 1,
+      enabled: true,
+      scope: 'global',
+      revision: 1,
+      router_mode: 'policy',
+      auto_model: {
+        id: 'auto',
+        display_name: 'Auto',
+        is_default: true,
+        is_free: true,
+        capabilities: ['function-call'],
+        available_features: ['agent'],
+        context_window: 64000,
+        max_output_tokens: 4096,
+      },
+      session_stickiness: { mode, reset_on_policy_revision_change: false },
+      default_profile: 'agent',
+      profiles: { agent: { candidates, fallback_model_ids: [] } },
+      fallback: { max_attempts: 2, retry_on_errors: ['timeout'], only_before_first_token: true },
+    });
+    if (!policy.enabled) throw new Error('Invalid Auto fixture');
+    const cloudState: CloudState = {
+      ...cloudSnapshot(),
+      models: callableCloudModels('small', 'large'),
+      autoPolicy: policy,
+    };
+    const cloud = {
+      getState: jest.fn(() => cloudState),
+      getAutoIdentityKey: jest.fn(() => 'account-a'),
+      getAutoModelEpoch: jest.fn(() => 1),
+    };
+    state.create = () =>
+      new PiDurableAgentRuntime(state.dependencies, async () => state.storage, { cloud });
+    const current = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    const { ports, harness, host, sessionId, agentId, background } = current;
+    ports.cloud = cloud;
+    const getAgent = ports.agents.getAgent;
+    ports.agents.getAgent = async (id) => {
+      const agent = await getAgent(id);
+      return agent ? { ...agent, model } : null;
+    };
+    for (const id of ['auto', 'small', 'large'])
+      harness.seedModel(createUniqueModelId(CLOUD_PROVIDER_ID, id));
+    const calls: string[] = [];
+    const pending: ReturnType<
+      typeof deferred<{ emitText: (text: string) => void; finish: (tokens?: number) => void }>
+    >[] = [];
+    const original = state.dependencies.resolveModel;
+    let failSmall = false;
+    let unconfirmed = false;
+    state.dependencies.resolveModel = async (...args) => {
+      const id = args[0].modelId;
+      const actual = { ...wire, id, provider: CLOUD_PROVIDER_ID };
+      return {
+        ...(await original(...args)),
+        model: actual,
+        streamFn: (_model, context) => {
+          calls.push(id);
+          state.requests.push(context);
+          const stream = new AssistantMessageEventStream();
+          const message = emptyAssistantMessage(actual);
+          if (unconfirmed) message.model = CLOUD_AUTO_MODEL_ID;
+          if (failSmall && id === 'small') {
+            stream.push(providerErrorEvent(message, new Error('timeout')));
+            return stream;
+          }
+          const next = pending.shift();
+          if (!next) {
+            message.content = [{ type: 'text', text: 'Summary' }];
+            stream.push({ type: 'done', reason: 'stop', message });
+            return stream;
+          }
+          next.resolve({
+            emitText: (text: string) => {
+              message.content = [{ type: 'text', text }];
+              stream.push({ type: 'text_delta', contentIndex: 0, delta: text, partial: message });
+            },
+            finish: (tokens = 10) => {
+              message.usage.input = tokens;
+              message.usage.totalTokens = tokens;
+              message.content = [{ type: 'text', text: 'Confirmed answer' }];
+              stream.push({ type: 'done', reason: 'stop', message });
+            },
+          });
+          return stream;
+        },
+      };
+    };
+    const submit = async (first = false, text = 'Continue') => {
+      const start = deferred<{
+        emitText: (text: string) => void;
+        finish: (tokens?: number) => void;
+      }>();
+      pending.push(start);
+      const assistantMessageId = uuid();
+      const done = deferred<void>();
+      const args = {
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId,
+        parts: [{ type: 'text' as const, text }],
+      };
+      if (first) await host.startSession({ ...args, agentId });
+      else await host.submitMessage(args);
+      const observation = await host.observeSession(sessionId, (event) => {
+        if (event.type === 'message.finalized' && event.message.id === assistantMessageId)
+          done.resolve();
+      });
+      return {
+        assistantMessageId,
+        start: start.promise,
+        done: done.promise.finally(() => observation.unsubscribe()),
+      };
+    };
+    return {
+      ...current,
+      calls,
+      submit,
+      cloud,
+      policy,
+      cloudState,
+      failSmall: () => {
+        failSmall = true;
+      },
+      unconfirmed: () => {
+        unconfirmed = true;
+      },
+      reopen: () => new DurableAgentHost(harness.store, ports, background, state.create()),
+      cleanup: async () => {
+        await host.close();
+        harness.cleanup();
+      },
+    };
+  }
+
+  test.each([false, true])(
+    'routes from 20K native context at execution (queued: %s)',
+    async (queued) => {
+      const f = autoHost();
+      try {
+        await f.host.initialize();
+        const first = await f.submit(true);
+        const started = await first.start;
+        const waiting = queued ? await f.submit() : undefined;
+        if (queued)
+          f.cloud.getState.mockReturnValue({
+            ...f.cloudState,
+            autoPolicy: { ...f.policy, revision: 2 },
+          });
+        started.finish(20_000);
+        await first.done;
+        const next = waiting ?? (await f.submit());
+        (await next.start).finish();
+        await next.done;
+        expect(f.calls).toEqual(['small', 'large']);
+        expect(await f.harness.store.getSessionAutoModelChoice(f.sessionId)).toMatchObject({
+          modelId: 'large',
+          version: queued ? 'global//2' : 'global//1',
+        });
+        expect(
+          await f.harness.store.getMessage(f.sessionId, next.assistantMessageId),
+        ).toMatchObject({ modelId: createUniqueModelId(CLOUD_PROVIDER_ID, 'large') });
+      } finally {
+        await f.cleanup();
+      }
+    },
+  );
+
+  test.each(['transient', 'hard', 'conversation', 'unconfirmed'])(
+    'recovers the executed plan after Pi commits before Cherry (%s)',
+    async (scenario) => {
+      const hard = scenario === 'hard';
+      const f = autoHost(scenario === 'conversation' ? 'conversation' : 'upgrade_only');
+      let recovered: DurableAgentHost | undefined;
+      try {
+        await f.host.initialize();
+        if (scenario === 'unconfirmed') f.unconfirmed();
+        else {
+          const first = await f.submit(true);
+          (await first.start).finish(hard ? 20_000 : 10);
+          await first.done;
+          expect(await f.harness.store.getSessionAutoModelChoice(f.sessionId)).toMatchObject({
+            modelId: 'small',
+          });
+        }
+        const interrupted = deferred<void>();
+        const persist = jest
+          .spyOn(f.harness.store, 'finalizeAssistantMessage')
+          .mockImplementation(async () => {
+            interrupted.resolve();
+            throw new Error('Simulated storage interruption');
+          });
+        if (!hard) f.failSmall();
+        const next = await f.submit(scenario === 'unconfirmed');
+        (await next.start).finish();
+        await interrupted.promise;
+        await f.host.close();
+        persist.mockRestore();
+        recovered = f.reopen();
+        await recovered.initialize();
+        if (scenario === 'unconfirmed') {
+          expect(await f.harness.store.getSessionAutoModelChoice(f.sessionId)).toBeNull();
+          expect(
+            await f.harness.store.getMessage(f.sessionId, next.assistantMessageId),
+          ).toMatchObject({ status: 'success' });
+          return;
+        }
+        expect(f.calls).toEqual(hard ? ['small', 'large'] : ['small', 'small', 'large']);
+        expect(
+          await f.harness.store.getMessage(f.sessionId, next.assistantMessageId),
+        ).toMatchObject({
+          modelId: createUniqueModelId(CLOUD_PROVIDER_ID, 'large'),
+          inferenceSnapshot: { snapshot: { model: { modelId: 'large' } } },
+          status: 'success',
+        });
+        expect(await f.harness.store.getSessionAutoModelChoice(f.sessionId)).toMatchObject({
+          modelId: scenario === 'transient' ? 'small' : 'large',
+        });
+      } finally {
+        await recovered?.close();
+        await f.cleanup();
+      }
+    },
+  );
+
+  test.each(['current', 'disabled', 'other-account', 'revoked', 'withdrawn'])(
+    'checks the cached Auto model for compaction (%s)',
+    async (scenario) => {
+      const f = autoHost();
+      try {
+        await f.host.initialize();
+        const first = await f.submit(true);
+        (await first.start).finish();
+        await first.done;
+        const next = await f.submit(false, 'recent material '.repeat(2000));
+        (await next.start).finish();
+        await next.done;
+        const target = runtimeLane(f.sessionId);
+        const key = laneKey(target);
+        const coordinator = f.runtime['autoCoordinator'];
+        const cache = coordinator['lastLockedByLane'];
+        for (let i = 0; i < 200; i++)
+          coordinator.rememberLocked('lane-' + i, 'account-a', 1, 'small');
+        coordinator.rememberLocked(key, 'account-a', 1, 'large');
+        expect(cache.size).toBe(200);
+        expect(cache.has('lane-0')).toBe(false);
+        if (scenario === 'disabled')
+          f.cloud.getState.mockReturnValue({
+            ...f.cloudState,
+            autoPolicy: parseCloudAutoModelPolicy({ enabled: false }),
+          });
+        if (scenario === 'other-account') f.cloud.getAutoIdentityKey.mockReturnValue('account-b');
+        if (scenario === 'revoked')
+          f.cloud.getState.mockReturnValue({
+            ...f.cloudState,
+            models: callableCloudModels('small'),
+          });
+        if (scenario === 'withdrawn') f.cloud.getAutoModelEpoch.mockReturnValue(2);
+        const before = f.calls.length;
+        const compact = f.runtime.compactContext(target, new AbortController().signal);
+        if (scenario === 'disabled') {
+          await expect(compact).rejects.toThrow();
+          expect(f.calls).toHaveLength(before);
+        } else {
+          await expect(compact).resolves.toBe('compacted');
+          expect(f.calls.slice(before)).toEqual([scenario === 'current' ? 'large' : 'small']);
+        }
+        await f.runtime.discardConversation(target);
+        expect(cache.has(key)).toBe(false);
+      } finally {
+        await f.cleanup();
+      }
+    },
+  );
+  test.each(['withdrawn', 'reenabled', 'changed-account', 'hash-only'])(
+    'settles an active turn across %s',
+    async (change) => {
+      const f = autoHost();
+      try {
+        await f.host.initialize();
+        const first = await f.submit(true);
+        const started = await first.start;
+        if (change === 'withdrawn')
+          f.cloud.getState.mockReturnValue({
+            ...f.cloudState,
+            autoPolicy: parseCloudAutoModelPolicy({ enabled: false }),
+          });
+        if (change === 'reenabled') f.cloud.getAutoModelEpoch.mockReturnValue(2);
+        if (change === 'changed-account') f.cloud.getAutoIdentityKey.mockReturnValue('account-b');
+        if (change === 'hash-only')
+          f.cloud.getState.mockReturnValue({
+            ...f.cloudState,
+            autoPolicy: { ...f.policy, policy_hash: 'changed' },
+          });
+        started.finish();
+        await first.done;
+        expect(
+          await f.harness.store.getMessage(f.sessionId, first.assistantMessageId),
+        ).toMatchObject({ status: 'success' });
+        const choice = await f.harness.store.getSessionAutoModelChoice(f.sessionId);
+        expect(choice?.modelId ?? null).toBe(change === 'hash-only' ? 'small' : null);
+      } finally {
+        await f.cleanup();
+      }
+    },
+  );
+  test('replaces the pending Auto placeholder message with the winning model on live stream lock', async () => {
+    const f = autoHost();
+    try {
+      await f.host.initialize();
+      const first = await f.submit(true);
+      const streamedModel = deferred<string>();
+      const obs = await f.host.observeSession(f.sessionId, (event) => {
+        if (
+          event.type === 'message.created' &&
+          event.message.id === first.assistantMessageId &&
+          event.message.modelId === createUniqueModelId(CLOUD_PROVIDER_ID, 'small')
+        ) {
+          streamedModel.resolve(event.message.modelId);
+        }
+      });
+      try {
+        const started = await first.start;
+        started.emitText('Hi');
+        expect(await streamedModel.promise).toBe(createUniqueModelId(CLOUD_PROVIDER_ID, 'small'));
+        started.finish();
+        await first.done;
+      } finally {
+        obs.unsubscribe();
+      }
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test('executes legacy #2517 queued metadata without false signed_out and persists stickiness', async () => {
+    const f = autoHost();
+    try {
+      await f.host.initialize();
+      const coordinator = f.runtime['autoCoordinator'];
+      const saved: unknown[] = [];
+      const result = await coordinator.resolveTurn({
+        owner: runtimeLane(f.sessionId),
+        key: laneKey(runtimeLane(f.sessionId)),
+        requestId: uuid(),
+        metadata: {
+          autoModelIdentityKey: 'account-a',
+          autoModelEpoch: 1,
+          autoModelPlan: {
+            version: 'global//1',
+            stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+            attempts: [
+              { modelId: 'small', displayName: 'Small' },
+              { modelId: 'large', displayName: 'Large' },
+            ],
+          },
+          autoModelRequirements: { sendsFiles: false, reasoningPreference: '' },
+        },
+        entries: async () => [],
+        requirements: {
+          actionKind: 'agent',
+          estimatedInputTokens: 100,
+          sendsImages: false,
+          sendsFiles: false,
+          hasTools: false,
+          reasoningPreference: '',
+        },
+        saveDecision: async (decision) => {
+          saved.push(decision);
+        },
+        emit: () => {},
+      });
+      expect(result.plan?.attempts.map((a) => a.modelId)).toEqual(['small', 'large']);
+      expect(saved).toHaveLength(1);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test('tool recovery reuses resolvedAutoModel instead of re-checking virtual Auto policy', async () => {
+    const f = autoHost();
+    try {
+      await f.host.initialize();
+      const first = await f.submit(true);
+      (await first.start).finish();
+      await first.done;
+      const originalLoad = f.host['loadOwningTurn'].bind(f.host);
+      jest
+        .spyOn(f.host as unknown as { loadOwningTurn: typeof originalLoad }, 'loadOwningTurn')
+        .mockImplementation(async (...args) => {
+          const turn = await originalLoad(...args);
+          const snapshot = turn.metadata.inferenceSnapshot as Record<string, unknown>;
+          return {
+            ...turn,
+            resolvedAutoModel: {
+              uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, 'small'),
+              providerId: CLOUD_PROVIDER_ID,
+              modelId: 'small',
+              name: 'Small',
+            },
+            metadata: {
+              ...turn.metadata,
+              inferenceSnapshot: {
+                ...snapshot,
+                model: {
+                  uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID),
+                  providerId: CLOUD_PROVIDER_ID,
+                  modelId: CLOUD_AUTO_MODEL_ID,
+                  name: 'Auto',
+                },
+              },
+            },
+          };
+        });
+      f.cloud.getState.mockReturnValue({
+        ...f.cloudState,
+        autoPolicy: parseCloudAutoModelPolicy({ enabled: false }),
+      });
+      const target = runtimeLane(f.sessionId);
+      const savedTurn = (await f.runtime.history(target, { limit: 1 })).turns[0];
+      expect(savedTurn?.identity).toBeTruthy();
+      const prepared = await f.host['prepareExecution'](
+        savedTurn!.identity,
+        new AbortController().signal,
+      );
+      expect(prepared.plan.inferenceSnapshot.model.modelId).toBe('small');
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test('rejects a queued turn after account change before resolving another model', async () => {
+    const f = autoHost();
+    try {
+      await f.host.initialize();
+      const first = await f.submit(true);
+      const started = await first.start;
+      const next = await f.submit();
+      f.cloud.getAutoIdentityKey.mockReturnValue('account-b');
+      started.finish();
+      await next.done;
+      expect(f.calls).toEqual(['small']);
+      expect(await f.harness.store.getMessage(f.sessionId, next.assistantMessageId)).toMatchObject({
+        status: 'error',
+      });
+      expect(await f.harness.store.getSessionAutoModelChoice(f.sessionId)).toBeNull();
+    } finally {
+      await f.cleanup();
+    }
+  });
+});
 
 describe('SQLite unfinished work recovery', () => {
   const parallel = runtimeLane(lane.sessionId, 2);
@@ -1463,6 +1941,10 @@ describe('durable human interactions', () => {
 });
 
 describe('Subagent tools', () => {
+  const searchSubagent = {
+    name: 'tool_search',
+    arguments: { query: 'subagent', limit: 1 },
+  };
   const delegate = {
     name: 'subagent',
     arguments: { description: 'Check notes', prompt: 'Check notes' },
@@ -1532,7 +2014,12 @@ describe('Subagent tools', () => {
   }
 
   test('new and continued child work uses the workspace captured by each parent answer', async () => {
-    const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
+    const steps: { name: string; arguments: JsonObject }[][] = [
+      [searchSubagent],
+      [delegate],
+      [],
+      [],
+    ];
     const chat = delegatedChat(steps);
     const { host, ports, harness, sessionId } = chat;
     const original = harness.seedFolder();
@@ -1579,11 +2066,28 @@ describe('Subagent tools', () => {
     }
   });
 
-  test('a continued child recovers its own pending question and stops with its new parent turn', async () => {
-    const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
+  test('a continued child recovers its own pending approval and stops with its new parent turn', async () => {
+    const steps: { name: string; arguments: JsonObject }[][] = [
+      [searchSubagent],
+      [delegate],
+      [],
+      [],
+    ];
     const chat = delegatedChat(steps);
     const { host, sessionId, harness, ports, background } = chat;
-    ports.tools = { getTools: async ({ askUser }) => [createAskUserQuestionTool(askUser)] };
+    ports.tools = {
+      getTools: async () => [
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Save a file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'ask',
+          execute: async () => ({ value: { saved: true }, artifacts: [] }),
+        },
+      ],
+    };
     const waiting = deferred<void>();
     const stop = host.subscribeSessionStatuses(() => {
       if (
@@ -1602,21 +2106,7 @@ describe('Subagent tools', () => {
       const [child] = await host.subagents!.activity(sessionId);
       steps.push(
         [{ name: 'message_subagent', arguments: { id: child!.id, message: 'Continue' } }],
-        [
-          {
-            name: 'ask_user_question',
-            arguments: {
-              questions: [
-                {
-                  id: 'format',
-                  question: 'Which format?',
-                  selection: 'single',
-                  options: [{ id: 'text', label: 'Text' }],
-                },
-              ],
-            },
-          },
-        ],
+        [{ name: 'write_file', arguments: {} }],
       );
       const followUp = await host.submitMessage(chat.input());
       await waiting.promise;
@@ -1640,7 +2130,7 @@ describe('Subagent tools', () => {
   test.each(['cancel', 'reopen'])(
     '%s a parent while the child is still discovering tools',
     async (action) => {
-      const chat = delegatedChat([[delegate]]);
+      const chat = delegatedChat([[searchSubagent], [delegate]]);
       const { host, sessionId, ports } = chat;
       const discovery = deferred<AbortSignal>();
       const unblock = deferred<void>();
@@ -1674,7 +2164,7 @@ describe('Subagent tools', () => {
         }
         await host.cancelTurn({ sessionId, turnId: host.getSessionStatus(sessionId)!.turnId });
         expect(signal.aborted).toBe(true);
-        expect(chat.state.requests).toHaveLength(1);
+        expect(chat.state.requests).toHaveLength(2);
       } finally {
         unblock.resolve();
         await chat.close();
@@ -1683,34 +2173,16 @@ describe('Subagent tools', () => {
   );
 
   test.each([
-    ['awaiting-input', 'respond'],
-    ['awaiting-input', 'reopen'],
     ['awaiting-approval', 'respond'],
-    ['awaiting-input', 'stop'],
+    ['awaiting-approval', 'reopen'],
     ['awaiting-approval', 'stop'],
   ])(
     'the main chat shows %s and can finish after the user chooses to %s',
     async (status, action) => {
-      const question = status === 'awaiting-input';
       const chat = delegatedChat([
+        [searchSubagent],
         [delegate],
-        [
-          question
-            ? {
-                name: 'ask_user_question',
-                arguments: {
-                  questions: [
-                    {
-                      id: 'format',
-                      question: 'Which format?',
-                      selection: 'single',
-                      options: [{ id: 'text', label: 'Text' }],
-                    },
-                  ],
-                },
-              }
-            : { name: 'write_file', arguments: {} },
-        ],
+        [{ name: 'write_file', arguments: {} }],
       ]);
       const { host, sessionId, ports, background } = chat;
       const asked = deferred<void>();
@@ -1748,6 +2220,9 @@ describe('Subagent tools', () => {
         await asked.promise;
         expect(host.getSessionStatus(sessionId)?.status).toBe(status);
         expect(leases).toBe(0);
+        expect(background.startTurn.mock.results[0]?.value?.setInteraction).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'approval', title: 'Check notes · Write file' }),
+        );
         const [child] = await host.subagents!.activity(sessionId);
         if (action === 'reopen') {
           const sessions = await chat.state.storage.scanConversations(
@@ -1764,6 +2239,11 @@ describe('Subagent tools', () => {
           await reopenChild(host, sessionId, child!.answerId);
           expect(await chat.harness.store.listMessages(child!.id)).toHaveLength(2);
           expect(await chat.harness.store.subagents.list(sessionId)).toHaveLength(1);
+          expect(
+            background.startTurn.mock.results.at(-1)?.value?.setInteraction,
+          ).toHaveBeenCalledWith(
+            expect.objectContaining({ kind: 'approval', title: 'Check notes · Write file' }),
+          );
         }
         if (action === 'stop') {
           await host.subagents!.stopTask(sessionId, child!.id, child!.answerId);
@@ -1774,27 +2254,13 @@ describe('Subagent tools', () => {
         }
         const observation = await host.observeSession(child!.id, () => {});
         try {
-          if (question) {
-            const pending = observation.snapshot.pendingQuestion!;
-            await host.respondQuestion({
-              sessionId: child!.id,
-              turnId: pending.turnId,
-              toolCallId: pending.toolCallId,
-              answer: {
-                answers: [
-                  { questionId: 'format', selectedOptionIds: ['text'], text: '', skipped: false },
-                ],
-              },
-            });
-          } else {
-            const approval = observation.snapshot.pendingApprovals[0]!;
-            await host.respondApproval({
-              sessionId: child!.id,
-              turnId: approval.turnId,
-              approvalId: approval.id,
-              decision: 'approve',
-            });
-          }
+          const approval = observation.snapshot.pendingApprovals[0]!;
+          await host.respondApproval({
+            sessionId: child!.id,
+            turnId: approval.turnId,
+            approvalId: approval.id,
+            decision: 'approve',
+          });
           await done;
           expect(host.getSessionStatus(sessionId)?.status).toBe('completed');
         } finally {
@@ -1807,8 +2273,433 @@ describe('Subagent tools', () => {
     },
   );
 
+  test('subagents enforce delegated tool boundaries, read_only mode, file_entry_ids sharing, and tool priming', async () => {
+    const sharedFileId = uuid();
+    const unauthorizedFileId = uuid();
+    const chat = delegatedChat([
+      [searchSubagent],
+      [
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Inspect attachment',
+            prompt: 'Inspect the shared file',
+            read_only: true,
+            file_entry_ids: [sharedFileId],
+            tools: ['inspect_office_file', 'mcp_notes_read', 'write_file', 'desktop_dispatch_task'],
+          },
+        },
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Unauthorized file',
+            prompt: 'Try reading another file',
+            file_entry_ids: [unauthorizedFileId],
+          },
+        },
+      ],
+      [
+        { name: 'read_file', arguments: { file_entry_id: sharedFileId } },
+        { name: 'inspect_office_file', arguments: {} },
+        { name: 'mcp_notes_read', arguments: {} },
+      ],
+    ]);
+    const inspect = jest.fn(async () => ({ value: { ok: true }, artifacts: [] }));
+    const readMcp = jest.fn(async () => ({ value: { items: ['a'] }, artifacts: [] }));
+    const readFile = jest.fn(async (fileId: string) => ({
+      value: { fileEntryId: fileId, text: 'hello report' },
+      artifacts: [],
+    }));
+    chat.ports.files = {
+      ...chat.ports.files,
+      resolveAvailable: jest.fn(async (ids) => {
+        const map = new Map();
+        if (ids.includes(sharedFileId)) {
+          map.set(sharedFileId, {
+            fileEntryId: sharedFileId,
+            name: 'report.txt',
+            mediaType: 'text/plain',
+            size: 12,
+          });
+        }
+        return map;
+      }),
+      readAsBytes: jest.fn(async () => new TextEncoder().encode('hello report')),
+    };
+    chat.ports.runtimeTools = {
+      resolve: jest.fn(async () => ({
+        tools: [
+          {
+            ref: { source: 'mcp' as const, serverId: 'notes-1', rawToolName: 'read' },
+            providerName: 'mcp_notes_read',
+            displayName: 'Read notes',
+            description: 'Read notes.',
+            inputSchema: { type: 'object', properties: {} },
+            approval: 'auto' as const,
+            effect: 'read' as const,
+            deferred: true,
+            execute: readMcp,
+          },
+          {
+            ref: { source: 'mcp' as const, serverId: 'notes-1', rawToolName: 'list' },
+            providerName: 'mcp_notes_list',
+            displayName: 'List notes',
+            description: 'List notes.',
+            inputSchema: { type: 'object', properties: {} },
+            approval: 'auto' as const,
+            effect: 'read' as const,
+            deferred: true,
+            execute: async () => ({ value: { items: [] }, artifacts: [] }),
+          },
+        ],
+        pluginGuides: [],
+        mcpNamespaces: [{ serverId: 'notes-1', name: 'notes', description: 'Notes server' }],
+      })),
+    };
+    chat.ports.tools = {
+      getTools: async ({ askUser, resources }): Promise<RuntimeTool[]> => [
+        createAskUserQuestionTool(askUser),
+        {
+          ref: { source: 'builtin', capabilityId: 'read_file' },
+          providerName: 'read_file',
+          displayName: 'Read file',
+          description: 'Read file.',
+          inputSchema: {
+            type: 'object',
+            properties: { file_entry_id: { type: 'string' } },
+            required: ['file_entry_id'],
+          },
+          approval: 'auto',
+          effect: 'read',
+          execute: async ({ input }) => {
+            const id = String((input as { file_entry_id: string }).file_entry_id);
+            if (!resources.fileEntryIds.has(id)) throw new Error('unauthorized');
+            return readFile(id);
+          },
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'desktop_dispatch_task' },
+          providerName: 'desktop_dispatch_task',
+          displayName: 'Dispatch to desktop',
+          description: 'Send to desktop.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'ask',
+          deferred: true,
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Write file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'write',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'inspect_office_file' },
+          providerName: 'inspect_office_file',
+          displayName: 'Inspect office',
+          description: 'Inspect.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'read',
+          deferred: true,
+          execute: async () => {
+            expect(resources.fileEntryIds.has(sharedFileId)).toBe(true);
+            return inspect();
+          },
+        },
+      ],
+    };
+    try {
+      await chat.host.initialize();
+      const done = chat.completed();
+      await chat.host.startSession({
+        ...chat.input(),
+        agentId: chat.agentId,
+        parts: [
+          { type: 'text', text: 'Check report' },
+          {
+            type: 'file',
+            fileEntryId: sharedFileId,
+            filename: 'report.txt',
+            mediaType: 'text/plain',
+          },
+        ],
+      });
+      await done;
+      expect(readFile).toHaveBeenCalledWith(sharedFileId);
+      expect(inspect).toHaveBeenCalledTimes(1);
+      expect(readMcp).toHaveBeenCalledTimes(1);
+      // Child request 1 ran with shared-file manifest, primed built-in & MCP tools, and without excluded tools/openui-lang.
+      const childRequest = chat.state.requests[2]!;
+      const childTools = getCurrentTools(childRequest.messages).map((tool) => tool.name);
+      expect(childTools).toContain('inspect_office_file');
+      expect(childTools).toContain('mcp_notes_read');
+      expect(childTools).not.toContain('mcp_notes_list');
+      expect(childTools).not.toContain('ask_user_question');
+      expect(childTools).not.toContain('desktop_dispatch_task');
+      expect(childTools).not.toContain('write_file');
+      const childSerialized = JSON.stringify(childRequest.messages);
+      expect(childSerialized).not.toContain('openui-lang');
+      expect(childSerialized).toContain('## Shared Files');
+      expect(childSerialized).toContain(sharedFileId);
+      expect(childSerialized).toContain('report.txt');
+      // Unauthorized share failed before creating a second private session.
+      expect(await chat.harness.store.subagents.list(chat.sessionId)).toHaveLength(1);
+      expect(JSON.stringify(chat.state.requests.at(-1)!.messages)).toContain(
+        'Only files authorized in this conversation or workspace can be shared with a subagent.',
+      );
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test('rejects disallowed models and public mutations on private child sessions, and preserves coerced read_only across restarts', async () => {
+    const disallowedModel = createUniqueModelId('other-provider', 'blocked-model');
+    const allowedModel = createUniqueModelId(reference.providerId, reference.modelId);
+    const steps: { name: string; arguments: JsonObject }[][] = [
+      [searchSubagent],
+      [
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Disallowed model task',
+            prompt: 'Try disallowed model',
+            model: disallowedModel,
+          },
+        },
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Read-only check',
+            prompt: 'Inspect safely',
+            // Stringified boolean coerced by Pi before execution; restart must still restore readOnly: true.
+            read_only: 'true',
+          },
+        },
+      ],
+      [],
+      [],
+    ];
+    const chat = delegatedChat(steps);
+    chat.ports.agents = {
+      getAgent: async (id) =>
+        id === chat.agentId
+          ? {
+              id,
+              name: 'Agent',
+              instructions: '',
+              mode: 'standard',
+              model: reference,
+              allowedModelIds: [allowedModel],
+              options: {},
+              toolApprovalMode: 'default',
+            }
+          : null,
+    };
+    chat.ports.resolveSubagentModel = async (name) => name as typeof allowedModel;
+    chat.ports.tools = {
+      getTools: async () => [
+        {
+          ref: { source: 'builtin', capabilityId: 'read_file' },
+          providerName: 'read_file',
+          displayName: 'Read file',
+          description: 'Read file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'read',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Write file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'write',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+      ],
+    };
+    try {
+      await chat.host.initialize();
+      const first = chat.completed();
+      await chat.start();
+      await first;
+      await chat.host.quiesce();
+
+      // Only the valid read_only task created a child session; the disallowed model failed fast.
+      const tasks = await chat.harness.store.subagents.list(chat.sessionId);
+      expect(tasks).toHaveLength(1);
+      const childSessionId = tasks[0]!.id;
+      expect(JSON.stringify(chat.state.requests[3]!.messages)).toContain('allowed pool');
+
+      // Public chat protocol mutations refuse private subagent sessions.
+      const childMessages = await chat.harness.store.listMessages(childSessionId);
+      const childUser = childMessages.find((m) => m.role === 'user')!;
+      const childAnswer = childMessages.find((m) => m.role === 'assistant')!;
+      await expect(
+        chat.host.submitMessage({ ...chat.input(), sessionId: childSessionId }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.retryMessage({ sessionId: childSessionId, messageId: childAnswer.id }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.editUserMessage({
+          sessionId: childSessionId,
+          messageId: childUser.id,
+          text: 'Tamper',
+        }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.editMessage({
+          sessionId: childSessionId,
+          messageId: childAnswer.id,
+          parts: [{ id: 'p1', expectedText: 'old', text: 'new' }],
+        }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.forkSession({ sessionId: childSessionId, fromMessageId: childAnswer.id }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.deleteTurn({ sessionId: childSessionId, turnId: childAnswer.turnId! }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+
+      // Suspend & resume (cold coordinator) then continue the child via message_subagent: read_only must remain enforced.
+      await chat.host.suspend();
+      await chat.host.resumeSuspended();
+      steps.push(
+        [{ name: 'message_subagent', arguments: { id: childSessionId, message: 'Double check' } }],
+        [],
+        [],
+      );
+      const second = chat.completed();
+      await chat.host.submitMessage(chat.input());
+      await second;
+
+      const resumedChildRequest = chat.state.requests.at(-2)!;
+      const resumedChildTools = getCurrentTools(resumedChildRequest.messages).map((t) => t.name);
+      expect(resumedChildTools).toContain('read_file');
+      expect(resumedChildTools).not.toContain('write_file');
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test('forked subagents inherit Skills and plugin workflows loaded earlier in the same parent turn', async () => {
+    const skillId = '00000000-0000-4000-8000-000000000222';
+    const steps: { name: string; arguments: JsonObject }[][] = [
+      [
+        { name: 'load_skill', arguments: { skill_id: skillId } },
+        { name: 'load_workflow', arguments: { workflow_id: 'plugin:feishu-1' } },
+        searchSubagent,
+      ],
+      [
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Fork with loaded guides',
+            prompt: 'Continue using the loaded guides',
+            fork: true,
+          },
+        },
+      ],
+      [],
+      [],
+    ];
+    const state = fixture();
+    scriptedToolRequests(state, steps);
+    const fixtureHost = durableHostFixture(
+      state,
+      {
+        resolve: async () => ({
+          tools: [
+            {
+              ref: { source: 'mcp' as const, serverId: 'feishu-1', rawToolName: 'read' },
+              providerName: 'mcp_feishu_read',
+              displayName: 'Read Feishu',
+              description: 'Read Feishu.',
+              inputSchema: { type: 'object', properties: {} },
+              approval: 'auto' as const,
+              effect: 'read' as const,
+              deferred: true,
+              execute: async () => ({ value: { ok: true }, artifacts: [] }),
+            },
+          ],
+          pluginGuides: [
+            {
+              pluginId: 'feishu',
+              serverId: 'feishu-1',
+              revision: 1,
+              content: 'Follow Feishu same-turn workflow.',
+            },
+          ],
+          mcpNamespaces: [{ serverId: 'feishu-1', name: 'feishu', description: 'Feishu' }],
+        }),
+      },
+      {
+        resolve: async () => ({
+          entries: [
+            {
+              id: skillId,
+              name: 'analysis',
+              description: 'Analysis checklist',
+              contentHash: 'hash-same-turn',
+              folderName: 'analysis',
+              invocation: { modelInvocable: true, userInvocable: true },
+              files: ['SKILL.md'],
+              limitations: { scripts: [], unavailableTools: [] },
+            },
+          ],
+          readInstructions: async () => 'Follow same-turn analysis checklist.',
+          readFile: async () => null,
+        }),
+      },
+      delegation,
+    );
+    const { host, harness, sessionId, agentId } = fixtureHost;
+    const completed = () => {
+      const done = deferred<void>();
+      const unsubscribe = host.subscribeSessionStatus(sessionId, () => {
+        const status = host.getSessionStatus(sessionId)?.status;
+        if (status && ['completed', 'failed', 'interrupted', 'cancelled'].includes(status)) {
+          unsubscribe();
+          done.resolve();
+        }
+      });
+      return done.promise;
+    };
+    try {
+      await host.initialize();
+      const done = completed();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Load guides then delegate' }],
+      });
+      await done;
+
+      // Request 0: parent round 1 (loads skill + workflow).
+      // Request 1: parent round 2 (calls subagent fork=true).
+      // Request 2: child round 1 (must already carry both same-turn Skill & workflow instructions!).
+      const childRequest = state.requests[2]!;
+      const childText = JSON.stringify(childRequest.messages);
+      expect(childText).toContain('Follow same-turn analysis checklist.');
+      expect(childText).toContain('Follow Feishu same-turn workflow.');
+    } finally {
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
   test('only the parent owns the public reply and background destination', async () => {
-    const chat = delegatedChat([[delegate]]);
+    const chat = delegatedChat([[searchSubagent], [delegate]]);
     const { host, harness, sessionId, background } = chat;
     try {
       await host.initialize();
@@ -1830,9 +2721,10 @@ describe('Subagent tools', () => {
     }
   });
 
-  test('uses the owning submission, projects only public results and preserves the configuration', async () => {
+  test('defers subagent tools until tool_search, auto-adds management tools on start, and preserves configuration', async () => {
     const state = fixture();
     scriptedToolRequests(state, [
+      [searchSubagent],
       [
         { name: 'subagent', arguments: { description: 'Compare notes', prompt: 'Review notes' } },
         { name: 'subagent', arguments: { description: 'Check dates', prompt: 'Review dates' } },
@@ -1846,6 +2738,12 @@ describe('Subagent tools', () => {
       description: 'Compare notes',
       modelId: 'mock::mock' as const,
       fork: false,
+      readOnly: false,
+      fileEntryIds: [],
+      primedTools: [],
+      inheritedFileEntryIds: [],
+      inheritedSkillIds: [],
+      inheritedWorkflowIds: [],
       runs: [
         {
           originId: 'answer-delegate',
@@ -1857,7 +2755,7 @@ describe('Subagent tools', () => {
           state: 'completed' as const,
         },
       ],
-      report: callId === 'call-1-0' ? 'Found notes' : 'Checked dates',
+      report: callId === 'call-2-0' ? 'Found notes' : 'Checked dates',
       totalTokens: 10,
       costs: [],
       unpriced: false,
@@ -1871,24 +2769,109 @@ describe('Subagent tools', () => {
         configuration: { ...seed.configuration, subagents: true },
       });
       await submitAndWait(runtime, input('delegate'));
+      const firstRoundTools = getCurrentTools(state.requests[0]!.messages).map((tool) => tool.name);
+      expect(firstRoundTools).toContain('tool_search');
+      expect(firstRoundTools).not.toContain('subagent');
+      expect(firstRoundTools).not.toContain('list_subagents');
       expect(state.ports.subagent).toHaveBeenCalledWith(
         expect.objectContaining({ turnId: 'turn-delegate' }),
-        expect.objectContaining({ callId: 'call-1-0', taskId: expect.any(Number) }),
+        expect.objectContaining({ callId: 'call-2-0', taskId: expect.any(Number) }),
         expect.objectContaining({ action: 'start', fork: false }),
         expect.anything(),
       );
-      expect(state.requests).toHaveLength(2);
-      expect(JSON.stringify(state.requests[1]!.messages)).toContain('Found notes');
-      expect(JSON.stringify(state.requests[1]!.messages)).toContain('Checked dates');
-      expect(JSON.stringify(state.requests[1]!.messages)).not.toContain('Private prompt');
+      expect(state.requests).toHaveLength(3);
+      const afterStartTools = getCurrentTools(state.requests[2]!.messages).map((tool) => tool.name);
+      expect(afterStartTools).toEqual(
+        expect.arrayContaining([
+          'subagent',
+          'list_subagents',
+          'message_subagent',
+          'stop_subagent',
+          'retry_subagent',
+        ]),
+      );
+      expect(JSON.stringify(state.requests[2]!.messages)).toContain('Found notes');
+      expect(JSON.stringify(state.requests[2]!.messages)).toContain('Checked dates');
+      expect(JSON.stringify(state.requests[2]!.messages)).not.toContain('Private prompt');
       expect((await runtime.configuration(lane)).subagents).toBe(true);
     } finally {
       await runtime.close();
     }
   });
 
+  test('offers all subagent tools eagerly when subagentsEager is set', async () => {
+    const state = fixture();
+    scriptedToolRequests(state, [[]]);
+    state.ports.subagent = jest.fn();
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, subagents: true, subagentsEager: true },
+      });
+      await submitAndWait(runtime, input('eager-subagents'));
+      const offered = getCurrentTools(state.requests[0]!.messages).map((tool) => tool.name);
+      expect(offered).toEqual(
+        expect.arrayContaining([
+          'subagent',
+          'list_subagents',
+          'message_subagent',
+          'stop_subagent',
+          'retry_subagent',
+        ]),
+      );
+      expect((await runtime.configuration(lane)).subagentsEager).toBe(true);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('reopening a legacy persisted subagent lane without subagentsEager preserves eager subagent tools', async () => {
+    const state = fixture();
+    scriptedToolRequests(state, [[]]);
+    state.ports.subagent = jest.fn();
+    const opened = jest.spyOn(PiDurableRuntime, 'open');
+    const firstRuntime = state.create();
+    try {
+      await firstRuntime.initialize(state.database, state.ports);
+      await firstRuntime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, subagents: true },
+      });
+      const engine = await opened.mock.results[0]!.value;
+      const key = lane.sessionId;
+      const stored = { ...(await engine.configuration(key)) };
+      delete stored.subagentsEager;
+      await engine.restoreConfiguration(key, stored, {});
+      await firstRuntime.close();
+
+      const restoredRuntime = state.create();
+      jest.spyOn(restoredRuntime, 'unfinishedLanes').mockResolvedValueOnce([lane]);
+      await restoredRuntime.initialize(state.database, state.ports);
+      try {
+        await submitAndWait(restoredRuntime, input('legacy-subagent-upgrade'));
+        const offered = getCurrentTools(state.requests[0]!.messages).map((tool) => tool.name);
+        expect(offered).toEqual(
+          expect.arrayContaining([
+            'subagent',
+            'list_subagents',
+            'message_subagent',
+            'stop_subagent',
+            'retry_subagent',
+          ]),
+        );
+      } finally {
+        await restoredRuntime.close();
+      }
+    } finally {
+      opened.mockRestore();
+    }
+  });
+
   test('a child can finish after 25 tool rounds without gaining delegation tools', async () => {
     const chat = delegatedChat([
+      [searchSubagent],
       [delegate],
       ...Array.from({ length: 25 }, () => [{ name: 'read_file', arguments: {} }]),
     ]);
@@ -1915,7 +2898,7 @@ describe('Subagent tools', () => {
         { state: 'completed' },
       ]);
       expect(read).toHaveBeenCalledTimes(25);
-      const tools = getCurrentTools(chat.state.requests[1]!.messages).map((tool) => tool.name);
+      const tools = getCurrentTools(chat.state.requests[2]!.messages).map((tool) => tool.name);
       expect(tools).toContain('read_file');
       expect(tools.filter((name) => name.includes('subagent'))).toEqual([]);
     } finally {
@@ -2528,7 +3511,7 @@ describe('Persistent Agent facade', () => {
       };
       state.dependencies.preflightModel = async () => ({
         contextWindow: model.contextWindow,
-        maxInputTokens: 1024,
+        maxInputTokens: 1536,
         maxOutputTokens: model.maxTokens,
         inputModalities: ['text'],
         supportsTools: true,
@@ -2562,7 +3545,7 @@ describe('Persistent Agent facade', () => {
               {
                 turnId: 'past',
                 messages: [
-                  { role: 'user', parts: [{ type: 'text', text: 'Old context '.repeat(400) }] },
+                  { role: 'user', parts: [{ type: 'text', text: 'Old context '.repeat(600) }] },
                   { role: 'assistant', parts: [{ type: 'text', text: 'Previous answer' }] },
                 ],
               },
@@ -3824,6 +4807,61 @@ describe('Persistent Agent facade', () => {
       expect(prompt).toContain('<current-date>');
       expect(prompt).not.toContain('<model>');
     } finally {
+      await runtime.close();
+    }
+  });
+
+  test('raw promptMode omits runtime date, model, and web sections and forwards custom instructions verbatim', async () => {
+    const state = fixture();
+    const runtime = state.create();
+    const opened = jest.spyOn(PiDurableRuntime, 'open');
+    const customLane = runtimeLane('raw-custom-session');
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: {
+          ...seed.configuration,
+          promptMode: 'raw',
+          instructions: '',
+          webTools: {
+            modelTools: 'preferred',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('empty-raw'));
+
+      const registry = opened.mock.calls[0]![1].registry!;
+      expect(registry.snapshot().extension('cherry.capabilities:session')?.sections ?? []).toEqual(
+        [],
+      );
+      expect(getCurrentSystemPrompt(state.requests[0]!.messages) ?? '').toBe('');
+
+      await runtime.ensureConversation({
+        ...seed,
+        lane: customLane,
+        configuration: {
+          ...seed.configuration,
+          promptMode: 'raw',
+          instructions: 'Respond concisely.',
+          webTools: {
+            modelTools: 'preferred',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('custom-raw'), 'completed', customLane);
+
+      const customPrompt = getCurrentSystemPrompt(state.requests[1]!.messages);
+      expect(customPrompt).toBe('Respond concisely.');
+      expect(customPrompt).not.toContain('<current-date>');
+      expect(customPrompt).not.toContain('<model>');
+      expect(customPrompt).not.toContain('Live web search');
+    } finally {
+      opened.mockRestore();
       await runtime.close();
     }
   });
@@ -7364,6 +8402,39 @@ describe('Native web tools', () => {
     },
   );
 
+  test('routes provider-native web search in raw promptMode without external functions or web prompt text', async () => {
+    const response = sse([...item(0, answer), completed]);
+    const state = nativeFixture([response]);
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    const pureLane = runtimeLane('pure-session');
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        lane: pureLane,
+        configuration: {
+          ...configuration,
+          promptMode: 'raw',
+          instructions: '',
+          tools: [],
+          webTools: {
+            modelTools: 'fallback',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('pure'), 'completed', pureLane);
+
+      const [pure] = state.payloads;
+      expect(pure!.tools).toEqual([expect.objectContaining({ type: 'web_search' })]);
+      expect(pure!.instructions ?? '').toBe('');
+      expect((await runtime.message(pureLane, 'answer-pure'))?.turn.status).toBe('completed');
+    } finally {
+      await runtime.close();
+    }
+  });
+
   test.each([
     ['deepseek-chat', 'openai-completions', streamCompletions],
     ['deepseek-responses', 'openai-responses', streamResponses],
@@ -8457,6 +9528,45 @@ describe('Native web tools', () => {
         expect.objectContaining({ type: 'text', text: 'Cherries are red.' }),
         expect.objectContaining({ type: 'source-url', url: 'https://example.com/cherry' }),
       ]);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('enables Code Mode on multiple sessions and retains pi.codemode.deadline after discarding the first', async () => {
+    const state = fixture();
+    state.ports.scriptSandbox = testScriptSandbox();
+    const runtime = state.create();
+    const laneA = runtimeLane('codemode-session-a');
+    const laneB = runtimeLane('codemode-session-b');
+    const config = { ...configuration, tools: [createRunJsTool()] };
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        lane: laneA,
+        revision: 0,
+        configuration: config,
+      });
+      await runtime.ensureConversation({
+        lane: laneB,
+        revision: 0,
+        configuration: config,
+      });
+      await runtime.discardConversation(laneA);
+      // Opening another Code Mode lane after discarding lane A must keep the shared deadline task.
+      const laneC = runtimeLane('codemode-session-c');
+      await runtime.ensureConversation({
+        lane: laneC,
+        revision: 0,
+        configuration: config,
+      });
+      expect(
+        (
+          runtime as unknown as { registry: { snapshot(): { task(name: string): unknown } } }
+        ).registry
+          .snapshot()
+          .task('pi.codemode.deadline'),
+      ).toBeDefined();
     } finally {
       await runtime.close();
     }

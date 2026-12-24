@@ -1,4 +1,4 @@
-import { useStackAppearance, Inline, ContentStack, routeOptions } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline, useStackAppearance } from '@cherrystudio/ui/layout';
 import { NavigationFrame } from '@cherrystudio/ui/shell';
 import { Stack } from 'expo-router';
 
@@ -65,7 +65,7 @@ function DrawerShell() {
                     <Stack.Screen name="(content)" />
                     <Stack.Screen
                       name={NAV_ROUTE_MANIFEST.settings.stackRoute}
-                      options={routeOptions.panel(isWide)}
+                      options={appearance.panel(isWide)}
                     />
                   </Stack>
                   <SpeechPlaybackOverlay />

@@ -25,7 +25,7 @@ export const AGENT_AUTO_CONFIG_SYSTEM_PROMPT = [
   'Fields:',
   '- "description": one short sentence telling the user what this agent does.',
   '- "instructions": a complete system prompt in Markdown covering role, goals, working style, and boundaries.',
-  '- "mode": either "standard" or "minimal". Prefer "standard" unless the purpose explicitly calls for lightweight chat without external tools or skills.',
+  '- "mode": "standard", "minimal", or "pure". Prefer "standard" unless the purpose explicitly calls for lightweight chat without external tools or skills ("minimal"), or explicitly asks for a raw/zero-app-prompt model-native setup ("pure").',
   '- "toolApprovalMode": either "auto" or "default". Prefer "auto" for smooth mobile interaction; use "default" when actions require cautious confirmation.',
   '- "mcpServerIds": ids of listed MCP servers that clearly help with the purpose, otherwise [].',
   '- "skillIds": ids of listed skills that clearly help with the purpose, otherwise [].',
@@ -110,15 +110,15 @@ export function parseAgentAutoConfigureDraft(
     ? approvalResult.data
     : DEFAULT_AGENT_TOOL_APPROVAL_MODE;
 
-  const isMinimal = mode === 'minimal';
+  const isStandard = mode === 'standard';
 
   return {
     description: raw.description.trim(),
     instructions,
     mode,
     toolApprovalMode,
-    mcpServerIds: isMinimal ? [] : keepKnown(raw.mcpServerIds, catalogs.mcpServers),
-    skillIds: isMinimal ? [] : keepKnown(raw.skillIds, catalogs.skills),
+    mcpServerIds: isStandard ? keepKnown(raw.mcpServerIds, catalogs.mcpServers) : [],
+    skillIds: isStandard ? keepKnown(raw.skillIds, catalogs.skills) : [],
   };
 }
 

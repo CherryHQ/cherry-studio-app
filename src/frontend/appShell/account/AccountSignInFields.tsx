@@ -6,7 +6,10 @@ import { type TextInputInstance } from 'react-native';
 
 import type { useAccountSignInForm } from './useAccountSignInForm';
 
-/** The deployment address until it is reached, then the username and password it accepts. */
+/**
+ * The deployment address until it is reached, then the username and password it accepts; nothing
+ * for a deployment that requires single sign-on.
+ */
 export function AccountSignInFields({
   form,
   onSubmit,
@@ -35,6 +38,7 @@ export function AccountSignInFields({
       </TextField>
     );
   }
+  if (!form.server.canUsePassword) return null;
   return (
     <ContentStack gap="group">
       <TextField disabled={form.isBusy || form.isUsernameLocked}>

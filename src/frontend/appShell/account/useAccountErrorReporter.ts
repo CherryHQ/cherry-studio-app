@@ -13,6 +13,7 @@ const ACCOUNT_ERROR_KEYS = {
   failed: 'account.error.failed',
   response: 'account.error.response',
   rejected: 'account.error.rejected',
+  ssoUnavailable: 'account.error.ssoUnavailable',
 } as const satisfies Record<AccountErrorCode, string>;
 
 export function useAccountErrorReporter(context: string) {

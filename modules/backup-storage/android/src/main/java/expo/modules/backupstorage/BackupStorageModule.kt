@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Process
 import android.provider.MediaStore
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import expo.modules.kotlin.functions.Coroutine
@@ -27,6 +28,7 @@ class BackupStorageModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("BackupStorage")
     Function("processId") { backupProcessId }
+    Function("unlinkCacheFile") { components: List<String> -> unlinkCacheFile(components) }
     AsyncFunction("restartAfterRestore") {
       val context = requireNotNull(appContext.reactContext).applicationContext
       check(context.packageManager.getLaunchIntentForPackage(context.packageName) != null) {
@@ -76,6 +78,28 @@ class BackupStorageModule : Module() {
       withContext(Dispatchers.IO) {
         saveToDownloads(sourceUri, filename)
       }
+    }
+  }
+
+  private fun unlinkCacheFile(components: List<String>): Double? {
+    require(components.isNotEmpty())
+    return try {
+      var file = appContext.cacheDirectory
+      for ((index, name) in components.withIndex()) {
+        require(name.isNotEmpty() && name != "." && name != ".." &&
+          '/' !in name && '\\' !in name && '\u0000' !in name)
+        file = File(file, name)
+        if (index < components.lastIndex) {
+          require(OsConstants.S_ISDIR(Os.lstat(file.path).st_mode)) { "Expected a cache directory" }
+        }
+      }
+      val info = Os.lstat(file.path)
+      require(OsConstants.S_ISREG(info.st_mode)) { "Expected a regular cache file" }
+      // remove(3) never descends into a directory substituted after lstat.
+      Os.remove(file.path)
+      info.st_size.toDouble()
+    } catch (error: ErrnoException) {
+      if (error.errno == OsConstants.ENOENT) null else throw error
     }
   }
 

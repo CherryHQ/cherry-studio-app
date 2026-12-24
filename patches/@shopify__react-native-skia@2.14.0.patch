@@ -350,3 +350,36 @@ diff --git a/cpp/api/JsiSkSurface.h b/cpp/api/JsiSkSurface.h
 -
 +
    void flush(JsiOptional<bool> syncParam) {
+diff --git a/android/cpp/rnskia-android/RNSkOpenGLCanvasProvider.cpp b/android/cpp/rnskia-android/RNSkOpenGLCanvasProvider.cpp
+--- a/android/cpp/rnskia-android/RNSkOpenGLCanvasProvider.cpp
++++ b/android/cpp/rnskia-android/RNSkOpenGLCanvasProvider.cpp
+@@ -50,16 +50,17 @@
+   if (_surfaceHolder != nullptr && cb != nullptr) {
+     // Get the surface
+     auto surface = _surfaceHolder->getSurface();
+-    if (_jSurfaceTexture) {
++    if (_jSurfaceTexture && _updateTexImageMethod) {
+       JNIEnv *env = facebook::jni::Environment::current();
+       env->CallVoidMethod(_jSurfaceTexture, _updateTexImageMethod);
+ 
+       // Check for exceptions
+       if (env->ExceptionCheck()) {
+-        RNSkLogger::logToConsole(
+-            "updateAndRelease() failed. The exception above "
+-            "can safely be ignored");
+         env->ExceptionClear();
++        // TextureView's SurfaceTexture is owned by Android HWUI RenderThread
++        // and is not attached to this thread's GL context; latch failure for
++        // this surface to avoid per-frame JNI exceptions and log spam.
++        _updateTexImageMethod = nullptr;
+       }
+     }
+     if (surface) {
+@@ -123,6 +124,7 @@
+   // destroy the renderer (a unique pointer so the dtor will be called
+   // immediately.)
+   _surfaceHolder = nullptr;
++  _updateTexImageMethod = nullptr;
+   if (_jSurfaceTexture) {
+     JNIEnv *env = facebook::jni::Environment::current();
+     env->DeleteGlobalRef(_jSurfaceTexture);

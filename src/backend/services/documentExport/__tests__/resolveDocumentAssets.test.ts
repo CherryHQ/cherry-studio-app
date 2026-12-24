@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { fetch } from 'expo/fetch';
 
 import {
@@ -189,4 +192,107 @@ test('prepared image bytes render without any file or network reader and reject 
   expect(result.issues).toHaveLength(1);
   expect(read).not.toHaveBeenCalled();
   expect(fetch).toHaveBeenCalledTimes(networkCalls);
+});
+
+function webpChunk(fourcc: string, payload: Uint8Array): Uint8Array {
+  const padded = payload.length + (payload.length & 1);
+  const chunk = new Uint8Array(8 + padded);
+  for (let i = 0; i < 4; i++) chunk[i] = fourcc.charCodeAt(i);
+  new DataView(chunk.buffer).setUint32(4, payload.length, true);
+  chunk.set(payload, 8);
+  return chunk;
+}
+
+function webpContainer(...chunks: Uint8Array[]): Uint8Array {
+  const bodyLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const out = new Uint8Array(12 + bodyLength);
+  for (let i = 0; i < 4; i++) out[i] = 'RIFF'.charCodeAt(i);
+  new DataView(out.buffer).setUint32(4, 4 + bodyLength, true);
+  for (let i = 0; i < 4; i++) out[8 + i] = 'WEBP'.charCodeAt(i);
+  let offset = 12;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
+const REAL_VP8_WEBP = Uint8Array.from(
+  Buffer.from(
+    'UklGRj4AAABXRUJQVlA4IDIAAADQAQCdASoDAAIAAUAmJaACdLoB+AADsAD+6SIf+8+fufP3Pn/Rn/+U/fI4/kcf/KBAAA==',
+    'base64',
+  ),
+);
+const REAL_VP8L_WEBP = Uint8Array.from(
+  Buffer.from('UklGRhwAAABXRUJQVlA4TA8AAAAvAYAAAAcQ/Y/+ByKi/wEA', 'base64'),
+);
+const REAL_VP8X_WEBP = Uint8Array.from(
+  Buffer.from(
+    'UklGRmAAAABXRUJQVlA4WAoAAAAQAAAAAwAAAQAAQUxQSAkAAAAAgICAgICAgIAAVlA4IDAAAAAQAgCdASoEAAIAAUAmJaACdLoB+AH4AAPIAP7scN/97BU5Nb/wff/bs2yr4/lMAAA=',
+    'base64',
+  ),
+);
+
+test('inspects real still WebP formats (VP8, VP8L, VP8X) and rejects corrupted, mismatched, or animated WebP', () => {
+  const deepseekBytes = new Uint8Array(
+    fs.readFileSync(path.resolve(process.cwd(), 'assets/avatars/deepseek.webp')),
+  );
+  expect(inspectImage(deepseekBytes)).toEqual({
+    width: 384,
+    height: 384,
+    mediaType: 'image/webp',
+  });
+  expect(inspectImage(REAL_VP8_WEBP)).toEqual({ width: 3, height: 2, mediaType: 'image/webp' });
+  expect(inspectImage(REAL_VP8L_WEBP)).toEqual({ width: 2, height: 3, mediaType: 'image/webp' });
+  expect(inspectImage(REAL_VP8X_WEBP)).toEqual({ width: 4, height: 2, mediaType: 'image/webp' });
+
+  // Reject header-only VP8L without bitstream bytes.
+  const headerOnlyVp8l = new Uint8Array(5);
+  headerOnlyVp8l[0] = 0x2f;
+  expect(() => inspectImage(webpContainer(webpChunk('VP8L', headerOnlyVp8l)))).toThrow();
+
+  // Reject VP8L with non-zero version bits.
+  const badVersionVp8l = new Uint8Array(REAL_VP8L_WEBP);
+  badVersionVp8l[24] |= 0x20;
+  expect(() => inspectImage(badVersionVp8l)).toThrow();
+
+  // Reject VP8 with show_frame=0 or first partition consuming the entire chunk.
+  const hiddenVp8 = new Uint8Array(REAL_VP8_WEBP);
+  hiddenVp8[20] &= ~0x10;
+  expect(() => inspectImage(hiddenVp8)).toThrow();
+  const exactExhaustedVp8 = new Uint8Array(REAL_VP8_WEBP);
+  const chunkSize = new DataView(exactExhaustedVp8.buffer).getUint32(16, true);
+  const exhaustedTag = ((chunkSize - 10) << 5) | 0x10;
+  exactExhaustedVp8[20] = exhaustedTag & 0xff;
+  exactExhaustedVp8[21] = (exhaustedTag >>> 8) & 0xff;
+  exactExhaustedVp8[22] = (exhaustedTag >>> 16) & 0xff;
+  expect(() => inspectImage(exactExhaustedVp8)).toThrow();
+
+  // Reject non-zero padding byte on an odd-length WebP chunk.
+  const nonZeroPadVp8l = new Uint8Array(REAL_VP8L_WEBP);
+  nonZeroPadVp8l[nonZeroPadVp8l.length - 1] = 0x01;
+  expect(() => inspectImage(nonZeroPadVp8l)).toThrow();
+
+  // Reject VP8X whose outer canvas dimensions disagree with its inner image chunk.
+  const mismatchedCanvasVp8x = new Uint8Array(REAL_VP8X_WEBP);
+  mismatchedCanvasVp8x[24] = 99;
+  expect(() => inspectImage(mismatchedCanvasVp8x)).toThrow();
+
+  // Reject VP8X with animated flag or ANIM chunk.
+  const animatedFlagVp8x = new Uint8Array(REAL_VP8X_WEBP);
+  animatedFlagVp8x[20] |= 0x02;
+  expect(() => inspectImage(animatedFlagVp8x)).toThrow();
+
+  const animatedChunk = webpContainer(
+    REAL_VP8X_WEBP.subarray(12, 30),
+    webpChunk('ANIM', new Uint8Array(6)),
+    REAL_VP8X_WEBP.subarray(30),
+  );
+  expect(() => inspectImage(animatedChunk)).toThrow();
+
+  // Reject truncated RIFF container / missing trailing padding byte.
+  expect(() => inspectImage(REAL_VP8X_WEBP.subarray(0, REAL_VP8X_WEBP.length - 2))).toThrow();
+  const missingPadVp8l = new Uint8Array(REAL_VP8L_WEBP.subarray(0, REAL_VP8L_WEBP.length - 1));
+  new DataView(missingPadVp8l.buffer).setUint32(4, missingPadVp8l.length - 8, true);
+  expect(() => inspectImage(missingPadVp8l)).toThrow();
 });

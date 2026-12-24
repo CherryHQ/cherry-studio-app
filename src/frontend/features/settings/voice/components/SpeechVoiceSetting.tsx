@@ -3,8 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBackendModule, usePreference } from '@/frontend/data';
-import type { VoiceSelectionId } from '@/shared/contracts/voice';
+import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
+import { isDeepseekSpeechVoiceId, type VoiceSelectionId } from '@/shared/contracts/voice';
 import { isUniqueModelId } from '@/shared/data/types/model';
 
 import { useSpeechVoicePreview } from '../hooks/useSpeechVoicePreview';
@@ -27,12 +27,12 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceSelectionId }) {
     setIsPickerOpen(false);
   };
   const status = useQuery({
-    queryKey: ['voice', 'engine-status', 'speech', engine],
+    queryKey: queryKeys.voice.engineStatus('speech', engine),
     queryFn: ({ signal }) => voice.getEngineStatus('speech', engine, { signal }),
   });
   const unavailable = status.data === 'unsupported' || status.data === 'needs-service';
   const voices = useQuery({
-    queryKey: ['voice', 'voices', engine, i18n.resolvedLanguage],
+    queryKey: queryKeys.voice.voices(engine, i18n.resolvedLanguage),
     queryFn: ({ signal }) => voice.listVoices(engine, { signal }),
     enabled: status.data === 'ready',
   });
@@ -50,12 +50,23 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceSelectionId }) {
     ...speechVoiceOptions(voices.data ?? []),
   ];
   const change = (value: string) => {
-    const save = isCloud
-      ? setCloudVoice(value)
-      : engine === 'deepseek' && (value === 'stella' || value === 'tide')
-        ? setDeepseekVoice(value)
-        : setSystemVoice(value);
-    void save.catch(() => {
+    if (isCloud) {
+      void setCloudVoice(value).catch(() => {
+        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+      });
+      return;
+    }
+    if (engine === 'deepseek') {
+      if (!isDeepseekSpeechVoiceId(value)) {
+        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+        return;
+      }
+      void setDeepseekVoice(value).catch(() => {
+        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+      });
+      return;
+    }
+    void setSystemVoice(value).catch(() => {
       toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
     });
   };

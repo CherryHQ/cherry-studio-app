@@ -126,7 +126,11 @@ describe('createSystemCapabilitySource', () => {
       });
       const tool = tools.find(({ providerName }) => providerName === 'transcribe_audio');
       if (engine) {
-        expect(tool).toMatchObject({ executionSettingsKey: engine, approval: 'auto' });
+        expect(tool).toMatchObject({
+          executionSettingsKey: engine,
+          approval: 'auto',
+          deferred: true,
+        });
         expect(tool?.description).toContain(
           engine === 'deepseek' ? 'sent to DeepSeek' : 'on-device',
         );
@@ -161,6 +165,8 @@ describe('createSystemCapabilitySource', () => {
       'read_file',
       'search_file_content',
       'write_file',
+      'mini_app_pack',
+      'mini_app_read',
     ]);
     expect(tools.find((tool) => tool.providerName === 'http_request')).toMatchObject({
       approval: 'ask',
@@ -286,16 +292,10 @@ describe('createSystemCapabilitySource', () => {
     });
   });
 
-  test('offers frequent file tools directly and defers library management with its approval policy', async () => {
-    const tools = await resolve({});
-    const files = [
-      'library_search_files',
-      'library_read_file',
-      'read_file',
-      'search_file_content',
-      'write_file',
-      'edit_file',
-    ];
+  test('defers core file and MiniApp tools without file context and exposes core file tools with workspace or attachments', async () => {
+    const pureChat = await resolve({});
+    const coreFiles = ['read_file', 'search_file_content', 'write_file', 'edit_file'];
+    const libraryReads = ['library_search_files', 'library_read_file'];
     const management = {
       library_list_folders: 'auto',
       library_create_folder: 'ask',
@@ -305,23 +305,48 @@ describe('createSystemCapabilitySource', () => {
       library_list_trash: 'auto',
       library_restore_item: 'ask',
     };
-    for (const name of files) {
-      const tool = tools.find((item) => item.providerName === name);
+    for (const name of [...coreFiles, ...libraryReads]) {
+      const tool = pureChat.find((item) => item.providerName === name);
       expect(tool).toMatchObject({
         approval: 'auto',
         autoApprovalEligible: true,
+        deferred: true,
       });
-      expect(Boolean(tool?.deferred)).toBe(name.startsWith('library_'));
       if (name === 'search_file_content') expect(tool?.effect).toBe('read');
     }
+    for (const name of ['mini_app_pack', 'mini_app_read']) {
+      expect(pureChat.find((item) => item.providerName === name)).toMatchObject({
+        deferred: true,
+      });
+    }
     for (const [name, approval] of Object.entries(management)) {
-      expect(tools.find((tool) => tool.providerName === name)).toMatchObject({
+      expect(pureChat.find((tool) => tool.providerName === name)).toMatchObject({
         approval,
         autoApprovalEligible: true,
         deferred: true,
       });
     }
-    expect(capabilityIds(tools)).toContain('read_file');
+
+    jest.spyOn(fileLibraryService, 'folder').mockResolvedValue(null);
+    const withWorkspace = await resolve({ workspaceFolderId: 'folder-1' });
+    const withAttachment = await resolve(
+      {},
+      {
+        resources: {
+          ...TURN_RESOURCES,
+          fileEntryIds: new Set(['00000000-0000-7000-8000-000000000001']),
+        },
+      },
+    );
+    for (const tools of [withWorkspace, withAttachment]) {
+      for (const name of coreFiles) {
+        expect(Boolean(tools.find((item) => item.providerName === name)?.deferred)).toBe(false);
+      }
+      for (const name of [...libraryReads, 'mini_app_pack', 'mini_app_read']) {
+        expect(tools.find((item) => item.providerName === name)?.deferred).toBe(true);
+      }
+    }
+    expect(capabilityIds(pureChat)).toContain('read_file');
   });
 
   test.each([
@@ -527,6 +552,8 @@ describe('createSystemCapabilitySource', () => {
       'read_file',
       'search_file_content',
       'write_file',
+      'mini_app_pack',
+      'mini_app_read',
     ]);
 
     const writable = await resolve({
@@ -629,6 +656,158 @@ describe('createSystemCapabilitySource', () => {
     expect(capabilityIds(searchOnly)).toContain('web_search');
     expect(capabilityIds(searchOnly)).not.toContain('web_fetch');
     expect(approvalOf(searchOnly, 'web_search')).toBe('auto');
+  });
+
+  test('omits web tools when the persisted provider is unknown or unsupported for that capability', async () => {
+    const deps = dependencies({});
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...deps,
+      preference: {
+        get: jest.fn(async (key: string) => {
+          if (key === 'chat.web_search.default_search_keywords_provider') {
+            return 'removed-provider';
+          }
+          if (key === 'chat.web_search.default_fetch_urls_provider') {
+            return 'tavily';
+          }
+          return null;
+        }),
+      } as unknown as SystemCapabilitySourceDependencies['preference'],
+    });
+    const tools = await source.getTools({
+      sessionId: 'session-1',
+      agentId: 'agent-1',
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    expect(capabilityIds(tools)).not.toContain('web_search');
+    expect(capabilityIds(tools)).not.toContain('web_fetch');
+  });
+
+  test('keeps unrelated built-in tools when fetchUrls provider is a malformed array and resolveServiceIdentity runs', async () => {
+    const preferences: PreferenceSchema = {
+      ...PreferenceDefaults,
+      'chat.web_search.default_fetch_urls_provider': [
+        'jina',
+      ] as unknown as PreferenceSchema['chat.web_search.default_fetch_urls_provider'],
+    };
+    const preferenceReader = {
+      get: jest.fn(async (key: PreferenceKeyType) => preferences[key]),
+    } as unknown as PreferenceService;
+    const service = new WebSearchService(preferenceReader);
+    const deps = dependencies({});
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...deps,
+      preference: preferenceReader,
+      webSearch: {
+        fetchUrls: jest.fn(),
+        searchKeywords: jest.fn(),
+        resolveServiceIdentity: service.resolveServiceIdentity.bind(service),
+      },
+    });
+    const tools = await source.getTools({
+      sessionId: 'session-1',
+      agentId: 'agent-1',
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    expect(capabilityIds(tools)).not.toContain('web_fetch');
+    expect(capabilityIds(tools)).toContain('read_file');
+    expect(capabilityIds(tools)).toContain('write_file');
+  });
+
+  test('omits main-conversation capabilities for delegated subagents without querying SSH or desktop backends', async () => {
+    const ssh = {
+      isAvailable: jest.fn(() => true),
+      listAgentConnections: jest.fn(),
+      resolveAgentTarget: jest.fn(),
+      executeForAgent: jest.fn(),
+      filesForAgent: jest.fn(),
+      downloadForAgent: jest.fn(),
+      uploadForAgent: jest.fn(),
+    };
+    const desktopConnections = {
+      list: jest.fn(async () => ({ items: [] })),
+      getById: jest.fn(),
+    };
+    const source = createSystemCapabilitySource(
+      {
+        ...SERVICES,
+        ssh: ssh as never,
+        mcpManagement: {
+          servers: { list: jest.fn(), getById: jest.fn() },
+          mutations: { create: jest.fn(), update: jest.fn() },
+        } as never,
+        desktopDispatch: {
+          connections: desktopConnections,
+          remoteAgent: { open: jest.fn() },
+          preference: { get: jest.fn(), set: jest.fn() },
+          createTextArtifact: jest.fn(),
+        } as never,
+      },
+      dependencies({
+        deviceAccess: { 'calendar.read': 'granted', 'calendar.write': 'granted' },
+        webSearchProviders: { searchKeywords: true, fetchUrls: true },
+      }),
+    );
+
+    const tools = await source.getTools({
+      sessionId: 'child-session',
+      agentId: 'agent-1',
+      delegated: true,
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    const ids = capabilityIds(tools);
+
+    expect(ssh.isAvailable).not.toHaveBeenCalled();
+    expect(ssh.resolveAgentTarget).not.toHaveBeenCalled();
+    expect(desktopConnections.list).not.toHaveBeenCalled();
+    for (const excluded of [
+      'ask_user_question',
+      'ssh_list_connections',
+      'ssh_execute',
+      'desktop_list_devices',
+      'desktop_dispatch_task',
+      'agent_list',
+      'agent_update',
+      'agent_set_mcp_binding',
+      'mcp_list_servers',
+      'mcp_create_server',
+      'list_installed_skills',
+      'library_create_folder',
+      'library_move_item',
+      'library_rename_item',
+      'library_trash_item',
+      'library_restore_item',
+    ]) {
+      expect(ids).not.toContain(excluded);
+    }
+    for (const kept of [
+      'read_file',
+      'write_file',
+      'edit_file',
+      'search_file_content',
+      'library_search_files',
+      'library_read_file',
+      'library_list_folders',
+      'library_list_trash',
+      'web_search',
+      'web_fetch',
+      'calendar_list_events',
+      'calendar_create_event',
+    ]) {
+      expect(ids).toContain(kept);
+    }
   });
 
   test('offers both configured web tools', async () => {
@@ -1276,6 +1455,7 @@ describe('createSystemCapabilitySource', () => {
         expectedName: 'notes.txt',
         baseUpdatedAt: undefined,
         workspaceFolderId: null,
+        saveToLibrary: true,
       },
       expect.any(AbortSignal),
     );
@@ -1411,7 +1591,24 @@ describe('createSystemCapabilitySource', () => {
             'reminders.write': 'granted',
           },
           jsSandbox: { run: jest.fn(), files: true, startBridge: jest.fn() },
-          paintingModel: paintingModel(),
+          paintingModel: (() => {
+            const basePainting = paintingModel();
+            return {
+              ...basePainting,
+              model: {
+                ...basePainting.model,
+                imageGeneration: {
+                  modes: {
+                    generate: {
+                      supports: {
+                        background: { type: 'enum', options: ['auto', 'transparent', 'opaque'] },
+                      },
+                    },
+                  },
+                },
+              },
+            };
+          })(),
           voice: {
             getReadyTranscriptionEngine: async () => 'sensevoice',
             transcribeAudio: jest.fn(),
@@ -1466,6 +1663,7 @@ async function resolve(
     sessionId?: string;
     documentParserMode?: DocumentParserMode;
     acceptsImages?: boolean;
+    resources?: TurnToolResources;
     agentConfiguration?: SystemCapabilityServices['agentConfiguration'];
     desktopDispatch?: SystemCapabilityServices['desktopDispatch'];
   } = {},
@@ -1483,7 +1681,7 @@ async function resolve(
     askUser: options.askUser ?? noAskUser,
     documentParserMode: options.documentParserMode ?? 'builtin',
     model: MODEL,
-    resources: TURN_RESOURCES,
+    resources: options.resources ?? TURN_RESOURCES,
     workspaceFolderId: scenario.workspaceFolderId,
   });
 }
@@ -1533,7 +1731,7 @@ function dependencies(scenario: Scenario): Partial<SystemCapabilitySourceDepende
           return scenario.webSearchProviders?.searchKeywords ? 'tavily' : null;
         }
         if (key === 'chat.web_search.default_fetch_urls_provider') {
-          return scenario.webSearchProviders?.fetchUrls ? 'tavily' : null;
+          return scenario.webSearchProviders?.fetchUrls ? 'jina' : null;
         }
         return null;
       }),

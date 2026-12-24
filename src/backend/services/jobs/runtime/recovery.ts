@@ -8,7 +8,7 @@ import type { JobRow } from '@/backend/data/db/schemas/job';
  * jobService; here the repository is injected and async so the pure algorithm
  * stays test-friendly and free of platform imports.
  *
- * Each repository call serializes through `DbService.withWriteTx` internally.
+ * Standalone reads use `DbService.withReadDb`. Each mutation uses its own `withWriteTx`.
  * Recovery is restartable — there is no cross-call atomicity requirement: a
  * crash mid-recovery just leaves rows for the next cold start to finish.
  */

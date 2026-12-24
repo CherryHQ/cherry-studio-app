@@ -14,7 +14,6 @@ import {
   userModelTable,
 } from '@/backend/data/db/schemas';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { CLOUD_PROVIDER_ID, isCloudModelDefinitelyUnavailable } from '@/shared/contracts/cloud';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import {
   type CreateAgentDto,
@@ -29,15 +28,15 @@ import type { OffsetPaginationResponse } from '@/shared/data/api/types';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import {
   type Agent,
-  CHERRY_AGENT_AVATAR,
   DEFAULT_AGENT_TOOL_APPROVAL_MODE,
+  DEFAULT_INITIAL_AGENT_AVATAR,
 } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import { deepEqual } from '@/shared/utils/deepEqual';
 
 import { agentGlobalSkillService } from './AgentGlobalSkillService';
 import { assertAgentUpdate, denyUnless, guardMethods } from './managedResources';
-import { modelService } from './ModelService';
+import type { ModelService } from './ModelService';
 import { requireActiveFolder } from './utils/fileLibraryRows';
 import { applyMoves, insertWithOrderKey } from './utils/orderKey';
 import { timestampToISO } from './utils/rowMappers';
@@ -76,6 +75,8 @@ function rowToAgent(row: AgentRow, modelName: null | string = null): Agent {
 
 export class AgentService {
   constructor(
+    private readonly models: Pick<ModelService, 'getNamesByUniqueIds'>,
+    private readonly canInheritDefaultModel: (providerId: string, modelId: string) => boolean,
     private readonly hostDbService?: DbService,
     private readonly hostPreferenceService?: PreferenceService,
   ) {}
@@ -213,7 +214,7 @@ export class AgentService {
       ]),
     );
 
-    const modelNames = await modelService.getNamesByUniqueIds(rows.map((row) => row.model));
+    const modelNames = await this.models.getNamesByUniqueIds(rows.map((row) => row.model));
 
     return {
       items: rows.map((row) =>
@@ -263,7 +264,7 @@ export class AgentService {
 
     const row = await this.dbService.withWriteTx(async (tx) => {
       if (await this.hasLocalAgentTx(tx)) return null;
-      return this.createTx(tx, { ...dto, avatar: CHERRY_AGENT_AVATAR });
+      return this.createTx(tx, { ...dto, avatar: DEFAULT_INITIAL_AGENT_AVATAR });
     });
 
     if (!row) return null;
@@ -587,16 +588,7 @@ export class AgentService {
       .where(eq(userModelTable.id, preferred))
       .limit(1);
 
-    if (!row) return null;
-    if (
-      row.providerId === CLOUD_PROVIDER_ID &&
-      isCloudModelDefinitelyUnavailable(
-        application.get('CloudRuntime').getState(),
-        row.modelId,
-        'agent',
-      )
-    )
-      return null;
+    if (!row || !this.canInheritDefaultModel(row.providerId, row.modelId)) return null;
     return preferred;
   }
 
@@ -624,7 +616,7 @@ export class AgentService {
     }
 
     // Startup needs only a label. Organization defaults can arrive before the public catalog.
-    const names = await modelService.getNamesByUniqueIds([modelId]);
+    const names = await this.models.getNamesByUniqueIds([modelId]);
     return names.get(modelId) ?? null;
   }
 
@@ -659,5 +651,3 @@ guardMethods(AgentService, {
     denyUnless(agentPolicy(agent).canDelete, 'agent.delete');
   },
 });
-
-export const agentService = new AgentService();

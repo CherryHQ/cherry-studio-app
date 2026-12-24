@@ -147,7 +147,10 @@ test.each([{ agentId: 'agent-b' }, { sessionId: 'session-b' }])(
     expect(mockPush).not.toHaveBeenCalled();
     act(() => renderer.root.findByType('SkillSheet' as never).props.onClosed());
     expect(mockPush).toHaveBeenCalledTimes(1);
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/skills', params });
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/skills',
+      params: { ...params, tab: 'skills' },
+    });
   },
 );
 

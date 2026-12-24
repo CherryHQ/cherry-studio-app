@@ -5,11 +5,19 @@ import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
-import { useBackendModule, useMultiplePreferences, usePreference } from '@/frontend/data';
+import {
+  queryKeys,
+  useBackendModule,
+  useMultiplePreferences,
+  usePreference,
+} from '@/frontend/data';
+import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import {
+  VOICE_ENGINE_DEFINITIONS,
   VOICE_ENGINE_PREFERENCE,
   VOICE_ENGINES,
+  voiceEnginesForCapability,
   type VoiceEngineId,
   type VoiceEngineStatus,
   type VoiceSelectionId,
@@ -51,11 +59,12 @@ export function VoiceEngineSection({
   const showDictationSetup = useDictationSetup();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const hasCloudModels = cloudModels.length > 0;
-  const localOptions = VOICE_ENGINES.filter(
-    (engine) =>
-      (capability !== 'speech' || engine !== 'sensevoice') &&
-      (!hasCloudModels || engine !== 'deepseek'),
-  );
+  const engines = voiceEnginesForCapability(capability);
+  const localOptions = engines.filter((engine) => !hasCloudModels || engine !== 'deepseek');
+  const isProviderEngine =
+    effectiveEngine !== null &&
+    !isUniqueModelId(effectiveEngine) &&
+    VOICE_ENGINE_DEFINITIONS[effectiveEngine].setup === 'provider';
   const engineLabel = t(
     capability === 'speech' ? 'settings.voice.speech.engine' : 'settings.voice.engine.title',
   );
@@ -63,7 +72,7 @@ export function VoiceEngineSection({
   const selectedModel = cloudModels.find((option) => option.value === effectiveEngine);
   const isCloudSelection = isUniqueModelId(effectiveEngine);
   const statuses = useQuery({
-    queryKey: ['voice', 'engine-status', capability, language, appLanguage],
+    queryKey: queryKeys.voice.engineStatuses(capability, language, appLanguage),
     queryFn: async ({ signal }) =>
       Object.fromEntries(
         await Promise.all(
@@ -106,7 +115,7 @@ export function VoiceEngineSection({
           : setSelected({ dictation: engine });
     if (!save) return;
     void save
-      .then(() => queryClient.invalidateQueries({ queryKey: ['voice'] }))
+      .then(() => refreshVoiceQueries(queryClient))
       .catch(() => {
         toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
       });
@@ -153,7 +162,7 @@ export function VoiceEngineSection({
           }
         />
         {children}
-        {effectiveEngine === 'deepseek' ? (
+        {isProviderEngine ? (
           <ProviderCredentialsLink providerId="deepseek" providerName="DeepSeek" />
         ) : null}
         {isCloudSelection && selectedModel ? (
@@ -162,7 +171,7 @@ export function VoiceEngineSection({
             providerName={selectedModel.description}
           />
         ) : null}
-        {capability === 'transcription' && effectiveEngine !== 'deepseek' ? (
+        {capability === 'transcription' && !isProviderEngine ? (
           <Section.Item
             description={t('settings.voice.transcription.description')}
             label={t('settings.voice.transcription.offline')}

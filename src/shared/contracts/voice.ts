@@ -76,6 +76,46 @@ export interface RealtimeVoiceModule {
 /** Dictation captures speech; transcription reads audio files; speech reads text aloud. */
 export type VoiceCapability = 'dictation' | 'speech' | 'transcription';
 
+export type VoiceEngineDefinition = {
+  readonly capabilities: readonly VoiceCapability[];
+  readonly automaticSelection: boolean;
+  readonly setup: 'system' | 'model' | 'provider';
+};
+
+export const VOICE_ENGINE_DEFINITIONS = {
+  system: {
+    capabilities: ['dictation', 'transcription', 'speech'],
+    automaticSelection: true,
+    setup: 'system',
+  },
+  sensevoice: {
+    capabilities: ['dictation', 'transcription'],
+    automaticSelection: true,
+    setup: 'model',
+  },
+  deepseek: {
+    capabilities: ['dictation', 'transcription', 'speech'],
+    automaticSelection: false,
+    setup: 'provider',
+  },
+} as const satisfies Record<VoiceEngineId, VoiceEngineDefinition>;
+
+export function voiceEnginesForCapability(capability: VoiceCapability): readonly VoiceEngineId[] {
+  return VOICE_ENGINES.filter((engine) =>
+    (VOICE_ENGINE_DEFINITIONS[engine].capabilities as readonly VoiceCapability[]).includes(
+      capability,
+    ),
+  );
+}
+
+export function automaticVoiceEnginesForCapability(
+  capability: VoiceCapability,
+): readonly VoiceEngineId[] {
+  return voiceEnginesForCapability(capability).filter(
+    (engine) => VOICE_ENGINE_DEFINITIONS[engine].automaticSelection,
+  );
+}
+
 /** Dictation is opt-in; speech finds a supported engine; transcription defaults to SenseVoice. */
 export const VOICE_ENGINE_PREFERENCE = {
   dictation: 'feature.voice.dictation_engine',
@@ -117,6 +157,21 @@ export interface VoiceModelModule {
 
 export type SpeechVoice = { id: string; name: string; language?: string };
 
+export const DEEPSEEK_SPEECH_VOICES = [
+  { id: 'stella', name: 'Stella' },
+  { id: 'tide', name: 'Tide' },
+] as const;
+export type DeepseekSpeechVoiceId = (typeof DEEPSEEK_SPEECH_VOICES)[number]['id'];
+export const DEFAULT_DEEPSEEK_SPEECH_VOICE: DeepseekSpeechVoiceId = 'stella';
+
+export function isDeepseekSpeechVoiceId(value: unknown): value is DeepseekSpeechVoiceId {
+  return DEEPSEEK_SPEECH_VOICES.some((voice) => voice.id === value);
+}
+
+export function normalizeDeepseekSpeechVoice(value: unknown): DeepseekSpeechVoiceId {
+  return isDeepseekSpeechVoiceId(value) ? value : DEFAULT_DEEPSEEK_SPEECH_VOICE;
+}
+
 export const SPEECH_PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
 export type SpeechPlaybackRate = (typeof SPEECH_PLAYBACK_RATES)[number];
 export const DEFAULT_SPEECH_PLAYBACK_RATE: SpeechPlaybackRate = 1;
@@ -143,12 +198,13 @@ export type AudioTranscriptionOptions = VoiceRequestOptions & {
   /** Caller identity, such as the Agent tool call, for live progress presentation. */
   key?: string;
   /** Reject execution if the engine advertised by the caller is no longer selected. */
-  expectedEngine?: VoiceEngineId;
+  expectedEngine?: VoiceSelectionId;
   onProgress?: (progress: AudioTranscriptionProgress) => void;
 };
 export type AudioTranscriptionResult = { entry: FileEntry; durationSeconds: number };
 
 export type DictationOptions = VoiceRequestOptions & {
+  expectedEngine?: VoiceSelectionId;
   /** The whole transcript so far; engines without live results call it once with the final text. */
   onText?: (text: string) => void;
   /** Input level from 0 to 1 while capturing. */
@@ -196,6 +252,7 @@ export type SpeakSystemLabels = {
 };
 
 export type SpeakOptions = VoiceRequestOptions & {
+  expectedEngine?: VoiceSelectionId;
   /** Caller identity of the text being read, for example a message id. */
   key?: string;
   /** Defaults to Markdown. Use plainText for prose that has already been extracted. */
@@ -227,7 +284,7 @@ export type VoiceActivity =
   | { kind: 'realtime'; sessionId: string }
   | {
       kind: 'transcribing';
-      fileEntryId: FileEntryId;
+      fileEntryId: FileEntryId | null;
       key?: string;
       progress?: AudioTranscriptionProgress;
     }

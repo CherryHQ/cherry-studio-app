@@ -12,6 +12,7 @@ import Animated from 'react-native-reanimated';
 import { pressMotion } from '../../motion';
 import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences';
 import { cn } from '../../utils';
+import { GestureTouchBarrier } from '../../utils/gesture-touch-barrier';
 import { useTactilePress } from '../button/use-tactile-press';
 import { Surface } from '../surface';
 import { Typography } from '../typography';
@@ -72,17 +73,19 @@ function Action({
   testID?: string;
 }>) {
   return (
-    <Pressable
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      className="active:opacity-60 disabled:opacity-40"
-      disabled={disabled}
-      onPress={onPress}
-      testID={testID}
-    >
-      <Trigger active={false}>{children}</Trigger>
-    </Pressable>
+    <GestureTouchBarrier>
+      <Pressable
+        accessibilityLabel={accessibilityLabel}
+        accessibilityRole="button"
+        accessibilityState={{ disabled }}
+        className="active:opacity-60 disabled:opacity-40"
+        disabled={disabled}
+        onPress={onPress}
+        testID={testID}
+      >
+        <Trigger active={false}>{children}</Trigger>
+      </Pressable>
+    </GestureTouchBarrier>
   );
 }
 

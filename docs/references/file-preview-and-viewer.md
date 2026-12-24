@@ -58,8 +58,9 @@ reserves a square. The rendered aspect ratio matches the asset, with a height ca
 its width and contain fitting for taller images. A thumbnail failure leaves the filename and an
 accessible open action. Opening always resolves the original file.
 
-Raster derivatives stay in the backend file-preview pipeline. The composer and library share
-CherryUI's extension-to-icon presets and theme colors; icon routing never controls opening.
+Raster derivatives stay in the backend file-preview pipeline. The composer, assistant deliverables,
+and library share CherryUI's extension-to-icon presets and theme colors; icon routing never controls
+opening.
 Generated-file badges fit inside library cards. Text excerpt cards are deferred; the default
 `thumbnail` variant keeps iOS Quick Look thumbnails and Android extension cards.
 

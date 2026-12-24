@@ -1,5 +1,7 @@
+import { useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
 export default function ScheduledTasksLayout() {
-  return <Stack screenOptions={{ headerShown: false }} />;
+  const appearance = useStackAppearance();
+  return <Stack screenOptions={appearance.canvas} />;
 }

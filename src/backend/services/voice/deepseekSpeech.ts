@@ -3,7 +3,11 @@ import {
   isDeepseekConfigured,
   resolveDeepseekConnection,
 } from '@/backend/services/providers/deepseekConnection';
-import { VoiceError } from '@/shared/contracts/voice';
+import {
+  DEEPSEEK_SPEECH_VOICES,
+  isDeepseekSpeechVoiceId,
+  VoiceError,
+} from '@/shared/contracts/voice';
 
 import type { SpeechEngine } from './engines';
 import { playSpeechChunks } from './speechPlayback';
@@ -17,10 +21,7 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
     },
     async listVoices(_language, signal) {
       signal.throwIfAborted();
-      return [
-        { id: 'stella', name: 'Stella' },
-        { id: 'tide', name: 'Tide' },
-      ];
+      return DEEPSEEK_SPEECH_VOICES.map((entry) => ({ ...entry }));
     },
     async speak(input) {
       const { text, voiceId, signal } = input;
@@ -28,7 +29,7 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
       if (chunks.length === 0) return;
       const selectedId = voiceId ?? (await voice());
       signal.throwIfAborted();
-      if (selectedId !== 'stella' && selectedId !== 'tide')
+      if (!isDeepseekSpeechVoiceId(selectedId))
         throw new VoiceError('invalid-voice', 'The selected DeepSeek voice is unavailable.');
       const connection = await resolveDeepseekConnection(signal);
       signal.throwIfAborted();

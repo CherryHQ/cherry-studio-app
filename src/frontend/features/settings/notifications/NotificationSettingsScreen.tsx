@@ -2,7 +2,6 @@ import { Section, useToast } from '@cherrystudio/ui/components';
 import Constants from 'expo-constants';
 import { ActivityAction, startActivityAsync } from 'expo-intent-launcher';
 import { openSettings } from 'expo-linking';
-import { requestPermissionsAsync } from 'expo-notifications';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
@@ -28,6 +27,7 @@ export default function NotificationSettingsScreen() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const execution = useBackendModule('backgroundExecution');
+  const permissions = useBackendModule('permissions');
   const status = useBackgroundExecutionStatus();
   const {
     settings: systemSettings,
@@ -42,6 +42,8 @@ export default function NotificationSettingsScreen() {
     'chat.completion_notifications.enabled',
   );
   const isNotificationPermissionBlocked = permission ? isNotificationBlocked(permission) : false;
+  const supportsContinuedProcessing =
+    Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) >= 26;
 
   const reportSettingsFailure = () => {
     toast.show({ label: t('settings.notifications.completion.settingsFailed'), variant: 'danger' });
@@ -62,7 +64,7 @@ export default function NotificationSettingsScreen() {
       () => {
         if (!isEnabled) return;
         // The preference is already saved; a request failure is not a save failure.
-        void requestPermissionsAsync().then(
+        void permissions.requestNotificationPermission().then(
           (permission) => {
             recordPermission(permission);
             if (isNotificationBlocked(permission)) {
@@ -134,10 +136,14 @@ export default function NotificationSettingsScreen() {
               onPress={openBackgroundSettings}
             />
           </Section>
-          {Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) >= 26 ? (
-            <ContinuedProcessingSetting />
-          ) : null}
-          <Section footer={t('settings.notifications.liveActivity.description')}>
+          {supportsContinuedProcessing ? <ContinuedProcessingSetting /> : null}
+          <Section
+            footer={t(
+              supportsContinuedProcessing
+                ? 'settings.notifications.liveActivity.descriptionWithContinuedProcessing'
+                : 'settings.notifications.liveActivity.description',
+            )}
+          >
             <Section.SwitchItem
               label={t('settings.notifications.liveActivity.title')}
               onValueChange={setLiveActivityPreference}

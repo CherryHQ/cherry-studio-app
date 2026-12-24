@@ -21,6 +21,7 @@ import { useSettingPreferences } from '../hooks/useSettingPreferences';
 import { FONT_SIZE_STEP_LABEL_KEYS } from '../utils/fontSizeOptions';
 import { AutoCollapseProcessSetting } from './components/AutoCollapseProcessSetting';
 import { EnterToSendSetting } from './components/EnterToSendSetting';
+import { HapticsSetting } from './components/HapticsSetting';
 import { MultiModelCardsSetting } from './components/MultiModelCardsSetting';
 import { SessionBranchTreeSetting } from './components/SessionBranchTreeSetting';
 
@@ -129,6 +130,7 @@ export default function AppearanceSettingsScreen() {
             value={isWatermarkEnabled}
           />
           <EnterToSendSetting />
+          <HapticsSetting />
           <Section.SwitchItem
             label={t('settings.keepScreenOn.title')}
             onValueChange={changeKeepScreenOn}

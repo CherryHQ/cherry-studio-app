@@ -268,3 +268,62 @@ test.each([
     ]);
   },
 );
+
+test('accepts numeric string message IDs and converts legacy conversations.json mapping trees', () => {
+  const numericStrings = convert({
+    ...fixture(),
+    current_message_id: '2',
+    messages: [
+      {
+        id: '1',
+        parent_id: null,
+        role: 'USER',
+        status: 'FINISHED',
+        inserted_at: time,
+        fragments: [{ type: 'REQUEST', content: 'Question string id' }],
+      },
+      {
+        id: '2',
+        parent_id: '1',
+        role: 'ASSISTANT',
+        status: 'FINISHED',
+        inserted_at: time,
+        fragments: [{ type: 'RESPONSE', content: 'Answer string id' }],
+      },
+    ],
+  });
+  expect(numericStrings.messages).toHaveLength(2);
+  expect(numericStrings.session.activeNodeId).toBe(numericStrings.messages[1].id);
+
+  const legacy = format.parseLegacyDeepseekConversations([
+    {
+      id: 'legacy-1',
+      title: 'Legacy mapping chat',
+      inserted_at: time,
+      updated_at: time,
+      mapping: {
+        'node-a': {
+          id: 'node-a',
+          parent: null,
+          message: { role: 'user', create_time: 1_790_000_000, content: 'Hello legacy' },
+        },
+        'node-b': {
+          id: 'node-b',
+          parent: 'node-a',
+          message: {
+            role: 'assistant',
+            create_time: 1_790_000_001,
+            reasoning_content: 'Thought',
+            content: 'Hi there',
+          },
+        },
+      },
+    },
+  ]);
+  expect(legacy).toHaveLength(1);
+  expect(legacy[0].conversation.messages).toHaveLength(2);
+  expect(legacy[0].conversation.messages[1].fragments).toEqual([
+    { type: 'THINK', content: 'Thought' },
+    { type: 'RESPONSE', content: 'Hi there' },
+  ]);
+});

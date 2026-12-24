@@ -3,6 +3,7 @@ import { sanitizeTraceAttributes, traceErrorAttributes } from '@/backend/utils/d
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { PluginError } from '@/shared/contracts/plugins';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
 import type { TraceSpanRecord } from '@/shared/data/types/trace';
 import { summarizeResponsesRequestParameters } from '@/shared/utils/providerDiagnostics';
@@ -155,6 +156,58 @@ test('retains admission rejection codes through log persistence and export witho
   expect(JSON.stringify(exported)).not.toMatch(/private|stack|view/);
 });
 
+test('records allowlisted attachment.issue.code on AgentProtocolError traces and logs without filenames or ids', () => {
+  const error = new AgentProtocolError({
+    code: 'ATTACHMENT_INVALID',
+    message: 'Attachment "private-recording.mp3" has unsupported media type.',
+    retryable: false,
+    attachmentIssue: {
+      code: 'unsupported-type',
+      fileEntryId: '11111111-1111-4111-8111-111111111111',
+      name: 'private-recording.mp3',
+      limit: 1024,
+    },
+  });
+  const attrs = traceErrorAttributes(error);
+  expect(attrs).toEqual({
+    'error.type': 'AgentProtocolError',
+    'error.code': 'ATTACHMENT_INVALID',
+    'error.retryable': false,
+    'attachment.issue.code': 'unsupported-type',
+  });
+  expect(
+    projectDiagnosticTrace({ ...trace, name: 'ai.admission', attributes: attrs })?.attributes,
+  ).toEqual(attrs);
+  const persisted = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { operation: 'ai.admission', error },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    operation: 'ai.admission',
+    ...attrs,
+  });
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toEqual(persisted);
+  expect(JSON.stringify(exported)).not.toMatch(/private|recording|11111111|1024/);
+
+  expect(sanitizeTraceAttributes({ 'attachment.issue.code': 'unknown-issue-code' })).toEqual({});
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      name: 'ai.admission',
+      attributes: {
+        'error.type': 'AgentProtocolError',
+        'error.code': 'ATTACHMENT_INVALID',
+        'attachment.issue.code': 'unknown-issue-code',
+      },
+    })?.attributes,
+  ).toEqual({
+    'error.type': 'AgentProtocolError',
+    'error.code': 'ATTACHMENT_INVALID',
+  });
+});
+
 test('retains useful error facts without free text, credentials, payloads or stack traces', () => {
   const error = Object.assign(
     new PluginError('quota', 'private upstream response', { statusCode: 429 }),
@@ -237,11 +290,11 @@ test('retains startup timings through file export while rejecting other info log
       error: new Error('private failure'),
     },
   ]);
-  const persisted = projectDiagnosticLog(raw);
+  const persisted = projectDiagnosticLog({ ...raw, environment: { profileId: 'local' } });
   const exported = projectDiagnosticLine(
     { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(persisted)) },
     'logs',
-    { fromMs: 0, toMs: Date.now() + 1000 },
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
   );
   if (!exported || exported === 'malformed') throw new Error('Expected startup metadata');
   const value = JSON.parse(new TextDecoder().decode(exported.data));
@@ -280,11 +333,11 @@ test('retains Office stage timings through file export without document contents
       document: 'private document contents',
     },
   ]);
-  const persisted = projectDiagnosticLog(raw);
+  const persisted = projectDiagnosticLog({ ...raw, environment: { profileId: 'local' } });
   const exported = projectDiagnosticLine(
     { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(persisted)) },
     'logs',
-    { fromMs: 0, toMs: Date.now() + 1000 },
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
   );
   if (!exported || exported === 'malformed') throw new Error('Expected Office metadata');
   expect(JSON.parse(new TextDecoder().decode(exported.data))).toMatchObject({
@@ -368,7 +421,7 @@ test('exports only allowlisted trace fields even if stored metadata contains ext
 
 test('uses terminal time for completed requests and start time for unfinished requests', () => {
   const record = { ...trace, startedAt: 100, endedAt: 1500, durationMs: 1400 };
-  const range = { fromMs: 1000, toMs: 2000 };
+  const range = { fromMs: 1000, toMs: 2000, profileId: 'local' };
   const line = (value: unknown) => ({
     tooLarge: false,
     data: new TextEncoder().encode(JSON.stringify(value)),
@@ -388,6 +441,7 @@ test('preserves request budgets and failure facts together through capture and a
     'runtime.name': 'pi-durable',
     'gen_ai.request.model': 'test-model',
     'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'cherry.usage.request_id': '12345678-1234-4abc-8def-123456789012',
     'error.provider.type': 'invalid_request_error',
     'error.provider.code': 'unsupported_parameter',
     'error.provider.param': 'max_tokens',
@@ -420,6 +474,7 @@ test('preserves request budgets and failure facts together through capture and a
     'gen_ai.request.estimated_input_tokens': 100,
     'gen_ai.request.max_tokens': 4096,
     'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'cherry.usage.request_id': '12345678-1234-4abc-8def-123456789012',
     'error.provider.code': 'unsupported_parameter',
     'http.status_code': 400,
     'error.retry_scope': 'automatic',
@@ -438,6 +493,7 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
       'gen_ai.request.message_roles': 'user|private',
       'error.provider.param': 'private_field',
       'cherry.gateway.request_id': 'client-request-1',
+      'cherry.usage.request_id': 'private-value',
       'error.retry_scope': 'user',
       'gen_ai.request.estimated_input_tokens': 'private-value',
       'gen_ai.request.max_tokens': -1,
@@ -592,7 +648,7 @@ test.each(['running', 'ok', 'error', 'cancelled'] as const)(
     const projected = projectDiagnosticLine(
       { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(record)) },
       'traces',
-      { fromMs: 0, toMs: 1000 },
+      { fromMs: 0, toMs: 1000, profileId: 'local' },
     );
     expect(projected).toEqual({
       timestamp: status === 'running' ? 100 : 200,
@@ -646,7 +702,7 @@ test.each([
   const projected = projectDiagnosticLine(
     { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(record)) },
     'traces',
-    { fromMs: 0, toMs: 1000 },
+    { fromMs: 0, toMs: 1000, profileId: 'local' },
   );
   expect(projected).toEqual(expect.objectContaining({ timestamp: 200 }));
   if (!projected || projected === 'malformed') throw new Error('Expected an exported trace');
@@ -678,7 +734,7 @@ test.each(['call_abc123|fc_def456', 'call_abc123|fc_def456/c3'])(
     const projected = projectDiagnosticLine(
       { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(record)) },
       'traces',
-      { fromMs: 0, toMs: 1000 },
+      { fromMs: 0, toMs: 1000, profileId: 'local' },
     );
     if (!projected || projected === 'malformed') throw new Error('Expected an exported trace');
     expect(JSON.parse(new TextDecoder().decode(projected.data)).attributes).toMatchObject({
@@ -915,6 +971,44 @@ test('projects value-free error.schema.issue facts through trace and log boundar
       },
     })?.attributes,
   ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+});
+
+test('records allowlisted ProviderAccountError reason, detail, and statusCode while dropping private values', () => {
+  const error = new ProviderAccountError('configuration', {
+    detail: 'model_not_in_account',
+    statusCode: 403,
+  });
+  const attrs = traceErrorAttributes(error);
+  expect(attrs).toEqual({
+    'error.type': 'ProviderAccountError',
+    'provider_account.error.reason': 'configuration',
+    'provider_account.error.detail': 'model_not_in_account',
+    'http.status_code': 403,
+  });
+  expect(projectDiagnosticTrace({ ...trace, attributes: attrs })?.attributes).toEqual(attrs);
+  const log = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { error, operation: 'ai.resolve' },
+    ]),
+  );
+  expect(log?.facts).toMatchObject(attrs);
+
+  expect(
+    sanitizeTraceAttributes({
+      'provider_account.error.reason': 'Bearer secret',
+      'provider_account.error.detail': 'user@example.com',
+    }),
+  ).toEqual({});
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      attributes: {
+        'error.type': 'ProviderAccountError',
+        'provider_account.error.reason': 'unknown-reason',
+        'provider_account.error.detail': 'private-detail',
+      },
+    })?.attributes,
+  ).toEqual({ 'error.type': 'ProviderAccountError' });
 });
 
 test.each([

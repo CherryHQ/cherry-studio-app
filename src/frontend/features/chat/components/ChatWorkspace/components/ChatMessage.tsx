@@ -18,9 +18,11 @@ import { AgentAvatar, ModelAvatar } from '@/frontend/components/Avatar';
 import {
   AssistantMessage,
   type MessageListItem,
+  ScheduledRunReportPart,
   UserMessage,
   useMessageListDisclosureToggle,
 } from '@/frontend/components/Message';
+import { getScheduledRunReportOnlyPart } from '@/shared/data/types/scheduledRunReport';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { MessageQuoteHighlight } from '../../../quotes/MessageQuoteHighlight';
@@ -300,7 +302,20 @@ export const ChatMessage = memo(function ChatMessage({
     (part) => part.type === 'text' && readCherryMeta(part)?.quotes,
   );
   const quoteFields = quotePart?.type === 'text' ? readCherryMeta(quotePart) : undefined;
+  const scheduledRunReport = getScheduledRunReportOnlyPart(message.role, message.data.parts);
   const createdAt = shouldShowTimestamp ? formatMessageCreatedAt(message.createdAt) : undefined;
+  if (scheduledRunReport) {
+    return (
+      <ContentStack gap="item" size="fullWidth" testID={`chat-message-${message.id}`}>
+        {createdAt ? (
+          <Typography.Caption align="center" format="code" testID="chat-message-time">
+            {createdAt}
+          </Typography.Caption>
+        ) : null}
+        <ScheduledRunReportPart data={scheduledRunReport.data} />
+      </ContentStack>
+    );
+  }
   const content =
     message.role === 'user' ? (
       <ContentStack gap="tight">

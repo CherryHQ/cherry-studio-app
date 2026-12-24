@@ -8,16 +8,15 @@
  * and the stage is testable without a Host instance.
  */
 
-import {
-  BUILT_IN_HTML_SKILL_NAME,
-  BUILT_IN_OFFICE_SKILL_NAME,
-  BUILT_IN_SKILL_NAMES,
-  BUILT_IN_SKILL_TITLES,
-  type BuiltInSkillName,
-} from '@cherrystudio/mobile-skills';
+import { BUILT_IN_SKILL_NAMES, type BuiltInSkillName } from '@cherrystudio/mobile-skills';
 
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
+import {
+  estimateAutoTextTokens,
+  hasEligibleAutoModelCandidate,
+  mapReasoningEffortToAutoPreference,
+} from '@/backend/services/cloud/autoModelRouter';
 import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
 import {
   AgentProtocolError,
@@ -29,30 +28,31 @@ import {
   type AgentStartSessionInput,
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
+import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import type { AutoModelRoutingInput } from '@/shared/contracts/cloudAutoRouter';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import {
-  OFFICE_AUTHORING_TOOL_NAMES,
-  WEB_FETCH_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-} from '@/shared/data/types/builtInToolNames';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,
   SKILL_ACTIVE_MAX_ENTRIES,
   type SkillActivation,
 } from '@/shared/data/types/skill';
-import { applyToolApprovalMode } from '@/shared/utils/agentToolApproval';
+import { isAiSupportedImageMediaType } from '@/shared/utils/imageFileTypes';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import {
   createTurnResourceLedger,
+  type ManagedFileFact,
   type ManagedFileResolver,
   type TurnResourceLedger,
 } from '../resources/managedFileResolver';
 import { raceAbort } from '../runtime';
 import type {
   AgentRuntime,
+  DurableAgentRuntime,
   RuntimeContextCheckpoint,
   RuntimeConversationConfiguration,
   RuntimeMcpNamespace,
@@ -66,7 +66,7 @@ import type {
   StoredRuntimeTurnContext,
   SubagentStore,
 } from '../sessionStore/AgentSessionStore';
-import { ASK_USER_QUESTION_TOOL_NAME, type AskUserQuestion } from '../tools/askUserQuestionTool';
+import type { AskUserQuestion } from '../tools/askUserQuestionTool';
 import type { SystemCapabilitySource } from '../tools/builtInToolSource';
 import type { AgentRuntimeToolResolver } from '../tools/runtimeTools';
 import {
@@ -76,13 +76,21 @@ import {
 } from '../tools/skill';
 import {
   createLoadWorkflowTool,
+  getOpenUIWorkflow,
   getPluginWorkflows,
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
+  type PluginWorkflow,
 } from '../tools/workflowTool';
-import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
+import type { CloudAutoPolicyPort } from './agentHostTypes';
 import type { AgentImageGenerationPlan, AgentImageGenerationPort } from './agentImageGeneration';
+import { isSkillCatalogTruncated } from './agentSystemPrompt';
+import {
+  canSuggestBuiltInSkill,
+  matchesBuiltInSkillInput,
+  withBuiltInSkillOffer,
+} from './builtInSkillOffers';
 import { validateRuntimeContextCheckpointCandidate } from './contextCheckpoints';
 import {
   createAgentInferenceSnapshot,
@@ -103,6 +111,7 @@ import {
   resolveRuntimeContentAttachments,
 } from './turnAttachments';
 import type { RuntimeAttachmentContents } from './turnRuntimeInput';
+import { resolveTurnToolPolicy, resolveTurnWebTools, selectTurnTools } from './turnToolPolicy';
 
 const logger = loggerService.withContext('AgentTurnPreparation');
 
@@ -115,12 +124,14 @@ export type TurnPreparationDependencies = {
   /** The Host's `ask_user_question` response channel; calls correlate by turn id. */
   askUser: AskUserQuestion;
   appLanguage?(): AppLanguage;
+  cloud?: CloudAutoPolicyPort;
   documentParserMode(): DocumentParserMode;
   files: ManagedFileResolver;
   inferenceModel: AgentInferenceModelResolver;
   imageGeneration?: AgentImageGenerationPort;
   /** The Host keeps the engine binding; preparation consumes that local Runtime. */
-  runtime: Pick<AgentRuntime, 'descriptor' | 'preflightModel'>;
+  runtime: Pick<AgentRuntime, 'descriptor' | 'preflightModel'> &
+    Pick<DurableAgentRuntime, 'isContextCheckpointCompatible'>;
   runtimeTools: AgentRuntimeToolResolver;
   /** Optional so tests and hosts without a Skill library prepare turns unchanged. */
   skills?: SkillScopeSource;
@@ -133,10 +144,25 @@ export type TurnPreparationDependencies = {
     | 'loadSkillActivations'
     | 'loadWorkflowLoads'
   > &
-    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions' | 'getMessage'>> & {
-      subagents?: Pick<SubagentStore, 'parentId'>;
+    Partial<
+      Pick<
+        AgentSessionStore,
+        'loadDispatchedDesktopSessions' | 'getMessage' | 'getSessionAutoModelChoice'
+      >
+    > & {
+      subagents?: Pick<SubagentStore, 'parentId'> & Partial<Pick<SubagentStore, 'list'>>;
     };
-  inheritedTask?(id: string): { fork: boolean; parentId: string; originId: string } | undefined;
+  inheritedTask?(id: string):
+    | {
+        fork: boolean;
+        parentId: string;
+        originId: string;
+        fileEntryIds?: readonly string[];
+        inheritedFileEntryIds?: readonly string[];
+        inheritedSkillIds?: readonly string[];
+        inheritedWorkflowIds?: readonly string[];
+      }
+    | undefined;
   systemCapabilities: SystemCapabilitySource;
   webTools?(): Promise<RuntimeWebTools>;
 };
@@ -144,6 +170,7 @@ export type TurnPreparationDependencies = {
 /** Everything the Host needs to reserve and execute a turn, frozen before the first write. */
 export type TurnPlan = {
   agent: AgentDefinition;
+  autoRouting?: AutoModelRoutingInput;
   /** Captured before tools resolve; subsequent Session switches do not alter this turn. */
   workspaceFolderId?: string;
   documentParserMode: DocumentParserMode;
@@ -160,7 +187,14 @@ export type TurnPlan = {
   /** Canonicalized input parts: file parts rewritten to verified managed facts. */
   inputParts: AgentInputPart[];
   modelPreflight: RuntimeModelPreflight | null;
+  delegated?: boolean;
+  readOnlyTools?: boolean;
+  authorizedFileEntryIds?: readonly string[];
+  inheritedFileEntryIds?: readonly string[];
+  sharedFiles?: readonly ManagedFileFact[];
   subagents?: boolean;
+  /** True when the Session already has delegated subagent history. */
+  hasSubagentHistory?: boolean;
   imageGeneration?: AgentImageGenerationPlan;
   resources: TurnResourceLedger;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
@@ -252,32 +286,112 @@ export type TurnScope = {
   through?: string | null;
   /** A delegated turn inherits the originating workspace, including an explicit unbound workspace. */
   workspaceFolderId?: string | null;
+  /** True for a delegated subagent session across initial execution, follow-ups, and recovery. */
+  delegated?: boolean;
   readOnlyTools?: boolean;
+  /** Parent-authorized managed file IDs explicitly granted to a delegated task. */
+  authorizedFileEntryIds?: readonly string[];
+  /** Parent file grants snapshotted when a forked subagent started. */
+  inheritedFileEntryIds?: readonly string[];
+  /** Parent active Skill IDs snapshotted when a forked subagent started. */
+  inheritedSkillIds?: readonly string[];
+  /** Parent loaded plugin workflow IDs snapshotted when a forked subagent started. */
+  inheritedWorkflowIds?: readonly string[];
+  /** Deferred tool names to expose eagerly in the turn's first round. */
+  primedTools?: readonly string[];
   recovering?: boolean;
   liveSkills?: LiveTurnSkills;
 };
 
 // A native continuation already contains the prefix. Only import it when rebuilding from Cherry.
-async function withInheritedHistory(
-  { store, inheritedTask }: TurnPreparationDependencies,
+async function resolveInheritedContext(
+  dependencies: TurnPreparationDependencies,
   sessionId: string,
   own: StoredRuntimeTurnContext,
+  ownCheckpoint: RuntimeContextCheckpoint | null,
+  ownContextTokensStale: boolean,
   signal: AbortSignal,
-): Promise<StoredRuntimeTurnContext> {
-  const task = inheritedTask?.(sessionId);
-  if (!task?.fork) return own;
-  const origin = await store.getMessage?.(task.parentId, task.originId);
+): Promise<{
+  storedTurnContext: StoredRuntimeTurnContext;
+  runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
+  contextTokensStale: boolean;
+}> {
+  const task = dependencies.inheritedTask?.(sessionId);
+  if (!task) {
+    return {
+      storedTurnContext: own,
+      runtimeContextCheckpoint: ownCheckpoint,
+      contextTokensStale: ownContextTokensStale,
+    };
+  }
+  const granted = [
+    ...new Set([...(task.fileEntryIds ?? []), ...(task.inheritedFileEntryIds ?? [])]),
+  ];
+  if (!task.fork) {
+    return {
+      storedTurnContext: granted.length
+        ? {
+            ...own,
+            referencedFileEntryIds: [...new Set([...granted, ...own.referencedFileEntryIds])],
+          }
+        : own,
+      runtimeContextCheckpoint: ownCheckpoint,
+      contextTokensStale: ownContextTokensStale,
+    };
+  }
+  const origin = await dependencies.store.getMessage?.(task.parentId, task.originId);
   if (!origin?.parentId) fail('MESSAGE_NOT_FOUND', 'Missing delegation question.');
-  const prefix = await store.loadRuntimeTurnContext(task.parentId, null, origin.parentId, {
+  if (ownCheckpoint) {
+    // Own compaction checkpoint supersedes parent message replay, never inherited file grants.
+    const parentReferenced =
+      task.inheritedFileEntryIds !== undefined
+        ? []
+        : (
+            await dependencies.store.loadRuntimeTurnContext(task.parentId, null, origin.parentId, {
+              includeReferencedFiles: true,
+              signal,
+            })
+          ).referencedFileEntryIds;
+    return {
+      storedTurnContext: {
+        ...own,
+        referencedFileEntryIds: [
+          ...new Set([...parentReferenced, ...granted, ...own.referencedFileEntryIds]),
+        ],
+      },
+      runtimeContextCheckpoint: ownCheckpoint,
+      contextTokensStale: ownContextTokensStale,
+    };
+  }
+  const prefix = await loadTurnContext(
+    dependencies,
+    task.parentId,
     signal,
-    includeReferencedFiles: true,
-  });
+    undefined,
+    origin.parentId,
+    { includeReferencedFiles: true },
+  );
   return {
-    ...own,
-    history: [...prefix.history, ...own.history],
-    referencedFileEntryIds: [...prefix.referencedFileEntryIds, ...own.referencedFileEntryIds],
+    storedTurnContext: {
+      ...own,
+      history: [...prefix.storedTurnContext.history, ...own.history],
+      referencedFileEntryIds: [
+        ...new Set([
+          ...prefix.storedTurnContext.referencedFileEntryIds,
+          ...granted,
+          ...own.referencedFileEntryIds,
+        ]),
+      ],
+    },
+    runtimeContextCheckpoint: prefix.runtimeContextCheckpoint,
+    contextTokensStale: ownContextTokensStale || prefix.contextTokensStale,
   };
 }
+
+export type LoadedTurnAgent = {
+  session: Pick<AgentSessionView, 'agentId' | 'model' | 'name' | 'workspaceFolderId'>;
+  configuredAgent: AgentDefinition;
+};
 
 export async function prepareTurn(
   dependencies: TurnPreparationDependencies,
@@ -285,32 +399,37 @@ export async function prepareTurn(
   signal: AbortSignal,
   excludeCheckpointMessageId?: string,
   scope: TurnScope = {},
+  preloadedAgent?: LoadedTurnAgent,
 ): Promise<TurnPlan> {
   const documentParserMode = dependencies.documentParserMode();
   const { sessionId } = parsed;
-  const { session, configuredAgent } = await loadTurnAgent(
-    dependencies,
-    parsed,
-    signal,
-    scope.workspaceFolderId,
-  );
+  const { session, configuredAgent } =
+    preloadedAgent ?? (await loadTurnAgent(dependencies, parsed, signal, scope.workspaceFolderId));
 
-  const { storedTurnContext, runtimeContextCheckpoint, contextTokensStale } = await loadTurnContext(
+  const ownContext = await loadTurnContext(
     dependencies,
     sessionId,
     signal,
     excludeCheckpointMessageId,
     scope.through,
+    configuredAgent.mode === 'pure' ? { promptMode: 'raw' } : undefined,
   );
+  const { storedTurnContext, runtimeContextCheckpoint, contextTokensStale } =
+    await resolveInheritedContext(
+      dependencies,
+      sessionId,
+      ownContext.storedTurnContext,
+      ownContext.runtimeContextCheckpoint,
+      ownContext.contextTokensStale,
+      signal,
+    );
 
   return prepareResolvedTurn(
     dependencies,
     parsed,
     session,
     configuredAgent,
-    runtimeContextCheckpoint
-      ? storedTurnContext
-      : await withInheritedHistory(dependencies, sessionId, storedTurnContext, signal),
+    storedTurnContext,
     runtimeContextCheckpoint,
     documentParserMode,
     signal,
@@ -319,12 +438,12 @@ export async function prepareTurn(
   );
 }
 
-async function loadTurnAgent(
+export async function loadTurnAgent(
   dependencies: TurnPreparationDependencies,
   parsed: AgentSubmitMessageInput,
   signal: AbortSignal,
   workspaceFolderId?: string | null,
-) {
+): Promise<LoadedTurnAgent> {
   const session = await raceAbort(dependencies.store.getSession(parsed.sessionId), signal);
   if (!session) fail('SESSION_NOT_FOUND', `Session does not exist: ${parsed.sessionId}`);
   const configuredAgent = await raceAbort(
@@ -345,20 +464,23 @@ async function loadTurnAgent(
  * Runtime has already summarized.
  */
 export async function loadTurnContext(
-  dependencies: Pick<TurnPreparationDependencies, 'store'>,
+  dependencies: Pick<TurnPreparationDependencies, 'store'> &
+    Partial<Pick<TurnPreparationDependencies, 'runtime'>>,
   sessionId: string,
   signal: AbortSignal,
   /** A retry skips the answer it replaces: that summary describes discarded content. */
   excludeCheckpointMessageId?: string,
   through?: string | null,
-  options?: { includeReferencedFiles?: boolean },
+  options?: { includeReferencedFiles?: boolean; promptMode?: 'managed' | 'raw' },
 ): Promise<{
   storedTurnContext: StoredRuntimeTurnContext;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
   contextTokensStale: boolean;
 }> {
+  const { promptMode = 'managed', ...storeOptions } = options ?? {};
+  const hasStoreOptions = storeOptions.includeReferencedFiles !== undefined;
   const storedContextCandidate = await raceAbort(
-    options
+    hasStoreOptions
       ? dependencies.store.getLatestContextCheckpoint(
           sessionId,
           excludeCheckpointMessageId,
@@ -375,14 +497,23 @@ export async function loadTurnContext(
   const checkpointValidation = storedContextCandidate
     ? validateRuntimeContextCheckpointCandidate(storedContextCandidate.checkpoint)
     : null;
-  const requestedCheckpoint = checkpointValidation?.checkpoint ?? null;
+  const checkpointIncompatible = Boolean(
+    checkpointValidation?.checkpoint &&
+    dependencies.runtime?.isContextCheckpointCompatible?.(
+      checkpointValidation.checkpoint,
+      promptMode,
+    ) === false,
+  );
+  const requestedCheckpoint = checkpointIncompatible
+    ? null
+    : (checkpointValidation?.checkpoint ?? null);
   const storedTurnContext = await raceAbort(
-    options
+    hasStoreOptions
       ? dependencies.store.loadRuntimeTurnContext(
           sessionId,
           requestedCheckpoint?.anchorTurnId ?? null,
           through,
-          { ...options, signal },
+          { ...storeOptions, signal },
         )
       : dependencies.store.loadRuntimeTurnContext(
           sessionId,
@@ -416,6 +547,7 @@ export async function loadTurnContext(
     contextTokensStale:
       resolvedCheckpoint === null &&
       (runtimeContextIssue !== null ||
+        checkpointIncompatible ||
         excludeCheckpointMessageId !== undefined ||
         hasPriorCompaction),
   };
@@ -458,16 +590,26 @@ export async function prepareInitialTurn(
     referencedFileEntryIds: [],
   };
 
+  const inherited = await resolveInheritedContext(
+    dependencies,
+    parsed.sessionId,
+    emptyContext,
+    null,
+    false,
+    signal,
+  );
+
   return prepareResolvedTurn(
     dependencies,
     parsed,
     session,
     configuredAgent,
-    await withInheritedHistory(dependencies, parsed.sessionId, emptyContext, signal),
-    null,
+    inherited.storedTurnContext,
+    inherited.runtimeContextCheckpoint,
     documentParserMode,
     signal,
     { ...scope, through: null },
+    inherited.contextTokensStale,
   );
 }
 
@@ -483,14 +625,12 @@ export async function prepareDurableTurn(
   options?: {
     hasMessages?: boolean;
     recovering?: boolean;
+    preloadedAgent?: LoadedTurnAgent;
   },
 ): Promise<TurnPlan> {
-  const { session, configuredAgent } = await loadTurnAgent(
-    dependencies,
-    parsed,
-    signal,
-    workspaceFolderId,
-  );
+  const { session, configuredAgent } =
+    options?.preloadedAgent ??
+    (await loadTurnAgent(dependencies, parsed, signal, workspaceFolderId));
   return prepareResolvedTurn(
     dependencies,
     parsed,
@@ -520,6 +660,10 @@ export async function prepareQueuedTurn(
   activeConfiguration: RuntimeConversationConfiguration,
   signal: AbortSignal,
   workspaceFolderId?: string | null,
+  scope: Pick<
+    TurnScope,
+    'delegated' | 'readOnlyTools' | 'authorizedFileEntryIds' | 'inheritedFileEntryIds'
+  > = {},
 ): Promise<TurnPlan> {
   const { session, configuredAgent } = await loadTurnAgent(
     dependencies,
@@ -531,10 +675,34 @@ export async function prepareQueuedTurn(
   const requestedModel = overrides.modelId
     ? parseUniqueModelId(overrides.modelId)
     : configuredAgent.model;
-  assertMinimalModeRequestSupported(configuredAgent, parsed);
+  assertModeRequestSupported(configuredAgent, parsed);
 
   const { model, options } = activeConfiguration;
   const isImage = activeConfiguration.kind === 'image';
+  const activePromptMode = activeConfiguration.promptMode ?? 'managed';
+  if (
+    configuredAgent.mode === 'pure' &&
+    (isImage ||
+      activePromptMode !== 'raw' ||
+      activeConfiguration.tools.length > 0 ||
+      activeConfiguration.mcpNamespaces?.length ||
+      activeConfiguration.initialInstructions?.length)
+  ) {
+    fail('SESSION_BUSY', 'Wait for the current turn before switching to pure mode.', true);
+  }
+  if (
+    configuredAgent.mode === 'pure' &&
+    activeConfiguration.instructions !== configuredAgent.instructions.trim()
+  ) {
+    fail(
+      'SESSION_BUSY',
+      'Wait for the current turn before changing instructions in pure mode.',
+      true,
+    );
+  }
+  if (configuredAgent.mode !== 'pure' && activePromptMode === 'raw') {
+    fail('SESSION_BUSY', 'Wait for the current turn before leaving pure mode.', true);
+  }
   if (
     configuredAgent.mode === 'minimal' &&
     (isImage ||
@@ -569,7 +737,13 @@ export async function prepareQueuedTurn(
     history,
     signal,
   );
-  const resources = createTurnResourceLedger(inputFiles, referencedFileEntryIds, availableFiles);
+  const grantedFiles = scope.authorizedFileEntryIds ?? [];
+  const inheritedFiles = scope.inheritedFileEntryIds ?? [];
+  const resources = createTurnResourceLedger(
+    inputFiles,
+    [...new Set([...grantedFiles, ...inheritedFiles, ...referencedFileEntryIds])],
+    availableFiles,
+  );
   const agent = { ...configuredAgent, model, options };
   const documentParserMode = dependencies.documentParserMode();
   const basePlan = {
@@ -604,11 +778,13 @@ export async function prepareQueuedTurn(
 
   const runtime = dependencies.runtime;
   const modelPreflight = await preflightTurnModel(runtime, model, signal);
-  const canUseTools =
-    agent.mode === 'standard' &&
-    runtime.descriptor.capabilities.tools &&
-    modelPreflight.supportsTools;
-  assertSkillRequestSupported(dependencies, parsed, canUseTools);
+  const policy = resolveTurnToolPolicy(
+    agent.mode,
+    runtime.descriptor.capabilities,
+    modelPreflight,
+    scope,
+  );
+  assertSkillRequestSupported(dependencies, parsed, policy.canUseStandardTools);
   if (parsed.skillAction) {
     fail('SESSION_BUSY', 'Wait for the current turn before starting a Skill action.', true);
   }
@@ -637,13 +813,27 @@ export async function prepareQueuedTurn(
     agent.mode,
   );
   const { tools, webTools } = activeConfiguration;
+  const { model: inferenceModel, autoRouting } = await resolveTurnInferenceAndAutoRouting({
+    dependencies,
+    agent,
+    history,
+    inputParts: parts,
+    runtimeContentAttachments,
+    tools,
+    signal,
+  });
   const inferenceSnapshot = createAgentInferenceSnapshot({
-    model: await resolveTurnInferenceModel(dependencies, model, signal),
+    model: inferenceModel,
     options,
     tools,
   });
   return {
     ...basePlan,
+    ...(autoRouting ? { autoRouting } : {}),
+    ...(scope.delegated ? { delegated: true } : {}),
+    ...(scope.readOnlyTools ? { readOnlyTools: true } : {}),
+    ...(grantedFiles.length ? { authorizedFileEntryIds: grantedFiles } : {}),
+    ...(inheritedFiles.length ? { inheritedFileEntryIds: inheritedFiles } : {}),
     inferenceSnapshot,
     modelPreflight,
     runtimeContextCheckpoint: null,
@@ -694,7 +884,7 @@ export async function prepareResolvedTurn(
       'CAPABILITY_UNSUPPORTED',
       'Multi-model replies support chat models without Skills or image generation.',
     );
-  assertMinimalModeRequestSupported(agent, parsed);
+  assertModeRequestSupported(agent, parsed);
   const usageAttribution = createTurnUsageAttribution(agent);
   const runtime = dependencies.runtime;
   const { availableFiles, inputFiles, parts } = await resolveTurnManagedInput(
@@ -703,10 +893,44 @@ export async function prepareResolvedTurn(
     storedTurnContext.history,
     signal,
   );
+  const inherited = dependencies.inheritedTask?.(parsed.sessionId);
+  let forkOrigin: { parentId: string; through: string } | undefined;
+  if (inherited?.fork) {
+    const origin = await dependencies.store.getMessage?.(inherited.parentId, inherited.originId);
+    if (origin?.parentId) forkOrigin = { parentId: inherited.parentId, through: origin.parentId };
+  }
+  const delegatedFiles = [
+    ...new Set([...(scope.authorizedFileEntryIds ?? []), ...(inherited?.fileEntryIds ?? [])]),
+  ];
+  const inheritedForkFiles = [
+    ...new Set([
+      ...(scope.inheritedFileEntryIds ?? []),
+      ...(inherited?.inheritedFileEntryIds ?? []),
+    ]),
+  ];
+  const extraFiles = [...new Set([...delegatedFiles, ...inheritedForkFiles])];
+  let mergedAvailableFiles = availableFiles;
+  if (extraFiles.length > 0) {
+    const missingIds = extraFiles
+      .map((id) => FileEntryIdSchema.safeParse(id))
+      .flatMap((result) =>
+        result.success && !availableFiles.has(result.data) ? [result.data] : [],
+      );
+    if (missingIds.length > 0) {
+      const resolved = await raceAbort(dependencies.files.resolveAvailable(missingIds), signal);
+      mergedAvailableFiles = new Map([...availableFiles, ...resolved]);
+    }
+  }
+  const sharedFiles = delegatedFiles.flatMap((id) => {
+    const parsedId = FileEntryIdSchema.safeParse(id);
+    if (!parsedId.success) return [];
+    const resolved = mergedAvailableFiles.get(parsedId.data);
+    return resolved ? [resolved] : [];
+  });
   const resources = createTurnResourceLedger(
     inputFiles,
-    storedTurnContext.referencedFileEntryIds,
-    availableFiles,
+    [...new Set([...extraFiles, ...storedTurnContext.referencedFileEntryIds])],
+    mergedAvailableFiles,
   );
 
   const imageGeneration = await dependencies.imageGeneration?.prepare({
@@ -721,8 +945,11 @@ export async function prepareResolvedTurn(
   if (imageGeneration) {
     if (scope.readOnlyTools)
       fail('CAPABILITY_UNSUPPORTED', 'Multi-model replies do not support image generation.');
-    if (agent.mode === 'minimal') {
-      fail('CAPABILITY_UNSUPPORTED', 'Minimal mode requires a chat model.');
+    if (agent.mode !== 'standard') {
+      fail(
+        'CAPABILITY_UNSUPPORTED',
+        `${agent.mode === 'pure' ? 'Pure' : 'Minimal'} mode requires a chat model.`,
+      );
     }
     if (parsed.skillIds?.length || parsed.skillAction)
       fail('CAPABILITY_UNSUPPORTED', 'Skills cannot be used with image generation.');
@@ -746,12 +973,13 @@ export async function prepareResolvedTurn(
     fail('CAPABILITY_UNSUPPORTED', 'Image generation is unavailable for this Agent.');
   }
   const modelPreflight = await preflightTurnModel(runtime, agent.model, signal);
-  // Desktop skips the whole function-tool catalog when the model cannot consume it.
-  const canUseTools =
-    agent.mode === 'standard' &&
-    runtime.descriptor.capabilities.tools &&
-    modelPreflight.supportsTools;
-  assertSkillRequestSupported(dependencies, parsed, canUseTools);
+  const policy = resolveTurnToolPolicy(
+    agent.mode,
+    runtime.descriptor.capabilities,
+    modelPreflight,
+    scope,
+  );
+  assertSkillRequestSupported(dependencies, parsed, policy.canUseStandardTools);
 
   // Freeze system capabilities, configured MCP tools, and connected plugins so
   // mid-turn changes cannot alter the active catalog. The catalog closes over
@@ -759,41 +987,48 @@ export async function prepareResolvedTurn(
   // resolution remains optional; configured MCP binding resolution fails closed.
   let systemTools: readonly RuntimeTool[] = [];
   let configuredTools: readonly RuntimeTool[] = [];
-  let mcpNamespaces: readonly RuntimeMcpNamespace[] = [];
+  let discoveredNamespaces: readonly RuntimeMcpNamespace[] = [];
   let skillTools: readonly RuntimeTool[] = [];
-  let pluginGuides: TurnPlan['pluginGuides'] = [];
+  let discoveredGuides: TurnPlan['pluginGuides'] = [];
   let skills: TurnSkillPlan = EMPTY_TURN_SKILL_PLAN;
   let systemCapabilitiesAll = false;
   let mcpCapabilitiesAll = false;
   const failedMcpServerIds = new Set<string>();
   const toolDiscoveryWarnings: string[] = [];
-  // A multi-model answer runs beside others, so it never loads Skills or plugin workflows.
-  const canUseSkills = canUseTools && !scope.readOnlyTools;
   let receipts: ReturnType<typeof latestSkillActivations> = [];
-  if (canUseTools) {
+  if (policy.canUseStandardTools) {
     // Read prior Skill receipts only when this turn can use tools and Skills.
-    if (dependencies.skills && canUseSkills)
-      receipts = latestSkillActivations(
-        await raceAbort(
-          dependencies.store.loadSkillActivations(parsed.sessionId, scope.through),
-          signal,
-        ),
-      );
+    if (dependencies.skills && policy.canUseSkills) {
+      const [inheritedActivations, ownActivations] = await Promise.all([
+        forkOrigin
+          ? raceAbort(
+              dependencies.store.loadSkillActivations(forkOrigin.parentId, forkOrigin.through),
+              signal,
+            )
+          : Promise.resolve([]),
+        raceAbort(dependencies.store.loadSkillActivations(parsed.sessionId, scope.through), signal),
+      ]);
+      receipts = latestSkillActivations([...inheritedActivations, ...ownActivations]);
+    }
     const resolveSystemTools = async () => {
       try {
-        const dispatchedDesktopSessions = await raceAbort(
-          dependencies.store.loadDispatchedDesktopSessions?.(parsed.sessionId, scope.through) ?? [],
-          signal,
-        ).catch((error: unknown) => {
-          signal.throwIfAborted();
-          logger.warn('Failed to restore dispatched desktop sessions', error as Error);
-          return [];
-        });
+        const dispatchedDesktopSessions = scope.delegated
+          ? []
+          : await raceAbort(
+              dependencies.store.loadDispatchedDesktopSessions?.(parsed.sessionId, scope.through) ??
+                [],
+              signal,
+            ).catch((error: unknown) => {
+              signal.throwIfAborted();
+              logger.warn('Failed to restore dispatched desktop sessions', error as Error);
+              return [];
+            });
         systemTools = await raceAbort(
           dependencies.systemCapabilities.getTools({
             sessionId: parsed.sessionId,
             workspaceFolderId: session.workspaceFolderId ?? null,
             agentId: agent.id,
+            delegated: scope.delegated,
             askUser: dependencies.askUser,
             model: agent.model,
             acceptsImages: modelPreflight.inputModalities.includes('image'),
@@ -825,15 +1060,16 @@ export async function prepareResolvedTurn(
             },
             signal,
             session.workspaceFolderId ?? null,
+            ...(scope.delegated && scope.readOnlyTools ? [{ readOnly: true }] : []),
           ),
           signal,
         );
         configuredTools = configured.tools;
-        mcpNamespaces = configured.mcpNamespaces ?? [];
+        discoveredNamespaces = configured.mcpNamespaces ?? [];
         for (const serverId of configured.unavailableServerIds ?? []) {
           failedMcpServerIds.add(serverId);
         }
-        if (canUseSkills) pluginGuides = configured.pluginGuides;
+        if (policy.canUseSkills) discoveredGuides = configured.pluginGuides;
       } catch (error) {
         signal.throwIfAborted();
         if (!scope.recovering) {
@@ -848,11 +1084,24 @@ export async function prepareResolvedTurn(
     };
     await Promise.all([resolveSystemTools(), resolveConfiguredTools()]);
   }
-  if (canUseSkills) {
-    skills = await resolveTurnSkills(dependencies, agent, parsed.skillIds ?? [], receipts, signal);
+  if (policy.canUseSkills) {
+    const inheritedSkillIds = [
+      ...new Set([...(scope.inheritedSkillIds ?? []), ...(inherited?.inheritedSkillIds ?? [])]),
+    ];
+    skills = await resolveTurnSkills(
+      dependencies,
+      agent,
+      parsed.skillIds ?? [],
+      receipts,
+      signal,
+      inheritedSkillIds,
+    );
     const live = scope.liveSkills?.agentId === agent.id ? scope.liveSkills : undefined;
     const offers =
-      !parsed.skillAction && !skills.selected.length && skills !== EMPTY_TURN_SKILL_PLAN
+      !scope.delegated &&
+      !parsed.skillAction &&
+      !skills.selected.length &&
+      skills !== EMPTY_TURN_SKILL_PLAN
         ? await resolveBuiltInOffers(
             dependencies,
             agent.id,
@@ -861,14 +1110,14 @@ export async function prepareResolvedTurn(
               (name) =>
                 (!scope.recovering || live?.offers.some((offer) => offer.name === name)) &&
                 !skills.scope.entries.some((entry) => entry.name === name) &&
-                systemTools.some((tool) => canSuggestSkill(tool, name)) &&
-                (name !== BUILT_IN_HTML_SKILL_NAME || mentionsHtml(parsed.parts)),
+                systemTools.some((tool) => canSuggestBuiltInSkill(tool, name)) &&
+                matchesBuiltInSkillInput(name, parsed.parts),
             ),
             signal,
             live?.offers,
           )
         : [];
-    for (const offer of offers) systemTools = withBuiltInOffer(systemTools, offer);
+    for (const offer of offers) systemTools = withBuiltInSkillOffer(systemTools, offer);
     const expanding = createExpandingSkillScope(skills.scope);
     skills = {
       ...skills,
@@ -876,7 +1125,7 @@ export async function prepareResolvedTurn(
       findAndInstall: parsed.skillAction === 'find-and-install',
       create: parsed.skillAction === 'create',
     };
-    if (skills.scope.entries.length > 0 || dependencies.skillWorkflow) {
+    if (skills.scope.entries.length > 0 || (!scope.delegated && dependencies.skillWorkflow)) {
       const loaded = [...skills.selected, ...(skills.active?.values() ?? [])];
       const budget: SkillInstructionBudget =
         live?.budget ??
@@ -901,6 +1150,13 @@ export async function prepareResolvedTurn(
       const language = dependencies.appLanguage?.() ?? 'en-US';
       skillTools = createSkillTools(skills.scope, {
         budget,
+        exposure: {
+          hasDiscoverableSkills:
+            skills.scope.entries.some((entry) => entry.invocation.modelInvocable) ||
+            offers.length > 0,
+          catalogTruncated: isSkillCatalogTruncated(skills.scope.entries),
+          hasActiveSkills: loaded.length > 0,
+        },
         explicitSkillIds: [
           ...skills.selected.map(({ entry }) => entry.id),
           ...receipts
@@ -927,7 +1183,7 @@ export async function prepareResolvedTurn(
               },
             }))
           : [],
-        ...(dependencies.skillWorkflow && source
+        ...(!scope.delegated && dependencies.skillWorkflow && source
           ? {
               adaptation: {
                 workflow: dependencies.skillWorkflow,
@@ -942,7 +1198,7 @@ export async function prepareResolvedTurn(
           : {}),
       });
     }
-    if (dependencies.skillWorkflow && dependencies.skills) {
+    if (!scope.delegated && dependencies.skillWorkflow && dependencies.skills) {
       skillTools = [
         ...skillTools,
         createSkillCreationTool(dependencies.skillWorkflow, { deferred: !skills.create }),
@@ -956,11 +1212,7 @@ export async function prepareResolvedTurn(
       ];
     }
   }
-  if (
-    agent.mode === 'minimal' &&
-    runtime.descriptor.capabilities.tools &&
-    modelPreflight.supportsTools
-  ) {
+  if (policy.canUseMinimalWebTools) {
     try {
       systemTools = await raceAbort(
         dependencies.systemCapabilities.getWebTools?.({ model: agent.model, resources }) ?? [],
@@ -972,40 +1224,58 @@ export async function prepareResolvedTurn(
       logger.warn('Failed to resolve web capabilities; continuing without them', error as Error);
     }
   }
-  let tools = applyAgentToolApprovalMode(
-    [...systemTools, ...configuredTools, ...skillTools],
+  let { tools, pluginGuides, mcpNamespaces } = selectTurnTools(
+    {
+      tools: [...systemTools, ...configuredTools, ...skillTools],
+      pluginGuides: discoveredGuides,
+      mcpNamespaces: discoveredNamespaces,
+    },
     agent.toolApprovalMode,
+    scope,
   );
-  // Parallel answers run side by side, so they only use tools declared read-only. Connected
-  // reads keep the Agent's approval mode; a built-in read that still asks after it is a consent,
-  // such as location or health data, and stays out. SSH is scoped to a single-model chat.
-  if (scope.readOnlyTools)
-    tools = tools.filter(
-      (tool) =>
-        tool.effect === 'read' &&
-        (tool.ref.source !== 'builtin' ||
-          (tool.approval === 'auto' && !tool.ref.capabilityId.startsWith('ssh_'))),
-    );
+  const workflows: PluginWorkflow[] = [
+    ...(policy.canUseStandardTools && !scope.delegated ? [getOpenUIWorkflow()] : []),
+    ...getPluginWorkflows(pluginGuides),
+  ];
   let workflowInstructions: TurnPlan['workflowInstructions'] = [];
-  if (pluginGuides.length > 0) {
-    const workflows = getPluginWorkflows(pluginGuides);
+  if (workflows.length > 0) {
     tools = [...requireLoadedWorkflows(tools, workflows), createLoadWorkflowTool(workflows)];
-    workflowInstructions = restoreLoadedWorkflows(
-      workflows,
-      await raceAbort(
-        dependencies.store.loadWorkflowLoads(parsed.sessionId, scope.through),
-        signal,
-      ),
+    const [inheritedLoads, ownLoads] = await Promise.all([
+      forkOrigin
+        ? raceAbort(
+            dependencies.store.loadWorkflowLoads(forkOrigin.parentId, forkOrigin.through),
+            signal,
+          )
+        : Promise.resolve([]),
+      raceAbort(dependencies.store.loadWorkflowLoads(parsed.sessionId, scope.through), signal),
+    ]);
+    const inheritedWorkflowIds = [
+      ...new Set([
+        ...(scope.inheritedWorkflowIds ?? []),
+        ...(inherited?.inheritedWorkflowIds ?? []),
+      ]),
+    ];
+    workflowInstructions = restoreLoadedWorkflows(workflows, [
+      ...new Set([...inheritedLoads, ...inheritedWorkflowIds, ...ownLoads]),
+    ]);
+  }
+  const hasSubagentHistory =
+    policy.canUseSubagents && dependencies.store.subagents?.list
+      ? (await raceAbort(dependencies.store.subagents.list(parsed.sessionId), signal)).length > 0
+      : false;
+  // Prime explicitly requested deferred tools after every policy filter so priming never widens access.
+  if (scope.primedTools?.length) {
+    const primed = new Set(scope.primedTools);
+    tools = tools.map((tool) =>
+      (tool.deferred ?? tool.ref.source === 'mcp') && primed.has(tool.providerName)
+        ? { ...tool, deferred: false }
+        : tool,
     );
   }
-  const webTools = runtime.descriptor.capabilities.tools
+  const resolvedWebTools = runtime.descriptor.capabilities.tools
     ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
     : undefined;
-  const inferenceSnapshot = createAgentInferenceSnapshot({
-    model: await resolveTurnInferenceModel(dependencies, agent.model, signal),
-    options: agent.options,
-    tools,
-  });
+  const webTools = resolveTurnWebTools(agent.mode, resolvedWebTools);
 
   assertAttachmentRequestSupported(
     runtime,
@@ -1027,6 +1297,21 @@ export async function prepareResolvedTurn(
     agent.mode,
   );
 
+  const { model: inferenceModel, autoRouting } = await resolveTurnInferenceAndAutoRouting({
+    dependencies,
+    agent,
+    history: storedTurnContext.history,
+    inputParts: parts,
+    runtimeContentAttachments,
+    tools,
+    signal,
+  });
+  const inferenceSnapshot = createAgentInferenceSnapshot({
+    model: inferenceModel,
+    options: agent.options,
+    tools,
+  });
+
   const userParts = buildTurnUserParts(
     parts,
     runtimeContentAttachments,
@@ -1036,6 +1321,7 @@ export async function prepareResolvedTurn(
 
   return {
     agent,
+    ...(autoRouting ? { autoRouting } : {}),
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
     hasMessages: storedTurnContext.hasMessages,
@@ -1043,7 +1329,13 @@ export async function prepareResolvedTurn(
     inferenceSnapshot,
     inputParts: parts,
     modelPreflight,
-    ...(canUseTools && !scope.readOnlyTools ? { subagents: true } : {}),
+    ...(scope.delegated ? { delegated: true } : {}),
+    ...(scope.readOnlyTools ? { readOnlyTools: true } : {}),
+    ...(delegatedFiles.length ? { authorizedFileEntryIds: delegatedFiles } : {}),
+    ...(inheritedForkFiles.length ? { inheritedFileEntryIds: inheritedForkFiles } : {}),
+    ...(sharedFiles.length ? { sharedFiles } : {}),
+    ...(policy.canUseSubagents ? { subagents: true } : {}),
+    ...(hasSubagentHistory ? { hasSubagentHistory: true } : {}),
     resources,
     runtimeContextCheckpoint,
     ...(contextTokensStale ? { contextTokensStale: true } : {}),
@@ -1091,15 +1383,17 @@ function resolveTurnOverrides(
   };
 }
 
-function assertMinimalModeRequestSupported(
+function assertModeRequestSupported(
   agent: AgentDefinition,
   parsed: AgentSubmitMessageInput | AgentStartSessionInput,
 ) {
-  if (agent.mode === 'minimal' && (parsed.skillIds?.length || parsed.skillAction)) {
-    fail('CAPABILITY_UNSUPPORTED', 'Minimal mode does not support Skills.');
+  if (agent.mode === 'standard') return;
+  const label = agent.mode === 'pure' ? 'Pure' : 'Minimal';
+  if (parsed.skillIds?.length || parsed.skillAction) {
+    fail('CAPABILITY_UNSUPPORTED', `${label} mode does not support Skills.`);
   }
-  if (agent.mode === 'minimal' && parsed.imageGeneration) {
-    fail('CAPABILITY_UNSUPPORTED', 'Minimal mode does not support image generation.');
+  if (parsed.imageGeneration) {
+    fail('CAPABILITY_UNSUPPORTED', `${label} mode does not support image generation.`);
   }
 }
 
@@ -1121,6 +1415,125 @@ function resolveTurnManagedInput(
     });
   }
   return resolveManagedInput(dependencies.files, parts, history, signal);
+}
+
+async function resolveTurnInferenceAndAutoRouting({
+  dependencies,
+  agent,
+  history,
+  inputParts,
+  runtimeContentAttachments,
+  tools,
+  signal,
+}: {
+  dependencies: TurnPreparationDependencies;
+  agent: AgentDefinition;
+  history: readonly AgentMessageView[];
+  inputParts: readonly AgentInputPart[];
+  runtimeContentAttachments: RuntimeAttachmentContents;
+  tools: readonly RuntimeTool[];
+  signal: AbortSignal;
+}): Promise<{
+  model: Awaited<ReturnType<AgentInferenceModelResolver>>;
+  autoRouting?: AutoModelRoutingInput;
+}> {
+  if (agent.model.providerId !== CLOUD_PROVIDER_ID || agent.model.modelId !== CLOUD_AUTO_MODEL_ID) {
+    return { model: await resolveTurnInferenceModel(dependencies, agent.model, signal) };
+  }
+  const cloud = dependencies.cloud;
+  if (!cloud) {
+    fail('EXECUTION_UNAVAILABLE', 'Cherry Cloud auto model policy is unavailable.');
+  }
+  if (cloud.refreshAutoPolicy) {
+    await raceAbort(cloud.refreshAutoPolicy('if-stale'), signal);
+  }
+  const cloudState = cloud.getState();
+  if (!cloudState.autoPolicy?.enabled) {
+    fail('EXECUTION_UNAVAILABLE', 'Cherry Cloud auto model is currently unavailable.');
+  }
+  const identityKey = cloud.getAutoIdentityKey?.() ?? 'guest';
+  const epoch = cloud.getAutoModelEpoch?.() ?? 0;
+
+  const sendsImages =
+    [...runtimeContentAttachments.values()].some(
+      (part) =>
+        part.type === 'file' || (part.type === 'document-attachment' && part.images.length > 0),
+    ) ||
+    history.some((message) =>
+      message.parts.some(
+        (part) =>
+          part.type === 'file' &&
+          part.purpose === 'input-attachment' &&
+          isAiSupportedImageMediaType(part.mediaType),
+      ),
+    );
+  const sendsFiles = [...runtimeContentAttachments.values()].some(
+    (part) => part.type === 'text-attachment' && part.inlinePdf === true,
+  );
+  const autoRouting: AutoModelRoutingInput = {
+    identityKey,
+    epoch,
+    sendsFiles,
+    reasoningPreference: mapReasoningEffortToAutoPreference(agent.options.reasoningEffort),
+    ...(agent.options.maxOutputTokens !== undefined
+      ? { maxOutputTokens: agent.options.maxOutputTokens }
+      : {}),
+  };
+  // Early-exit pre-submit gate protects drafts using immediate input size; Pi routes once with real history.
+  const eligible = hasEligibleAutoModelCandidate({
+    policy: cloudState.autoPolicy,
+    cloudState,
+    requirements: {
+      actionKind: 'agent',
+      estimatedInputTokens: estimateImmediateInputTokens(inputParts, runtimeContentAttachments),
+      sendsFiles: autoRouting.sendsFiles,
+      reasoningPreference: autoRouting.reasoningPreference,
+      ...(autoRouting.maxOutputTokens !== undefined
+        ? { maxOutputTokens: autoRouting.maxOutputTokens }
+        : {}),
+      sendsImages,
+      hasTools: tools.length > 0,
+    },
+  });
+  if (!eligible) {
+    fail(
+      'CAPABILITY_UNSUPPORTED',
+      'No Cherry Cloud auto model candidate satisfies the requirements of this turn.',
+    );
+  }
+  return {
+    model: {
+      uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID),
+      providerId: CLOUD_PROVIDER_ID,
+      modelId: CLOUD_AUTO_MODEL_ID,
+      name: cloudState.autoPolicy.auto_model.display_name,
+    },
+    autoRouting,
+  };
+}
+
+function estimateImmediateInputTokens(
+  inputParts: readonly AgentInputPart[],
+  runtimeContentAttachments: RuntimeAttachmentContents,
+): number {
+  let tokens = 0;
+  for (const part of inputParts) {
+    if (part.type === 'text') {
+      tokens += estimateAutoTextTokens(part.text);
+    } else {
+      const attachment = runtimeContentAttachments.get(part.fileEntryId);
+      if (attachment?.type === 'text-attachment') {
+        tokens += estimateAutoTextTokens(attachment.text);
+      } else if (attachment?.type === 'document-attachment') {
+        tokens +=
+          estimateAutoTextTokens(JSON.stringify({ ...attachment, images: undefined }) ?? '') +
+          attachment.images.length * 512;
+      } else if (attachment?.type === 'file') {
+        tokens += 512;
+      }
+    }
+  }
+  return tokens;
 }
 
 async function resolveTurnInferenceModel(
@@ -1267,44 +1680,6 @@ function buildTurnUserParts(
   return userParts;
 }
 
-// write_file is always visible. A format mention in this request only makes an
-// optional suggestion discoverable. The model still has to check the deliverable.
-function mentionsHtml(parts: readonly AgentInputPart[]) {
-  return parts.some(
-    (part) =>
-      part.type === 'text' &&
-      /(?:^|[^a-z0-9</])html5?(?![a-z0-9])|\.htm(?![a-z0-9])/i.test(
-        part.text.replace(/```[\s\S]*?(?:```|$)|https?:\/\/\S+/gi, ' '),
-      ),
-  );
-}
-
-function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
-  if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return false;
-  if (name === BUILT_IN_HTML_SKILL_NAME) return tool.ref.capabilityId === WRITE_FILE_TOOL_NAME;
-  return (
-    name === BUILT_IN_OFFICE_SKILL_NAME &&
-    tool.deferred &&
-    OFFICE_AUTHORING_TOOL_NAMES.has(tool.ref.capabilityId)
-  );
-}
-
-function withBuiltInOffer(tools: readonly RuntimeTool[], offer: BuiltInSkillOffer) {
-  const purpose =
-    offer.name === BUILT_IN_HTML_SKILL_NAME
-      ? 'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.'
-      : 'an Office file.';
-  const personal = offer.checkLibrary
-    ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'
-    : '';
-  const guidance = `Consider the optional ${BUILT_IN_SKILL_TITLES[offer.name]} Skill only when creating or substantially redesigning ${purpose} Prefer matching personal Skills.${personal} Only if none fits, load_skill with skill_id "${offer.id}" can offer it once. Do not ask separately. Skip reads, small edits and declined offers.`;
-  return tools.map((tool) =>
-    canSuggestSkill(tool, offer.name)
-      ? { ...tool, description: `${tool.description} ${guidance}` }
-      : tool,
-  );
-}
-
 async function resolveBuiltInOffers(
   deps: TurnPreparationDependencies,
   agentId: string,
@@ -1361,6 +1736,7 @@ async function resolveTurnSkills(
   skillIds: readonly string[],
   activations: readonly SkillActivation[],
   signal: AbortSignal,
+  inheritedSkillIds: readonly string[] = [],
 ): Promise<TurnSkillPlan> {
   if (!dependencies.skills) {
     if (skillIds.length > 0) {
@@ -1400,10 +1776,24 @@ async function resolveTurnSkills(
   }
   // Earlier activations stay active while their Skill remains usable; a
   // removed or disabled Skill simply stops contributing instructions.
+  const inheritedActivations: SkillActivation[] = inheritedSkillIds.flatMap((skillId) => {
+    const entry = scope.entries.find((candidate) => candidate.id === skillId);
+    return entry
+      ? [
+          {
+            skillId: entry.id,
+            name: entry.name,
+            contentHash: entry.contentHash,
+            origin: 'automatic' as const,
+          },
+        ]
+      : [];
+  });
   const active = new Map<string, { entry: SkillTurnEntry; instructions: string }>();
-  for (const activation of activations.toReversed()) {
+  for (const activation of [...inheritedActivations, ...activations].toReversed()) {
     if (selected.length + active.size >= SKILL_ACTIVE_MAX_ENTRIES) break;
     if (
+      active.has(activation.skillId) ||
       !isSkillActivationCurrent(activation, scope) ||
       selected.some(({ entry }) => entry.id === activation.skillId)
     )
@@ -1437,25 +1827,4 @@ function applyTurnOverrides(
     ...(input.modelId ? { model: parseUniqueModelId(input.modelId) } : {}),
     options,
   };
-}
-
-/**
- * Applies only the Agent's interactive approval preference; the value-level
- * rule lives in the shared policy module next to the MCP approval floor.
- * Choosing auto means the user does not want the turn to stop for them, so it
- * also withholds the question tool: the model asks in its reply instead.
- */
-function applyAgentToolApprovalMode(
-  tools: readonly RuntimeTool[],
-  mode: AgentDefinition['toolApprovalMode'],
-): RuntimeTool[] {
-  return tools.flatMap((tool) => {
-    if (mode === 'auto' && isAskUserQuestionTool(tool)) return [];
-    const approval = applyToolApprovalMode(tool.approval, mode, tool.autoApprovalEligible ?? true);
-    return [approval === tool.approval ? tool : { ...tool, approval }];
-  });
-}
-
-function isAskUserQuestionTool({ ref }: RuntimeTool): boolean {
-  return ref.source === 'builtin' && ref.capabilityId === ASK_USER_QUESTION_TOOL_NAME;
 }

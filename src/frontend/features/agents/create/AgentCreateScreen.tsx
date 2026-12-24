@@ -111,7 +111,13 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
 
   const formatModeLabel = useCallback(
     (mode: AgentMode) =>
-      t(mode === 'minimal' ? 'agent.mode.minimal.label' : 'agent.mode.standard.label'),
+      t(
+        mode === 'pure'
+          ? 'agent.mode.pure.label'
+          : mode === 'minimal'
+            ? 'agent.mode.minimal.label'
+            : 'agent.mode.standard.label',
+      ),
     [t],
   );
   const formatApprovalLabel = useCallback(
@@ -161,6 +167,14 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
     setDraft((current) => ({
       ...current,
       avatar: tagCherryIpAvatar(outfit, color),
+      avatarUri: null,
+    }));
+  }, []);
+
+  const handleSelectEmoji = useCallback((emoji: string) => {
+    setDraft((current) => ({
+      ...current,
+      avatar: emoji,
       avatarUri: null,
     }));
   }, []);
@@ -348,9 +362,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
         : createdSummary.instructionsState === 'filled'
           ? t('agent.create.wizard.promptFilled')
           : t('agent.create.wizard.promptDefault');
-    const modeSummary = t(
-      createdSummary.mode === 'minimal' ? 'agent.mode.minimal.label' : 'agent.mode.standard.label',
-    );
+    const modeSummary = formatModeLabel(createdSummary.mode);
     const summaryRows: readonly AgentCreateSummaryRow[] = [
       { id: 'instructions', label: t('agent.form.instructions'), value: promptSummary },
       {
@@ -463,6 +475,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
         currentAvatarUri={draft.avatarUri}
         onClose={() => setIsAvatarPickerOpen(false)}
         onImagePickError={handleAvatarPickError}
+        onSelectEmoji={handleSelectEmoji}
         onSelectImage={handleSelectImage}
         onSelectPreset={handleSelectPreset}
         open={isAvatarPickerOpen}

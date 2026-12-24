@@ -17,7 +17,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { storageDirectory } from '@/backend/data/storage/storagePaths';
 import { isSkillsError, SkillsError } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { skillContentHashHex } from '@/shared/data/types/skill';
+import { SKILL_ENTRY_FILENAME, skillContentHashHex } from '@/shared/data/types/skill';
 
 import { isSafePackagePath, type SkillPackageFiles } from './skillPackage';
 
@@ -101,14 +101,15 @@ export function createSkillStorage(fs: SkillFileSystem, roots: SkillStorageRoots
       const source = [...stagingRoot(), handle];
       const destination = revisionPath(ref);
       try {
-        if (!fs.isDirectory(source)) {
+        const entry = [...source, SKILL_ENTRY_FILENAME];
+        if (!fs.isDirectory(source) || !fs.exists(entry) || fs.isDirectory(entry)) {
           throw new SkillsError(
             'storage-unavailable',
             'The staged package is no longer available.',
           );
         }
         if (fs.exists(destination)) {
-          if (fs.exists([...destination, 'SKILL.md'])) {
+          if (fs.exists([...destination, SKILL_ENTRY_FILENAME])) {
             // Complete published revisions are immutable and named by digest.
             safeRemove(fs, source);
             return;
@@ -127,7 +128,7 @@ export function createSkillStorage(fs: SkillFileSystem, roots: SkillStorageRoots
     },
 
     hasRevision(ref) {
-      return fs.exists([...revisionPath(ref), 'SKILL.md']);
+      return fs.exists([...revisionPath(ref), SKILL_ENTRY_FILENAME]);
     },
 
     async readFile(ref, packagePath) {

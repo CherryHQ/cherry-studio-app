@@ -1,4 +1,4 @@
-import { ScrollView, useWindowDimensions } from 'react-native';
+import { ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { InlineCard } from '../frame';
@@ -23,17 +23,12 @@ let renderer: ReactTestRenderer;
 
 afterEach(() => act(() => renderer.unmount()));
 
-test('bounds only the body to the safe viewport and leaves the action outside the scroll area', () => {
+test('the transcript keeps its surface, scrolling and accessible controls while siblings load', () => {
   const card = (busy = false) => (
     <InlineCard busy={busy} title="Title" footer={<>Continue</>}>
       Choices
     </InlineCard>
   );
-  const resize = (height: number) =>
-    jest
-      .mocked(useWindowDimensions)
-      .mockReturnValue({ height, width: 380, scale: 2, fontScale: 1 });
-  resize(840);
   act(() => {
     renderer = create(<InlineCard loadingLabel="Loading" />);
   });
@@ -42,18 +37,17 @@ test('bounds only the body to the safe viewport and leaves the action outside th
   ).toBe('Loading');
   expect(renderer.root.findAllByType(ScrollView)).toHaveLength(0);
   act(() => renderer.update(card(true)));
-  const body = () => renderer.root.findByType(ScrollView);
-  expect(body().props.style).toMatchObject({ maxHeight: 390, marginHorizontal: -12 });
-  expect(body().props.contentContainerStyle?.paddingHorizontal).toBe(12);
-  const content = body().findByProps({ pointerEvents: 'none' });
-  expect(content.children).toEqual(['Choices']);
-  expect(content.props.importantForAccessibility).toBe('no-hide-descendants');
+  expect(renderer.root.findAllByType(ScrollView)).toHaveLength(0);
+  const content = renderer.root.findAllByType('View' as never)[0];
+  expect(content.children).toContain('Choices');
+  expect(content.props.accessibilityState.busy).toBe(true);
+  expect(content.props.className).not.toMatch(/bg-|border|p-4/);
+  expect(renderer.root.findAllByProps({ pointerEvents: 'none' })).toHaveLength(0);
+  expect(renderer.root.findAllByProps({ accessibilityElementsHidden: true })).toHaveLength(0);
+  expect(renderer.root.findAllByType('Skeleton' as never)).toHaveLength(1);
   act(() => renderer.update(card()));
-  expect(content.props.pointerEvents).toBe('auto');
-  expect(body().props.nestedScrollEnabled).toBe(true);
-  expect(body().props.showsVerticalScrollIndicator).toBe(true);
-  expect(body().parent?.children).toContain('Continue');
-  resize(400);
-  act(() => renderer.update(card()));
-  expect(body().props.style).toMatchObject({ maxHeight: 170, marginHorizontal: -12 });
+  expect(renderer.root.findAllByType(ScrollView)).toHaveLength(0);
+  expect(content.props.accessibilityState.busy).toBe(false);
+  expect(renderer.root.findAllByType('Skeleton' as never)).toHaveLength(0);
+  expect(content.children).toContain('Continue');
 });

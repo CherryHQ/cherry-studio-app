@@ -81,6 +81,7 @@ function createRuntime() {
     publish({
       ...turn,
       status: outcome,
+      timing: { startedAt: turn.createdAt, tools: [] },
       updatedAt: turn.updatedAt + 1,
       answerBoundary: `answer-${++boundary}`,
       parts:
@@ -553,6 +554,51 @@ function command(step: Action): fc.AsyncCommand<Model, Real> {
     toString: () => JSON.stringify(step),
   };
 }
+
+it('retains the approval wait across suspension, then settles once without restarting execution', async () => {
+  const harness = createSqliteStoreHarness();
+  const real = await setup(harness);
+  try {
+    const { host, sessionId, store, fake } = real;
+    await real.start();
+    const assistantMessageId = mockRandomUUID();
+    const { turnId } = await host.submitMessage({
+      sessionId,
+      userMessageId: mockRandomUUID(),
+      assistantMessageId,
+      parts: [{ type: 'text', text: 'Search' }],
+    });
+    fake.requestApproval('search');
+    await host.respondApproval({ sessionId, turnId, approvalId: 'search', decision: 'approve' });
+    const finalize = jest
+      .spyOn(store, 'finalizeAssistantMessage')
+      .mockRejectedValueOnce(new Error('Write failed'))
+      .mockRejectedValueOnce(new Error('Retry failed'));
+    fake.settle('completed');
+    await host.suspend();
+    expect(real.leaseCounts()).toEqual({ leases: 0, minLeases: 0, duplicateReleases: 0 });
+    expect(finalize).toHaveBeenCalledTimes(2);
+    expect((await store.getMessage(sessionId, assistantMessageId))?.status).toBe('pending');
+    const { spans } = finalize.mock.calls[0]![0].runtimeStats.runtimeTiming;
+    expect(spans).toMatchObject([
+      { kind: 'approval-wait', approvalId: 'search', completedAt: expect.any(Number) },
+    ]);
+
+    await host.resumeSuspended();
+    await host.quiesce();
+    expect(finalize).toHaveBeenCalledTimes(3);
+    expect(await store.getMessage(sessionId, assistantMessageId)).toMatchObject({
+      status: 'success',
+      stats: { runtimeTiming: { spans } },
+    });
+    expect(fake.starts).toHaveLength(1);
+    expect(fake.decisions).toEqual(['approve']);
+    expect(real.leaseCounts()).toEqual({ leases: 0, minLeases: 0, duplicateReleases: 0 });
+  } finally {
+    await real.close();
+    harness.cleanup();
+  }
+});
 
 it('keeps active turns, queued follow-ups, terminal messages and execution leases consistent', async () => {
   const harness = createSqliteStoreHarness();

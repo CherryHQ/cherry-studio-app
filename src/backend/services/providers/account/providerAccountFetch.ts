@@ -1,6 +1,9 @@
 import { createFetchBridge, HttpError } from '@/backend/services/http';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { ProviderOauthErrorSchema } from './providerOauth';
+
+const logger = loggerService.withContext('ProviderAccountFetch');
 
 const MAX_ACCOUNT_RESPONSE_BYTES = 1_048_576;
 const CREDENTIAL_EXCHANGE_PATHS = new Set([
@@ -36,7 +39,15 @@ export function createProviderAccountFetch(): typeof globalThis.fetch {
   });
   return async (input, init) => {
     const response = await fetchAccount(input, init);
-    if (response.ok || response.status === 429 || response.status >= 500) return response;
+    if (response.ok) return response;
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    logger.warn('Provider account HTTP request failed', {
+      operation: CREDENTIAL_EXCHANGE_PATHS.has(url.pathname)
+        ? 'credential_exchange'
+        : 'account_request',
+      statusCode: response.status,
+    });
+    if (response.status === 429 || response.status >= 500) return response;
     const failure = ProviderOauthErrorSchema.safeParse(
       await response
         .clone()
@@ -45,7 +56,6 @@ export function createProviderAccountFetch(): typeof globalThis.fetch {
     );
     // Only credential exchanges can reject the stored renewal grant. Copilot /models
     // uses a newly issued access token, so its failure must not invalidate the GitHub grant.
-    const url = new URL(input instanceof Request ? input.url : String(input));
     const isConfigurationFailure = failure.success && failure.data.error !== 'invalid_grant';
     if (!isConfigurationFailure && !CREDENTIAL_EXCHANGE_PATHS.has(url.pathname)) return response;
     // Preserve confirmed rejections before SDKs replace their structured fields with error text.

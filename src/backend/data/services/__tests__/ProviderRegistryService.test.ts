@@ -9,6 +9,7 @@ import { MobileRegistryLoader } from '@/backend/data/services/MobileRegistryLoad
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 
 import {
+  applyCapabilityOverride,
   mergePresetModel,
   ProviderRegistryService,
   projectRuntimeReasoning,
@@ -186,6 +187,81 @@ describe('provider-registry-service', () => {
         selectableEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
         defaultEffort: 'medium',
       },
+    });
+  });
+
+  test('strips inherited image modality when provider override removes or omits IMAGE_RECOGNITION', () => {
+    const preset: Parameters<typeof mergePresetModel>[0] = {
+      id: 'relay',
+      name: 'Relay',
+      metadata: {},
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: ['text', 'image'],
+    };
+    expect(mergePresetModel(preset, null, 'relay')).toMatchObject({
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: ['text', 'image'],
+    });
+    for (const capabilities of [
+      { remove: [MODEL_CAPABILITY.IMAGE_RECOGNITION] },
+      { force: [MODEL_CAPABILITY.FUNCTION_CALL] },
+    ]) {
+      expect(
+        mergePresetModel(
+          preset,
+          { providerId: 'relay', modelId: preset.id, capabilities },
+          'relay',
+        ),
+      ).toMatchObject({
+        capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+        inputModalities: ['text'],
+      });
+      expect(
+        mergePresetModel(
+          preset,
+          {
+            providerId: 'relay',
+            modelId: preset.id,
+            capabilities,
+            inputModalities: ['text', 'image'],
+          },
+          'relay',
+        ).inputModalities,
+      ).toEqual(['text', 'image']);
+    }
+
+    expect(
+      applyCapabilityOverride(
+        [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+        { force: [] },
+      ),
+    ).toEqual([]);
+    expect(
+      mergePresetModel(
+        preset,
+        { providerId: 'relay', modelId: preset.id, capabilities: { force: [] } },
+        'relay',
+      ),
+    ).toMatchObject({
+      capabilities: [],
+      inputModalities: ['text'],
+    });
+    expect(
+      mergePresetModel(
+        preset,
+        {
+          providerId: 'relay',
+          modelId: preset.id,
+          capabilities: {
+            force: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+            remove: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+          },
+        },
+        'relay',
+      ),
+    ).toMatchObject({
+      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: ['text', 'image'],
     });
   });
 
@@ -588,5 +664,28 @@ describe('gpt-6.3-astra reasoning support from @cherrystudio/provider-registry@0
       ]);
       expect(model?.reasoning?.selectableEfforts).not.toContain('none');
     }
+  });
+});
+
+describe('provider-registry@0.11.0 additions', () => {
+  test('includes amd-tokenlab provider and its 8 models', () => {
+    const providerIds = providerRegistryService.loadProviders().map(({ id }) => id);
+    expect(providerIds).toContain('amd-tokenlab');
+
+    const models = providerRegistryService.listProviderRegistryModels({
+      providerId: 'amd-tokenlab',
+    });
+    expect(models).toHaveLength(8);
+    expect(models.map(({ presetModelId }) => presetModelId)).toContain('deepseek-v4-1-flash');
+  });
+
+  test('declares web-search server tool for zai GLM-5.4', () => {
+    expect(
+      providerRegistryService.resolveServerTools(
+        { id: 'zai', presetProviderId: 'zhipu' },
+        'glm-5.4',
+        ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      ),
+    ).toContain('web-search');
   });
 });

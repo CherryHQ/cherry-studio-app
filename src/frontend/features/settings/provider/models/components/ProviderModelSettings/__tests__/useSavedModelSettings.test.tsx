@@ -48,8 +48,8 @@ const model: Model = {
 describe('saved model settings write each change', () => {
   let renderer: ReactTestRenderer;
   let settings: ReturnType<typeof useSavedModelSettings>;
-  function Probe() {
-    settings = useSavedModelSettings(model, provider);
+  function Probe({ current = model }: { current?: Model }) {
+    settings = useSavedModelSettings(current, provider);
     return null;
   }
   beforeEach(() => {
@@ -77,7 +77,7 @@ describe('saved model settings write each change', () => {
       body: { name: 'Renamed' },
       params: { uniqueModelId: model.id },
     });
-    expect(mockRefresh).toHaveBeenCalledWith(expect.anything(), 'custom');
+    expect(mockRefresh).toHaveBeenCalledWith(expect.anything());
   });
 
   it('rejects an output limit that does not fit the context window without writing', async () => {
@@ -103,6 +103,32 @@ describe('saved model settings write each change', () => {
       await settings.actions.setGroup('');
     });
     expect(mockTrigger).not.toHaveBeenCalled();
+  });
+
+  it('updates inputModalities without freezing unchanged capabilities when toggling a modality-only model off and back on', async () => {
+    const current: Model = {
+      ...model,
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+      inputModalities: ['text', 'image'],
+    };
+    mockCache.set(`/models/${model.id}`, current);
+    act(() => renderer.update(<Probe current={current} />));
+    expect(settings.capabilities.vision).toBe(true);
+    await act(async () => {
+      settings.actions.setCapability('vision', false);
+    });
+    const disabled = mockTrigger.mock.calls[0][0].body;
+    expect(disabled).toMatchObject({ inputModalities: ['text'] });
+    expect(disabled).not.toHaveProperty('capabilities');
+    act(() => renderer.update(<Probe current={{ ...current, ...disabled }} />));
+    expect(settings.capabilities.vision).toBe(false);
+    await act(async () => {
+      settings.actions.setCapability('vision', true);
+    });
+    expect(mockTrigger.mock.calls[1][0].body).toMatchObject({
+      capabilities: ['function-call', 'image-recognition'],
+      inputModalities: ['text', 'image'],
+    });
   });
 
   it('writes a capability switch as a capability change', async () => {

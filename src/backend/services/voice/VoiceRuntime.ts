@@ -1,5 +1,6 @@
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import {
+  automaticVoiceEnginesForCapability,
   isSameSpeechSource,
   VOICE_ENGINE_PREFERENCE,
   VOICE_ENGINES,
@@ -109,6 +110,11 @@ export function createVoiceRuntime({
     signal: AbortSignal;
     release(): void;
   };
+  transcribePrivate(
+    uri: string,
+    expectedEngine: VoiceSelectionId,
+    signal: AbortSignal,
+  ): Promise<{ text: string; durationSeconds: number }>;
   revokeBackgroundPlayback(): void;
   dispose(): Promise<void>;
 } {
@@ -272,7 +278,7 @@ export function createVoiceRuntime({
         : (VOICE_ENGINES.find((engine) => engine === stored) ??
           (capability === 'transcription' ? 'sensevoice' : undefined));
     if (capability === 'dictation' && !selected) return null;
-    for (const id of selected ? [selected] : VOICE_ENGINES.filter((id) => id !== 'deepseek')) {
+    for (const id of selected ? [selected] : automaticVoiceEnginesForCapability(capability)) {
       const engine = findEngine(capability, id);
       const status = (await engine?.status(signal)) ?? 'unsupported';
       signal.throwIfAborted();
@@ -341,9 +347,10 @@ export function createVoiceRuntime({
       }
       if (!current.playbackSession && canSpeakInBackground()) return;
     }
-    // File work has no capture/playback session. Its caller owns cancellation; an Agent turn
-    // can keep working under the Host's existing background execution lease.
-    if (current?.activity.kind !== 'transcribing') current?.controller.abort();
+    // Managed file jobs can continue under their caller's background lease.
+    // A MiniApp's private transcription is bound to the visible app.
+    if (current?.activity.kind === 'transcribing' && current.activity.fileEntryId !== null) return;
+    current?.controller.abort();
   });
 
   const module: Omit<VoiceModule, 'localModel' | 'realtime'> = {
@@ -414,7 +421,9 @@ export function createVoiceRuntime({
       try {
         await activity.ready;
         activity.signal.throwIfAborted();
-        const engine = await track(resolve<DictationEngine>('dictation', activity.signal));
+        const engine = await track(
+          resolve<DictationEngine>('dictation', activity.signal, options?.expectedEngine),
+        );
         const session = await track(
           engine.start({
             language: dictationLanguage(),
@@ -506,7 +515,11 @@ export function createVoiceRuntime({
           }
         }
         const engine = await track(
-          resolve<SpeechEngine>('speech', activity.signal, preview?.engine),
+          resolve<SpeechEngine>(
+            'speech',
+            activity.signal,
+            preview?.engine ?? options?.expectedEngine,
+          ),
         );
         await track(
           engine.speak({
@@ -611,6 +624,26 @@ export function createVoiceRuntime({
       if (current?.activity.kind === 'realtime' || current?.activity.kind === 'transcribing')
         throw new VoiceError('busy', 'Another voice operation is running.');
       return claim({ kind: 'realtime', sessionId });
+    },
+    async transcribePrivate(uri, expectedEngine, signal) {
+      if (current) throw new VoiceError('busy', 'Another voice operation is running.');
+      signal.throwIfAborted();
+      if (isBackgrounded()) throw new VoiceError('failed', 'MiniApp is in the background.');
+      const activity = claim({ kind: 'transcribing', fileEntryId: null }, signal);
+      try {
+        await activity.ready;
+        const engine = await track(
+          resolve<TranscriptionEngine>('transcription', activity.signal, expectedEngine),
+        );
+        activity.signal.throwIfAborted();
+        if (!engine.transcribePrivate)
+          throw new VoiceError('unsupported', 'Private transcription is unavailable.');
+        return await track(
+          engine.transcribePrivate(uri, { signal: activity.signal, expectedEngine }),
+        );
+      } finally {
+        activity.release();
+      }
     },
     revokeBackgroundPlayback,
     dispose() {

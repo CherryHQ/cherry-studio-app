@@ -1,4 +1,4 @@
-import { piCodemodeFailureCode } from '../piCodemodeOutput';
+import { piCodemodeFailureCode, resolvePiCodemodeMaxOutputTokens } from '../piCodemodeOutput';
 
 // The failure text pi-durable's Code Mode formats for the model: header, output, then the error.
 const failed = (error: string, statuses: string[] = []) => ({
@@ -34,4 +34,16 @@ test.each([
   ],
 ])('records %s as its failure cause', (_case, result, code) => {
   expect(piCodemodeFailureCode(result)).toBe(code);
+});
+
+test.each([
+  [undefined, 10_000],
+  [0, 10_000],
+  [128_000, 10_000],
+  [80_000, 10_000],
+  [32_000, 4_000],
+  [16_000, 2_000],
+  [4_000, 1_000],
+])('resolves max output tokens for context window %p to %i', (contextWindow, expected) => {
+  expect(resolvePiCodemodeMaxOutputTokens(contextWindow)).toBe(expected);
 });

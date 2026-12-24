@@ -1,6 +1,8 @@
+import { cardComponents, cardExamples } from '@/shared/data/types/generativeUI';
+
 import type { RuntimeTool } from '../../runtime';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
-import { generativeUIPrompt } from '../generativeUIPrompt';
+import { generativeUIPrompt, generativeUITriggerPrompt } from '../generativeUIPrompt';
 import { EMPTY_TURN_SKILL_PLAN } from '../turnPreparation';
 
 function tool(capabilityId: string, providerName = capabilityId): RuntimeTool {
@@ -25,7 +27,10 @@ function mcpTool(): RuntimeTool {
 describe('buildAgentSystemPrompt', () => {
   test('adds consent and scoped handoff instructions only for the built-in dispatch capability', () => {
     const context = { agentInstructions: '', appLanguage: 'en-US' } as const;
-    const prompt = buildAgentSystemPrompt({ ...context, tools: [tool('desktop_dispatch_task')] });
+    const prompt = buildAgentSystemPrompt({
+      ...context,
+      tools: [tool('desktop_dispatch_task'), tool('ask_user_question')],
+    });
     expect(prompt).toContain('## Desktop Agent Delegation');
     expect(prompt).toContain('Wait for the user to agree before dialing');
     expect(prompt).toContain(
@@ -45,6 +50,16 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain(
       'Report a separate remote interaction approval only when the readback reports a pending interaction via `pendingApprovalTitle`',
     );
+    expect(prompt).toContain(
+      'never print internal IDs such as `connectionId`, `agentId`, `workspaceId`, `sessionId`, `draftId`, or `operationId`',
+    );
+    const autoPrompt = buildAgentSystemPrompt({
+      ...context,
+      tools: [tool('desktop_dispatch_task')],
+    });
+    expect(autoPrompt).toContain('## Desktop Agent Delegation');
+    expect(autoPrompt).toContain('ask one brief clarifying question in text');
+    expect(autoPrompt).not.toContain('ask_user_question');
     expect(
       buildAgentSystemPrompt({
         ...context,
@@ -81,6 +96,30 @@ describe('buildAgentSystemPrompt', () => {
     });
     expect(prompt).toContain('If no Skill fits an ordinary task, continue with available tools.');
     expect(prompt).toContain('Install only when the user intends to add a Skill');
+  });
+
+  test('pure mode sends zero app prompt when instructions are blank and forwards custom instructions verbatim', () => {
+    expect(
+      buildAgentSystemPrompt({
+        mode: 'pure',
+        agentInstructions: '   ',
+        appLanguage: 'zh-CN',
+        tools: [tool('web_search'), tool('read_file'), mcpTool()],
+        pluginGuides: [
+          { pluginId: 'example', serverId: 'server-1', revision: 1, content: 'Plugin guide body.' },
+        ],
+        toolDiscoveryWarnings: ['Discovery failed.'],
+      }),
+    ).toBe('');
+
+    expect(
+      buildAgentSystemPrompt({
+        mode: 'pure',
+        agentInstructions: '  Respond in haiku only.  ',
+        appLanguage: 'zh-CN',
+        tools: [tool('web_search')],
+      }),
+    ).toBe('Respond in haiku only.');
   });
 
   test('minimal mode adds web research and citations while ignoring non-web capabilities', () => {
@@ -333,7 +372,7 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('<agent_instructions>\nKeep the answer brief.\n</agent_instructions>');
   });
 
-  test('names deferred built-in tools for tool_search without denied or MCP names', () => {
+  test('names deferred built-in and runtime meta-tools for tool_search without denied or MCP names', () => {
     const prompt = buildAgentSystemPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',
@@ -347,12 +386,16 @@ describe('buildAgentSystemPrompt', () => {
         { ...tool('agent_create'), deferred: true, approval: 'deny' },
         { ...mcpTool(), deferred: true },
       ],
+      deferredMetaTools: ['subagent', 'list_subagents'],
     });
     expect(prompt).toContain(
-      'Available on demand: `health_query_data`, `agent_update`, `read_file`, `write_file`.',
+      'Available on demand: health_query_data agent_update read_file write_file subagent list_subagents.',
     );
     expect(prompt).toContain(
       'call `tool_search` once with exact names and `limit` equal to their count',
+    );
+    expect(prompt).toContain(
+      'For substantial independent or parallel tasks, load `subagent` (management tools auto-load on start).',
     );
     expect(prompt).not.toContain('ask_user_question');
     expect(prompt).not.toContain('agent_create');
@@ -363,6 +406,26 @@ describe('buildAgentSystemPrompt', () => {
         tools: [tool('calendar_list_events')],
       }),
     ).not.toContain('## Tools On Demand');
+  });
+
+  test('uses compact Managed Files guidance and omits attachment/search prose when core file tools are deferred', () => {
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        { ...tool('read_file'), deferred: true },
+        { ...tool('write_file'), deferred: true },
+        { ...tool('edit_file'), deferred: true },
+        { ...tool('search_file_content'), deferred: true },
+        { ...tool('create_document'), deferred: true },
+      ],
+    });
+    expect(prompt).toContain('## Managed Files');
+    expect(prompt).toContain('Load needed file or Office tools via `tool_search`');
+    expect(prompt).not.toContain('## Reading Attachments');
+    expect(prompt).not.toContain('Line numbers are display prefixes only.');
+    expect(prompt).not.toContain('draft_updated');
+    expect(prompt).not.toContain('Use Office tools for Office packages');
   });
 
   test('states the create-skill workflow only when the user selected it', () => {
@@ -428,15 +491,116 @@ describe('buildAgentSystemPrompt', () => {
       buildAgentSystemPrompt({ agentInstructions: '', appLanguage: 'en-US', tools: [] }),
     ).not.toContain('## Reading Attachments');
   });
+
+  test('instructs asking the user to choose between MiniApp and standalone HTML only when mini_app_pack is offered', () => {
+    const withAsk = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('mini_app_pack'), tool('ask_user_question')],
+    });
+    expect(withAsk).toContain('## MiniApps');
+    expect(withAsk).toContain('`ask_user_question`');
+    expect(withAsk).toContain('standalone single-page HTML');
+
+    const withoutAsk = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('mini_app_pack')],
+    });
+    expect(withoutAsk).toContain('## MiniApps');
+    expect(withoutAsk).toContain('Ask the user briefly in text');
+    expect(withoutAsk).not.toContain('ask_user_question');
+
+    const withoutPack = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('ask_user_question')],
+    });
+    expect(withoutPack).not.toContain('## MiniApps');
+
+    const delegatedPack = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      delegated: true,
+      tools: [{ ...tool('mini_app_pack'), deferred: true }],
+    });
+    expect(delegatedPack).toContain('## MiniApps');
+    expect(delegatedPack).toContain('report the choice needed to the parent');
+    expect(delegatedPack).not.toContain('Ask the user');
+  });
 });
 
-test('local standard language replies advertise the native catalog even without tools', () => {
+test('standard language replies use the progressive OpenUI trigger with load_workflow and keep full catalog without tools', () => {
   const context = { agentInstructions: '', appLanguage: 'en-US', tools: [] } as const;
   const prompt = buildAgentSystemPrompt(context);
   expect(prompt).toContain(generativeUIPrompt);
   expect(prompt).toContain('Keep interactive answers in chat');
   expect(prompt).toContain('Create HTML files only on explicit request');
   expect(prompt).not.toContain('ask_user_question');
+
+  const withWorkflow = buildAgentSystemPrompt({ ...context, tools: [tool('load_workflow')] });
+  expect(withWorkflow).toContain(generativeUITriggerPrompt);
+  expect(withWorkflow).toContain('builtin:openui');
+  expect(withWorkflow).not.toContain('### Components');
+
   expect(buildAgentSystemPrompt({ ...context, mode: 'minimal' })).not.toContain('openui-lang');
   expect(buildAgentSystemPrompt({ ...context, kind: 'image' })).not.toContain('openui-lang');
+});
+
+test('interactive guidance stays within the native catalog and makes follow-ups explicit', () => {
+  for (const [name, { props, description }] of Object.entries(cardComponents)) {
+    const parameters = Object.entries(props.shape).map(([key, param]) =>
+      param.isOptional() ? key + '?' : key,
+    );
+    expect(generativeUIPrompt).toContain(`\n${name}(${parameters.join(',')}) — ${description}`);
+  }
+  for (const source of [
+    cardExamples.comparisonTrend,
+    cardExamples.budget,
+    cardExamples.comparison,
+    cardExamples.preferences,
+  ]) {
+    expect(generativeUIPrompt).toContain(['```openui-lang', source, '```'].join('\n'));
+  }
+  expect(generativeUIPrompt).not.toContain(cardExamples.trend);
+  expect(generativeUIPrompt).toContain('No automatic submit');
+  expect(generativeUIPrompt).not.toMatch(
+    /FormControl\(|SelectItem\(|Confirm and continue|create_tool/,
+  );
+});
+
+test('delegated subagents omit generative UI instructions and get dedicated task rules', () => {
+  const prompt = buildAgentSystemPrompt({
+    agentInstructions: 'Be thorough.',
+    appLanguage: 'en-US',
+    delegated: true,
+    tools: [tool('read_file'), tool('write_file')],
+  });
+  expect(prompt).not.toContain('openui-lang');
+  expect(prompt).toContain('## Delegated Task');
+  expect(prompt).toContain('You cannot ask the user questions directly');
+  expect(prompt).toContain('<agent_instructions>\nBe thorough.\n</agent_instructions>');
+  expect(prompt).not.toContain('This task is read-only');
+
+  const readOnly = buildAgentSystemPrompt({
+    agentInstructions: '',
+    appLanguage: 'en-US',
+    delegated: true,
+    readOnly: true,
+    sharedFiles: [
+      {
+        fileEntryId: '00000000-0000-7000-8000-000000000010',
+        name: 'budget.xlsx',
+        mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        size: 4096,
+      },
+    ],
+    tools: [tool('read_file'), tool('inspect_office_file')],
+  });
+  expect(readOnly).toContain('This task is read-only');
+  expect(readOnly).toContain('## Shared Files');
+  expect(readOnly).toContain('00000000-0000-7000-8000-000000000010');
+  expect(readOnly).toContain('budget.xlsx');
+  expect(readOnly).toContain('Use Office tools for Office packages');
+  expect(readOnly).not.toContain('Write only when the user explicitly asks');
 });
