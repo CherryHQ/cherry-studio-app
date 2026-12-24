@@ -1,7 +1,7 @@
 import { Platform, TextInput, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { SearchField } from '../search-field';
+import { SearchField } from '..';
 
 jest.mock('uniwind', () => ({
   ...jest.requireActual('uniwind'),

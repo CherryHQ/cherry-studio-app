@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { ScrollView, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ScrollShadow } from '../scroll-shadow';
+import { ScrollShadow } from '..';
 
 jest.mock('../../../materials/edge-scrim', () => ({
   EdgeScrim: ({ children, ...props }: { children?: ReactNode }) =>

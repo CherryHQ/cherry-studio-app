@@ -1,7 +1,7 @@
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ProgressiveBlur } from '../progressive-blur';
+import { ProgressiveBlur } from '..';
 
 let mockTheme: 'light' | 'dark' = 'light';
 

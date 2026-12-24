@@ -1,9 +1,9 @@
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Section, type SectionItemPressProps } from '..';
 import { haptics } from '../../../haptics';
 import { LockedAppearanceProvider, LockedGroup } from '../../locked';
-import { Section, type SectionItemPressProps } from '../section';
 
 jest.mock('../../../haptics', () => ({
   haptics: { selection: jest.fn() },

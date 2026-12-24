@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { TextAnimation } from '../text-animation';
+import { TextAnimation } from '..';
 
 let mockReducedMotion = false;
 const mockCancelAnimation = jest.fn();

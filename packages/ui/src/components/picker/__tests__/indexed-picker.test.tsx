@@ -45,7 +45,7 @@ jest.mock('../../progressive-blur', () => {
   };
 });
 
-jest.mock('../../index-rail/index-rail', () => ({
+jest.mock('../../index-rail', () => ({
   IndexRail: Object.assign(() => null, { width: 48 }),
 }));
 

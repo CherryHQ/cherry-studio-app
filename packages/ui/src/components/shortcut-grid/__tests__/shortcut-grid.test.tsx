@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { resolveShortcutGridColumns, ShortcutGrid } from '../shortcut-grid';
+import { resolveShortcutGridColumns, ShortcutGrid } from '..';
 
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');

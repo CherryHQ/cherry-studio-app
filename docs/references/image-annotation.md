@@ -6,7 +6,7 @@
 > [Intentionally Skipped Checks](#intentionally-skipped-checks)).
 
 This reference documents how quick markup and privacy redaction extend the existing CherryUI
-[`ImageEditor`](../../packages/ui/src/components/image-editor/image-editor.tsx) so users can
+[`ImageEditor`](../../packages/ui/src/components/image-editor/index.tsx) so users can
 circle errors, draw arrows or rectangles, redact sensitive content with pixelated mosaic or solid
 cover, and place short high-contrast text labels before sending an image to an Agent.
 

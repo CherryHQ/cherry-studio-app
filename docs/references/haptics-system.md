@@ -153,10 +153,10 @@ Owned by `createHapticScheduler` in `packages/ui/src/haptics/scheduler.ts`:
 | **Approval / question arrival (foreground visible)** | `src/frontend/appShell/haptics/useConversationHaptics.ts` | `haptics.attention()` | Deduplicated within each snapshot update across `executions` (`awaiting-approval` / `awaiting-input`) and newly arrived pending `interactions`; mutually exclusive with `BackgroundActivityBridge` via `isBackgroundTaskVisible` |
 | **Error arrival (foreground visible)** | `src/frontend/appShell/haptics/useConversationHaptics.ts` | `haptics.error()` | Fires only on live non-`failed` -> `failed` execution transition; prioritized over `attention`/`complete` so at most one cue fires per snapshot; historical error mounts stay silent |
 | **Foreground attention (other background task)** | `src/frontend/appShell/backgroundActivity/BackgroundActivityBridge/index.tsx` | `haptics.error()` (`phase === 'failed'`) or `haptics.attention()` (`awaiting-approval` / `awaiting-answer`) | Guarded by `AppState.currentState === 'active' && !isBackgroundTaskVisible(...)` — never overlaps with `useConversationHaptics` on the visible conversation |
-| **BottomSheet dismiss threshold & detent snap** | `packages/ui/src/components/bottom-sheet/bottom-sheet.tsx` (`handleIndexChange`) | `haptics.threshold()` on interactive swipe-down dismiss; `haptics.selection()` on interactive resize detent change | `threshold` fires strictly when `nextIndex === CLOSED_INDEX && open && dismissible && isPresented && !dismissStartedRef.current` — never on close button, scrim press, hardware back, controlled `open={false}`, or duplicate exit events; keeps `onPositionChange` unset on footerless sheets |
+| **BottomSheet dismiss threshold & detent snap** | `packages/ui/src/components/bottom-sheet/index.tsx` (`handleIndexChange`) | `haptics.threshold()` on interactive swipe-down dismiss; `haptics.selection()` on interactive resize detent change | `threshold` fires strictly when `nextIndex === CLOSED_INDEX && open && dismissible && isPresented && !dismissStartedRef.current` — never on close button, scrim press, hardware back, controlled `open={false}`, or duplicate exit events; keeps `onPositionChange` unset on footerless sheets |
 | **Copy confirmation (messages & code blocks)** | `src/frontend/features/chat/components/ChatWorkspace/context/AssistantMessageActionsProvider/index.tsx` (`copyAssistantMessage`) & `src/frontend/components/MessageDetail/index.tsx` (`useCopyDetailText`) | `haptics.success()` on clipboard write success; `haptics.error()` on failure | `Button` defaults to `haptic={false}`; `AssistantMessageToolbar`, `UserMessageToolbar`, `MessageDetailSection`, and `CodeBlock` do not opt into press haptics on their copy buttons. Existing `PaintingBoardWorkspace`, `PaintingGenerationInfoSheet`, and `MessageTranslation` callers already own their own `haptics.success()` and are untouched |
-| **Switches** | `packages/ui/src/components/switch/switch.tsx` (`Switch.handlePress`) & `packages/ui/src/components/section/section.tsx` (`SectionSwitchItem.onPress`) | `haptics.selection()` | `Switch` and `SectionSwitchItem` both render non-interactive `SwitchIndicator` (`pointerEvents="none"`, no `onValueChange`), never nesting one inside the other; callers do not fire haptics in `onValueChange` |
-| **Sliders** | `packages/ui/src/components/slider/slider.tsx` (`Slider` wrapping `onValueChange`) | `haptics.selection({ continuous: true })` | Fires only when `!disabled && nextValue !== lastValue`; covers both iOS (`SliderControl.ios`) and Android (`SliderControl`) from one owner; suppressed completely on `'rotor'` motors; no `<Slider>` caller fires duplicate haptics |
+| **Switches** | `packages/ui/src/components/switch/index.tsx` (`Switch.handlePress`) & `packages/ui/src/components/section/index.tsx` (`SectionSwitchItem.onPress`) | `haptics.selection()` | `Switch` and `SectionSwitchItem` both render non-interactive `SwitchIndicator` (`pointerEvents="none"`, no `onValueChange`), never nesting one inside the other; callers do not fire haptics in `onValueChange` |
+| **Sliders** | `packages/ui/src/components/slider/index.tsx` (`Slider` wrapping `onValueChange`) | `haptics.selection({ continuous: true })` | Fires only when `!disabled && nextValue !== lastValue`; covers both iOS (`SliderControl.ios`) and Android (`SliderControl`) from one owner; suppressed completely on `'rotor'` motors; no `<Slider>` caller fires duplicate haptics |
 
 ## Files Changed
 
@@ -177,10 +177,10 @@ Owned by `createHapticScheduler` in `packages/ui/src/haptics/scheduler.ts`:
 - `packages/ui/src/haptics.ts`
 - `packages/ui/src/haptics/__tests__/haptics-engine.test.ts`
 - `packages/ui/src/__tests__/haptics.test.ts`
-- `packages/ui/src/components/switch/switch.tsx`
-- `packages/ui/src/components/section/section.tsx`
-- `packages/ui/src/components/slider/slider.tsx`
-- `packages/ui/src/components/bottom-sheet/bottom-sheet.tsx`
+- `packages/ui/src/components/switch/index.tsx`
+- `packages/ui/src/components/section/index.tsx`
+- `packages/ui/src/components/slider/index.tsx`
+- `packages/ui/src/components/bottom-sheet/index.tsx`
 - `packages/ui/src/components/switch/__tests__/switch.test.tsx`
 - `packages/ui/src/components/slider/__tests__/slider.test.tsx`
 - `packages/ui/src/components/section/__tests__/section.test.tsx`

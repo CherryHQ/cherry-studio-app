@@ -2,9 +2,9 @@ import { I18nManager, View } from 'react-native';
 import { ReduceMotion, withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Switch } from '..';
 import { haptics } from '../../../haptics';
 import { spring } from '../../../motion';
-import { Switch } from '../switch';
 
 jest.mock('../../../haptics', () => ({
   haptics: { selection: jest.fn() },

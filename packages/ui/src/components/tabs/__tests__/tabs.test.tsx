@@ -2,10 +2,10 @@ import { I18nManager, Text, View } from 'react-native';
 import { withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Tabs } from '..';
 import { haptics } from '../../../haptics';
 import { spring } from '../../../motion';
 import { LockedAppearanceProvider } from '../../locked';
-import { Tabs } from '../tabs-root';
 
 let mockReducedMotion = false;
 const mockPanHandlers: Record<string, ((...args: unknown[]) => unknown) | undefined> = {};

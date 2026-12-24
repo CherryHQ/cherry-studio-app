@@ -6,7 +6,7 @@ import { ScrollToBottomButton } from '../components/scroll-to-bottom-button';
 
 let mockReducedMotion = false;
 
-jest.mock('../../background-press/background-press', () => ({
+jest.mock('../../background-press', () => ({
   BackgroundPressExclusion: ({ children }: { children?: React.ReactNode }) => children,
 }));
 

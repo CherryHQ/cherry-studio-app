@@ -1,7 +1,7 @@
 import { Keyboard, StyleSheet, type StyleProp, Text, View, type ViewStyle } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
-import { MorphMenu } from '../morph-menu';
+import { MorphMenu } from '..';
 
 jest.mock('../../../../menu/menu-overlay', () => {
   const React = jest.requireActual('react');

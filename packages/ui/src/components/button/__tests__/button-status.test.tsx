@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { AccessibilityInfo, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { Button } from '../button';
+import { Button } from '..';
 
 const mockAnimatedStyles = new WeakMap<object, () => Record<string, unknown>>();
 

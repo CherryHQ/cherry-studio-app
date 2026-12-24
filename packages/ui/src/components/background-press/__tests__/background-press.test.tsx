@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { BackgroundPressArea, BackgroundPressExclusion } from '../background-press';
+import { BackgroundPressArea, BackgroundPressExclusion } from '..';
 
 jest.mock('../background-press-adapter/background-press-adapter', () => ({
   BackgroundPressAdapter: ({ children, ...props }: { children?: React.ReactNode }) =>

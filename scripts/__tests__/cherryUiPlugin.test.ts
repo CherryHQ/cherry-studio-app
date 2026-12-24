@@ -350,7 +350,7 @@ hapticsTester.run('no-press-in-trigger', rules['no-press-in-trigger'], {
       errors: [pressIn],
     },
     {
-      filename: path.join(root, 'packages/ui/src/components/button/button.tsx'),
+      filename: path.join(root, 'packages/ui/src/components/button/index.tsx'),
       code: "import { haptics } from '../../haptics'; <Button onPressIn={haptics.selection} />;",
       errors: [pressIn],
     },
@@ -730,9 +730,9 @@ const visualRuleScopeCode =
 
 const tokenEnforcementFiles = [
   'packages/ui/src/components/bottom-tab-bar/bottom-tab-bar.ios.tsx',
-  'packages/ui/src/components/composer/components/composer-editor.tsx',
+  'packages/ui/src/components/composer/components/composer-editor/index.tsx',
   'packages/ui/src/background-activity/background-activity.preview.tsx',
-  'packages/ui/src/components/markdown-text/components/markdown-text.tsx',
+  'packages/ui/src/components/markdown-text/components/markdown-text/index.tsx',
   'packages/ui/src/components/tabs/tabs.ios.tsx',
   'src/frontend/appShell/navigationShell/NavTabStrip.tsx',
   'src/frontend/hooks/useCanvasCamera.ts',
@@ -745,9 +745,9 @@ const tokenEnforcementCode =
 const animatedLayoutOwnershipCases = [
   ['src/frontend/appShell/sidebar/components/SidebarSessionBranch.tsx', 1],
   ['src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer/index.tsx', 1],
-  ['packages/ui/src/layout/keyboard-spacer.tsx', 0],
+  ['packages/ui/src/layout/keyboard-spacer/index.tsx', 0],
   ['packages/ui/src/layout/page-container.tsx', 1],
-  ['packages/ui/src/components/composer/components/composer-editor.tsx', 0],
+  ['packages/ui/src/components/composer/components/composer-editor/index.tsx', 0],
 ] as const;
 const animatedLayoutOwnershipCode = hooks + 'useAnimatedStyle(() => ({ height: y.get() }));';
 
@@ -808,8 +808,8 @@ const uiPackageAllowedAdapters = [
   ['materials/edge-scrim/edge-scrim.tsx', 'expo-linear-gradient', 'LinearGradient'],
 ] as const;
 const nativeAdapterAllowCases = [
-  ['packages/ui/src/components/input/input.tsx', 'TextInput'],
-  ['packages/ui/src/components/menu/menu-overlay.tsx', 'Modal'],
+  ['packages/ui/src/components/input/index.tsx', 'TextInput'],
+  ['packages/ui/src/components/menu/menu-overlay/index.tsx', 'Modal'],
   [
     'packages/ui/src/components/loading/spinner/spinner-control/spinner-control.android.tsx',
     'ActivityIndicator',
@@ -852,7 +852,7 @@ function importSnippet(names: string[], source = 'react-native'): string {
 beforeAll(() => {
   registerConfigCase('src/frontend/components/Card.tsx', manualPressScaleConfigCode);
   registerConfigCase(
-    'packages/ui/src/components/tactile-pressable/tactile-pressable.tsx',
+    'packages/ui/src/components/tactile-pressable/index.tsx',
     manualPressScaleConfigCode,
   );
   for (const item of arbitrarySpacingCases) registerConfigCase(item.filename, item.code);
@@ -926,15 +926,15 @@ beforeAll(() => {
     registerConfigCase(filePath, importSnippet(productLists, '@cherrystudio/ui/components'));
   }
   registerConfigCase(
-    'packages/ui/src/components/image-editor/image-adjustment-slider.tsx',
+    'packages/ui/src/components/image-editor/image-adjustment-slider/index.tsx',
     importSnippet(['PanResponder']),
   );
   registerConfigCase(
-    'packages/ui/src/components/image-editor/image-adjustment-slider.tsx',
+    'packages/ui/src/components/image-editor/image-adjustment-slider/index.tsx',
     importSnippet(['Switch', 'TextInput', ...touchables], gestureHandler),
   );
   registerConfigCase(
-    'packages/ui/src/components/drawer/pressable.tsx',
+    'packages/ui/src/components/drawer/pressable/index.tsx',
     importSnippet(['Pressable'], gestureHandler),
   );
   const sidebarDir = 'src/frontend/appShell/sidebar/components';
@@ -991,7 +991,7 @@ it('enables the manual press-scale guard only in product source', () => {
     },
   ]);
   const ui = lintWithConfig(
-    'packages/ui/src/components/tactile-pressable/tactile-pressable.tsx',
+    'packages/ui/src/components/tactile-pressable/index.tsx',
     manualPressScaleConfigCode,
   );
   expect(ui.filter(({ ruleId }) => ruleId === manualPressScaleRule)).toEqual([]);
@@ -1172,21 +1172,25 @@ describe('React Native UI imports', () => {
     ]);
   });
 
-  it.each([...productFiles, 'packages/ui/src/components/image-editor/image-adjustment-slider.tsx'])(
-    'blocks PanResponder in %s',
-    (filePath) => {
-      expect(lintImports(filePath, ['PanResponder'])).toContainEqual(
-        expect.objectContaining({
-          ruleId: 'no-restricted-imports',
-          message: expect.stringContaining('PanResponder'),
-        }),
-      );
-    },
-  );
+  it.each([
+    ...productFiles,
+    'packages/ui/src/components/image-editor/image-adjustment-slider/index.tsx',
+  ])('blocks PanResponder in %s', (filePath) => {
+    expect(lintImports(filePath, ['PanResponder'])).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'no-restricted-imports',
+        message: expect.stringContaining('PanResponder'),
+      }),
+    );
+  });
 
   it('keeps the drawer gesture adapter inside CherryUI', () => {
     expect(
-      lintImports('packages/ui/src/components/drawer/pressable.tsx', ['Pressable'], gestureHandler),
+      lintImports(
+        'packages/ui/src/components/drawer/pressable/index.tsx',
+        ['Pressable'],
+        gestureHandler,
+      ),
     ).toEqual([]);
     const directory = 'src/frontend/appShell/sidebar/components';
     for (const filePath of [
@@ -1254,7 +1258,7 @@ describe('React Native UI imports', () => {
 
   it('blocks Gesture Handler touchables but allows Switch and TextInput inside CherryUI', () => {
     const messages = lintImports(
-      'packages/ui/src/components/image-editor/image-adjustment-slider.tsx',
+      'packages/ui/src/components/image-editor/image-adjustment-slider/index.tsx',
       ['Switch', 'TextInput', ...touchables],
       gestureHandler,
     );

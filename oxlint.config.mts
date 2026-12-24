@@ -721,7 +721,7 @@ export function createOxlintConfig(options?: {
         },
       },
       {
-        files: ['packages/ui/src/components/first-use/mark/logo-draw-animation.tsx'],
+        files: ['packages/ui/src/components/first-use/mark/logo-draw-animation/index.tsx'],
         rules: {
           'react/style-prop-object': ['warn', { allow: ['Path'] }],
         },
