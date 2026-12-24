@@ -3,6 +3,7 @@ import { installLogWriter, type LogRecord } from '@logger';
 import { LifecycleState } from '@/backend/core/lifecycle';
 import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 
+import { CUSTOM_SQL_JOURNAL_KEY, installMessageSearch } from '../customSql';
 import { DbService } from '../DbService';
 import { applyDatabaseMigrations } from '../migrationRunner';
 import { migrations } from '../migrations';
@@ -20,6 +21,7 @@ jest.mock('../customSql', () => ({
   CUSTOM_SQL_JOURNAL_KEY: 'custom-sql:agent-session-message-fts',
   backfillSearchableText: jest.fn(),
   customSqlStatements: [],
+  installMessageSearch: jest.fn(),
 }));
 jest.mock('@/backend/data/storage/storagePaths', () => ({
   assertStorageDatabaseExists: jest.fn(),
@@ -28,6 +30,7 @@ jest.mock('@/backend/data/storage/storagePaths', () => ({
 
 describe('DbService connection lifecycle', () => {
   beforeEach(() => {
+    jest.mocked(installMessageSearch).mockReset().mockResolvedValue(true);
     jest.mocked(applyDatabaseMigrations).mockReset().mockResolvedValue(undefined);
     mockOpenDatabaseSync.mockReset().mockReturnValue({
       closeSync: mockCloseSync,
@@ -45,6 +48,25 @@ describe('DbService connection lifecycle', () => {
     await new DbService()._doInit();
 
     expect(fnv1a32HexOfJson).toHaveBeenCalledTimes(1);
+  });
+
+  test('only journals a completed search upgrade and skips it on subsequent launches', async () => {
+    const sqlite = mockOpenDatabaseSync();
+    jest.mocked(installMessageSearch).mockResolvedValueOnce(false);
+    await new DbService()._doInit();
+    expect(sqlite.runAsync).not.toHaveBeenCalled();
+    await new DbService()._doInit();
+    expect(sqlite.runAsync).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO app_state'),
+      CUSTOM_SQL_JOURNAL_KEY,
+      JSON.stringify({ version: 'ddl-hash' }),
+      expect.any(String),
+      expect.any(Number),
+      expect.any(Number),
+    );
+    sqlite.getFirstSync.mockReturnValue({ value: JSON.stringify({ version: 'ddl-hash' }) });
+    await new DbService()._doInit();
+    expect(installMessageSearch).toHaveBeenCalledTimes(2);
   });
 
   test('skips the migration runner when the on-disk journal covers the bundled migrations', async () => {
