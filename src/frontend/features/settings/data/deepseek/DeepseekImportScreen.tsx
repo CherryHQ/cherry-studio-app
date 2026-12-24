@@ -254,6 +254,15 @@ export function DeepseekImportScreen() {
         ? outcome.percent
         : null;
 
+  const stepPercent =
+    busy &&
+    progress &&
+    (progress.phase === 'downloading' || progress.phase === 'reading') &&
+    progress.total &&
+    progress.total > 0
+      ? format.percent(Math.min(100, Math.floor((progress.completed / progress.total) * 100)) / 100)
+      : undefined;
+
   let ringLabel = t('settings.data.deepseek.reading');
   let ringDetail: string | undefined;
   let ringTone: RingChartTone = 'primary';
@@ -261,16 +270,9 @@ export function DeepseekImportScreen() {
   if (busy) {
     switch (progress?.phase) {
       case 'downloading': {
-        const downloadPercent =
-          progress.total && progress.total > 0
-            ? Math.min(100, Math.floor((progress.completed / progress.total) * 100))
-            : null;
-        ringLabel =
-          downloadPercent !== null
-            ? t('settings.data.deepseek.downloadingProgress', {
-                percent: format.number(downloadPercent),
-              })
-            : t('settings.data.deepseek.downloading');
+        ringLabel = stepPercent
+          ? t('settings.data.deepseek.downloadingProgress', { percent: stepPercent })
+          : t('settings.data.deepseek.downloading');
         break;
       }
       case 'importing':
@@ -332,20 +334,6 @@ export function DeepseekImportScreen() {
     return 'pending';
   };
 
-  const downloadStepDetail = (() => {
-    if (busy && progress?.phase === 'downloading' && progress.total && progress.total > 0) {
-      return `${format.number(Math.min(100, Math.floor((progress.completed / progress.total) * 100)))}%`;
-    }
-    return undefined;
-  })();
-
-  const readingStepDetail = (() => {
-    if (busy && progress?.phase === 'reading' && progress.total > 0) {
-      return `${format.number(Math.min(100, Math.floor((progress.completed / progress.total) * 100)))}%`;
-    }
-    return undefined;
-  })();
-
   const importingStepDetail = (() => {
     if (busy && progress?.phase === 'importing') {
       return `${format.number(progress.completed)} / ${format.number(progress.total)}`;
@@ -361,13 +349,13 @@ export function DeepseekImportScreen() {
     {
       id: 'downloading',
       label: t(STEP_LABEL_KEYS.downloading),
-      detail: downloadStepDetail,
+      detail: progress?.phase === 'downloading' ? stepPercent : undefined,
       status: stepStatus('downloading'),
     },
     {
       id: 'reading',
       label: t(STEP_LABEL_KEYS.reading),
-      detail: readingStepDetail,
+      detail: progress?.phase === 'reading' ? stepPercent : undefined,
       status: stepStatus('reading'),
     },
     {
@@ -390,7 +378,9 @@ export function DeepseekImportScreen() {
     ) : ringTone === 'error' ? (
       <Glyph icon={CircleAlertIcon} size="preview" tone="error" />
     ) : activePercent !== null ? (
-      <Typography.SectionTitle format="numeric">{`${activePercent}%`}</Typography.SectionTitle>
+      <Typography.SectionTitle format="numeric">
+        {format.percent(activePercent / 100)}
+      </Typography.SectionTitle>
     ) : null;
 
   const footer = isSuccess ? (

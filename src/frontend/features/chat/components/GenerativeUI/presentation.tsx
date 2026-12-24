@@ -95,11 +95,14 @@ const breakdown: CardRenderer<'Breakdown'> = function Breakdown({ props }) {
   );
 };
 
-const progress: CardRenderer<'Progress'> = ({ props }) => {
+const progress: CardRenderer<'Progress'> = function Progress({ props }) {
+  const { format } = useI18n();
   const { label, percent } = props;
   if (typeof label !== 'string' || !Number.isFinite(percent)) return null;
   if (percent < 0 || percent > 100) {
-    return <ValueRow label={label} value={`${Math.round(percent)}%`} variant="detail" />;
+    return (
+      <ValueRow label={label} value={format.percent(Math.round(percent) / 100)} variant="detail" />
+    );
   }
   return (
     <ContentStack gap="tight">

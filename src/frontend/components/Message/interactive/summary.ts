@@ -133,7 +133,14 @@ export function summarizeCard(card: CardSource, labels: AnswerLabels) {
         case 'metric':
           return [join(p.label, measure(p.value), p.detail)];
         case 'progress':
-          return [join(p.label, text(p.percent) + '%')];
+          return [
+            join(
+              p.label,
+              typeof p.percent === 'number' && Number.isFinite(p.percent)
+                ? labels.format.percent(p.percent / 100, { maximumSignificantDigits: 15 })
+                : labels.missing,
+            ),
+          ];
         case 'steps':
           return Array.isArray(p.items)
             ? p.items.map((item, i) => String(i + 1) + '. ' + text(item))

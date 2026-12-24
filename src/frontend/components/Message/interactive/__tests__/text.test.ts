@@ -14,6 +14,12 @@ const labels = {
   incomplete: 'Incomplete',
 };
 const context = { sessionId: 'trip', labels };
+
+test('copied progress uses the app language and keeps fractional values', () => {
+  const source = 'root = Card("", [Progress("Complete", 12.5)])';
+  const format = formatForLocale('tr-TR');
+  expect(summarizeCard({ scope: 'progress', source }, { ...labels, format })).toContain('%12,5');
+});
 const days = `root = Card("Travel", [control, total])
 $days = 3
 control = Stepper("Days",$days,1,10)

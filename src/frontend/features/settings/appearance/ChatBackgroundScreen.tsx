@@ -315,12 +315,15 @@ function PhotoSlider({
   onChange: (value: number) => void;
   testID: string;
 }) {
+  const { format } = useI18n();
   const percent = Math.round(value * 100);
   return (
     <ContentStack gap="detail">
       <Inline justify="between">
         <Typography.Compact>{label}</Typography.Compact>
-        <Typography.Description format="numeric">{percent}%</Typography.Description>
+        <Typography.Description format="numeric">
+          {format.percent(percent / 100)}
+        </Typography.Description>
       </Inline>
       <Slider
         accessibilityLabel={label}

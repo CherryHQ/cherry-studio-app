@@ -8,6 +8,8 @@ function checkCalls(t: Translate, id: string, key: string) {
   t(key);
   t('common.cancel');
   t('cloud.remainingPercent', { percent: '50%' });
+  // @ts-expect-error percentage labels need the sign and spacing from the app locale
+  t('remoteAgent.uploadProgress', { percent: 50 });
   t('chat.sources.count', { count: 2 });
   // @ts-expect-error the catalog defines all permitted keys
   t('common.missingLabel');
