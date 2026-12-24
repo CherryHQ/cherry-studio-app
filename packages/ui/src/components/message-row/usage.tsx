@@ -1,13 +1,12 @@
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
-import { useRef, useState } from 'react';
-import { type LayoutChangeEvent, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Text, View } from 'react-native';
 
 import { Button } from '../button';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
 
 const USAGE_TEXT_HIT_SLOP = { bottom: 9, left: 4, right: 9, top: 9 } as const;
-const MAX_CACHED_CANDIDATE_WIDTHS = 16;
 
 export type MessageUsageProps = {
   accessibilityHint?: string;
@@ -54,88 +53,39 @@ export function MessageUsage({
   onPress,
   testID,
 }: MessageUsageProps) {
-  const availableWidthRef = useRef<number | null>(null);
-  const candidateWidthsRef = useRef(new Map<string, number>());
-
-  const candidateSignature = candidates.join('\0');
-  const [tierState, setTierState] = useState<{
-    signature: string;
-    tier: number | null;
-  }>(() => ({
-    signature: candidateSignature,
-    tier: candidates.length > 0 ? 0 : null,
-  }));
-  if (tierState.signature !== candidateSignature) {
-    setTierState({
-      signature: candidateSignature,
-      tier: candidates.length > 0 ? 0 : null,
-    });
-  }
-
-  const syncVisibleTier = () => {
-    const nextTier = selectFittingUsageCandidateIndex(
-      availableWidthRef.current,
-      candidates,
-      candidateWidthsRef.current,
-    );
-    setTierState((current) =>
-      current.signature === candidateSignature && current.tier === nextTier
-        ? current
-        : { signature: candidateSignature, tier: nextTier },
-    );
-  };
-
-  const handleSlotLayout = (event: LayoutChangeEvent) => {
-    const nextWidth = event.nativeEvent.layout.width;
-    if (nextWidth < 0 || nextWidth === availableWidthRef.current) return;
-    availableWidthRef.current = nextWidth;
-    syncVisibleTier();
-  };
-
-  const handleCandidateLayout = (candidate: string, nextWidth: number) => {
-    if (nextWidth <= 0) return;
-    const widths = candidateWidthsRef.current;
-    if (widths.size >= MAX_CACHED_CANDIDATE_WIDTHS && !widths.has(candidate)) {
-      const active = new Set(candidates);
-      for (const key of widths.keys()) {
-        if (!active.has(key)) widths.delete(key);
-      }
-    }
-    if (widths.get(candidate) !== nextWidth) {
-      widths.set(candidate, nextWidth);
-    }
-    syncVisibleTier();
-  };
-
-  const activeTier =
-    tierState.signature === candidateSignature ? tierState.tier : candidates.length > 0 ? 0 : null;
+  const [availableWidth, setAvailableWidth] = useState<number | null>(null);
+  const [widths, setWidths] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const activeTier = selectFittingUsageCandidateIndex(availableWidth, candidates, widths);
   const visibleSummary = activeTier === null ? undefined : candidates[activeTier];
 
   return (
-    <View className="min-h-7 w-full items-end justify-center" onLayout={handleSlotLayout}>
+    <View
+      className="min-h-7 w-full items-end justify-center"
+      onLayout={(event) => setAvailableWidth(event.nativeEvent.layout.width)}
+    >
+      {/* One stable native paragraph measures every alternative. No clipped subtree to reparent
+          when an animated footer is recycled or removed. */}
       {candidates.length > 0 ? (
-        <View
+        <Text
           accessibilityElementsHidden
-          className="absolute start-0 top-0 h-0 w-0 overflow-hidden opacity-0"
-          collapsable={false}
+          accessible={false}
+          className="absolute start-0 top-0 w-250 text-xs tabular-nums opacity-0"
           importantForAccessibility="no-hide-descendants"
           pointerEvents="none"
+          onTextLayout={({ nativeEvent: { lines } }) => {
+            const measured = new Map(
+              lines.map(({ text, width }) => [text.replace(/\r?\n$/, ''), width]),
+            );
+            setWidths((previous) =>
+              previous.size === measured.size &&
+              [...measured].every(([label, width]) => previous.get(label) === width)
+                ? previous
+                : measured,
+            );
+          }}
         >
-          <View className="absolute start-0 top-0 w-250 items-start" key={candidateSignature}>
-            {candidates.map((candidate) => (
-              <Text
-                className="text-xs tabular-nums"
-                key={candidate}
-                numberOfLines={1}
-                onLayout={(event) =>
-                  handleCandidateLayout(candidate, event.nativeEvent.layout.width)
-                }
-              >
-                {candidate}
-              </Text>
-            ))}
-          </View>
-        </View>
+          {candidates.join('\n')}
+        </Text>
       ) : null}
       {visibleSummary ? (
         <View className="max-w-full">
