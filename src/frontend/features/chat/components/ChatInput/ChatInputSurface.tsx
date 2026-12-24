@@ -1,16 +1,17 @@
-import PauseIcon from '@cherrystudio/app-icons/icons/pause';
-import { Composer, type ComposerInputProps, Glyph } from '@cherrystudio/ui/components';
+import {
+  Composer,
+  type ComposerInputProps,
+  type ComposerSendProps,
+} from '@cherrystudio/ui/components';
 import { type ComponentProps, type PropsWithChildren, type ReactNode, useCallback } from 'react';
 
 import {
   ComposerEditor,
   ComposerEditorAccessories,
   ComposerSurface,
-  useComposerStandaloneStop,
-  useComposerSubmit,
+  useComposerSurface,
 } from '@/frontend/components/Composer';
 import { usePreference } from '@/frontend/data/hooks';
-import { useI18n } from '@/frontend/i18n';
 import type { AgentSessionSnapshot } from '@/shared/contracts/agent';
 
 import { ChatInputPrimaryAction } from '../../voice/ChatInputPrimaryAction';
@@ -40,7 +41,6 @@ type ChatInputSurfaceProps = {
   compactDisabled?: boolean;
   leadingAction?: ReactNode;
   secondaryAction?: ReactNode;
-  streaming: boolean;
   onLinkPress?: ComposerInputProps['onLinkPress'];
   placeholder?: string;
   attachmentMode?: 'images' | 'text-only';
@@ -60,7 +60,7 @@ function DictationChatInputSurface(props: Omit<ChatInputSurfaceProps, 'dictation
   const dictation = useDictation();
   const canDictate = useDictationAvailability();
   const { state } = dictation;
-  const { streaming } = props;
+  const { streaming } = useComposerSurface();
   const occluded = state !== 'idle';
   const renderPrimary = useCallback(
     (send: ReactNode) => (
@@ -99,23 +99,13 @@ function ChatInputLayout({
   compactDisabled,
   leadingAction,
   secondaryAction,
-  streaming,
   onLinkPress,
   placeholder,
   attachmentMode = 'images',
   renderPrimary,
-}: Omit<ChatInputSurfaceProps, 'dictation'> & {
-  renderPrimary?: (send: ReactNode) => ReactNode;
-}) {
-  const { t } = useI18n();
+}: Omit<ChatInputSurfaceProps, 'dictation'> & Pick<ComposerSendProps, 'renderPrimary'>) {
   const [submitOnReturn] = usePreference('chat.input.enter_to_send');
-  const submit = useComposerSubmit();
-  const standaloneStop = useComposerStandaloneStop();
-  const send = (
-    <Composer.Send
-      testID={streaming && !standaloneStop ? 'chat-composer-stop' : 'chat-composer-send'}
-    />
-  );
+  const { streaming, submit } = useComposerSurface();
   const ring = contextUsage ? (
     <ContextUsageRing
       key={JSON.stringify([contextUsageSessionId, contextUsageMessageId])}
@@ -128,7 +118,6 @@ function ChatInputLayout({
   ) : null;
   return (
     <ComposerEditor
-      restingTrailingActionCount={standaloneStop ? 2 : 1}
       attachmentMode={attachmentMode}
       onLinkPress={onLinkPress}
       onReturnSubmit={submit}
@@ -140,17 +129,11 @@ function ChatInputLayout({
       <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>
       <Composer.EditorTrailing>
         {ring ? <Composer.EditorSecondary>{ring}</Composer.EditorSecondary> : null}
-        {standaloneStop ? (
-          <Composer.Action
-            accessibilityLabel={t('chat.input.action.stopGenerating')}
-            transparent
-            onPress={standaloneStop}
-            testID="chat-composer-stop"
-          >
-            <Glyph icon={PauseIcon} size="action" />
-          </Composer.Action>
-        ) : null}
-        {renderPrimary ? renderPrimary(send) : send}
+        <Composer.Send
+          renderPrimary={renderPrimary}
+          stopTestID="chat-composer-stop"
+          testID="chat-composer-send"
+        />
       </Composer.EditorTrailing>
     </ComposerEditor>
   );

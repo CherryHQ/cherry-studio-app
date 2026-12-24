@@ -5,8 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { avatarMetrics } from '../../layout/avatar-metrics';
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { toolbarMetrics } from '../../layout/toolbar-metrics';
-import { supportsLiquidGlass } from '../../materials/glass-capability';
-import { useLiveReducedTransparency } from '../../transparency-preferences';
+import { useNativeLiquidGlass } from '../../materials/use-glass-capabilities';
 import { ProgressiveBlur } from '../progressive-blur';
 import { Surface } from '../surface';
 import type { HeaderActionTone } from './toolbar.types';
@@ -87,13 +86,12 @@ export function ToolbarItem({
   tone?: HeaderActionTone;
   maxWidth?: number;
 }) {
-  const reducedTransparency = useLiveReducedTransparency();
-  const surface =
-    supportsLiquidGlass() && !reducedTransparency
-      ? undefined
-      : tone === 'inverse'
-        ? 'rounded-full bg-constant-black/55'
-        : 'rounded-full bg-card/70';
+  const usesNativeLiquidGlass = useNativeLiquidGlass();
+  const surface = usesNativeLiquidGlass
+    ? undefined
+    : tone === 'inverse'
+      ? 'rounded-full bg-constant-black/55'
+      : 'rounded-full bg-card/70';
   return (
     <View className={surface} style={maxWidth === undefined ? undefined : { maxWidth }}>
       {children}

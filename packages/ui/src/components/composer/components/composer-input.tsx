@@ -1,16 +1,16 @@
 import { TextInputWrapper } from 'expo-paste-input';
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { type LayoutChangeEvent, Platform, StyleSheet } from 'react-native';
+import { type LayoutChangeEvent, StyleSheet } from 'react-native';
 import { type ContextMenuItem, EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
-import { useCSSVariable, useResolveClassNames } from 'uniwind';
+import { useResolveClassNames } from 'uniwind';
 
+import { useInputSelectionColors } from '../../../utils/text-selection';
 import { useThemeColor } from '../../../utils/use-theme-color';
 import type { ComposerInputHandle, ComposerInputProps } from '../composer.types';
 import {
   type ComposerFieldFocusRect,
   ComposerFocusContext,
-  useComposerActions,
-  useComposerValue,
+  ComposerInputContext,
 } from '../hooks/use-composer-context';
 import {
   pasteWrapperStyle,
@@ -55,8 +55,9 @@ export function ComposerInput({
   submitOnReturn = false,
   testID,
 }: ComposerInputProps) {
-  const value = useComposerValue('Composer.Input');
-  const { changeText } = useComposerActions('Composer.Input');
+  const field = use(ComposerInputContext);
+  if (!field) throw new Error('Composer.Input must be rendered inside a Composer');
+  const { value, onChangeText } = field;
   const composerFocus = use(ComposerFocusContext);
   const editorInput = useComposerEditorInput(value.length > 0);
   const inputLayout = layout ?? editorInput?.layout ?? 'content';
@@ -82,17 +83,7 @@ export function ComposerInput({
     return { link, linkVariants };
   }, [linkColor, markdownStyle, mentions]);
   const placeholderStyle = useResolveClassNames('text-muted-foreground');
-  const [selectionTint, selectionHighlight, selectionFallback] = useCSSVariable([
-    '--color-muted-foreground',
-    '--color-selection-highlight',
-    '--color-secondary',
-  ]);
-  const selectionColor =
-    Platform.OS === 'android'
-      ? selectionHighlight
-      : Platform.OS === 'ios'
-        ? selectionTint
-        : selectionFallback;
+  const { tint, selectionColor } = useInputSelectionColors();
   const fallbackRef = useRef<ComposerInputHandle | null>(null);
   const inputRef = ref ?? fallbackRef;
   const isFocusedRef = useRef(false);
@@ -177,9 +168,9 @@ export function ComposerInput({
   const handleChangeMarkdown = useCallback(
     (markdown: string) => {
       emitted.current = markdown;
-      changeText(markdown);
+      onChangeText(markdown);
     },
-    [changeText],
+    [onChangeText],
   );
 
   const handleLinkPress = useCallback(
@@ -227,8 +218,8 @@ export function ComposerInput({
       <EnrichedMarkdownTextInput
         autoFocus={autoFocus}
         contextMenuItems={contextMenuItems}
-        cursorColor={typeof selectionTint === 'string' ? selectionTint : undefined}
-        selectionColor={typeof selectionColor === 'string' ? selectionColor : undefined}
+        cursorColor={tint}
+        selectionColor={selectionColor}
         // Set once. Every later change goes through the sync effect above.
         defaultValue={value || undefined}
         // Turning `google.com` into a link as the user types would mint the one

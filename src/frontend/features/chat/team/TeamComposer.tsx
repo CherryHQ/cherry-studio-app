@@ -241,10 +241,7 @@ export function TeamComposer({
           })
         }
       >
-        <ChatInputSurface
-          attachmentMode="text-only"
-          streaming={Boolean(conversation && state.view?.canStop)}
-        />
+        <ChatInputSurface attachmentMode="text-only" />
       </ComposerSurface>
     </ContentStack>
   );

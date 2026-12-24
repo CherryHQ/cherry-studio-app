@@ -1,6 +1,4 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import {
-  ActionMenu,
   BottomSheet,
   Button,
   ContentState,
@@ -8,7 +6,6 @@ import {
   type DateRangeValue,
   Tabs,
   Typography,
-  Glyph,
   Analytics,
 } from '@cherrystudio/ui/components';
 import { useHeaderInset } from '@cherrystudio/ui/layout';
@@ -31,6 +28,7 @@ import {
   usageGroupLabel,
 } from './components/AiUsageBreakdown';
 import { AiUsageFilters, type UsageFilterScopes } from './components/AiUsageFilters';
+import { AiUsageMenu } from './components/AiUsageMenu';
 import { AiUsagePerformance } from './components/AiUsagePerformance';
 import { AiUsageTrend } from './components/AiUsageTrend';
 import {
@@ -300,18 +298,14 @@ function AiUsageDateRange({
       size="large"
       title={t('aiUsage.timeRange')}
       headerAction={
-        <ActionMenu
+        <AiUsageMenu
+          label={t('aiUsage.quickRanges')}
           items={(['today', '7d', '30d', 'all'] as const).map((period) => ({
             id: period,
             label: t(PERIOD_LABELS[period]),
             onPress: () => onApply(usageRange(period)),
           }))}
-        >
-          <Button size="sm" variant="ghost">
-            <Button.Label>{t('aiUsage.quickRanges')}</Button.Label>
-            <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
-          </Button>
-        </ActionMenu>
+        />
       }
       footer={
         <Button

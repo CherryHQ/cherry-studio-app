@@ -744,7 +744,6 @@ const TextChatInput = memo(function TextChatInput({
               onCompactContext={handleCompactContext}
               compactDisabled={isBusy || controls.canSend === false}
               onLinkPress={quoteActions?.previewQuote}
-              streaming={isBusy}
               placeholder={
                 skillAction
                   ? t(skillAction === 'create' ? 'skills.create.hint' : 'skills.find.hint')

@@ -32,6 +32,7 @@ import {
   type ComposerFieldFocusRect,
   ComposerFocusContext,
   ComposerMorphContext,
+  ComposerSeparateStopContext,
 } from '../hooks/use-composer-context';
 import {
   compactPlaceholderBoxStyle,
@@ -108,7 +109,7 @@ export function ComposerEditor({
   compactAccessory,
   expandLabel,
   field,
-  restingTrailingActionCount = 1,
+  restingTrailingActionCount: trailingOverride,
   testID,
 }: PropsWithChildren<{
   active: boolean;
@@ -121,13 +122,14 @@ export function ComposerEditor({
   compactAccessory?: ReactNode;
   expandLabel: string;
   field: ReactNode;
-  /** Action-sized slots kept visible at the end of the resting toolbar. */
+  /** Override the default Send/Stop slot count for a custom resting toolbar. */
   restingTrailingActionCount?: number;
   testID?: string;
 }>) {
   const expansion = useComposerExpansion();
   const composerFocus = use(ComposerFocusContext);
   const composerMorph = use(ComposerMorphContext);
+  const restingTrailingActionCount = trailingOverride ?? (use(ComposerSeparateStopContext) ? 2 : 1);
   const focusOwnerRef = useRef({});
   const isPresented = expansion?.state.isPresented ?? false;
   const isPresentedSignal = expansion?.meta.isPresentedSignal;
