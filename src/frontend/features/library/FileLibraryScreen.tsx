@@ -4,7 +4,6 @@ import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
@@ -22,6 +21,7 @@ import {
 } from '@/frontend/components/Selection';
 import { useQuery } from '@/frontend/data/hooks';
 import { useDebouncedValue } from '@/frontend/hooks/useDebouncedValue';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 
 import { AudioTranscriptionSheet } from './components/AudioTranscriptionSheet';
 import { FileLibraryList } from './components/FileLibraryList';
@@ -32,7 +32,7 @@ import { useOpenLibraryFile } from './hooks/useOpenLibraryFile';
 import { fileLibrarySearchMaxLength, type FileLibraryBrowseMode } from './utils/constants';
 
 const filterOrder: readonly FileLibraryFilter[] = ['all', 'image', 'document', 'sharing'];
-const filterLabelKeys: Record<FileLibraryFilter, string> = {
+const filterLabelKeys: Record<FileLibraryFilter, TextKey> = {
   all: 'library.filter.all',
   sharing: 'library.filter.sharing',
   document: 'library.filter.documents',
@@ -41,7 +41,7 @@ const filterLabelKeys: Record<FileLibraryFilter, string> = {
 
 /** Recents spans the library; directory browsing retains its own location. */
 function FileLibraryScreenBody() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const contentTopInset = useHeaderInset(useHeaderHeight());
   const [browseMode, setBrowseMode] = useState<FileLibraryBrowseMode>('recent');

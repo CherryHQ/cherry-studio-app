@@ -1,9 +1,9 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { useRestoreChatRoute } from '@/frontend/appShell/navigation/chat';
+import { useI18n } from '@/frontend/i18n';
 
 import { ChatEmptyState } from '../ChatWorkspace';
 
@@ -11,7 +11,7 @@ export function ChatRouteResolver({
   restoreState,
   retry,
 }: Pick<ReturnType<typeof useRestoreChatRoute>, 'restoreState' | 'retry'>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   if (restoreState.status === 'loading' || restoreState.status === 'ready') {
     return (

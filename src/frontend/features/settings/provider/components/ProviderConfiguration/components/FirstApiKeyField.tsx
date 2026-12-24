@@ -1,9 +1,9 @@
 import { Button, Input, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useCallback, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { readClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
 import {
@@ -26,7 +26,7 @@ export function FirstApiKeyField({
   submitOn: 'endEditing' | 'submitEditing';
   testID: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [key, setKey] = useState('');
   const [clipboardCandidate, setClipboardCandidate] = useState<string | null>(null);
   const addingRef = useRef(false);

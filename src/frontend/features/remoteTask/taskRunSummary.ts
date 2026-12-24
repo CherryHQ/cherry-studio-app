@@ -1,5 +1,4 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate } from '@/frontend/i18n';
 import type {
   RemoteTaskRunView,
   RemoteTaskStatus,
@@ -24,7 +23,7 @@ export function formatTaskTimestamp(
   return Number.isFinite(parsed) ? dates.format(new Date(parsed)) : undefined;
 }
 
-export function taskStatusBadge(status: RemoteTaskStatus, t: TFunction): TaskBadge | undefined {
+export function taskStatusBadge(status: RemoteTaskStatus, t: Translate): TaskBadge | undefined {
   switch (status) {
     case 'active':
       return undefined;
@@ -42,7 +41,7 @@ export function formatTaskSubtitle(
   agentName: string,
   schedule: string,
   dates: Intl.DateTimeFormat,
-  t: TFunction,
+  t: Translate,
 ): string {
   const nextRun = task.status === 'active' ? formatTaskTimestamp(dates, task.nextRunAt) : undefined;
   return nextRun
@@ -53,7 +52,7 @@ export function formatTaskSubtitle(
 export function taskRunPresentation(
   run: RemoteTaskRunView,
   dates: Intl.DateTimeFormat,
-  t: TFunction,
+  t: Translate,
 ): TaskItemPresentation {
   const badge = taskRunBadge(run, t);
   const summary = run.summary?.trim() || undefined;
@@ -87,7 +86,7 @@ export function taskRunPresentation(
 
 function taskRunBadge(
   run: Pick<RemoteTaskRunView, 'status' | 'cancelRequested'>,
-  t: TFunction,
+  t: Translate,
 ): TaskBadge {
   switch (run.status) {
     case 'queued':

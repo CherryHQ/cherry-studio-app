@@ -1,11 +1,11 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ConversationReadError } from '@/frontend/appShell/conversation';
 import { useDocumentExport } from '@/frontend/appShell/sharing';
 import { answerLabels } from '@/frontend/components/Message/interactive/text';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 import { APP_LANGUAGES } from '@/shared/utils/languages';
 
@@ -15,7 +15,7 @@ import { toChatExportDocument, type ChatExportOptions } from './toChatExportDocu
 
 export function useShareChat(target: ChatShareTarget | undefined) {
   const { open } = useDocumentExport();
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const {
     isRunning: isSharing,
@@ -41,7 +41,7 @@ export function useShareChat(target: ChatShareTarget | undefined) {
                 target.ref.source.kind === 'local'
                   ? {
                       sessionId: target.ref.sessionId,
-                      labels: answerLabels(t, i18n.resolvedLanguage ?? i18n.language),
+                      labels: answerLabels(t, locale),
                     }
                   : undefined,
               title: data.title?.trim() || t('chat.share.documentTitle'),
@@ -59,7 +59,8 @@ export function useShareChat(target: ChatShareTarget | undefined) {
                     : t('chat.scheduledTaskMarker.unnamed'),
                 translation: (language) =>
                   t('chat.translation.result', {
-                    language: APP_LANGUAGES.find(({ value }) => value === language)?.label,
+                    language:
+                      APP_LANGUAGES.find(({ value }) => value === language)?.label ?? language,
                   }),
                 messageStatuses: {
                   pending: t('chat.share.unsettled'),
@@ -97,7 +98,7 @@ export function useShareChat(target: ChatShareTarget | undefined) {
         }
       })();
     },
-    [open, run, target, t, toast, i18n],
+    [open, run, target, t, toast, locale],
   );
   const cancelShare = useCallback(() => {
     const current = getState();

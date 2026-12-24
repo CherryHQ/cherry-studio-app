@@ -1,10 +1,10 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
 import { useUpdateProvider } from '@/frontend/data/providers/useCatalogMutations';
+import { useI18n } from '@/frontend/i18n';
 import type {
   ProviderAddress,
   ProviderConfigurationValue,
@@ -35,7 +35,7 @@ export function useProviderDetailConfiguration({
   presetId?: string;
   providerId: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { importPreset } = useProviderActions();
   const providersModule = useBackendModule('providers');

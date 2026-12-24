@@ -109,11 +109,35 @@ describe('translation catalog checks', () => {
     expect(checkCatalog(source, { hint: '使用OAuth登录' }, 'zh-CN', ['OAuth'])).toEqual([]);
   });
 
+  test.each([
+    "export { useTranslation } from 'react-i18next'",
+    "export * from '@/frontend/i18n/resources'",
+    "require('i18next')",
+    "import('react-i18next')",
+  ])('keeps the translation library behind the project boundary in %s', (source) => {
+    expect(checkSourceKeys('src/frontend/features/example.ts', source, base)).toEqual([
+      expect.stringContaining('use @/frontend/i18n'),
+    ]);
+  });
+
+  test.each(['react-i18next', 'i18next', '@/frontend/i18n/resources', '@/frontend/i18n/runtime'])(
+    'rejects the private translation entry %s in features',
+    (source) => {
+      expect(
+        checkSourceKeys(
+          'src/frontend/features/Example.tsx',
+          `import * as library from '${source}';`,
+          base,
+        ),
+      ).toEqual([expect.stringContaining('use @/frontend/i18n')]);
+    },
+  );
+
   test('source checks catch missing literal and conditional keys but accept plural stems', () => {
     const errors = checkSourceKeys(
       'example.ts',
       `
-      import { useTranslation } from 'react-i18next';
+      import { useI18n } from '@/frontend/i18n';
       t('files', { count: 2 });
       t(ready ? 'save' : 'missing');
       // t('comment.only')

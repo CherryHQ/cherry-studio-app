@@ -1,9 +1,9 @@
 import { useAlert, useToast, InputQueue } from '@cherrystudio/ui/components';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useComposerActions } from '@/frontend/components/Composer';
 import type { ComposerAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
+import { useI18n } from '@/frontend/i18n';
 import type { AgentQueuedInput, QuoteFields } from '@/shared/contracts/agent';
 import { fileEntryUrl } from '@/shared/data/types/file';
 
@@ -22,7 +22,7 @@ const EMPTY_QUOTE_FIELDS: QuoteFields = {};
 export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sessionId?: string }) {
   const inputs = useAgentQueuedInputs(sessionId);
   const isExecuting = useAgentSessionExecuting(sessionId);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { client } = useAgentChatClient();
   const { alert } = useAlert();
   const { toast } = useToast();
@@ -274,7 +274,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
   onRemove: (input: AgentQueuedInput) => void;
   onSteer: (input: AgentQueuedInput) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const sendLabel = isExecuting ? t('chat.queue.steer') : t('chat.interaction.send');
   const text = input.userMessage.parts
     .flatMap((part) => (part.type === 'text' ? [part.text.slice(0, 240)] : []))

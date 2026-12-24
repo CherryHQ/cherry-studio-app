@@ -1,11 +1,11 @@
 import { Button, useToast, FileTree } from '@cherrystudio/ui/components';
 import { type RefObject, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { ViewInstance } from 'react-native';
 
 import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import { useAgentSessionStatus } from '@/frontend/hooks/agent';
 import { type FileWorkspaceAddress, useFileWorkspace } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 
 /** Chat-owned workspace sheet: binds session/draft selection and task notices to the shared tree picker. */
 export function FileWorkspaceSheet({
@@ -23,7 +23,7 @@ export function FileWorkspaceSheet({
   open: boolean;
   returnFocusRef?: RefObject<ViewInstance | null>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const workspace = useFileWorkspace(address);
   const selectWorkspace = workspace.select;
@@ -92,7 +92,7 @@ export function FileWorkspaceSheet({
 }
 
 function WorkspaceTaskNotice({ sessionId }: { sessionId: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { status } = useAgentSessionStatus(sessionId);
   return status &&
     ['running', 'awaiting-approval', 'awaiting-input', 'cancelling'].includes(status) ? (

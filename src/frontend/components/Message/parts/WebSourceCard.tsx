@@ -1,6 +1,6 @@
 import { Citation } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
 import { getFaviconUrls, type WebSource } from './webSource';
@@ -10,7 +10,7 @@ type WebSourceCardProps = {
 };
 
 export function WebSourceCard({ source }: WebSourceCardProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const citationNumber = source.citationNumber;
   const openLabel = t('chat.webSearch.openResult', {
     domain: source.siteName,

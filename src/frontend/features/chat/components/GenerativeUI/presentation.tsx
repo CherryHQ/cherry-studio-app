@@ -7,9 +7,9 @@ import {
   ValueRow,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import { formatMeasurement } from '@/frontend/components/Message/interactive';
+import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
 
 import type { CardRenderer, CardRenderers } from './renderers';
@@ -28,7 +28,7 @@ function displayKeys(labels: readonly (string | number)[]) {
 // Expressions can resolve after their siblings or change shape as the user edits a field.
 // Keep the controls mounted while a derived display has no usable data.
 const metrics: CardRenderer<'MetricGroup'> = function Metrics({ props }) {
-  const { i18n } = useTranslation();
+  const { locale } = useI18n();
   const result = cardComponents.MetricGroup.props.safeParse(props);
   if (!result.success) return null;
   const { labels, values } = result.data;
@@ -40,7 +40,7 @@ const metrics: CardRenderer<'MetricGroup'> = function Metrics({ props }) {
         <Analytics.Value
           key={keys[index]}
           label={label}
-          value={formatMeasurement(values[index], i18n.resolvedLanguage ?? i18n.language)}
+          value={formatMeasurement(values[index], locale)}
         />
       ))}
     </Analytics.Columns>
@@ -48,12 +48,11 @@ const metrics: CardRenderer<'MetricGroup'> = function Metrics({ props }) {
 };
 
 const table: CardRenderer<'Table'> = function Table({ props }) {
-  const { i18n } = useTranslation();
+  const { locale } = useI18n();
   const result = cardComponents.Table.props.safeParse(props);
   if (!result.success) return null;
   const { headers, rows } = result.data;
   if (rows.some((row) => row.length !== headers.length)) return null;
-  const locale = i18n.resolvedLanguage ?? i18n.language;
   const rowKeys = displayKeys(rows.map((row) => formatMeasurement(row[0], locale)));
   return (
     <Analytics.Table
@@ -70,12 +69,11 @@ const table: CardRenderer<'Table'> = function Table({ props }) {
 };
 
 const breakdown: CardRenderer<'Breakdown'> = function Breakdown({ props }) {
-  const { i18n } = useTranslation();
+  const { locale } = useI18n();
   const result = cardComponents.Breakdown.props.safeParse(props);
   if (!result.success) return null;
   const { title, labels, values } = result.data;
   if (labels.length < 2 || labels.length > 8 || labels.length !== values.length) return null;
-  const locale = i18n.resolvedLanguage ?? i18n.language;
   const keys = displayKeys(labels);
   const formatAmount = (value: number | null) =>
     value === null ? '—' : value.toLocaleString(locale, { maximumSignificantDigits: 17 });
@@ -156,11 +154,11 @@ export const presentation = {
     return result.success ? <Typography.Caption>{result.data.text}</Typography.Caption> : null;
   },
   ValueRow: function Detail({ props }) {
-    const { i18n } = useTranslation();
+    const { locale } = useI18n();
     const result = cardComponents.ValueRow.props.safeParse(props);
     if (!result.success) return null;
     const { label, value, detail } = result.data;
-    const text = formatMeasurement(value, i18n.resolvedLanguage ?? i18n.language);
+    const text = formatMeasurement(value, locale);
     return detail ? (
       <Inline justify="between" wrap gap="compact">
         <ContentStack gap="detail" size="contained">

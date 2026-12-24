@@ -1,5 +1,4 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate } from '@/frontend/i18n';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
 import type { AiUsageRecordEntry } from '@/shared/data/types/aiUsageRecord';
 import type { MessageRuntimeTiming, MessageStats } from '@/shared/data/types/message';
@@ -20,7 +19,7 @@ function knownCount(value: number | null | undefined): number | undefined {
 export function formatReplyDuration(
   durationMs: number | undefined,
   locale: string | undefined,
-  t: TFunction,
+  t: Translate,
 ): string | undefined {
   const validMs = knownCount(durationMs);
   if (validMs === undefined) return undefined;
@@ -74,7 +73,7 @@ export function buildMessageUsageSummaryDisplay({
   totalTokens?: number;
   durationMs?: number;
   locale: string | undefined;
-  t: TFunction;
+  t: Translate;
 }): MessageUsageSummaryDisplay {
   const validTokens = knownCount(totalTokens);
   const compactTokens =

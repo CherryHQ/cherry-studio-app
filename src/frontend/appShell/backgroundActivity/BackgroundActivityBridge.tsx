@@ -4,10 +4,10 @@ import { resolveScheme } from 'expo-linking';
 import { getPermissionsAsync } from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { usePreference, useBackgroundExecutionStatus } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { parseBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
 
@@ -22,7 +22,7 @@ export function BackgroundActivityBridge() {
   useBackgroundActivityNavigation();
   const { toast } = useToast();
   const { alert } = useAlert();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const status = useBackgroundExecutionStatus();
   const [hasSeenGuidance, setHasSeenGuidance] = usePreference('app.background_run_guidance.seen');

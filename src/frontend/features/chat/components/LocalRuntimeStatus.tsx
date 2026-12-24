@@ -1,17 +1,17 @@
 import { ContentState, Typography } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { memo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useFeedbackActions } from '@/frontend/appShell/feedback';
 import { useStartNewChat } from '@/frontend/appShell/navigation/chat';
+import { useI18n } from '@/frontend/i18n';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
 import { useAgentChatClient, useAgentRuntimeStatus } from '../runtime';
 
 function LocalRuntimeErrorState({ error, sessionId }: { error: unknown; sessionId: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { client } = useAgentChatClient();
   const startNewChat = useStartNewChat();
   const { openFeedback } = useFeedbackActions();
@@ -66,7 +66,7 @@ export const LocalRuntimeStatus = memo(function LocalRuntimeStatus({
 }: {
   sessionId: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const state = useAgentRuntimeStatus(sessionId);
   const failed =
     state.status === 'error' &&

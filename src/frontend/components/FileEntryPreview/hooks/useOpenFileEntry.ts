@@ -1,6 +1,5 @@
 import { openFilePreview, useToast } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, usePathname, useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import {
   finishImagePreviewEditRequest,
@@ -16,6 +15,7 @@ import {
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useLibraryMasterDetail } from '@/frontend/appShell/pane/state';
 import { useFileActions } from '@/frontend/appShell/sharing';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { FilePreviewSource, ResolvedFile } from '@/shared/contracts/file';
 import type { FileExportOptions } from '@/shared/contracts/fileExport';
@@ -34,7 +34,7 @@ export function useOpenFileEntry(options: FileExportOptions = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useLocalSearchParams<ChatRouteParamsInput & { sourceChat?: string | string[] }>();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { exportFile } = useFileActions(options);
   const requestImageEdit = useImagePreviewEditRequest();

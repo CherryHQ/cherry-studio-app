@@ -2,10 +2,10 @@ import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Button, SignInPage } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
+import { useI18n } from '@/frontend/i18n';
 
 import { AccountSignInFields } from './AccountSignInFields';
 import { organizationLabel } from './organizationLabel';
@@ -34,7 +34,7 @@ type LoginScreenProps = {
  * single sign-on.
  */
 export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScreenProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const windowClass = useWindowClass();
   const fold = useFoldRegion();
   const isFoldSplit = Boolean(fold && !isAcross(fold));

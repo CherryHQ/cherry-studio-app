@@ -9,11 +9,11 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { AiUsageDetail } from '@/frontend/components/AiUsageDetail';
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { useInfiniteQuery, useQuery } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
 import type { AiUsageRecordFilters } from '@/shared/data/api/schemas/aiUsageRecords';
 import {
@@ -53,7 +53,7 @@ export function AiUsageRecords({
   locale: string;
   scopeLabel?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   const [sort, setSort] = useState<RecordSort>({ field: 'createdAt' });
   const pricingQuery = useQuery('/ai-usage-records/analytics', {
@@ -70,12 +70,16 @@ export function AiUsageRecords({
   const currencies = costCurrency
     ? [costCurrency]
     : (pricingQuery.data?.timeline.costTotals.map((item) => item.currency) ?? []);
-  const sortBy =
+  const activeSort =
     sort.field === 'cost' && pricingQuery.data && !currencies.includes(sort.currency)
-      ? 'createdAt'
-      : sort.field;
-  const currency = sortBy === 'cost' && sort.field === 'cost' ? sort.currency : undefined;
-  const sortLabel = t(SORT_LABELS[sortBy], { currency });
+      ? { field: 'createdAt' as const }
+      : sort;
+  const sortBy = activeSort.field;
+  const currency = activeSort.field === 'cost' ? activeSort.currency : undefined;
+  const sortLabel =
+    activeSort.field === 'cost'
+      ? t(SORT_LABELS.cost, { currency: activeSort.currency })
+      : t(SORT_LABELS[activeSort.field]);
   const [selected, setSelected] = useState<AiUsageRecordEntry>();
   const query = useInfiniteQuery('/ai-usage-records', {
     limit: 50,
@@ -246,7 +250,7 @@ function AiUsageRecordDetail({
   locale: string;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [metadataOpen, setMetadataOpen] = useState(false);
   const costLabels = {
     input: 'chat.messageUsage.input',

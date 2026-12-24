@@ -1,10 +1,10 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import { BackupError, type BackupErrorCode } from '@/shared/contracts/backup';
 
-const ERROR_KEYS: Record<BackupErrorCode, string> = {
+const ERROR_KEYS: Record<BackupErrorCode, TextKey> = {
   unavailable: 'backup.unavailable',
   busy: 'backup.error.busy',
   cancelled: 'common.cancel',
@@ -25,7 +25,7 @@ const ERROR_KEYS: Record<BackupErrorCode, string> = {
 
 /** Shows a backup failure; cancellation and the restart boundary have their own surfaces. */
 export function useBackupErrorReporter() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { alert } = useAlert();
   return useCallback(

@@ -1,18 +1,18 @@
 import { Drawer, EmptyIllustration } from '@cherrystudio/ui/components';
 import * as Crypto from 'expo-crypto';
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { type AppSearchRequest, useAppSearch } from '@/frontend/appShell/search';
 import { useApiClient } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { getSearchHighlightSegments } from '@/frontend/utils/searchHighlight';
 
 import { searchSessions, type SessionSearchResult } from './sessionSearch';
 
 /** The conversation search shared by the `/search` page and the wide sidebar's search column. */
 export function useSessionSearchRequest(): AppSearchRequest<SessionSearchResult> {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const apiClient = useApiClient();
 
   return useMemo(
@@ -89,14 +89,14 @@ function SessionSearchResultRow({
   query?: string;
   result: SessionSearchResult;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const title =
     (result.kind === 'session' ? result.item.name : result.item.sessionTitle) ||
     t('session.list.untitled');
   const subtitle =
     result.kind === 'message'
       ? result.item.snippet
-      : new Date(result.item.lastActivityAt).toLocaleString(i18n.language);
+      : new Date(result.item.lastActivityAt).toLocaleString(locale);
 
   const titleMatch = useMemo(
     () =>

@@ -3,11 +3,11 @@ import { ContentStack, PageContainer } from '@cherrystudio/ui/layout';
 import { useQuery as useWorkflowQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { OnboardingPage } from '../components/OnboardingPage';
@@ -26,7 +26,7 @@ export function OnboardingModelScreen() {
 }
 
 function OnboardingModelSelection({ providerId }: { providerId?: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const providers = useBackendModule('providers');
   const forceRetryRef = useRef(false);

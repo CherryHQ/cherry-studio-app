@@ -7,11 +7,11 @@ import {
   SheetContent,
 } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { PolicySelectItem } from '@/frontend/components/Policy';
 import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 
 import { ProviderValueSheet } from '../../../components/ProviderValueSheet';
 import type { ProviderModelAddEndpoint } from '../../utils/providerModelAdd';
@@ -40,7 +40,7 @@ const LIMIT_FIELDS: readonly ProviderModelLimitField[] = [
  * locked group the same rows render locked; copying the model ID still works.
  */
 export function ProviderModelSettings({ value }: { value: ProviderModelSettingsValue }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const copyToClipboard = useClipboard();
   const { actions, capabilities, disabled } = value;
   const [textEdit, setTextEdit] = useState<TextEdit | null>(null);

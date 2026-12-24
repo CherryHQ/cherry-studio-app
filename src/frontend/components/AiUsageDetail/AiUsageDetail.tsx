@@ -1,9 +1,9 @@
 import { Analytics, MessagePart, Typography, ValueRow } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
+import { useI18n } from '@/frontend/i18n';
 import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
 import type { MessageUsageSummary } from '@/shared/contracts/messageUsage';
 import type { Model } from '@/shared/data/types/model';
@@ -31,8 +31,7 @@ export function AiUsageDetail({
   providerName?: string;
   children?: ReactNode;
 }) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale } = useI18n();
   const date = createdAt ? new Date(createdAt) : undefined;
   const formattedCreatedAt =
     date && !Number.isNaN(date.getTime())

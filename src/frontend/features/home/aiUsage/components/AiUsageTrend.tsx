@@ -1,8 +1,8 @@
 import { Analytics, type BarChartPoint } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
 import type {
   AiUsageRecordAnalyticsResponse,
@@ -39,7 +39,7 @@ export function AiUsageTrend({
   onMetricChange: (metric: AiUsageRecordMetric) => void;
   onOpenRecords: (point?: UsagePoint) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { points, totalsByDate, hasUnclassified } = useMemo(() => {
     const dateFormatter = new Intl.DateTimeFormat(
       locale,

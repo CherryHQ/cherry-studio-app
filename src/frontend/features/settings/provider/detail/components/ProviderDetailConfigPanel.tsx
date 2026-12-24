@@ -1,11 +1,11 @@
 import { Button, Section, RecoveryNotice, DisclosurePanel } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { BackendProvider, useBackendModule } from '@/frontend/data';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import {
@@ -88,7 +88,7 @@ function ConfigDrawer({
   onSetupPendingChange: (pending: boolean) => void;
   value: ProviderConfigurationValue;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { account, actions, address, apiKeys, vertexAuth } = value;
 
   const commitSetup = useCommittedCallback(() => {

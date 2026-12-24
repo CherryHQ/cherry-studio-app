@@ -16,7 +16,6 @@ import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { useQuery as useTanStackQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { useRouteHeaderLeadingAction } from '@/frontend/appShell/header';
@@ -25,6 +24,7 @@ import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationSh
 import { useApiClient, useBackendModule } from '@/frontend/data';
 import { useMarkMiniAppOpened, useMiniApp, useMiniAppBridge } from '@/frontend/hooks/miniApps';
 import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
   getMiniAppBaseUrl,
@@ -39,8 +39,7 @@ const FLOATING_BAR_TOP_GAP = 8;
 const FLOATING_BAR_CLEARANCE = 56;
 
 export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {}) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale } = useI18n();
   const colorScheme = useProductColorScheme();
   const viewport = useLandscapeViewport();
   const router = useRouter();

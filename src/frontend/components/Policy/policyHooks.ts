@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { usePolicy } from './PolicyScope';
 
 /** A row's accessibility label, naming the organization mark it shows. */
 export function useManagedLabel(label: string): string {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return usePolicy().managed ? `${label}, ${t('enterprise.managed.label')}` : label;
 }
 

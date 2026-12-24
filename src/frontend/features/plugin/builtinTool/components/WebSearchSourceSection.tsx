@@ -1,8 +1,8 @@
 import { OptionPickerBottomSheet, Section, useToast } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import type { ModelWebToolsPreference } from '@/shared/data/preference';
 
 const optionKeys = {
@@ -14,7 +14,7 @@ const choices: readonly ModelWebToolsPreference[] = ['preferred', 'fallback', 'd
 
 /** The two web tool pages edit the same global source preference. */
 export function WebSearchSourceSection() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [modelTools, setModelTools] = usePreference('chat.web_search.model_tools');
   const [isPickerOpen, setIsPickerOpen] = useState(false);

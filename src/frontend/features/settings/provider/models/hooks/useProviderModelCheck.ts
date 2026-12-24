@@ -1,9 +1,9 @@
 import { useAlert } from '@cherrystudio/ui/components';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
@@ -36,7 +36,7 @@ export function useProviderModelCheck({
   selectedApiKeyId,
   selectedModelId,
 }: UseProviderModelCheckOptions) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const modelsBackend = useBackendModule('models');
   const [resultState, setResultState] = useState<ProviderModelCheckResultState | null>(null);

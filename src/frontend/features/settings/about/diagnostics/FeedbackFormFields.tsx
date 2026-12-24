@@ -18,12 +18,11 @@ import {
   type GlyphProps,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import type { TFunction } from 'i18next';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
 import { ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import {
   DiagnosticFeedbackFeatureSchema,
   DiagnosticFeedbackProblemSchema,
@@ -100,10 +99,10 @@ export function FeedbackFormFields({
   screenshot?: { uri: string };
   value: FeedbackFormValue;
 }) {
-  const { i18n, t } = useTranslation();
+  const { locale, t } = useI18n();
   const [picker, setPicker] = useState<'feature' | 'problem' | 'screenshot'>();
   const isDescriptionInvalid = isDescriptionTooLong || (attempted && !value.description.trim());
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const language = locale;
   // The description re-renders the form on every keystroke; the summary depends only on the context.
   const contextSummary = useMemo(
     () => (context ? feedbackContextSummary(context, t, language) : undefined),
@@ -262,7 +261,7 @@ export function FeedbackFormFields({
 /** One line of app-owned facts; the user can turn the whole association off. */
 function feedbackContextSummary(
   context: DiagnosticFeedbackContext,
-  t: TFunction,
+  t: Translate,
   language: string,
 ): string {
   const reasonKey = aiFailureReasonTitleKey(context.error?.reason);

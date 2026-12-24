@@ -12,7 +12,19 @@ export type TranslationValues<Key extends keyof Interpolations> = {
   [Name in Interpolations[Key]]: Name extends 'count' ? number : string | number;
 };
 
+// Plugin IDs arrive at runtime. A dynamic path still has to match a known
+// plain catalog entry. Reject arbitrary strings and misspelled suffixes.
+type CatalogPattern<Key extends string> = Key extends `${string}.${string}`
+  ? [Extract<TextKey, Key>] extends [never]
+    ? never
+    : Key
+  : never;
+
 export type Translate = {
-  (key: TextKey): string;
-  <Key extends keyof Interpolations>(key: Key, values: TranslationValues<NoInfer<Key>>): string;
+  (key: TextKey, options?: { locale: string } | { defaultValue: string }): string;
+  <const Key extends string>(key: Key & CatalogPattern<NoInfer<Key>>): string;
+  <Key extends keyof Interpolations>(
+    key: Key,
+    values: TranslationValues<NoInfer<Key>> & { defaultValue?: string },
+  ): string;
 };

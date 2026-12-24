@@ -1,6 +1,5 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useFileActions } from '@/frontend/appShell/sharing';
 import { FileFolderPicker } from '@/frontend/components/FileFolderPicker';
@@ -10,6 +9,7 @@ import {
   useSelectionActions,
   useSelectionState,
 } from '@/frontend/components/Selection';
+import { useI18n } from '@/frontend/i18n';
 import { ErrorCode } from '@/shared/data/api/errors';
 
 import { useMoveLibraryFiles } from '../hooks/useMoveLibraryFiles';
@@ -25,14 +25,14 @@ export function FileLibrarySelectionControls({
   refresh: () => Promise<unknown>;
   fileOrder?: readonly string[];
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const { selectedIds } = useSelectionState();
   const { exitEditing, selectIds } = useSelectionActions();
   const [movingIds, setMovingIds] = useState<readonly string[] | null>(null);
   const { move, progress } = useMoveLibraryFiles();
   const sharing = useFileActions({ allowConversion: false });
-  const formatter = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language);
+  const formatter = new Intl.NumberFormat(locale);
 
   async function moveSelected(folderId: string | null) {
     if (!movingIds) return;

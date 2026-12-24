@@ -8,11 +8,11 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 import { useBackendModule, usePreference } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import { VoiceError } from '@/shared/contracts/voice';
 
@@ -27,7 +27,7 @@ export function AudioTranscriptionSheet({
   onClose(): void;
   onRetry(): void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const files = useBackendModule('file');
   const { openFileEntry } = useOpenFileEntry();
@@ -109,7 +109,7 @@ export function AudioTranscriptionSheet({
                 accessibilityValue={{ min: 0, max: 100, now: Math.floor(fraction * 100) }}
               >
                 <Typography.Description>
-                  {fraction.toLocaleString(i18n.resolvedLanguage, {
+                  {fraction.toLocaleString(locale, {
                     style: 'percent',
                     maximumFractionDigits: 0,
                   })}

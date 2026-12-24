@@ -1,10 +1,10 @@
 import { ActionMenu, type MenuItem } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactElement } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useAgentsApi } from '@/frontend/hooks/agent';
+import { useI18n } from '@/frontend/i18n';
 import type { Agent } from '@/shared/data/types/agent';
 
 /**
@@ -21,7 +21,7 @@ export function AgentMenu({
   children: ReactElement;
   onSelect: (agent: Agent) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { agents, isLoading } = useAgentsApi();
   const eligible = accepts ? agents.filter(accepts) : agents;

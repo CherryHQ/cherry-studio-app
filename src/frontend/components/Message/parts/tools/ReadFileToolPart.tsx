@@ -1,7 +1,7 @@
 import { MessagePart } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 
 import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import { getFileToolRejection } from './fileToolContentPresentation';
@@ -23,7 +23,7 @@ const READ_FILE_TOOL_NAME = 'read_file';
  */
 export function ReadFileToolPart(detailProps: ToolPartDetailProps) {
   const { part } = detailProps;
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const read = part.state === 'output-available' ? parseRead(part.output) : null;
   const isRejected = part.deferredToolResult
     ? part.state === 'output-available' &&

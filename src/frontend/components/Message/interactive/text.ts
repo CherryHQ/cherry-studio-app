@@ -1,6 +1,6 @@
 import { splitMarkdownBlocks } from '@cherrystudio/ui/markdown';
-import type { TFunction } from 'i18next';
 
+import type { Translate } from '@/frontend/i18n';
 import type { AgentMessagePart } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { escapeMarkdown } from '@/shared/utils/documentExportMarkdown';
@@ -18,7 +18,7 @@ export type AnswerLabels = {
 };
 export type AnswerContext = { sessionId: string; labels: AnswerLabels };
 
-export function answerLabels(t: TFunction, locale: string): AnswerLabels {
+export function answerLabels(t: Translate, locale: string): AnswerLabels {
   return {
     locale,
     missing: t('chat.interactive.missing'),

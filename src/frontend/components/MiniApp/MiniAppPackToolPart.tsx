@@ -1,6 +1,5 @@
 import { Badge, Button, MessagePart, Typography, useToast } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import {
   useNavigationShellActions,
@@ -8,6 +7,7 @@ import {
 } from '@/frontend/appShell/navigationShell/state';
 import { useBackendModule } from '@/frontend/data';
 import { useMiniApp, useMiniAppInstaller } from '@/frontend/hooks/miniApps';
+import { useI18n } from '@/frontend/i18n';
 import { toMiniAppDockTabId } from '@/shared/data/preference/preferenceSchema';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import {
@@ -77,7 +77,7 @@ function parsePackedOutput(output: unknown): PackedMiniAppOutput | null {
 }
 
 export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const fileModule = useBackendModule('file');
   const installer = useMiniAppInstaller(t);

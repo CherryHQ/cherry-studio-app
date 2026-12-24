@@ -2,7 +2,6 @@ import { Button, ContentState, type MenuItem, DocumentReader } from '@cherrystud
 import { PageFooter, PageContainer, StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import type { FileEntryKind } from '@/frontend/components/FileEntryPreview';
@@ -11,6 +10,7 @@ import { MiniAppInstallSheet } from '@/frontend/components/MiniApp';
 import { queryKeys } from '@/frontend/data';
 import { useMiniAppInstaller } from '@/frontend/hooks/miniApps';
 import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 import { readFileText } from '@/frontend/utils/readFileText';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { aiContentMarkdownBody } from '@/shared/utils/aiContentText';
@@ -32,7 +32,7 @@ export function FileTextViewer({
   sourceChat?: ChatTarget;
 }) {
   const addToChat = useAddFileToChat(file.kind === 'managed' ? file : undefined, sourceChat);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const copyToClipboard = useClipboard();
   const installer = useMiniAppInstaller(t);
   const [isSourceVisible, setIsSourceVisible] = useState(false);

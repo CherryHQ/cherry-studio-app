@@ -1,9 +1,8 @@
-import { useTranslation } from 'react-i18next';
-
 import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 
 export function useCopyReportId(reportId: string) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const copyToClipboard = useClipboard();
   return async () => {
     await copyToClipboard(reportId, {

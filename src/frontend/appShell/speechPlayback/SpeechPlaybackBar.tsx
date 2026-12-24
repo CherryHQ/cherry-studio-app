@@ -1,6 +1,6 @@
 import { PlaybackBar } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import {
   formatSpeechPlaybackRate,
   SPEECH_PLAYBACK_RATES,
@@ -34,10 +34,10 @@ export function SpeechPlaybackBar({
   onSelectPlaybackRate,
   onStop,
 }: SpeechPlaybackBarProps) {
-  const { i18n, t } = useTranslation();
+  const { locale, t } = useI18n();
   const rateLabel = t('voice.speech.playbackRate', {
     rate: t('voice.speech.playbackRateValue', {
-      rate: new Intl.NumberFormat(i18n.resolvedLanguage).format(playbackRate),
+      rate: new Intl.NumberFormat(locale).format(playbackRate),
     }),
   });
 

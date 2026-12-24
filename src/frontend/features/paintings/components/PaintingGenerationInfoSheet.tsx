@@ -11,10 +11,10 @@ import { haptics } from '@cherrystudio/ui/haptics';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { formatImageParamDisplay } from '@/frontend/components/PaintingInput';
 import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 import type { Painting } from '@/shared/data/types/painting';
 
 /** What produced a board image: the request as the user wrote it, the model, and when. */
@@ -31,12 +31,12 @@ export function PaintingGenerationInfoSheet({
   onUsePrompt?: (prompt: string) => void;
   painting: Painting;
 }) {
-  const { i18n, t } = useTranslation();
+  const { locale, t } = useI18n();
   const copyToClipboard = useClipboard();
   const copiedFeedback = useTransientValue<boolean>(feedbackDuration.copied, painting.id);
   const copied = copiedFeedback.value === true;
 
-  const createdAt = new Date(painting.createdAt).toLocaleString(i18n.resolvedLanguage, {
+  const createdAt = new Date(painting.createdAt).toLocaleString(locale, {
     dateStyle: 'medium',
     timeStyle: 'short',
   });

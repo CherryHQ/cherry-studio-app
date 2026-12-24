@@ -1,7 +1,6 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import { MediaToolbar, type MenuItem } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   HeaderChrome,
@@ -11,6 +10,7 @@ import {
 import { usePaneChrome } from '@/frontend/appShell/layout';
 import { useFileActions } from '@/frontend/appShell/sharing';
 import { useResolvedFile } from '@/frontend/components/FileEntryPreview';
+import { useI18n } from '@/frontend/i18n';
 import type { FileEntryId } from '@/shared/data/types/file';
 import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 
@@ -44,7 +44,7 @@ export function PaintingFocusChrome({
   groupFileEntryIds?: readonly string[];
   onSelectImages?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isInPane = usePaneChrome() !== null;
   const leadingAction = useRouteHeaderLeadingAction(onBack);
   const file = useResolvedFile(image?.fileEntryId as FileEntryId | undefined);

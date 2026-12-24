@@ -8,7 +8,6 @@ import {
 } from '@cherrystudio/ui/components';
 import { useFocusEffect } from 'expo-router';
 import { type RefObject, useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type ViewInstance } from 'react-native';
 
 import {
@@ -25,6 +24,7 @@ import {
   useSshTarget,
   useSshTargetCleared,
 } from '@/frontend/hooks/ssh';
+import { useI18n } from '@/frontend/i18n';
 import type { SshProfile } from '@/shared/data/types/ssh';
 
 import {
@@ -53,7 +53,7 @@ export function ChatInputSshSheet({
   open: boolean;
   returnFocusRef?: RefObject<ViewInstance | null>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const ssh = useBackendModule('ssh');
   const { inputRef } = useComposerMeta();
   const { setDraft } = useComposerActions();

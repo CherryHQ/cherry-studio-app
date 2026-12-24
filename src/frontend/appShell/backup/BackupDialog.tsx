@@ -2,19 +2,18 @@ import { Typography, ValueRow, ProgressBar } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { Button, Dialog, useToast } from '@cherrystudio/ui/shell';
 import * as Sharing from 'expo-sharing';
-import type { TFunction } from 'i18next';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
+import { useI18n, type Translate, type TextKey } from '@/frontend/i18n';
 import type { BackupExport, BackupPreview, BackupState } from '@/shared/contracts/backup';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
 import { canSaveBackupToDownloads, saveBackupExport } from './saveBackupExport';
 import { useBackupErrorReporter } from './useBackupErrorReporter';
 
-const RUNNING_PHASE_TITLES: Partial<Record<BackupState['phase'], string>> = {
+const RUNNING_PHASE_TITLES: Partial<Record<BackupState['phase'], TextKey>> = {
   capturing: 'backup.progress.export',
   packing: 'backup.progress.export',
   uploading: 'backup.progress.upload',
@@ -36,7 +35,7 @@ type ExportAction = 'save' | 'share';
  * and the content components only receive props.
  */
 export function BackupDialog() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const report = useBackupErrorReporter();
   const { backup, state } = useBackupState();
@@ -142,7 +141,7 @@ function BackupProgress({
   onCancel: () => void;
   total: number;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const percent = total > 0 ? Math.floor((completed / total) * 100) : null;
 
   return (
@@ -172,7 +171,7 @@ export function backupContentNoticeKey() {
   return isEnterpriseProfile() ? 'backup.sensitiveEnterprise' : 'backup.sensitive';
 }
 
-export function formatStorageSize(bytes: number, t: TFunction, language: string): string {
+export function formatStorageSize(bytes: number, t: Translate, language: string): string {
   const inMegabytes = bytes >= MEBIBYTE;
   const size = (inMegabytes ? bytes / MEBIBYTE : bytes / 1024).toLocaleString(language, {
     maximumFractionDigits: 1,
@@ -186,13 +185,13 @@ function useCountRows(counts: {
   files: number;
   bytes: number;
 }) {
-  const { t, i18n } = useTranslation();
-  const format = (value: number) => value.toLocaleString(i18n.language);
+  const { t, locale } = useI18n();
+  const format = (value: number) => value.toLocaleString(locale);
   return [
     [t('backup.details.sessions'), format(counts.sessions)],
     [t('backup.details.messages'), format(counts.messages)],
     [t('backup.details.files'), format(counts.files)],
-    [t('backup.details.size'), formatStorageSize(counts.bytes, t, i18n.language)],
+    [t('backup.details.size'), formatStorageSize(counts.bytes, t, locale)],
   ] as const;
 }
 
@@ -211,7 +210,7 @@ function BackupExportResult({
   pendingAction: ExportAction | undefined;
   saveLabel: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const rows = useCountRows(exported);
   const isPending = pendingAction !== undefined;
 
@@ -248,10 +247,10 @@ function BackupRestorePreview({
   onRestore: () => void;
   preview: BackupPreview;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const countRows = useCountRows(preview);
   const rows = [
-    [t('backup.details.createdAt'), new Date(preview.createdAt).toLocaleString(i18n.language)],
+    [t('backup.details.createdAt'), new Date(preview.createdAt).toLocaleString(locale)],
     [
       t('backup.details.source'),
       t('backup.details.sourceValue', {

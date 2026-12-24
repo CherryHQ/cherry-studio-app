@@ -2,11 +2,11 @@ import { ContentState, PageAction } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { parseProviderRoute } from '@/frontend/appShell/navigation/providerSetupRoute';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationIssue } from '@/shared/contracts';
 
 import { useProviderApiServiceSheetClose } from '../apiService';
@@ -41,7 +41,7 @@ export default function ProviderCreationScreen() {
 }
 
 function NewProviderScreen({ returnTo }: { returnTo: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const configuration = useNewProviderConfiguration();
   const create = configuration.create;
@@ -99,7 +99,7 @@ function SavedProviderSetupScreen({
   providerName?: string;
   returnTo: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { isPreparing, openSetup } = useProviderSetup();
   const configuration = useSavedProviderConfiguration(providerId);
   const displayedProviderName = configuration.provider?.name ?? providerName ?? '';

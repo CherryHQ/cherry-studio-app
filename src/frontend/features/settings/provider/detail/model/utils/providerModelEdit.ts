@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import type { UpdateModelDto } from '@/shared/data/api/schemas/models';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -24,7 +25,7 @@ export function buildModelEditSettingsPatch(
   model: Model,
   provider: Provider,
   settings: ProviderModelAddFormState,
-): { patch?: UpdateModelDto; error?: string } {
+): { patch?: UpdateModelDto; error?: TextKey } {
   const endpointChanged = settings.endpointType !== (model.endpointTypes?.[0] ?? 'auto');
   const baseline =
     endpointChanged && settings.endpointType === 'auto' ? { ...model, endpointTypes: [] } : model;

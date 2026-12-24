@@ -173,7 +173,7 @@ export function checkSourceKeys(
   base: TranslationCatalog,
 ): string[] {
   const errors: string[] = [];
-  if (!/from\s+['"][^'"]*i18n/.test(text)) return errors;
+  if (!text.includes('i18n')) return errors;
   const program = parseStrict(filename, text);
   const lineOf = (offset: number) => text.slice(0, offset).split(LINE_BREAK_RE).length;
   const check = (node: Expression | JSXAttributeValue) => {
@@ -191,8 +191,39 @@ export function checkSourceKeys(
       check(node.alternate);
     }
   };
+  const checkImport = (node: Expression) => {
+    if (node.type !== 'Literal' || typeof node.value !== 'string') return;
+    const source = node.value;
+    if (
+      /^(?:react-)?i18next(?:\/|$)/.test(source) ||
+      (/\/i18n\//.test(source) &&
+        !(
+          source === '@/frontend/i18n/runtime' &&
+          (filename.startsWith('src/bootstrap/') || filename === 'src/app/_layout.tsx')
+        ))
+    ) {
+      errors.push(`${filename}:${lineOf(node.start)}: use @/frontend/i18n for app translations`);
+    }
+  };
   new Visitor({
+    ImportDeclaration(node) {
+      checkImport(node.source);
+    },
+    ExportAllDeclaration(node) {
+      checkImport(node.source);
+    },
+    ExportNamedDeclaration(node) {
+      if (node.source) checkImport(node.source);
+    },
+    ImportExpression(node) {
+      checkImport(node.source);
+    },
     CallExpression(node) {
+      const firstArg = node.arguments[0];
+      if (!firstArg || firstArg.type === 'SpreadElement') return;
+      if (node.callee.type === 'Identifier' && node.callee.name === 'require') {
+        checkImport(firstArg);
+      }
       const isTCall =
         (node.callee.type === 'Identifier' && node.callee.name === 't') ||
         (node.callee.type === 'MemberExpression' &&
@@ -201,10 +232,7 @@ export function checkSourceKeys(
           node.callee.object.name === 'i18n' &&
           node.callee.property.type === 'Identifier' &&
           node.callee.property.name === 't');
-      const firstArg = node.arguments[0];
-      if (isTCall && firstArg && firstArg.type !== 'SpreadElement') {
-        check(firstArg);
-      }
+      if (isTCall) check(firstArg);
     },
     JSXAttribute(node) {
       if (node.name.type !== 'JSXIdentifier' || node.name.name !== 'i18nKey' || !node.value) {

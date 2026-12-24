@@ -1,13 +1,14 @@
 import { OptionPickerBottomSheet, Section } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { useWebSearchProviderPreferences } from '../hooks/useWebSearchProviderPreferences';
 import { SettingNumberInput } from './SettingNumberInput';
 
 /** Result count and compression apply only to keyword search, so only its tool page shows them. */
 export function WebSearchAdvancedSection() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [isCompressionMethodPickerOpen, setIsCompressionMethodPickerOpen] = useState(false);
   const webSearchProviders = useWebSearchProviderPreferences();
   const selectedCompressionMethod = webSearchProviders.compressionMethod.options.find(

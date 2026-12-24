@@ -2,7 +2,6 @@ import { ContentState, SessionHistory } from '@cherrystudio/ui/components';
 import { ReadingFrame, StateRegion } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import { RouteHeader, RouteHeaderProvider } from '@/frontend/appShell/header';
@@ -11,10 +10,11 @@ import {
   type ConversationDestination,
 } from '@/frontend/appShell/sidebar';
 import { useSystemShareDestination } from '@/frontend/appShell/systemEntry';
+import { useI18n } from '@/frontend/i18n';
 
 /** A destination-only page; shared content remains owned by the app-shell bridge. */
 export function ShareDestinationScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { isPending, cancel, select } = useSystemShareDestination();
   const router = useRouter();
 
@@ -55,7 +55,7 @@ function renderSourceFallback(state: 'loading' | 'error') {
 }
 
 function SourceFallback({ state }: { state: 'loading' | 'error' }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <StateRegion spacing="inset">
       {state === 'loading' ? (

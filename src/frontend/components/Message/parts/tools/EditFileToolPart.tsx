@@ -1,7 +1,7 @@
 import { MessagePart } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 
 import {
   fileSaveStatusKey,
@@ -18,7 +18,7 @@ type EditFileToolPartProps = {
 };
 
 export function EditFileToolPart({ part }: EditFileToolPartProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const editedFile = part.state === 'output-available' ? parseEditedFile(part.output) : null;
   const rejection = getFileToolRejection(part);
 

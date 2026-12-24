@@ -1,8 +1,8 @@
 import { Button, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 
 export function ProviderRequestUrl({
   url,
@@ -13,7 +13,7 @@ export function ProviderRequestUrl({
   label?: string;
   disabled?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const copyToClipboard = useClipboard();
   const title = label ?? t('settings.provider.apiService.requestUrl');
 

@@ -3,7 +3,6 @@ import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { AvatarNamePill, Toolbar } from '@cherrystudio/ui/components';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useLayoutEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { FeatureGuideTarget, useRecordGuideAction } from '@/frontend/appShell/featureGuide';
@@ -19,6 +18,7 @@ import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
 import { usePersistCache } from '@/frontend/data';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
+import { useI18n } from '@/frontend/i18n';
 import type { Agent } from '@/shared/data/types/agent';
 
 export function useMainHeaderAgent() {
@@ -60,7 +60,7 @@ export function useMainHeaderAgent() {
 }
 
 export function MainHeaderAgentSwitch({ onPress }: { onPress: () => void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <Toolbar.Switcher
       icon={BotIcon}
@@ -97,7 +97,7 @@ export function MainHeaderAgentLabel({
   onPress?: () => void;
   pressed?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const recordGuideAction = useRecordGuideAction();
   const [canAnimateActive, setCanAnimateActive] = useState(true);
   const handlePress = onPress

@@ -1,7 +1,6 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import {
@@ -9,6 +8,7 @@ import {
   useRemoteConversationSource,
 } from '@/frontend/appShell/conversation/remote';
 import { MainHeaderView } from '@/frontend/appShell/header';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
@@ -35,7 +35,7 @@ function renderUnavailable(state: 'loading' | 'error') {
 }
 
 function TaskSessionStatus({ state, retry }: { state: 'loading' | 'error'; retry?(): void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <ChatScreenFrame header={MainHeaderView}>
       <StateRegion placement="fill">

@@ -18,13 +18,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePaneChrome } from '@/frontend/appShell/layout';
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import { useFileActions } from '@/frontend/appShell/sharing';
 import { ArtifactImagePages, ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
 import { queryKeys } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { imageEditorLabels } from '@/frontend/utils/imageEditorLabels';
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
 import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
@@ -44,7 +44,7 @@ export function FileImageViewer({
   imageEditRequestId?: string;
   sourceChat?: ChatTarget;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
 
   const reportedHeaderHeight = useHeaderHeight();

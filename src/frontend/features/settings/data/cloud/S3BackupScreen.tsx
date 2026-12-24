@@ -11,12 +11,12 @@ import {
 import { ContentStack, CardContainer, ActionRow } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
+import { useI18n } from '@/frontend/i18n';
 import {
   DEFAULT_S3_BACKUP_ROOT,
   normalizeCloudBackupServerUrl,
@@ -41,7 +41,7 @@ function formRevisionKey(summary: S3BackupConfigSummary | null): string {
 }
 
 export function S3BackupScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { backup } = useBackupState();
 
   const settingsQuery = useQuery({
@@ -83,7 +83,7 @@ export function S3BackupScreen() {
 }
 
 function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const report = useBackupErrorReporter();

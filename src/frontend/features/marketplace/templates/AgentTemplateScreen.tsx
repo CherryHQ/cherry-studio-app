@@ -8,13 +8,13 @@ import {
   StateRegion,
 } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
 import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 
@@ -22,13 +22,12 @@ import { TEMPLATE_COLLECTION_TITLE_KEYS } from './templateCategories';
 
 /** One template's page: who it is, its complete instructions, and a single create action. */
 export function AgentTemplateScreen() {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const params = useLocalSearchParams<{
     templateId?: string | string[];
     templateLanguage?: string | string[];
   }>();
-  const language =
-    getSingleRouteParam(params.templateLanguage) ?? i18n.resolvedLanguage ?? i18n.language;
+  const language = getSingleRouteParam(params.templateLanguage) ?? locale;
   const { catalog, isLoading, isFetching, error, refetch } = useAgentTemplateCatalog(language);
   const template = catalog?.templates.find(
     (item) => item.id === getSingleRouteParam(params.templateId),
@@ -58,7 +57,7 @@ export function AgentTemplateScreen() {
 }
 
 function AgentTemplatePage({ language, template }: { language: string; template: AgentTemplate }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const navigation = useNavigation();
   const router = useRouter();
   const copyToClipboard = useClipboard();

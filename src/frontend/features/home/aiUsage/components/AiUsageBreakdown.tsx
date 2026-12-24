@@ -10,11 +10,10 @@ import {
   Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
-import type { TFunction } from 'i18next';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useQuery } from '@/frontend/data';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
 import type {
   AiUsageRecordAnalyticsResponse,
@@ -43,7 +42,7 @@ export const GROUP_LABELS = {
   apiKey: 'settings.provider.apiService.apiKey',
 } as const;
 
-export function usageGroupLabel(bucket: AiUsageRecordStatsGroupIdentity, t: TFunction): string {
+export function usageGroupLabel(bucket: AiUsageRecordStatsGroupIdentity, t: Translate): string {
   switch (bucket.groupBy) {
     case 'model':
       return bucket.modelId || t('aiUsage.unknownModel');
@@ -81,7 +80,7 @@ export function AiUsageBreakdown({
   onMetricChange: (metric: AiUsageRecordMetric) => void;
   onSelect: (bucket: AiUsageRecordStatsBucket) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [groupOpen, setGroupOpen] = useState(false);
   return (
     <Analytics.Group>
@@ -143,7 +142,7 @@ function AiUsageCurrencyBreakdown({
   locale: string;
   onSelect: (bucket: AiUsageRecordStatsBucket) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const query = useQuery('/ai-usage-records/analytics', {
     query: {
       ...filters,
@@ -191,7 +190,7 @@ function AiUsageRanking({
   locale: string;
   onSelect: (bucket: AiUsageRecordStatsBucket) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const total = usageMetricValue(data.stats.totals, metric);
   const format = (value: number | null) =>
     value === null
@@ -250,7 +249,7 @@ export function AiUsageMetricSelect({
   metric: AiUsageRecordMetric;
   onChange: (metric: AiUsageRecordMetric) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const labels = {
     tokens: t('aiUsage.tokens'),
     cost: t('aiUsage.cost'),
@@ -284,7 +283,7 @@ export function AiUsageComposition({
   data: AiUsageRecordAnalyticsResponse;
   locale: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const c = data.composition;
   const isEmpty = data.stats.totals.recordCount === 0;
   const parts = usageTokenParts(c.totalTokens, c.inputTokens ?? 0, c.outputTokens ?? 0);

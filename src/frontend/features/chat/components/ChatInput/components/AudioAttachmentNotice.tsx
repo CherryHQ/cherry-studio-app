@@ -1,11 +1,11 @@
 import { Button, Composer } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useComposerAttachments } from '@/frontend/components/Composer';
 import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
 
 /** Local chat owns transcription guidance; remote attachments keep their server's capabilities. */
@@ -31,7 +31,7 @@ function useTranscriptionAvailability() {
 }
 
 function TranscriptionAvailability() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const status = useTranscriptionAvailability();
   const needsModel = status.data === 'needs-model';

@@ -2,8 +2,8 @@ import { Accordion, Button, Drawing, Typography } from '@cherrystudio/ui/compone
 import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { useStateField } from '@openuidev/react-lang';
 import { use } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
 
 import { CardActions } from './cardActions';
@@ -18,7 +18,7 @@ function description(text: unknown) {
 }
 
 const diagram: CardRenderer<'Diagram'> = function Diagram({ props }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const preserve = useMessageListDisclosureToggle();
   const step = useStateField(props.label, props.value);
   const parsed = diagramData.safeParse(props);

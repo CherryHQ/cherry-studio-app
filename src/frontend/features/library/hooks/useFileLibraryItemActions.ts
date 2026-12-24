@@ -1,11 +1,11 @@
 import { type MenuItem, useAlert, useToast } from '@cherrystudio/ui/components';
 import { useCallback, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useFileActions } from '@/frontend/appShell/sharing';
 import { useSelectionActions, useSelectionState } from '@/frontend/components/Selection';
 import { useBackendModule, useMutation } from '@/frontend/data';
 import { useConfirmRemoval } from '@/frontend/hooks/useConfirmRemoval';
+import { useI18n } from '@/frontend/i18n';
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import type { FileFolder, LibraryFile } from '@/shared/data/types/fileLibrary';
 import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
@@ -16,7 +16,7 @@ export type LibrarySelection =
 
 /** Row menus own file actions; transcription runs in the library’s cancellable progress panel. */
 export function useFileLibraryItemActions(onTranscribe: (file: LibraryFile) => void) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { confirmRemoval } = useConfirmRemoval();
   const { alert } = useAlert();

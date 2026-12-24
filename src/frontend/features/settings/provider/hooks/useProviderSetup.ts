@@ -1,11 +1,11 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { type Href, useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useBackendModule } from '@/frontend/data';
 import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import { ProviderSetupError } from '@/shared/contracts';
 
 export type ProviderSetupIntent = 'enable' | 'sync';
@@ -15,7 +15,7 @@ export function useProviderSetup() {
   const providers = useBackendModule('providers');
   const router = useRouter();
   const { enableProvider } = useProviderActions();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { alert } = useAlert();
   const { isRunning: isPreparing, run } = useAsyncAction();

@@ -9,9 +9,9 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
@@ -31,8 +31,8 @@ export function CherryinSkillScreen() {
 }
 
 function CherryinSkill({ id }: { id: string }) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale } = useI18n();
+  const language = locale;
   const router = useRouter();
   const skills = useBackendModule('skills');
   const [visibleMembers, setVisibleMembers] = useState(20);

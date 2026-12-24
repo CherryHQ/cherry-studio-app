@@ -17,7 +17,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   type AgentRef,
@@ -58,6 +57,7 @@ import {
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { ChatWorkspace, RemoteAssistantMessageUsage } from '../components/ChatWorkspace';
@@ -247,7 +247,7 @@ export function RemoteConversationBody({
   const isFocused = useIsFocused() && !isPreview;
   const { availability } = useConversationSourceState();
   const desktopConnections = useBackendModule('desktopConnections');
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const dockClearance = useNavigationDockClearance();
   const session = opened.session;
   const shareContext = useMemo(

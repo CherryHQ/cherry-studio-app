@@ -11,7 +11,6 @@ import {
 } from '@cherrystudio/ui/components';
 import { Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
@@ -31,6 +30,7 @@ import {
   type ModelPickerModelItem,
 } from '@/frontend/components/ModelPicker';
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import { isUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 import type { Painting } from '@/shared/data/types/painting';
 import { getImageParamFields, type ImageParamDraft } from '@/shared/utils/imageGenerationParams';
@@ -124,7 +124,7 @@ function PaintingInputControls({
   presentation: 'chat' | 'workspace';
   onRatioChange?: (ratio: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [defaultPaintingModelId] = usePreference('feature.paintings.default_model_id');
   const initialModelId =
     painting?.modelId && isUniqueModelId(painting.modelId)

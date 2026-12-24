@@ -44,6 +44,12 @@ converted Simplified Chinese text with terminology adjustments. This describes t
 catalogs' provenance, not an ongoing translation service. Passing checks establishes structural
 coverage, not semantic accuracy.
 
+Business UI imports `useI18n` and `Trans` from `@/frontend/i18n`. Read `{ t, locale }` from
+`useI18n()`. Pass `t` as `Translate` to pure presentation helpers. Use `Trans` for embedded
+components. The bootstrap entry `@/frontend/i18n/runtime` is reserved for initialization and
+preference observation. Recovery pages use the hook's `ready` flag for startup fallback copy.
+The language of a voice sample can be selected with `t(key, { locale })` without switching the UI.
+
 Feature owners translate text before passing it to CherryUI. Translate user-visible text,
 accessibility labels, notifications, and user-facing errors. Keep technical identifiers, logs,
 model output, and user-authored content unchanged. Follow
@@ -124,11 +130,11 @@ add an automatic translation workflow or external translation service.
    and plural categories, empty/pending values, damaged placeholders, dropped protected names,
    and unknown literal translation calls (including literal conditional branches).
 
-The source check covers literal `t(...)`, `i18n.t(...)`, and `<Trans i18nKey>` references in app
-production sources importing i18n. It does not prove dynamic key maps or arbitrary helper calls,
-detect all hardcoded strings, determine whether text is actually translated, or delete unused
-keys. Review those cases in the owning feature; never treat a missing literal reference as proof
-that a resource can be deleted.
+The source check enforces the app entry point and covers literal `t(...)`, `i18n.t(...)`, and
+`<Trans i18nKey>` references. TypeScript checks declared keys and interpolation inputs. Dynamic
+paths such as a plugin ID must match an existing catalog pattern. Neither check proves that every
+runtime ID is valid, finds all hardcoded strings or verifies translation quality. Review those
+cases in the owning feature. A missing literal reference alone cannot prove a key is unused.
 
 The PR CI lint job runs the translation check. The editor uses i18n Ally with the current catalog
 path and flat-key mode. Before adding a language, update the shared language list, static resource

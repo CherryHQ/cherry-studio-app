@@ -1,9 +1,9 @@
 import { OptionPickerBottomSheet, Section, useToast } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
 import { usePreference } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import {
   normalizeOcrEngine,
   OCR_ENGINE_DEFINITIONS,
@@ -25,7 +25,7 @@ export function DocumentParserToolScreen() {
 }
 
 export function OcrToolScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [engine, setEngine] = usePreference('file.ocr.engine');
   const [open, setOpen] = useState(false);

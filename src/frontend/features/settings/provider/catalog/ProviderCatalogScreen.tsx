@@ -10,7 +10,6 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
@@ -27,6 +26,7 @@ import {
 } from '@/frontend/components/InlineSearch';
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
 
 const CUSTOM_PROVIDER_ITEM_ID = 'custom-provider' as const;
@@ -77,7 +77,7 @@ function ProviderCatalogRow({
   onImport,
   onChoose,
 }: ProviderCatalogRowProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const accounts = useBackendModule('providers').accounts;
   const supportsSignIn = accounts.getCapabilities(entry).signIn;
   const onPress = onChoose ?? (entry.isInstalled ? onImport : undefined);
@@ -128,7 +128,7 @@ function ProviderCatalogRow({
 }
 
 function CustomProviderCatalogRow({ onCreate }: { onCreate: () => void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const name = t('settings.provider.catalog.custom');
 
   return (
@@ -146,7 +146,7 @@ function CustomProviderCatalogRow({ onCreate }: { onCreate: () => void }) {
 }
 
 export default function ProviderCatalogScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <>
       <RouteHeader title={t('settings.provider.catalog.title')} />
@@ -165,7 +165,7 @@ export function ProviderCatalogContent({
   searchLayout?: InlineSearchLayout;
   setupIntent?: FirstUseSetupIntent;
 } = {}) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const params = useLocalSearchParams<ProviderSetupRouteParamsInput>();
   // Only the dedicated onboarding route opts into first-use setup, never URL parameters.

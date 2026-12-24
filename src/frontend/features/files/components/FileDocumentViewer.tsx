@@ -2,7 +2,6 @@ import type { FilePreviewSelection } from '@cherrystudio/file-preview-webview/pr
 import { Button, ContentState, Typography, OverflowGuide } from '@cherrystudio/ui/components';
 import { PageFooter, StateRegion } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   createChatComposerHandoff,
@@ -12,6 +11,7 @@ import {
 import { AgentMenu } from '@/frontend/components/AgentMenu';
 import { createReadyAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
 import { canPreviewDocument, useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
+import { useI18n } from '@/frontend/i18n';
 import type { Agent } from '@/shared/data/types/agent';
 import {
   documentFileTypeFromMediaType,
@@ -34,7 +34,7 @@ export function FileDocumentViewer({
   file: FileViewerSource;
   sourceChat?: ChatTarget;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { openFileEntryWithSystem } = useOpenFileEntry();
   const page = useDocumentPreviewPage();
   const [status, setStatus] = useState<'preview' | 'failed' | 'system' | 'tooLarge'>(() =>

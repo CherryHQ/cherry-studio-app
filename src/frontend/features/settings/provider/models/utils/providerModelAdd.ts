@@ -9,6 +9,7 @@ import {
   supportsVertexImageEndpoint,
 } from '@cherrystudio/universal/utils/model';
 
+import type { TextKey, Translate } from '@/frontend/i18n';
 import type { CreateModelDto } from '@/shared/data/api/schemas/models';
 import {
   createUniqueModelId,
@@ -52,7 +53,7 @@ export type ProviderModelAddFormState = {
 
 type NumberField = 'contextWindow' | 'maxInputTokens' | 'maxOutputTokens';
 export type ProviderModelAddBuildResult = {
-  errors: Partial<Record<NumberField | 'modelId' | 'endpointType' | 'pricing', string>>;
+  errors: Partial<Record<NumberField | 'modelId' | 'endpointType' | 'pricing', TextKey>>;
   input?: CreateModelDto;
 };
 
@@ -65,7 +66,7 @@ export const providerModelAddEndpointOptions = [
   { id: ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT, labelKey: 'endpoint_type.gemini' },
   { id: ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION, labelKey: 'endpoint_type.image-generation' },
   { id: ENDPOINT_TYPE.OPENAI_IMAGE_EDIT, labelKey: 'endpoint_type.image-edit' },
-] as const satisfies readonly { id: EndpointType; labelKey: string }[];
+] as const satisfies readonly { id: EndpointType; labelKey: TextKey }[];
 
 export function createInitialProviderModelAddFormState(): ProviderModelAddFormState {
   return {
@@ -110,7 +111,7 @@ export function getDefaultProviderModelGroupName(id: string, providerId?: string
 export function getProviderModelAddIdError(
   providerId: string,
   modelId: string,
-): string | undefined {
+): TextKey | undefined {
   if (!modelId) return 'settings.provider.models.addModelIdRequired';
   if (/[,，\r\n]/.test(modelId)) return 'settings.provider.models.addSingleModelOnly';
   if (!UniqueModelIdSchema.safeParse(`${providerId}::${modelId}`).success) {
@@ -133,11 +134,9 @@ export function getProviderChatEndpointTypes(
   return endpointTypes;
 }
 
-export function getProviderModelEndpointLabelKey(endpointType: EndpointType): string {
-  return (
-    providerModelAddEndpointOptions.find((option) => option.id === endpointType)?.labelKey ??
-    endpointType
-  );
+export function getProviderModelEndpointLabel(endpointType: EndpointType, t: Translate): string {
+  const option = providerModelAddEndpointOptions.find((item) => item.id === endpointType);
+  return option ? t(option.labelKey) : endpointType;
 }
 
 export function isProviderModelImageEndpoint(
@@ -403,7 +402,7 @@ export function buildProviderModelCapabilityFields(
   const imageEndpoint = endpoints?.some(isProviderModelImageEndpoint) ?? false;
   const drawing = imageEndpoint || (drawingOverride ?? inheritedDrawing);
   const vision = getProviderModelAddCapabilities(form, baseline).vision;
-  let endpointError: string | undefined;
+  let endpointError: TextKey | undefined;
 
   if (explicitEndpoint) fields.endpointTypes = [explicitEndpoint];
   if (

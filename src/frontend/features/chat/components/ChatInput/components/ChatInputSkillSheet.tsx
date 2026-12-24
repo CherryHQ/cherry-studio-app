@@ -1,11 +1,11 @@
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
 import { Button, Typography, Picker, Glyph } from '@cherrystudio/ui/components';
 import type { RefObject } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type ViewInstance } from 'react-native';
 
 import { useComposerMeta, useComposerState } from '@/frontend/components/Composer';
 import { useSkillsApi } from '@/frontend/hooks/skill';
+import { useI18n } from '@/frontend/i18n';
 import type { SkillListItem } from '@/shared/data/types/skill';
 
 import { createMentionLabel } from '../utils/mentionLabels';
@@ -30,7 +30,7 @@ export function ChatInputSkillSheet({
   open: boolean;
   returnFocusRef?: RefObject<ViewInstance | null>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { inputRef } = useComposerMeta();
   const { draft } = useComposerState();
   const selected = readSkillMentions(draft).skills;

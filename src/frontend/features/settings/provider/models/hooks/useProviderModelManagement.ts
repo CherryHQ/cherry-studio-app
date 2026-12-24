@@ -1,7 +1,6 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { usePreventRemove, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   MODEL_SETTING_KINDS,
@@ -11,6 +10,7 @@ import {
 import { areAllSelected } from '@/frontend/components/Selection';
 import { useRemoveModels } from '@/frontend/data/providers/useCatalogMutations';
 import { useConfirmRemoval } from '@/frontend/hooks/useConfirmRemoval';
+import { useI18n } from '@/frontend/i18n';
 import { MODELS_DELETE_MAX_IDS } from '@/shared/data/api/schemas/models';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
@@ -20,7 +20,7 @@ export function useProviderModelManagement(
   /** Runs after a confirmed deletion succeeds, such as leaving a deleted model's page. */
   onDeleted?: () => void,
 ) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { confirmRemoval, isRemoving: isDeleting, isPending } = useConfirmRemoval();
   const { alert } = useAlert();
   const { toast } = useToast();

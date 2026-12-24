@@ -1,10 +1,10 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import { type MenuItem } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { HeaderChrome, useRouteHeaderLeadingAction } from '@/frontend/appShell/header';
 import { useFileActions } from '@/frontend/appShell/sharing';
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
+import { useI18n } from '@/frontend/i18n';
 
 import type { FileViewerSource } from '../fileViewerSource';
 import { useSaveFileToLibrary } from '../hooks/useSaveFileToLibrary';
@@ -18,7 +18,7 @@ export function FileViewerHeader({
   file: FileViewerSource;
   items?: readonly MenuItem[];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const leadingAction = useRouteHeaderLeadingAction();
   const { openFileEntryWithSystem } = useOpenFileEntry();
   const { isSharing, share } = useFileActions();

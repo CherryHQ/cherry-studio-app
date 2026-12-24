@@ -2,7 +2,6 @@ import { Badge, Button, ContentState, SessionHistory } from '@cherrystudio/ui/co
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { type PropsWithChildren, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   ConversationReadError,
@@ -18,6 +17,7 @@ import {
 import { RouteHeader } from '@/frontend/appShell/header';
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
 import { useAutoLoadNextPage } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { RemoteTaskView } from '@/shared/contracts/remoteAgent';
 
@@ -48,7 +48,7 @@ export function RemoteTaskListScreen() {
 
 function TaskList({ connectionId }: { connectionId: string }) {
   const focused = useIsFocused();
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
 
   const { availability } = useConversationSourceState();
   const source = useConversationSource();
@@ -66,7 +66,7 @@ function TaskList({ connectionId }: { connectionId: string }) {
     progress: agents.data,
     fetchNextPage: agents.fetchNextPage,
   });
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const language = locale;
   const dates = useMemo(
     () =>
       new Intl.DateTimeFormat(language, {
@@ -167,7 +167,7 @@ function TaskGroup({
   selected?: TaskRow;
   onSelect(row: TaskRow): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const enabled = expanded && focused;
   const sessions = useRemoteTaskSessions(task.id, enabled);
@@ -304,7 +304,7 @@ function TaskSection({
   title: string;
   errorTitle: string;
 }>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const retry = () => void query.refetch();
   return (
     <>

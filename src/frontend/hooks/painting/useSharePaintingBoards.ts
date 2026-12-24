@@ -1,15 +1,15 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useFileActions } from '@/frontend/appShell/sharing';
 import { useApiClient } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 
 /** Read complete receipts, never the gallery's four-generation cover summary. */
 export function useSharePaintingBoards() {
   const api = useApiClient();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { share: shareFiles, isSharing } = useFileActions();
   const { run, isRunning: isLoading } = useAsyncAction();

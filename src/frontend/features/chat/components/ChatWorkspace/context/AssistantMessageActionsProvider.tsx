@@ -13,7 +13,6 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import type {
@@ -28,6 +27,7 @@ import { usePreference } from '@/frontend/data/hooks';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useClipboard } from '@/frontend/hooks/useClipboard';
 import { useKeyedAsyncActions } from '@/frontend/hooks/useKeyedAsyncActions';
+import { useI18n } from '@/frontend/i18n';
 import { createDebouncedAction } from '@/frontend/utils/scheduling';
 import type { SpeechSourceRef } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -165,7 +165,7 @@ export function AssistantMessageActionsProvider({
   snapshot,
   messages,
 }: AssistantMessageActionsProviderProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { alert } = useAlert();
   const translationStore = useMessageTranslationStore();
@@ -501,7 +501,7 @@ export function ChatMessageActionsProvider({
   onEditQuestion?: AssistantMessageActions['editQuestion'];
   isBusy?: boolean;
 }>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const copyToClipboard = useClipboard();
   const { toast } = useToast();
   const [rawToolbarConfig, setToolbarConfig] = usePreference('ui.chat.assistant_toolbar_actions');

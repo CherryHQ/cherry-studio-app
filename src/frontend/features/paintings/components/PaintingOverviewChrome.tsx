@@ -2,13 +2,13 @@ import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import { MediaToolbar } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   HeaderChrome,
   type HeaderToolbarAction,
   useRouteHeaderLeadingAction,
 } from '@/frontend/appShell/header';
+import { useI18n } from '@/frontend/i18n';
 
 /** Overview chrome: back, the board's name and size, and board-level actions. */
 export function PaintingOverviewChrome({
@@ -34,7 +34,7 @@ export function PaintingOverviewChrome({
   onSelectImages?: () => void;
   title: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const leadingAction = useRouteHeaderLeadingAction(onBack);
   const leftActions = useMemo(() => (leadingAction ? [leadingAction] : []), [leadingAction]);
   const rightActions = useMemo<HeaderToolbarAction[]>(

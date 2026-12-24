@@ -1,8 +1,8 @@
 import { Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { destinations } from '@/frontend/appShell/navigation/destinations';
+import { useI18n } from '@/frontend/i18n';
 
 /** Capability settings refer to the model provider instead of owning another copy of its keys. */
 export function ProviderCredentialsLink({
@@ -12,7 +12,7 @@ export function ProviderCredentialsLink({
   providerId: string;
   providerName: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   return (
     <Section.Item

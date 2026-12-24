@@ -1,11 +1,11 @@
 import { MediaBoard, type MediaBoardNode } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   paintingJobParamValues,
   readPaintingJobFailure,
 } from '@/frontend/data/paintings/usePaintingJobs';
+import { useI18n } from '@/frontend/i18n';
 import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
@@ -42,7 +42,7 @@ export function PaintingBoardOverview({
   onSelect: (nodeId: string) => void;
   selectedNodeId: string | null;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const graph = useMemo(() => {
     const sequence = new Map(board.paintings.map((painting, i) => [painting.id, i + 1]));
     const nodes = board.graph.nodes.map((ref): MediaBoardNode => {

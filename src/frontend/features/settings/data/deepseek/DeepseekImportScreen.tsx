@@ -23,7 +23,6 @@ import { haptics } from '@cherrystudio/ui/haptics';
 import { CardContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -34,6 +33,7 @@ import { useBackendModule } from '@/frontend/data/BackendProvider';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 import { readClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import {
   DeepseekImportError,
   type DeepseekImportErrorCode,
@@ -107,7 +107,7 @@ function inspectLink(raw: string): LinkInspection {
 function errorMessageKey(
   code: DeepseekImportErrorCode,
   reasonCode?: DeepseekImportError['reasonCode'],
-): string {
+): TextKey {
   if (code === 'download' && reasonCode === 'rate-limited') {
     return 'settings.data.deepseek.error.rateLimited';
   }
@@ -145,7 +145,7 @@ function computeFailedPercent(phase: ImportPhase, lastPercent: number | null): n
 }
 
 export function DeepseekImportScreen() {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const importer = useBackendModule('deepseekImport');
   const { state: backupState } = useBackupState();
@@ -268,15 +268,15 @@ export function DeepseekImportScreen() {
         ringLabel =
           downloadPercent !== null
             ? t('settings.data.deepseek.downloadingProgress', {
-                percent: downloadPercent.toLocaleString(i18n.language),
+                percent: downloadPercent.toLocaleString(locale),
               })
             : t('settings.data.deepseek.downloading');
         break;
       }
       case 'importing':
         ringLabel = t('settings.data.deepseek.progress', {
-          completed: progress.completed.toLocaleString(i18n.language),
-          total: progress.total.toLocaleString(i18n.language),
+          completed: progress.completed.toLocaleString(locale),
+          total: progress.total.toLocaleString(locale),
         });
         break;
       default:
@@ -290,18 +290,18 @@ export function DeepseekImportScreen() {
     ringTone = partial ? 'warning' : 'success';
     ringLabel = t(
       partial ? 'settings.data.deepseek.successPartial' : 'settings.data.deepseek.success',
-      { sessions: result.sessions.toLocaleString(i18n.language) },
+      { sessions: result.sessions.toLocaleString(locale) },
     );
-    ringDetail = t(
-      partial
-        ? 'settings.data.deepseek.successPartialDetail'
-        : 'settings.data.deepseek.successDetail',
-      {
-        sessions: result.sessions.toLocaleString(i18n.language),
-        messages: result.messages.toLocaleString(i18n.language),
-        ...(partial ? { skipped: skippedTotal.toLocaleString(i18n.language) } : {}),
-      },
-    );
+    const counts = {
+      sessions: result.sessions.toLocaleString(locale),
+      messages: result.messages.toLocaleString(locale),
+    };
+    ringDetail = partial
+      ? t('settings.data.deepseek.successPartialDetail', {
+          ...counts,
+          skipped: skippedTotal.toLocaleString(locale),
+        })
+      : t('settings.data.deepseek.successDetail', counts);
   } else if (outcome?.kind === 'error') {
     ringTone = 'error';
     ringLabel = t(STEP_LABEL_KEYS[outcome.phase]);
@@ -334,24 +334,24 @@ export function DeepseekImportScreen() {
 
   const downloadStepDetail = (() => {
     if (busy && progress?.phase === 'downloading' && progress.total && progress.total > 0) {
-      return `${Math.min(100, Math.floor((progress.completed / progress.total) * 100)).toLocaleString(i18n.language)}%`;
+      return `${Math.min(100, Math.floor((progress.completed / progress.total) * 100)).toLocaleString(locale)}%`;
     }
     return undefined;
   })();
 
   const readingStepDetail = (() => {
     if (busy && progress?.phase === 'reading' && progress.total > 0) {
-      return `${Math.min(100, Math.floor((progress.completed / progress.total) * 100)).toLocaleString(i18n.language)}%`;
+      return `${Math.min(100, Math.floor((progress.completed / progress.total) * 100)).toLocaleString(locale)}%`;
     }
     return undefined;
   })();
 
   const importingStepDetail = (() => {
     if (busy && progress?.phase === 'importing') {
-      return `${progress.completed.toLocaleString(i18n.language)} / ${progress.total.toLocaleString(i18n.language)}`;
+      return `${progress.completed.toLocaleString(locale)} / ${progress.total.toLocaleString(locale)}`;
     }
     if (outcome?.kind === 'success') {
-      return outcome.result.sessions.toLocaleString(i18n.language);
+      return outcome.result.sessions.toLocaleString(locale);
     }
     return undefined;
   })();

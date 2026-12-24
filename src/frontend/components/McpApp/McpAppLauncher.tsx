@@ -11,10 +11,10 @@ import { ContentStack, StateRegion, useEmbeddedViewport } from '@cherrystudio/ui
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { WebView } from 'react-native-webview';
 
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import { JsonValueSchema } from '@/shared/contracts/agent';
 import {
@@ -30,7 +30,7 @@ const SHELL_ORIGIN = 'https://mcp-app.invalid';
 
 type LauncherProps = { reference: McpAppReference; input: unknown; result: unknown };
 export function McpAppLauncher({ reference, input, result }: LauncherProps) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const { theme, containerDimensions } = useEmbeddedViewport();
   const conversation = useMcpAppConversation();
   const [launch, setLaunch] = useState<McpAppLaunch>();
@@ -46,7 +46,7 @@ export function McpAppLauncher({ reference, input, result }: LauncherProps) {
       result: output.data,
       hostContext: {
         theme,
-        locale: i18n.resolvedLanguage ?? i18n.language,
+        locale,
         containerDimensions,
       },
     });
@@ -65,7 +65,7 @@ type Confirmation = { kind: 'link' | 'message'; value: string; finish(accepted: 
 function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): void }) {
   const mcp = useBackendModule('mcp');
   const conversation = useMcpAppConversation();
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const {
     theme,
     containerDimensions: dimensions,
@@ -171,10 +171,10 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
     if (view)
       mcp.updateAppContext(view.id, {
         theme,
-        locale: i18n.resolvedLanguage ?? i18n.language,
+        locale,
         containerDimensions: dimensions,
       });
-  }, [dimensions, i18n.language, i18n.resolvedLanguage, mcp, theme, view]);
+  }, [dimensions, locale, mcp, theme, view]);
   useFocusEffect(
     useCallback(
       () => () => {

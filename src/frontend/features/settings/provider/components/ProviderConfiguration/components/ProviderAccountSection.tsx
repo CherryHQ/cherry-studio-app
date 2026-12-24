@@ -2,9 +2,9 @@ import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, Section, Spinner, Typography } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import { useProviderAccount } from '@/frontend/appShell/account';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationAccount } from '@/frontend/types/providerConfiguration';
 import type { ProviderAccountStatus } from '@/shared/contracts';
 
@@ -25,7 +25,7 @@ export function ProviderAccountSection({
   providerId: string;
   providerName: string;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const interactive = account.capabilities.flow === 'interactive';
   const state = useProviderAccount(providerId, onStatusChange, account.onBusyChange, interactive);
   const status = state.status.data;
@@ -53,7 +53,7 @@ export function ProviderAccountSection({
                   <Typography.Body format="numeric" tone="muted">
                     {status.balance === null
                       ? '—'
-                      : new Intl.NumberFormat(i18n.language, {
+                      : new Intl.NumberFormat(locale, {
                           currency: status.balance.currency,
                           style: 'currency',
                         }).format(status.balance.amount)}

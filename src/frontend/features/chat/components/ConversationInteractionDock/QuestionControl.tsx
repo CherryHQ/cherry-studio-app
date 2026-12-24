@@ -1,7 +1,7 @@
 import { Input, InteractionCard, Slider, Switch, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { AgentUserQuestion } from '@/shared/contracts/agent';
 
 import type { useUserQuestionForm } from '../UserQuestionSheet/useUserQuestionForm';
@@ -14,7 +14,7 @@ type Props = {
 };
 
 export function QuestionControl({ control, form, actionLabel, advance }: Props) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { answer, locked, question, proposed, setText } = form;
   const value = proposed ?? answer.text;
   const display =

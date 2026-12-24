@@ -2,10 +2,10 @@ import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { router } from 'expo-router';
 import type { PropsWithChildren } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import { RouteHeader } from '@/frontend/appShell/header';
+import { useI18n } from '@/frontend/i18n';
 
 export function RemoteTaskBoundary({
   connectionId,
@@ -28,7 +28,7 @@ function renderUnavailable(state: 'loading' | 'error') {
 }
 
 function Unavailable({ state }: { state: 'loading' | 'error' }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <>
       <RouteHeader title={t('remoteTasks.title')} />

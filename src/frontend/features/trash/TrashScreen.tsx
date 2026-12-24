@@ -10,10 +10,10 @@ import { supportsLiquidGlass } from '@cherrystudio/ui/materials';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { useInfiniteQuery, useQuery } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { TRASH_RETENTION_MS, type TrashFilter } from '@/shared/data/api/schemas/trash';
 
@@ -42,7 +42,7 @@ export function TrashScreen({
   applyHorizontalInsets?: boolean;
   headerTransparent?: boolean;
 } = {}) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const focused = useIsFocused();
   const [filter, setFilter] = useState<TrashFilter>('all');
   const [now, setNow] = useState(Date.now);
@@ -71,7 +71,7 @@ export function TrashScreen({
       })),
     [t],
   );
-  const size = new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 1 }).format(
+  const size = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(
     (summary.data?.fileBytes ?? 0) / 1_000_000,
   );
   const refresh = () => Promise.all([list.refresh(), summary.refetch()]);

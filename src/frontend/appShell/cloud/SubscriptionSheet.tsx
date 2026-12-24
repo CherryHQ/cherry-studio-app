@@ -1,9 +1,9 @@
 import { Button, Offer, Order, Tabs, Typography, Usage } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
+import { Trans, useI18n } from '@/frontend/i18n';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { CLOUD_PROVIDER_NAME, type CloudStoreProvider } from '@/shared/contracts/cloud';
@@ -137,7 +137,7 @@ export function SubscriptionCheckoutSheet({
 }: {
   checkout: ReturnType<typeof usePresentedCheckout>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { presentedCheckout, open, dismiss, onClosed } = checkout;
   if (!presentedCheckout) return null;
   return (
@@ -164,7 +164,7 @@ export function SubscriptionSheet({
   onSelectPlan,
   actionProps: providedActions,
 }: SubscriptionSheetProps) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const [entry, setEntry] = useState({
     request,
     planId: request?.planId,
@@ -185,7 +185,7 @@ export function SubscriptionSheet({
     [actionPlan, providedActions],
   );
   const planTitle = actionPlan?.display_name ?? CLOUD_PROVIDER_NAME;
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const language = locale;
   const expiryTime = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
   const expiryDate = Number.isFinite(expiryTime)
     ? formatMediumDate(expiryTime, language)
@@ -342,8 +342,8 @@ function summarizeAllowanceFlags(groups: readonly CloudPlanAllowanceGroup[]) {
 }
 
 function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGroup[] }) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale } = useI18n();
+  const language = locale;
   const { hasRollingWindow, hasDailyWindow } = summarizeAllowanceFlags(groups);
   const columns = new Map<string, CloudPlanModelAllowanceEntry[]>();
 
@@ -442,7 +442,6 @@ function PlanAllowanceNotes({
   inert?: boolean;
   quotaDetailsUrl?: string;
 }) {
-  const { t } = useTranslation();
   const { hasRollingWindow, hasNonRollingAllowance } = summarizeAllowanceFlags(groups);
   if (!hasNonRollingAllowance && !hasRollingWindow) return null;
 
@@ -465,7 +464,6 @@ function PlanAllowanceNotes({
           <Trans
             components={{ details: renderDetailsLink(true) }}
             i18nKey="cloud.sheet.monthlyAllowanceNote"
-            t={t}
           />
         </Offer.Note>
       ) : null}
@@ -474,7 +472,6 @@ function PlanAllowanceNotes({
           <Trans
             components={{ details: renderDetailsLink(!hasNonRollingAllowance) }}
             i18nKey="cloud.sheet.rollingAllowanceNote"
-            t={t}
           />
         </Offer.Note>
       ) : null}
@@ -503,7 +500,7 @@ function SubscriptionSheetFooter({
   priceLabel?: string;
   subscriptionTermsUrl: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const showPrimary = !isSubscribed || Boolean(actionProps?.onPrimaryAction);
   const actionsBusy = Boolean(actionProps?.isPrimaryBusy || actionProps?.isRestoreBusy);
   const showAgreement =
@@ -597,7 +594,6 @@ function SubscriptionSheetFooter({
           <Trans
             components={{ agreement: agreementLink }}
             i18nKey="cloud.sheet.consentWithServiceAgreement"
-            t={t}
           />
         </Offer.Consent>
       ) : null}

@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import type { DiagnosticFeedbackFeature } from '@/shared/contracts/diagnostics';
 import type {
   NavigationDockPinId,
@@ -30,7 +31,7 @@ export type NavRouteSpec = {
   sensitiveCapture?: true;
   sidebarDestination?: SidebarNavDestination;
   stackRoute: string;
-  titleKey: string;
+  titleKey: TextKey;
 };
 
 /**

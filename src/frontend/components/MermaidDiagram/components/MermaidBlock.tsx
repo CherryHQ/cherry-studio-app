@@ -3,9 +3,9 @@ import { Button, Glyph, WebSurface } from '@cherrystudio/ui/components';
 import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 
 import { useMermaidRender } from '../hooks/useMermaidRender';
 import { createMermaidViewerHandoff } from '../utils/mermaidViewerHandoff';
@@ -22,7 +22,7 @@ type MermaidBlockProps = {
  * so finishing a streamed fence or remounting a scrolled-away message does not move the transcript.
  */
 export function MermaidBlock({ source, fallback }: MermaidBlockProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const copyToClipboard = useClipboard();
   const theme = useProductColorScheme();
   const result = useMermaidRender(source, theme === 'dark');
