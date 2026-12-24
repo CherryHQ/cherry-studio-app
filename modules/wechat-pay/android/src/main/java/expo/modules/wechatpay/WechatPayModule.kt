@@ -9,12 +9,8 @@ class WechatPayModule : Module() {
     Name("WechatPay")
     Constant("apiVersion") { 1 }
 
-    AsyncFunction("isWechatInstalled") { appId: String, promise: Promise ->
+    AsyncFunction("isWechatInstalled") { appId: String?, promise: Promise ->
       val normalizedAppId = nonBlank(appId)
-      if (normalizedAppId == null) {
-        promise.reject("ERR_INVALID_WECHAT_PARAMS", "Missing WeChat Pay appId", null)
-        return@AsyncFunction
-      }
       val context = appContext.reactContext
       if (context == null) {
         promise.reject("ERR_WECHAT_UNAVAILABLE", "WeChat Pay context unavailable", null)

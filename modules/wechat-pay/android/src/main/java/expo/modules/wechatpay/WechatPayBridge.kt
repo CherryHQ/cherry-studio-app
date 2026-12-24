@@ -3,6 +3,8 @@ package expo.modules.wechatpay
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.tencent.mm.opensdk.constants.ConstantsAPI
@@ -11,9 +13,12 @@ import com.tencent.mm.opensdk.modelbase.BaseResp
 import com.tencent.mm.opensdk.modelpay.PayReq
 import com.tencent.mm.opensdk.openapi.IWXAPIEventHandler
 import com.tencent.mm.opensdk.openapi.WXAPIFactory
+import com.tencent.mm.opensdk.utils.ILog
+import com.tencent.mm.opensdk.utils.Log as WxLog
 import expo.modules.kotlin.Promise
 
 private const val FOREGROUND_RECOVERY_DELAY_MS = 2_500L
+private const val WECHAT_PACKAGE_NAME = "com.tencent.mm"
 
 data class WechatPayRequest(
   val appId: String,
@@ -28,6 +33,41 @@ data class WechatPayRequest(
 object WechatPayBridge {
   private val mainHandler = Handler(Looper.getMainLooper())
   private var pendingPay: PendingPay? = null
+  @Volatile private var sdkLogsSilenced = false
+
+  private val noOpWxLog = object : ILog {
+    override fun v(tag: String?, msg: String?) = Unit
+    override fun d(tag: String?, msg: String?) = Unit
+    override fun i(tag: String?, msg: String?) = Unit
+    override fun w(tag: String?, msg: String?) = Unit
+    override fun e(tag: String?, msg: String?) = Unit
+  }
+
+  private fun silenceSdkLogs() {
+    if (sdkLogsSilenced) return
+    synchronized(this) {
+      if (sdkLogsSilenced) return
+      // OpenSDK logs appId inside WXAPIFactory.createWXAPI() and registerApp().
+      WxLog.setLogImpl(noOpWxLog)
+      sdkLogsSilenced = true
+    }
+  }
+
+  private fun isWechatPackageInstalled(context: Context): Boolean =
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.packageManager.getPackageInfo(
+          WECHAT_PACKAGE_NAME,
+          PackageManager.PackageInfoFlags.of(0)
+        )
+      } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(WECHAT_PACKAGE_NAME, 0)
+      }
+      true
+    } catch (_: PackageManager.NameNotFoundException) {
+      false
+    }
 
   private class PendingPay(val appId: String, val promise: Promise) {
     var launched = false
@@ -50,10 +90,15 @@ object WechatPayBridge {
     }
   }
 
-  fun isWechatInstalled(context: Context, appId: String, promise: Promise) {
+  fun isWechatInstalled(context: Context, appId: String?, promise: Promise) {
     val appContext = context.applicationContext
     mainHandler.post {
       try {
+        if (appId.isNullOrBlank()) {
+          promise.resolve(isWechatPackageInstalled(appContext))
+          return@post
+        }
+        silenceSdkLogs()
         val api = WXAPIFactory.createWXAPI(appContext, appId, true)
         promise.resolve(api.isWXAppInstalled)
       } catch (_: Throwable) {
@@ -71,6 +116,7 @@ object WechatPayBridge {
       }
 
       try {
+        silenceSdkLogs()
         val api = WXAPIFactory.createWXAPI(appContext, request.appId, true)
         if (!api.isWXAppInstalled) {
           promise.resolve(mapOf("status" to "not_installed"))
@@ -114,6 +160,7 @@ object WechatPayBridge {
       val activeAppId = pendingPay?.appId ?: return@Runnable
       if (intent == null) return@Runnable
       try {
+        silenceSdkLogs()
         val api = WXAPIFactory.createWXAPI(appContext, activeAppId, true)
         api.handleIntent(intent, eventHandler)
       } catch (_: Throwable) {

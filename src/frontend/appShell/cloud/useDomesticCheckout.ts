@@ -201,8 +201,14 @@ export function useDomesticCheckout({
       targetScopeKey: string;
     },
   ): Promise<RunOutcome> {
-    if (result.status === 'opened' || result.status === 'sdk_succeeded') {
-      if (getDomesticCheckoutDriver(method).triggerReturnCheckOnSdkReturn) {
+    if (
+      result.status === 'opened' ||
+      result.status === 'sdk_succeeded' ||
+      (result.status === 'cancelled' &&
+        result.purchase &&
+        getDomesticCheckoutDriver(method).triggerReturnCheckOnSdkReturn)
+    ) {
+      if (getDomesticCheckoutDriver(method).triggerReturnCheckOnSdkReturn && result.purchase) {
         onSdkReturned?.(method, result.purchase, selection);
       }
       return { kind: 'clear' };

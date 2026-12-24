@@ -43,7 +43,9 @@ export type DomesticReturnCheckResult<
   | { status: 'already_active'; reason?: string }
   | { status: 'awaiting_payment'; purchase: TPurchase }
   | { status: 'verification_pending'; purchase: TPurchase }
-  | { status: 'closed' }
+  | { status: 'closed'; code?: string }
+  | { status: 'review'; code?: string }
+  | { status: 'revoked'; code?: string }
   | { status: 'failed'; code?: string }
 >;
 
@@ -742,6 +744,9 @@ export function createDomesticCheckoutController<
       return { status: 'failed' };
     }
 
+    const precheck = await driver.checkBeforeCreate?.({ signal, logFailure });
+    if (precheck) return precheck;
+
     try {
       const purchase = await endpoints.createPurchase(
         driver.buildCreatePurchaseInput({ planId, quote, flowId }),
@@ -778,8 +783,7 @@ export function createDomesticCheckoutController<
     signal?: AbortSignal;
   }): Promise<DomesticReturnCheckResult<TPurchase>> {
     signal?.throwIfAborted();
-    const reader = endpoints.checkPurchase ?? endpoints.getPurchase;
-    if (!reader) {
+    if (!endpoints.checkPurchase && !endpoints.getPurchase) {
       logFailure({
         operation: opReturn,
         phase: 'check_return',
@@ -796,9 +800,13 @@ export function createDomesticCheckoutController<
     while (checks < maxChecks) {
       signal?.throwIfAborted();
       checks += 1;
+      const attemptReader =
+        checks === 1 || !driver.returnPollUsesGetAfterCheck
+          ? (endpoints.checkPurchase ?? endpoints.getPurchase)
+          : (endpoints.getPurchase ?? endpoints.checkPurchase);
       let purchase: TPurchase;
       try {
-        purchase = await reader(currentId);
+        purchase = await attemptReader!(currentId);
       } catch (error) {
         signal?.throwIfAborted();
         const http = readDomesticHttpError(error);
@@ -860,11 +868,17 @@ export function createDomesticCheckoutController<
         await refreshAccountState();
         signal?.throwIfAborted();
         const failureCode = driver.getFailureCode(purchase);
-        return failureCode ? { status: 'failed', code: failureCode } : { status: 'failed' };
+        return failureCode ? { status: 'revoked', code: failureCode } : { status: 'revoked' };
+      }
+
+      if (driver.isReviewStatus(purchase.status)) {
+        const failureCode = driver.getFailureCode(purchase);
+        return failureCode ? { status: 'review', code: failureCode } : { status: 'review' };
       }
 
       if (driver.isClosedStatus(purchase.status)) {
-        return { status: 'closed' };
+        const failureCode = driver.getFailureCode(purchase);
+        return failureCode ? { status: 'closed', code: failureCode } : { status: 'closed' };
       }
 
       if (

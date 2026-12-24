@@ -29,6 +29,7 @@ import { storeMethods, storeMocks, storeState } from '../__fixtures__/storeBilli
 import { CloudSubscriptionRoute } from '../CloudSubscriptionRoute';
 import { CloudSubscriptionSheetHost } from '../CloudSubscriptionSheetHost';
 import type { CloudPlanSummary, CloudSubscriptionSummary } from '../cloudSubscriptionSummary';
+import { clearPersistedDomesticReturn } from '../domesticReturnTracker';
 import { resetStoreBillingRuntimeState } from '../storeBillingClient';
 import { SubscriptionSheet } from '../SubscriptionSheet';
 import * as subscriptionSheetStore from '../subscriptionSheetStore';
@@ -293,7 +294,10 @@ beforeAll(async () => {
   });
 });
 
-beforeEach(() => mockCanGoBack.mockReturnValue(true));
+beforeEach(() => {
+  clearPersistedDomesticReturn();
+  mockCanGoBack.mockReturnValue(true);
+});
 
 afterEach(() => {
   act(() => renderer.unmount());
@@ -3791,6 +3795,84 @@ test('allows choosing between Alipay and WeChat Pay on Android APK and completes
     label: en['cloud.billing.purchaseSuccess'],
     variant: 'success',
   });
+});
+
+test('triggers server-side WeChat verification even when SDK returns cancelled', async () => {
+  const { checkWechatPurchase, nativeWechatPay } = setupWechatHost({ withAlipay: false });
+  jest.mocked(nativeWechatPay.pay).mockResolvedValueOnce({ status: 'cancelled' });
+  checkWechatPurchase.mockImplementationOnce(async () => {
+    mockSnapshot = {
+      ...mockSnapshot,
+      account: {
+        ...mockSnapshot.account!,
+        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
+      },
+    };
+    return { ...wechatPurchase, status: 'paid' };
+  });
+
+  const root = await renderHost();
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'wechat-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'wechat-checkout-confirm' }).props.onPress());
+
+  expect(checkWechatPurchase).toHaveBeenCalledWith('wx-purchase-1');
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: en['cloud.billing.purchaseSuccess'],
+    variant: 'success',
+  });
+});
+
+test('preserves Alipay web pending_purchase_id resume when wechat_app and alipay_web coexist', async () => {
+  setupWechatHost({ withAlipay: false });
+  const createWebCheckout = jest.fn(async () => ({
+    url: 'https://cloud.example/resume-web',
+    provider: 'alipay_web',
+  }));
+  Object.assign(mockStore.cloud, { createWebCheckout });
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          purchase_available: false,
+          pending_purchase_id: pendingOrderUuid,
+        },
+      ],
+      entitlements: [],
+    },
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-apk',
+        region: 'cn',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          { method: 'wechat_app', provider: 'wechat', available_for_session: true },
+          { method: 'alipay_web', provider: 'alipay', available_for_session: true },
+        ],
+      },
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe(en['cloud.alipay.resumeOrder']);
+  expect(primary.props.disabled).toBe(false);
+  expect(root.findAllByProps({ testID: 'subscription-payment-method-selector' })).toHaveLength(0);
+
+  await act(async () => primary.props.onPress());
+  expect(createWebCheckout).toHaveBeenCalledWith('plus');
+  expect(openSystemBrowserUrl).toHaveBeenCalledWith('https://cloud.example/resume-web');
 });
 
 test('omits payment switcher when only WeChat Pay is available', async () => {

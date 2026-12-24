@@ -19,7 +19,7 @@ export type WechatPayNativeResult =
 
 export type NativeWechatPay = {
   readonly apiVersion: number;
-  isWechatInstalled(appId: string): Promise<boolean>;
+  isWechatInstalled(appId?: string | null): Promise<boolean>;
   pay(input: WechatPayRequest): Promise<WechatPayNativeResult>;
 };
 
