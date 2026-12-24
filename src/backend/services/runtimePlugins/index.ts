@@ -2,6 +2,13 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
+import {
+  RuntimePluginError,
+  type RuntimeSelection,
+  type RuntimeInstallProgress,
+  type RuntimePluginsModule,
+} from '@/shared/contracts/runtimePlugins';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import {
@@ -9,15 +16,11 @@ import {
   RuntimeAssetSchema,
   RuntimePluginPinSchema,
   type RuntimeAsset,
-  type RuntimePluginPin,
 } from './catalog';
 import { getRuntimeDevice, type Installation, type RuntimePluginEngine } from './device';
-import {
-  createRuntimeDownloads,
-  type RuntimeDownloadOptions,
-  type RuntimeDownloadProgress,
-} from './downloads';
+import { createRuntimeDownloads, type RuntimeDownloadOptions } from './downloads';
 import { publishInstallation, readInstallation } from './installation';
+import { describeRelease, pluginFailure } from './workflow';
 
 export {
   planRuntimePlugins,
@@ -31,28 +34,67 @@ export {
 
 export type { RuntimePluginEngine } from './device';
 
-export function createDeviceRuntimePlugins(getRegion: RuntimeDownloadOptions['getRegion']) {
+export function createRuntimePluginsModule(options: {
+  getRegion: RuntimeDownloadOptions['getRegion'];
+  assertWritable(): void;
+}) {
   const device = getRuntimeDevice();
-  if (!device) return null;
-  return {
-    catalogs: device.catalogs.map(({ sha256 }) => sha256),
-    runtime: createRuntimePlugins({ ...device, getRegion }),
-  };
-}
+  const runtime = device ? createRuntimePlugins({ ...device, getRegion: options.getRegion }) : null;
+  let stopped = false;
 
-export type RuntimeSelection = { catalog: string; plugins: readonly RuntimePluginPin[] };
-
-export type RuntimeInstallProgress =
-  | { status: 'preparing' | 'probing' }
-  | (RuntimeDownloadProgress & { name: string });
-
-export class RuntimeInstallError extends Error {
-  constructor(
-    readonly code: 'untrusted-catalog' | 'missing-catalog' | 'disk-space' | 'probe' | 'not-ready',
-  ) {
-    super(code);
-    this.name = 'RuntimeInstallError';
+  async function call<T>(
+    signal: AbortSignal,
+    writes: boolean,
+    operation: (owner: NonNullable<typeof runtime>) => Promise<T>,
+  ): Promise<T> {
+    signal.throwIfAborted();
+    if (!runtime || stopped) throw new RuntimePluginError('unavailable');
+    try {
+      if (writes) options.assertWritable();
+      return await operation(runtime);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (stopped) throw new RuntimePluginError('unavailable');
+      throw pluginFailure(error);
+    }
   }
+
+  const module: RuntimePluginsModule = {
+    availability: () =>
+      device && !stopped
+        ? { status: 'supported', catalogs: device.catalogs.map(({ sha256 }) => sha256) }
+        : { status: 'unavailable' },
+    readCatalog(digest, mode, signal) {
+      return call(signal, mode === 'download', async (owner) => {
+        if (mode !== 'download' && mode !== 'offline') throw new RuntimePluginError('invalid');
+        const catalog = await owner.readCatalog(digest, mode, signal);
+        return catalog.releases.map(describeRelease);
+      });
+    },
+    preview: (selection, signal) =>
+      call(signal, false, (owner) => owner.preview(selection, signal)),
+    install(selection, signal, progress) {
+      // A departing page must not turn an observer error into a mirror failure for every caller.
+      let listener = progress;
+      const report = (event: RuntimeInstallProgress) => {
+        try {
+          listener?.(event);
+        } catch {
+          listener = undefined;
+          loggerService.withContext('RuntimePlugins').warn('Detached a failing progress listener');
+        }
+      };
+      return call(signal, true, (owner) => owner.install(selection, signal, report));
+    },
+  };
+  return {
+    module,
+    busy: () => runtime?.busy() ?? false,
+    async dispose() {
+      stopped = true;
+      await runtime?.dispose();
+    },
+  };
 }
 
 /** Create once per supported storage generation. Merely creating the owner performs no I/O. */
@@ -87,9 +129,9 @@ export function createRuntimePlugins(
 
   async function catalog(digest: string, mode: 'download' | 'offline', signal: AbortSignal) {
     const pin = pins.find((entry) => entry.sha256 === digest);
-    if (!pin) throw new RuntimeInstallError('untrusted-catalog');
+    if (!pin) throw new RuntimePluginError('untrusted-catalog');
     const result = await downloads.readCatalog(pin, mode, signal);
-    if (!result) throw new RuntimeInstallError('missing-catalog');
+    if (!result) throw new RuntimePluginError('missing-catalog');
     return result;
   }
 
@@ -148,7 +190,7 @@ export function createRuntimePlugins(
       signal.throwIfAborted();
       if (current.status === 'ready') return key;
       if (plan.extraDiskBytes && (await FileSystem.getFreeDiskStorageAsync()) < plan.extraDiskBytes)
-        throw new RuntimeInstallError('disk-space');
+        throw new RuntimePluginError('disk-space');
       signal.throwIfAborted();
       await publishInstallation(
         directory,
@@ -167,7 +209,7 @@ export function createRuntimePlugins(
             codes.length !== releases.reduce((total, item) => total + item.checks.length, 0) ||
             Array.from(codes).some((code) => code !== 0)
           )
-            throw new RuntimeInstallError('probe');
+            throw new RuntimePluginError('probe');
         },
         signal,
       );
@@ -178,6 +220,7 @@ export function createRuntimePlugins(
   }
 
   return {
+    busy: () => pending.size > 0,
     readCatalog(digest: string, mode: 'offline' | 'download', signal: AbortSignal) {
       return run(signal, (linked) => catalog(digest, mode, linked));
     },
@@ -206,8 +249,7 @@ export function createRuntimePlugins(
     open(selection: RuntimeSelection, signal: AbortSignal): Promise<Installation> {
       return run(signal, async (linked) => {
         const { plan, objects, installed, missingBytes } = await inspect(selection, linked);
-        if (missingBytes || installed.status !== 'ready')
-          throw new RuntimeInstallError('not-ready');
+        if (missingBytes || installed.status !== 'ready') throw new RuntimePluginError('not-ready');
         return { key: plan.key, releases: plan.releases, objects, systemImage: installed.path };
       });
     },

@@ -89,6 +89,10 @@ const mockRemoteAgent = {
 };
 const mockDesktopConnections = { kind: 'desktop-connections' };
 const mockBrowser = { kind: 'browser' };
+const mockGetWorkspaceRunner = jest.fn(() => null);
+jest.mock('../../../../modules/workspace-runner', () => ({
+  getWorkspaceRunner: () => mockGetWorkspaceRunner(),
+}));
 const mockSsh = { kind: 'ssh', hasPendingStorageWork: () => false };
 const mockDiagnostics = { kind: 'diagnostics' };
 const mockJobRuntime = { kind: 'job-runtime', hasPendingStorageWork: () => false };
@@ -396,6 +400,7 @@ describe('createAppBootstrapRuntime', () => {
         { id: 'miniApps', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'skills', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'painting', backup: 'tracked', dispose: 'none' },
+        { id: 'runtimePlugins', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'voice', backup: 'none', dispose: 'beforeHost' },
         { id: 'appUpdate', backup: 'none', dispose: 'beforeHost' },
         { id: 'notifications', backup: 'none', dispose: 'beforeHost' },
@@ -412,6 +417,20 @@ describe('createAppBootstrapRuntime', () => {
     }
     expect(mockConversationImportConstructor).not.toHaveBeenCalled();
     expect(mockDisposeConversationImport).not.toHaveBeenCalled();
+    expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
+  });
+
+  test('only an explicit runtime query looks up the optional device binding', async () => {
+    const runtime = createRuntimeWithRealComposition();
+    try {
+      const plugins = runtime.backend.runtimePlugins;
+      expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
+      expect(plugins.availability()).toEqual({ status: 'unavailable' });
+      expect(mockGetWorkspaceRunner).toHaveBeenCalledTimes(1);
+      expect(mockRegion.getRegion).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose();
+    }
   });
 
   test('real backend composition blocks backup on tracked module work and drains dispose before uninstall', async () => {
