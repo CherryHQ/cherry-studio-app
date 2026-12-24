@@ -19,7 +19,7 @@ test('keeps screenshots opt-in and restricts the tool to image models', async ()
   browser.capture.mockResolvedValueOnce('pixels');
   const result = await capture.execute({ ...call, input: { purpose: 'Check layout' } });
   expect(result.modelImages).toEqual([{ data: 'pixels', mediaType: 'image/jpeg' }]);
-  expect(result.value).toEqual({ status: 'captured' });
+  expect(result.value).toEqual({ status: 'captured', site: '' });
 });
 test('opening a page offers the next authorized command without leaking page data into instructions', async () => {
   const [open, use, capture] = createBrowserTools(browser, 'chat', true);
