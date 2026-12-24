@@ -9,7 +9,7 @@ import {
   useModelSettingSelections,
 } from '@/frontend/components/ModelPicker';
 import { areAllSelected } from '@/frontend/components/Selection';
-import { useMutation } from '@/frontend/data';
+import { useRemoveModels } from '@/frontend/data/providers/useCatalogMutations';
 import { MODELS_DELETE_MAX_IDS } from '@/shared/data/api/schemas/models';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
@@ -24,7 +24,7 @@ export function useProviderModelManagement(
   const { toast } = useToast();
   const router = useRouter();
   const { selections } = useModelSettingSelections();
-  const deletion = useMutation('DELETE', '/models');
+  const removeModels = useRemoveModels();
   const deleting = useRef(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [selection, setSelection] = useState<ReadonlySet<UniqueModelId> | null>(null);
@@ -100,8 +100,7 @@ export function useProviderModelManagement(
         if (deleting.current) return;
         deleting.current = true;
         setIsDeleting(true);
-        void deletion
-          .trigger({ query: { ids: targets.map((model) => model.id) } })
+        void removeModels(targets.map((model) => model.id))
           .then(() => {
             setSelection(null);
             toast.show({

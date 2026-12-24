@@ -2,7 +2,7 @@ import { useToast } from '@cherrystudio/ui/components';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useMutation } from '@/frontend/data';
+import { useUpdateModel } from '@/frontend/data/providers/useCatalogMutations';
 import type { Model } from '@/shared/data/types/model';
 
 import {
@@ -13,8 +13,7 @@ import {
 export function useProviderModelEndpointUpdate() {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const updateMutation = useMutation('PATCH', '/models/:uniqueModelId*');
-  const updateModel = updateMutation.trigger;
+  const { updateModel } = useUpdateModel();
   const [updatingModelId, setUpdatingModelId] = useState<string>();
 
   const updateEndpoint = useCallback(
@@ -25,11 +24,8 @@ export function useProviderModelEndpointUpdate() {
 
       setUpdatingModelId(model.id);
       try {
-        await updateModel({
-          body: {
-            endpointTypes: selection === PROVIDER_DEFAULT_ENDPOINT_SELECTION ? [] : [selection],
-          },
-          params: { uniqueModelId: model.id },
+        await updateModel(model.id, {
+          endpointTypes: selection === PROVIDER_DEFAULT_ENDPOINT_SELECTION ? [] : [selection],
         });
         return true;
       } catch {

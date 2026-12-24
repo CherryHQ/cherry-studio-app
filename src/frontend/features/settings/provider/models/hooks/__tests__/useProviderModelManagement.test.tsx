@@ -33,7 +33,9 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@/frontend/components/Selection', () =>
   jest.requireActual('@/frontend/components/Selection/selection'),
 );
-jest.mock('@/frontend/data', () => ({ useMutation: () => ({ trigger: mockDelete }) }));
+jest.mock('@/frontend/data/hooks/useDataApi', () => ({
+  useMutation: () => ({ trigger: mockDelete }),
+}));
 jest.mock('@/frontend/components/ModelPicker', () => ({
   MODEL_SETTING_KINDS: ['default', 'translate', 'painting', 'naming'],
   MODEL_SETTING_KIND_TITLE_KEYS: { default: 'Default', naming: 'Naming' },

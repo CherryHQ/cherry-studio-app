@@ -68,20 +68,9 @@ function OnboardingModelSelection({ providerId }: { providerId?: string }) {
     if (!canStart || isBusy || data.isLoading || data.error) return;
     Keyboard.dismiss();
     if (selectionMode === 'manual' && data.provider) {
-      const existing = data.localModels.find(
-        (model) => model.providerId === providerId && model.modelId === manualId.trim(),
-      );
-      void complete(
-        existing
-          ? { kind: 'catalog', model: existing, isLocal: true }
-          : { kind: 'manual', modelId: manualId.trim(), provider: data.provider },
-      );
+      void complete({ kind: 'manual', modelId: manualId.trim(), providerId: data.provider.id });
     } else if (selectedModel) {
-      void complete({
-        kind: 'catalog',
-        model: selectedModel,
-        isLocal: data.localModels.some((model) => model.id === selectedModel.id),
-      });
+      void complete({ kind: 'catalog', model: selectedModel });
     }
   };
 

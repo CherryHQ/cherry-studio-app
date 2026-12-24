@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
-import { useMutation } from '@/frontend/data';
+import { useCreateProvider } from '@/frontend/data/providers/useCatalogMutations';
 import { useProviderAvatarActions } from '@/frontend/hooks/useProviderAvatar';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 
@@ -34,7 +34,7 @@ export function useNewProviderConfiguration() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const providerAvatars = useProviderAvatarActions();
-  const createProviderMutation = useMutation('POST', '/providers');
+  const createProvider = useCreateProvider();
   const [isCreating, setIsCreating] = useState(false);
   const draft = useProviderConfigurationDraft({
     createInitialValues: createEmptyProviderConfigurationValues,
@@ -130,16 +130,14 @@ export function useNewProviderConfiguration() {
         preferredChatEndpoint: state.defaultChatEndpoint,
       });
       const apiKeys = normalizeApiKeyEntries(state.apiKeys);
-      await createProviderMutation.trigger({
-        body: {
-          apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
-          authConfig: { type: 'api-key' },
-          defaultChatEndpoint,
-          endpointConfigs,
-          ...(state.logoKey ? { logoKey: state.logoKey } : {}),
-          name: providerName,
-          providerId,
-        },
+      await createProvider({
+        apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
+        authConfig: { type: 'api-key' },
+        defaultChatEndpoint,
+        endpointConfigs,
+        ...(state.logoKey ? { logoKey: state.logoKey } : {}),
+        name: providerName,
+        providerId,
       });
       // The provider exists now; a lost avatar must not send the user back to create it twice.
       if (state.avatarUri) {
