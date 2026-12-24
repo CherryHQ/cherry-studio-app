@@ -144,7 +144,6 @@ export type DomesticCheckoutDriver<
   testIdPrefix: 'alipay-checkout' | 'wechat-checkout';
   supportsPendingOrderResumeOnPlan: boolean;
   keepPendingOnPanelHide: boolean;
-  persistPendingReturn: boolean;
   returnPollUsesGetAfterCheck: boolean;
   errorCodes: Readonly<{
     purchaseConflict: string;
@@ -342,7 +341,6 @@ export function createAlipayCheckoutDriver({
     testIdPrefix: 'alipay-checkout',
     supportsPendingOrderResumeOnPlan: true,
     keepPendingOnPanelHide: true,
-    persistPendingReturn: false,
     returnPollUsesGetAfterCheck: false,
     errorCodes: {
       purchaseConflict: 'ALIPAY_PURCHASE_CONFLICT',
@@ -457,7 +455,6 @@ export function createWechatCheckoutDriver({
     testIdPrefix: 'wechat-checkout',
     supportsPendingOrderResumeOnPlan: true,
     keepPendingOnPanelHide: true,
-    persistPendingReturn: true,
     returnPollUsesGetAfterCheck: true,
     errorCodes: {
       purchaseConflict: 'WECHAT_PURCHASE_CONFLICT',

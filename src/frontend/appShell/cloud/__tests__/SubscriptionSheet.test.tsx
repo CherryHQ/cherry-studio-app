@@ -29,7 +29,6 @@ import { storeMethods, storeMocks, storeState } from '../__fixtures__/storeBilli
 import { CloudSubscriptionRoute } from '../CloudSubscriptionRoute';
 import { CloudSubscriptionSheetHost } from '../CloudSubscriptionSheetHost';
 import type { CloudPlanSummary, CloudSubscriptionSummary } from '../cloudSubscriptionSummary';
-import { clearPersistedDomesticReturn } from '../domesticReturnTracker';
 import { resetStoreBillingRuntimeState } from '../storeBillingClient';
 import { SubscriptionSheet } from '../SubscriptionSheet';
 import * as subscriptionSheetStore from '../subscriptionSheetStore';
@@ -295,7 +294,6 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  clearPersistedDomesticReturn();
   mockCanGoBack.mockReturnValue(true);
 });
 

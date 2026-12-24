@@ -305,8 +305,6 @@ function CloudSubscriptionBillingBridgeHost({
     [cloud],
   );
   const { isEnterprise, isSignedIn } = account;
-  const isRestoring = account.isRestoringSession || account.isRestoringCommunitySession;
-  const isSubscribed = getActiveCloudEntitlements(state).length > 0;
   const apiOrigin = state.apiOrigin;
   const { distributionChannel, storeChannel } = resolveCloudBillingResolution({
     platform: Platform.OS,
@@ -333,9 +331,7 @@ function CloudSubscriptionBillingBridgeHost({
       toast,
     };
     if (isEnterprise || !isSignedIn) pendingExternalReturnRef.current = null;
-    domesticReturnTracker.clearForScopeChange(apiOrigin, accountId, isSignedIn && !isEnterprise, {
-      restoring: isRestoring,
-    });
+    domesticReturnTracker.clearForScopeChange(apiOrigin, accountId, isSignedIn && !isEnterprise);
   }, [
     accountId,
     apiOrigin,
@@ -343,40 +339,11 @@ function CloudSubscriptionBillingBridgeHost({
     distributionChannel,
     domesticReturnTracker,
     isEnterprise,
-    isRestoring,
     isSignedIn,
     pendingExternalReturnRef,
     t,
     toast,
   ]);
-
-  const checkRestoredReturn = useEffectEvent(() => {
-    if (!isSignedIn || isEnterprise || isRestoring || !apiOrigin || !accountId || isSubscribed) {
-      return;
-    }
-    const restored = domesticReturnTracker.restoreForScope({
-      apiOrigin,
-      accountId,
-      showPanel: getSubscriptionSheetState().open,
-    });
-    if (restored?.leftForeground) {
-      domesticReturnTracker.checkNow({
-        cloud,
-        onOutcome: (outcome) => {
-          const latest = foregroundContext.current;
-          showDomesticReturnOutcomeFeedback(outcome, {
-            cloud: latest.cloud,
-            t: latest.t,
-            toast: latest.toast,
-          });
-        },
-      });
-    }
-  });
-
-  useEffect(() => {
-    checkRestoredReturn();
-  }, [accountId, apiOrigin, isEnterprise, isRestoring, isSignedIn, isSubscribed]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (appState) => {
@@ -892,27 +859,6 @@ function CloudSubscriptionSheetContent({
     }
   }, [cloud, hideUpgradeSheet, isEnterprise, isSignedIn, sheet.open]);
 
-  const checkRestoredSheetReturn = useEffectEvent(() => {
-    if (!sheet.open || !domesticOrigin || !accountId || isEnterprise || summary.isSubscribed) {
-      return;
-    }
-    const restored = domesticReturnTracker.restoreForScope({
-      apiOrigin: domesticOrigin,
-      accountId,
-      showPanel: true,
-    });
-    if (restored?.leftForeground) {
-      domesticReturnTracker.checkNow({
-        cloud,
-        onOutcome: (outcome) => showDomesticReturnOutcomeFeedback(outcome, { cloud, t, toast }),
-      });
-    }
-  });
-
-  useEffect(() => {
-    checkRestoredSheetReturn();
-  }, [accountId, domesticOrigin, isEnterprise, sheet.open, summary.isSubscribed]);
-
   const finishSyncing = useEffectEvent(
     (outcome: 'enterprise' | 'signed_out' | 'error' | 'ready') => {
       if (outcome === 'signed_out') clearSubscriptionLoginReturn();
@@ -1202,7 +1148,11 @@ function CloudSubscriptionSheetContent({
             : { status: 'pending' as const };
         }
         if (cancelled.status === 'checking') {
-          if (domesticOrigin && accountId) {
+          if (
+            domesticOrigin &&
+            accountId &&
+            getDomesticCheckoutDriver(pendingMethod).isSignedAwaitingDebit(cancelled.purchase)
+          ) {
             domesticReturnTracker.markLaunched({
               method: pendingMethod,
               apiOrigin: domesticOrigin,
@@ -1216,6 +1166,8 @@ function CloudSubscriptionSheetContent({
               onOutcome: (outcome) =>
                 showDomesticReturnOutcomeFeedback(outcome, { cloud, t, toast }),
             });
+          } else {
+            void (cloud.refreshProvider?.() ?? cloud.refresh('manual')).catch(() => {});
           }
           return { status: 'pending' as const };
         }
@@ -1256,10 +1208,7 @@ function CloudSubscriptionSheetContent({
       tracked.apiOrigin === domesticOrigin &&
       tracked.accountId === accountId &&
       getDomesticCheckoutDriver(tracked.method).keepPendingOnPanelHide &&
-      (tracked.phase === 'waiting' ||
-        tracked.phase === 'checking' ||
-        (getDomesticCheckoutDriver(tracked.method).persistPendingReturn &&
-          tracked.phase === 'pending')),
+      (tracked.phase === 'waiting' || tracked.phase === 'checking'),
     );
     domesticCheckout.dismiss();
     domesticReturnTracker.hidePanel({ keepPending });

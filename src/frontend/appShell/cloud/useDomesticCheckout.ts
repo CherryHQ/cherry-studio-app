@@ -48,8 +48,19 @@ function toQuoteOutcome(
   method: DomesticCheckoutMethod,
   result: DomesticLoadQuoteResult,
   selection: DomesticQuoteSelection,
+  onSdkReturned?: (
+    method: DomesticCheckoutMethod,
+    purchase: DomesticCheckoutPurchase,
+    selection: DomesticQuoteSelection,
+  ) => void,
 ): RunOutcome {
   if (result.status === 'outcome') {
+    if (result.result.status === 'opened') {
+      if (result.result.checkImmediately) {
+        onSdkReturned?.(method, result.result.purchase, selection);
+      }
+      return { kind: 'clear' };
+    }
     return { kind: 'done', result: result.result };
   }
   if (result.status === 'resume') {
@@ -217,12 +228,12 @@ export function useDomesticCheckout({
       clearReturnPending?.();
       onResult(method, result);
       setState({ scopeKey: targetScopeKey, busy: true, view: { type: 'loading', method } });
-      const reloaded = await createScopedController(method).loadQuote(selection.planId, {
+      const reloaded = await createScopedController(method, selection).loadQuote(selection.planId, {
         flowId: selection.flowId,
         signal,
       });
       signal.throwIfAborted();
-      return toQuoteOutcome(method, reloaded, selection);
+      return toQuoteOutcome(method, reloaded, selection, onSdkReturned);
     }
     if (result.status === 'paid' || result.status === 'already_active') {
       clearReturnPending?.();
@@ -240,12 +251,12 @@ export function useDomesticCheckout({
   function begin(method: DomesticCheckoutMethod, selection: DomesticQuoteSelection) {
     if (!canStartMethod(method)) return;
     run(method, { type: 'loading', method }, async (signal) => {
-      const result = await createScopedController(method).loadQuote(selection.planId, {
+      const result = await createScopedController(method, selection).loadQuote(selection.planId, {
         flowId: selection.flowId,
         signal,
       });
       signal.throwIfAborted();
-      return toQuoteOutcome(method, result, selection);
+      return toQuoteOutcome(method, result, selection, onSdkReturned);
     });
   }
 

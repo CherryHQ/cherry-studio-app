@@ -896,17 +896,19 @@ export function createDomesticCheckoutController<
     let currentId = purchaseId;
     const visited = new Set<string>([purchaseId]);
     let checks = 0;
+    let checkCompleted = false;
 
     while (checks < maxChecks) {
       signal?.throwIfAborted();
       checks += 1;
-      const attemptReader =
-        checks === 1 || !driver.returnPollUsesGetAfterCheck
-          ? (endpoints.checkPurchase ?? endpoints.getPurchase)
-          : (endpoints.getPurchase ?? endpoints.checkPurchase);
+      const useCheckEndpoint = !checkCompleted || !driver.returnPollUsesGetAfterCheck;
+      const attemptReader = useCheckEndpoint
+        ? (endpoints.checkPurchase ?? endpoints.getPurchase)
+        : (endpoints.getPurchase ?? endpoints.checkPurchase);
       let purchase: TPurchase;
       try {
         purchase = await attemptReader!(currentId);
+        if (useCheckEndpoint) checkCompleted = true;
       } catch (error) {
         signal?.throwIfAborted();
         const http = readDomesticHttpError(error);

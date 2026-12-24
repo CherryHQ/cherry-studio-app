@@ -12,7 +12,7 @@ import {
   hasValidDomesticAgreements as hasValidWechatAgreements,
   readDomesticHttpError as readWechatHttpError,
 } from '../domesticCheckoutController';
-import { createDomesticReturnTracker, type DomesticReturnStorage } from '../domesticReturnTracker';
+import { createDomesticReturnTracker } from '../domesticReturnTracker';
 
 const flowId = 'c087cbbc-6d64-422b-9cf3-52089d3c1d0b';
 const retryFlowId = '11111111-2222-4333-8444-555555555555';
@@ -261,12 +261,14 @@ test('handles quote expiry, 202 polling, resume refresh, return verification, ca
   expect(sleep).not.toHaveBeenCalled();
   expect(cloud.refreshProvider).toHaveBeenCalledTimes(1);
 
-  // Signed awaiting_sign polls GET until paid
+  // Signed awaiting_sign retries POST /check on transient failure before switching to GET polling (Codex #4)
   sleep.mockClear();
   cloud.checkWechatPurchase.mockClear();
   cloud.getWechatPurchase.mockClear();
   cloud.refreshProvider.mockClear();
-  cloud.checkWechatPurchase.mockResolvedValueOnce({ ...withoutEntrust, signed: true });
+  cloud.checkWechatPurchase
+    .mockRejectedValueOnce({ code: 'NETWORK_ERROR' })
+    .mockResolvedValueOnce({ ...withoutEntrust, signed: true });
   cloud.getWechatPurchase.mockResolvedValueOnce({
     ...withoutEntrust,
     signed: true,
@@ -275,9 +277,9 @@ test('handles quote expiry, 202 polling, resume refresh, return verification, ca
   await expect(
     controller.checkPurchaseOnReturn({ purchaseId: purchase.id, planId: 'plus' }),
   ).resolves.toEqual({ status: 'paid' });
-  expect(cloud.checkWechatPurchase).toHaveBeenCalledTimes(1);
+  expect(cloud.checkWechatPurchase).toHaveBeenCalledTimes(2);
   expect(cloud.getWechatPurchase).toHaveBeenCalledTimes(1);
-  expect(sleep).toHaveBeenCalledTimes(1);
+  expect(sleep).toHaveBeenCalledTimes(2);
   expect(cloud.refreshProvider).toHaveBeenCalledTimes(1);
 
   // Terminal outcomes: closed (failed + ended), review, revoked
@@ -446,54 +448,10 @@ test('handles quote expiry, 202 polling, resume refresh, return verification, ca
   expect(cloud.cancelWechatPurchase).toHaveBeenCalledWith('old-entrust');
 });
 
-test('persists minimal non-secret pending WeChat order and clears it on terminal statuses', async () => {
-  const store = new Map<string, string>();
-  const storage: DomesticReturnStorage = {
-    getString: (key) => store.get(key),
-    set: (key, value) => {
-      store.set(key, value);
-    },
-    remove: (key) => {
-      store.delete(key);
-    },
-  };
-
-  const trackerA = createDomesticReturnTracker({ storage });
-  trackerA.markLaunched({
-    method: 'wechat_app',
-    apiOrigin: 'https://cloud.example',
-    accountId: 'acc-1',
-    planId: 'plus',
-    planTitle: 'Cherry Plus',
-    purchase,
-  });
-
-  const persistedRaw = [...store.values()].join('');
-  expect(persistedRaw).toContain(purchase.id);
-  for (const secret of [
-    'app_entrust',
-    appEntrust.appid,
-    appEntrust.pre_entrustweb_id,
-    appEntrust.miniprogram_path,
-  ]) {
-    expect(persistedRaw).not.toContain(secret);
-  }
-
-  // Fresh tracker simulates process recreation; restoring=true must NOT wipe persisted record
-  const trackerB = createDomesticReturnTracker({ storage });
-  trackerB.clearForScopeChange(undefined, undefined, false, { restoring: true });
-  expect(store.size).toBe(1);
-
-  const restored = trackerB.restoreForScope({
-    apiOrigin: 'https://cloud.example',
-    accountId: 'acc-1',
-    showPanel: true,
-  });
-  expect(restored?.leftForeground).toBe(true);
-  expect(restored?.purchase).toMatchObject({ id: purchase.id, status: 'pending' });
-
+test('tracks pending WeChat order in memory only and clears it on terminal statuses', async () => {
+  const tracker = createDomesticReturnTracker();
   for (const terminalStatus of ['review', 'revoked', 'failed'] as const) {
-    trackerB.markLaunched({
+    tracker.markLaunched({
       method: 'wechat_app',
       apiOrigin: 'https://cloud.example',
       accountId: 'acc-1',
@@ -510,11 +468,10 @@ test('persists minimal non-secret pending WeChat order and clears it on terminal
       failure_code: `CODE_${terminalStatus.toUpperCase()}`,
     });
     const onOutcome = jest.fn();
-    trackerB.checkNow({ cloud, onOutcome });
+    tracker.checkNow({ cloud, onOutcome });
     await Promise.resolve();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(trackerB.getSnapshot()).toBeUndefined();
-    expect(store.size).toBe(0);
+    expect(tracker.getSnapshot()).toBeUndefined();
     expect(onOutcome).toHaveBeenCalledWith({
       method: 'wechat_app',
       status: terminalStatus === 'failed' ? 'closed' : terminalStatus,
