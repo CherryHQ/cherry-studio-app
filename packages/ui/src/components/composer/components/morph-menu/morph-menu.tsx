@@ -28,8 +28,9 @@ import {
   menuSlideDistance,
 } from '../../../menu/menu-motion';
 import { KeyboardMenuOverlay } from '../../../menu/menu-overlay';
-import { MenuPanel, useMenuPanelRadius } from '../../../menu/menu-panel';
+import { MenuPanel } from '../../../menu/menu-panel';
 import { MenuRow } from '../../../menu/menu-row';
+import { useMenuSurfaceRadius } from '../../../menu/menu-surface';
 import type { MenuAnchor } from '../../../menu/menu.types';
 import { useMenuMotion } from '../../../menu/use-menu-motion';
 import { useMenuState } from '../../../menu/use-menu-state';
@@ -95,7 +96,7 @@ function MorphMenuRoot({
   const triggerRef = providedTriggerRef ?? fallbackTriggerRef;
   const { anchor, close, finishClose, isOpen, open } = useMenuState(triggerRef);
   const { progress, isVisible } = useMenuMotion(isOpen);
-  const cornerRadius = useMenuPanelRadius();
+  const cornerRadius = useMenuSurfaceRadius();
   const panelHeight = useSharedValue(fallbackPanelHeight);
   const panelWidth = useSharedValue(minPanelWidth);
   const footprintRef = useAnimatedRef<ViewInstance>();

@@ -2,16 +2,10 @@ import type { ComponentProps, ReactNode } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
 import { ScrollView } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
-import { useResolveClassNames } from 'uniwind';
 
 import { pressSurface } from '../../utils/press-surface';
 import { menuRestingScale, menuSlideDistance } from './menu-motion';
 import { MenuSurface } from './menu-surface';
-
-export function useMenuPanelRadius() {
-  const { borderRadius } = useResolveClassNames('rounded-4xl');
-  return typeof borderRadius === 'number' ? borderRadius : pressSurface.menu.outerRadiusPx;
-}
 
 /** Shared surface and content motion; the trigger owner positions and clips it. */
 export function MenuPanel({
