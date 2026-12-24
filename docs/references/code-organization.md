@@ -42,8 +42,8 @@ parent page instead of flattening them into domain-like siblings.
 - Keep page-private components, hooks, context, utilities, and tests inside that page tree.
 - Put a shared component family under `src/frontend/components/<Family>` only after a second
   independent page owner appears.
-- Put a large backend capability under `src/backend/services/<name>`.
-- Keep one persistence service in `src/backend/data/services`; keep a small helper in the nearest
+- Put each backend capability under `src/backend/services/<name>`.
+- Keep one persistence service in `src/backend/data/services/<name>/index.ts`; keep a small helper in the nearest
   owning `utils` directory.
 - App Shell modules may be app-wide with one direct consumer when they expose a stable boundary and
   document that ownership under `src/frontend/appShell`.
@@ -75,12 +75,22 @@ and [Runtime Ownership](./runtime-ownership.md) for long-lived resources.
 
 ## Expose Deliberate Public Surfaces
 
-- Add `index.ts` only at a boundary consumed by routes, parent pages, sibling modules,
-  or package users.
-- A barrel contains named re-exports only and exposes the smallest interface callers need.
-- A barrel has no JSX and uses `.ts`; Expo's reserved `index.tsx` route files remain route adapters.
-- External callers import the module root. Module internals import their leaf files directly and do
-  not route dependencies back through their own barrel.
+Give an independently callable component, page, service, handler or registry its own directory
+from its first file. The directory names the owner and its import path stays stable as it grows.
+
+- Implement the named page or component in `index.tsx`. Compose private children from
+  `components/<Child>/index.tsx`. Keep hooks, pure helpers, types and tests with their owner.
+- Implement the primary class, factory, contract or registry in `index.ts`. Use an explicit named
+  re-export list when several peers share one public surface. Avoid a second forwarding file for
+  the primary implementation. Never pair two entries or shadow a directory with a sibling file.
+- Register implementations at the owning extension point. Keep one authoritative keyed list,
+  derive membership from it and validate coverage against the protocol. Preserve explicit ordering
+  and deferred loading. Importing an entry must not start services or register side effects.
+- Each level should express ownership, a collection or a required platform boundary. Remove
+  repeated names and pass-through layers. Promote a child to its nearest shared owner when an
+  independent caller needs it. File count and path length do not decide ownership.
+- Import another module through its directory. Inside the module, import its children directly.
+  Never route a dependency back through an ancestor entry, including a type-only dependency.
 - A pure-logic sub-entry may be public when loading the UI root would pull in unrelated native
   dependencies. Declare it in the module README and keep private buckets inaccessible; for example,
   `ModelPicker/badges` exposes model badge rules without loading picker components.

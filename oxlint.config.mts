@@ -822,6 +822,7 @@ export function createOxlintConfig(options?: {
         files: ['src/**/*.{ts,tsx}'],
         excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
         rules: {
+          'cherry-boundaries/unique-module-entry': 'error',
           'cherry-boundaries/no-self-index': ['error', { basePath: projectRoot, resolveRoot }],
         },
       },
@@ -1032,13 +1033,7 @@ export function createOxlintConfig(options?: {
           'cherry-page/no-use-effect': 'error',
         },
       },
-      restrictedImports(['src/shared/**/*.{ts,tsx}'], [sharedLayer]),
-      restrictedImports(
-        [
-          'src/shared/{backgroundActivity,contracts,core,data,featureGuide,notifications,utils}/**/*.{ts,tsx}',
-        ],
-        [sharedLayer, sharedPlatformIndependence],
-      ),
+      restrictedImports(['src/shared/**/*.{ts,tsx}'], [sharedLayer, sharedPlatformIndependence]),
       restrictedImports(
         ['packages/universal/src/**/*.{ts,tsx}'],
         [
