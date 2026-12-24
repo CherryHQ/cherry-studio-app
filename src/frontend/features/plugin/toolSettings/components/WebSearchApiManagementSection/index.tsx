@@ -13,7 +13,7 @@ import type {
   WebSearchProviderOverrides,
 } from '@/shared/data/types/webSearch';
 
-import { WebSearchApiServiceFieldGroup } from '../../apiService/components/WebSearchApiServiceFields';
+import { WebSearchApiServiceFieldGroup } from '../../apiService/components/WebSearchApiServiceFieldGroup';
 import { useWebSearchProviderCheck } from '../../apiService/hooks/useWebSearchProviderCheck';
 import {
   WebSearchApiManagementContext,

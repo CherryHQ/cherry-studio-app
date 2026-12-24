@@ -345,7 +345,13 @@ async function checkPrivateAdapters(targets?: string[]) {
     adapterFamilies.set(familyStem, members);
   }
 
+  const privateEntries = new Set<string>();
   for (const [familyStem, members] of adapterFamilies) {
+    const directory = path.dirname(familyStem);
+    if (path.basename(directory) === path.basename(familyStem)) {
+      privateEntries.add(directory);
+      privateEntries.add(path.join(directory, 'index'));
+    }
     const hasFallback = fileSet.has(`${familyStem}.ts`) || fileSet.has(`${familyStem}.tsx`);
     const hasSharedTypes =
       fileSet.has(`${familyStem}.types.ts`) || fileSet.has(`${familyStem}.types.tsx`);
@@ -379,7 +385,11 @@ async function checkPrivateAdapters(targets?: string[]) {
       if (!specifier.startsWith('.')) continue;
 
       const reexportStem = normalizeModuleStem(path.resolve(path.dirname(file), specifier));
-      if (adapterFamilies.has(reexportStem)) {
+      // Only the family's own entry selects its extensionless platform implementation.
+      // Its parent component can use that entry, but must never publish it.
+      const owner = path.dirname(file);
+      if (privateEntries.has(owner) && specifier === './' + path.basename(owner)) continue;
+      if (adapterFamilies.has(reexportStem) || privateEntries.has(reexportStem)) {
         violations.push(
           `${relativePath}:${line} re-exports private adapter module ${specifier}; export only the shared component contract`,
         );

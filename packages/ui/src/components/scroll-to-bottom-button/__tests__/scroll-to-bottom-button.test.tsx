@@ -14,7 +14,7 @@ jest.mock('../../button/use-button-reduced-motion', () => ({
   useButtonReducedMotion: () => mockReducedMotion,
 }));
 
-jest.mock('../../surface/surface-frame/surface-frame', () => {
+jest.mock('../../surface/surface-frame', () => {
   const React = jest.requireActual('react');
 
   return {

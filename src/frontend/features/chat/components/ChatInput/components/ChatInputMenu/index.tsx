@@ -26,7 +26,7 @@ import { getConnectedChatInputPlugins } from '../../utils/chatInputPlugins';
 import { ChatInputPluginSheet } from '../ChatInputPluginSheet';
 import { ChatInputPromptSheet } from '../ChatInputPromptSheet';
 import { ChatInputSkillSheet } from '../ChatInputSkillSheet';
-import { ChatInputSshSheet } from '../ChatInputSsh';
+import { ChatInputSshSheet } from '../ChatInputSshSheet';
 
 type ToolPanel = 'workspace' | 'plugins' | 'skills' | 'prompts' | 'ssh';
 type ReadyChatTarget = Extract<ReturnType<typeof parseChatRoute>, { status: 'ready' }>['target'];

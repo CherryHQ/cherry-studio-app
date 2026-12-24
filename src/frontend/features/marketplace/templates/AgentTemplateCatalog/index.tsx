@@ -9,7 +9,7 @@ import { useI18n } from '@/frontend/i18n';
 import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
 
 import { MarketplaceList } from '../../components/MarketplaceList';
-import { renderMarketplaceEntry } from '../../components/MarketplaceRow';
+import { renderMarketplaceEntry } from '../../renderMarketplaceEntry';
 import { TEMPLATE_COLLECTION_TITLE_KEYS, templateCollections } from '../templateCategories';
 import { useTemplateEntries } from '../useTemplateEntries';
 

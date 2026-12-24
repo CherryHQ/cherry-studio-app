@@ -10,7 +10,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { FULL_IMAGE_CROP, moveCrop, type CropHandle } from '../crop-geometry';
 import { ImageAnnotationOverlay } from '../image-annotation-overlay';
-import { ImageCropPreview } from '../image-crop-preview/image-crop-preview';
+import { ImageCropPreview } from '../image-crop-preview';
 import type {
   ImageCrop,
   ImageEdit,

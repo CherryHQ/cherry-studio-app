@@ -15,7 +15,7 @@ import {
   useAgentQueuedInputs,
   useAgentSessionExecuting,
 } from '../../../../runtime';
-import { QueuedInputPreview } from '../QueuedInputSheets';
+import { QueuedInputPreview } from '../QueuedInputPreview';
 
 const EMPTY_QUOTE_FIELDS: QuoteFields = {};
 

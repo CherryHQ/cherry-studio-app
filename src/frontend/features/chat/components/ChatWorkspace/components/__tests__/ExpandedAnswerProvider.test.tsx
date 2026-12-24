@@ -11,7 +11,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import type { MessageListItem } from '@/frontend/components/Message';
 
 import { useExpandAnswer } from '../../context/ExpandAnswerContext';
-import { ExpandedAnswerProvider } from '../ExpandedAnswer';
+import { ExpandedAnswerProvider } from '../ExpandedAnswerProvider';
 
 const mockSelectBranch = jest.fn();
 let mockAnswers = new Map<string, MessageListItem>();
@@ -215,7 +215,7 @@ jest.mock('../../context/ChatMessageRowContext', () => ({ useChatMessageRow: () 
 
 jest.mock('../../context/ChatSessionContext', () => ({ useChatSessionId: () => 's1' }));
 
-jest.mock('../../translation/MessageTranslation', () => ({
+jest.mock('../../translation/MessageTranslationContent', () => ({
   MessageTranslationContent: () => null,
 }));
 

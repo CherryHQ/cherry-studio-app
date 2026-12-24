@@ -4,8 +4,8 @@ import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanima
 
 import { useLiquidBackdropId } from '../../../../utils/liquid-backdrop-context';
 import { BackgroundPressArea } from '../../../background-press';
+import { SurfaceFrame } from '../../../surface/surface-frame';
 import { resolveAndroidGlassSurface } from '../../../surface/surface-frame/android-glass-surface';
-import { SurfaceFrame } from '../../../surface/surface-frame/surface-frame';
 import type { ComposerInputHandle, ComposerLabels, ComposerProps } from '../../composer.types';
 import {
   ComposerActionsContext,

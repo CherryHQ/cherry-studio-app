@@ -2,7 +2,7 @@ import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useUniwind } from 'uniwind';
 
-import { BlurBackdrop } from '../../materials';
+import { BlurBackdrop } from '../../../materials';
 import type { EffortBackdropProps } from './effort-backdrop.types';
 
 const blurIntensity = 30;

@@ -5,7 +5,7 @@ import { useResolveClassNames } from 'uniwind';
 import { cn } from '../../../utils';
 import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../../utils/press-surface';
-import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
+import { SurfaceFrame } from '../../surface/surface-frame';
 import type { SurfaceMaterial } from '../../surface/surface.types';
 
 const elevatedContentStyle = {

@@ -1,6 +1,6 @@
 import { cn } from '../../utils';
-import { SurfaceFrame } from './surface-frame/surface-frame';
-import { SurfaceGroupFrame } from './surface-group-frame/surface-group-frame';
+import { SurfaceFrame } from './surface-frame';
+import { SurfaceGroupFrame } from './surface-group-frame';
 import type {
   SurfaceGroupProps,
   SurfaceMaterial,

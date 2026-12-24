@@ -10,7 +10,7 @@ import Animated, {
 import { duration, easing } from '../../../../motion';
 import { BackgroundPressExclusion } from '../../../background-press';
 import { useTactilePress } from '../../../button/use-tactile-press';
-import { SurfaceFrame } from '../../../surface/surface-frame/surface-frame';
+import { SurfaceFrame } from '../../../surface/surface-frame';
 
 export const scrollToBottomButtonSize = 36;
 const SURFACE_CLASS_NAME = 'border border-border bg-card';

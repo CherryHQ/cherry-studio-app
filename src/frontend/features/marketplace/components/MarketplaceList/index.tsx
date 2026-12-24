@@ -2,7 +2,7 @@ import { Catalog, type CatalogListProps } from '@cherrystudio/ui/components';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 
-import { type MarketplaceEntry, renderMarketplaceEntry } from '../MarketplaceRow';
+import { type MarketplaceEntry, renderMarketplaceEntry } from '../../renderMarketplaceEntry';
 
 type MarketplaceListProps = Omit<
   CatalogListProps<MarketplaceEntry>,

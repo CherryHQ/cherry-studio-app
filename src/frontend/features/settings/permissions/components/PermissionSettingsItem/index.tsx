@@ -8,7 +8,7 @@ import {
 import { useI18n } from '@/frontend/i18n';
 import type { PermissionStatuses } from '@/shared/contracts/permissions';
 
-import { PermissionListLeading } from '../PermissionListPresentation/PermissionListPresentation';
+import { PermissionListLeading } from '../PermissionListPresentation';
 
 export function PermissionSettingsItem({
   kind,

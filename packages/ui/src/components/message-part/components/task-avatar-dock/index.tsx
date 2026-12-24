@@ -19,7 +19,7 @@ import { BackgroundPressExclusion } from '../../../background-press';
 import { composerHorizontalScreenInset } from '../../../composer/utils/composer-dock-layout';
 import { ActivityDot } from '../../../progress/activity-dot';
 import { scrollToBottomButtonSize } from '../../../scroll-to-bottom-button';
-import { SurfaceFrame } from '../../../surface/surface-frame/surface-frame';
+import { SurfaceFrame } from '../../../surface/surface-frame';
 import { useTactilePress } from '../../../tactile-pressable';
 import { Glyph } from '../../../typography/glyph';
 

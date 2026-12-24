@@ -4,7 +4,7 @@ import { routeOptions } from '@cherrystudio/ui/layout';
 
 import { useI18n } from '@/frontend/i18n';
 
-import { HeaderActionGroup } from '../../components/HeaderActionGroup/HeaderActionGroup';
+import { HeaderActionGroup } from '../../components/HeaderActionGroup';
 import { MainHeaderAgentLabel, MainHeaderAgentSwitch } from '../MainHeaderAgentLabel';
 import { useMainHeaderActions } from '../useMainHeaderActions';
 import type { MainHeaderViewProps } from './MainHeaderView.types';

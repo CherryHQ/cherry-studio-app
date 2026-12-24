@@ -827,9 +827,28 @@ export function createOxlintConfig(options?: {
         files: ['src/**/*.{ts,tsx}'],
         excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
         rules: {
-          'cherry-boundaries/unique-module-entry': 'error',
           'cherry-boundaries/no-self-index': ['error', { basePath: projectRoot, resolveRoot }],
         },
+      },
+      {
+        files: [
+          'src/**/*.{ts,tsx}',
+          'packages/{ui,ai-runtime}/src/**/*.{ts,tsx}',
+          'modules/**/*.{ts,tsx}',
+        ],
+        excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
+        rules: { 'cherry-boundaries/unique-module-entry': 'error' },
+      },
+      {
+        files: ['src/frontend/**/*.tsx', 'src/bootstrap/**/*.tsx', 'packages/ui/src/**/*.tsx'],
+        excludeFiles: [
+          '**/__tests__/**',
+          '**/__mocks__/**',
+          '**/__fixtures__/**',
+          '**/*.test.tsx',
+          '**/*.preview.tsx',
+        ],
+        rules: { 'cherry-boundaries/component-entry': 'error' },
       },
       {
         files: ['src/backend/data/db/schemas/**/*.ts'],

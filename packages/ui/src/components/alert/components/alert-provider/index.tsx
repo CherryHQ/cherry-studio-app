@@ -10,7 +10,7 @@ import type {
 } from '../../alert-controller.types';
 import type { AlertInput, DialogAction } from '../../alert.types';
 import { AlertContext } from '../../hooks/use-alert';
-import { Alert as AlertPrimitive } from '../alert/alert';
+import { Alert as AlertPrimitive } from '../alert';
 
 type QueuedAlert = {
   actions: (Omit<DialogAction, 'onPress'> & {

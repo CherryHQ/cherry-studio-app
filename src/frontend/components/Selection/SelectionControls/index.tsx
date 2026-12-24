@@ -5,7 +5,7 @@ import { useI18n } from '@/frontend/i18n';
 
 import { areAllSelected } from '../selection';
 import { useSelectionActions, useSelectionSource, useSelectionState } from '../SelectionProvider';
-import { SelectionToolbar } from '../SelectionToolbar/SelectionToolbar';
+import { SelectionToolbar } from '../SelectionToolbar';
 import type { SelectionToolbarAction } from '../SelectionToolbar/types';
 
 // Ready-made edit-mode toolbar: wires the shared SelectionProvider to the

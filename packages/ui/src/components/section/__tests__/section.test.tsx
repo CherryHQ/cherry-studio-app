@@ -47,7 +47,7 @@ jest.mock('../../info-popover', () => {
   };
 });
 
-jest.mock('../../switch/switch-control/switch-control', () => {
+jest.mock('../../switch/switch-control', () => {
   const React = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
 

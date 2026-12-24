@@ -227,11 +227,11 @@ jest.mock('@/backend/services/permissions', () => ({
   },
 }));
 // The real layouts touch the ExpoWidgets native module at import time.
-jest.mock('@/frontend/appShell/backgroundActivity/AssistantActivity/AssistantActivity', () => {
+jest.mock('@/frontend/appShell/backgroundActivity/AssistantActivity', () => {
   mockLoadAssistantActivity();
   return { __esModule: true, default: { getInstances: jest.fn(() => []), start: jest.fn() } };
 });
-jest.mock('@/frontend/appShell/backgroundActivity/PaintingActivity/PaintingActivity', () => {
+jest.mock('@/frontend/appShell/backgroundActivity/PaintingActivity', () => {
   mockLoadPaintingActivity();
   return { __esModule: true, default: { getInstances: jest.fn(() => []), start: jest.fn() } };
 });

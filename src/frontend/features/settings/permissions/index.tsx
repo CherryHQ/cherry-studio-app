@@ -4,7 +4,7 @@ import { SettingsScrollPage } from '@/frontend/components/SettingsScrollPage';
 import { isPermissionSupported } from '@/frontend/hooks/devicePermission/permissionConfig';
 import { useI18n } from '@/frontend/i18n';
 
-import { visiblePermissionKinds } from './components/PermissionListPresentation/PermissionListPresentation';
+import { visiblePermissionKinds } from './components/PermissionListPresentation';
 import { PermissionSettingsItem } from './components/PermissionSettingsItem';
 import { usePermissionSystemStatuses } from './hooks/usePermissionSystemStatuses';
 

@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
-import { EffortBackdropFocus } from './effort-backdrop-focus';
+import { EffortBackdropFocus } from '../effort-backdrop-focus';
 import type { EffortBackdropProps } from './effort-backdrop.types';
 
 const scrimOpacity = { app: 0.2, keyboard: 0.24 } as const;

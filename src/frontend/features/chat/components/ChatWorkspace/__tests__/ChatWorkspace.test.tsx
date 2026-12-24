@@ -122,7 +122,7 @@ jest.mock('../components/MessageAnswerCards', () => ({
   MessageAnswerCards: () => null,
 }));
 
-jest.mock('../components/ExpandedAnswer', () => ({
+jest.mock('../components/ExpandedAnswerProvider', () => ({
   ExpandedAnswerProvider: ({ children }: { children: unknown }) => children,
 }));
 

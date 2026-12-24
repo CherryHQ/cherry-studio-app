@@ -1,3 +1,3 @@
 export { RemoteChatScreen } from './conversation';
-export { RemoteSessionSheetHost } from './RemoteSessionSheet';
+export { RemoteSessionSheetHost } from './RemoteSessionSheetHost';
 export { RemoteTaskSessionScreen } from './taskSession';

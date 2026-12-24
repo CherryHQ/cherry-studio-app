@@ -618,6 +618,62 @@ requestPermissionsAsync();
 PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE);`;
 const dataAccess = "import { application as app } from '@/backend/core/application';";
 const organizationCases = [
+  ['src/frontend/components/quiet.tsx', 'export const Quiet = () => null;', 'component-entry', 1],
+  [
+    'src/frontend/components/small/index.tsx',
+    'export function Small(){return null}',
+    'component-entry',
+    1,
+  ],
+  [
+    'packages/ui/src/components/BadCase/index.tsx',
+    'export function BadCase(){return null}',
+    'component-entry',
+    1,
+  ],
+  [
+    'src/frontend/components/Probe.tsx',
+    'export function Probe() {return null}',
+    'component-entry',
+    1,
+  ],
+  [
+    'src/frontend/components/Probe/index.tsx',
+    'export function Probe() {return null}',
+    'component-entry',
+    0,
+  ],
+  [
+    'src/frontend/components/OldName/index.tsx',
+    'export type Props = {}; export const ChangedName = () => null;',
+    'component-entry',
+    1,
+  ],
+  [
+    'src/frontend/features/top/index.tsx',
+    'export function TopScreen() {return null}',
+    'component-entry',
+    0,
+  ],
+  [
+    'src/frontend/components/Probe/hooks/useProbe.tsx',
+    'export function useProbe() {return null}',
+    'component-entry',
+    0,
+  ],
+  ['src/app/home/Probe.tsx', 'export function Probe() {return null}', 'component-entry', 0],
+  [
+    'packages/ui/src/components/loose-control.tsx',
+    'export function LooseControl() {return null}',
+    'component-entry',
+    1,
+  ],
+  [
+    'packages/ui/src/components/probe/index.tsx',
+    'export function Probe() {return null}',
+    'component-entry',
+    0,
+  ],
   [
     'src/frontend/features/chat/Actions.tsx',
     `import * as Clipboard from 'expo-clipboard';
@@ -707,7 +763,7 @@ const organizationCases = [
     4,
   ],
   [
-    'src/frontend/features/home/Probe.ts',
+    'src/frontend/features/aiUsage/Probe.ts',
     `import { useProviderAccount } from '@/frontend/appShell/account';
      void import('expo-clipboard');`,
     'frontend-capability-owners',
@@ -1275,6 +1331,22 @@ describe('resolved architecture boundaries', () => {
         [`${runner}/no-focused-tests`, 'error'],
         [`${runner}/no-identical-title`, 'error'],
       ]);
+    });
+
+    it('keeps a platform component and its directory entry together', () => {
+      const files = {
+        'src/frontend/components/Probe/index.ts': "export { Probe } from './Probe';",
+        'src/frontend/components/Probe/Probe.tsx': 'export const Probe = () => null;',
+        'src/frontend/components/Probe/Probe.ios.tsx': 'export const Probe = () => null;',
+        'src/frontend/components/Loose.ios.tsx': 'export const Loose = () => null;',
+      };
+      const results = runOxlintBatch(files);
+      for (const file of Object.keys(files)) {
+        const errors = results
+          .get(file)
+          ?.filter(({ ruleId }) => ruleId === 'cherry-boundaries/component-entry');
+        expect(errors).toHaveLength(file.endsWith('Loose.ios.tsx') ? 1 : 0);
+      }
     });
 
     it('detects shadowing from either side and duplicate entries in one directory', () => {
