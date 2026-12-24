@@ -36,10 +36,10 @@ import { toByteArray } from 'base64-js';
 import { officeInputSchemas } from '@/backend/services/office';
 
 import { buildAgentSystemPrompt } from '../../../host/agentSystemPrompt';
-import { createAskUserQuestionTool } from '../../../tools/askUserQuestionTool';
-import { createAgentRuntimeToolResolver } from '../../../tools/runtimeTools';
+import { createAgentRuntimeToolResolver } from '../../../tools';
+import { createAskUserQuestionTool } from '../../../tools/askUserQuestion';
 import { toRuntimeInputSchema } from '../../../tools/runtimeToolSchema';
-import { getPluginWorkflows, requireLoadedWorkflows } from '../../../tools/workflowTool';
+import { getPluginWorkflows, requireLoadedWorkflows } from '../../../tools/workflow';
 import { RuntimeToolDiscoveryError } from '../../durableTypes';
 import type { RuntimeArtifact, RuntimeTool, RuntimeToolResult } from '../../types';
 import { PiCodemodeArtifactsEntry, PiCodemodeFiles } from '../piCodemodeFiles';

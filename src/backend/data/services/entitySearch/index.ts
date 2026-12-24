@@ -1,7 +1,7 @@
 import { loggerService } from '@logger';
 import { and, asc, desc, eq, gte, isNull, type SQL, sql } from 'drizzle-orm';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
 import { agentSessionTable, agentTable } from '@/backend/data/db/schemas';
 import { DataApiErrorFactory, isDataApiError, toDataApiError } from '@/shared/data/api/errors';

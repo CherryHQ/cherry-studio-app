@@ -37,7 +37,7 @@ between batches and checks cancellation. The traversal bounds depth and rejects 
 components, known symbolic links and canonical path mismatches. Expo's JavaScript metadata alone
 cannot identify every symbolic link during measurement.
 
-[Bootstrap](../../../src/bootstrap/composition/createBackend.ts) supplies the active work probes.
+[Bootstrap](../../../src/bootstrap/composition/workflows/index.ts) supplies the active work probes.
 Cleanup is serialized. A second concurrent cleanup returns a busy error.
 
 - The Agent host controls suspension, discard and reopening of the rebuildable Pi working copy.

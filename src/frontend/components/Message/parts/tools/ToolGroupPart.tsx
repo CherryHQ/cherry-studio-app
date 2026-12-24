@@ -5,7 +5,7 @@ import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode } from 'react';
 
 import { useI18n } from '@/frontend/i18n';
-import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
+import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
 
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
 import { getToolActivityTitle } from './toolActivityTitle';

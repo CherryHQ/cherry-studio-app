@@ -10,7 +10,7 @@ import {
   type PluginClient,
   type PluginToolCatalog,
 } from '../pluginDefinition';
-import { requirePluginAuthMethod, requirePluginDefinition } from '../pluginRegistry';
+import { requirePluginAuthMethod, requirePluginDefinition } from '../registry';
 
 const CONNECTION_TIMEOUT_MS = 15_000;
 const logger = loggerService.withContext('PluginConnection');

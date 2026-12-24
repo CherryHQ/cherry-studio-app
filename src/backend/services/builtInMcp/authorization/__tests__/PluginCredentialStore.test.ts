@@ -1,7 +1,7 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
 import { PluginAuthorizationService } from '@/backend/data/services/pluginAuthorization';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';

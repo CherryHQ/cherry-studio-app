@@ -16,7 +16,7 @@ import {
   READ_FILE_MAX_SOURCE_BYTES,
   READ_FILE_MAX_TEXT_BYTES,
   type ReadFileFiles,
-} from '../readFileTool';
+} from '../file/read';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const FILE_ID = '00000000-0000-7000-8000-000000000001' as FileEntryId;

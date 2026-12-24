@@ -1,7 +1,7 @@
 import { loggerService } from '@logger';
 import { and, asc, count, desc, eq, inArray, lte, type SQL, sql } from 'drizzle-orm';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import type { Database } from '@/backend/data/db/DbService';
 import { type InsertJobRow, type JobRow, jobTable } from '@/backend/data/db/schemas/job';
 import {

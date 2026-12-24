@@ -43,7 +43,7 @@ import {
   resolveProviderConnection,
   type ResolvedProviderConnection,
 } from '@/backend/ai/provider/providerConnection';
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { findMobileProvider } from '@/backend/data/services/mobileProviderCatalog';
 import type { ProviderService, ResolvedProviderApiKey } from '@/backend/data/services/provider';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';

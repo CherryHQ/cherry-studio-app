@@ -30,7 +30,7 @@ import { fetch as expoFetch } from 'expo/fetch';
 
 import { createDevMockFetch } from '@/backend/ai/provider/devMockProviderFetch';
 import { resolveProviderConnection } from '@/backend/ai/provider/providerConnection';
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import type { ResolvedModelLimitSources } from '@/backend/data/services/model';
 import {
   projectRuntimeReasoning,

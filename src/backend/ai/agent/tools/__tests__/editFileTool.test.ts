@@ -12,7 +12,7 @@ import {
   EDIT_FILE_SNIPPET_MAX_CHARACTERS,
   type EditFileFiles,
   type TurnEditScope,
-} from '../editFileTool';
+} from '../file/edit';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const SOURCE_ID = '00000000-0000-7000-8000-000000000001' as FileEntryId;

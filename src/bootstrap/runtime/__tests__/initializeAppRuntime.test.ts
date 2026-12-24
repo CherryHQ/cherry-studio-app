@@ -1,4 +1,4 @@
-import type { BackendServices } from '@/bootstrap/composition/createBackendServices';
+import type { BackendServices } from '@/bootstrap/composition/backendServices';
 
 import { initializeAppRuntime } from '../initializeAppRuntime';
 

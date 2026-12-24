@@ -24,9 +24,9 @@ jest.mock('@/backend/services/builtInMcp', () => ({
   PluginAuthorizationManager: jest.requireActual(
     '@/backend/services/builtInMcp/authorization/PluginAuthorizationManager',
   ).PluginAuthorizationManager,
-  isBuiltInMcpToolAllowed: jest.requireActual('@/backend/services/builtInMcp/pluginRegistry')
+  isBuiltInMcpToolAllowed: jest.requireActual('@/backend/services/builtInMcp/registry')
     .isBuiltInMcpToolAllowed,
-  getBuiltInMcpToolEffect: jest.requireActual('@/backend/services/builtInMcp/pluginRegistry')
+  getBuiltInMcpToolEffect: jest.requireActual('@/backend/services/builtInMcp/registry')
     .getBuiltInMcpToolEffect,
   createBuiltInMcpClient: (pluginId: string, authorizationId: string, signal: AbortSignal) =>
     mockSdkInitContract({ pluginId, authorizationId, initializationOptions: { signal } }),

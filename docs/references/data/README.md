@@ -196,7 +196,7 @@ coordinator needed by Data API handlers.
 `PreferenceService` only through the `PreferenceClient` interface. The concrete graph and caches are
 never exposed to frontend code.
 
-Lifecycle-owned services are declared once in `src/backend/core/application/serviceRegistry.ts` and
+Lifecycle-owned services are declared once in `src/backend/core/application/serviceRegistry/index.ts` and
 instantiated per `ApplicationHost` generation; `MobileAgentHost` is among them, and
 `createBackend()` exposes the instances rather than constructing them. See
 [Lifecycle](../lifecycle/README.md).

@@ -3,7 +3,7 @@ import * as z from 'zod';
 import {
   BACKUP_FLAT_RESOURCE_DIRECTORIES,
   DURABLE_STORAGE_RESOURCES,
-} from '@/backend/data/storage/storageResources';
+} from '@/backend/data/storage/manifest';
 import { BackupError } from '@/shared/contracts/backup';
 import { isMiniAppDataFilename } from '@/shared/miniApp';
 

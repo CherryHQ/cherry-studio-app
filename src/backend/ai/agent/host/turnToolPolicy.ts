@@ -1,13 +1,13 @@
-import type { AgentMode, AgentToolApprovalMode } from '@/shared/data/types/agent';
 import {
   builtInToolsWithPromptRole,
   isDelegatableBuiltInCapability,
-} from '@/shared/data/types/builtInTool';
+} from '@/shared/data/builtInTools/catalog';
+import type { AgentMode, AgentToolApprovalMode } from '@/shared/data/types/agent';
 import { applyToolApprovalMode } from '@/shared/utils/agentToolApproval';
 
 import type { RuntimeCapabilities, RuntimeModelPreflight, RuntimeWebTools } from '../runtime';
-import { ASK_USER_QUESTION_TOOL_NAME } from '../tools/askUserQuestionTool';
-import { RUN_JS_TOOL_NAME } from '../tools/runJsTool';
+import { ASK_USER_QUESTION_TOOL_NAME } from '../tools/askUserQuestion';
+import { RUN_JS_TOOL_NAME } from '../tools/runJs';
 import type { TurnPlan, TurnScope } from './turnPreparation';
 
 type ToolScope = Pick<TurnScope, 'delegated' | 'readOnlyTools'>;

@@ -3,7 +3,7 @@ import type {
   BackgroundReplyPhase,
 } from '@/shared/backgroundActivity/chatReply';
 import type { AgentMessagePart } from '@/shared/contracts/agent';
-import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
+import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
 
 import type { BackgroundReplyMessage, BackgroundReplyOutcome } from './backgroundReplyTypes';
 

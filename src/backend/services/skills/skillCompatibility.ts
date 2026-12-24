@@ -9,7 +9,7 @@
  * so comparing the two needs no I/O.
  */
 
-import type { BuiltInToolCapabilityId } from '@/shared/data/types/builtInTool';
+import type { BuiltInToolCapabilityId } from '@/shared/data/builtInTools/catalog';
 import type { SkillLimitations, SkillManifestEntry, SkillProfile } from '@/shared/data/types/skill';
 
 import { decodeUtf8, parseSkillEntry, type SkillFrontmatter } from './skillPackage';

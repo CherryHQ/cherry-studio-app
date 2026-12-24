@@ -5,7 +5,7 @@ export {
   getBuiltInMcpToolEffect,
   isBuiltInMcpToolAllowed,
   resolveBuiltInPluginGuides,
-} from './pluginRegistry';
+} from './registry';
 export type { PluginGuideSnapshot } from './pluginGuide';
 export { PluginAuthorizationManager } from './authorization/PluginAuthorizationManager';
 export type { PluginClient, PluginToolCatalog } from './pluginDefinition';

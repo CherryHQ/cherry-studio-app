@@ -17,7 +17,7 @@ import {
 } from 'drizzle-orm';
 import * as Crypto from 'expo-crypto';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database } from '@/backend/data/db/DbService';
 import {

@@ -4,7 +4,7 @@ import { OFFICE_MEDIA_TYPES } from '@/backend/services/office';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import type { RuntimeTool } from '../../runtime';
-import { createOfficeScriptTool } from '../officeScriptTool';
+import { createOfficeScriptTool } from '../office/script';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
 import { fakeOfficeFiles, fakeOfficeSandbox } from './_officeFiles';
 

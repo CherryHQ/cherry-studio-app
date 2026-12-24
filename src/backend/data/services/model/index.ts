@@ -2,7 +2,7 @@ import { getVertexImageModelMetadata, isVertexProvider } from '@cherrystudio/ai-
 import { normalizeModelId } from '@cherrystudio/provider-registry';
 import { and, asc, eq, getTableColumns, inArray, type SQL, sql } from 'drizzle-orm';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database } from '@/backend/data/db/DbService';
 import {

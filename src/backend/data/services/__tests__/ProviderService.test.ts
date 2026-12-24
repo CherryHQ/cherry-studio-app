@@ -1,4 +1,4 @@
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/cache';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { agentSessionTable, agentTable } from '@/backend/data/db/schemas';

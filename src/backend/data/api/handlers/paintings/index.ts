@@ -1,4 +1,4 @@
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import type { PaintingService } from '@/backend/data/services/painting';
 import type { PaintingSchemas } from '@/shared/data/api/schemas/paintings';
 import type { HandlersFor } from '@/shared/data/api/types';

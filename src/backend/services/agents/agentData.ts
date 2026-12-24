@@ -1,4 +1,4 @@
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { PreferenceService } from '@/backend/data/preference';
 import { AgentService } from '@/backend/data/services/agent';

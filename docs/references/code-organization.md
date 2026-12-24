@@ -132,7 +132,7 @@ backend loads use the same module for their type and runtime value. Layer rules 
 
 Declare private surfaces and exceptions in the config. Keep the frontend data client public
 through `@/frontend/data` and the ModelPicker badge entry independent of its full UI.
-`backend/core/application/serviceRegistry.ts` may name service implementations.
+`backend/core/application/serviceRegistry/index.ts` may name service implementations.
 `piModelResolver.ts` connects runtime-neutral requests to persisted configuration and native transport.
 `PiProviderAccountAdapter.ts` connects Pi account flows to the app's account and OAuth dependencies.
 
@@ -142,7 +142,7 @@ and enforce the [universal inventory](./universal-package.md). These run in the 
 and full CI.
 
 Enterprise implementation lives under `backend/services/enterprise`. Common backend modules cannot
-import it; bootstrap and `serviceRegistry.ts` assemble it. See [Enterprise Edition](./enterprise.md).
+import it; bootstrap and `serviceRegistry/index.ts` assemble it. See [Enterprise Edition](./enterprise.md).
 
 ### Request boundaries
 

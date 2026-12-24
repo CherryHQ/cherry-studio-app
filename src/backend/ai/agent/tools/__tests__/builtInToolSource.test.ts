@@ -10,12 +10,12 @@ import {
   type SystemPermissionState,
 } from '@/shared/contracts/permissions';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
+import { BUILT_IN_TOOL_DESCRIPTORS } from '@/shared/data/builtInTools/catalog';
 import {
   PreferenceDefaults,
   type PreferenceKeyType,
   type PreferenceSchema,
 } from '@/shared/data/preference';
-import { BUILT_IN_TOOL_DESCRIPTORS } from '@/shared/data/types/builtInTool';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
@@ -23,14 +23,14 @@ import type { SshTarget } from '@/shared/data/types/ssh';
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import { managedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../../runtime';
-import type { AskUserQuestion } from '../askUserQuestionTool';
+import type { AskUserQuestion } from '../askUserQuestion';
+import type { ConfiguredPaintingModel } from '../painting';
+import { assertPortableToolSchema } from '../runtimeToolSchema';
 import {
   createSystemCapabilitySource,
   type SystemCapabilityServices,
   type SystemCapabilitySourceDependencies,
-} from '../builtInToolSource';
-import type { ConfiguredPaintingModel } from '../painting';
-import { assertPortableToolSchema } from '../runtimeToolSchema';
+} from '../source';
 
 // Catalog scenarios supply their own permission reader. Native authorization is
 // covered at the DevicePermissions boundary, outside this catalog test.

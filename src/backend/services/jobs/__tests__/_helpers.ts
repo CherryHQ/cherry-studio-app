@@ -4,8 +4,8 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 
-import { installTestHost } from '@/backend/core/application/testHost';
 import { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
+import { installTestHost } from '@/backend/core/testHost';
 import type { Database } from '@/backend/data/db/DbService';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
 import { JobService } from '@/backend/data/services/job';

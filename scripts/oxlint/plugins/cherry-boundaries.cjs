@@ -375,7 +375,7 @@ function dataServiceAccess(context) {
         'Pass workflow decisions into data services. Resolve only data dependencies through application.get().',
     });
   return createModuleLoadVisitors((node, source) => {
-    if (!/(?:^|\/)core\/application\/Application(?:\.[cm]?[jt]s)?$/.test(source)) return;
+    if (!/(?:^|\/)core\/application(?:\/index(?:\.[cm]?[jt]s)?)?\/?$/.test(source)) return;
     if (node.importKind === 'type' || node.exportKind === 'type' || node.type === 'TSImportType')
       return;
     if (node.type !== 'ImportDeclaration') return report(node);
@@ -596,8 +596,8 @@ function isLazyLoad(context, node) {
   if (functions.length !== 2) return false;
   const [factory, callback] = functions;
   const owner = callback.parent;
-  const file = path.basename(context.filename, '.ts');
-  if (toPosix(context.filename).endsWith('/data/api/registry/index.ts')) {
+  const file = toPosix(context.filename);
+  if (file.endsWith('/data/api/registry/index.ts')) {
     return (
       factory.id?.name === 'createLazyDataApiRoutes' &&
       owner.type === 'Property' &&
@@ -608,10 +608,11 @@ function isLazyLoad(context, node) {
       owner.parent.parent.parent.key?.name === 'lazyGroups'
     );
   }
-  if (factory.id?.name !== file) return false;
+  const isDataFactory = file.endsWith('/composition/dataServices/index.ts');
+  if (factory.id?.name !== (isDataFactory ? 'createDataServices' : 'createBackend')) return false;
   if (owner.type === 'Property' && owner.kind === 'get') {
     const container = owner.parent.parent;
-    return file === 'createDataServices'
+    return isDataFactory
       ? container.type === 'ReturnStatement'
       : container.type === 'Property' &&
           !container.computed &&
@@ -619,7 +620,7 @@ function isLazyLoad(context, node) {
           container.parent.parent.type === 'ReturnStatement';
   }
   return (
-    file === 'createBackend' &&
+    file.endsWith('/composition/workflows/index.ts') &&
     owner.type === 'CallExpression' &&
     owner.callee.type === 'Identifier' &&
     owner.callee.name === 'deferModule' &&

@@ -23,7 +23,7 @@ import { providerRegistryUpdates } from '../providerRegistryUpdates';
 
 const mockRequest = jest.fn();
 const mockGetRegion = jest.fn<Promise<NetworkRegion | null>, []>(async () => 'GLOBAL');
-jest.mock('@/backend/core/application/Application', () => ({
+jest.mock('@/backend/core/application', () => ({
   application: { get: () => ({ getRegion: mockGetRegion }) },
 }));
 jest.mock('@/backend/services/http', () => ({

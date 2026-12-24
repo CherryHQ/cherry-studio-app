@@ -5,7 +5,7 @@ import type {
   InteractionField,
   InteractionForm,
 } from '@/shared/contracts/interaction';
-import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
+import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
 import { readableDesktopTargetName } from '@/shared/utils/desktopTaskPipModel';
 
 import { parseLocalApprovalPresentation } from '../ToolApprovalContent/localApprovalPresentation';

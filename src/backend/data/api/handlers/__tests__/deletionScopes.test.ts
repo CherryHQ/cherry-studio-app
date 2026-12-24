@@ -1,5 +1,5 @@
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import type { PaintingService } from '@/backend/data/services/painting';
 
 import { createPaintingHandlers } from '../paintings';

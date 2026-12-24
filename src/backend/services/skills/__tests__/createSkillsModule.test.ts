@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { strToU8, zipSync } from 'fflate';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { PreferenceService } from '@/backend/data/preference';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import {

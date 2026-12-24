@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { createModelHandlers } from '@/backend/data/api/handlers/models';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { agentTable, userProviderTable } from '@/backend/data/db/schemas';

@@ -24,7 +24,7 @@ import {
   assertPreparedTextSize,
   oversizedTextBytes,
   WRITE_FILE_MAX_CONTENT_BYTES,
-} from './writeFileTool';
+} from './file/write';
 
 export type FileToolReference = {
   file_entry_id?: string;

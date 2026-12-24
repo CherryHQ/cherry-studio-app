@@ -2,14 +2,14 @@ import { Paths } from 'expo-file-system';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import {
+  cacheResourcesForCategory,
+  durableResourcesForCategory,
+} from '@/backend/data/storage/manifest';
+import {
   databaseDirectory,
   profileRoot,
   storageDirectory,
 } from '@/backend/data/storage/storagePaths';
-import {
-  cacheResourcesForCategory,
-  durableResourcesForCategory,
-} from '@/backend/data/storage/storageResources';
 import { getActiveDownloadDestinations } from '@/backend/services/download';
 import { SENSE_VOICE_DIRECTORY } from '@/backend/services/voice/senseVoiceAssets';
 import { getActiveDiagnosticTemporaryRootUri } from '@/backend/utils/diagnosticTemporaryFiles';

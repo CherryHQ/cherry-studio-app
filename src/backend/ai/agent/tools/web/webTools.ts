@@ -10,7 +10,7 @@ import * as z from 'zod';
 
 import type { WebSearchService, WebSearchServiceIdentity } from '@/backend/services/webSearch';
 import { boundWebFetchResults } from '@/backend/services/webSearch/postProcessing';
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/builtInTools/names';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';

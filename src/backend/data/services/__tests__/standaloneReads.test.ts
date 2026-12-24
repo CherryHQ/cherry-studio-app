@@ -1,6 +1,6 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import type { DbService } from '@/backend/data/db/DbService';
 
 import { agentGlobalSkillService } from '../agentGlobalSkill';

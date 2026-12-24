@@ -1,6 +1,6 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { applyMigrations, createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import { agentSessionMessageService } from '@/backend/data/services/agentSessionMessage';
 import {

@@ -5,7 +5,7 @@ import type { AppLanguage } from '@/shared/utils/languages';
 
 import type { SkillScopeSource, SkillTurnEntry, SkillTurnScope } from '../../host/skillScope';
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
-import type { AskUserQuestion } from '../askUserQuestionTool';
+import type { AskUserQuestion } from '../askUserQuestion';
 import { toRuntimeInputSchema } from '../runtimeToolSchema';
 import { skillAdaptationQuestion } from './skillAdaptationQuestion';
 

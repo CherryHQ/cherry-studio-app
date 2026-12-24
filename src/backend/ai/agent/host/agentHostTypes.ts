@@ -14,8 +14,8 @@ import type {
   RuntimeUsageReport,
   RuntimeWebTools,
 } from '../runtime';
-import type { SystemCapabilitySource } from '../tools/builtInToolSource';
-import type { AgentRuntimeToolResolver } from '../tools/runtimeTools';
+import type { AgentRuntimeToolResolver } from '../tools';
+import type { SystemCapabilitySource } from '../tools/source';
 import type { AgentDefinitionSource } from './agentDefinitions';
 import type { AgentImageGenerationPort } from './agentImageGeneration';
 import type { AgentSessionNaming } from './AgentSessionNaming';

@@ -1,4 +1,4 @@
-import { createBrowserTools } from '../web/browserTools';
+import { createBrowserTools } from '../browser';
 
 const browser = {
   isAvailable: () => true,

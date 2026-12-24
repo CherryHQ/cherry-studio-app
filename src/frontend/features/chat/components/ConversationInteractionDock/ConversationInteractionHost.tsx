@@ -27,7 +27,7 @@ import { ComposerDock, useComposerKeyboardInterruption } from '@/frontend/compon
 import { useQuery } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/interaction';
-import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
+import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
 
 import type { FormSubmission } from '../RemoteInteractionSheet/useRemoteInteractionForm';
 import type { ToolApprovalRespondInput } from '../ToolApprovalContent';

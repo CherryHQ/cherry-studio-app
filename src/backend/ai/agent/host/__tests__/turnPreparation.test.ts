@@ -32,8 +32,8 @@ import type {
   StoredRuntimeTurnContext,
   StoredSkillActivation,
 } from '../../sessionStore/AgentSessionStore';
-import type { SystemCapabilitySource } from '../../tools/builtInToolSource';
-import { createReadFileTool } from '../../tools/readFileTool';
+import { createReadFileTool } from '../../tools/file/read';
+import type { SystemCapabilitySource } from '../../tools/source';
 import { WorkspaceFileAccess } from '../../tools/workspaceFileAccess';
 import type { AgentDefinition } from '../agentDefinitions';
 import type { AgentImageGenerationPlan } from '../agentImageGeneration';

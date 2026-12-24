@@ -1249,15 +1249,15 @@ export function planChangedChecks(
           p === 'scripts/checkRegistries.ts' ||
           p.startsWith('packages/mobile-skills/') ||
           p === 'src/frontend/i18n/locales/en-us.json' ||
-          p === 'src/shared/data/types/builtInTool.ts' ||
-          p === 'src/shared/data/types/builtInToolNames.ts' ||
-          p === 'src/shared/data/types/builtInToolTitles.ts' ||
+          p === 'src/shared/data/builtInTools/catalog/index.ts' ||
+          p === 'src/shared/data/builtInTools/names.ts' ||
+          p === 'src/shared/data/builtInTools/titles.ts' ||
           p === 'src/shared/data/preference/preferenceSchema.ts' ||
           p === 'src/shared/data/preference/preferenceNormalizers.ts' ||
           p === 'src/shared/data/types/agentAvatar/index.ts' ||
           p === 'src/backend/ai/agent/host/builtInSkillOffers.ts' ||
-          p === 'src/backend/ai/agent/tools/builtInToolRegistry.ts' ||
-          p === 'src/backend/data/storage/storageResources.ts' ||
+          p === 'src/backend/ai/agent/tools/registry/index.ts' ||
+          p === 'src/backend/data/storage/manifest/index.ts' ||
           p.startsWith('src/shared/contracts/') ||
           p === 'src/backend/services/backup/backupResources.ts' ||
           p === 'src/backend/services/backup/backupFormat.ts' ||

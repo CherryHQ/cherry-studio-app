@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import {
   miniAppTable as apps,

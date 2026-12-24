@@ -15,7 +15,7 @@ jest.mock('@/backend/services/providers/providerData', () => ({
 }));
 jest.mock('../transport', () => ({ mobileWebSearchTransport: { request: jest.fn() } }));
 jest.mock('../http/downloadWebPage', () => ({ downloadWebPage: jest.fn() }));
-jest.mock('@/backend/core/application/Application', () => ({
+jest.mock('@/backend/core/application', () => ({
   application: { get: () => ({ getRegion: async () => 'GLOBAL' }) },
 }));
 

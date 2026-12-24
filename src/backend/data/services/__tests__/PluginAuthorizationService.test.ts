@@ -1,7 +1,7 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 
 import { AgentToolBindingService } from '../agentToolBinding';
 import { McpServerService } from '../mcpServer';

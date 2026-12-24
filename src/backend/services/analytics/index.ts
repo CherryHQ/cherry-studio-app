@@ -3,7 +3,7 @@ import { loggerService } from '@logger';
 import * as Application from 'expo-application';
 import { Platform, type AppStateStatus } from 'react-native';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import {
   type Activatable,
   AppStatePolicy,

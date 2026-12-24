@@ -99,7 +99,7 @@ cancellation, output import, and cleanup. See
 `AiService` remains a private, desktop-aligned backend adapter for non-conversation operations:
 
 - `listModels()` for registry or remote discovery by `providerId`, when the bound runtime
-  returns no authenticated catalog to [bootstrap](../../../src/bootstrap/composition/createBackend.ts);
+  returns no authenticated catalog to [bootstrap](../../../src/bootstrap/composition/workflows/index.ts);
 - `generateImage()` for painting jobs and the Agent image tool.
 
 It has no text-generation path; every language request goes through Pi.

@@ -11,7 +11,7 @@ import { loggerService } from '@logger';
 import { and, asc, eq } from 'drizzle-orm';
 import { randomUUID } from 'expo-crypto';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
 import {

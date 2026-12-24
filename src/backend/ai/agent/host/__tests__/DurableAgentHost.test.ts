@@ -53,7 +53,7 @@ import {
   createSqliteStoreHarness,
   type SqliteStoreHarness,
 } from '../../sessionStore/__tests__/_sqliteStoreHarness';
-import { createAskUserQuestionTool } from '../../tools/askUserQuestionTool';
+import { createAskUserQuestionTool } from '../../tools/askUserQuestion';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import { DurableAgentHost } from '../DurableAgentHost';
 import type { MobileAgentHostPorts } from '../MobileAgentHost';

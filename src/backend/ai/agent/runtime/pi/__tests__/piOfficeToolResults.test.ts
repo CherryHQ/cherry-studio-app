@@ -10,9 +10,9 @@ import { FileEntryIdSchema, FileEntrySchema, type FileEntry } from '@/shared/dat
 
 import { runOfficeJob } from '../../../../../services/office/__tests__/_officeJob';
 import { managedFileResolver } from '../../../resources/managedFileResolver';
-import { createFileLibraryTools } from '../../../tools/fileLibraryTools';
-import type { OfficeFiles } from '../../../tools/officeToolResources';
-import { createOfficeTools } from '../../../tools/officeTools';
+import { createFileLibraryTools } from '../../../tools/file/library';
+import { createOfficeTools } from '../../../tools/office';
+import type { OfficeFiles } from '../../../tools/office/resources';
 import { WorkspaceFileAccess } from '../../../tools/workspaceFileAccess';
 import type { RuntimeJsonValue } from '../../types';
 
