@@ -859,7 +859,7 @@
   "chat.multiModel.selectedModels_other": "{{count}} модели",
   "chat.newSession.description": "Выберите агента для начала сеанса.",
   "chat.newSession.title": "Над чем бы вы хотели поработать?",
-  "chat.nsh.failed": "Не удалось загрузить высокопроизводительный список сообщений. Восстановлен стандартный список.",
+  "chat.nsh.failed": "Не удалось загрузить высокопроизводительный список сообщений.",
   "chat.process.duration": "Потребовалось {{seconds}}s",
   "chat.process.elapsed": "{{seconds}} с",
   "chat.process.fileWriteIssue": "Ошибка записи файла",

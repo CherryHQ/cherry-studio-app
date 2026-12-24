@@ -1,5 +1,6 @@
 import {
   Transcript,
+  useNshTranscriptSession,
   type NshTranscriptHandle,
   useComposerExpansion,
   useProgressiveBlurRescan,
@@ -31,6 +32,7 @@ type ChatTranscriptProps = Omit<
   ComponentProps<typeof MessageList>,
   'bottomAccessoryHeight' | 'contentTopInset' | 'visualBottomAccessoryHeight'
 > & {
+  assistantPresentation?: ComponentProps<typeof ChatNshTranscript>['assistantPresentation'];
   artifactsMessages?: readonly MessageListItem[];
   artifactsSessionId?: string;
   contentTopInset?: number;
@@ -39,7 +41,6 @@ type ChatTranscriptProps = Omit<
   historyErrorTitle?: string;
   isLoadingMore: boolean;
   isRetryingHistory?: boolean;
-  nsh?: boolean;
   onRetryHistory?: () => void;
   requiresInitialLayout: boolean;
   surface?: 'default' | 'sheet';
@@ -47,15 +48,17 @@ type ChatTranscriptProps = Omit<
 };
 
 export function ChatTranscript({
+  assistantPresentation,
   artifactsMessages,
   artifactsSessionId,
   hasOlderMessages = false,
   hiddenUserTurnCount = 0,
   historyErrorTitle,
   requiresInitialLayout,
+  renderMessage,
+  extraData,
   isLoadingMore,
   isRetryingHistory = false,
-  nsh,
   onReady,
   onRetryHistory,
   surface = 'default',
@@ -90,25 +93,13 @@ export function ChatTranscript({
       liveDockHeight,
       dockLift,
     });
-  const readerKey =
-    nsh &&
-    surface === 'default' &&
-    !isSelecting &&
-    !list.hasNewerMessages &&
-    list.initialLayoutReady &&
-    typeof list.initialScrollTarget !== 'object' &&
-    list.messages.length &&
-    !list.messages.some((message) => message.role === 'system')
-      ? list.dataKey
-      : undefined;
-  // A failed reader is retired for the current window only. The saved preference stays intact.
+  const nsh = useNshTranscriptSession();
+  const renderGateKey = nsh ? `nsh:${list.dataKey}` : list.dataKey;
   const [failedWindow, setFailedWindow] = useState<string>();
-  if (failedWindow && failedWindow !== readerKey) setFailedWindow(undefined);
-  const usingNsh = Boolean(readerKey && !failedWindow);
-  const renderGateKey = usingNsh ? `nsh:${list.dataKey}` : list.dataKey;
+  if (failedWindow && failedWindow !== renderGateKey) setFailedWindow(undefined);
   const { isCoverVisible, markListLoaded } = useMessageListInitialRenderGate({
     renderGateKey,
-    requiresInitialHistoryLayout: usingNsh || requiresInitialLayout,
+    requiresInitialHistoryLayout: nsh ? list.initialLayoutReady === false : requiresInitialLayout,
   });
   const handleReady = () => {
     markListLoaded();
@@ -119,7 +110,8 @@ export function ChatTranscript({
   for (const message of list.messages) {
     if (message.role === 'user') userTurnCount += 1;
   }
-  const showTranscriptOverlays = !isSelecting && !isCoverVisible && !composer?.state.isPresented;
+  const showTranscriptOverlays =
+    !failedWindow && !isSelecting && !isCoverVisible && !composer?.state.isPresented;
   const showTurnDirectory = Boolean(
     showTranscriptOverlays &&
     turnNavigator &&
@@ -127,13 +119,18 @@ export function ChatTranscript({
   );
   return (
     <Transcript
-      isLoadingMore={isLoadingMore}
+      isLoadingMore={isLoadingMore && !failedWindow}
       isCoverVisible={isCoverVisible}
       loadingLabel={t('chat.history.loading')}
       surface={surface}
       contentTopInset={contentTopInset}
       error={
-        showTranscriptOverlays && historyErrorTitle ? (
+        failedWindow ? (
+          <ChatHistoryErrorBanner
+            title={t('chat.nsh.failed')}
+            onRetry={() => setFailedWindow(undefined)}
+          />
+        ) : showTranscriptOverlays && historyErrorTitle ? (
           <ChatHistoryErrorBanner
             isRetrying={isRetryingHistory}
             onRetry={onRetryHistory}
@@ -142,26 +139,27 @@ export function ChatTranscript({
         ) : null
       }
     >
-      {usingNsh && readerKey ? (
-        <ChatNshTranscript
-          key={renderGateKey}
-          dataKey={readerKey}
-          extraData={list.extraData}
-          ref={nshRef}
-          scrollProgress={scrollProgress}
-          renderMessage={list.renderMessage}
-          contentTopInset={contentTopInset}
-          contentBottomInset={list.contentBottomInset}
-          dockHeight={visualBottomAccessoryHeight}
-          messages={list.messages}
-          startAtEnd={list.initialScrollTarget === 'end'}
-          enteringMessageId={list.enteringMessageId}
-          onLoadOlder={
-            isLoadingMore || historyErrorTitle ? undefined : () => void list.onLoadOlder?.()
-          }
-          onFallback={() => setFailedWindow(readerKey)}
-          onReady={handleReady}
-        />
+      {nsh ? (
+        !failedWindow &&
+        list.initialLayoutReady !== false && (
+          <ChatNshTranscript
+            key={renderGateKey}
+            {...list}
+            assistantPresentation={assistantPresentation}
+            ref={nshRef}
+            scrollProgress={scrollProgress}
+            contentTopInset={contentTopInset}
+            dockHeight={isSelecting ? bottomAccessoryHeight : visualBottomAccessoryHeight}
+            onLoadOlder={isLoadingMore || historyErrorTitle ? undefined : list.onLoadOlder}
+            onLoadNewer={isLoadingMore || historyErrorTitle ? undefined : list.onLoadNewer}
+            onFailure={() => {
+              setFailedWindow(renderGateKey);
+              nsh.reset();
+              handleReady();
+            }}
+            onReady={handleReady}
+          />
+        )
       ) : (
         <ChatShareDragSelection
           listRef={listRef}
@@ -170,6 +168,8 @@ export function ChatTranscript({
         >
           <MessageList
             {...list}
+            renderMessage={renderMessage}
+            extraData={extraData}
             ref={listRef}
             bottomAccessoryHeight={bottomAccessoryHeight}
             contentTopInset={contentTopInset}

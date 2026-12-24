@@ -1,4 +1,4 @@
-import { createLibrary, createParser, defineComponent } from '@openuidev/lang-core';
+import { evaluateRoot, createLibrary, createParser, defineComponent } from '@openuidev/lang-core';
 
 import {
   cardDefinitions,
@@ -28,6 +28,25 @@ type ValidatedStatic = {
   program: NonNullable<ReturnType<typeof readProgram>>;
   result: ReturnType<typeof parser.parse>;
 };
+
+const functions = Object.fromEntries(
+  Object.entries(schema.functions ?? {}).map(([name, spec]) => [
+    name,
+    { ...spec, fn: catalog.functions[name].fn },
+  ]),
+);
+
+export function evaluateCard(
+  result: ValidatedStatic['result'],
+  getState: (id: string) => unknown,
+  resolveRef: (id: string) => unknown,
+) {
+  return evaluateRoot(result, {
+    ctx: { getState, resolveRef, functions, actions: schema.actions },
+    store: null,
+    library: catalog,
+  });
+}
 
 const MAX_VALIDATED_CACHE = 64;
 const validatedCache = new Map<string, ValidatedStatic | null>();

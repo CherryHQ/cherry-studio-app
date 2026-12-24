@@ -1,4 +1,4 @@
-import { createStore, dataSources, evaluateRoot, isElementNode } from '@openuidev/lang-core';
+import { createStore, dataSources, isElementNode } from '@openuidev/lang-core';
 
 import { cardComponents, cardDefinitions } from '@/shared/data/types/generativeUI';
 
@@ -12,7 +12,7 @@ import {
   readProgram,
 } from './program';
 import type { AnswerLabels } from './text';
-import { catalog, readValidatedStatic, schema } from './validation';
+import { evaluateCard, readValidatedStatic } from './validation';
 
 export { observeCardInputs } from './inputState';
 
@@ -29,13 +29,6 @@ export function interruptedSummary(source: string, incomplete: string) {
   return [program.title, ...fields, incomplete].filter(Boolean).join('\n');
 }
 
-const functions = Object.fromEntries(
-  Object.entries(schema.functions ?? {}).map(([name, spec]) => [
-    name,
-    { ...spec, fn: catalog.functions[name].fn },
-  ]),
-);
-
 const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 const join = (...values: unknown[]) => values.map(text).filter(Boolean).join(' · ');
 
@@ -49,9 +42,9 @@ function fieldDisplay(field: Field, value: unknown, labels: AnswerLabels) {
 
 // Copy, share and a deliberate quote use the same accepted inputs as the
 // renderer. Evaluation is read-only. It has neither tools nor an action host.
-export function summarizeCard(card: CardSource, labels: AnswerLabels) {
+export function summarizeCard(card: CardSource | { source: string }, labels: AnswerLabels) {
   try {
-    const cached = cachedCard(card);
+    const cached = 'scope' in card ? cachedCard(card) : undefined;
     const validated = readValidatedStatic(cached?.content ?? card.source);
     if (!validated) return;
     const { program, result } = validated;
@@ -64,11 +57,7 @@ export function summarizeCard(card: CardSource, labels: AnswerLabels) {
     for (const key of privateKeys) delete initialState[key];
     store.initialize(result.stateDeclarations, initialState);
     const getState = (key: string) => (privateKeys.has(key) ? undefined : store.get(key));
-    const root = evaluateRoot(result, {
-      ctx: { getState, resolveRef: () => undefined, functions, actions: schema.actions },
-      store,
-      library: catalog,
-    });
+    const root = evaluateCard(result, getState, () => undefined);
     const sources = dataSources(result)?.components;
     const measure = (value: unknown) => {
       const parsed = cardComponents.Metric.props.shape.value.safeParse(value);

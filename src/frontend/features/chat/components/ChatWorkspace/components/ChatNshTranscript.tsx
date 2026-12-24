@@ -1,83 +1,80 @@
-import { NshTranscript, useToast } from '@cherrystudio/ui/components';
+import { NshTranscript } from '@cherrystudio/ui/components';
 import { type ComponentProps, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 import {
-  MessageContent,
-  type MessageListItem,
-  MessageListRow,
-  type MessageRenderer,
+  type MessageListProps,
   messageKeyExtractor,
   messageListMemory,
 } from '@/frontend/components/Message';
-import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 
-type Props = Pick<
-  ComponentProps<typeof NshTranscript>,
-  | 'ref'
-  | 'scrollProgress'
-  | 'contentBottomInset'
-  | 'contentTopInset'
-  | 'dockHeight'
-  | 'onLoadOlder'
-  | 'onReady'
-  | 'enteringMessageId'
-> & {
-  dataKey: string;
-  extraData?: unknown;
-  startAtEnd: boolean;
-  messages: readonly MessageListItem[];
-  renderMessage: MessageRenderer;
-  onFallback: () => void;
-};
+import type { AssistantMessagePresentation } from './ChatMessage';
+import { ChatNshMessage } from './ChatNshMessage';
+
+type Props = Omit<MessageListProps, 'ref' | 'onReady' | 'renderMessage' | 'extraData'> &
+  Pick<
+    ComponentProps<typeof NshTranscript>,
+    'ref' | 'dockHeight' | 'onFailure' | 'scrollProgress'
+  > & {
+    assistantPresentation?: AssistantMessagePresentation;
+    onReady: () => void;
+  };
 
 export function ChatNshTranscript(props: Props) {
-  const { t } = useTranslation();
-  const { toast } = useToast();
-  const fail = useCommittedCallback(() => {
-    props.onFallback();
-    toast.show({ label: t('chat.nsh.failed'), variant: 'danger' });
-  });
-  const fallback = <ReturnToStandard onFailure={fail} />;
+  const fallback = <ReportFailure onFailure={props.onFailure} />;
   return (
     <ErrorBoundary operation="chat.nsh" fallback={() => fallback}>
-      <Reader {...props} onFailure={fail} />
+      <Reader {...props} />
     </ErrorBoundary>
   );
 }
 
-function ReturnToStandard({ onFailure }: { onFailure: () => void }) {
+function ReportFailure({ onFailure }: { onFailure: () => void }) {
   useLayoutEffect(onFailure, [onFailure]);
   return null;
 }
 
 function Reader({
   dataKey,
-  startAtEnd,
+  initialScrollTarget,
   messages,
-  extraData,
-  renderMessage,
+  assistantPresentation,
+  onTargetRestored,
+  onReady,
   ...props
-}: Props & { onFailure: () => void }) {
+}: Props) {
   const { t } = useTranslation();
-  const [anchor] = useState(() => (startAtEnd ? undefined : messageListMemory.read(dataKey)));
+  const [anchor] = useState(() =>
+    dataKey && !initialScrollTarget ? messageListMemory.read(dataKey) : undefined,
+  );
+  const target =
+    typeof initialScrollTarget === 'object' ? initialScrollTarget.messageId : undefined;
   return (
-    <MessageContent>
-      <NshTranscript
-        {...props}
-        messages={messages}
-        keyExtractor={messageKeyExtractor}
-        renderRow={(message) => (
-          <MessageListRow message={message} extraData={extraData} renderMessage={renderMessage} />
-        )}
-        initialMessageId={anchor?.key}
-        initialOffset={anchor?.offset}
-        onPosition={(id, offset) =>
-          messageListMemory.write(dataKey, id ? { key: id, offset } : null)
-        }
-        scrollToBottom={t('chat.message.scrollToBottom')}
-      />
-    </MessageContent>
+    <NshTranscript
+      {...props}
+      messages={messages}
+      keyExtractor={messageKeyExtractor}
+      renderSubscription={(message, bind, bindPart) => (
+        <ChatNshMessage
+          key={message.id}
+          message={message}
+          bind={bind}
+          bindPart={bindPart}
+          presentation={assistantPresentation}
+        />
+      )}
+      initialMessageId={target ?? anchor?.key}
+      initialOffset={anchor?.offset}
+      onReady={(reached) => {
+        if (dataKey && target && target === reached)
+          onTargetRestored?.({ dataKey, messageId: target });
+        onReady();
+      }}
+      onPosition={(id, offset) => {
+        if (dataKey) messageListMemory.write(dataKey, id ? { key: id, offset } : null);
+      }}
+      scrollToBottom={t('chat.message.scrollToBottom')}
+    />
   );
 }

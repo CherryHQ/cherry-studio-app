@@ -854,7 +854,7 @@
   "chat.multiModel.selectedModels_other": "{{count}} modelos",
   "chat.newSession.description": "Escolha um agente para iniciar uma sessão.",
   "chat.newSession.title": "Em que gostaria de trabalhar?",
-  "chat.nsh.failed": "Não foi possível carregar a lista de mensagens de alto desempenho. A lista padrão foi reposta.",
+  "chat.nsh.failed": "Não foi possível carregar a lista de mensagens de alto desempenho.",
   "chat.process.duration": "Levou {{seconds}}s",
   "chat.process.elapsed": "{{seconds}} s",
   "chat.process.fileWriteIssue": "Erro ao gravar um ficheiro",

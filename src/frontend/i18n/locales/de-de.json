@@ -849,7 +849,7 @@
   "chat.multiModel.selectedModels_other": "{{count}} Modelle",
   "chat.newSession.description": "Wählen Sie einen Agenten aus, um eine Sitzung zu starten.",
   "chat.newSession.title": "Woran würden Sie gerne arbeiten?",
-  "chat.nsh.failed": "Die Hochleistungs-Nachrichtenliste konnte nicht geladen werden. Die Standardliste ist wieder aktiv.",
+  "chat.nsh.failed": "Die Hochleistungs-Nachrichtenliste konnte nicht geladen werden.",
   "chat.process.duration": "Hat {{seconds}}s gedauert",
   "chat.process.elapsed": "{{seconds}} s",
   "chat.process.fileWriteIssue": "Fehler beim Schreiben einer Datei",

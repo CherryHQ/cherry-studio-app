@@ -1,4 +1,4 @@
-export { cardLibraryDefinition, readValidatedStatic } from './validation';
+export { evaluateCard, cardLibraryDefinition, readValidatedStatic } from './validation';
 export {
   canShareValues,
   type Field,

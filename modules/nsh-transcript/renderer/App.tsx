@@ -1,14 +1,4 @@
-import {
-  effect,
-  host,
-  List,
-  type ListRef,
-  mount,
-  nativeComponent,
-  signal,
-  type Signal,
-  View,
-} from 'nsh';
+import { host, List, type ListRef, mount, signal, View } from 'nsh';
 
 import {
   getMessageListScrollProgress,
@@ -17,45 +7,24 @@ import {
   MESSAGE_LIST_TOP_PADDING,
   SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD,
 } from '../../../packages/ui/src/components/transcript-list/list-metrics';
-import type { TranscriptEvent, TranscriptPacket } from '../protocol';
-
-function post(event: TranscriptEvent) {
-  host.post('transcript', JSON.stringify(event));
-}
+import type {
+  TranscriptEvent,
+  TranscriptPacket,
+  TranscriptPartUpdate,
+  TranscriptUpdate,
+} from '../protocol';
+import { type Cell, MessageCell } from './messageRow';
 
 const ESTIMATED_ROW_HEIGHT = 180;
-type Cell = { id: string; height: Signal<number> };
-const MessageSlot = nativeComponent<
-  { messageId: string },
-  { sizeChange: { messageId: string; height: number } }
->('cherry.message', {
-  props: ['messageId'],
-  events: ['sizeChange'],
-});
-
-function MessageCell(props: { cell: Cell; bind: (id: string) => () => void }) {
-  effect(() => props.bind(props.cell.id));
-  return (
-    <MessageSlot
-      testID={'nsh-message-' + props.cell.id}
-      class="w-full"
-      style={{ height: props.cell.height() }}
-      messageId={props.cell.id}
-      onSizeChange={({ messageId, height }) => {
-        if (messageId === props.cell.id && Number.isFinite(height) && height > 0) {
-          props.cell.height.set(height);
-        }
-      }}
-    />
-  );
-}
 
 function App() {
   const initial: TranscriptPacket = JSON.parse(String(host.params.initial));
-  if (!initial.order) throw new Error('Missing initial transcript');
+  if (!initial.order || !initial.appearance) throw new Error('Missing initial transcript');
+  const theme = signal(initial.appearance);
   const insets = signal({ top: 0, bottom: 0 });
   const cells = signal<Cell[]>([]);
   let byId = new Map<string, Cell>();
+  let current = initial;
   let sequence = 0;
   let list: ListRef | undefined;
   let ready = false;
@@ -68,24 +37,38 @@ function App() {
   let measurement = 0;
   let visible = new Set<string>();
 
-  // Include the list's overscan so a row can be measured before it becomes visible.
+  function post(event: TranscriptEvent) {
+    host.post('transcript', JSON.stringify({ ...event, windowId: current.windowId }));
+  }
+
+  // Subscribe to display data for the visible rows and the list's overscan.
   // A jump can recycle many cells at once. Send their final bindings together so React
   // never mounts intermediate assignments or drops a row that only changed position.
-  const mounted = new Set<string>();
+  const mounted = new Set<Cell>();
+  let subscribed = new Set<Cell>();
+  let upcoming: Cell[] = [];
   let reportScheduled = false;
   function reportMounted() {
     if (reportScheduled) return;
     reportScheduled = true;
     requestAnimationFrame(() => {
       reportScheduled = false;
-      post({ kind: 'mounted', ids: Array.from(mounted) });
+      const requested = new Set([...mounted, ...upcoming]);
+      for (const cell of subscribed) {
+        if (!requested.has(cell)) {
+          cell.update.set(undefined);
+          cell.parts.set(new Map());
+        }
+      }
+      subscribed = requested;
+      post({ kind: 'mounted', ids: Array.from(requested, (cell) => cell.id) });
     });
   }
-  function bindMessage(id: string) {
-    mounted.add(id);
+  function bindMessage(cell: Cell) {
+    mounted.add(cell);
     reportMounted();
     return () => {
-      mounted.delete(id);
+      mounted.delete(cell);
       reportMounted();
     };
   }
@@ -111,16 +94,21 @@ function App() {
     void reportPosition(true);
   }
 
-  function acknowledge(scrollTo?: string) {
+  function acknowledge(scrollTo?: string, viewOffset = insets().top) {
     const index = scrollTo ? cells().findIndex((cell) => cell.id === scrollTo) : -1;
     if (scrollTo && list && index >= 0) {
+      const owner = current;
       reading = true;
-      list.scrollToIndex({ index, viewOffset: insets().top, animated: false });
+      list.scrollToIndex({ index, viewOffset, animated: false });
       // Confirm a jump only after the native list has reported the target. Otherwise Cherry
       // resolves an exact history window using the normal conversation navigator.
       requestAnimationFrame(async () => {
         const top = await list?.measureScrollPosition();
-        const reached = visible.has(scrollTo) || top?.index === index ? scrollTo : undefined;
+        if (owner !== current) return;
+        const reached =
+          visible.has(owner.windowId + ':' + scrollTo) || top?.index === index
+            ? scrollTo
+            : undefined;
         post({ kind: 'applied', sequence, reached });
         void reportPosition(true);
       });
@@ -129,23 +117,81 @@ function App() {
     }
   }
 
+  function placeWindow() {
+    if (current !== initial && !current.initialMessageId) followLatest();
+    acknowledge(
+      current.initialMessageId,
+      current.initialOffset === undefined ? undefined : -current.initialOffset,
+    );
+  }
+
   function apply(packet: TranscriptPacket) {
+    if (packet.windowId !== current.windowId) return;
     if (packet.sequence === sequence) return;
     if (packet.sequence !== sequence + 1) throw new Error('Out-of-order transcript');
+    if (packet.appearance) theme.set(packet.appearance);
     if (packet.insets) insets.set(packet.insets);
     if (packet.order) {
       // Keep the measurement with the logical row across a prepend or a recycled slot.
       const ordered = packet.order.map(
-        (id) => byId.get(id) ?? { id, height: signal(ESTIMATED_ROW_HEIGHT) },
+        (id) =>
+          byId.get(id) ?? {
+            id,
+            key: packet.windowId + ':' + id,
+            update: signal<TranscriptUpdate | undefined>(undefined),
+            parts: signal(new Map<string, TranscriptPartUpdate>()),
+          },
       );
       byId = new Map(ordered.map((cell) => [cell.id, cell]));
+      if (upcoming.length) {
+        upcoming = [];
+        reportMounted();
+      }
       cells.set(ordered);
     }
+    for (const update of packet.rows ?? []) {
+      const cell = byId.get(update.id);
+      if (cell && subscribed.has(cell)) cell.update.set(update);
+    }
+    if (packet.parts) {
+      const changes = new Map<Cell, Map<string, TranscriptPartUpdate>>();
+      for (const update of packet.parts) {
+        const cell = byId.get(update.id);
+        if (!cell || !subscribed.has(cell)) continue;
+        const next = changes.get(cell) ?? new Map(cell.parts());
+        if (update.part) next.set(update.key, update);
+        else next.delete(update.key);
+        changes.set(cell, next);
+      }
+      for (const [cell, parts] of changes) cell.parts.set(parts);
+    }
     sequence = packet.sequence;
+    if (!ready) return;
+    if (sequence === 1) {
+      placeWindow();
+      return;
+    }
     if (packet.followEnd) followLatest();
-    if (ready) acknowledge(packet.scrollTo);
+    acknowledge(packet.scrollTo);
   }
 
+  // Reuse the list, but no row, measurement or pending jump belongs to the next window.
+  host.on<string>('window', (json) => {
+    const packet: TranscriptPacket = JSON.parse(json);
+    if (packet.sequence !== 1 || !packet.order) throw new Error('Missing transcript window');
+    current = packet;
+    sequence = 0;
+    byId.clear();
+    mounted.clear();
+    subscribed.clear();
+    visible.clear();
+    dragging = false;
+    reading = Boolean(packet.initialMessageId);
+    tailVisible = !reading;
+    progress = reading ? 0 : 1;
+    lastProgress = -1;
+    apply(packet);
+  });
   host.on<string>('patch', (json) => apply(JSON.parse(json)));
   apply(initial);
 
@@ -157,7 +203,7 @@ function App() {
         }}
         testID="nsh-message-list"
         each={cells()}
-        keyExtractor={(cell) => cell.id}
+        keyExtractor={(cell) => cell.key}
         initialScrollAtEnd={start < 0}
         initialScrollIndex={start >= 0 ? start : undefined}
         class="flex-1"
@@ -167,6 +213,7 @@ function App() {
         }}
         estimatedItemSize={ESTIMATED_ROW_HEIGHT}
         keyboardDismissMode="on-drag"
+        scrollEventThrottle={32}
         maintainVisibleContentPosition={{
           autoscrollToBottomThreshold: SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD,
         }}
@@ -177,17 +224,15 @@ function App() {
             return;
           }
           ready = true;
-          if (start >= 0 && initial.initialOffset) {
-            list?.scrollToIndex({
-              index: start,
-              viewOffset: -initial.initialOffset,
-              animated: false,
-            });
-          }
-          acknowledge();
+          placeWindow();
         }}
+        onLoadMore={() => post({ kind: 'newer' })}
         onLoadMoreAtStart={() => post({ kind: 'older' })}
         loadMoreAtStartThreshold={0.3}
+        onPrefetch={({ first, last }) => {
+          upcoming = cells().slice(first, last + 1);
+          reportMounted();
+        }}
         onViewableItemsChange={({ viewableItems }) => {
           visible = new Set(viewableItems.map((item) => item.key));
         }}
@@ -219,7 +264,7 @@ function App() {
           void reportPosition(changed);
         }}
       >
-        {(cell) => <MessageCell cell={cell()} bind={bindMessage} />}
+        {(cell) => <MessageCell cell={cell()} theme={theme()} post={post} bind={bindMessage} />}
       </List>
     </View>
   );

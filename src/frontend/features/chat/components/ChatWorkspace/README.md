@@ -20,9 +20,10 @@ placement. The virtualized list and message rendering live in `@/frontend/compon
 ## Organization
 
 - The [high-performance message list](../../../../../../modules/nsh-transcript/README.md) is a beta
-  option in General settings. Both lists use the same message renderer, row components and scroll
-  memory. The embedded list receives the ordered row keys and mounts the original React Native
-  rows in its render window. The conversation owns all content and actions.
+  option in General settings. `ChatScreenFrame` keeps the NSH list alive across conversation and
+  history changes. Both lists reuse scroll memory, message state and toolbar decisions.
+  `ChatNshMessage` binds visible and prefetched data to the existing actions. NSH draws the
+  message rows directly, including streaming Markdown and the toolbar.
 
 - `components/` contains loading, cover, and the message action toolbars (`UserMessageToolbar` and
   `AssistantMessageToolbar`). `ChatScreen` mounts the composer session directly because it owns whether the

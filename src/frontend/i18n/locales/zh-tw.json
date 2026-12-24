@@ -844,7 +844,7 @@
   "chat.multiModel.selectedModels_other": "{{count}} 個模型",
   "chat.newSession.description": "選擇一個智能體後開始會話。",
   "chat.newSession.title": "今天想完成什麼？",
-  "chat.nsh.failed": "高效能訊息列表載入失敗，已切回標準列表。",
+  "chat.nsh.failed": "高效能訊息列表載入失敗。",
   "chat.process.duration": "用時 {{seconds}}秒",
   "chat.process.elapsed": "{{seconds}} 秒",
   "chat.process.fileWriteIssue": "寫入檔案時曾發生錯誤",

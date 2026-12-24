@@ -844,7 +844,7 @@
   "chat.multiModel.selectedModels_other": "{{count}} 个模型",
   "chat.newSession.description": "选择一个智能体后开始会话。",
   "chat.newSession.title": "今天想完成什么？",
-  "chat.nsh.failed": "高性能消息列表加载失败，已切回标准列表。",
+  "chat.nsh.failed": "高性能消息列表加载失败。",
   "chat.process.duration": "用时 {{seconds}}秒",
   "chat.process.elapsed": "{{seconds}} 秒",
   "chat.process.fileWriteIssue": "文件写入曾出错",

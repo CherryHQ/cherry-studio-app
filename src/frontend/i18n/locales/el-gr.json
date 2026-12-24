@@ -849,7 +849,7 @@
   "chat.multiModel.selectedModels_other": "{{count}} μοντέλα",
   "chat.newSession.description": "Επιλέξτε έναν πράκτορα για να ξεκινήσετε μια περίοδο λειτουργίας.",
   "chat.newSession.title": "Σε τι θα θέλατε να δουλέψετε;",
-  "chat.nsh.failed": "Η λίστα μηνυμάτων υψηλής απόδοσης δεν φορτώθηκε. Έγινε επαναφορά της κανονικής λίστας.",
+  "chat.nsh.failed": "Η λίστα μηνυμάτων υψηλής απόδοσης δεν φορτώθηκε.",
   "chat.process.duration": "Πήρε {{seconds}}s",
   "chat.process.elapsed": "{{seconds}} δευτ.",
   "chat.process.fileWriteIssue": "Σφάλμα εγγραφής αρχείου",

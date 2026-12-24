@@ -168,15 +168,11 @@ export function SelectionAction({
   );
 }
 
-function ActionButton({
-  label,
-  plan,
-  variant,
-}: {
-  label: string;
-  plan?: ActionPlan;
-  variant?: 'primary' | 'secondary';
-}) {
+type CardButtonProps = { label: string; action?: unknown; variant?: 'primary' | 'secondary' };
+
+export function useCardButton({ label, action }: CardButtonProps) {
+  // The shared OpenUI renderer evaluates the wire action to a plan.
+  const plan = action as ActionPlan | undefined;
   const { t } = useTranslation();
   const form = useFormValidation();
   const streaming = useIsStreaming();
@@ -186,14 +182,14 @@ function ActionButton({
   const locked = useRef(false);
   const [running, setRunning] = useState(false);
   const submissionText = useSubmissionText();
-  const outbound =
-    plan?.steps.filter(
-      (step) =>
-        step.type === 'continue_conversation' ||
-        step.type === 'open_url' ||
-        step.type === 'custom_action' ||
-        (step.type === 'run' && step.refType === 'mutation'),
-    ) ?? [];
+  const steps = Array.isArray(plan?.steps) ? plan.steps : [];
+  const outbound = steps.filter(
+    (step) =>
+      step.type === 'continue_conversation' ||
+      step.type === 'open_url' ||
+      step.type === 'custom_action' ||
+      (step.type === 'run' && step.refType === 'mutation'),
+  );
   const intent = outbound[0];
   const continuation = intent?.type === 'continue_conversation' ? intent : undefined;
   const request = continuation?.message ?? (plan ? undefined : label);
@@ -212,7 +208,7 @@ function ActionButton({
     sent ||
     (submitting && invalid) ||
     (!!request && !text);
-  if (outbound.length > 1 || (plan && !plan.steps.length)) return null;
+  if (outbound.length > 1 || (action !== undefined && !steps.length)) return null;
   let caption = request ?? label;
   let detail = contextText(context);
   if (intent?.type === 'open_url') {
@@ -232,32 +228,32 @@ function ActionButton({
       setRunning(false);
     }
   }
+  return {
+    detail,
+    error: failed ? t('chat.input.sendFailed') : undefined,
+    disabled,
+    loading: running || (text === result?.text && result?.status === 'sending'),
+    onPress: press,
+    label: sent ? t('chat.interactive.submitted') : failed ? t('common.retry') : caption,
+  };
+}
+
+export function CardButton({ props }: { props: CardButtonProps }) {
+  const button = useCardButton(props);
+  if (!button) return null;
+  const { detail, error, label, ...controls } = button;
   return (
     <>
       {detail ? <Typography.Description>{detail}</Typography.Description> : null}
-      {failed ? (
-        <Typography.Description>{t('chat.input.sendFailed')}</Typography.Description>
-      ) : null}
+      {error ? <Typography.Description>{error}</Typography.Description> : null}
       <Button
-        variant={variant === 'primary' ? 'default' : 'secondary'}
-        disabled={disabled}
-        loading={running || (text === result?.text && result?.status === 'sending')}
-        onPress={press}
+        variant={
+          props.action !== undefined && props.variant === 'primary' ? 'default' : 'secondary'
+        }
+        {...controls}
       >
-        {sent ? t('chat.interactive.submitted') : failed ? t('common.retry') : caption}
+        {label}
       </Button>
     </>
   );
-}
-
-export function CardButton({
-  props,
-}: {
-  props: { label: string; action?: unknown; variant?: 'primary' | 'secondary' };
-}) {
-  // The action schema describes the wire value. Renderer evaluates it to a plan.
-  if (props.action === undefined) return <ActionButton label={props.label} />;
-  const plan = props.action as ActionPlan | null;
-  if (!Array.isArray(plan?.steps)) return null;
-  return <ActionButton label={props.label} plan={plan} variant={props.variant} />;
 }

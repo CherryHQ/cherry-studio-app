@@ -844,7 +844,7 @@
   "chat.multiModel.selectedModels_other": "{{count}} 個のモデル",
   "chat.newSession.description": "セッションを開始するエージェントを選択します。",
   "chat.newSession.title": "取り組んでみたいことは何ですか?",
-  "chat.nsh.failed": "高性能メッセージ一覧を読み込めなかったため、標準の一覧に戻しました。",
+  "chat.nsh.failed": "高性能メッセージ一覧を読み込めませんでした。",
   "chat.process.duration": "{{seconds}}秒かかりました",
   "chat.process.elapsed": "{{seconds}}秒",
   "chat.process.fileWriteIssue": "ファイル書き込み時にエラー発生",

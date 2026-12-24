@@ -1,5 +1,10 @@
 import {
+  createContext,
+  Fragment,
+  type PropsWithChildren,
   type ReactNode,
+  use,
+  useId,
   type Ref,
   useImperativeHandle,
   useEffect,
@@ -10,36 +15,114 @@ import {
 } from 'react';
 import { AppState, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
+import { useResolveClassNames } from 'uniwind';
 
 import {
   createTranscriptChannel,
-  NativeMessage,
+  type TranscriptRow,
+  type TranscriptPart,
+  type TranscriptAppearance,
   NativeTranscript,
+  type NativeTranscriptSession,
   parseTranscriptEvent,
+  useNativeTranscriptSession,
 } from '../../../../../modules/nsh-transcript';
 import { DockSpacer } from '../../layout/keyboard-spacer';
 import {
   MessageListLiveTailProvider,
   type MessageListLiveTailHandle,
 } from '../../layout/message-list-live-tail';
+import { resolveTypographyScale } from '../../utils/typography-scale';
 import { useCommittedCallback } from '../../utils/use-committed-callback';
+import { useThemeColor } from '../../utils/use-theme-color';
 import { ScrollToBottomButton } from '../scroll-to-bottom-button';
-import { Row } from './row';
-import type { TranscriptItem } from './types';
+import { MESSAGE_GLYPH_SIZE } from '../typography/glyph';
+import type { TranscriptItem, TranscriptListOptions } from './types';
 
+export type NshTranscriptRow = TranscriptRow;
+export type NshTranscriptPart = TranscriptPart;
+export type NshPartBinding = ReturnType<typeof createTranscriptChannel>['bindPart'];
+export type NshRowBinding = ReturnType<typeof createTranscriptChannel>['bind'];
 export type NshTranscriptHandle = { scrollToMessage: (id: string) => Promise<boolean> };
-export const isNshTranscriptAvailable = NativeTranscript !== null && NativeMessage !== null;
+export const isNshTranscriptAvailable = NativeTranscript !== null;
+
+const SessionContext = createContext<{ reader: NativeTranscriptSession; reset: () => void } | null>(
+  null,
+);
+
+// The screen outlives the conversation's keyed composer and message action providers.
+// Only the native engine is shared across windows. Row subscriptions remain under their own providers.
+function ScreenSession({ enabled, children }: PropsWithChildren<{ enabled: boolean }>) {
+  const [revision, setRevision] = useState(0);
+  const reader = useNativeTranscriptSession(enabled, revision);
+  const session = useMemo(
+    () => (enabled ? { reader, reset: () => setRevision((n) => n + 1) } : null),
+    [enabled, reader],
+  );
+  return <SessionContext value={session}>{children}</SessionContext>;
+}
+
+export const NshTranscriptScope = isNshTranscriptAvailable
+  ? ScreenSession
+  : ({ children }: PropsWithChildren<{ enabled: boolean }>) => children;
+
+export function useNshTranscriptSession() {
+  return use(SessionContext);
+}
 
 const fill = { flex: 1 };
-// Yoga measures at the reader width. The native slot owns placement inside the scrolling cell.
-const inlineFrame = { position: 'absolute', top: 0, left: 0, right: 0 } as const;
+const defaultScale = resolveTypographyScale(0);
+function useAppearance() {
+  const [foreground, muted, bubble, secondary, primary, destructive, success] = useThemeColor([
+    'foreground',
+    'muted-foreground',
+    'chat-user',
+    'secondary',
+    'primary',
+    'destructive',
+    'success',
+  ]);
+  const { fontSize, lineHeight } = useResolveClassNames('text-base');
+  const { fontSize: captionSize } = useResolveClassNames('text-xs');
+  return useMemo<TranscriptAppearance>(
+    () => ({
+      foreground,
+      muted,
+      bubble,
+      secondary,
+      primary,
+      destructive,
+      success,
+      fontSize: fontSize ?? defaultScale.base.fontSize,
+      lineHeight: lineHeight ?? defaultScale.base.lineHeight,
+      captionSize: captionSize ?? defaultScale.xs.fontSize,
+      glyphSize: MESSAGE_GLYPH_SIZE,
+    }),
+    [
+      foreground,
+      muted,
+      bubble,
+      secondary,
+      primary,
+      destructive,
+      success,
+      fontSize,
+      lineHeight,
+      captionSize,
+    ],
+  );
+}
+
 // NSH allows 10 s for initial evaluation and 2 s per callback. Recover if no error or ack arrives.
 const RESPONSE_TIMEOUT_MS = 12_000;
 
-type Props<T extends TranscriptItem> = {
+type Props<T extends TranscriptItem> = Pick<
+  TranscriptListOptions,
+  'hasNewerMessages' | 'onReturnToLatest'
+> & {
   messages: readonly T[];
   keyExtractor: (item: T) => string;
-  renderRow: (item: T) => ReactNode;
+  renderSubscription: (item: T, bind: NshRowBinding, bindPart: NshPartBinding) => ReactNode;
   ref?: Ref<NshTranscriptHandle>;
   initialMessageId?: string;
   initialOffset?: number;
@@ -49,9 +132,10 @@ type Props<T extends TranscriptItem> = {
   contentTopInset: number;
   contentBottomInset: number;
   dockHeight: SharedValue<number>;
-  onReady: () => void;
+  onReady: (reached?: string) => void;
   onPosition: (id: string | undefined, offset: number) => void;
   onLoadOlder?: () => void;
+  onLoadNewer?: () => void;
   onFailure: () => void;
 };
 
@@ -59,7 +143,7 @@ export function NshTranscript<T extends TranscriptItem>({
   ref,
   messages,
   keyExtractor,
-  renderRow,
+  renderSubscription,
   scrollProgress,
   initialMessageId,
   initialOffset,
@@ -71,8 +155,13 @@ export function NshTranscript<T extends TranscriptItem>({
   onReady,
   onPosition,
   onLoadOlder,
+  onLoadNewer,
+  hasNewerMessages,
+  onReturnToLatest,
   onFailure,
 }: Props<T>) {
+  const session = useNshTranscriptSession();
+  const appearance = useAppearance();
   const liveTailRef = useRef<MessageListLiveTailHandle>(null);
   // List cells can use a stable branch key while scroll memory tracks the selected message ID.
   const [initialKey] = useState(() => {
@@ -87,7 +176,8 @@ export function NshTranscript<T extends TranscriptItem>({
   const order = useMemo(() => Array.from(byKey.keys()), [byKey]);
   const [packet, setPacket] = useState('');
   const [active, setActive] = useState(() => AppState.currentState === 'active');
-  const [channel] = useState(() => createTranscriptChannel(setPacket));
+  const windowId = useId();
+  const [channel] = useState(() => createTranscriptChannel(windowId, setPacket));
   const retired = useRef(false);
   const fail = useCommittedCallback(() => {
     if (retired.current) return;
@@ -112,6 +202,7 @@ export function NshTranscript<T extends TranscriptItem>({
   }, [channel]);
   useLayoutEffect(() => {
     channel.offer({
+      appearance,
       order,
       insets: { top: contentTopInset, bottom: contentBottomInset },
       initialMessageId: initialKey,
@@ -119,6 +210,7 @@ export function NshTranscript<T extends TranscriptItem>({
       enteringMessageId,
     });
   }, [
+    appearance,
     channel,
     enteringMessageId,
     initialKey,
@@ -131,14 +223,23 @@ export function NshTranscript<T extends TranscriptItem>({
   const [mountedIds, setMountedIds] = useState<string[]>([]);
   const receive = useCommittedCallback(({ nativeEvent }: { nativeEvent: { data: string } }) => {
     if (retired.current) return;
-    const event = parseTranscriptEvent(nativeEvent.data);
+    const event = parseTranscriptEvent(nativeEvent.data, windowId);
     if (!event) return;
     switch (event.kind) {
       case 'applied':
-        if (channel.acknowledge(event.sequence, event.reached) && event.sequence === 1) onReady();
+        if (channel.acknowledge(event.sequence, event.reached) && event.sequence === 1) {
+          onReady(event.reached ? byKey.get(event.reached)?.id : undefined);
+        }
         break;
       case 'older':
         onLoadOlder?.();
+        break;
+      case 'newer':
+        if (hasNewerMessages) onLoadNewer?.();
+        break;
+      case 'action':
+        if (byKey.has(event.id))
+          channel.invoke(event.id, event.revision, event.action, event.part, event.value);
         break;
       case 'mounted':
         setMountedIds([...new Set(event.ids.filter((id) => byKey.has(id)))]);
@@ -172,34 +273,31 @@ export function NshTranscript<T extends TranscriptItem>({
   return (
     <View className="min-h-0 flex-1">
       <MessageListLiveTailProvider ref={liveTailRef}>
-        {NativeTranscript && packet ? (
+        {NativeTranscript && session && packet ? (
           <NativeTranscript
             style={fill}
+            session={session.reader}
             packet={packet}
             testID="chat-nsh-transcript"
             onTranscript={receive}
             onFailure={fail}
-          >
-            {mountedIds.map((id) => {
-              const message = byKey.get(id);
-              if (!NativeMessage || !message) return null;
-              return (
-                <NativeMessage key={id} messageId={id} style={inlineFrame}>
-                  <Row role={message.role} insets={undefined}>
-                    {renderRow(message)}
-                  </Row>
-                </NativeMessage>
-              );
-            })}
-          </NativeTranscript>
+          />
         ) : null}
+        {mountedIds.map((key) => {
+          const message = byKey.get(key);
+          return message ? (
+            <Fragment key={key}>
+              {renderSubscription(message, channel.bind, channel.bindPart)}
+            </Fragment>
+          ) : null;
+        })}
       </MessageListLiveTailProvider>
       <ScrollToBottomButton
         accessibilityLabel={scrollToBottom}
         bottomAccessoryHeight={dockHeight}
         gap={12}
-        isAtBottom={atBottom}
-        onPress={channel.scrollToEnd}
+        isAtBottom={atBottom && !hasNewerMessages}
+        onPress={onReturnToLatest ?? channel.scrollToEnd}
       />
       <DockSpacer height={dockHeight} />
     </View>

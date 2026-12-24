@@ -566,8 +566,14 @@ export { Transcript } from './transcript/transcript';
 export { TranscriptList } from './transcript-list/transcript-list';
 export {
   NshTranscript,
+  NshTranscriptScope,
+  useNshTranscriptSession,
   isNshTranscriptAvailable,
   type NshTranscriptHandle,
+  type NshTranscriptRow,
+  type NshRowBinding,
+  type NshPartBinding,
+  type NshTranscriptPart,
 } from './transcript-list/nsh-transcript';
 export type {
   TranscriptItem,

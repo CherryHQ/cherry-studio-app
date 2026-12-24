@@ -48,11 +48,12 @@ export function messageQuoteLine(fields: QuoteFields, t: TFunction): string | un
 }
 
 /** The quote's line and the press that opens the source. */
-function useQuoteLine(fields: QuoteFields) {
+export function useQuoteLine(fields?: QuoteFields) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const actions = useChatQuoteActions();
   const [isOpening, setIsOpening] = useState(false);
+  if (!fields) return undefined;
   const quote = fields.quotes?.find((item) => !item.reference);
   const text = messageQuoteLine(fields, t);
   if (!quote || !text) return undefined;

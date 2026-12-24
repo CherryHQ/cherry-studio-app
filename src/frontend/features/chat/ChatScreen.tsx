@@ -1,4 +1,4 @@
-import { Composer, ContentState, isNshTranscriptAvailable } from '@cherrystudio/ui/components';
+import { Composer, ContentState } from '@cherrystudio/ui/components';
 import {
   StateRegion,
   FullScreenLayerHost,
@@ -33,7 +33,7 @@ import type { MessageListItem } from '@/frontend/components/Message';
 import { toAgentMessageDisplayParts } from '@/frontend/components/Message/agentParts';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { SubagentProvider } from '@/frontend/components/Subagent';
-import { queryKeys, useApiClient, useBackendModule, usePreference } from '@/frontend/data';
+import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
@@ -176,7 +176,6 @@ function ResolvedChatContent({
   const api = useApiClient();
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
-  const [preferNsh] = usePreference('ui.chat.nsh_transcript_enabled');
   const [composerHidden, setComposerHidden] = useState(false);
   const [focusSource] = useState(() => createComposerValue(false));
   const [subscriptionModelSource] = useState(() =>
@@ -603,12 +602,6 @@ function ResolvedChatContent({
                             assistantAvatarUri={agent.agent?.avatarUri}
                             assistantName={agent.agent?.name}
                             isAssistantToolbarEnabled={!isPreview && Boolean(sessionId)}
-                            isNshEnabled={
-                              isNshTranscriptAvailable &&
-                              preferNsh &&
-                              hasComposer &&
-                              !quoteNavigation.navigation
-                            }
                             isArtifactsDrawerEnabled={!isPreview && Boolean(sessionId)}
                             artifactsMessages={liveResourceMessages}
                             contentBottomInset={contentBottomInset}

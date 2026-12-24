@@ -849,7 +849,7 @@
   "chat.multiModel.selectedModels_other": "{{count}} model",
   "chat.newSession.description": "Oturum başlatmak için bir ajan seçin.",
   "chat.newSession.title": "Ne üzerinde çalışmak istersiniz?",
-  "chat.nsh.failed": "Yüksek performanslı mesaj listesi yüklenemedi. Standart listeye dönüldü.",
+  "chat.nsh.failed": "Yüksek performanslı mesaj listesi yüklenemedi.",
   "chat.process.duration": "{{seconds}} saniye sürdü",
   "chat.process.elapsed": "{{seconds}} sn",
   "chat.process.fileWriteIssue": "Dosya yazma hatası",

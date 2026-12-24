@@ -17,8 +17,45 @@ type FilePartProps = {
 };
 
 export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const fileEntryId = readCherryMeta(part)?.fileEntryId as FileEntryId | undefined;
+  const { transcription, transcriptionLabel, transfer, ocr, recognizing } =
+    useFileTransfer(fileEntryId);
+  if (!fileEntryId) return null;
+
+  const preview = (
+    <FileEntryPreview
+      badge={
+        transcription ? (
+          <Typography.Caption numberOfLines={1}>{transcriptionLabel}</Typography.Caption>
+        ) : ocr ? (
+          <Typography.Caption
+            // Fixed-width page counts do not shift as recognition advances.
+            format={recognizing?.kind === 'image' ? undefined : 'code'}
+            numberOfLines={1}
+          >
+            {recognizing
+              ? recognizing.kind === 'image'
+                ? t('attachments.ocr.recognizingImage')
+                : `${recognizing.completedPages}/${recognizing.totalPages}`
+              : t('attachments.ocr.queued')}
+          </Typography.Caption>
+        ) : undefined
+      }
+      entryId={fileEntryId}
+      transfer={transfer}
+      variant="attachment"
+    />
+  );
+  return excludeBackgroundPress ? (
+    <BackgroundPressExclusion>{preview}</BackgroundPressExclusion>
+  ) : (
+    preview
+  );
+}
+
+export function useFileTransfer(fileEntryId: FileEntryId | undefined) {
+  const { t, i18n } = useTranslation();
   const transcription = useAudioTranscriptionActivity(fileEntryId);
   const audioProgress = transcription?.progress;
   const fraction =
@@ -59,35 +96,5 @@ export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps)
           : t('attachments.ocr.queuedLabel'),
       };
 
-  if (!fileEntryId) return null;
-
-  const preview = (
-    <FileEntryPreview
-      badge={
-        transcription ? (
-          <Typography.Caption numberOfLines={1}>{transcriptionLabel}</Typography.Caption>
-        ) : ocr ? (
-          <Typography.Caption
-            // Fixed-width page counts do not shift as recognition advances.
-            format={recognizing?.kind === 'image' ? undefined : 'code'}
-            numberOfLines={1}
-          >
-            {recognizing
-              ? recognizing.kind === 'image'
-                ? t('attachments.ocr.recognizingImage')
-                : `${recognizing.completedPages}/${recognizing.totalPages}`
-              : t('attachments.ocr.queued')}
-          </Typography.Caption>
-        ) : undefined
-      }
-      entryId={fileEntryId}
-      transfer={transfer}
-      variant="attachment"
-    />
-  );
-  return excludeBackgroundPress ? (
-    <BackgroundPressExclusion>{preview}</BackgroundPressExclusion>
-  ) : (
-    preview
-  );
+  return { transcription, transcriptionLabel, transfer, ocr, recognizing };
 }

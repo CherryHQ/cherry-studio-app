@@ -10,7 +10,7 @@ type ChatForkOriginDividerProps = {
   sourceSessionId: string;
 };
 
-export function ChatForkOriginDivider({ sourceSessionId }: ChatForkOriginDividerProps) {
+export function useForkOrigin(sourceSessionId: string) {
   const { t } = useTranslation();
   const router = useRouter();
   const source = useAgentSession(sourceSessionId);
@@ -27,6 +27,11 @@ export function ChatForkOriginDivider({ sourceSessionId }: ChatForkOriginDivider
     );
   }, [router, sourceSessionId]);
 
+  return { title, openSource, label: t('chat.fork.openSource') };
+}
+
+export function ChatForkOriginDivider({ sourceSessionId }: ChatForkOriginDividerProps) {
+  const { title, openSource, label } = useForkOrigin(sourceSessionId);
   // Deleting the source clears the lineage column, but this fork can render in
   // the window before that invalidation lands. A divider that names nothing,
   // or that leads to a session the user can no longer open, is worse than none.
@@ -36,7 +41,7 @@ export function ChatForkOriginDivider({ sourceSessionId }: ChatForkOriginDivider
 
   return (
     <Transcript.SourceDivider
-      accessibilityLabel={t('chat.fork.openSource')}
+      accessibilityLabel={label}
       onPress={openSource}
       testID="chat-fork-origin"
     >

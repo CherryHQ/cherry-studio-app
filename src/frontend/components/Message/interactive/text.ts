@@ -17,6 +17,7 @@ export type AnswerLabels = {
   incomplete: string;
 };
 export type AnswerContext = { sessionId: string; labels: AnswerLabels };
+type ReadOnlyAnswerContext = { sessionId?: string; labels: AnswerLabels };
 
 export function answerLabels(t: TFunction, locale: string): AnswerLabels {
   return {
@@ -41,6 +42,14 @@ function summaries() {
 
 export function interruptedSummary(source: string, incomplete: string) {
   return summaries().interruptedSummary(source, incomplete);
+}
+
+export function completedCardSummary(
+  source: string,
+  scope: string | undefined,
+  labels: AnswerLabels,
+) {
+  return summaries().summarizeCard(scope ? { source, scope } : { source }, labels);
 }
 
 // The same normalized body slots as MessageParts. Code samples inside lists,
@@ -107,7 +116,7 @@ export function observeAnswerPreview(
 export function projectAnswer(
   parts: readonly CherryMessagePart[],
   messageId: string,
-  context: AnswerContext,
+  context: ReadOnlyAnswerContext,
   format: 'plain' | 'markdown',
 ) {
   return projectBlocks(answerBlocks(parts), messageId, context, format);
@@ -116,7 +125,7 @@ export function projectAnswer(
 function projectBlocks(
   groups: ReturnType<typeof answerBlocks>,
   messageId: string,
-  context: AnswerContext,
+  context: ReadOnlyAnswerContext,
   format: 'plain' | 'markdown',
 ) {
   const replacements = new Map<number, string>();
@@ -125,10 +134,12 @@ function projectBlocks(
     const rendered = blocks
       .map((block) => {
         if (block.kind === 'markdown') return block.markdown;
-        const scope = cardScope(context.sessionId, messageId, partKey, block.key);
+        const scope = context.sessionId
+          ? cardScope(context.sessionId, messageId, partKey, block.key)
+          : undefined;
         const answer = block.pending
           ? undefined
-          : summaries().summarizeCard({ scope, source: block.source }, context.labels);
+          : completedCardSummary(block.source, scope, context.labels);
         if (answer) results.push(answer);
         const summary = answer ?? interruptedSummary(block.source, context.labels.incomplete);
         const content =

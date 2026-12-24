@@ -854,7 +854,7 @@
   "chat.multiModel.selectedModels_other": "{{count}} de modele",
   "chat.newSession.description": "Alegeți un agent pentru a începe o sesiune.",
   "chat.newSession.title": "La ce ți-ar plăcea să lucrezi?",
-  "chat.nsh.failed": "Lista de mesaje de înaltă performanță nu s-a încărcat. S-a revenit la lista standard.",
+  "chat.nsh.failed": "Lista de mesaje de înaltă performanță nu s-a încărcat.",
   "chat.process.duration": "A durat {{seconds}}s",
   "chat.process.elapsed": "{{seconds}} s",
   "chat.process.fileWriteIssue": "Eroare la scrierea unui fișier",

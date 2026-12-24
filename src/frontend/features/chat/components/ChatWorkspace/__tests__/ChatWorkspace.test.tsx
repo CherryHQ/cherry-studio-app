@@ -171,6 +171,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
     TranscriptSelection: ({ children }: { children: ReactNode }) => children,
+    useNshTranscriptSession: () => null,
     MessageAuthor: jest.requireActual('@cherrystudio/ui/components').MessageAuthor,
     MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
     MessageBubble: jest.requireActual('@cherrystudio/ui/components').MessageBubble,

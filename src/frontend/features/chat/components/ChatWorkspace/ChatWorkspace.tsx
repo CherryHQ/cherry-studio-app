@@ -67,7 +67,6 @@ type ChatWorkspaceProps = {
   assistantEmoji?: string;
   assistantName?: string;
   isAssistantToolbarEnabled: boolean;
-  isNshEnabled?: boolean;
   isArtifactsDrawerEnabled?: boolean;
   artifactsMessages?: readonly MessageListItem[];
   contentBottomInset: number;
@@ -131,7 +130,6 @@ export function ChatWorkspace({
   feedbackHintBottomOffset,
   messageWindow,
   isAssistantToolbarEnabled,
-  isNshEnabled = false,
   isArtifactsDrawerEnabled,
   artifactsMessages,
   sessionId,
@@ -452,16 +450,7 @@ export function ChatWorkspace({
                 >
                   <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
                     <ChatTranscript
-                      nsh={
-                        isNshEnabled &&
-                        executionSource === 'local' &&
-                        isAssistantToolbarEnabled &&
-                        !editing &&
-                        !hasForkBoundary &&
-                        !subscriptionPromptMessageId &&
-                        !failureModelSwitchMessageId &&
-                        !live.interactions.length
-                      }
+                      assistantPresentation={assistantPresentation}
                       artifactsMessages={artifactsMessages}
                       artifactsSessionId={
                         executionSource === 'local' &&

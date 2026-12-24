@@ -844,7 +844,7 @@
   "chat.multiModel.selectedModels_other": "{{count}} mô hình",
   "chat.newSession.description": "Chọn một tác nhân để bắt đầu phiên.",
   "chat.newSession.title": "Bạn muốn làm việc gì?",
-  "chat.nsh.failed": "Không thể tải danh sách tin nhắn hiệu suất cao. Đã chuyển về danh sách tiêu chuẩn.",
+  "chat.nsh.failed": "Không thể tải danh sách tin nhắn hiệu suất cao.",
   "chat.process.duration": "Mất {{seconds}}s",
   "chat.process.elapsed": "{{seconds}} giây",
   "chat.process.fileWriteIssue": "Lỗi khi ghi tệp",

@@ -1,12 +1,19 @@
-import { requireNativeView } from 'expo';
+import {
+  requireNativeModule,
+  requireNativeView,
+  type SharedObject,
+  useReleasingSharedObject,
+} from 'expo';
 import Constants from 'expo-constants';
-import type { ReactNode } from 'react';
 import type { NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 
 export { createTranscriptChannel } from './channel';
 export { parseTranscriptEvent } from './protocol';
+export type { TranscriptRow, TranscriptAppearance, TranscriptPart } from './protocol';
+export type NativeTranscriptSession = InstanceType<SharedObject>;
+
 type NativeTranscriptProps = {
-  children?: ReactNode;
+  session: NativeTranscriptSession;
   packet: string;
   style: StyleProp<ViewStyle>;
   testID?: string;
@@ -20,11 +27,11 @@ export const NativeTranscript = enabled
   ? requireNativeView<NativeTranscriptProps>('NshTranscript', 'NshTranscriptView')
   : null;
 
-type NativeMessageProps = {
-  messageId: string;
-  style: StyleProp<ViewStyle>;
-  children: ReactNode;
-};
-export const NativeMessage = enabled
-  ? requireNativeView<NativeMessageProps>('NshTranscript', 'NshMessageView')
-  : null;
+export function useNativeTranscriptSession(enabled: boolean, revision: number) {
+  return useReleasingSharedObject(() => {
+    const { TranscriptSession } = requireNativeModule<{ TranscriptSession: SharedObject }>(
+      'NshTranscript',
+    );
+    return new TranscriptSession();
+  }, [enabled, revision]);
+}

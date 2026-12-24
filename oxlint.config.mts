@@ -600,6 +600,11 @@ export function createOxlintConfig(options?: {
     },
     overrides: [
       {
+        // The NSH compiler provides these control-flow tags in its JSX runtime.
+        files: ['modules/nsh-transcript/renderer/**/*.tsx'],
+        globals: { If: 'readonly', Each: 'readonly' },
+      },
+      {
         files: [
           'src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
           'packages/ui/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',

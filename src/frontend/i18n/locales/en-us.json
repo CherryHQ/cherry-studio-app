@@ -849,7 +849,7 @@
   "chat.multiModel.selectedModels_other": "{{count}} models",
   "chat.newSession.description": "Choose an agent to start a session.",
   "chat.newSession.title": "What would you like to work on?",
-  "chat.nsh.failed": "The high-performance message list couldn’t load. Switched back to the standard list.",
+  "chat.nsh.failed": "The high-performance message list couldn’t load.",
   "chat.process.duration": "Took {{seconds}}s",
   "chat.process.elapsed": "{{seconds}} s",
   "chat.process.fileWriteIssue": "File write issue",

@@ -37,6 +37,10 @@ const emptyHistoryStore: HistoryStore = {
   read: () => emptyHistory,
   subscribe: () => () => {},
 };
+const CardSession = createContext<string | undefined>(undefined);
+export function useCardSession() {
+  return use(CardSession);
+}
 const History = createContext<HistoryStore>(emptyHistoryStore);
 
 function createHistoryStore(initial: readonly MessageListItem[]) {
@@ -104,6 +108,18 @@ function NativeCard({
   messageId: string;
   partKey: string;
 }) {
+  const host = useCardHost(sessionId, messageId);
+  return (
+    <Card
+      {...block}
+      fallback={<IncompleteAnswer source={block.source} />}
+      host={host}
+      scope={cardScope(sessionId, messageId, partKey, block.blockKey)}
+    />
+  );
+}
+
+export function useCardHost(sessionId: string, messageId: string) {
   const history = use(History);
   const { copyAssistantMessage, shareAssistantMessage } = useAssistantMessageActions();
   const host = useMemo<CardHost>(
@@ -134,14 +150,7 @@ function NativeCard({
     }),
     [copyAssistantMessage, history, messageId, sessionId, shareAssistantMessage],
   );
-  return (
-    <Card
-      {...block}
-      fallback={<IncompleteAnswer source={block.source} />}
-      host={host}
-      scope={cardScope(sessionId, messageId, partKey, block.blockKey)}
-    />
-  );
+  return host;
 }
 
 function localBlocks(sessionId: string): MessageBlockFactory {
@@ -172,7 +181,9 @@ export function ChatMessageBlocks({
   const blocks = useMemo(() => (sessionId ? localBlocks(sessionId) : undefined), [sessionId]);
   return (
     <History value={history}>
-      <MessageBlockContext value={blocks}>{children}</MessageBlockContext>
+      <CardSession value={sessionId}>
+        <MessageBlockContext value={blocks}>{children}</MessageBlockContext>
+      </CardSession>
     </History>
   );
 }
