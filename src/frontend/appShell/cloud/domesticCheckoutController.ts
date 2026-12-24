@@ -3,8 +3,10 @@ import { randomUUID } from 'expo-crypto';
 
 import type { openAlipayAppUrl } from '@/frontend/utils/openExternalUrl';
 import {
+  type CloudAlipayCreatePurchaseInput,
   type CloudAlipayPurchase,
   type CloudAlipayQuote,
+  type CloudWechatCreatePurchaseInput,
   type CloudWechatPurchase,
   type CloudWechatQuote,
   getActiveCloudEntitlements,
@@ -21,9 +23,11 @@ import {
   type DomesticCheckoutLogFailure,
   type DomesticCheckoutPurchase,
   type DomesticCheckoutQuote,
+  type DomesticCreatePurchaseInput,
   type DomesticLaunchResult,
   type DomesticLogPhase,
   type DomesticNotInstalledStatus,
+  isHttpsUrl,
 } from './domesticCheckoutRegistry';
 
 export type { DomesticLaunchResult } from './domesticCheckoutRegistry';
@@ -60,37 +64,37 @@ export function formatCnyFen(fen: number): string {
   return remainder ? `¥${yuan}.${String(remainder).padStart(2, '0')}` : `¥${yuan}`;
 }
 
-function isHttpsUrl(url: string | undefined): boolean {
-  if (!url) return false;
-  try {
-    return new URL(url).protocol === 'https:';
-  } catch {
-    return false;
+export function hasValidDomesticAgreements(quote: DomesticCheckoutQuote): boolean {
+  if ('revision' in quote) {
+    return isHttpsUrl(quote.agreement_url);
   }
+  return (
+    isHttpsUrl(quote.agreement_documents?.service_terms_url) &&
+    isHttpsUrl(quote.agreement_documents?.renewal_terms_url)
+  );
 }
 
-export function hasValidDomesticAgreements(quote: DomesticCheckoutQuote): boolean {
-  const agreements = quote.agreement_documents;
-  return isHttpsUrl(agreements?.service_terms_url) && isHttpsUrl(agreements?.renewal_terms_url);
+function readOptionalPurchaseMeta(purchase: DomesticCheckoutPurchase) {
+  return {
+    replacement_id: 'replacement_id' in purchase ? purchase.replacement_id : undefined,
+    recovery_pending: 'recovery_pending' in purchase ? purchase.recovery_pending : undefined,
+    can_refresh: 'can_refresh' in purchase ? purchase.can_refresh : undefined,
+    can_cancel: 'can_cancel' in purchase ? purchase.can_cancel : undefined,
+    support_required: 'support_required' in purchase ? purchase.support_required : undefined,
+    reason: 'reason' in purchase ? purchase.reason : undefined,
+  };
 }
 
 function isTerminalStatus(status: string): boolean {
   return ['paid', 'closed', 'superseded', 'create_rejected'].includes(status);
 }
 
-function isInProgressStatus(status: string): boolean {
-  return ['reserved', 'creating', 'create_unknown', 'awaiting_customer'].includes(status);
-}
-
-function isClosedForRetry(status: string): boolean {
-  return status === 'closed' || status === 'create_rejected';
-}
-
 function shouldCheckConflictedPurchase(purchase: DomesticCheckoutPurchase): boolean {
+  const meta = readOptionalPurchaseMeta(purchase);
   return (
     purchase.status === 'create_unknown' ||
     purchase.status === 'creating' ||
-    (purchase.status === 'awaiting_customer' && !purchase.can_cancel)
+    (purchase.status === 'awaiting_customer' && !meta.can_cancel)
   );
 }
 
@@ -136,8 +140,9 @@ function sleepUntilDelay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function replacementId(purchase: DomesticCheckoutPurchase): string | undefined {
-  return purchase.replacement_id === purchase.purchase_id ? undefined : purchase.replacement_id;
+function replacementId(purchase: DomesticCheckoutPurchase, purchaseId: string): string | undefined {
+  const id = readOptionalPurchaseMeta(purchase).replacement_id;
+  return id === purchaseId ? undefined : id;
 }
 
 function isTransientReturnError(http: ReturnType<typeof readDomesticHttpError>): boolean {
@@ -152,6 +157,7 @@ export function createDomesticCheckoutController<
   TQuote extends DomesticCheckoutQuote = DomesticCheckoutQuote,
   TPurchase extends DomesticCheckoutPurchase = DomesticCheckoutPurchase,
   TNotInstalled extends DomesticNotInstalledStatus = DomesticNotInstalledStatus,
+  TCreateInput extends DomesticCreatePurchaseInput = DomesticCreatePurchaseInput,
 >({
   driver,
   cloud,
@@ -160,7 +166,7 @@ export function createDomesticCheckoutController<
   sleep = sleepUntilDelay,
   generateFlowId = randomUUID,
 }: {
-  driver: DomesticCheckoutDriver<TQuote, TPurchase, TNotInstalled>;
+  driver: DomesticCheckoutDriver<TQuote, TPurchase, TNotInstalled, TCreateInput>;
   cloud: DomesticCheckoutCloud;
   markReturnPending?: (purchase: TPurchase) => unknown;
   clearReturnPending?: (token?: unknown) => void;
@@ -254,14 +260,15 @@ export function createDomesticCheckoutController<
   }
 
   function canResumePurchase(purchase: TPurchase, planId: string): boolean {
+    const meta = readOptionalPurchaseMeta(purchase);
     return (
       purchase.plan_id === planId &&
-      purchase.status === 'awaiting_payment' &&
+      driver.isAwaitingPayment(purchase) &&
       purchase.first_cycle_amount_fen !== undefined &&
-      !purchase.recovery_pending &&
-      purchase.reason !== 'payment_verification_pending' &&
+      !meta.recovery_pending &&
+      meta.reason !== 'payment_verification_pending' &&
       (driver.hasLaunchablePayload(purchase) ||
-        Boolean(purchase.can_refresh && endpoints.refreshPurchase))
+        Boolean(meta.can_refresh && endpoints.refreshPurchase))
     );
   }
 
@@ -294,7 +301,7 @@ export function createDomesticCheckoutController<
     | { kind: 'active'; purchase: TPurchase }
   > {
     let purchase = initialPurchase;
-    const visited = new Set<string>([purchase.purchase_id]);
+    const visited = new Set<string>([driver.getPurchaseId(purchase)]);
     const checked = new Set<string>();
 
     while (true) {
@@ -303,7 +310,8 @@ export function createDomesticCheckoutController<
         return { kind: 'outcome', result: { status: 'paid' } };
       }
 
-      const replacement = replacementId(purchase);
+      const currentId = driver.getPurchaseId(purchase);
+      const replacement = replacementId(purchase, currentId);
       if (replacement && !visited.has(replacement) && endpoints.getPurchase) {
         visited.add(replacement);
         try {
@@ -325,12 +333,12 @@ export function createDomesticCheckoutController<
 
       if (
         endpoints.checkPurchase &&
-        !checked.has(purchase.purchase_id) &&
+        !checked.has(currentId) &&
         shouldCheckConflictedPurchase(purchase)
       ) {
-        checked.add(purchase.purchase_id);
+        checked.add(currentId);
         try {
-          purchase = await endpoints.checkPurchase(purchase.purchase_id);
+          purchase = await endpoints.checkPurchase(currentId);
         } catch (error) {
           signal?.throwIfAborted();
           return {
@@ -346,10 +354,11 @@ export function createDomesticCheckoutController<
         continue;
       }
 
-      if (isClosedForRetry(purchase.status)) {
+      if (driver.isClosedStatus(purchase.status)) {
         return { kind: 'retry' };
       }
-      if (purchase.recovery_pending || purchase.reason === 'payment_verification_pending') {
+      const meta = readOptionalPurchaseMeta(purchase);
+      if (meta.recovery_pending || meta.reason === 'payment_verification_pending') {
         return {
           kind: 'outcome',
           result: await alreadyActiveResult('payment_verification_pending'),
@@ -368,7 +377,7 @@ export function createDomesticCheckoutController<
     }: { planId: string; signal?: AbortSignal; reloadQuoteOnClosed?: boolean },
   ): Promise<DomesticLaunchResult<TPurchase, TNotInstalled>> {
     let purchase = initialPurchase;
-    const visited = new Set<string>([purchase.purchase_id]);
+    const visited = new Set<string>([driver.getPurchaseId(purchase)]);
     let refreshed = false;
     let attempts = 0;
 
@@ -384,11 +393,13 @@ export function createDomesticCheckoutController<
         return { status: 'failed' };
       }
       if (purchase.status === 'paid') return { status: 'paid' };
-      if (purchase.recovery_pending || purchase.reason === 'payment_verification_pending') {
+      const meta = readOptionalPurchaseMeta(purchase);
+      if (meta.recovery_pending || meta.reason === 'payment_verification_pending') {
         return alreadyActiveResult('payment_verification_pending');
       }
 
-      const replacement = replacementId(purchase);
+      const currentId = driver.getPurchaseId(purchase);
+      const replacement = replacementId(purchase, currentId);
       if (replacement && !visited.has(replacement) && endpoints.getPurchase) {
         visited.add(replacement);
         try {
@@ -416,13 +427,13 @@ export function createDomesticCheckoutController<
 
       if (
         !refreshed &&
-        purchase.can_refresh &&
+        meta.can_refresh &&
         endpoints.refreshPurchase &&
-        (purchase.status === 'awaiting_payment' || isTerminalStatus(purchase.status))
+        (driver.isAwaitingPayment(purchase) || isTerminalStatus(purchase.status))
       ) {
         refreshed = true;
         try {
-          purchase = await endpoints.refreshPurchase(purchase.purchase_id);
+          purchase = await endpoints.refreshPurchase(currentId);
         } catch (error) {
           signal?.throwIfAborted();
           const http = readDomesticHttpError(error);
@@ -440,7 +451,7 @@ export function createDomesticCheckoutController<
           ) {
             let latest: TPurchase;
             try {
-              latest = await latestReader(purchase.purchase_id);
+              latest = await latestReader(currentId);
             } catch (readError) {
               signal?.throwIfAborted();
               return mapCaughtError(readError, {
@@ -461,13 +472,17 @@ export function createDomesticCheckoutController<
               return failedResult(http.code);
             }
             if (latest.status === 'paid') return { status: 'paid' };
-            if (latest.recovery_pending || latest.reason === 'payment_verification_pending') {
+            const latestMeta = readOptionalPurchaseMeta(latest);
+            if (
+              latestMeta.recovery_pending ||
+              latestMeta.reason === 'payment_verification_pending'
+            ) {
               return alreadyActiveResult('payment_verification_pending');
             }
-            if (reloadQuoteOnClosed && isClosedForRetry(latest.status)) {
+            if (reloadQuoteOnClosed && driver.isClosedStatus(latest.status)) {
               return { status: 'quote_expired' };
             }
-            const latestReplacement = replacementId(latest);
+            const latestReplacement = replacementId(latest, driver.getPurchaseId(latest));
             if (
               (latestReplacement && !visited.has(latestReplacement) && endpoints.getPurchase) ||
               driver.hasLaunchablePayload(latest)
@@ -493,14 +508,14 @@ export function createDomesticCheckoutController<
           ? endpoints.checkPurchase
           : endpoints.getPurchase;
       if (
-        isInProgressStatus(purchase.status) &&
+        driver.isInProgressStatus(purchase.status) &&
         attempts < CREATE_POLL_DELAYS_MS.length &&
         pollReader
       ) {
         await sleep(CREATE_POLL_DELAYS_MS[attempts], signal);
         signal?.throwIfAborted();
         try {
-          purchase = await pollReader(purchase.purchase_id);
+          purchase = await pollReader(currentId);
         } catch (error) {
           signal?.throwIfAborted();
           return mapCaughtError(error, {
@@ -513,14 +528,14 @@ export function createDomesticCheckoutController<
         continue;
       }
 
-      if (reloadQuoteOnClosed && isClosedForRetry(purchase.status)) {
+      if (reloadQuoteOnClosed && driver.isClosedStatus(purchase.status)) {
         return { status: 'quote_expired' };
       }
-      if (purchase.status === 'create_unknown' || purchase.support_required) {
+      if (purchase.status === 'create_unknown' || meta.support_required) {
         logFailure({
           operation: opLaunch,
           phase: 'launch_from_purchase',
-          reasonCode: purchase.support_required ? 'support_required' : 'create_unknown',
+          reasonCode: meta.support_required ? 'support_required' : 'create_unknown',
           code: driver.errorCodes.purchaseConflict,
           outcome: purchase.status,
         });
@@ -530,7 +545,7 @@ export function createDomesticCheckoutController<
         operation: opLaunch,
         phase: 'launch_from_purchase',
         reasonCode: driver.classifyNonLaunchablePurchase(purchase),
-        code: purchase.reason,
+        code: driver.getFailureCode(purchase),
         outcome: purchase.status,
       });
       return { status: 'failed' };
@@ -600,10 +615,14 @@ export function createDomesticCheckoutController<
       const handled = await handleExisting?.(activePurchase);
       if (handled !== undefined) return handled;
 
-      if (activePurchase.can_cancel && endpoints.cancelPurchase && retryAfterClear) {
+      if (
+        readOptionalPurchaseMeta(activePurchase).can_cancel &&
+        endpoints.cancelPurchase &&
+        retryAfterClear
+      ) {
         let cancelled: TPurchase;
         try {
-          cancelled = await endpoints.cancelPurchase(activePurchase.purchase_id);
+          cancelled = await endpoints.cancelPurchase(driver.getPurchaseId(activePurchase));
           signal?.throwIfAborted();
         } catch (cancelError) {
           signal?.throwIfAborted();
@@ -616,8 +635,12 @@ export function createDomesticCheckoutController<
           );
         }
         if (cancelled.status === 'paid') return onOutcome({ status: 'paid' });
-        if (isClosedForRetry(cancelled.status)) return await retryAfterClear();
-        if (cancelled.recovery_pending || cancelled.reason === 'payment_verification_pending') {
+        if (driver.isClosedStatus(cancelled.status)) return await retryAfterClear();
+        const cancelledMeta = readOptionalPurchaseMeta(cancelled);
+        if (
+          cancelledMeta.recovery_pending ||
+          cancelledMeta.reason === 'payment_verification_pending'
+        ) {
           return onOutcome(await alreadyActiveResult('payment_verification_pending'));
         }
         const handledCancelled = await handleExisting?.(cancelled);
@@ -667,7 +690,7 @@ export function createDomesticCheckoutController<
       const quote = await endpoints.getQuote(planId, flowId);
       signal?.throwIfAborted();
       return {
-        status: hasValidDomesticAgreements(quote) ? 'quote' : 'agreements_unavailable',
+        status: driver.hasValidAgreements(quote) ? 'quote' : 'agreements_unavailable',
         quote,
         flowId,
       };
@@ -706,7 +729,7 @@ export function createDomesticCheckoutController<
     },
     allowCancelRetry: boolean,
   ): Promise<DomesticLaunchResult<TPurchase, TNotInstalled>> {
-    if (!agreementsAccepted || !hasValidDomesticAgreements(quote)) {
+    if (!agreementsAccepted || !driver.hasValidAgreements(quote)) {
       return { status: 'agreements_required' };
     }
     signal?.throwIfAborted();
@@ -720,12 +743,9 @@ export function createDomesticCheckoutController<
     }
 
     try {
-      const purchase = await endpoints.createPurchase({
-        planId,
-        quoteVersion: quote.quote_version,
-        offerType: quote.offer_type,
-        flowId: flowId ?? quote.flow_id,
-      });
+      const purchase = await endpoints.createPurchase(
+        driver.buildCreatePurchaseInput({ planId, quote, flowId }),
+      );
       signal?.throwIfAborted();
       return await launchFromPurchase(purchase, { planId, signal });
     } catch (error) {
@@ -818,9 +838,10 @@ export function createDomesticCheckoutController<
         return { status: 'paid' };
       }
 
-      const replacement = replacementId(purchase);
+      const replacement = replacementId(purchase, driver.getPurchaseId(purchase));
+      const meta = readOptionalPurchaseMeta(purchase);
       const verificationPending = Boolean(
-        purchase.recovery_pending || purchase.reason === 'payment_verification_pending',
+        meta.recovery_pending || meta.reason === 'payment_verification_pending',
       );
       if (replacement && !visited.has(replacement)) {
         if (checks < maxChecks) {
@@ -835,14 +856,21 @@ export function createDomesticCheckoutController<
           : { status: 'awaiting_payment', purchase };
       }
 
-      if (isClosedForRetry(purchase.status)) {
+      if (driver.isRevokedStatus(purchase.status)) {
+        await refreshAccountState();
+        signal?.throwIfAborted();
+        const failureCode = driver.getFailureCode(purchase);
+        return failureCode ? { status: 'failed', code: failureCode } : { status: 'failed' };
+      }
+
+      if (driver.isClosedStatus(purchase.status)) {
         return { status: 'closed' };
       }
 
       if (
         verificationPending ||
-        purchase.status === 'awaiting_payment' ||
-        isInProgressStatus(purchase.status)
+        driver.isAwaitingPayment(purchase) ||
+        driver.isInProgressStatus(purchase.status)
       ) {
         if (checks < maxChecks) {
           await sleep(RETURN_POLL_DELAYS_MS[checks - 1], signal);
@@ -855,14 +883,15 @@ export function createDomesticCheckoutController<
           : { status: 'awaiting_payment', purchase };
       }
 
+      const failureCode = driver.getFailureCode(purchase);
       logFailure({
         operation: opReturn,
         phase: 'check_return',
         reasonCode: 'unexpected_purchase_status',
-        code: purchase.reason,
+        code: failureCode,
         outcome: purchase.status,
       });
-      return purchase.reason ? { status: 'failed', code: purchase.reason } : { status: 'failed' };
+      return failureCode ? { status: 'failed', code: failureCode } : { status: 'failed' };
     }
 
     return { status: 'failed' };
@@ -895,7 +924,7 @@ export function createDomesticCheckoutController<
       let latestPurchase = purchase;
       if (endpoints.getPurchase) {
         try {
-          latestPurchase = await endpoints.getPurchase(purchase.purchase_id);
+          latestPurchase = await endpoints.getPurchase(driver.getPurchaseId(purchase));
         } catch (error) {
           signal?.throwIfAborted();
           return mapCaughtError(error, {
@@ -933,7 +962,8 @@ export function createAlipayCheckoutController({
   return createDomesticCheckoutController<
     CloudAlipayQuote,
     CloudAlipayPurchase,
-    'alipay_not_installed'
+    'alipay_not_installed',
+    CloudAlipayCreatePurchaseInput
   >({
     driver: createAlipayCheckoutDriver({ openAlipayUrl }),
     cloud,
@@ -962,7 +992,8 @@ export function createWechatCheckoutController({
   return createDomesticCheckoutController<
     CloudWechatQuote,
     CloudWechatPurchase,
-    'wechat_not_installed'
+    'wechat_not_installed',
+    CloudWechatCreatePurchaseInput
   >({
     driver: createWechatCheckoutDriver({ getNativeWechatPay }),
     cloud,

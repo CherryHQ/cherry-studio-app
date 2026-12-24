@@ -17,35 +17,40 @@ const flowId = 'c087cbbc-6d64-422b-9cf3-52089d3c1d0b';
 const retryFlowId = '11111111-2222-4333-8444-555555555555';
 
 const quote = CloudWechatQuoteSchema.parse({
+  revision: 3,
+  plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  amount_fen: 4990,
   first_cycle_amount_fen: 4990,
   recurring_amount_fen: 7900,
   quote_version: 'wx-version-v1',
   offer_type: 'introductory',
-  agreement_documents: {
-    service_terms_url: 'https://example.test/service',
-    renewal_terms_url: 'https://example.test/renewal',
-  },
-  flow_id: flowId,
+  agreement_url: 'https://example.test/legal/wechat-auto-renew',
 });
 
-const payParams = {
-  app_id: 'wx-secret-appid',
-  partner_id: 'mch-secret-partner',
-  prepay_id: 'prepay-secret-id',
-  package_value: 'Sign=WXPay',
-  nonce_str: 'nonce-secret-str',
+const appPay = {
+  appid: 'wx-secret-appid',
+  partnerid: 'mch-secret-partner',
+  prepayid: 'prepay-secret-id',
+  package: 'Sign=WXPay',
+  noncestr: 'nonce-secret-str',
   timestamp: '1734150000',
   sign: 'secret-pay-signature',
 };
 
 const purchase = CloudWechatPurchaseSchema.parse({
-  purchase_id: 'wx-secret-purchase-id',
+  id: 'wx-secret-purchase-id',
   plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  amount_fen: 4990,
   first_cycle_amount_fen: 4990,
-  status: 'awaiting_payment',
-  wechat_pay_params: payParams,
-  params_status: 'available',
-  can_cancel: true,
+  recurring_amount_fen: 7900,
+  offer_type: 'introductory',
+  quote_version: 'wx-version-v1',
+  agreement_url: 'https://example.test/legal/wechat-auto-renew',
+  status: 'pending',
+  trade_type: 'APP',
+  app_pay: appPay,
 });
 
 const submitParams = {
@@ -68,8 +73,6 @@ function setup(nativePayOverride?: NativeWechatPay | null) {
     createWechatPurchase: jest.fn().mockResolvedValue(purchase),
     getWechatPurchase: jest.fn().mockResolvedValue(purchase),
     checkWechatPurchase: jest.fn().mockResolvedValue(purchase),
-    refreshWechatPurchase: jest.fn().mockResolvedValue(purchase),
-    cancelWechatPurchase: jest.fn().mockResolvedValue({ ...purchase, status: 'closed' }),
     refresh: jest.fn().mockResolvedValue(undefined),
     refreshProvider: jest.fn().mockResolvedValue(undefined),
   };
@@ -112,15 +115,18 @@ function setup(nativePayOverride?: NativeWechatPay | null) {
   };
 }
 
-test('validates HTTPS agreements and parses WeChat HTTP error metadata', () => {
+test('validates HTTPS agreement_url and parses WeChat HTTP error metadata', () => {
   expect(hasValidWechatAgreements(quote)).toBe(true);
   expect(
     hasValidWechatAgreements({
       ...quote,
-      agreement_documents: {
-        service_terms_url: 'http://example.test/service',
-        renewal_terms_url: 'https://example.test/renewal',
-      },
+      agreement_url: 'http://example.test/legal/wechat-auto-renew',
+    }),
+  ).toBe(false);
+  expect(
+    hasValidWechatAgreements({
+      ...quote,
+      agreement_url: undefined,
     }),
   ).toBe(false);
   expect(
@@ -139,7 +145,7 @@ test('validates HTTPS agreements and parses WeChat HTTP error metadata', () => {
   });
 });
 
-test('loads quote, submits purchase, maps PayReq fields, and handles SDK ok/returned results', async () => {
+test('loads quote, submits purchase with exact backend fields, maps PayReq fields, and handles SDK ok/returned results', async () => {
   const { controller, cloud, events, nativeWechatPay, markReturnPending, clearReturnPending } =
     setup();
 
@@ -153,18 +159,20 @@ test('loads quote, submits purchase, maps PayReq fields, and handles SDK ok/retu
   expect(result).toEqual({ status: 'sdk_succeeded', purchase });
   expect(cloud.createWechatPurchase).toHaveBeenCalledWith({
     planId: 'plus',
+    revision: 3,
+    amountFen: 4990,
     quoteVersion: 'wx-version-v1',
     offerType: 'introductory',
-    flowId,
+    agreementUrl: 'https://example.test/legal/wechat-auto-renew',
   });
   expect(nativeWechatPay.pay).toHaveBeenCalledWith({
-    appId: payParams.app_id,
-    partnerId: payParams.partner_id,
-    prepayId: payParams.prepay_id,
-    packageValue: payParams.package_value,
-    nonceStr: payParams.nonce_str,
-    timeStamp: payParams.timestamp,
-    sign: payParams.sign,
+    appId: appPay.appid,
+    partnerId: appPay.partnerid,
+    prepayId: appPay.prepayid,
+    packageValue: appPay.package,
+    nonceStr: appPay.noncestr,
+    timeStamp: appPay.timestamp,
+    sign: appPay.sign,
   });
   expect(events).toEqual(['markReturnPending', 'nativePay']);
   expect(markReturnPending).toHaveBeenCalledWith(purchase);
@@ -197,40 +205,34 @@ test('handles cancelled, not_installed, and unavailable SDK states cleanly', asy
   });
 });
 
-test('settles 409 conflicts by resuming pending orders or cancelling and retrying', async () => {
+test('settles 409 conflicts by resuming pending orders or retrying failed ones', async () => {
   const resumable = setup();
   resumable.cloud.getWechatQuote.mockRejectedValueOnce(
-    purchaseConflict({ purchase_id: purchase.purchase_id }),
+    purchaseConflict({ purchase_id: purchase.id }),
   );
   await expect(resumable.controller.loadQuote('plus')).resolves.toMatchObject({
     status: 'resume',
     purchase,
   });
 
-  const cancellable = setup();
-  cancellable.cloud.createWechatPurchase
+  const retryable = setup();
+  retryable.cloud.createWechatPurchase
     .mockRejectedValueOnce(purchaseConflict({ purchase_id: 'old-order' }))
     .mockResolvedValueOnce(purchase);
-  cancellable.cloud.getWechatPurchase.mockResolvedValueOnce({
+  retryable.cloud.getWechatPurchase.mockResolvedValueOnce({
     ...purchase,
-    purchase_id: 'old-order',
-    plan_id: 'max',
-    can_cancel: true,
+    id: 'old-order',
+    status: 'failed',
+    app_pay: undefined,
   });
-  cancellable.cloud.cancelWechatPurchase.mockResolvedValueOnce({
-    ...purchase,
-    purchase_id: 'old-order',
-    status: 'closed',
-  });
-  await expect(cancellable.controller.submitPurchase(submitParams)).resolves.toEqual({
+  await expect(retryable.controller.submitPurchase(submitParams)).resolves.toEqual({
     status: 'sdk_succeeded',
     purchase,
   });
-  expect(cancellable.cloud.cancelWechatPurchase).toHaveBeenCalledWith('old-order');
-  expect(cancellable.cloud.createWechatPurchase).toHaveBeenCalledTimes(2);
+  expect(retryable.cloud.createWechatPurchase).toHaveBeenCalledTimes(2);
 });
 
-test('maps quote expiry and polls return status until paid or awaiting payment', async () => {
+test('maps quote expiry, polls pending orders without app_pay, and handles failed/revoked statuses', async () => {
   const { controller, cloud, sleep } = setup();
   cloud.createWechatPurchase.mockRejectedValueOnce({
     status: 409,
@@ -240,13 +242,46 @@ test('maps quote expiry and polls return status until paid or awaiting payment',
     status: 'quote_expired',
   });
 
+  // 202 Accepted pending without app_pay polls until app_pay arrives
+  const pendingNoParams = { ...purchase, app_pay: undefined };
+  cloud.createWechatPurchase.mockResolvedValueOnce(pendingNoParams);
+  cloud.getWechatPurchase.mockResolvedValueOnce(purchase);
+  await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
+    status: 'sdk_succeeded',
+    purchase,
+  });
+  expect(sleep).toHaveBeenCalledTimes(1);
+
+  sleep.mockClear();
   cloud.checkWechatPurchase
-    .mockResolvedValueOnce({ ...purchase, status: 'awaiting_payment' })
+    .mockResolvedValueOnce(pendingNoParams)
     .mockResolvedValueOnce({ ...purchase, status: 'paid' });
   await expect(
-    controller.checkPurchaseOnReturn({ purchaseId: purchase.purchase_id, planId: 'plus' }),
+    controller.checkPurchaseOnReturn({ purchaseId: purchase.id, planId: 'plus' }),
   ).resolves.toEqual({ status: 'paid' });
   expect(sleep).toHaveBeenCalledTimes(1);
+  expect(cloud.refreshProvider).toHaveBeenCalledTimes(1);
+
+  cloud.checkWechatPurchase.mockResolvedValueOnce({
+    ...purchase,
+    status: 'failed',
+    app_pay: undefined,
+    failure_code: 'ORDER_CLOSED',
+  });
+  await expect(
+    controller.checkPurchaseOnReturn({ purchaseId: purchase.id, planId: 'plus' }),
+  ).resolves.toEqual({ status: 'closed' });
+
+  cloud.refreshProvider.mockClear();
+  cloud.checkWechatPurchase.mockResolvedValueOnce({
+    ...purchase,
+    status: 'revoked',
+    app_pay: undefined,
+    failure_code: 'REFUNDED',
+  });
+  await expect(
+    controller.checkPurchaseOnReturn({ purchaseId: purchase.id, planId: 'plus' }),
+  ).resolves.toEqual({ status: 'failed', code: 'REFUNDED' });
   expect(cloud.refreshProvider).toHaveBeenCalledTimes(1);
 });
 
@@ -264,12 +299,12 @@ test('redacts payment secrets from failure diagnostic logs', async () => {
     const serialized = JSON.stringify(logs);
     expect(serialized).toContain('WECHAT_LAUNCH_FAILED');
     for (const secret of [
-      payParams.app_id,
-      payParams.partner_id,
-      payParams.prepay_id,
-      payParams.nonce_str,
-      payParams.sign,
-      purchase.purchase_id,
+      appPay.appid,
+      appPay.partnerid,
+      appPay.prepayid,
+      appPay.noncestr,
+      appPay.sign,
+      purchase.id,
     ]) {
       expect(serialized).not.toContain(secret);
     }

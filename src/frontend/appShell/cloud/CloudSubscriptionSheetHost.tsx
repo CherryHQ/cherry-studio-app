@@ -1281,7 +1281,7 @@ function CloudSubscriptionSheetContent({
             onReopenApp={
               canStartMethod &&
               !activeTrackedReturn.verificationPending &&
-              activeTrackedReturn.purchase.status === 'awaiting_payment'
+              driver.isAwaitingPayment(activeTrackedReturn.purchase)
                 ? () =>
                     runIfCheckoutActive(() => {
                       clearPendingLaunch();

@@ -3661,34 +3661,38 @@ test.each([
 });
 
 const wechatQuote = CloudWechatQuoteSchema.parse({
+  revision: 3,
+  plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  amount_fen: 4990,
   first_cycle_amount_fen: 4990,
   recurring_amount_fen: 7900,
   quote_version: 'wx-quote-1',
   offer_type: 'introductory',
-  agreement_documents: {
-    service_terms_url: 'https://cloud.example/terms/service',
-    renewal_terms_url: 'https://cloud.example/terms/renewal',
-  },
-  flow_id: 'c087cbbc-6d64-422b-9cf3-52089d3c1d0b',
+  agreement_url: 'https://cloud.example/legal/wechat-auto-renew',
 });
 
 const wechatPurchase = CloudWechatPurchaseSchema.parse({
-  purchase_id: 'wx-purchase-1',
+  id: 'wx-purchase-1',
   plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  amount_fen: 4990,
   first_cycle_amount_fen: 4990,
   recurring_amount_fen: 7900,
-  status: 'awaiting_payment',
-  params_status: 'available',
-  wechat_pay_params: {
-    app_id: 'wx123',
-    partner_id: 'mch456',
-    prepay_id: 'prepay789',
-    package_value: 'Sign=WXPay',
-    nonce_str: 'nonce123',
+  offer_type: 'introductory',
+  quote_version: 'wx-quote-1',
+  agreement_url: 'https://cloud.example/legal/wechat-auto-renew',
+  status: 'pending',
+  trade_type: 'APP',
+  app_pay: {
+    appid: 'wx123',
+    partnerid: 'mch456',
+    prepayid: 'prepay789',
+    package: 'Sign=WXPay',
+    noncestr: 'nonce123',
     timestamp: '1734150000',
     sign: 'sign123',
   },
-  can_cancel: true,
 });
 
 function setupWechatHost({ withAlipay = false }: { withAlipay?: boolean } = {}) {
@@ -3723,8 +3727,6 @@ function setupWechatHost({ withAlipay = false }: { withAlipay?: boolean } = {}) 
     createWechatPurchase: jest.fn().mockResolvedValue(wechatPurchase),
     getWechatPurchase: jest.fn().mockResolvedValue(wechatPurchase),
     checkWechatPurchase: jest.fn().mockResolvedValue(wechatPurchase),
-    refreshWechatPurchase: jest.fn().mockResolvedValue(wechatPurchase),
-    cancelWechatPurchase: jest.fn().mockResolvedValue({ ...wechatPurchase, status: 'closed' }),
   };
   Object.assign(mockStore.cloud, wechatEndpoints);
   return { ...alipayEndpoints, ...wechatEndpoints, nativeWechatPay };

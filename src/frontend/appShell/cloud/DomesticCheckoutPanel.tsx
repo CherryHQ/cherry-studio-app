@@ -7,7 +7,7 @@ import { getAppLogo } from '@/frontend/appShell/branding';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
-import { formatCnyFen, hasValidDomesticAgreements } from './domesticCheckoutController';
+import { formatCnyFen } from './domesticCheckoutController';
 import {
   type DomesticCheckoutMethod,
   type DomesticCheckoutPurchase,
@@ -116,12 +116,15 @@ export function DomesticQuoteFooter({
   canConfirm: boolean;
   onConfirm: (accepted: boolean) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const driver = getDomesticCheckoutDriver(method);
   const [acceptedQuote, setAcceptedQuote] = useState<DomesticCheckoutQuote>();
   const accepted = acceptedQuote === quote;
-  const { service_terms_url, renewal_terms_url } = quote.agreement_documents ?? {};
-  const hasAgreements = hasValidDomesticAgreements(quote);
+  const { serviceTermsUrl, renewalTermsUrl } = driver.getQuoteAgreementLinks(
+    quote,
+    i18n.resolvedLanguage ?? i18n.language,
+  );
+  const hasAgreements = driver.hasValidAgreements(quote);
   const canPay = accepted && hasAgreements && canConfirm && !busy;
 
   return (
@@ -131,7 +134,7 @@ export function DomesticQuoteFooter({
       method={method}
       onConfirm={() => onConfirm(accepted)}
     >
-      {hasAgreements && service_terms_url && renewal_terms_url ? (
+      {hasAgreements && serviceTermsUrl && renewalTermsUrl ? (
         <Offer.Consent
           accessibilityLabel={t(driver.i18n.consent)}
           checked={accepted}
@@ -145,14 +148,14 @@ export function DomesticQuoteFooter({
                 <Typography.Span
                   accessibilityRole="link"
                   underline
-                  onPress={() => void openExternalUrl(service_terms_url)}
+                  onPress={() => void openExternalUrl(serviceTermsUrl)}
                 />
               ),
               renewal: (
                 <Typography.Span
                   accessibilityRole="link"
                   underline
-                  onPress={() => void openExternalUrl(renewal_terms_url)}
+                  onPress={() => void openExternalUrl(renewalTermsUrl)}
                 />
               ),
             }}

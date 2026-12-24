@@ -1,8 +1,11 @@
+import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openAlipayAppUrl } from '@/frontend/utils/openExternalUrl';
 import type {
+  CloudAlipayCreatePurchaseInput,
   CloudAlipayPurchase,
   CloudAlipayQuote,
   CloudModule,
+  CloudWechatCreatePurchaseInput,
   CloudWechatPayParams,
   CloudWechatPurchase,
   CloudWechatQuote,
@@ -43,26 +46,22 @@ export type DomesticCheckoutCloud = Pick<
   | 'createWechatPurchase'
   | 'getWechatPurchase'
   | 'checkWechatPurchase'
-  | 'refreshWechatPurchase'
-  | 'cancelWechatPurchase'
   | 'refresh'
   | 'refreshProvider'
 > &
   Partial<Pick<CloudModule, 'getState'>>;
 
-export type DomesticCreatePurchaseInput = Readonly<{
-  planId: string;
-  quoteVersion: string;
-  offerType: 'regular' | 'introductory';
-  flowId?: string;
-}>;
+export type DomesticCreatePurchaseInput =
+  | CloudAlipayCreatePurchaseInput
+  | CloudWechatCreatePurchaseInput;
 
 export type DomesticCheckoutEndpoints<
   TQuote extends DomesticCheckoutQuote = DomesticCheckoutQuote,
   TPurchase extends DomesticCheckoutPurchase = DomesticCheckoutPurchase,
+  TCreateInput extends DomesticCreatePurchaseInput = DomesticCreatePurchaseInput,
 > = Readonly<{
   getQuote?: (planId: string, flowId?: string) => Promise<TQuote>;
-  createPurchase?: (input: DomesticCreatePurchaseInput) => Promise<TPurchase>;
+  createPurchase?: (input: TCreateInput) => Promise<TPurchase>;
   getPurchase?: (purchaseId: string) => Promise<TPurchase>;
   checkPurchase?: (purchaseId: string) => Promise<TPurchase>;
   refreshPurchase?: (purchaseId: string) => Promise<TPurchase>;
@@ -138,6 +137,7 @@ export type DomesticCheckoutDriver<
   TQuote extends DomesticCheckoutQuote = DomesticCheckoutQuote,
   TPurchase extends DomesticCheckoutPurchase = DomesticCheckoutPurchase,
   TNotInstalled extends DomesticNotInstalledStatus = DomesticNotInstalledStatus,
+  TCreateInput extends DomesticCreatePurchaseInput = DomesticCreatePurchaseInput,
 > = Readonly<{
   method: DomesticCheckoutMethod;
   channelLabelKey: string;
@@ -159,7 +159,25 @@ export type DomesticCheckoutDriver<
   isAvailable: (platform: string) => boolean;
   canStart: (cloud: DomesticCheckoutCloud) => boolean;
   canCheckReturn: (cloud: DomesticCheckoutCloud) => boolean;
-  getEndpoints: (cloud: DomesticCheckoutCloud) => DomesticCheckoutEndpoints<TQuote, TPurchase>;
+  getEndpoints: (
+    cloud: DomesticCheckoutCloud,
+  ) => DomesticCheckoutEndpoints<TQuote, TPurchase, TCreateInput>;
+  getPurchaseId: (purchase: TPurchase) => string;
+  isAwaitingPayment: (purchase: TPurchase) => boolean;
+  isClosedStatus: (status: string) => boolean;
+  isInProgressStatus: (status: string) => boolean;
+  isRevokedStatus: (status: string) => boolean;
+  getFailureCode: (purchase: TPurchase) => string | undefined;
+  getQuoteAgreementLinks: (
+    quote: TQuote,
+    language?: string,
+  ) => Readonly<{ serviceTermsUrl?: string; renewalTermsUrl?: string }>;
+  hasValidAgreements: (quote: TQuote) => boolean;
+  buildCreatePurchaseInput: (params: {
+    planId: string;
+    quote: TQuote;
+    flowId?: string;
+  }) => TCreateInput;
   hasLaunchablePayload: (purchase: TPurchase) => boolean;
   classifyNonLaunchablePurchase: (purchase: TPurchase) => string;
   triggerLaunch: (params: {
@@ -292,13 +310,22 @@ function classifyLaunchLinkProtocol(link: string) {
   }
 }
 
+export function isHttpsUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 function toWechatPayRequest(params: CloudWechatPayParams): WechatPayRequest {
   return {
-    appId: params.app_id,
-    partnerId: params.partner_id,
-    prepayId: params.prepay_id,
-    packageValue: params.package_value,
-    nonceStr: params.nonce_str,
+    appId: params.appid,
+    partnerId: params.partnerid,
+    prepayId: params.prepayid,
+    packageValue: params.package,
+    nonceStr: params.noncestr,
     timeStamp: params.timestamp,
     sign: params.sign,
   };
@@ -308,7 +335,12 @@ export function createAlipayCheckoutDriver({
   openAlipayUrl = openAlipayAppUrl,
 }: {
   openAlipayUrl?: typeof openAlipayAppUrl;
-} = {}): DomesticCheckoutDriver<CloudAlipayQuote, CloudAlipayPurchase, 'alipay_not_installed'> {
+} = {}): DomesticCheckoutDriver<
+  CloudAlipayQuote,
+  CloudAlipayPurchase,
+  'alipay_not_installed',
+  CloudAlipayCreatePurchaseInput
+> {
   return {
     method: 'alipay_app',
     channelLabelKey: 'cloud.billing.channelAlipayApp',
@@ -337,6 +369,26 @@ export function createAlipayCheckoutDriver({
       checkPurchase: cloud.checkAlipayPurchase?.bind(cloud),
       refreshPurchase: cloud.refreshAlipayPurchase?.bind(cloud),
       cancelPurchase: cloud.cancelAlipayPurchase?.bind(cloud),
+    }),
+    getPurchaseId: (purchase) => purchase.purchase_id,
+    isAwaitingPayment: (purchase) => purchase.status === 'awaiting_payment',
+    isClosedStatus: (status) => status === 'closed' || status === 'create_rejected',
+    isInProgressStatus: (status) =>
+      ['reserved', 'creating', 'create_unknown', 'awaiting_customer'].includes(status),
+    isRevokedStatus: () => false,
+    getFailureCode: (purchase) => purchase.reason,
+    getQuoteAgreementLinks: (quote) => ({
+      serviceTermsUrl: quote.agreement_documents?.service_terms_url,
+      renewalTermsUrl: quote.agreement_documents?.renewal_terms_url,
+    }),
+    hasValidAgreements: (quote) =>
+      isHttpsUrl(quote.agreement_documents?.service_terms_url) &&
+      isHttpsUrl(quote.agreement_documents?.renewal_terms_url),
+    buildCreatePurchaseInput: ({ planId, quote, flowId }) => ({
+      planId,
+      quoteVersion: quote.quote_version,
+      offerType: quote.offer_type,
+      flowId: flowId ?? quote.flow_id,
     }),
     hasLaunchablePayload: (purchase) =>
       purchase.status === 'awaiting_payment' &&
@@ -394,7 +446,12 @@ export function createWechatCheckoutDriver({
   getNativeWechatPay: resolveNativeWechatPay = getNativeWechatPay,
 }: {
   getNativeWechatPay?: () => NativeWechatPay | null;
-} = {}): DomesticCheckoutDriver<CloudWechatQuote, CloudWechatPurchase, 'wechat_not_installed'> {
+} = {}): DomesticCheckoutDriver<
+  CloudWechatQuote,
+  CloudWechatPurchase,
+  'wechat_not_installed',
+  CloudWechatCreatePurchaseInput
+> {
   return {
     method: 'wechat_app',
     channelLabelKey: 'cloud.billing.channelWechatApp',
@@ -421,22 +478,38 @@ export function createWechatCheckoutDriver({
       createPurchase: cloud.createWechatPurchase?.bind(cloud),
       getPurchase: cloud.getWechatPurchase?.bind(cloud),
       checkPurchase: cloud.checkWechatPurchase?.bind(cloud),
-      refreshPurchase: cloud.refreshWechatPurchase?.bind(cloud),
-      cancelPurchase: cloud.cancelWechatPurchase?.bind(cloud),
     }),
-    hasLaunchablePayload: (purchase) =>
-      purchase.status === 'awaiting_payment' &&
-      purchase.params_status !== 'expired' &&
-      Boolean(purchase.wechat_pay_params),
+    getPurchaseId: (purchase) => purchase.id,
+    isAwaitingPayment: (purchase) => purchase.status === 'pending',
+    isClosedStatus: (status) => status === 'failed',
+    isInProgressStatus: (status) => status === 'pending',
+    isRevokedStatus: (status) => status === 'revoked',
+    getFailureCode: (purchase) => purchase.failure_code,
+    getQuoteAgreementLinks: (quote, language) => ({
+      serviceTermsUrl: getLegalLinkUrl('subscriptionTerms', {
+        region: 'cn',
+        currency: 'CNY',
+        language,
+      }),
+      renewalTermsUrl: quote.agreement_url,
+    }),
+    hasValidAgreements: (quote) => isHttpsUrl(quote.agreement_url),
+    buildCreatePurchaseInput: ({ planId, quote }) => ({
+      planId,
+      revision: quote.revision,
+      amountFen: quote.amount_fen,
+      quoteVersion: quote.quote_version,
+      offerType: quote.offer_type,
+      agreementUrl: quote.agreement_url ?? '',
+    }),
+    hasLaunchablePayload: (purchase) => purchase.status === 'pending' && Boolean(purchase.app_pay),
     classifyNonLaunchablePurchase: (purchase) => {
-      if (purchase.status !== 'awaiting_payment') return 'status_not_launchable';
-      if (!purchase.wechat_pay_params) return 'missing_pay_params';
-      if (purchase.params_status === 'expired') return 'params_expired';
-      if (purchase.params_status === 'unavailable') return 'params_unavailable';
+      if (purchase.status !== 'pending') return 'status_not_launchable';
+      if (!purchase.app_pay) return 'missing_pay_params';
       return 'not_launchable';
     },
     async triggerLaunch({ purchase, signal, markReturnPending, clearReturnPending, logFailure }) {
-      const params = purchase.wechat_pay_params;
+      const params = purchase.app_pay;
       if (!params) return { status: 'failed' };
       signal?.throwIfAborted();
       const native = resolveNativeWechatPay();

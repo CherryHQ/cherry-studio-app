@@ -52,7 +52,7 @@ export function createDomesticReturnTracker() {
       target.method,
       target.apiOrigin,
       target.accountId,
-      target.purchase.purchase_id,
+      getDomesticCheckoutDriver(target.method).getPurchaseId(target.purchase),
     ]);
   }
 
@@ -86,7 +86,8 @@ export function createDomesticReturnTracker() {
       planTitle: string;
       purchase: DomesticCheckoutPurchase;
     }): symbol {
-      const nextKey = JSON.stringify([method, apiOrigin, accountId, purchase.purchase_id]);
+      const purchaseId = getDomesticCheckoutDriver(method).getPurchaseId(purchase);
+      const nextKey = JSON.stringify([method, apiOrigin, accountId, purchaseId]);
       if (activeCheck && activeCheck.key !== nextKey) abortActiveCheck();
       const token = Symbol();
       const keepingSameOrderCheck = activeCheck?.key === nextKey;
@@ -228,7 +229,7 @@ export function createDomesticReturnTracker() {
 
       void controller
         .checkPurchaseOnReturn({
-          purchaseId: currentSnapshot.purchase.purchase_id,
+          purchaseId: getDomesticCheckoutDriver(method).getPurchaseId(currentSnapshot.purchase),
           planId: currentSnapshot.planId,
           signal,
         })

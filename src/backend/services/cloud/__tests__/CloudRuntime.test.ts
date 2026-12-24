@@ -2984,35 +2984,45 @@ test('emits redacted schema diagnostics when Alipay quote or purchase payloads f
 
 const wechatPath = '/api/v1/account/billing/wechat';
 const wechatPurchase = {
-  purchase_id: 'wx-purchase/id',
-  status: 'awaiting_payment',
-  params_status: 'available',
-  wechat_pay_params: {
-    app_id: 'wx123',
-    partner_id: 'mch456',
-    prepay_id: 'prepay789',
-    package_value: 'Sign=WXPay',
-    nonce_str: 'nonce',
+  id: 'wx-purchase/id',
+  plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  status: 'pending',
+  trade_type: 'APP',
+  amount_fen: 4990,
+  first_cycle_amount_fen: 4990,
+  recurring_amount_fen: 6900,
+  offer_type: 'introductory',
+  quote_version: 'wx-quote-1',
+  agreement_url: 'https://example.test/legal/wechat-auto-renew',
+  app_pay: {
+    appid: 'wx123',
+    partnerid: 'mch456',
+    prepayid: 'prepay789',
+    package: 'Sign=WXPay',
+    noncestr: 'nonce',
     timestamp: '1734150000',
     sign: 'sig',
   },
-  can_cancel: true,
 };
 const wechatQuote = {
+  revision: 3,
+  plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  amount_fen: 4990,
   first_cycle_amount_fen: 4990,
   recurring_amount_fen: 6900,
   quote_version: 'wx-quote-1',
   offer_type: 'introductory',
-  agreement_documents: {
-    service_terms_url: 'https://example.test/service',
-    renewal_terms_url: 'https://example.test/renewal',
-  },
+  agreement_url: 'https://example.test/legal/wechat-auto-renew',
 };
 const wechatInput = {
   planId: 'plus',
+  revision: 3,
+  amountFen: 4990,
   quoteVersion: 'wx-quote-1',
   offerType: 'introductory',
-  flowId: 'C087CBBC-6D64-422B-9CF3-52089D3C1D0B',
+  agreementUrl: 'https://example.test/legal/wechat-auto-renew',
 } as const;
 
 test('signs WeChat quote and purchase routes with redacted diagnostic paths', async () => {
@@ -3020,31 +3030,33 @@ test('signs WeChat quote and purchase routes with redacted diagnostic paths', as
   try {
     await runtime.refresh();
     mockGet.mockResolvedValueOnce(wechatQuote);
-    await expect(runtime.getWechatQuote('plan a/+', wechatInput.flowId)).resolves.toMatchObject(
-      wechatQuote,
-    );
+    await expect(
+      runtime.getWechatQuote('plan a/+', 'C087CBBC-6D64-422B-9CF3-52089D3C1D0B'),
+    ).resolves.toMatchObject(wechatQuote);
     expect(mockGet).toHaveBeenLastCalledWith(
       'account-a',
-      `${wechatPath}/quote?plan_id=plan+a%2F%2B&flow_id=${wechatInput.flowId.toLowerCase()}`,
+      `${wechatPath}/quote?plan_id=plan+a%2F%2B`,
       service.apiOrigin,
       { logPath: `${wechatPath}/quote` },
     );
 
-    mockPostJson.mockResolvedValueOnce({ purchase: wechatPurchase });
+    mockPostJson.mockResolvedValueOnce(wechatPurchase);
     await expect(runtime.createWechatPurchase(wechatInput)).resolves.toMatchObject(wechatPurchase);
     expect(mockPostJson).toHaveBeenCalledWith(
       `${wechatPath}/purchases`,
       {
         plan_id: 'plus',
+        revision: 3,
+        amount_fen: 4990,
         offer_type: 'introductory',
         quote_version: 'wx-quote-1',
-        flow_id: wechatInput.flowId.toLowerCase(),
+        agreement_url: 'https://example.test/legal/wechat-auto-renew',
       },
       { logPath: `${wechatPath}/purchases` },
     );
 
-    mockGet.mockResolvedValueOnce({ purchase: wechatPurchase });
-    await expect(runtime.getWechatPurchase(wechatPurchase.purchase_id)).resolves.toMatchObject(
+    mockGet.mockResolvedValueOnce(wechatPurchase);
+    await expect(runtime.getWechatPurchase(wechatPurchase.id)).resolves.toMatchObject(
       wechatPurchase,
     );
     expect(mockGet).toHaveBeenLastCalledWith(
@@ -3054,17 +3066,13 @@ test('signs WeChat quote and purchase routes with redacted diagnostic paths', as
       { logPath: `${wechatPath}/purchases/[purchase-id]` },
     );
 
-    mockPostEmpty.mockResolvedValue({ purchase: wechatPurchase });
-    await runtime.checkWechatPurchase(wechatPurchase.purchase_id);
-    await runtime.refreshWechatPurchase(wechatPurchase.purchase_id);
-    await runtime.cancelWechatPurchase(wechatPurchase.purchase_id);
-    expect(mockPostEmpty.mock.calls).toEqual(
-      ['check', 'refresh', 'cancel'].map((action) => [
-        'account-a',
-        `${wechatPath}/purchases/wx-purchase%2Fid/${action}`,
-        service.apiOrigin,
-        { logPath: `${wechatPath}/purchases/[purchase-id]/${action}` },
-      ]),
+    mockPostEmpty.mockResolvedValueOnce(wechatPurchase);
+    await runtime.checkWechatPurchase(wechatPurchase.id);
+    expect(mockPostEmpty).toHaveBeenCalledWith(
+      'account-a',
+      `${wechatPath}/purchases/wx-purchase%2Fid/check`,
+      service.apiOrigin,
+      { logPath: `${wechatPath}/purchases/[purchase-id]/check` },
     );
   } finally {
     await runtime._doStop();
@@ -3076,7 +3084,7 @@ test('refreshes Cloud on paid WeChat purchase results and handles WeChat 401/404
   try {
     await runtime.refresh();
     await runtime.refreshBillingMethods();
-    const paid = { purchase: { ...wechatPurchase, status: 'paid' } };
+    const paid = { ...wechatPurchase, status: 'paid' };
     const refreshProvider = jest.spyOn(runtime, 'refreshProvider').mockResolvedValue(undefined);
     mockPostJson.mockResolvedValueOnce(paid);
     mockPostEmpty.mockResolvedValueOnce(paid);
@@ -3142,7 +3150,7 @@ test('emits redacted schema diagnostics when WeChat quote or purchase payloads f
     });
     expect(JSON.stringify(projectDiagnosticLog(quoteLog!))).not.toContain('secret-wechat-quote');
 
-    mockPostJson.mockResolvedValueOnce({ purchase_id: 'secret-wechat-purchase' });
+    mockPostJson.mockResolvedValueOnce({ id: 'secret-wechat-purchase' });
     await expect(runtime.createWechatPurchase(wechatInput)).rejects.toThrow();
     const purchaseLog = logs.at(-1);
     expect(purchaseLog).toBeDefined();

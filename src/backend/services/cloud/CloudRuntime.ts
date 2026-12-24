@@ -42,7 +42,7 @@ import {
   CloudWebCheckoutSessionSchema,
   type CloudWechatCreatePurchaseInput,
   type CloudWechatPurchase,
-  CloudWechatPurchaseEnvelopeSchema,
+  CloudWechatPurchaseSchema,
   type CloudWechatQuote,
   CloudWechatQuoteSchema,
   cloudModelUnavailable,
@@ -105,52 +105,75 @@ const ALIPAY_PURCHASES_PATH = '/api/v1/account/billing/alipay/purchases';
 const WECHAT_QUOTE_PATH = '/api/v1/account/billing/wechat/quote';
 const WECHAT_PURCHASES_PATH = '/api/v1/account/billing/wechat/purchases';
 
-type DomesticBillingCreatePurchaseInput = Readonly<{
-  planId: string;
-  quoteVersion: string;
-  offerType: 'regular' | 'introductory';
-  flowId?: string;
-}>;
-
 type DomesticBillingPurchaseSummary = Readonly<{
   status: string;
 }>;
 
-type DomesticBillingChannelConfig<TQuote, TPurchase extends DomesticBillingPurchaseSummary> = {
+type DomesticBillingChannelConfig<
+  TQuote,
+  TPurchase extends DomesticBillingPurchaseSummary,
+  TCreateInput,
+> = {
   quotePath: string;
   purchasesPath: string;
+  sendFlowIdOnQuote: boolean;
   logMessage: string;
   quoteOperation: string;
   purchaseOperation: string;
   checkoutUnavailableCode: string;
   planNotPurchasableCode: string;
   parseQuote: (response: unknown) => TQuote;
-  parsePurchaseEnvelope: (response: unknown) => { purchase: TPurchase };
+  parsePurchase: (response: unknown) => TPurchase;
+  buildCreateBody: (input: TCreateInput) => Record<string, unknown>;
 };
 
 const DOMESTIC_BILLING_CHANNELS = {
   alipay: {
     quotePath: ALIPAY_QUOTE_PATH,
     purchasesPath: ALIPAY_PURCHASES_PATH,
+    sendFlowIdOnQuote: true,
     logMessage: 'Alipay checkout failed',
     quoteOperation: 'alipay.quote',
     purchaseOperation: 'alipay.purchase',
     checkoutUnavailableCode: 'ALIPAY_CHECKOUT_UNAVAILABLE',
     planNotPurchasableCode: 'ALIPAY_PLAN_NOT_PURCHASABLE',
     parseQuote: (response) => CloudAlipayQuoteSchema.parse(response),
-    parsePurchaseEnvelope: (response) => CloudAlipayPurchaseEnvelopeSchema.parse(response),
-  } satisfies DomesticBillingChannelConfig<CloudAlipayQuote, CloudAlipayPurchase>,
+    parsePurchase: (response) => CloudAlipayPurchaseEnvelopeSchema.parse(response).purchase,
+    buildCreateBody: ({ planId, quoteVersion, offerType, flowId }) => ({
+      plan_id: planId,
+      quote_version: quoteVersion,
+      offer_type: offerType,
+      ...(flowId && { flow_id: flowId.toLowerCase() }),
+    }),
+  } satisfies DomesticBillingChannelConfig<
+    CloudAlipayQuote,
+    CloudAlipayPurchase,
+    CloudAlipayCreatePurchaseInput
+  >,
   wechat: {
     quotePath: WECHAT_QUOTE_PATH,
     purchasesPath: WECHAT_PURCHASES_PATH,
+    sendFlowIdOnQuote: false,
     logMessage: 'WeChat Pay checkout failed',
     quoteOperation: 'wechat.quote',
     purchaseOperation: 'wechat.purchase',
     checkoutUnavailableCode: 'WECHAT_CHECKOUT_UNAVAILABLE',
     planNotPurchasableCode: 'WECHAT_PLAN_NOT_PURCHASABLE',
     parseQuote: (response) => CloudWechatQuoteSchema.parse(response),
-    parsePurchaseEnvelope: (response) => CloudWechatPurchaseEnvelopeSchema.parse(response),
-  } satisfies DomesticBillingChannelConfig<CloudWechatQuote, CloudWechatPurchase>,
+    parsePurchase: (response) => CloudWechatPurchaseSchema.parse(response),
+    buildCreateBody: ({ planId, revision, amountFen, quoteVersion, offerType, agreementUrl }) => ({
+      plan_id: planId,
+      revision,
+      amount_fen: amountFen,
+      quote_version: quoteVersion,
+      offer_type: offerType,
+      agreement_url: agreementUrl,
+    }),
+  } satisfies DomesticBillingChannelConfig<
+    CloudWechatQuote,
+    CloudWechatPurchase,
+    CloudWechatCreatePurchaseInput
+  >,
 };
 const BILLING_METHODS_STALE_MS = 30_000;
 const ACCOUNT_PATH = '/api/v1/account';
@@ -614,21 +637,13 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'check');
   }
 
-  async refreshWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
-    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'refresh');
-  }
-
-  async cancelWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
-    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'cancel');
-  }
-
-  private getDomesticQuote<TQuote, TPurchase extends DomesticBillingPurchaseSummary>(
-    channel: DomesticBillingChannelConfig<TQuote, TPurchase>,
+  private getDomesticQuote<TQuote, TPurchase extends DomesticBillingPurchaseSummary, TCreateInput>(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase, TCreateInput>,
     planId: string,
     flowId?: string,
   ): Promise<TQuote> {
     const query = new URLSearchParams({ plan_id: planId });
-    if (flowId) query.set('flow_id', flowId.toLowerCase());
+    if (channel.sendFlowIdOnQuote && flowId) query.set('flow_id', flowId.toLowerCase());
     return this.requestDomestic(channel, async (session) => {
       const response = await session.get(`${channel.quotePath}?${query}`, {
         logPath: channel.quotePath,
@@ -649,26 +664,27 @@ export class CloudRuntime extends BaseService implements CloudModule {
     });
   }
 
-  private createDomesticPurchase<TQuote, TPurchase extends DomesticBillingPurchaseSummary>(
-    channel: DomesticBillingChannelConfig<TQuote, TPurchase>,
-    { planId, quoteVersion, offerType, flowId }: DomesticBillingCreatePurchaseInput,
+  private createDomesticPurchase<
+    TQuote,
+    TPurchase extends DomesticBillingPurchaseSummary,
+    TCreateInput,
+  >(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase, TCreateInput>,
+    input: TCreateInput,
   ): Promise<TPurchase> {
     return this.requestDomesticPurchase(channel, (session) =>
-      session.postJson(
-        channel.purchasesPath,
-        {
-          plan_id: planId,
-          quote_version: quoteVersion,
-          offer_type: offerType,
-          ...(flowId && { flow_id: flowId.toLowerCase() }),
-        },
-        { logPath: channel.purchasesPath },
-      ),
+      session.postJson(channel.purchasesPath, channel.buildCreateBody(input), {
+        logPath: channel.purchasesPath,
+      }),
     );
   }
 
-  private domesticPurchaseRequest<TQuote, TPurchase extends DomesticBillingPurchaseSummary>(
-    channel: DomesticBillingChannelConfig<TQuote, TPurchase>,
+  private domesticPurchaseRequest<
+    TQuote,
+    TPurchase extends DomesticBillingPurchaseSummary,
+    TCreateInput,
+  >(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase, TCreateInput>,
     purchaseId: string,
     action?: 'check' | 'refresh' | 'cancel',
   ): Promise<TPurchase> {
@@ -681,14 +697,18 @@ export class CloudRuntime extends BaseService implements CloudModule {
     );
   }
 
-  private requestDomesticPurchase<TQuote, TPurchase extends DomesticBillingPurchaseSummary>(
-    channel: DomesticBillingChannelConfig<TQuote, TPurchase>,
+  private requestDomesticPurchase<
+    TQuote,
+    TPurchase extends DomesticBillingPurchaseSummary,
+    TCreateInput,
+  >(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase, TCreateInput>,
     request: (session: CloudSession) => Promise<unknown>,
   ): Promise<TPurchase> {
     return this.requestDomestic(channel, async (session) => {
       const response = await request(session);
       try {
-        const { purchase } = channel.parsePurchaseEnvelope(response);
+        const purchase = channel.parsePurchase(response);
         return { value: purchase, purchase };
       } catch (error) {
         if (error instanceof z.ZodError) {
@@ -704,8 +724,13 @@ export class CloudRuntime extends BaseService implements CloudModule {
     });
   }
 
-  private async requestDomestic<T, TQuote, TPurchase extends DomesticBillingPurchaseSummary>(
-    channel: DomesticBillingChannelConfig<TQuote, TPurchase>,
+  private async requestDomestic<
+    T,
+    TQuote,
+    TPurchase extends DomesticBillingPurchaseSummary,
+    TCreateInput,
+  >(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase, TCreateInput>,
     request: (session: CloudSession) => Promise<{ value: T; purchase?: TPurchase }>,
   ): Promise<T> {
     const signal = this.lifetime.signal;
