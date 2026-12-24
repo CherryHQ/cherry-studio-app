@@ -18,7 +18,7 @@ import type {
 } from '@/shared/contracts/browser';
 import { getActiveProfile } from '@/shared/data/activeProfile';
 
-import { getBrowserDriver, type BrowserDriver } from './native';
+import { getBrowserDriver, type BrowserDriver } from '../../../../modules/agent-browser';
 import { browserUrl, pageResult, pageScript, type BrowserAction } from './page';
 
 const logger = loggerService.withContext('BrowserRuntime');

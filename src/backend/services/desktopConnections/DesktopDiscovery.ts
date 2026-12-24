@@ -1,16 +1,8 @@
-import { requireOptionalNativeModule } from 'expo';
-
-import type { DiscoveryEvent } from './DesktopEndpointResolver';
-
-type DiscoveryModule = {
-  addListener(
-    event: 'change',
-    listener: (event: DiscoveryEvent & { generation: number }) => void,
-  ): { remove(): void };
-  start(generation: number): void;
-  setBrowsing(value: boolean): void;
-  stop(): void;
-};
+import {
+  getRemoteDiscovery,
+  type DiscoveryEvent,
+  type DiscoveryModule,
+} from '../../../../modules/remote-discovery';
 
 /** One platform browser shared by all desktop recovery rounds in this host. */
 export class DesktopDiscovery {
@@ -31,7 +23,7 @@ export class DesktopDiscovery {
       this.native?.stop();
       return;
     }
-    this.native ??= requireOptionalNativeModule<DiscoveryModule>('RemoteDiscovery');
+    this.native ??= getRemoteDiscovery();
     if (!this.native) {
       this.receive({ type: 'unavailable' });
       return;

@@ -1,24 +1,8 @@
 import type { RelayWebSocket } from '@cherrystudio/relay-client';
-import { requireOptionalNativeModule } from 'expo';
 import { randomUUID } from 'expo-crypto';
 import { fromByteArray, toByteArray } from 'react-native-quick-base64';
 
-type SocketEvent = {
-  id: string;
-  type: 'open' | 'message' | 'error' | 'close';
-  data?: string;
-  binary?: boolean;
-  protocol?: string;
-  upgradeStatus?: number;
-};
-interface NativeRelaySocket {
-  addListener(name: 'socket', listener: (event: SocketEvent) => void): { remove(): void };
-  connect(id: string, url: string, protocols: readonly string[]): void;
-  /** Resolves after the native send drains, not merely after enqueueing it. */
-  send(id: string, data: string, binary: boolean): Promise<void>;
-  received(id: string): void;
-  close(id: string): void;
-}
+import { getRelaySocket, type NativeRelaySocket } from '../../../../modules/relay-socket';
 
 const MAX_MESSAGE_BYTES = 65_560;
 const MAX_QUEUED_BYTES = 1024 * 1024;
@@ -160,7 +144,7 @@ export function createRelaySocket(
   url: string,
   protocols?: readonly string[],
 ): NativeRelayWebSocket {
-  const native = requireOptionalNativeModule<NativeRelaySocket>('RelaySocket');
+  const native = getRelaySocket();
   if (!native) throw new Error('Relay requires a development or release build with RelaySocket');
   return new NativeRelayWebSocket(native, url, protocols);
 }

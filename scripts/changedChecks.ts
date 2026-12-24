@@ -268,7 +268,7 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
   {
     description: 'iOS share extension prebuild',
     matches: (file) =>
-      file === 'scripts/withSystemIntegration.js' ||
+      file === 'plugins/withSystemIntegration/index.js' ||
       /^modules\/system-integration\/ios\/(?:Core|ShareExtension)\/.+\.swift$/.test(file),
     tests: ['scripts/__tests__/shareExtensionSources.test.ts'],
   },

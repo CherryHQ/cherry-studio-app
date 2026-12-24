@@ -1,5 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 
+export const AGENT_BROWSER_MODULE_NAME = 'AgentBrowser';
+
 export interface BrowserDriver {
   open(id: string, url: string, profile: string): Promise<void>;
   manual(id: string, enabled: boolean): Promise<void>;
@@ -10,5 +12,5 @@ export interface BrowserDriver {
 }
 
 export function getBrowserDriver() {
-  return requireOptionalNativeModule<BrowserDriver>('AgentBrowser');
+  return requireOptionalNativeModule<BrowserDriver>(AGENT_BROWSER_MODULE_NAME);
 }
