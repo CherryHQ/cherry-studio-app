@@ -615,6 +615,99 @@ PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE
 const dataAccess = "import { application as app } from '@/backend/core/application/Application';";
 const organizationCases = [
   [
+    'src/frontend/features/chat/Actions.tsx',
+    `import * as Clipboard from 'expo-clipboard';
+     import { AppState as state } from 'react-native';
+     import { useBackendModule as backend } from '@/frontend/data';
+     import { prepareSharedFile } from '@/frontend/appShell/fileExport';
+     backend('permissions');
+     api.previewFromHtml(html);
+     api['installFromFile'](file);`,
+    'frontend-capability-owners',
+    6,
+  ],
+  [
+    'src/frontend/features/settings/provider/Setup.tsx',
+    `import { useMutation as write } from '@/frontend/data';
+     import { useProviderAccount as account } from '@/frontend/appShell/account';
+     write('POST', '/providers');
+     write('DELETE', '/models/:id');
+     setup.provisionProvider(id);
+     accounts.begin(id);
+     accounts.signIn(id);`,
+    'frontend-capability-owners',
+    6,
+  ],
+  [
+    'src/frontend/features/miniApps/Picker.tsx',
+    `import { MODEL_SELECTIONS } from '@/shared/utils/modelPurpose';
+     import { ModelPickerDrawer as Drawer } from '@/frontend/components/ModelPicker';
+     const wrong = <Drawer purpose="chat" />;
+     const allowed = <Drawer purpose="miniApp" />;`,
+    'frontend-capability-owners',
+    2,
+  ],
+  [
+    'src/frontend/features/home/Probe.ts',
+    `import { useProviderAccount } from '@/frontend/appShell/account';
+     void import('expo-clipboard');`,
+    'frontend-capability-owners',
+    2,
+  ],
+  [
+    'src/frontend/hooks/devicePermission/useDeviceAccess.ts',
+    "useBackendModule('permissions');",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/features/settings/provider/detail/hooks/useProviderAutoSync.ts',
+    'setup.provisionProvider(id);',
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/hooks/useClipboard.ts',
+    "export { getStringAsync as readClipboard } from 'expo-clipboard';",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/utils/appLifecycle.ts',
+    "import { AppState } from 'react-native';",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/hooks/miniApps/useMiniAppInstaller.ts',
+    'api.previewFromFile(file); api.installFromUrl(url);',
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/features/settings/provider/Read.ts',
+    `import { useBackendModule } from '@/frontend/data';
+     const accounts = useBackendModule('providers').accounts;
+     accounts.getStatus(id);
+     useMutation('POST', '/sessions');
+     previewFromFile(file);
+     const label = "api.installFromUrl(url)";`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/data/providers/useCatalogMutations.ts',
+    "useMutation('PATCH', '/providers/:id');",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/features/sharing/components/FileShareSheet.tsx',
+    "import { prepareSharedFile } from '@/frontend/appShell/fileExport';",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
     'src/backend/data/services/probe.ts',
     `${dataAccess} app.get('ProviderCatalogRuntime'); app.get('ProviderRegistryUpdaterService'); app['get']('CloudRuntime');`,
     'data-service-access',

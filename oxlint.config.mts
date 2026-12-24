@@ -798,6 +798,13 @@ export function createOxlintConfig(options?: {
         },
       },
       {
+        files: ['src/frontend/**/*.{ts,tsx}', 'src/app/**/*.{ts,tsx}'],
+        excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
+        rules: {
+          'cherry-boundaries/frontend-capability-owners': ['error', { basePath: projectRoot }],
+        },
+      },
+      {
         files: [
           'src/frontend/features/settings/provider/**/*.{ts,tsx}',
           'src/frontend/features/settings/DeviceConnectionsScreen/**/*.{ts,tsx}',

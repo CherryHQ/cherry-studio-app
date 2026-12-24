@@ -153,6 +153,131 @@ function httpGuidance(file) {
   return 'Use createHttpClient for finite requests or createFetchBridge for a fetch-based SDK from @/backend/services/http. See src/backend/services/http/README.md for stream owners.';
 }
 
+function frontendCapabilityVisitors(context) {
+  const file = toPosix(path.relative(context.options[0].basePath, context.filename));
+  const provider = 'src/frontend/features/settings/provider/';
+  const picker = file.startsWith('src/frontend/components/ModelPicker/');
+  const miniApps = file.startsWith('src/frontend/features/miniApps/');
+  const names = new Map();
+  const localName = (node) => names.get(node.name) ?? node.name;
+  const report = (node, message) => context.report({ node, message });
+  const modules = createModuleLoadVisitors((node, source) => {
+    if (source === 'expo-clipboard' && file !== 'src/frontend/hooks/useClipboard.ts') {
+      report(node, 'Use useClipboard for writes and readClipboard for reads.');
+    }
+    for (const specifier of node.specifiers ?? []) {
+      const name = (specifier.imported ?? specifier.local)?.name;
+      if (specifier.imported) names.set(specifier.local.name, name);
+      if (
+        source === 'react-native' &&
+        name === 'AppState' &&
+        file !== 'src/frontend/utils/appLifecycle.ts'
+      ) {
+        report(
+          specifier,
+          'Use usePageVisibility for pages or observeAppLifecycle for application events.',
+        );
+      }
+      if (
+        name === 'useProviderAccount' &&
+        file !== 'src/frontend/appShell/account/index.ts' &&
+        file !== provider + 'components/ProviderConfiguration/components/ProviderAccountSection.tsx'
+      ) {
+        report(
+          specifier,
+          'Render ProviderAccountSection so first sign-in keeps its setup intent during credential refresh.',
+        );
+      }
+      if (
+        !picker &&
+        (name === 'MODEL_SELECTIONS' || name === 'getAvailableCloudSubscriptionModelIds')
+      ) {
+        report(
+          specifier,
+          'Pass purpose to ModelPickerDrawer, useSelectedModelItem, useModelPickerData or getSubscriptionModelIds.',
+        );
+      }
+      if (
+        (name === 'prepareSharedFile' || name === 'useSaveImagesToPhotos') &&
+        source.endsWith('/fileExport') &&
+        !file.startsWith('src/frontend/appShell/fileExport/') &&
+        !file.startsWith('src/frontend/appShell/sharing/') &&
+        !file.startsWith('src/frontend/features/sharing/')
+      ) {
+        report(
+          specifier,
+          'Use useFileActions from @/frontend/appShell/sharing to export or save files.',
+        );
+      }
+    }
+  });
+
+  return {
+    ...modules,
+    CallExpression(node) {
+      modules.CallExpression(node);
+      const { callee } = node;
+      const name = callee.type === 'MemberExpression' ? propertyName(callee) : localName(callee);
+      if (
+        name === 'useBackendModule' &&
+        staticString(node.arguments[0]) === 'permissions' &&
+        file !== 'src/frontend/hooks/devicePermission/useDeviceAccess.ts' &&
+        file !== 'src/frontend/hooks/useDevicePermissionStatuses.ts'
+      ) {
+        report(
+          node,
+          'Use useDeviceAccess for actions or useDevicePermissionStatuses for status lists.',
+        );
+      }
+      if (
+        name === 'useMutation' &&
+        /^\/(providers|models)(\/|$)/.test(staticString(node.arguments[1])) &&
+        !file.startsWith('src/frontend/data/providers/')
+      ) {
+        report(
+          node,
+          'Use the typed catalog hooks in @/frontend/data/providers/useCatalogMutations or useDeleteProvider.',
+        );
+      }
+    },
+    MemberExpression(node) {
+      const name = propertyName(node);
+      if (
+        /^(preview|install)From(Url|Html|File)$/.test(name) &&
+        file !== 'src/frontend/hooks/miniApps/useMiniAppInstaller.ts'
+      ) {
+        report(node, 'Use useMiniAppInstaller to preview and install the same reviewed input.');
+      }
+      if (
+        name === 'provisionProvider' &&
+        file !== provider + 'detail/hooks/useProviderAutoSync.ts'
+      ) {
+        report(node, 'Use useProviderAutoSync for initial provider setup.');
+      }
+      if (
+        file.startsWith(provider) &&
+        (name === 'signIn' || name === 'begin') &&
+        (node.object.name === 'accounts' ||
+          (node.object.type === 'MemberExpression' && propertyName(node.object) === 'accounts'))
+      ) {
+        report(node, 'Use ProviderAccountSection to start and confirm provider sign-in.');
+      }
+    },
+    JSXOpeningElement(node) {
+      if (!miniApps || localName(node.name.property ?? node.name) !== 'ModelPickerDrawer') return;
+      const purpose = node.attributes.find(
+        (attribute) => attribute.name?.name === 'purpose',
+      )?.value;
+      if (staticString(purpose?.expression ?? purpose) !== 'miniApp') {
+        report(
+          node,
+          'Use purpose="miniApp" for MiniApp slots so selection matches save and execution.',
+        );
+      }
+    },
+  };
+}
+
 function directHttpVisitors(context) {
   const { basePath, expoFetchOwners, globalFetchOwner } = context.options[0];
   const file = toPosix(path.relative(basePath, context.filename));
@@ -546,6 +671,20 @@ module.exports = {
         ],
       },
       create: directHttpVisitors,
+    },
+    'frontend-capability-owners': {
+      meta: {
+        type: 'problem',
+        schema: [
+          {
+            type: 'object',
+            properties: { basePath: { type: 'string' } },
+            required: ['basePath'],
+            additionalProperties: false,
+          },
+        ],
+      },
+      create: frontendCapabilityVisitors,
     },
     'no-manual-catalog-refresh': {
       meta: { type: 'problem', schema: [] },
