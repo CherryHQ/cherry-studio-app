@@ -1,7 +1,8 @@
 import KeyRoundIcon from '@cherrystudio/app-icons/icons/key-round';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import { Button, Glyph, SignInPage } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import type { useAccountSignInForm } from './useAccountSignInForm';
 
@@ -9,7 +10,7 @@ type Form = ReturnType<typeof useAccountSignInForm>;
 
 /** The reached deployment; an unlocked form can return to address entry from here. */
 export function PrivateServerChip({ centered, form }: { centered?: boolean; form: Form }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (!form.server) return null;
   return (
     <SignInPage.Identity
@@ -34,7 +35,7 @@ export function PrivateServerChip({ centered, form }: { centered?: boolean; form
 }
 
 export function PrivateSsoButton({ form, onSignedIn }: { form: Form; onSignedIn?: () => void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <Button
       disabled={form.isBusy}

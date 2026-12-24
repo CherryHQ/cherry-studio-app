@@ -1,10 +1,9 @@
-import NewConversationIcon from '@cherrystudio/app-icons/icons/new-conversation';
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
+import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
-import { Drawer, Spinner, Surface } from '@cherrystudio/ui/components';
+import { AvatarTrigger, Drawer, Spinner, Surface } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { memo, useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   ConversationSourceBoundary,
@@ -15,6 +14,7 @@ import { useChatSource, useConversationTarget } from '@/frontend/appShell/naviga
 import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import { usePersistCache } from '@/frontend/data';
 import { useAgentSession } from '@/frontend/hooks/agent';
+import { useI18n } from '@/frontend/i18n';
 
 import { useSidebarActions } from '../context';
 import { useSidebarDestination } from '../hooks/useSidebarDestination';
@@ -37,7 +37,7 @@ export const SidebarFooter = memo(function SidebarFooter({
   dockHeight: number;
   onDockHeightChange: (height: number) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { openSettings } = useSidebarActions('SidebarFooter');
   const { source, remoteTarget } = useChatSource();
   const selection = useSidebarSelection();
@@ -65,7 +65,14 @@ export const SidebarFooter = memo(function SidebarFooter({
       isSelecting={isSelecting}
       progress={progress}
       isWideRail={isWideRail}
-      leading={!isWideRail ? <SidebarProfileButton disabled={accountMenuDisabled} /> : null}
+      leading={
+        !isWideRail ? (
+          <AvatarTrigger.Capsule>
+            <SidebarProfileButton disabled={accountMenuDisabled} />
+            <SidebarFooterSettingsButton disabled={normalDisabled} onPress={openSettings} />
+          </AvatarTrigger.Capsule>
+        ) : null
+      }
       selection={
         <>
           <Surface interactive shape="pill">
@@ -106,9 +113,6 @@ export const SidebarFooter = memo(function SidebarFooter({
         </>
       }
     >
-      {!isWideRail ? (
-        <SidebarFooterSettingsButton disabled={normalDisabled} onPress={openSettings} />
-      ) : null}
       {hasNewChatAction ? <SidebarFooterNewChatButton disabled={normalDisabled} /> : null}
     </Drawer.Footer>
   );
@@ -121,23 +125,20 @@ function SidebarFooterSettingsButton({
   disabled: boolean;
   onPress: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const selected = useSidebarDestination() === 'settings';
 
   return (
-    <Surface interactive shape="circle">
-      <Drawer.Button
-        accessibilityLabel={t('navigation.settings')}
-        accessibilityRole="button"
-        accessibilityState={{ disabled, selected }}
-        disabled={disabled}
-        onPress={onPress}
-        variant="dock"
-        testID="sidebar-settings"
-      >
-        <Drawer.Glyph icon={SettingsIcon} />
-      </Drawer.Button>
-    </Surface>
+    <AvatarTrigger.CapsuleButton
+      accessibilityLabel={t('navigation.settings')}
+      disabled={disabled}
+      onPress={onPress}
+      selected={selected}
+      variant="icon"
+      testID="sidebar-settings"
+    >
+      <Drawer.Glyph icon={SettingsIcon} />
+    </AvatarTrigger.CapsuleButton>
   );
 }
 
@@ -285,20 +286,22 @@ function NewChatActionButton({
 }
 
 function NewChatButton({ disabled, onPress }: { disabled: boolean; onPress?: () => void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
+  const label = t('navigation.newChatShort');
 
   return (
-    <Surface interactive shape="circle">
+    <Surface interactive shape="pill">
       <Drawer.Button
-        accessibilityLabel={t('navigation.newChat')}
+        accessibilityLabel={label}
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={onPress}
-        variant="dock"
+        variant="dockAction"
         testID="sidebar-new-chat"
       >
-        <Drawer.Glyph icon={NewConversationIcon} />
+        <Drawer.Glyph icon={SquarePenIcon} />
+        <Drawer.Caption role="dock">{label}</Drawer.Caption>
       </Drawer.Button>
     </Surface>
   );

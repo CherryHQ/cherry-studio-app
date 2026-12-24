@@ -325,6 +325,27 @@ it('lists paired Agent devices and the validated last target using only local me
     lastTarget: null,
     devices: [{ isLastTarget: false }],
   });
+  // A saved target pointing to a removed device is filtered out, and avatar digests stay out of model output.
+  test.get.mockResolvedValueOnce({
+    ...TARGET,
+    connectionId: 'removed-pc',
+    agentName: 'Deleted Desktop Agent',
+    agentAvatar: { mediaType: 'image/webp', lightDigest: 'b'.repeat(64) },
+  });
+  expect((await test.run('list_devices')).value).toMatchObject({
+    lastTarget: null,
+    devices: [{ isLastTarget: false }],
+  });
+  test.get.mockResolvedValueOnce({
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: { mediaType: 'image/webp', lightDigest: 'b'.repeat(64) },
+  });
+  const listed = (await test.run('list_devices')).value as {
+    lastTarget: Record<string, unknown> | null;
+  };
+  expect(listed.lastTarget).toEqual({ ...TARGET, agentName: 'Desktop Agent' });
   expect(test.open).not.toHaveBeenCalled();
 });
 
@@ -417,13 +438,14 @@ it('shows synchronous approval details based on discovery and turn file facts', 
     workspace: INPUT.workspace,
     connectionName: 'Work desktop',
     agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
     workspaceName: 'Repository',
     title: 'Review notes',
     text: 'Read the report.',
     textCharLength: 16,
     attachments: [{ fileEntryId: FILE_IDS[0], name: 'notes-1.txt', mediaType: 'text/plain' }],
   });
-  expect(dispatch.inputPreview).toEqual({ textField: 'title', nameField: 'connection_id' });
+  expect(dispatch.inputPreview).toEqual({ textField: 'title' });
   expect(dispatch).toMatchObject({
     approval: 'ask',
     autoApprovalEligible: false,
@@ -469,8 +491,106 @@ it('spills the complete oversized UTF-16 brief after negotiating attachments', a
       kind: 'created',
     },
   ]);
-  expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', TARGET);
+  expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+  });
   expect(test.source.dispose).toHaveBeenCalledTimes(1);
+});
+
+it('seeds verified names from saved lastTarget, ignores unverified model workspace names, and returns receipts without post-start discovery', async () => {
+  const test = fixture();
+  const savedAvatar = { mediaType: 'image/webp' as const, lightDigest: 'a'.repeat(64) };
+  test.get.mockResolvedValueOnce({
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: savedAvatar,
+    workspaceName: 'Repository',
+  });
+  await test.run('list_devices');
+  const approval = test.tool('dispatch_task').approvalInput!({
+    ...INPUT,
+    workspace: TARGET.workspace,
+  });
+  expect(DesktopDispatchApprovalInputSchema.parse(approval)).toMatchObject({
+    connectionName: 'Work desktop',
+    agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: savedAvatar,
+    workspaceName: 'Repository',
+  });
+  const savedExecution = await test.run('dispatch_task', { ...INPUT, workspace: TARGET.workspace });
+  const savedReceipt = DesktopDispatchResultSchema.parse(savedExecution.value);
+  expect(savedReceipt).toMatchObject({
+    status: 'dispatched',
+    connectionName: 'Work desktop',
+    agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: savedAvatar,
+    workspaceName: 'Repository',
+  });
+  expect(savedExecution.modelValue).not.toHaveProperty('agentAvatar');
+  expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: savedAvatar,
+    workspaceName: 'Repository',
+  });
+  expect(test.source.listAgents).not.toHaveBeenCalled();
+  expect(test.source.listWorkspaces).not.toHaveBeenCalled();
+
+  // Live agent discovery clears stale image avatar when the desktop agent switches to emoji-only.
+  const refreshed = fixture();
+  refreshed.get.mockResolvedValueOnce({
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: savedAvatar,
+    workspaceName: 'Repository',
+  });
+  await refreshed.run('list_devices');
+  await refreshed.run('list_agents', { connection_id: 'pc' });
+  const refreshedReceipt = DesktopDispatchResultSchema.parse(
+    (await refreshed.run('dispatch_task', { ...INPUT, workspace: TARGET.workspace })).value,
+  );
+  expect(refreshedReceipt.agentEmoji).toBe('🍒');
+  expect(refreshedReceipt.agentAvatar).toBeUndefined();
+  expect(refreshed.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    workspaceName: 'Repository',
+  });
+
+  const unverified = fixture();
+  const spoofedInput = {
+    ...INPUT,
+    workspace: { kind: 'registered' as const, id: 'ws', name: 'Spoofed workspace' },
+  };
+  const unverifiedApproval = unverified.tool('dispatch_task').approvalInput!(spoofedInput);
+  expect(DesktopDispatchApprovalInputSchema.parse(unverifiedApproval)).toMatchObject({
+    connectionName: 'pc',
+    agentName: 'agent',
+    workspaceName: 'ws',
+  });
+  const receipt = DesktopDispatchResultSchema.parse(
+    (await unverified.run('dispatch_task', spoofedInput)).value,
+  );
+  expect(receipt).toMatchObject({
+    status: 'dispatched',
+    connectionName: 'Work desktop',
+    agentName: 'agent',
+    workspaceName: 'ws',
+  });
+  expect(unverified.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
+    ...TARGET,
+    workspace: { kind: 'registered', id: 'ws' },
+  });
+  expect(unverified.source.listAgents).not.toHaveBeenCalled();
+  expect(unverified.source.listWorkspaces).not.toHaveBeenCalled();
 });
 
 it.each(['unsupported', 'full'])(

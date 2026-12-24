@@ -19,9 +19,12 @@ import {
   type CloudDefaultModelSwitch,
   type CloudState,
   type CloudStoreProvider,
+  CloudWechatPurchaseSchema,
+  CloudWechatQuoteSchema,
 } from '@/shared/contracts/cloud';
 
 import { getNativeStoreBilling, type StoreProductInfo } from '../../../../../modules/store-billing';
+import { getNativeWechatPay, type NativeWechatPay } from '../../../../../modules/wechat-pay';
 import { storeMethods, storeMocks, storeState } from '../__fixtures__/storeBillingFixtures';
 import { CloudSubscriptionRoute } from '../CloudSubscriptionRoute';
 import { CloudSubscriptionSheetHost } from '../CloudSubscriptionSheetHost';
@@ -40,11 +43,16 @@ const {
 const mockRouterPush = jest.fn();
 const mockRouterSetParams = jest.fn();
 const mockRouterReplace = jest.fn();
+const mockRouterDismissTo = jest.fn();
 const mockRouterBack = jest.fn();
 const mockCanGoBack = jest.fn();
+const mockAccountSignIn = jest.fn<Promise<boolean>, []>(() => Promise.resolve(true));
+const mockRememberAccountReturnTo = jest.fn();
+const mockReportAccountError = jest.fn();
 const mockRouter = {
   back: mockRouterBack,
   canGoBack: mockCanGoBack,
+  dismissTo: mockRouterDismissTo,
   push: mockRouterPush,
   replace: mockRouterReplace,
   setParams: mockRouterSetParams,
@@ -66,6 +74,7 @@ let mockSegments: string[] = ['settings'];
 const mockHapticsSuccess = jest.fn();
 
 jest.mock('../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
+jest.mock('../../../../../modules/wechat-pay', () => ({ getNativeWechatPay: jest.fn() }));
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: {
     error: jest.fn(),
@@ -83,7 +92,15 @@ jest.mock('@/frontend/hooks/useCloud', () => ({
 }));
 jest.mock('@/frontend/appShell/account', () => ({
   ...jest.requireActual('@/frontend/appShell/account/accountRoute'),
-  useAccount: () => ({ state: mockAccount }),
+  rememberAccountReturnTo: (...args: unknown[]) => mockRememberAccountReturnTo(...args),
+  useAccount: () => ({
+    account: {
+      signIn: () => mockAccountSignIn(),
+      getState: () => mockAccount,
+    },
+    state: mockAccount,
+  }),
+  useAccountErrorReporter: () => mockReportAccountError,
 }));
 jest.mock('@/frontend/utils/openExternalUrl', () => ({
   openAlipayAppUrl: jest.fn(),
@@ -94,6 +111,7 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (callback: () => void) =>
     jest.requireActual('react').useEffect(callback, [callback]),
   useGlobalSearchParams: () => mockGlobalSearchParams,
+  useLocalSearchParams: () => mockGlobalSearchParams,
   useNavigation: () => mockNavigation,
   usePathname: () => mockPathname,
   useRouter: () => mockRouter,
@@ -108,6 +126,10 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-left', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/lock', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/refresh-cw', () => () => null);
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
+jest.mock('../subscriptionH5Config', () => ({
+  ...jest.requireActual('../subscriptionH5Config'),
+  resolveSubscriptionH5Url: jest.fn(() => undefined),
+}));
 jest.mock('@test/cherry-ui/bottom-sheet', () =>
   jest.requireActual('@test/cherry-ui').forward('BottomSheet'),
 );
@@ -271,7 +293,9 @@ beforeAll(async () => {
   });
 });
 
-beforeEach(() => mockCanGoBack.mockReturnValue(true));
+beforeEach(() => {
+  mockCanGoBack.mockReturnValue(true);
+});
 
 afterEach(() => {
   act(() => renderer.unmount());
@@ -283,11 +307,17 @@ afterEach(() => {
   mockSegments = ['settings'];
   mockRouterPush.mockReset();
   mockRouterReplace.mockReset();
+  mockRouterDismissTo.mockReset();
   mockRouterBack.mockReset();
   mockCanGoBack.mockReset();
+  mockAccountSignIn.mockReset();
+  mockAccountSignIn.mockResolvedValue(true);
+  mockRememberAccountReturnTo.mockReset();
+  mockReportAccountError.mockReset();
   mockNavigation.addListener.mockClear();
   mockRouterSetParams.mockReset();
   mockHapticsSuccess.mockReset();
+  jest.mocked(getNativeWechatPay).mockReset().mockReturnValue(null);
   mockDeferBottomSheetClose = false;
   jest.mocked(openExternalUrl).mockReset();
   jest.restoreAllMocks();
@@ -982,12 +1012,11 @@ test('loads localized App Store prices while signed out without flashing backend
 
   expect(primary.props).toMatchObject({
     loading: false,
-    disabled: true,
+    disabled: false,
     children: 'Subscribe · ¥18/mo',
   });
   expect(allTextStrings(root)).toContain('Monthly Cherry Plus membership');
-  acceptAgreement(root);
-  expect(primary.props.disabled).toBe(false);
+  expect(root.findAllByProps({ testID: 'subscription-agreement-toggle' })).toHaveLength(0);
 
   // Reopening while signed out reuses the cached guest StoreKit prices within TTL.
   act(closeSubscriptionSheet);
@@ -997,21 +1026,20 @@ test('loads localized App Store prices while signed out without flashing backend
     'Subscribe · ¥18/mo',
   );
 
-  // Clicking subscribe routes to /login with agreed preserved, and sign-in switches to account mappings.
-  acceptAgreement(root);
+  // Clicking primary starts in-place system sign-in without leaving /subscription, then switches to account mappings.
   mockRouterPush.mockClear();
-  act(() => root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress());
-  const pushed = mockRouterReplace.mock.calls[0][0] as { params: { returnTo: string } };
-  const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get('subscriptionReturn');
-
   mockStore.native.getProducts.mockResolvedValueOnce([
     { productId: 'store-plus', displayPrice: '8,49 €', billingPeriod: 'P1M' },
   ]);
-  mockPathname = '/login';
-  await updateHost();
+  await act(async () => {
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress();
+  });
+  expect(mockAccountSignIn).toHaveBeenCalledTimes(1);
+  expect(mockRouterReplace).not.toHaveBeenCalled();
+  expect(mockRouterPush).not.toHaveBeenCalled();
+  expect(getSubscriptionSheetState().open).toBe(true);
+
   mockAccount = signedIn;
-  mockPathname = '/settings';
-  mockGlobalSearchParams = { subscriptionReturn: token! };
   mockSnapshot = {
     ...storeState(),
     distributionChannel: 'production-ios',
@@ -1054,13 +1082,10 @@ test('omits backend price and retries on foreground when signed-out App Store qu
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   expect(primary.props).toMatchObject({
     loading: false,
-    disabled: true,
+    disabled: false,
     children: 'Subscribe to Cherry Plus',
   });
   expect(allTextStrings(root)).not.toContain('$9.99/mo');
-
-  acceptAgreement(root);
-  expect(primary.props.disabled).toBe(false);
 
   await act(async () => returnToApp());
   expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
@@ -1089,7 +1114,7 @@ test('shows loading when reopening signed-out App Store view after an empty resp
   const root = await renderHost();
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
     loading: false,
-    disabled: true,
+    disabled: false,
     children: 'Subscribe to Cherry Plus',
   });
   expect(allTextStrings(root)).not.toContain('$9.99/mo');
@@ -1105,7 +1130,7 @@ test('shows loading when reopening signed-out App Store view after an empty resp
   await act(async () => retryPrices.resolve([]));
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
     loading: false,
-    disabled: true,
+    disabled: false,
     children: 'Subscribe to Cherry Plus',
   });
 
@@ -1127,7 +1152,7 @@ test('shows loading when reopening signed-out App Store view after an empty resp
   );
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
     loading: false,
-    disabled: true,
+    disabled: false,
     children: 'Subscribe · ¥18/mo',
   });
 });
@@ -1328,6 +1353,22 @@ test.each([
   },
 );
 
+test('binds the Play purchase to the plan that supplied its offer token', async () => {
+  setupHost('google_play');
+  mockStore.native.getProducts.mockResolvedValueOnce([
+    { ...localPrice, basePlanId: 'monthly', offerToken: 'plus-offer' },
+  ]);
+  const root = await renderHost();
+  const { actionProps, selectedPlanId } = root.findByType(SubscriptionSheet).props;
+  expect(selectedPlanId).toBe('plus');
+  await act(async () => {
+    actionProps.onPrimaryAction(proPlan);
+  });
+  expect(mockStore.native.purchase).toHaveBeenCalledWith(
+    expect.objectContaining({ productId: 'store-plus', offerToken: 'plus-offer' }),
+  );
+});
+
 test('uses the mapped Play base plan and dynamic store metadata when multiple offers share a product ID', async () => {
   setupHost('google_play');
   mockStore.native.getProducts.mockResolvedValueOnce([
@@ -1447,7 +1488,7 @@ test('updates in place after an iOS purchase without auto-opening Manage Subscri
   expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
 });
 
-test('opens /subscription directly while signed out, shows public plan details, and resumes after sign-in', async () => {
+test('opens /subscription directly while signed out, signs in in place, and waits for billing sync', async () => {
   setupHost('google_play');
   mockAccount = { ...signedIn, isSignedIn: false };
   mockSnapshot = {
@@ -1464,26 +1505,10 @@ test('opens /subscription directly while signed out, shows public plan details, 
 
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   expect(primary.props.children).toBe('Subscribe · $9.99/mo');
-  expect(primary.props.disabled).toBe(true);
-  acceptAgreement(root);
   expect(primary.props.disabled).toBe(false);
+  expect(root.findAllByProps({ testID: 'subscription-agreement-toggle' })).toHaveLength(0);
 
   mockRouterPush.mockClear();
-  act(() => primary.props.onPress());
-  expect(getSubscriptionSheetState().open).toBe(false);
-  expect(mockRouterReplace).toHaveBeenCalledTimes(1);
-  const pushed = mockRouterReplace.mock.calls[0][0] as {
-    pathname: string;
-    params: { purpose: string; returnTo: string; cancelTo: string };
-  };
-  expect(pushed).toMatchObject({
-    pathname: '/login',
-    params: { purpose: 'sign-in', cancelTo: '/settings' },
-  });
-  const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get('subscriptionReturn');
-  expect(token).toBeTruthy();
-
-  // Simulate moving to /login then returning signed in with token.
   mockStore.native.getProducts.mockResolvedValue([
     {
       productId: 'store-plus',
@@ -1492,131 +1517,142 @@ test('opens /subscription directly while signed out, shows public plan details, 
       billingPeriod: 'P1M',
     },
   ]);
-  mockPathname = '/login';
-  await updateHost();
+  await act(async () => {
+    primary.props.onPress();
+  });
+
+  expect(mockAccountSignIn).toHaveBeenCalledTimes(1);
+  expect(mockRouterReplace).not.toHaveBeenCalled();
+  expect(mockRouterPush).not.toHaveBeenCalled();
+  expect(mockRememberAccountReturnTo).toHaveBeenCalledWith(
+    expect.stringMatching(/^\/subscription\?subscriptionReturn=/),
+  );
+  expect(getSubscriptionSheetState().open).toBe(true);
+
+  // While billing is still idle after sign-in, Google Play must keep the sheet open and loading.
   mockAccount = signedIn;
-  mockPathname = '/settings';
-  mockGlobalSearchParams = { subscriptionReturn: token! };
   mockSnapshot = {
-    ...mockSnapshot,
     ...storeState(),
+    distributionChannel: 'production-google-play',
+    billing: { phase: 'idle' },
     phase: 'ready',
     plans: mockSnapshot.plans,
   };
   await updateHost();
+  expect(getSubscriptionSheetState().open).toBe(true);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.loading).toBe(true);
 
-  expect(getSubscriptionSheetState()).toEqual({
-    open: true,
-    request: { source: 'settings', agreed: true },
-  });
-  expect(mockRouterPush).toHaveBeenCalledWith('/subscription');
-  expect(mockRouterSetParams).toHaveBeenCalledWith({ subscriptionReturn: undefined });
-
-  mockPathname = '/subscription';
+  // Once billing & plans settle, syncing finishes and agreement is shown for purchase.
+  mockSnapshot = {
+    ...mockSnapshot,
+    billing: storeMethods('google_play'),
+  };
   await updateHost();
-  expect(
-    root.findByProps({ testID: 'subscription-agreement-toggle' }).props.accessibilityState.checked,
-  ).toBe(true);
-  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(false);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.loading).toBe(false);
+  expect(root.findByProps({ testID: 'subscription-agreement-toggle' })).toBeTruthy();
 });
 
-test('re-sign-in returns to the current route and restores the subscription request', async () => {
+test('re-sign-in runs in place without leaving /subscription', async () => {
   setupHost();
-  mockPathname = '/settings/usage';
-  mockSegments = ['settings', 'usage'];
   mockSnapshot = { ...mockSnapshot, phase: 'error', accountIssue: 'reauth_required' };
   const request = { source: 'usage', planId: 'plus', modelId: 'target' } as const;
   openSubscriptionSheet(request);
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   expect(primary.props.children).toBe(en['account.login.reSignIn']);
-  act(() => primary.props.onPress());
-  expect(getSubscriptionSheetState().open).toBe(false);
-
-  const pushed = mockRouterReplace.mock.calls[0][0] as {
-    pathname: string;
-    params: { cancelTo: string; purpose: string; returnTo: string };
-  };
-  expect(pushed).toMatchObject({
-    pathname: '/login',
-    params: { purpose: 'sign-in', cancelTo: '/settings/usage' },
+  await act(async () => {
+    primary.props.onPress();
   });
-  const [path, query] = pushed.params.returnTo.split('?');
-  expect(path).toBe('/settings/usage');
-  const token = new URLSearchParams(query).get('subscriptionReturn');
-  expect(token).toBeTruthy();
-  mockPathname = '/settings/usage';
-  mockGlobalSearchParams = { subscriptionReturn: token! };
+  expect(mockAccountSignIn).toHaveBeenCalledTimes(1);
+  expect(mockRouterReplace).not.toHaveBeenCalled();
+  expect(getSubscriptionSheetState()).toEqual({ open: true, request });
+
   mockSnapshot = { ...mockSnapshot, phase: 'ready', accountIssue: undefined };
   await updateHost();
   expect(getSubscriptionSheetState()).toEqual({ open: true, request });
 });
 
-test('clears pending subscription login return when signed-out user cancels /login', async () => {
+test('keeps /subscription mounted with the selected plan when sign-in is cancelled', async () => {
   setupHost('google_play');
   mockAccount = { ...signedIn, isSignedIn: false };
+  mockAccountSignIn.mockResolvedValueOnce(false);
   mockSnapshot = { ...mockSnapshot, phase: 'signed_out', guestCatalog: 'ready', account: null };
+  openSubscriptionSheet({ source: 'settings', planId: 'pro' });
 
   const root = await renderHost();
-  acceptAgreement(root);
-  act(() => root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress());
-  const pushed = mockRouterReplace.mock.calls[0][0] as { params: { returnTo: string } };
-  const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get('subscriptionReturn');
+  await act(async () => {
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress();
+  });
 
-  mockPathname = '/login';
-  await updateHost();
-  mockPathname = '/settings';
-  await updateHost();
-
-  mockAccount = signedIn;
-  mockGlobalSearchParams = { subscriptionReturn: token! };
-  mockSnapshot = { ...storeState(), phase: 'ready', plans: mockSnapshot.plans };
-  await updateHost();
-
-  expect(getSubscriptionSheetState().open).toBe(false);
+  expect(mockAccountSignIn).toHaveBeenCalledTimes(1);
+  expect(getSubscriptionSheetState()).toEqual({
+    open: true,
+    request: { source: 'settings', planId: 'pro' },
+  });
 });
 
-test.each([
-  ['settings', '/settings/usage'],
-  ['sidebar', '/settings/usage'],
-  ['model_picker', '/subscription'],
-] as const)(
-  'resumes %s at %s after signing into an already-subscribed account',
-  async (source, destination) => {
-    setupHost('google_play');
-    openSubscriptionSheet({ source });
-    mockAccount = { ...signedIn, isSignedIn: false };
-    mockSnapshot = { ...mockSnapshot, phase: 'signed_out', guestCatalog: 'ready', account: null };
+test('recovers /subscription after Android cold-start callback even when billing is still idle', async () => {
+  setupHost('google_play');
+  mockAccount = { ...signedIn, isSignedIn: false };
+  mockSnapshot = {
+    ...mockSnapshot,
+    phase: 'signed_out',
+    guestCatalog: 'ready',
+    account: null,
+  };
+  const returnHref = subscriptionSheetStore.rememberSubscriptionLoginReturn('/subscription', {
+    source: 'model_picker',
+    planId: 'pro',
+  });
+  const token = new URLSearchParams(returnHref.split('?')[1]).get('subscriptionReturn')!;
+  closeSubscriptionSheet();
 
-    const root = await renderHost();
-    acceptAgreement(root);
-    act(() => root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress());
-    const pushed = mockRouterReplace.mock.calls[0][0] as { params: { returnTo: string } };
-    const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get(
-      'subscriptionReturn',
-    );
-    mockRouterPush.mockClear();
+  mockAccount = signedIn;
+  mockPathname = '/subscription';
+  mockGlobalSearchParams = { subscriptionReturn: token };
+  mockSnapshot = {
+    ...storeState(),
+    distributionChannel: 'production-google-play',
+    billing: { phase: 'idle' },
+    phase: 'ready',
+    plans: mockSnapshot.plans,
+  };
 
-    mockPathname = '/login';
-    await updateHost();
-    mockAccount = signedIn;
-    mockPathname = '/settings';
-    mockGlobalSearchParams = { subscriptionReturn: token! };
-    mockSnapshot = {
-      ...storeState(),
-      phase: 'ready',
-      account: {
-        ...storeState().account!,
-        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
-      },
-      plans: mockSnapshot.plans,
-    };
-    await updateHost();
+  await renderHost();
 
-    expect(mockRouterPush.mock.calls).toEqual([[destination]]);
-    expect(getSubscriptionSheetState().open).toBe(destination === '/subscription');
-  },
-);
+  expect(mockRouterBack).not.toHaveBeenCalled();
+  expect(mockRouterSetParams).toHaveBeenCalledWith({ subscriptionReturn: undefined });
+  expect(getSubscriptionSheetState()).toEqual({
+    open: true,
+    request: { source: 'model_picker', planId: 'pro' },
+  });
+});
+
+test('does not auto-open manage when cold-start sign-in lands on an already-subscribed account', async () => {
+  setupHost('google_play');
+  const returnHref = subscriptionSheetStore.rememberSubscriptionLoginReturn('/subscription', {
+    source: 'settings',
+  });
+  const token = new URLSearchParams(returnHref.split('?')[1]).get('subscriptionReturn')!;
+  closeSubscriptionSheet();
+
+  mockAccount = signedIn;
+  mockPathname = '/subscription';
+  mockGlobalSearchParams = { subscriptionReturn: token };
+  mockSnapshot = {
+    ...storeState(),
+    phase: 'ready',
+    account: {
+      ...storeState().account!,
+      entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
+    },
+    plans: mockSnapshot.plans,
+  };
+
+  await renderHost();
+  expect(getSubscriptionSheetState().open).toBe(true);
+  expect(mockRouterPush).not.toHaveBeenCalledWith('/settings/usage');
+});
 
 const alipayOrigin = 'https://cloud.example';
 const alipayQuote = CloudAlipayQuoteSchema.parse({
@@ -3624,4 +3660,302 @@ test.each([
   expect(root.findByProps({ testID: 'subscription-agreement-toggle' })).toBeTruthy();
   expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
   expect(allTextStrings(root)).not.toContain(en['cloud.alipay.resumeOrder']);
+});
+
+const wechatQuote = CloudWechatQuoteSchema.parse({
+  revision: 3,
+  plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  amount_fen: 4990,
+  first_cycle_amount_fen: 4990,
+  recurring_amount_fen: 7900,
+  quote_version: 'wx-quote-1',
+  offer_type: 'introductory',
+  agreement_url: 'https://cloud.example/legal/wechat-auto-renew',
+});
+
+const wechatPurchase = CloudWechatPurchaseSchema.parse({
+  id: 'wx-purchase-1',
+  plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  amount_fen: 4990,
+  first_cycle_amount_fen: 4990,
+  recurring_amount_fen: 7900,
+  offer_type: 'introductory',
+  quote_version: 'wx-quote-1',
+  agreement_url: 'https://cloud.example/legal/wechat-auto-renew',
+  status: 'awaiting_sign',
+  trade_type: 'APP_ENTRUST',
+  signed: false,
+  can_cancel: true,
+  can_refresh: true,
+  app_entrust: {
+    appid: 'wxb1a6c820ef28b26b',
+    pre_entrustweb_id: 'pre-entrust-1',
+    miniprogram_username: 'gh_1234567890ab',
+    miniprogram_path: 'pages/index/index?pre_entrustweb_id=pre-entrust-1',
+    miniprogram_type: 0,
+  },
+});
+
+function setupWechatHost({ withAlipay = false }: { withAlipay?: boolean } = {}) {
+  const alipayEndpoints = setupAlipayHost({ web: false });
+  const nativeWechatPay: jest.Mocked<NativeWechatPay> = {
+    apiVersion: 1,
+    isWechatInstalled: jest.fn().mockResolvedValue(true),
+    launchMiniProgram: jest.fn().mockResolvedValue({ status: 'opened' }),
+  };
+  jest.mocked(getNativeWechatPay).mockReturnValue(nativeWechatPay);
+  mockSnapshot = {
+    ...mockSnapshot,
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-apk',
+        region: 'cn',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          ...(withAlipay
+            ? [{ method: 'alipay_app', provider: 'alipay', available_for_session: true }]
+            : []),
+          { method: 'wechat_app', provider: 'wechat', available_for_session: true },
+        ],
+      },
+    },
+  };
+  const wechatEndpoints = {
+    getWechatQuote: jest.fn().mockResolvedValue(wechatQuote),
+    createWechatPurchase: jest.fn().mockResolvedValue(wechatPurchase),
+    getWechatPurchase: jest.fn().mockResolvedValue(wechatPurchase),
+    checkWechatPurchase: jest.fn().mockResolvedValue(wechatPurchase),
+  };
+  Object.assign(mockStore.cloud, wechatEndpoints);
+  return { ...alipayEndpoints, ...wechatEndpoints, nativeWechatPay };
+}
+
+test('allows choosing between Alipay and WeChat Pay on Android APK and completes WeChat Pay verification', async () => {
+  const { checkWechatPurchase, getAlipayQuote, getWechatQuote, nativeWechatPay } = setupWechatHost({
+    withAlipay: true,
+  });
+  checkWechatPurchase.mockImplementationOnce(async () => {
+    mockSnapshot = {
+      ...mockSnapshot,
+      account: {
+        ...mockSnapshot.account!,
+        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
+      },
+    };
+    return { ...wechatPurchase, status: 'paid' };
+  });
+
+  const root = await renderHost();
+  const selector = root.findByProps({ testID: 'subscription-payment-method-selector' });
+  expect(selector).toBeDefined();
+
+  const alipayOption = root.findByProps({ testID: 'subscription-payment-method-alipay_app' });
+  const wechatOption = root.findByProps({ testID: 'subscription-payment-method-wechat_app' });
+  expect(alipayOption.props.accessibilityState.selected).toBe(true);
+  expect(wechatOption.props.accessibilityState.selected).toBe(false);
+
+  act(() => wechatOption.props.onPress());
+  expect(
+    root.findByProps({ testID: 'subscription-payment-method-wechat_app' }).props.accessibilityState
+      .selected,
+  ).toBe(true);
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(getAlipayQuote).not.toHaveBeenCalled();
+  expect(getWechatQuote).toHaveBeenCalledWith('plus', expect.any(String));
+  expect(allTextStrings(root)).toContain(en['cloud.billing.channelWechatApp']);
+  expect(root.findByProps({ testID: 'wechat-checkout-confirm' }).props.disabled).toBe(true);
+
+  await act(async () =>
+    root.findAllByProps({ testID: 'wechat-checkout-consent' })[0].props.onPress(),
+  );
+  expect(root.findByProps({ testID: 'wechat-checkout-confirm' }).props.disabled).toBe(false);
+
+  await act(async () => root.findByProps({ testID: 'wechat-checkout-confirm' }).props.onPress());
+  expect(nativeWechatPay.launchMiniProgram).toHaveBeenCalledWith({
+    appId: 'wxb1a6c820ef28b26b',
+    userName: 'gh_1234567890ab',
+    path: 'pages/index/index?pre_entrustweb_id=pre-entrust-1',
+    miniprogramType: 0,
+  });
+  await act(async () =>
+    root.findByProps({ testID: 'wechat-checkout-check-status' }).props.onPress(),
+  );
+  expect(checkWechatPurchase).toHaveBeenCalledWith('wx-purchase-1');
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: en['cloud.billing.purchaseSuccess'],
+    variant: 'success',
+  });
+});
+
+test('preserves Alipay web pending_purchase_id resume when wechat_app and alipay_web coexist', async () => {
+  setupWechatHost({ withAlipay: false });
+  const createWebCheckout = jest.fn(async () => ({
+    url: 'https://cloud.example/resume-web',
+    provider: 'alipay_web',
+  }));
+  Object.assign(mockStore.cloud, { createWebCheckout });
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          purchase_available: false,
+          pending_purchase_id: pendingOrderUuid,
+        },
+      ],
+      entitlements: [],
+    },
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-apk',
+        region: 'cn',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          { method: 'wechat_app', provider: 'wechat', available_for_session: true },
+          { method: 'alipay_web', provider: 'alipay', available_for_session: true },
+        ],
+      },
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe(en['cloud.alipay.resumeOrder']);
+  expect(primary.props.disabled).toBe(false);
+  expect(root.findAllByProps({ testID: 'subscription-payment-method-selector' })).toHaveLength(0);
+
+  await act(async () => primary.props.onPress());
+  expect(createWebCheckout).toHaveBeenCalledWith('plus');
+  expect(openSystemBrowserUrl).toHaveBeenCalledWith('https://cloud.example/resume-web');
+});
+
+test('resumes pending wechat_app entrust order and cancels before switching to alipay_app', async () => {
+  const entrust = {
+    appid: 'wxb1a6c820ef28b26b',
+    pre_entrustweb_id: 'pre-1',
+    miniprogram_username: 'gh_1234567890ab',
+    miniprogram_path: 'pages/index/index?pre_entrustweb_id=pre-1',
+    miniprogram_type: 0,
+  };
+  const entrustPurchase = CloudWechatPurchaseSchema.parse({
+    id: pendingOrderUuid,
+    plan_id: 'plus',
+    status: 'awaiting_sign',
+    trade_type: 'APP_ENTRUST',
+    signed: false,
+    can_cancel: true,
+    can_refresh: true,
+    app_entrust: entrust,
+  });
+  const launchMiniProgram = jest.fn().mockResolvedValue({ status: 'opened' as const });
+  const refreshWechatPurchase = jest.fn().mockResolvedValue(entrustPurchase);
+  const cancelWechatPurchase = jest
+    .fn()
+    .mockResolvedValue({ ...entrustPurchase, status: 'failed', ended: true });
+  const host = setupWechatHost({ withAlipay: true });
+  host.nativeWechatPay.launchMiniProgram = launchMiniProgram;
+  host.getWechatPurchase.mockResolvedValue({ ...entrustPurchase, app_entrust: undefined });
+  Object.assign(mockStore.cloud, { refreshWechatPurchase, cancelWechatPurchase });
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          purchase_available: false,
+          pending_purchase: { id: pendingOrderUuid, method: 'wechat_app' },
+        },
+      ],
+      entitlements: [],
+    },
+  };
+
+  const root = await renderHost();
+  const wechatOption = root.findByProps({ testID: 'subscription-payment-method-wechat_app' });
+  const alipayOption = root.findByProps({ testID: 'subscription-payment-method-alipay_app' });
+  expect(wechatOption.props.accessibilityState.selected).toBe(true);
+  expect(alipayOption.props.accessibilityState.selected).toBe(false);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    en['cloud.alipay.resumeOrder'],
+  );
+
+  // Resume on WeChat refreshes expired app_entrust and launches mini program
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(refreshWechatPurchase).toHaveBeenCalledWith(pendingOrderUuid);
+  expect(launchMiniProgram).toHaveBeenCalledWith({
+    appId: entrust.appid,
+    userName: entrust.miniprogram_username,
+    path: entrust.miniprogram_path,
+    miniprogramType: 0,
+  });
+
+  // Dismiss awaiting panel, switch to Alipay, and verify WeChat order is cancelled before getAlipayQuote
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-sheet' }).props.onClose());
+  act(() => root.findByProps({ testID: 'subscription-payment-method-alipay_app' }).props.onPress());
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(cancelWechatPurchase).toHaveBeenCalledWith(pendingOrderUuid);
+  expect(host.getAlipayQuote).toHaveBeenCalledWith('plus', expect.any(String));
+});
+
+test('omits payment switcher when only WeChat Pay is available', async () => {
+  const { getWechatQuote } = setupWechatHost({ withAlipay: false });
+  const root = await renderHost();
+
+  expect(root.findAllByProps({ testID: 'subscription-payment-method-selector' })).toHaveLength(0);
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(getWechatQuote).toHaveBeenCalledTimes(1);
+  expect(root.findByProps({ testID: 'wechat-checkout-confirm' })).toBeDefined();
+});
+
+test('suppresses WeChat Pay on Google Play even if the server lists wechat_app', async () => {
+  setupHost('google_play');
+  jest.mocked(getNativeWechatPay).mockReturnValue({
+    apiVersion: 1,
+    isWechatInstalled: jest.fn(),
+    launchMiniProgram: jest.fn(),
+  });
+  mockSnapshot = {
+    ...mockSnapshot,
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-google-play',
+        region: 'cn',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          { method: 'wechat_app', provider: 'wechat', available_for_session: true },
+        ],
+      },
+    },
+  };
+  const playRoot = await renderHost();
+  expect(playRoot.findAllByProps({ testID: 'subscription-payment-method-selector' })).toHaveLength(
+    0,
+  );
+  expect(playRoot.findAllByProps({ testID: 'wechat-checkout-confirm' })).toHaveLength(0);
 });

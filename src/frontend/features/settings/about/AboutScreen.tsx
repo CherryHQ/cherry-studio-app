@@ -18,11 +18,11 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Linking, Platform } from 'react-native';
 
 import { useAppUpdateEntry } from '@/frontend/appShell/appUpdate';
 import { getAppLogo } from '@/frontend/appShell/branding';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -37,7 +37,7 @@ const ABOUT_LINKS = {
 } as const;
 
 export default function AboutSettingsScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { toast } = useToast();
   const { checkForUpdates, hasAvailableUpdate, isEnabled, isFetching } = useAppUpdateEntry();

@@ -1,22 +1,22 @@
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
 import { ContentState, Typography, Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { useBackendModule } from '@/frontend/data';
 import { useSshProfiles } from '@/frontend/hooks/ssh';
+import { useI18n } from '@/frontend/i18n';
 
 import { PluginRow } from './PluginRow';
 
 export function SshConnectionGroup() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const profiles = useSshProfiles();
   const ssh = useBackendModule('ssh');
-  const add = () => router.push('/ssh/new');
+  const add = () => router.push('/plugins/ssh/new');
   return (
-    <Section testID="plugins-ssh">
+    <Section title={t('ssh.title')} testID="plugins-ssh">
       {!ssh.isAvailable() ? (
         <Typography.Description>{t('ssh.error.unavailable')}</Typography.Description>
       ) : null}
@@ -42,7 +42,7 @@ export function SshConnectionGroup() {
           }
           onPress={() =>
             router.push({
-              pathname: '/ssh/[profileId]',
+              pathname: '/plugins/ssh/[profileId]',
               params: { profileId: profile.id },
             })
           }

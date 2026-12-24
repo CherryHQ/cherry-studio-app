@@ -1,6 +1,5 @@
 import { useGlobalSearchParams, usePathname } from 'expo-router';
 import { type PropsWithChildren, use, useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
 import { RequiredUpdateContext } from '@/frontend/appShell/appUpdate/requiredUpdate';
@@ -12,6 +11,7 @@ import {
   useSystemShareDestination,
 } from '@/frontend/appShell/systemEntry';
 import { ComposerFieldReadyContext } from '@/frontend/components/Composer/fieldReadiness';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { wasStartupInterrupted } from '@/shared/core/logger/startupDiagnostics';
 
 import { useStartupCoverVisible } from './StartupReadinessContext';
@@ -71,7 +71,7 @@ function MeasureInput({ fieldReady, finish }: { fieldReady: boolean; finish: () 
   const settled = useRef(false);
   const readyAt = useRef<number | null>(null);
   useEffect(() => {
-    function check(appState: typeof AppState.currentState) {
+    function check(appState: ReturnType<typeof getAppState>) {
       if (settled.current) return;
       if (excluded || appState === 'background' || wasStartupInterrupted()) {
         settled.current = true;
@@ -90,9 +90,9 @@ function MeasureInput({ fieldReady, finish }: { fieldReady: boolean; finish: () 
         finish();
       }
     }
-    check(AppState.currentState);
+    check(getAppState());
     if (settled.current) return;
-    const subscription = AppState.addEventListener('change', check);
+    const subscription = observeAppLifecycle({ onChange: check });
     return () => subscription.remove();
   }, [excluded, finish, ready, startupShareCheck]);
   return null;

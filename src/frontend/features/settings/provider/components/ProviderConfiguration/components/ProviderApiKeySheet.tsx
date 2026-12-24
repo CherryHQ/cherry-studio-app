@@ -1,7 +1,7 @@
 import { BottomSheet, Button, Input, TextField, SheetContent } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
 import {
@@ -37,7 +37,7 @@ export function ProviderApiKeySheet({
   onSubmit: () => void;
   state: ProviderApiKeySheetState | null;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (!state) return null;
   const visibleError = state.isKeyTouched ? error : undefined;
 

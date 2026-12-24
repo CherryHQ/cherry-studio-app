@@ -7,7 +7,6 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ComponentProps, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { AssistantMessage } from '@/frontend/components/Message';
 import {
@@ -16,6 +15,7 @@ import {
   subagentStatus,
 } from '@/frontend/components/Subagent';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 
 import { useAgentAnswers, useAgentChatClient, useAgentSessionState } from '../runtime';
 import { createLocalConversationProjector } from '../runtime/localConversationView';
@@ -86,7 +86,7 @@ export function LocalInteractionHost(props: ComponentProps<typeof ConversationIn
 
 // Read only this answer. Navigating to the private conversation would replace the user's draft.
 export function SubagentDetail({ task, onClose, onStop }: SubagentDetailProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { waiting } = useSubagents();
   const ids = useMemo(() => [task.answerId], [task.answerId]);
   const { answers, isLoading, isError, refetch } = useAgentAnswers(

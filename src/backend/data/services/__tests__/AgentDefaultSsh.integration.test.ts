@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 
-import { AgentService } from '../AgentService';
+import { createTestAgentService } from './_testAgentService';
 import { createTestDb } from './_testDb';
 
 const routerId = '00000000-0000-4000-8000-000000000001';
@@ -12,13 +12,13 @@ test('persists, changes and clears the default without overwriting another profi
   const database = new DatabaseSync(':memory:');
   try {
     const { dbService } = createTestDb(database);
-    const service = new AgentService(dbService);
+    const service = createTestAgentService(dbService);
     const { id } = await service.create({
       name: 'Operations',
       model: null,
       defaultSshProfileId: routerId,
     });
-    const reload = () => new AgentService(dbService).getById(id);
+    const reload = () => createTestAgentService(dbService).getById(id);
     await expect(reload()).resolves.toMatchObject({ defaultSshProfileId: routerId });
     await expect(service.getDefaultSshProfileId(id)).resolves.toBe(routerId);
 
@@ -52,7 +52,7 @@ test('clears the profile from all non-deleted Agents and publishes their changes
   const unsubscribe = subscribeDataApiChanges(onChanges);
   try {
     const { dbService } = createTestDb(database);
-    const service = new AgentService(dbService);
+    const service = createTestAgentService(dbService);
     const first = await service.create({
       name: 'Operations',
       model: null,

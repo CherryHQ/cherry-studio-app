@@ -1293,7 +1293,7 @@ export class AiUsageRecordService {
   readonly onInvocationsCommitted = this.committedInvocations.event;
 
   async getMessageUsageProjection(ref: MessageRef): Promise<MessageUsageProjection> {
-    return getMessageUsageProjectionTx(this.dbService.getDb(), ref);
+    return this.dbService.withReadDb((db) => getMessageUsageProjectionTx(db, ref));
   }
 
   async refreshMessageProjection(ref: MessageRef): Promise<void> {

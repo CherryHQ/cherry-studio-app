@@ -2,6 +2,7 @@ import * as notifications from 'expo-notifications';
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 import background from 'react-native-background-actions';
 
+import { devicePermissions } from '@/backend/services/permissions';
 import type { BackgroundReplyActivityProps } from '@/shared/backgroundActivity/chatReply';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
@@ -269,6 +270,54 @@ test('coalesces foreground return and a replacement lease before retrying a refu
   expect(native.start).toHaveBeenCalledTimes(3);
   expect(runtime.getStatus()).toBe('active');
 });
+
+test('checks the latest decision after a settings prompt without blocking service start', async () => {
+  const sheet = Promise.withResolvers<notifications.NotificationPermissionsStatus>();
+  notices.requestPermissionsAsync.mockReturnValueOnce(sheet.promise);
+  const pending = devicePermissions.requestNotificationPermission();
+  notices.getPermissionsAsync.mockResolvedValue({
+    status: 'undetermined',
+  } as notifications.NotificationPermissionsStatus);
+  runtime.acquire('chat');
+  await flush();
+  const startedWhileQueued = running;
+  const denied = {
+    status: 'denied',
+    granted: false,
+  } as notifications.NotificationPermissionsStatus;
+  notices.getPermissionsAsync.mockResolvedValue(denied);
+  sheet.resolve(denied);
+  await pending;
+  await flush();
+  expect(startedWhileQueued).toBe(true);
+  expect(notices.getPermissionsAsync).toHaveBeenCalledTimes(1);
+  expect(notices.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+});
+
+test.each(['background', 'released', 'stopped'])(
+  'skips a queued notification prompt when %s',
+  async (reason) => {
+    const sheet = Promise.withResolvers<void>();
+    const pending = devicePermissions.runWithSystemPrompt(() => sheet.promise);
+    notices.getPermissionsAsync.mockResolvedValue({
+      status: 'undetermined',
+    } as notifications.NotificationPermissionsStatus);
+    const lease = runtime.acquire('chat');
+    await flush();
+    if (reason === 'stopped') await runtime._doStop();
+    if (reason === 'released') lease.release();
+    if (reason === 'background') setAppState('background');
+    sheet.resolve();
+    await pending;
+    await flush();
+    expect(notices.requestPermissionsAsync).not.toHaveBeenCalled();
+    if (reason === 'background') {
+      setAppState('active');
+      await flush();
+      expect(notices.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+    }
+  },
+);
 
 test('returning while the service runs requests permission skipped during startup', async () => {
   notices.getPermissionsAsync.mockResolvedValue({

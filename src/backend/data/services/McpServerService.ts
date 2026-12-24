@@ -1,7 +1,7 @@
 /** CRUD for remote MCP connections and shared plugin availability controls.
  * Plugin authorization owns built-in creation, credential changes, and deletion. */
 
-import { and, asc, eq, ne, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, ne, type SQL } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
 import type { Database } from '@/backend/data/db/DbService';
@@ -14,6 +14,7 @@ import {
 import { DataApiErrorFactory, ErrorCode } from '@/shared/data/api/errors';
 import {
   type CreateMcpServerDto,
+  type McpUpdateServerResult,
   CreateMcpServerSchema,
   type UpdateMcpServerDto,
   UpdateMcpServerSchema,
@@ -29,6 +30,16 @@ import {
 
 import { denyUnless, guardMethods, managedRowPolicy } from './managedResources';
 import { timestampToISO } from './utils/rowMappers';
+
+export type McpServerMutations = {
+  createServer(input: CreateMcpServerDto): Promise<McpServer>;
+  removeServer(id: string): Promise<void>;
+  updateServer(
+    id: string,
+    input: UpdateMcpServerDto,
+    options?: { expectedUpdatedAt?: string },
+  ): Promise<McpUpdateServerResult>;
+};
 
 export type ListMcpServersQuery = {
   id?: string;
@@ -65,16 +76,10 @@ export class McpServerService {
     return application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   async getById(id: string): Promise<McpServer> {
-    const [row] = await this.db
-      .select()
-      .from(mcpServerTable)
-      .where(eq(mcpServerTable.id, id))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db.select().from(mcpServerTable).where(eq(mcpServerTable.id, id)).limit(1),
+    );
 
     if (!row) {
       throw DataApiErrorFactory.notFound('McpServer', id);
@@ -93,22 +98,14 @@ export class McpServerService {
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-    const [rows, countRows] = await Promise.all([
-      this.db
-        .select()
-        .from(mcpServerTable)
-        .where(whereClause)
-        .orderBy(asc(mcpServerTable.createdAt)),
-      this.db
-        .select({ count: sql<number>`count(*)` })
-        .from(mcpServerTable)
-        .where(whereClause),
-    ]);
+    const rows = await this.dbService.withReadDb((db) =>
+      db.select().from(mcpServerTable).where(whereClause).orderBy(asc(mcpServerTable.createdAt)),
+    );
 
     return {
       items: rows.map(rowToMcpServer),
       page: 1,
-      total: countRows[0]?.count ?? 0,
+      total: rows.length,
     };
   }
 
@@ -297,19 +294,20 @@ export class McpServerService {
     return rowToMcpServer(row);
   }
 
-  async delete(id: string): Promise<void> {
+  async delete(id: string): Promise<string[]> {
     const existing = await this.getById(id);
     if (existing.origin === 'builtin') {
       throw DataApiErrorFactory.validation({ origin: ['Disconnect this connection from Plugins'] });
     }
-    await this.dbService.withWriteTx(async (tx) => {
-      await tx
+    return this.dbService.withWriteTx(async (tx) => {
+      const bindings = await tx
         .update(agentToolBindingTable)
         .set({
           enabled: false,
           updatedAt: monotonicUpdateTimestamp(agentToolBindingTable.updatedAt),
         })
-        .where(eq(agentToolBindingTable.mcpServerId, id));
+        .where(eq(agentToolBindingTable.mcpServerId, id))
+        .returning({ agentId: agentToolBindingTable.agentId });
 
       const [deleted] = await tx
         .delete(mcpServerTable)
@@ -318,6 +316,7 @@ export class McpServerService {
       if (!deleted) {
         throw DataApiErrorFactory.notFound('McpServer', id);
       }
+      return [...new Set(bindings.map(({ agentId }) => agentId))];
     });
   }
 

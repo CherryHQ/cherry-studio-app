@@ -4,11 +4,11 @@ import XIcon from '@cherrystudio/app-icons/icons/x';
 import { useRouter } from 'expo-router';
 import { useNavigationState } from 'expo-router/react-navigation';
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePaneChrome } from '@/frontend/appShell/layout';
 import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigationShell/state';
 import { type SidebarToggle, useSidebarToggle } from '@/frontend/appShell/sidebar/toggle';
+import { useI18n } from '@/frontend/i18n';
 
 import type { HeaderToolbarAction } from '../components/HeaderAction';
 import type { RouteHeaderRootAction } from './RouteHeader.types';
@@ -35,7 +35,7 @@ function useRouteHeaderLeadingKind(): RouteHeaderRootAction {
 
 /** The header's leading action, or undefined when the route root leads with nothing. */
 export function useRouteHeaderLeadingAction(onBack?: () => void): HeaderToolbarAction | undefined {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const openDrawer = useOpenDrawer();
   const sidebar = useSidebarToggle();

@@ -9,10 +9,10 @@ import {
 } from '@cherrystudio/ui/components';
 import { fileBrowserMetrics } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { ReplacePreviewImage } from '@/frontend/appShell/imagePreview';
 import type { ResolvedFileEntry } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
@@ -36,8 +36,9 @@ export function FileEntryIcon({
   return item.isPreviewLoading ? (
     <FilePlaceholder size={size} variant="icon" />
   ) : (
-    <LoadedFileEntryPreview
+    <EntryPreview
       entry={item.entry}
+      entryId={item.entry.id}
       previewUri={item.previewUri}
       size={size}
       uri={item.uri}
@@ -95,7 +96,7 @@ export function FileEntryAttachment({
   initialAspectRatio?: number;
   entryId: FileEntryId;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { data, entry, isLoading } = useResolvedFile(entryId);
 
   if (isLoading) {
@@ -187,7 +188,7 @@ function EntryPreview({
   uri: string | undefined;
   variant?: FilePreviewVariant;
   transfer?: FilePreviewTransfer;
-  onOpen: (file: ResolvedFile) => void;
+  onOpen?: (file: ResolvedFile) => void;
 }) {
   const { handleError, t } = useFileEntryPreviewError(entryId);
   const file = entry && uri ? toFilePreviewFile(entry, uri, previewUri) : null;
@@ -201,9 +202,13 @@ function EntryPreview({
         unavailable: t('filePreview.unavailable'),
       }}
       onError={handleError}
-      onPress={() => {
-        if (entry && uri) onOpen({ entry, uri });
-      }}
+      onPress={
+        onOpen
+          ? () => {
+              if (entry && uri) onOpen({ entry, uri });
+            }
+          : undefined
+      }
       size={size}
       iconSize={iconSize}
       variant={variant}
@@ -231,7 +236,7 @@ function EntryAttachment({ entry, uri }: ResolvedFile) {
 }
 
 function useFileEntryPreviewError(entryId: FileEntryId) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const handleError = useCallback(
     (error: Error, operation: FilePreviewOperation) => {
       logger.warn('File preview operation failed', error, { entryId, operation });

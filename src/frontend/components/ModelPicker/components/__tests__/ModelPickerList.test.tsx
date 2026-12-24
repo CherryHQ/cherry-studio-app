@@ -50,9 +50,6 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...names: unknown[]) => names.join(' ') }));
-jest.mock('@test/cherry-ui/blur-backdrop', () => ({
-  BlurTargetView: jest.requireActual('react-native').View,
-}));
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),

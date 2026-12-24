@@ -70,7 +70,15 @@ let mockAgentModel: UniqueModelId | null | undefined;
 let mockAgentMode: AgentMode = 'standard';
 let mockDefaultWorkspaceFolderId: string | null;
 let mockHasLoadedCatalog = false;
-let mockSubscriptionCloud: CloudState | undefined;
+const mockSignedOut: CloudState = {
+  phase: 'signed_out',
+  isRefreshing: false,
+  account: null,
+  plans: null,
+  models: [],
+};
+const mockCloudState = createComposerValue<CloudState>(mockSignedOut);
+const mockCloud = { getState: mockCloudState.get, subscribe: mockCloudState.subscribe };
 const mockCloudProviderId = CLOUD_PROVIDER_ID;
 let mockCatalogModels = new Set<string>(['p::m']);
 let mockSession: Pick<AgentSessionEntity, 'model' | 'updatedAt'>;
@@ -109,6 +117,7 @@ let mockControls = {
   isBusy: false,
   sendMessage: mockSend,
 };
+let mockInputModalities: string[] | undefined;
 let mockModelCapabilities: string[] = [];
 const mockModelItem = { modelId: 'p::m', model: { id: 'p::m' } };
 const mockSshProfile = {
@@ -147,7 +156,7 @@ jest.mock('../../../quotes/ChatQuoteContext', () => ({
 jest.mock('../../../runtime', () => ({ useAgentChatImageResult: () => undefined }));
 jest.mock('@/frontend/data', () => ({
   useApiClient: () => ({}),
-  useBackendModule: () => mockSsh,
+  useBackendModule: (key: string) => (key === 'cloud' ? mockCloud : mockSsh),
 }));
 jest.mock('expo-router', () => ({
   useFocusEffect: jest.fn(),
@@ -215,11 +224,11 @@ const mockUseModelPickerDataCalls: unknown[] = [];
 const mockUseSelectedModelItemCalls: unknown[] = [];
 
 jest.mock('@/frontend/components/ModelPicker', () => ({
-  useModelPickerData: (options: { providerId?: string }) => {
+  useModelPickerData: (options: { enabled?: boolean; providerId?: string }) => {
     mockUseModelPickerDataCalls.push(options);
     return {
       hasLoadedCatalog: mockHasLoadedCatalog,
-      cloudState: mockSubscriptionCloud,
+      cloudState: options.enabled === false ? mockSignedOut : mockCloudState.get(),
       modelItems:
         options.providerId === mockCloudProviderId
           ? [
@@ -234,7 +243,13 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
           ? {
               ...mockModelItem,
               modelId: id,
-              model: { id, capabilities: mockModelCapabilities },
+              model: {
+                id,
+                capabilities: mockModelCapabilities,
+                ...(mockInputModalities !== undefined
+                  ? { inputModalities: mockInputModalities }
+                  : {}),
+              },
             }
           : undefined,
     };
@@ -250,7 +265,13 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
           ? {
               ...mockModelItem,
               modelId,
-              model: { id: modelId, capabilities: mockModelCapabilities },
+              model: {
+                id: modelId,
+                capabilities: mockModelCapabilities,
+                ...(mockInputModalities !== undefined
+                  ? { inputModalities: mockInputModalities }
+                  : {}),
+              },
             }
           : undefined,
     };
@@ -315,13 +336,14 @@ let renderer: ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
   mockImageMode = false;
+  mockInputModalities = undefined;
   mockModelCapabilities = [];
   mockAgentModel = undefined;
   mockAgentMode = 'standard';
   mockDefaultWorkspaceFolderId = null;
   mockSession = { model: 'p::m', updatedAt: '2026-11-18T00:00:00.000Z' };
   mockHasLoadedCatalog = false;
-  mockSubscriptionCloud = undefined;
+  mockCloudState.set(mockSignedOut);
   mockCatalogModels = new Set(['p::m']);
   mockEditing = null;
   mockSshProfiles = [];
@@ -377,7 +399,7 @@ test.each(['s', undefined])(
   async (sessionId) => {
     const paidModelId = 'cherryai-subscription::paid';
     mockAgentModel = 'p::m';
-    mockSubscriptionCloud = {
+    const paid: CloudState = {
       phase: 'ready',
       isRefreshing: false,
       plans: null,
@@ -401,6 +423,9 @@ test.each(['s', undefined])(
         />,
       );
     });
+    expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, modelType: 'all' });
+    expect(source.get()).toBeUndefined();
+    act(() => mockCloudState.set(paid));
     expect(source.get()?.modelId).toBe('p::m');
     act(() => source.get()?.open());
     const subscriptionDrawer = () =>
@@ -411,6 +436,8 @@ test.each(['s', undefined])(
     await act(async () => subscriptionDrawer()?.props.onSelect({ modelId: paidModelId }));
     expect(subscriptionDrawer()?.props.open).toBe(false);
     expect(source.get()?.modelId).toBe(paidModelId);
+    act(() => mockCloudState.set(mockSignedOut));
+    expect(source.get()).toBeUndefined();
     if (sessionId)
       expect(mockUpdateAgentSession).toHaveBeenCalledWith(sessionId, { model: paidModelId });
     else expect(mockUpdateAgentSession).not.toHaveBeenCalled();
@@ -566,11 +593,20 @@ test('pure mode hides attachments for text-only models and exposes image-only me
   expect(renderer.root.findByType('ModelPickerDrawer' as never).props.modelType).toBe('text');
 
   act(() => renderer.unmount());
-  mockModelCapabilities = [MODEL_CAPABILITY.IMAGE_RECOGNITION];
+  mockModelCapabilities = [MODEL_CAPABILITY.FUNCTION_CALL];
+  mockInputModalities = ['text', 'image'];
   await mount();
   surface = renderer.root.findByType('TextSurface' as never);
   expect(surface.props.attachmentMode).toBeUndefined();
   expect(surface.props.leadingAction?.props).toMatchObject({ media: 'images', mode: 'pure' });
+
+  act(() => renderer.unmount());
+  mockModelCapabilities = [MODEL_CAPABILITY.IMAGE_RECOGNITION];
+  mockInputModalities = ['text'];
+  await mount();
+  surface = renderer.root.findByType('TextSurface' as never);
+  expect(surface.props.attachmentMode).toBe('text-only');
+  expect(surface.props.leadingAction).toBeUndefined();
 });
 
 test('text send captures one attempt, sends the primary quote, and clears only after admission', async () => {

@@ -15,13 +15,13 @@ import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { useBackendModule } from '@/frontend/data';
 import { useSshAction, useSshProfiles } from '@/frontend/hooks/ssh';
+import { useI18n } from '@/frontend/i18n';
 import type { SshHostProbe } from '@/shared/contracts/ssh';
 import {
   DEFAULT_SSH_AI_PERMISSIONS,
@@ -37,7 +37,7 @@ import { SshHostTrustDialog } from './SshHostTrustDialog';
 export function SshProfileScreen() {
   const { profileId } = useLocalSearchParams<{ profileId?: string }>();
   const profiles = useSshProfiles();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isCreating = !profileId || profileId === 'new';
   const profile = isCreating ? undefined : profiles.data?.find((item) => item.id === profileId);
   if (!isCreating && !profile)
@@ -63,7 +63,7 @@ export function SshProfileScreen() {
 }
 
 function SshProfileEditor({ profile }: { profile?: SshProfile }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const router = useRouter();
   const ssh = useBackendModule('ssh');
@@ -132,7 +132,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
     if (saved && !profile) {
       setSecret('');
       setPassphrase('');
-      router.replace({ pathname: '/ssh/[profileId]', params: { profileId: saved.id } });
+      router.replace({ pathname: '/plugins/ssh/[profileId]', params: { profileId: saved.id } });
     }
   }
 
@@ -228,7 +228,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                       disabled: !canConnect,
                       onPress: () =>
                         router.push({
-                          pathname: '/ssh/files',
+                          pathname: '/plugins/ssh/files',
                           params: { profileId: profile.id },
                         }),
                     },

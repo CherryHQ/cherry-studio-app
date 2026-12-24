@@ -24,6 +24,7 @@ import { DataApiService } from '@/backend/data/DataApiService';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { DatabaseMigrationProgress } from '@/backend/data/db/migrationRunner';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
+import { resetStorageGenerationCaches } from '@/backend/data/profile';
 import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
 import { configureEnterpriseSessionAdmission } from '@/backend/data/services/managedResources';
 import {
@@ -78,7 +79,7 @@ import {
   subscribeVisibleBackgroundTask,
 } from '@/frontend/appShell/backgroundActivity';
 import { cacheService as frontendCache } from '@/frontend/data/CacheService';
-import i18n, { initI18n } from '@/frontend/i18n';
+import i18n, { initI18n } from '@/frontend/i18n/runtime';
 import type { Backend } from '@/shared/contracts';
 import { AccountError } from '@/shared/contracts/account';
 import { BackupError } from '@/shared/contracts/backup';
@@ -372,20 +373,11 @@ export function createAppBootstrapRuntime(
   });
   const {
     backend,
-    resolveAgent,
     dataApiDependencies,
-    disposeSystemEntry,
-    disposeAppUpdate,
-    disposeAgentTemplates,
-    disposeUuRemote,
-    disposeSkills,
-    disposeSwarm,
-    disposeVoice,
-    disposeDiagnostics,
+    disposeModules,
+    hasPendingStorageWork,
     initializeSkills,
-    hasPendingSkillStorageWork,
-    hasPendingDeepseekImport,
-    disposeDeepseekImport,
+    resolveAgent,
   } = createBackend(services, {
     get agentHostDependencies() {
       return host.container.get<AgentHostDependencies>('AgentHostDependencies');
@@ -481,8 +473,7 @@ export function createAppBootstrapRuntime(
     () =>
       resolveAgent().hasPendingStorageWork() ||
       services.jobRuntime.hasPendingStorageWork() ||
-      hasPendingSkillStorageWork() ||
-      hasPendingDeepseekImport() ||
+      hasPendingStorageWork() ||
       getSsh().hasPendingStorageWork() ||
       getProviderCatalog().hasPendingStorageWork() ||
       services.mcpRuntime.hasPendingStorageWork() ||
@@ -596,18 +587,7 @@ export function createAppBootstrapRuntime(
         unsubscribeVisibleTask();
         unsubscribeAccount();
         configuredTeamAgent?.dispose();
-        await Promise.all([
-          disposeSystemEntry(),
-          disposeSkills(),
-          disposeSwarm(),
-          disposeVoice(),
-          disposeAppUpdate(),
-          disposeAgentTemplates(),
-          configuredEnterpriseSync?.stop(),
-          disposeUuRemote(),
-          disposeDiagnostics(),
-          disposeDeepseekImport(),
-        ]);
+        await Promise.all([disposeModules(), configuredEnterpriseSync?.stop()]);
         // The expected-host check runs inside Application's serialized
         // transition, closing the replacement/dispose race. Calling the host
         // directly afterwards also covers a runtime disposed before install;
@@ -647,6 +627,7 @@ export function createAppBootstrapRuntime(
           frontendCache.resetForRestore();
           resetFilePreviewsForRestore();
           resetFileTextCacheForRestore();
+          resetStorageGenerationCaches();
         }
         // Install the Gate services' ports before their lifecycle hooks run.
         getProviderAccounts();

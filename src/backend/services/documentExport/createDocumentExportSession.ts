@@ -14,6 +14,7 @@ import type { ResolvedFile } from '@/shared/contracts/file';
 import type { ExportFile } from '@/shared/contracts/fileExport';
 import { readableFilename } from '@/shared/data/types/file';
 import { renderMarkdownSignature } from '@/shared/utils/documentExportMarkdown';
+import { exportFileUri } from '@/shared/utils/exportFileUri';
 
 import { normalizeDocument } from './normalizeDocument';
 import type { renderHtml as renderDocumentHtml } from './renderHtml';
@@ -122,7 +123,7 @@ export function createDocumentExportSession(
           extension: 'md',
           fallback: 'document',
         });
-        const file = new File(outputDirectory, filename);
+        const file = new File(exportFileUri(outputDirectory, filename));
         progress('writing');
         file.writeSync(markdownText);
         artifact = {
@@ -156,7 +157,7 @@ export function createDocumentExportSession(
             extension: 'html',
             fallback: 'document',
           });
-          const file = new File(outputDirectory, filename);
+          const file = new File(exportFileUri(outputDirectory, filename));
           progress('writing');
           file.writeSync(result.html);
           artifact = {
@@ -196,7 +197,7 @@ export function createDocumentExportSession(
                 total === 1
                   ? filename
                   : `${filename.slice(0, -4)}-${String(image.index + 1).padStart(Math.max(3, String(total).length), '0')}.png`;
-              const file = new File(outputDirectory, pageFilename);
+              const file = new File(exportFileUri(outputDirectory, pageFilename));
               await new File(image.uri).copy(file);
               signal.throwIfAborted();
               pages.push(

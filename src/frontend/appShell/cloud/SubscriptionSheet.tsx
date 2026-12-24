@@ -1,16 +1,15 @@
 import { Button, Offer, Order, Tabs, Typography, Usage } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
+import { Trans, useI18n } from '@/frontend/i18n';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { CLOUD_PROVIDER_NAME, type CloudStoreProvider } from '@/shared/contracts/cloud';
 
 import { toCloudModelPreview } from './cloudModelPreview';
 import {
-  formatCloudNumber,
   formatMediumDate,
   formatPlanModelAllowance,
   formatSubscriptionPrice,
@@ -22,12 +21,21 @@ import {
   type CloudSubscriptionSummary,
   resolveCloudPlanDisplay,
 } from './cloudSubscriptionSummary';
+import type { DomesticCheckoutMethod } from './domesticCheckoutRegistry';
 import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
+
+export type SubscriptionPaymentMethodId = DomesticCheckoutMethod;
+
+export type SubscriptionPaymentMethodOption = Readonly<{
+  id: SubscriptionPaymentMethodId;
+  label: string;
+}>;
 
 export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
   offerBadge?: string;
   canResumePendingOrder?: boolean;
+  hasSwitchablePendingOrder?: boolean;
   checkoutScopeKey?: string;
   checkoutPanel?: {
     title: string;
@@ -38,6 +46,9 @@ export type SubscriptionSheetActionProps = Readonly<{
   region?: string;
   storeChannel?: CloudStoreProvider;
   allowPlanPriceFallback?: boolean;
+  paymentMethods?: readonly SubscriptionPaymentMethodOption[];
+  selectedPaymentMethod?: SubscriptionPaymentMethodId;
+  onSelectPaymentMethod?: (method: SubscriptionPaymentMethodId) => void;
   isBillingLoading?: boolean;
   legalFootnote?: string;
   isPrimaryDisabled?: boolean;
@@ -53,7 +64,7 @@ export type SubscriptionSheetActionProps = Readonly<{
   onWebCheckout?: () => void;
 }>;
 
-type SubscriptionSheetProps = {
+export type SubscriptionSheetProps = {
   onClose: () => void;
   request: SubscriptionSheetRequest | null;
   summary: CloudSubscriptionSummary;
@@ -64,61 +75,10 @@ type SubscriptionSheetProps = {
     | ((plan: CloudPlanSummary | undefined) => SubscriptionSheetActionProps);
 };
 
-export function SubscriptionSheet({
-  onClose,
-  request,
-  summary,
-  selectedPlanId: controlledPlanId,
-  onSelectPlan,
-  actionProps: providedActions,
-}: SubscriptionSheetProps) {
-  const { t, i18n } = useTranslation();
-  const [entry, setEntry] = useState({
-    request,
-    planId: request?.planId,
-    agreed: Boolean(request?.agreed),
-  });
-  if (entry.request !== request) {
-    setEntry({ request, planId: request?.planId, agreed: Boolean(request?.agreed) });
-  }
-
-  const { activePlan, availablePaidPlans, featuredAvailablePlan, isSubscribed } = summary;
-  const selectedPlan =
-    availablePaidPlans.find((plan) => plan.id === (controlledPlanId ?? entry.planId)) ??
-    featuredAvailablePlan ??
-    availablePaidPlans[0];
-  const actionPlan = isSubscribed ? activePlan : selectedPlan;
-  const actionProps = useMemo(
-    () => (typeof providedActions === 'function' ? providedActions(actionPlan) : providedActions),
-    [actionPlan, providedActions],
-  );
-  const planTitle = actionPlan?.display_name ?? CLOUD_PROVIDER_NAME;
-  const language = i18n.resolvedLanguage ?? i18n.language;
-  const expiryTime = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
-  const expiryDate = Number.isFinite(expiryTime)
-    ? formatMediumDate(expiryTime, language)
-    : undefined;
-  const display = resolveCloudPlanDisplay(actionPlan?.display, language);
-  const contextualSubtitle =
-    !isSubscribed &&
-    request?.modelName &&
-    (!request.modelId || selectedPlan?.models?.some((model) => model.id === request.modelId))
-      ? t('cloud.sheet.unlockModelSubtitle', { model: request.modelName })
-      : undefined;
-  const badge = (!isSubscribed ? actionProps?.offerBadge : undefined) ?? display?.badge;
-  const highlights = display?.highlights ?? [];
-  const price =
-    (!actionProps?.storeChannel || actionProps?.allowPlanPriceFallback) &&
-    actionPlan?.subscription_price
-      ? formatSubscriptionPrice(actionPlan.subscription_price, language, t)
-      : undefined;
-  const isLoading = actionProps?.isBillingLoading;
-  const resolvedPriceLabel = isLoading
-    ? undefined
-    : (actionProps?.priceOverrideLabel ?? price?.combinedLabel);
-  const storeDescription =
-    !isSubscribed && !contextualSubtitle ? actionProps?.storeDescription : undefined;
-  const hasAllowance = summary.planAllowanceGroups.length > 0;
+export function usePresentedCheckout(
+  request: SubscriptionSheetRequest | null,
+  actionProps?: SubscriptionSheetActionProps,
+) {
   const checkout = actionProps?.checkoutPanel;
   const checkoutScopeKey = actionProps?.checkoutScopeKey;
   const [checkoutExit, setCheckoutExit] = useState<{
@@ -146,15 +106,110 @@ export function SubscriptionSheet({
   }
   const presentedCheckout =
     checkout ?? (canRetainClosingCheckout ? checkoutExit?.panel : undefined);
-  const isCheckoutPresented = Boolean(presentedCheckout);
   const dismissedCheckoutRef = useRef<NonNullable<
     SubscriptionSheetActionProps['checkoutPanel']
   > | null>(null);
-  const dismissPresentedCheckout = () => {
+  const dismiss = () => {
     if (!presentedCheckout || dismissedCheckoutRef.current === presentedCheckout) return;
     dismissedCheckoutRef.current = presentedCheckout;
     presentedCheckout.onDismiss();
   };
+  const onClosed = () => {
+    if (dismissedCheckoutRef.current === presentedCheckout) {
+      dismissedCheckoutRef.current = null;
+    }
+    setCheckoutExit((current) =>
+      current && current.panel === presentedCheckout ? { ...current, settled: true } : current,
+    );
+  };
+  return {
+    isCheckoutPresented: Boolean(presentedCheckout),
+    presentedCheckout,
+    open: Boolean(checkout),
+    dismiss,
+    onClosed,
+  };
+}
+
+export function SubscriptionCheckoutSheet({
+  checkout,
+}: {
+  checkout: ReturnType<typeof usePresentedCheckout>;
+}) {
+  const { t } = useI18n();
+  const { presentedCheckout, open, dismiss, onClosed } = checkout;
+  if (!presentedCheckout) return null;
+  return (
+    <Order.Sheet
+      closeLabel={t('common.close')}
+      footer={presentedCheckout.footer}
+      onClose={dismiss}
+      onClosed={onClosed}
+      onDismissStart={dismiss}
+      open={open}
+      testID="alipay-checkout-sheet"
+      title={presentedCheckout.title}
+    >
+      {presentedCheckout.body}
+    </Order.Sheet>
+  );
+}
+
+export function SubscriptionSheet({
+  onClose,
+  request,
+  summary,
+  selectedPlanId: controlledPlanId,
+  onSelectPlan,
+  actionProps: providedActions,
+}: SubscriptionSheetProps) {
+  const { t, locale, format } = useI18n();
+  const [entry, setEntry] = useState({
+    request,
+    planId: request?.planId,
+    agreed: false,
+  });
+  if (entry.request !== request) {
+    setEntry({ request, planId: request?.planId, agreed: false });
+  }
+
+  const { activePlan, availablePaidPlans, featuredAvailablePlan, isSubscribed } = summary;
+  const selectedPlan =
+    availablePaidPlans.find((plan) => plan.id === (controlledPlanId ?? entry.planId)) ??
+    featuredAvailablePlan ??
+    availablePaidPlans[0];
+  const actionPlan = isSubscribed ? activePlan : selectedPlan;
+  const actionProps = useMemo(
+    () => (typeof providedActions === 'function' ? providedActions(actionPlan) : providedActions),
+    [actionPlan, providedActions],
+  );
+  const planTitle = actionPlan?.display_name ?? CLOUD_PROVIDER_NAME;
+  const language = locale;
+  const expiryTime = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
+  const expiryDate = Number.isFinite(expiryTime) ? formatMediumDate(expiryTime, format) : undefined;
+  const display = resolveCloudPlanDisplay(actionPlan?.display, language);
+  const contextualSubtitle =
+    !isSubscribed &&
+    request?.modelName &&
+    (!request.modelId || selectedPlan?.models?.some((model) => model.id === request.modelId))
+      ? t('cloud.sheet.unlockModelSubtitle', { model: request.modelName })
+      : undefined;
+  const badge = (!isSubscribed ? actionProps?.offerBadge : undefined) ?? display?.badge;
+  const highlights = display?.highlights ?? [];
+  const price =
+    (!actionProps?.storeChannel || actionProps?.allowPlanPriceFallback) &&
+    actionPlan?.subscription_price
+      ? formatSubscriptionPrice(actionPlan.subscription_price, format, t)
+      : undefined;
+  const isLoading = actionProps?.isBillingLoading;
+  const resolvedPriceLabel = isLoading
+    ? undefined
+    : (actionProps?.priceOverrideLabel ?? price?.combinedLabel);
+  const storeDescription =
+    !isSubscribed && !contextualSubtitle ? actionProps?.storeDescription : undefined;
+  const hasAllowance = summary.planAllowanceGroups.length > 0;
+  const checkoutSheet = usePresentedCheckout(request, actionProps);
+  const { isCheckoutPresented } = checkoutSheet;
   const hasModelAllowance = summary.planAllowanceGroups.some((group) =>
     group.models.some((model) => model.allowance !== undefined),
   );
@@ -241,28 +296,29 @@ export function SubscriptionSheet({
             ) : null}
           </ContentStack>
         ) : null}
+        {!isSubscribed && actionProps?.paymentMethods && actionProps.paymentMethods.length > 1 ? (
+          <ContentStack gap="snug">
+            <Typography.Caption>{t('cloud.billing.paymentMethodLabel')}</Typography.Caption>
+            <Tabs
+              accessibilityLabel={t('cloud.billing.paymentMethodLabel')}
+              variant="segmented"
+              testID="subscription-payment-method-selector"
+              items={actionProps.paymentMethods.map((method) => ({
+                value: method.id,
+                label: method.label,
+                disabled: isCheckoutPresented,
+                testID: `subscription-payment-method-${method.id}`,
+              }))}
+              value={actionProps.selectedPaymentMethod ?? actionProps.paymentMethods[0].id}
+              onValueChange={(method) => {
+                if (isCheckoutPresented) return;
+                actionProps.onSelectPaymentMethod?.(method);
+              }}
+            />
+          </ContentStack>
+        ) : null}
       </Offer>
-      {presentedCheckout ? (
-        <Order.Sheet
-          closeLabel={t('common.close')}
-          footer={presentedCheckout.footer}
-          onClose={dismissPresentedCheckout}
-          onClosed={() => {
-            if (dismissedCheckoutRef.current === presentedCheckout) {
-              dismissedCheckoutRef.current = null;
-            }
-            setCheckoutExit((current) =>
-              current?.panel === presentedCheckout ? { ...current, settled: true } : current,
-            );
-          }}
-          onDismissStart={dismissPresentedCheckout}
-          open={Boolean(checkout)}
-          testID="alipay-checkout-sheet"
-          title={presentedCheckout.title}
-        >
-          {presentedCheckout.body}
-        </Order.Sheet>
-      ) : null}
+      <SubscriptionCheckoutSheet checkout={checkoutSheet} />
     </>
   );
 }
@@ -283,8 +339,7 @@ function summarizeAllowanceFlags(groups: readonly CloudPlanAllowanceGroup[]) {
 }
 
 function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGroup[] }) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, format } = useI18n();
   const { hasRollingWindow, hasDailyWindow } = summarizeAllowanceFlags(groups);
   const columns = new Map<string, CloudPlanModelAllowanceEntry[]>();
 
@@ -294,7 +349,7 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
       let label: string;
       if (allowance?.window_type === 'rolling' && allowance.duration_seconds !== undefined) {
         label = t('cloud.sheet.rollingAllowanceColumn', {
-          days: formatCloudNumber(allowance.duration_seconds / 86_400, language, {
+          days: format.number(allowance.duration_seconds / 86_400, {
             maximumFractionDigits: 6,
           }),
         });
@@ -336,7 +391,7 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
             <ContentStack gap="panel" key={label}>
               {showWindowHeading ? <Usage.WindowTitle>{label}</Usage.WindowTitle> : null}
               {models.map(({ id, catalogModel, displayName, allowance, ratio }) => {
-                const amount = allowance && formatPlanModelAllowance(allowance, language, t);
+                const amount = allowance && formatPlanModelAllowance(allowance, format, t);
                 const isTopAllowance = amount !== undefined && ratio === 1 && hasLowerAllowance;
                 return (
                   <Usage.Comparison
@@ -383,7 +438,6 @@ function PlanAllowanceNotes({
   inert?: boolean;
   quotaDetailsUrl?: string;
 }) {
-  const { t } = useTranslation();
   const { hasRollingWindow, hasNonRollingAllowance } = summarizeAllowanceFlags(groups);
   if (!hasNonRollingAllowance && !hasRollingWindow) return null;
 
@@ -406,7 +460,6 @@ function PlanAllowanceNotes({
           <Trans
             components={{ details: renderDetailsLink(true) }}
             i18nKey="cloud.sheet.monthlyAllowanceNote"
-            t={t}
           />
         </Offer.Note>
       ) : null}
@@ -415,7 +468,6 @@ function PlanAllowanceNotes({
           <Trans
             components={{ details: renderDetailsLink(!hasNonRollingAllowance) }}
             i18nKey="cloud.sheet.rollingAllowanceNote"
-            t={t}
           />
         </Offer.Note>
       ) : null}
@@ -444,7 +496,7 @@ function SubscriptionSheetFooter({
   priceLabel?: string;
   subscriptionTermsUrl: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const showPrimary = !isSubscribed || Boolean(actionProps?.onPrimaryAction);
   const actionsBusy = Boolean(actionProps?.isPrimaryBusy || actionProps?.isRestoreBusy);
   const showAgreement =
@@ -538,7 +590,6 @@ function SubscriptionSheetFooter({
           <Trans
             components={{ agreement: agreementLink }}
             i18nKey="cloud.sheet.consentWithServiceAgreement"
-            t={t}
           />
         </Offer.Consent>
       ) : null}

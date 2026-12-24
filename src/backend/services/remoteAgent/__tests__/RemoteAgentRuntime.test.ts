@@ -27,7 +27,7 @@ function mockScope(lease: DesktopDomainLease) {
     tasks: {
       list: jest.fn(async () => ({ items: [] })),
       listSessions: jest.fn(async () => ({ items: [] })),
-      readSession: jest.fn(),
+      listRuns: jest.fn(async () => ({ items: [] })),
     },
     hasPendingExecution: () => pending || executing,
     subscribeExecution: (listener: () => void) => {
@@ -372,7 +372,7 @@ it("retires a released caller's task capability while another caller retains the
   expect(lease.release).not.toHaveBeenCalled();
   expect(() => tasks.list(undefined, signal())).toThrow('Source released');
   expect(() => tasks.listSessions('task', undefined, signal())).toThrow('Source released');
-  expect(() => tasks.readSession('task', 'session', signal())).toThrow('Source released');
+  expect(() => tasks.listRuns('task', undefined, signal())).toThrow('Source released');
   expect(mockScopes[0].tasks.list).not.toHaveBeenCalled();
   await expect(second.tasks.list(undefined, signal())).resolves.toEqual({ items: [] });
   second.dispose();

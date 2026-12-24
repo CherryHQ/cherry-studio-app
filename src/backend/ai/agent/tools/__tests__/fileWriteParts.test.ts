@@ -271,3 +271,65 @@ test('an interruption before acknowledging the new part leaves the previous boun
     spy.mockRestore();
   }
 });
+
+test('isolates conversation-only segmented writes and inherits save_to_library=false on finish', async () => {
+  const { call, write } = setup();
+  write.mockImplementationOnce(
+    async ({ data, saveToLibrary }: { data: File; saveToLibrary?: boolean }) => {
+      const entry = FileEntrySchema.parse({
+        id,
+        filename,
+        size: data.size,
+        mediaType: 'text/plain',
+        provenance: 'generated',
+        isConversationOnly: saveToLibrary === false ? true : undefined,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return { entry, filename, effect: 'file_created' };
+    },
+  );
+
+  await call({ ...first, save_to_library: false });
+  const conflict = await call({ ...finish, save_to_library: true });
+  expect(conflict.value).toMatchObject({ status: 'error', code: 'write_missing' });
+  expect(write).not.toHaveBeenCalled();
+
+  const finished = await call(finish);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(write).toHaveBeenLastCalledWith(
+    expect.objectContaining({ saveToLibrary: false, path: filename }),
+    expect.any(AbortSignal),
+  );
+  expect(finished.value).toMatchObject({ status: 'created', savedToLibrary: false });
+
+  const replay = await call({ ...finish, save_to_library: false });
+  expect(replay.value).toMatchObject({
+    status: 'published',
+    savedToLibrary: false,
+    fileEntryId: id,
+  });
+
+  const libId = '00000000-0000-7000-8000-000000000009';
+  write.mockImplementationOnce(async ({ data }: { data: File }) => {
+    const entry = FileEntrySchema.parse({
+      id: libId,
+      filename,
+      size: data.size,
+      mediaType: 'text/plain',
+      provenance: 'generated',
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    return { entry, filename, effect: 'file_created' };
+  });
+  await call(first);
+  const libFinished = await call(finish);
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(write).toHaveBeenLastCalledWith(
+    expect.objectContaining({ saveToLibrary: true, path: filename }),
+    expect.any(AbortSignal),
+  );
+  expect(libFinished.value).toMatchObject({ status: 'created', fileEntryId: libId });
+  expect(libFinished.value).not.toHaveProperty('savedToLibrary');
+});

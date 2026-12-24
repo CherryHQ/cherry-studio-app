@@ -1,12 +1,18 @@
+import * as z from 'zod';
+
 import { projectDiagnosticContext } from '@/backend/utils/diagnosticContext';
 import {
+  readAttachmentIssueCode,
   readModelLimitSource,
   readOutputBudgetSource,
   readPiCompactionDecision,
+  readProviderAccountErrorDetail,
+  readProviderAccountErrorReason,
   readTraceByteCount,
   traceErrorAttributes,
 } from '@/backend/utils/diagnosticTrace';
 import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
+import type { DiagnosticEventContext } from '@/shared/data/types/diagnostics';
 import { TraceSpanRecordSchema } from '@/shared/data/types/trace';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
@@ -31,8 +37,10 @@ const LOG_MESSAGES = new Set([
   'Promise rejection handled',
   'HTTP request failed.',
   'HTTP transport failed unexpectedly.',
+  'Provider account HTTP request failed',
   'Failed to save image to Photos',
   'Alipay checkout failed',
+  'WeChat Pay checkout failed',
   'APK update transfer failed',
   'APK installation package validation failed',
   'DeepSeek import failed',
@@ -91,6 +99,8 @@ const LOG_NUMBER_FIELDS = new Set([
   'skippedEntries',
   'importedConversations',
   'skippedConversations',
+  'candidateConversations',
+  'extractedConversations',
   'missingAttachments',
   'durationMs',
   'totalTokens',
@@ -139,6 +149,7 @@ const TRACE_NUMBER_FIELDS = new Set([
   'agent.recovery.queued_write_count',
   'agent.recovery.placed_input_count',
 ]);
+const UsageRequestIdSchema = z.uuidv4();
 const TRACE_FIELDS = new Set([
   ...TRACE_NUMBER_FIELDS,
   ...RESPONSES_REQUEST_OPTION_ATTRIBUTES,
@@ -150,6 +161,7 @@ const TRACE_FIELDS = new Set([
   'error.provider.param',
   'error.schema.issue',
   'cherry.gateway.request_id',
+  'cherry.usage.request_id',
   'error.product_reason',
   'error.origin',
   'error.retryable',
@@ -159,6 +171,9 @@ const TRACE_FIELDS = new Set([
   'http.status_code',
   'plugin.error.reason',
   'plugin.error.code',
+  'provider_account.error.reason',
+  'provider_account.error.detail',
+  'attachment.issue.code',
   'plugin.id',
   'plugin.auth.method',
   'plugin.stage',
@@ -203,11 +218,15 @@ function metadataValue(key: string, value: unknown): string | number | boolean |
   if (key === 'error.provider.param') return diagnosticRequestParameter(value);
   if (RESPONSES_REQUEST_OPTION_ATTRIBUTES.has(key))
     return diagnosticResponsesRequestOption(key, value);
+  if (key === 'cherry.usage.request_id') return UsageRequestIdSchema.safeParse(value).data;
   if (key === 'cherry.gateway.request_id') return diagnosticGatewayRequestId(value);
   if (key === 'gen_ai.request.message_roles') return diagnosticMessageRoles(value);
   if (key === 'gen_ai.request.model_omitted') return value === true ? true : undefined;
   if (key === 'gen_ai.response.raw_finish_reason') return readKnownAiFinishReason(value);
   if (key === 'pi.compaction.decision') return readPiCompactionDecision(value);
+  if (key === 'provider_account.error.reason') return readProviderAccountErrorReason(value);
+  if (key === 'provider_account.error.detail') return readProviderAccountErrorDetail(value);
+  if (key === 'attachment.issue.code') return readAttachmentIssueCode(value);
   if (key === 'gen_ai.request.payload_bytes' || key === 'pi.compaction.keep_recent_bytes')
     return readTraceByteCount(value);
   if (TRACE_NUMBER_FIELDS.has(key))
@@ -342,6 +361,14 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
         ? projectRepetition(record.repetition, record.timestamp)
         : undefined,
   };
+}
+
+/** Compare revalidated log context only. Unattributed events have no profile, even on local. */
+export function matchesDiagnosticLogProfile(
+  environment: DiagnosticEventContext | undefined,
+  profileId: string,
+): boolean {
+  return environment?.profileId === profileId;
 }
 
 /** Only the documented request metadata crosses the archive boundary. */

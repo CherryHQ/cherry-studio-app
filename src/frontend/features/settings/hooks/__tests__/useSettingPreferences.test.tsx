@@ -26,10 +26,6 @@ jest.mock('@cherrystudio/ui/utils', () => ({
   applyThemeMode: (themeMode: unknown) => mockApplyThemeMode(themeMode),
 }));
 
-jest.mock('@/frontend/i18n', () => ({
-  resolveLanguage: (language: string) => language,
-}));
-
 jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));

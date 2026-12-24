@@ -1,20 +1,16 @@
-import {
-  Button,
-  ContentState,
-  type MenuItem,
-  useToast,
-  DocumentReader,
-} from '@cherrystudio/ui/components';
+import { Button, ContentState, type MenuItem, DocumentReader } from '@cherrystudio/ui/components';
 import { PageFooter, PageContainer, StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
-import * as Clipboard from 'expo-clipboard';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import type { FileEntryKind } from '@/frontend/components/FileEntryPreview';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
+import { MiniAppInstallSheet } from '@/frontend/components/MiniApp';
 import { queryKeys } from '@/frontend/data';
+import { useMiniAppInstaller } from '@/frontend/hooks/miniApps';
+import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 import { readFileText } from '@/frontend/utils/readFileText';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { aiContentMarkdownBody } from '@/shared/utils/aiContentText';
@@ -36,8 +32,9 @@ export function FileTextViewer({
   sourceChat?: ChatTarget;
 }) {
   const addToChat = useAddFileToChat(file.kind === 'managed' ? file : undefined, sourceChat);
-  const { t } = useTranslation();
-  const { toast } = useToast();
+  const { t } = useI18n();
+  const copyToClipboard = useClipboard();
+  const installer = useMiniAppInstaller(t);
   const [isSourceVisible, setIsSourceVisible] = useState(false);
   const [hasHtmlFailed, setHasHtmlFailed] = useState(false);
   const textQuery = useQuery({
@@ -74,10 +71,10 @@ export function FileTextViewer({
       id: 'copy',
       label: t(content.isTruncated ? 'fileViewer.copyVisibleText' : 'fileViewer.copyText'),
       onPress: () => {
-        void Clipboard.setStringAsync(content.text).then(
-          () => toast.show({ label: t('fileViewer.copied'), variant: 'success' }),
-          () => toast.show({ label: t('fileViewer.copyFailed'), variant: 'danger' }),
-        );
+        void copyToClipboard(content.text, {
+          success: t('fileViewer.copied'),
+          failure: t('fileViewer.copyFailed'),
+        });
       },
     });
     if (isHtml && !content.isTruncated) {
@@ -87,6 +84,14 @@ export function FileTextViewer({
         onPress: () => {
           setIsSourceVisible(showHtml);
           setHasHtmlFailed(false);
+        },
+      });
+      items.push({
+        id: 'save-as-miniapp',
+        label: t('miniApps.install.saveAsMiniApp'),
+        onPress: () => {
+          const title = file.entry.filename.replace(/\.html?$/i, '');
+          void installer.inspect({ kind: 'html', html: content.text, title });
         },
       });
     }
@@ -151,6 +156,7 @@ export function FileTextViewer({
           </Button>
         </PageFooter>
       ) : null}
+      <MiniAppInstallSheet {...installer.sheetProps} />
     </>
   );
 }

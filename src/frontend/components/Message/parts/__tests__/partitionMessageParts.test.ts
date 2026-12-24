@@ -99,7 +99,7 @@ describe('groupMessageProcessItems', () => {
 });
 
 describe('partitionMessageParts', () => {
-  test('moves completed desktop dispatches into the transcript and keeps active calls in process', () => {
+  test('collects completed desktop dispatches in the footer and keeps active calls in process', () => {
     const toolMetadata = { cherry: { tool: { type: 'builtin' } } };
     const active = {
       type: 'dynamic-tool',
@@ -111,9 +111,10 @@ describe('partitionMessageParts', () => {
     } as const;
     const completed = { ...tool('desktop_dispatch_task'), toolMetadata };
     const answer = text('I sent the task to your desktop.');
-    const { body, process } = partitionMessageParts([active, completed, answer]);
+    const { body, dispatches, process } = partitionMessageParts([active, completed, answer]);
 
-    expect(body.map(({ part }) => part)).toEqual([completed, answer]);
+    expect(body.map(({ part }) => part)).toEqual([answer]);
+    expect(dispatches.map(({ part }) => part)).toEqual([completed]);
     expect(process.map(({ part }) => part)).toEqual([active]);
   });
 
@@ -124,9 +125,10 @@ describe('partitionMessageParts', () => {
       toolCallId: 'dispatch-mcp',
       toolMetadata: { cherry: { tool: { type: 'mcp', serverId: 'desktop-mcp' } } },
     };
-    const { body, process } = partitionMessageParts([mcp, unmarked]);
+    const { body, dispatches, process } = partitionMessageParts([mcp, unmarked]);
 
     expect(body).toEqual([]);
+    expect(dispatches).toEqual([]);
     expect(process.map(({ part }) => part)).toEqual([mcp, unmarked]);
   });
 
@@ -140,9 +142,41 @@ describe('partitionMessageParts', () => {
       input: {},
       output: {},
     } as const;
-    expect(partitionMessageParts([receipt]).body).toEqual([
+    expect(partitionMessageParts([receipt]).dispatches).toEqual([
       { index: 0, kind: 'part', part: receipt },
     ]);
+  });
+
+  test('places aliased built-in tools by canonical capability id', () => {
+    const pendingImage = {
+      type: 'dynamic-tool',
+      toolName: 'generate_image_alias',
+      toolRef: { source: 'builtin', capabilityId: 'generate_image' },
+      toolCallId: 'image-aliased',
+      state: 'input-available',
+      input: { prompt: 'A cat' },
+    } as const;
+    const agentUpdate = {
+      type: 'dynamic-tool',
+      toolName: 'agent_update_alias',
+      toolRef: { source: 'builtin', capabilityId: 'agent_update' },
+      toolCallId: 'agent-aliased',
+      state: 'output-available',
+      input: {},
+      output: {},
+    } as const;
+    const officeScript = {
+      type: 'dynamic-tool',
+      toolName: 'run_office_script_alias',
+      toolRef: { source: 'builtin', capabilityId: 'run_office_script' },
+      toolCallId: 'office-aliased',
+      state: 'output-available',
+      input: {},
+      output: {},
+    } as const;
+    const partition = partitionMessageParts([pendingImage, agentUpdate, officeScript]);
+    expect(partition.body.map(({ part }) => part)).toEqual([pendingImage, agentUpdate]);
+    expect(partition.process.map(({ part }) => part)).toEqual([officeScript]);
   });
 
   test('keeps adaptation receipts visible outside the collapsed process with or without model prose', () => {
@@ -291,6 +325,7 @@ describe('partitionMessageParts', () => {
     expect(partitionMessageParts([part])).toEqual({
       boundaries: [],
       body: [],
+      dispatches: [],
       files: [],
       process: [],
     });

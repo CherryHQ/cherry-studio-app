@@ -11,7 +11,6 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard, type ViewInstance } from 'react-native';
 
 import { useBackgroundTaskNotifications } from '@/frontend/appShell/backgroundActivity';
@@ -33,9 +32,11 @@ import {
   type RemoteChatRouteParams,
   type RemoteChatTarget,
 } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { type AgentPickerItem, AgentPickerSheet } from '@/frontend/components/AgentPicker';
 import { AgentAvatar } from '@/frontend/components/Avatar';
+import { useI18n } from '@/frontend/i18n';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { RemoteConversationBody, useRemoteConversation } from './RemoteConversationBody';
@@ -56,7 +57,7 @@ export function RemoteChatScreen() {
   );
 }
 function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpaired' }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const returnToLocalAction = {
     children: t('remoteAgent.local'),
     onPress: () => {
@@ -84,7 +85,7 @@ function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpair
             description={t('settings.deviceConnections.emptyDescription')}
             primaryAction={{
               children: t('settings.deviceConnections.scan.action'),
-              onPress: () => router.replace('/settings/device-connections/scan'),
+              onPress: () => router.replace(destinations.scan()),
             }}
             secondaryAction={returnToLocalAction}
           />
@@ -208,17 +209,25 @@ type RemoteChatSessionProps = { opened: ReturnType<typeof useConversation> } & (
   | { target: RemoteChatTarget & { sessionId: string }; navigation?: never }
 );
 
-export function RemoteChatSession({ target, opened, navigation }: RemoteChatSessionProps) {
+function RemoteChatNotificationObserver({
+  connectionId,
+  sessionId,
+}: {
+  connectionId?: string;
+  sessionId?: string;
+}) {
   const sidebarPresence = useSidebarPresence();
+  useBackgroundTaskNotifications(
+    connectionId && sessionId ? { kind: 'remote-chat', connectionId, sessionId } : undefined,
+    sidebarPresence !== 'open',
+  );
+  return null;
+}
+
+export function RemoteChatSession({ target, opened, navigation }: RemoteChatSessionProps) {
   const source = useRemoteConversationSource();
   const connectionId = source.ref.connectionId;
   const conversation = useRemoteConversation(opened);
-  useBackgroundTaskNotifications(
-    connectionId && target.sessionId
-      ? { kind: 'remote-chat', connectionId, sessionId: target.sessionId }
-      : undefined,
-    sidebarPresence !== 'open',
-  );
   const { agent, agents } = useResolvedConversationAgent(
     conversation.snapshot.agentId ?? target.agentId,
     !target.sessionId,
@@ -256,6 +265,7 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
   );
   return (
     <HeaderContext value={header}>
+      <RemoteChatNotificationObserver connectionId={connectionId} sessionId={target.sessionId} />
       <RemoteConversationBody
         {...conversation}
         source={source}

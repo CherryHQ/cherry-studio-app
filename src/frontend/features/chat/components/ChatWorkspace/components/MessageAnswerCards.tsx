@@ -1,12 +1,13 @@
 import { AnswerCarousel, ContentState, Typography } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
-import { memo, useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
+import { memo, useCallback, useMemo, useSyncExternalStore } from 'react';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import type { MessageListItem } from '@/frontend/components/Message';
+import { answerLabels, observeAnswerPreview } from '@/frontend/components/Message/interactive/text';
 import { type ModelPickerModelItem, useModelPickerData } from '@/frontend/components/ModelPicker';
+import { useI18n } from '@/frontend/i18n';
 
 import { useAgentAnswers } from '../../../runtime';
 import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
@@ -38,7 +39,7 @@ export function useAnswerGroup(
   message: MessageListItem,
   answers?: ReadonlyMap<string, MessageListItem>,
 ): Answers {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { getModelItem } = useModelPickerData({ modelType: 'all' });
   const { id, model } = message;
   const siblings = message.branch?.siblings ?? EMPTY_SIBLINGS;
@@ -83,7 +84,7 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
 }: {
   message: MessageListItem;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { selectBranch } = useAssistantMessageActions();
   const expand = useExpandAnswer();
   const sessionId = useChatSessionId();
@@ -129,6 +130,9 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
   );
 });
 
+const noSubscription = () => () => {};
+const noPreview = () => undefined;
+
 const AnswerCard = memo(function AnswerCard({
   answer,
   model,
@@ -142,10 +146,23 @@ const AnswerCard = memo(function AnswerCard({
   status: MessageListItem['status'];
   testID: string;
 }) {
-  const { t, i18n } = useTranslation();
-  const preview = useMemo(() => answerPreview(answer?.data.parts), [answer?.data.parts]);
-
+  const { t, format } = useI18n();
   const isRunning = status === 'pending';
+  const parts = answer?.data.parts;
+  const messageId = answer?.id;
+  const sessionId = answer?.imageGeneration ? undefined : answer?.agentSessionId;
+  const store = useMemo(() => {
+    if (!sessionId || !messageId || !parts) return;
+    const labels = answerLabels(t, format);
+    if (isRunning) labels.incomplete = t('chat.interactive.loading');
+    return observeAnswerPreview(parts, messageId, { sessionId, labels });
+  }, [format, isRunning, messageId, parts, sessionId, t]);
+  const projected = useSyncExternalStore<typeof parts>(
+    store?.subscribe ?? noSubscription,
+    store?.getSnapshot ?? noPreview,
+  );
+  const preview = useMemo(() => answerPreview(projected ?? parts), [parts, projected]);
+
   const pendingLabel = t('chat.branch.answering');
   return (
     <AnswerCarousel.Card
@@ -165,7 +182,7 @@ const AnswerCard = memo(function AnswerCard({
       pendingLabel={pendingLabel}
       lengthLabel={() =>
         t('chat.branch.length', {
-          length: preview.length.toLocaleString(i18n.resolvedLanguage ?? i18n.language),
+          length: format.number(preview.length),
         })
       }
       testID={testID}

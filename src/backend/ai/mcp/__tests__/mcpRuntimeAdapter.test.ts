@@ -114,6 +114,44 @@ describe('MCP Runtime adapter', () => {
     ).toThrow('provider name collision');
   });
 
+  it('accepts nullable fields without changing the exposed schema or accepting wrong types', async () => {
+    const inputSchema = {
+      $defs: { term: { type: 'string' } },
+      properties: {
+        query: { type: 'string', nullable: true },
+        kind: { enum: ['run'], nullable: true },
+        term: { $ref: '#/$defs/term', nullable: true },
+      },
+      anyOf: [{ required: ['query'] }],
+    };
+    const invoke = jest.fn(async () => null);
+    const tool = createTool({ invoke }, { inputSchema });
+    const call = { signal: new AbortController().signal, toolCallId: 'call', turnId: 'turn' };
+    await tool.execute({ ...call, input: { query: null, kind: null, term: null } });
+    expect(tool.inputSchema).toEqual(inputSchema);
+    await expect(tool.execute({ ...call, input: { query: 42 } })).rejects.toMatchObject({
+      code: 'mcp_tool_input_invalid',
+    });
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([null, 'text', 42, ['array']])(
+    'rejects non-object input %j even with a permissive schema',
+    async (input) => {
+      const invoke = jest.fn();
+      const tool = createTool({ invoke }, { inputSchema: {} });
+      await expect(
+        tool.execute({
+          input,
+          signal: new AbortController().signal,
+          toolCallId: 'call',
+          turnId: 'turn',
+        }),
+      ).rejects.toMatchObject({ code: 'mcp_tool_input_invalid' });
+      expect(invoke).not.toHaveBeenCalled();
+    },
+  );
+
   it('fails closed on invalid schemas and validates input before invocation', async () => {
     const invoke = jest.fn(async () => null);
     const capability = { invoke };

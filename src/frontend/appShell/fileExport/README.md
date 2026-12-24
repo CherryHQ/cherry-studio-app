@@ -71,9 +71,9 @@ PNG delivery. All files are prepared and copied before one chooser opens: single
 Expo Sharing, while multiple files use React Native Share. Completed document pages are copied
 without re-encoding, and a failed copy never opens a partial share sheet.
 
-`useShareFile` and `useShareFiles` in `appShell/sharing` own source preparation, panel admission,
+`useFileActions` in `appShell/sharing` owns source preparation, panel admission,
 busy state and localized feedback. The low-level functions here only perform delivery.
-`useSaveImageToPhotos` and `useSaveImagesToPhotos` own add-only permission guidance and copy the
+`useFileActions().saveToPhotos` and the internal batch delivery hook own add-only permission guidance and copy the
 supplied image bytes directly into Photos. They accept no watermark option and do not read the
 sharing setting. After a system permission prompt, saving waits for the foreground event before
 generating images; unmount cancels that wait. Document and HTML callers prepare separate unwatermarked

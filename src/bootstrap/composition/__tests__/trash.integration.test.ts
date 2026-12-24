@@ -6,10 +6,10 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { SqliteAgentSessionStore } from '@/backend/ai/agent/sessionStore/SqliteAgentSessionStore';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
-import { AgentService } from '@/backend/data/services/AgentService';
 import { FileEntryService } from '@/backend/data/services/FileEntryService';
 import { FileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { agentAvatarImages } from '@/backend/services/agents/agentAvatarStorage';
+import { createAgentData } from '@/backend/services/agents/agentData';
 import { resolveFileEntry, rewriteInternalTextEntry } from '@/backend/services/file/fileStorage';
 import {
   FOREGROUND_SWEEP_BATCH_SIZE,
@@ -320,7 +320,7 @@ test('agent trash moves active sessions together, preserves independent trash it
   // Removing the final (and earliest) local agent records both local_seeded and initial_retired.
   await runtime.trashAgent('agent');
   await runtime.delete('agent', 'agent');
-  const agents = new AgentService(db.dbService);
+  const agents = createAgentData(db.dbService);
   await expect(agents.hasLocalAgent()).resolves.toBe(true);
   await expect(agents.createInitialAgent({ name: 'Cherry Agent' })).resolves.toBeNull();
   expect(

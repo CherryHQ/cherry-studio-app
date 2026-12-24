@@ -1,11 +1,11 @@
 import { useAlert } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
 export function useConfirmModelSyncRemoval() {
   const { alert } = useAlert();
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return ({
     confirmLabel,

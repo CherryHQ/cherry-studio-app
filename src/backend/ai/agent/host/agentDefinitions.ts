@@ -46,12 +46,13 @@ export function createAgentTableDefinitionSource(): AgentDefinitionSource {
     async getAgent(agentId, fallbackModelId) {
       // Resolved per call so the source holds no reference to a replaced host
       // generation (same rule as the data-service singletons).
-      const db = application.get('DbService').getDb();
-      const [agent] = await db
-        .select()
-        .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), isNull(agentTable.deletedAt)))
-        .limit(1);
+      const [agent] = await application.get('DbService').withReadDb((db) =>
+        db
+          .select()
+          .from(agentTable)
+          .where(and(eq(agentTable.id, agentId), isNull(agentTable.deletedAt)))
+          .limit(1),
+      );
       if (!agent) {
         return null;
       }
@@ -80,12 +81,13 @@ export function createAgentTableDefinitionSource(): AgentDefinitionSource {
       };
     },
     async getAgentOwner(agentId) {
-      const db = application.get('DbService').getDb();
-      const [agent] = await db
-        .select({ id: agentTable.id, name: agentTable.name })
-        .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), isNull(agentTable.deletedAt)))
-        .limit(1);
+      const [agent] = await application.get('DbService').withReadDb((db) =>
+        db
+          .select({ id: agentTable.id, name: agentTable.name })
+          .from(agentTable)
+          .where(and(eq(agentTable.id, agentId), isNull(agentTable.deletedAt)))
+          .limit(1),
+      );
       return agent ?? null;
     },
   };

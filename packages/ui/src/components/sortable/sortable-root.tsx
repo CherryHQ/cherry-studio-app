@@ -327,7 +327,7 @@ export function SortableRoot({
       if (nextHover !== session.hoverIndex) {
         session.hoverIndex = nextHover;
         hoverIndexSV.value = nextHover;
-        haptics.selection();
+        haptics.selection({ continuous: true });
       }
     },
     [dragOffsetYSV, hoverIndexSV],

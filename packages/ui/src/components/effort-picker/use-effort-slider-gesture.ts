@@ -19,7 +19,7 @@ type EffortSliderGestureConfig = {
   reducedMotion: boolean;
   thumbCenterInset: number;
   /** Called on the JS thread when an active drag or successful tap reaches a new stop. */
-  onStopChange?: (index: number) => void;
+  onStopChange?: (index: number, isDragging: boolean) => void;
   /** Called on the JS thread once when the gesture succeeds. */
   onCommit: (index: number) => void;
   onCancel?: () => void;
@@ -56,7 +56,9 @@ export function useEffortSliderGesture({
   const panEnded = useSharedValue(false);
   const tapEnded = useSharedValue(false);
   const trackWidth = useSharedValue(0);
-  const notifyStopChange = useCommittedCallback((index: number) => onStopChange?.(index));
+  const notifyStopChange = useCommittedCallback((index: number, isDragging: boolean) =>
+    onStopChange?.(index, isDragging),
+  );
   const commit = useCommittedCallback(onCommit);
   const cancel = useCommittedCallback(() => onCancel?.());
 
@@ -91,7 +93,7 @@ export function useEffortSliderGesture({
       position.value = magnetize(raw, stopCount, effortSliderMagnetRadius);
       if (snapIndex !== activeStopIndex.value) {
         activeStopIndex.value = snapIndex;
-        scheduleOnRN(notifyStopChange, snapIndex);
+        scheduleOnRN(notifyStopChange, snapIndex, didActivate.value);
       }
       return snapIndex;
     };

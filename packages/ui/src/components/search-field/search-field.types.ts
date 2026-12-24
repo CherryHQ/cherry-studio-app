@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 
-export type SearchFieldVariant = 'surface' | 'subtle';
+export type SearchFieldVariant = 'glass' | 'surface' | 'subtle';
 
 export type SearchFieldProps = {
   accessibilityLabel: string;

@@ -9,9 +9,10 @@ import {
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import { useBackendModule } from '@/frontend/data';
+import { queryKeys, useBackendModule } from '@/frontend/data';
+import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
+import { useI18n } from '@/frontend/i18n';
 import { VoiceError, type VoiceModelModule } from '@/shared/contracts/voice';
 
 const STATUS_KEYS = {
@@ -35,11 +36,11 @@ export function OfflineModelSetting() {
   const model = voice.localModel;
   const state = useVoiceModel(model);
   const queryClient = useQueryClient();
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const status = useQuery({
-    queryKey: ['voice', 'engine-status', 'dictation', 'sensevoice'],
+    queryKey: queryKeys.voice.engineStatus('dictation', 'sensevoice'),
     queryFn: ({ signal }) => voice.getEngineStatus('dictation', 'sensevoice', { signal }),
     staleTime: 0,
   });
@@ -56,9 +57,9 @@ export function OfflineModelSetting() {
     : state.status === 'failed'
       ? t(FAILURE_KEYS[state.failure ?? 'storage'])
       : state.status === 'downloading'
-        ? (percent / 100).toLocaleString(i18n.resolvedLanguage, { style: 'percent' })
+        ? format.percent(percent / 100)
         : state.status === 'not-downloaded' || state.status === 'ready'
-          ? t('settings.voice.model.size', { size: size.toLocaleString(i18n.resolvedLanguage) })
+          ? t('settings.voice.model.size', { size: format.number(size) })
           : t(STATUS_KEYS[state.status]);
   const run = (operation: Promise<void>) => {
     void operation
@@ -75,7 +76,7 @@ export function OfflineModelSetting() {
           });
       })
       .finally(() => {
-        void queryClient.invalidateQueries({ queryKey: ['voice'] });
+        void refreshVoiceQueries(queryClient);
       });
   };
   return (

@@ -49,14 +49,18 @@ export function Summary({
   title,
   count,
   children,
-}: PropsWithChildren<{ title: string; count: string }>) {
+}: PropsWithChildren<{ title: string; count?: string }>) {
   return (
     <View className="gap-3 p-4">
       <Inline align="start" gap="item" justify="between">
         <Typography.Body emphasis="strong" fit="remaining" selectable>
           {title}
         </Typography.Body>
-        <Text className="shrink-0 pt-0.5 font-mono text-xs text-foreground-tertiary">{count}</Text>
+        {count ? (
+          <Text className="shrink-0 pt-0.5 font-mono text-xs text-foreground-tertiary">
+            {count}
+          </Text>
+        ) : null}
       </Inline>
       {children}
     </View>

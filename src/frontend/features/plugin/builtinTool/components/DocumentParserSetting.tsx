@@ -1,14 +1,14 @@
 import { OptionPickerBottomSheet, Section, useToast } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 
 /** The parser subscription and picker state belong to this setting, not the settings page. */
 export function DocumentParserSetting() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [mode, setMode] = usePreference('file.document_parser.mode');
   const [isPickerOpen, setIsPickerOpen] = useState(false);

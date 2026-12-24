@@ -3,16 +3,21 @@ import { createStandardRouterNavigator, type NavigatorContentProps, TabRouter } 
 import type { ParamListBase, TabNavigationState } from 'expo-router/react-navigation';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { resolveDockTabs } from '../dockTabs';
+import { getNavStackRoute, resolveDockTabs } from '../dockTabs';
 import { mainTabsRouterOverride } from '../mainTabsRouter';
-import { getNavStackRoute, NAV_ROUTE_MANIFEST } from '../navRouteManifest';
+import { MAIN_TAB_ROUTES } from '../navRouteManifest';
 import {
   useHasLocalEdgeBack,
   useNavigationShellActions,
   useNavigationShellLayout,
   useNavigationShellVisibility,
 } from '../state';
-import { resolveIosTabEdgeBack } from './iosTabEdgeBack';
+import {
+  type EdgeBackRouteLike,
+  type IosTabTransitionMode,
+  resolveIosTabEdgeBack,
+  resolveIosTabTransitionMode,
+} from './iosTabEdgeBack';
 
 type IosMainTabsCreateProps = {
   routerHistory?: TabNavigationState<ParamListBase>['history'];
@@ -37,7 +42,36 @@ function IosMainTabsContent({
   const { invokeLocalBackHandler } = useNavigationShellActions();
   const dockTabs = useMemo(() => resolveDockTabs(pinnedTabs), [pinnedTabs]);
   const dockStackRoutes = useMemo(() => new Set(dockTabs.map(getNavStackRoute)), [dockTabs]);
-  const focusedRoute = state.routes[state.index];
+  const isMiniAppsHubPinned = pinnedTabs.includes('miniApps');
+  const moreStackRoute = getNavStackRoute('more');
+  const focusedRoute = state.routes[state.index] as EdgeBackRouteLike;
+
+  const [navSnapshot, setNavSnapshot] = useState<{
+    currentRoute: EdgeBackRouteLike;
+    transitionMode: IosTabTransitionMode;
+  }>(() => ({ currentRoute: focusedRoute, transitionMode: 'fade' }));
+
+  let transitionMode = navSnapshot.transitionMode;
+  if (navSnapshot.currentRoute.key !== focusedRoute.key) {
+    const updatedFromRoute = state.routes.find(
+      (route) => route.key === navSnapshot.currentRoute.key,
+    ) as EdgeBackRouteLike | undefined;
+    transitionMode = resolveIosTabTransitionMode({
+      dockStackRoutes,
+      fromRoute: navSnapshot.currentRoute,
+      isMiniAppsHubPinned,
+      moreStackRoute,
+      shellMode,
+      toRoute: focusedRoute,
+      updatedFromState: updatedFromRoute?.state,
+    });
+    setNavSnapshot({ currentRoute: focusedRoute, transitionMode });
+  } else if (
+    navSnapshot.currentRoute.name !== focusedRoute.name ||
+    navSnapshot.currentRoute.state !== focusedRoute.state
+  ) {
+    setNavSnapshot({ currentRoute: focusedRoute, transitionMode: navSnapshot.transitionMode });
+  }
 
   const [visitedKeys, setVisitedKeys] = useState(() => new Set([focusedRoute.key]));
   if (!visitedKeys.has(focusedRoute.key)) {
@@ -51,6 +85,7 @@ function IosMainTabsContent({
         focusedRoute,
         hasLocalEdgeBack,
         history: routerHistory,
+        isMiniAppsHubPinned,
         isShellNavVisible,
         routes: state.routes,
         shellMode,
@@ -60,6 +95,7 @@ function IosMainTabsContent({
       dockStackRoutes,
       focusedRoute,
       hasLocalEdgeBack,
+      isMiniAppsHubPinned,
       isShellNavVisible,
       routerHistory,
       shellMode,
@@ -83,23 +119,26 @@ function IosMainTabsContent({
     };
   }, [edgeBack.kind, focusedRoute.key, routerHistory]);
 
-  const commitEdgeBack = useCallback(() => {
+  const commitEdgeBack = useCallback((): boolean => {
     const current = latestEdgeBackRef.current;
     if (
       current.focusedKey !== focusedRoute.key ||
       current.routerHistory !== routerHistory ||
       current.kind !== edgeBack.kind
     ) {
-      return;
+      return false;
     }
     if (edgeBack.kind === 'local-handler') {
       invokeLocalBackHandler();
-    } else if (edgeBack.kind === 'tab-back') {
-      actions.back();
+      return false;
     }
+    if (edgeBack.kind === 'tab-back') {
+      actions.back();
+      return true;
+    }
+    return false;
   }, [actions, edgeBack.kind, focusedRoute.key, invokeLocalBackHandler, routerHistory]);
 
-  const moreStackRoute = getNavStackRoute('more');
   const { routes } = state;
   const orderedVisitedRoutes = useMemo(() => {
     const moreRoutes: typeof routes = [];
@@ -124,6 +163,7 @@ function IosMainTabsContent({
       renderFor={(key) => descriptors[key]?.render}
       revealRouteKey={revealRouteKey}
       routes={orderedVisitedRoutes}
+      transitionMode={transitionMode}
     />
   );
 }
@@ -142,18 +182,9 @@ const IosMainTabs = createStandardRouterNavigator(IosMainTabsContent, TabRouter,
 export function MainTabsNavigator() {
   return (
     <IosMainTabs backBehavior="history" UNSTABLE_router={mainTabsRouterOverride}>
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.chat.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.agents.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.skills.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.drawings.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.files.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.mcp.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.plugins.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.builtinTools.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.devices.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.ssh.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.agentMarket.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.more.stackRoute} />
+      {MAIN_TAB_ROUTES.map((name) => (
+        <IosMainTabs.Screen key={name} name={name} />
+      ))}
     </IosMainTabs>
   );
 }

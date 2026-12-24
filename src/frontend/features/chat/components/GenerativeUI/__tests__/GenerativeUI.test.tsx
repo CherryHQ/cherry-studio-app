@@ -1,14 +1,14 @@
 import { Renderer } from '@openuidev/react-lang';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { generativeUI, generativeUIExample } from '@/shared/data/types/generativeUI';
+import { readProgram } from '@/frontend/components/Message/interactive';
+import { cardComponents, cardDefinitions, cardExamples } from '@/shared/data/types/generativeUI';
 
 import { GenerativeUI } from '..';
 import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
 import { readPluginMentions } from '../../ChatInput/utils/pluginMentions';
 import { readSkillMentions } from '../../ChatInput/utils/skillMentions';
-import { components } from '../library';
-import { readProgram } from '../program';
+import { library } from '../library';
 
 const mockCardRender = jest.fn();
 
@@ -20,32 +20,53 @@ function MockCard({
 }
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Accordion: Object.assign(({ children }: React.PropsWithChildren) => <>{children}</>, {
+    Item: 'Item',
+    Trigger: 'Trigger',
+    Content: 'Content',
+  }),
+  Drawing: 'Drawing',
+  Analytics: { Columns: 'Columns', Value: 'Value', Table: 'Table' },
+  CapacityMeter: { Arc: 'Arc' },
+  ProgressBar: 'ProgressBar',
+  RingChart: 'RingChart',
+  ValueRow: 'ValueRow',
+  Tabs: 'Tabs',
+  PageControls: 'PageControls',
+  Stepper: 'Stepper',
   Button: 'Button',
+  AreaChart: 'AreaChart',
   BarChart: 'BarChart',
+  DonutChart: 'DonutChart',
   LineChart: 'LineChart',
+  SparklineChart: 'SparklineChart',
   Input: 'Input',
   Slider: 'Slider',
   Switch: 'Switch',
   Typography: {
     Body: 'Body',
+    Caption: 'Caption',
+    Compact: 'Compact',
     Heading: 'Heading',
     Description: 'Description',
-    SubsectionTitle: 'Result',
+    SectionTitle: 'Result',
   },
   InteractionCard: {
     Option: 'Option',
     Inline: ({
       children,
+      navigation,
       footer,
       ...props
-    }: React.PropsWithChildren<{ footer?: React.ReactNode }>) => (
+    }: React.PropsWithChildren<{ navigation?: React.ReactNode; footer?: React.ReactNode }>) => (
       <MockCard {...props}>
+        {navigation}
         {children}
         {footer}
       </MockCard>
     ),
   },
-  SelectField: Object.assign(() => null, {
+  SelectField: Object.assign(({ children }: React.PropsWithChildren) => <>{children}</>, {
     Label: 'Label',
     Value: 'Value',
     ValueText: 'ValueText',
@@ -58,6 +79,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
 const mockPreserveReadingPosition = jest.fn();
 jest.mock('@cherrystudio/ui/layout', () => ({
   ContentStack: 'Stack',
+  AdaptiveGrid: 'Grid',
   Inline: 'Inline',
   useMessageListDisclosureToggle: () => mockPreserveReadingPosition,
 }));
@@ -65,7 +87,7 @@ jest.mock('@logger', () => ({ loggerService: { withContext: () => ({ error: jest
 
 const send = jest.fn(async (_text: string) => {});
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string, params?: { title: string }) => params?.title ?? key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-US' } }),
 }));
 
 const coffee = `root = Card("Coffee stand", [price,cups,amount,plot])
@@ -77,12 +99,13 @@ sales = $price * $cups
 cost = 300 + 5 * $cups
 amount = Metric("Break-even", $price > 5 ? @Ceil(300 / ($price - 5)) : "N/A")
 plot = BarChart("Daily", ["Sales","Costs"], [sales,cost])`;
+const coffeeWithAction = coffee.replace('amount,plot]', 'amount,plot,Button("Analyze sales")]');
 
 let renderer: ReactTestRenderer;
 function withContinuation(card: React.ReactElement, busy = false) {
   return <ChatContinuationContext value={{ busy, send }}>{card}</ChatContinuationContext>;
 }
-test('read-only surfaces still render the card without a submit action', () => {
+test('local controls never acquire a submit button when a conversation becomes writable', () => {
   const card = <GenerativeUI source={coffee} scope="hidden" fallback={<>Original</>} />;
   act(() => {
     renderer = create(card);
@@ -90,7 +113,10 @@ test('read-only surfaces still render the card without a submit action', () => {
   expect(renderer.root.findAllByType('Button')).toHaveLength(0);
   expect(renderer.root.findByType('BarChart')).toBeDefined();
   act(() => renderer.update(withContinuation(card)));
-  expect(renderer.root.findByType('Button')).toBeDefined();
+  act(() => renderer.root.findByType('Slider').props.onValueChange(16));
+  expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(800);
+  expect(renderer.root.findAllByType('Button')).toHaveLength(0);
+  expect(send).not.toHaveBeenCalled();
 });
 function block(source: string) {
   return <GenerativeUI source={source} fallback={<>{'Original'}</>} />;
@@ -106,13 +132,27 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-test('all registered signatures match the shared catalog in positional order', () => {
-  for (const [key, definition] of Object.entries(components)) {
-    expect(definition.name).toBe(key);
-    expect(Object.keys(definition.props.shape)).toEqual(
-      generativeUI[definition.name as keyof typeof generativeUI],
-    );
+test('every native renderer uses the shared positional schema and declared root', () => {
+  expect(library.root).toBe('Card');
+  expect(Object.keys(library.components)).toEqual(Object.keys(cardComponents));
+  for (const { name, props, parameters, required } of cardDefinitions.values()) {
+    const native = library.components[name];
+    expect(native.name).toBe(name);
+    expect(native.props).toBe(props);
+    expect(typeof native.component).toBe('function');
+    expect(parameters.map(({ key }) => key)).toEqual(Object.keys(props.shape));
+    expect(parameters.every(({ optional }, index) => optional === index >= required)).toBe(true);
   }
+});
+
+test('an explicit panel keeps the card controls and calculated values connected', () => {
+  const root = mount(`root = Card("Trip", [days, total], "panel")
+$days = 2
+days = Slider("Days", $days, 1, 7)
+total = Metric("Total", $days * 100)`);
+  expect(root.findByType(MockCard).props.surface).toBe('panel');
+  act(() => root.findByType('Slider').props.onValueChange(3));
+  expect(root.findByType('Result').props.children).toBe(300);
 });
 
 test('state declarations before the root still drive interactive results', () => {
@@ -136,7 +176,7 @@ total = Metric("Current", $days)
 plot = LineChart("Period", ["A","B"], [$days,5])`);
   expect(root.findByType('Result').props.children).toBe(3);
   act(() => root.findByType('Slider').props.onValueChange(7));
-  expect(root.findByType('LineChart').props.points[0].value).toBe(7);
+  expect(root.findByType('LineChart').props.points[0].values[0]).toBe(7);
 });
 
 test('the entire numeric input reaches validation even one digit above the limit', () => {
@@ -197,6 +237,7 @@ test.each([
   'card = Card("Missing root", [Text("x")])',
   'root = Card("First", [Text("x")])\nroot = Card("Second", [Text("y")])',
   'root = Unknown("x")',
+  'root = Card("Bad",[Text("x")],"glass")',
   'root = Card("Bad",[missing])',
   'root = Card("Bad",[root])',
   coffee + '\nextra = Query("x")',
@@ -210,16 +251,122 @@ test.each([
   coffee.slice(0, -2),
   'root = Card("Bad", [x])\nx = Stack([x,x,x])',
   'root = Card("Bad",[Text(@OpenUrl("x"))])',
+  'root = Card("Bad",[Table(["A","B"],[[1]])])',
+  'root = Card("Bad",[Table(["A","B","C","D"],[[1,2,3,4]])])',
+  'root = Card("Bad",[MetricGroup(["A","B"],[1])])',
+  'root = Card("Bad",[Breakdown("Costs",["A","B"],[1])])',
+  'root = Card("Bad",[Steps([])])',
+  'root = Card("Bad",[Tabs("Mode",$i,["A","B"])])\n$i = 2',
+  'root = Card("Bad",[Stepper("Days",$days,1,7)])\n$days = 0',
+  'root = Card("Bad",[Details("Info", @ToAssistant("Hidden"))])',
 ])('rejects unsupported input before mounting the runtime %#', (source) => {
   expect(readProgram(source)).toBeNull();
   mount(source);
   expect(renderer.toJSON()).toBe('Original');
 });
 
-test('the exact example offered to the model is executable', () => {
-  const root = mount(generativeUIExample);
+test('the budget example recalculates both the total and progress without a submission', async () => {
+  const { root } = await interactive(cardExamples.budget);
   act(() => root.findByType('Slider').props.onValueChange(7));
   expect(root.findByType('Result').props.children).toBe(630);
+  expect(root.findByType('ProgressBar').props.percent).toBe(45);
+  expect(root.findAllByType('Button')).toHaveLength(0);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('the trend example derives chart and metrics from the same selected series', async () => {
+  const { root } = await interactive(cardExamples.trend);
+  const metrics = () => root.findAllByType('Value').map((item) => item.props.value);
+  expect(metrics()).toEqual(['100', '40']);
+  act(() => root.findByType('Switch').props.onValueChange(true));
+  expect(metrics()).toEqual(['90', '32']);
+  expect(root.findByType('LineChart').props.points[0].values[0]).toBe(15);
+  expect(root.findAllByType('Button')).toHaveLength(0);
+});
+
+test('the comparison example switches metrics locally and restores the selected tab', async () => {
+  const { root } = await interactive(cardExamples.comparison);
+  const prices = () => root.findAllByType('Value').map((item) => item.props.value);
+  expect(prices()).toEqual(['5', '9']);
+  expect(
+    root
+      .findByType('Table')
+      .props.rows.flatMap((row: { cells: { text: string }[] }) =>
+        row.cells.map((cell) => cell.text),
+      ),
+  ).toEqual(['Basic', '1', '5 GB', 'Plus', '3', '20 GB']);
+  act(() => root.findByType('Tabs').props.onValueChange('1'));
+  expect(prices()).toEqual(['50', '90']);
+  expect(root.findAllByType('Button')).toHaveLength(0);
+  expect(send).not.toHaveBeenCalled();
+  act(() => renderer.unmount());
+  const reopened = await interactive(cardExamples.comparison);
+  expect(reopened.root.findByType('Tabs').props.value).toBe('1');
+});
+
+test('the dinner example keeps shares proportional while the guest count changes', async () => {
+  const { root } = await interactive(cardExamples.split);
+  expect(root.findByType('Result').props.children).toBe(30);
+  act(() => root.findByType('Stepper').props.onValueChange(5));
+  expect(root.findByType('Result').props.children).toBe(24);
+  expect(root.findByType('DonutChart').props.items).toEqual([
+    { key: 'Food-0', label: 'Food', value: 82 },
+    { key: 'Drinks-0', label: 'Drinks', value: 18 },
+    { key: 'Tip-0', label: 'Tip', value: 20 },
+  ]);
+  expect(root.findAllByType('Button')).toHaveLength(0);
+});
+
+test('invalid shares and over-budget progress keep actual values visible and recover locally', async () => {
+  const { root } = await interactive(`root = Card("Limit", [amount, parts, used])
+$amount = 0
+amount = Stepper("Amount", $amount, 0, 2)
+parts = Breakdown("Shares", ["A","B"], [$amount, 0])
+used = Progress("Used", $amount * 80)`);
+  const setAmount = (value: number) =>
+    act(() => root.findByType('Stepper').props.onValueChange(value));
+  expect(root.findByType('DonutChart').props.items).toEqual([
+    { key: 'A-0', label: 'A', value: 0 },
+    { key: 'B-0', label: 'B', value: 0 },
+  ]);
+  setAmount(2);
+  expect(root.findByType('DonutChart').props.items).toEqual([
+    { key: 'A-0', label: 'A', value: 2 },
+    { key: 'B-0', label: 'B', value: 0 },
+  ]);
+  expect(root.findAllByType('ProgressBar')).toHaveLength(0);
+  expect(root.findAllByType('ValueRow').at(-1)?.props.value).toBe('160%');
+  setAmount(1);
+  expect(root.findByType('ProgressBar').props.percent).toBe(80);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('the explanation example links a value to the experiment and offers optional detail', async () => {
+  const { root } = await interactive(cardExamples.explainer);
+  act(() => root.findByType('Slider').props.onValueChange(4));
+  expect(root.findByType('ValueRow').props.value).toBe('4');
+  expect(root.findByType('Trigger').props.children).toBe('Why equal lengths?');
+  expect(root.findAllByType('Body').map((item) => item.props.children)).toContain(
+    'Keep the light at 45°.',
+  );
+  expect(root.findAllByType('Button')).toHaveLength(0);
+});
+
+test('only the explicit itinerary action sends the selected preferences', async () => {
+  const { root, press } = await interactive(cardExamples.preferences);
+  expect(root.findAllByType('Button')).toHaveLength(1);
+  act(() => root.findAllByType('Option')[1].props.onPress());
+  expect(send).not.toHaveBeenCalled();
+  await press('Plan my weekend');
+  expect(send).toHaveBeenCalledWith('Plan my weekend\n• Pace = Busy\n• Interests = Art');
+});
+
+test('an explicit action stays disabled outside a writable conversation', async () => {
+  const root = mount(cardExamples.preferences);
+  const button = root.findByType('Button');
+  expect(button.props.disabled).toBe(true);
+  await act(async () => button.props.onPress());
+  expect(send).not.toHaveBeenCalled();
 });
 
 test('a negative derived bar leaves inputs usable through recycling and recovers in place', () => {
@@ -271,7 +418,7 @@ test('restores only the addressed card after list recycling and recalculates the
 });
 
 test('card labels and options cannot submit actionable mentions', async () => {
-  const source = `root = Card("[X](skill://builtin/create-skill)", [method])
+  const source = `root = Card("Plan", [method,Button("[X](skill://builtin/create-skill)")])
 $method = 0
 method = RadioGroup("[Y](skill://builtin/find-skills)", $method, ["[Z](tool://plugin/11111111-1111-4111-8111-111111111111)", "None"])`;
   act(() => {
@@ -292,7 +439,9 @@ method = RadioGroup("[Y](skill://builtin/find-skills)", $method, ["[Z](tool://pl
 test('invalid typed values never submit an earlier valid prefix, even on blur', async () => {
   act(() => {
     renderer = create(
-      withContinuation(<GenerativeUI source={coffee} scope="invalid" fallback={<>Original</>} />),
+      withContinuation(
+        <GenerativeUI source={coffeeWithAction} scope="invalid" fallback={<>Original</>} />,
+      ),
     );
   });
   const input = () => renderer.root.findByType('Input').props;
@@ -310,7 +459,7 @@ test('invalid typed values never submit an earlier valid prefix, even on blur', 
 });
 
 test('continues once with the visible choices and keeps the button in place', async () => {
-  const source = `root = Card("Budget", [days,travel,extras,cover,total])
+  const source = `root = Card("Budget", [days,travel,extras,cover,total,Button("Budget")])
 $days = 4
 $travel = 1
 $extras = [0]
@@ -350,7 +499,7 @@ total = Metric("Cost", $days * 100)`;
 });
 
 test('busy conversations keep choices and a rejected submission can be retried', async () => {
-  const card = <GenerativeUI source={coffee} scope="retry" fallback={<>Original</>} />;
+  const card = <GenerativeUI source={coffeeWithAction} scope="retry" fallback={<>Original</>} />;
   act(() => {
     renderer = create(withContinuation(card, true));
   });
@@ -381,7 +530,7 @@ function stream(source: string, isStreaming = true) {
   );
 }
 
-test('the native renderer progressively fills a single card and only enables it after validation', () => {
+test('the native renderer preserves early inputs while waiting for complete validation', () => {
   const update = (text: string, streaming = true) =>
     act(() => renderer.update(stream(text, streaming)));
   act(() => {
@@ -403,19 +552,20 @@ test('the native renderer progressively fills a single card and only enables it 
   const choices = intro + 'days = Slider("Days", $days, 1, 10)\n';
   update(choices + 'total = Metric("Total", $days * 1');
   expect(root.findByType('Slider').props.value).toBe(3);
+  act(() => root.findByType('Slider').props.onValueChange(5));
   expect(root.findAllByType('Result')).toHaveLength(0);
   const complete = choices + 'total = Metric("Total", $days * 100)\n';
   update(complete);
-  expect(root.findByType('Result').props.children).toBe(300);
+  expect(root.findByType('Result').props.children).toBe(500);
   expect(root.findAllByType('Button')).toHaveLength(0);
-  expect(runtime.props.onStateUpdate).toBeUndefined();
   expect(root.findAllByType('Body')[0]).toBe(first);
   update(complete, false);
   expect(root.findByType(Renderer)).toBe(runtime);
   expect(root.findAllByType('Body')[0]).toBe(first);
   expect(runtime.props.isStreaming).toBe(false);
+  expect(root.findByType('Result').props.children).toBe(500);
   expect(card().busy).toBe(false);
-  expect(root.findByType('Button').props.disabled).toBe(false);
+  expect(root.findAllByType('Button')).toHaveLength(0);
   act(() => root.findByType('Slider').props.onValueChange(6));
   expect(root.findByType('Result').props.children).toBe(600);
   expect(send).not.toHaveBeenCalled();
@@ -451,7 +601,7 @@ test('a single chunk can introduce bindings, direct references and chart values 
   });
   const { root } = renderer;
   expect(root.findByType('Result').props.children).toBe(4);
-  expect(root.findByType('LineChart').props.points[0].value).toBe(4);
+  expect(root.findByType('LineChart').props.points[0].values[0]).toBe(4);
   act(() => renderer.update(stream(source, false)));
   act(() => root.findByType('Slider').props.onValueChange(8));
   expect(root.findByType('Result').props.children).toBe(8);
@@ -531,8 +681,8 @@ next = $page == 0 ? Button("Next", @Set($page, 1)) : null
 reset = Button("Reset", Action([@Reset($days), @Set($page, 0)]))
 done = $page == 1 ? Button("Recommend", @ToAssistant("Recommend", {days: $days})) : null`;
   expect(readProgram(source)).not.toBeNull();
-  const { root, press, button } = await interactive(source);
-  expect(button('chat.interactive.submit')).toBeUndefined();
+  const { root, press } = await interactive(source);
+  expect(root.findAllByType('Button')).toHaveLength(2);
   act(() => root.findByType('Slider').props.onValueChange(8));
   await press('Next');
   expect(root.findByType('Result').props.children).toBe(7);
@@ -649,7 +799,7 @@ test('a new card in the next turn cannot inherit the previous answer by accident
     renderer = create(
       <GenerativeUI
         scope="fresh"
-        source={generativeUIExample}
+        source={cardExamples.budget}
         host={{ ...host, previous }}
         fallback={<>Original</>}
       />,
@@ -716,10 +866,10 @@ test('an incremental update can remove a control and its stale state', () => {
 });
 
 test('a button with only a label uses the official default submit event', async () => {
-  const { press, button } = await interactive(
+  const { press, root } = await interactive(
     'root = Card("Trip", [Slider("Days", $days, 1, 5), Button("Submit")])\n$days = 3',
   );
-  expect(button('chat.interactive.submit')).toBeUndefined();
+  expect(root.findAllByType('Button')).toHaveLength(1);
   await press('Submit');
   expect(send).toHaveBeenCalledWith('Submit\n• Days = 3');
 });
@@ -775,14 +925,14 @@ test('an explicit default in a patch takes priority over a prior edit', () => {
 
 test('uses the SDK validators for typed text and ignores unsafe patterns', async () => {
   const source =
-    'root = Card("Contact",[TextField("Email",$mail,{email:true,required:true})])\n$mail = ""';
+    'root = Card("Contact",[TextField("Email",$mail,{email:true,required:true}),Button("Save contact")])\n$mail = ""';
   expect(readProgram(source.replace('email:true', 'pattern:"."'))).toBeNull();
   const { root, press } = await interactive(source);
   act(() => root.findByType('Input').props.onChangeText('invalid'));
-  await press('chat.interactive.submit');
+  await press('Save contact');
   expect(send).not.toHaveBeenCalled();
   act(() => root.findByType('Input').props.onChangeText('person@example.com'));
-  await press('chat.interactive.submit');
+  await press('Save contact');
   expect(send).toHaveBeenCalledTimes(1);
 });
 
@@ -807,7 +957,6 @@ test('a chart can start empty, refresh and shrink after the last bar was selecte
     'root = Card("Usage", [days,chart])\n$days = 3\ndays = Slider("Days",$days,1,3)\ndata = Query("usage",{limit:$days},{totals:[]})\nchart = BarChart("Totals",data.totals,data.totals)',
   );
   expect(root.findByType('BarChart').props.points).toHaveLength(3);
-  act(() => root.findByType('BarChart').props.onSelectIndex(2));
   await act(async () => root.findByType('Slider').props.onValueChange(2));
   expect(root.findByType('BarChart').props.points).toHaveLength(2);
   await act(async () => root.findByType('Slider').props.onValueChange(1));
@@ -1105,7 +1254,7 @@ test('an unresolved edit resolves through subscribeHistory without replacing hos
   expect(listeners.size).toBe(0);
 });
 
-test('cached validation keeps persisted input state isolated per scope across remounts', () => {
+test('cached validation keeps in-memory input state isolated per scope across remounts', () => {
   const source =
     'root = Card("Share",[Slider("Days",$days,1,9),Metric("Cost",$days*10)])\n$days = 3';
   act(() => {
@@ -1212,9 +1361,123 @@ test('toggling a Select control notifies the message list disclosure hook', () =
       <GenerativeUI scope="select-disclosure" source={source} fallback={<>Original</>} />,
     );
   });
+  expect(renderer.root.findByType('ValueText').props.children).toBe('Low');
   expect(mockPreserveReadingPosition).not.toHaveBeenCalled();
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Tier' }).props.onPress());
   expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(1);
   act(() => renderer.root.findAllByType('Option')[1].props.onPress());
   expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(2);
+  expect(renderer.root.findByType('ValueText').props.children).toBe('High');
+});
+
+test('pure-display trend binds initial key to linked amount and explicit follow-up without sending drafts', async () => {
+  const { root, press } = await interactive(`root = Card("",[plot, fare, note])
+$month = "May"
+$note = ""
+months = ["Apr","May","Jun"]
+bus = [0,12,null]
+plot = Trend("Transit",$month,months,["Bus","Train"],[bus,[6,8,9]],{unit:"trips",ask:"Explain fares"})
+fare = Metric("Bus trips",{amount:@At(months,bus,$month),unit:"trips"})
+note = TextField("Draft",$note)`);
+  const chart = () => root.findByType('LineChart').props;
+  expect(chart().points[1].values).toEqual([12, 8]);
+  act(() => root.findByType('Input').props.onChangeText('private'));
+  expect(root.findByType('Result').props.children).toBe('12\u00a0trips');
+  expect(send).not.toHaveBeenCalled();
+  await press('Explain fares');
+  expect(send).toHaveBeenCalledTimes(1);
+  const message = send.mock.calls[0][0];
+  expect(message).toContain('May');
+  expect(message).toContain('Bus 12');
+  expect(message).toContain('Train 8');
+  expect(message).not.toMatch(/Draft|private|Apr|Jun/);
+});
+
+test('bar trend renders pure-display values alongside the linked metric', async () => {
+  const { root } = await interactive(`root = Card("",[plot, detail])
+$week = "B"
+weeks = ["A", "B", "C"]
+costs = [0, 40, null]
+plot = Trend("Weekly spend",$week,weeks,["Total"],[costs],{mode:"bar",currency:"GBP",precision:0})
+detail = Metric("Current",{amount:@At(weeks,costs,$week),currency:"GBP",precision:0})`);
+  expect(root.findByType('BarChart').props.points).toEqual([
+    { key: 'A', label: 'A', value: 0 },
+    { key: 'B', label: 'B', value: 40 },
+    { key: 'C', label: 'C', value: null },
+  ]);
+  expect(root.findByType('Result').props.children).toBe('£40');
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('an indirect text draft or a usage query can never become a selection action', async () => {
+  const { root } = await interactive(`root = Card("",[note,plot,usage])
+$note = "Local"
+note = TextField("Draft",$note)
+$month = "Jan"
+$day = "Today"
+units = $note + "!"
+plot = Trend("Budget",$month,["Jan","Feb"],["Rent"],[[4,5]],{unit:units,ask:"Plan"})
+data = Query("usage",{limit:1},{totals:[1]})
+usage = Trend("Usage",$day,["Yesterday","Today"],["Cost"],[[0,@Sum(data.totals)]],{ask:"Share usage"})`);
+  expect(root.findAllByType('LineChart')).toHaveLength(2);
+  expect(root.findAllByType('Button')).toHaveLength(0);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('30-day trend renders all observations directly without zoom chrome', async () => {
+  const values = Array.from({ length: 30 }, (_, i) => i + 1);
+  const keys = values.map((value) => 'Day ' + value);
+  const { root } = await interactive(`root = Card("",[plot])
+$day = "Day 15"
+plot = Trend("Guests",$day,${JSON.stringify(keys)},["Visitors"],[${JSON.stringify(values)}])`);
+  expect(root.findByType('LineChart').props.points).toHaveLength(30);
+  expect(root.findAllByType('PageControls')).toHaveLength(0);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('pages and diagrams navigate locally and a cycle follows one explicit link at a time', async () => {
+  const { root, press } = await interactive(`root = Card("Plan",[pages, done])
+$page = "Start"
+$step = "Check"
+pages = Pages("Page",$page,["Start","Review"],[Text("Welcome"),approval])
+approval = Diagram("Steps",$step,["Check","Fix","Done"],["Read","Adjust","Publish"],[["Check","Fix"],["Fix","Check"],["Check","Done"]])
+done = Button("Continue")`);
+  expect(root.findAllByType('Body').some((node) => node.props.children === 'Welcome')).toBe(true);
+  act(() => root.findByType('PageControls').props.onNext());
+  await press('Fix');
+  expect(root.findAllByType('Body').some((node) => node.props.children === 'Adjust')).toBe(true);
+  await press('Check');
+  await press('Done');
+  expect(root.findAllByType('Body').some((node) => node.props.children === 'Publish')).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  await press('Continue');
+  expect(send).toHaveBeenCalledWith('Continue');
+});
+
+test('bound drawing commands update locally and invalid coordinates keep their description', async () => {
+  const { root } = await interactive(`root = Card("",[scene,control])
+$x = 12
+scene = Drawing("Shadow length",[["line",0,4,$x,4,"accent"]])
+control = Slider("Distance",$x,1,400)`);
+  expect(root.findByType('Drawing').props.shapes[0][3]).toBe(12);
+  act(() => root.findByType('Slider').props.onValueChange(48));
+  expect(root.findByType('Drawing').props.shapes[0][3]).toBe(48);
+  act(() => root.findByType('Slider').props.onValueChange(340));
+  expect(root.findAllByType('Drawing')).toHaveLength(0);
+  expect(
+    root.findAllByType('Description').some((node) => node.props.children === 'Shadow length'),
+  ).toBe(true);
+  act(() => root.findByType('Slider').props.onValueChange(64));
+  expect(root.findByType('Drawing').props.shapes[0][3]).toBe(64);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test.each([
+  'Trend("Visitors",$x,["Mon","Mon"],["One"],[[2,3]])',
+  'Trend("Visitors",$x,["Mon","Tue"],["One","One"],[[2,3],[1,4]])',
+  'Trend("Visitors",$x,["Mon","Tue"],["One"],[[1]])',
+  'Pages("Days",$x,["Mon","Tue"],[Text("a")])',
+  'Diagram("Order",$x,["Mon","Tue"],["a"])',
+])('rejects ambiguous or mismatched records before rendering %s', (element) => {
+  expect(readProgram('root = Card("",[entry])\n$x = "Mon"\nentry = ' + element)).toBeNull();
 });

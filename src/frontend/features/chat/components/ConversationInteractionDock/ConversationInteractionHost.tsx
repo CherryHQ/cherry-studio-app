@@ -14,7 +14,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   type ConversationInteraction,
@@ -26,11 +25,12 @@ import {
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 import { ComposerDock, useComposerKeyboardInterruption } from '@/frontend/components/Composer';
 import { useQuery } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/interaction';
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import type { FormSubmission } from '../RemoteInteractionSheet/useRemoteInteractionForm';
-import type { ToolApprovalRespondInput } from '../ToolApprovalSheet';
+import type { ToolApprovalRespondInput } from '../ToolApprovalContent';
 import type {
   QuestionFormAnswer,
   QuestionFormQuestion,
@@ -50,6 +50,7 @@ type ConversationInteractionHostProps = {
   children: ReactNode;
   composerDockProps: Omit<ComponentProps<typeof ComposerDock>, 'children'>;
   extraPendingCount?: number;
+  floatingAccessory?: ReactNode;
   onComposerHiddenChange?: (hidden: boolean) => void;
   overlayHeader?: ReactNode;
   isSheet?: boolean;
@@ -134,6 +135,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   children,
   composerDockProps,
   extraPendingCount = 0,
+  floatingAccessory,
   isSheet = false,
   onComposerHiddenChange,
   overlayHeader,
@@ -261,6 +263,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
       <InteractionCard.ComposerSlot hidden={showExpandedDock}>
         <ComposerDock
           {...composerDockProps}
+          floatingAccessory={floatingAccessory}
           surface={showExpandedDock ? undefined : composerDockProps.surface}
           onHeightChange={handleComposerHeightChange}
         >
@@ -316,7 +319,7 @@ function ActiveConversationInteractionOverlay({
   snapshot: ConversationInteractionSnapshot;
   sourceLabel?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const retired = snapshot.freshness.state === 'retired';
   const isCurrentFresh = snapshot.freshness.state === 'current';

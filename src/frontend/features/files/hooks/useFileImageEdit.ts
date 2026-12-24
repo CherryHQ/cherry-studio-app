@@ -1,8 +1,7 @@
-import type { ImageEdit } from '@cherrystudio/ui/components';
+import type { ImageEdit, ImageEditorTab } from '@cherrystudio/ui/components';
 import { useToast } from '@cherrystudio/ui/components';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   getImagePreviewEditRequest,
@@ -10,6 +9,7 @@ import {
   useImagePreviewEditLease,
 } from '@/frontend/appShell/imagePreview';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import { canEditFileImage } from '@/shared/contracts/fileImageEdit';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -21,10 +21,11 @@ const logger = loggerService.withContext('useFileImageEdit');
 export function useFileImageEdit(initialFile: FileViewerSource, requestId?: string) {
   const files = useBackendModule('file');
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [editedFile, setEditedFile] = useState<FileViewerSource>();
   const file = editedFile ?? initialFile;
   const [isEditing, setIsEditing] = useState(false);
+  const [initialTab, setInitialTab] = useState<ImageEditorTab>('crop');
   const [isSaving, setIsSaving] = useState(false);
   const saving = useRef(false);
   const isActive = useImagePreviewEditLease(requestId);
@@ -79,12 +80,16 @@ export function useFileImageEdit(initialFile: FileViewerSource, requestId?: stri
   return {
     file,
     canEdit,
+    initialTab,
     isEditing,
     isSaving,
     cancel,
     save,
-    start: () => {
-      if (canEdit) setIsEditing(true);
+    start: (tab: ImageEditorTab = 'crop') => {
+      if (canEdit) {
+        setInitialTab(tab);
+        setIsEditing(true);
+      }
     },
   };
 }

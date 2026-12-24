@@ -61,3 +61,8 @@ export function cloudSnapshot(accountId = 'account-a'): CloudState {
     ],
   };
 }
+
+export function callableCloudModels(...ids: string[]): CloudState['models'] {
+  const [model] = cloudSnapshot().models;
+  return ids.map((id) => ({ ...model!, id, requires_plan: false, requires_login: false }));
+}

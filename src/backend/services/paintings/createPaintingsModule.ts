@@ -2,6 +2,7 @@ import type { ImageGenerationMode, ParamValues } from '@cherrystudio/provider-re
 
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import type { OperationHandle } from '@/backend/core/resources/types';
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { Database } from '@/backend/data/db/DbService';
 import type {
   FileModule,
@@ -62,10 +63,7 @@ type PaintingJobsPort = {
     input: PaintingGenerateJobInput,
     opts: { idempotencyKey: string },
   ): Promise<{ id: string }>;
-  findActiveForPaintingTx(
-    tx: Database,
-    paintingId: string,
-  ): Promise<{ id: string; input: unknown } | null>;
+  listActiveGenerateTx(tx: Database): Promise<readonly { input: unknown }[]>;
   findActiveGenerateTx(
     tx: Database,
     idempotencyKey: string,
@@ -100,6 +98,7 @@ async function startGeneration(
   dependencies: PaintingsModuleDependencies,
   input: PaintingGenerationInput,
 ): Promise<PaintingGenerationStart> {
+  storageMutationGate.assertWritable();
   const prompt = input.prompt.trim();
   const model = await dependencies.getModel(input.modelId);
   const strategy = createPaintingGenerationStrategy(model ?? undefined);
@@ -127,6 +126,7 @@ async function startGeneration(
     fileEntryId: file.entry.id,
   }));
   const { providerId } = parseUniqueModelId(input.modelId);
+  storageMutationGate.assertWritable();
   const controller = new AbortController();
   let settle!: () => void;
   const settled = new Promise<void>((resolve) => {
@@ -135,6 +135,7 @@ async function startGeneration(
   let admission: OperationHandle | undefined;
   try {
     const result = await dependencies.db.withWriteTx(async (tx) => {
+      storageMutationGate.assertWritable();
       const existing = await dependencies.jobs.findActiveGenerateTx(tx, signature);
       if (existing) {
         return {
@@ -144,11 +145,8 @@ async function startGeneration(
         };
       }
       if (input.paintingId) {
-        const activeForPainting = await dependencies.jobs.findActiveForPaintingTx(
-          tx,
-          input.paintingId,
-        );
-        if (activeForPainting) {
+        const active = await dependencies.jobs.listActiveGenerateTx(tx);
+        if (active.some((job) => readPaintingId(job.input) === input.paintingId)) {
           throw DataApiErrorFactory.conflict(
             'Painting already has an active generation job',
             'Painting',
@@ -218,8 +216,12 @@ async function resolveFileEntries(files: PaintingFileRepository, ids: readonly F
  * `painting.generate` always has one, so a missing id means the ledger row was
  * written by something other than {@link startGeneration}.
  */
+function readPaintingId(jobInput: unknown): unknown {
+  return (jobInput as Partial<PaintingGenerateJobInput> | null)?.paintingId;
+}
+
 function activeJobPaintingId(jobInput: unknown): string {
-  const paintingId = (jobInput as Partial<PaintingGenerateJobInput> | null)?.paintingId;
+  const paintingId = readPaintingId(jobInput);
   if (typeof paintingId !== 'string' || paintingId.length === 0) {
     throw new Error('Active painting.generate job has no paintingId in its input');
   }

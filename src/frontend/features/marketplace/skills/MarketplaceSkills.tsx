@@ -1,10 +1,10 @@
 import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+import type { ReactElement, ReactNode } from 'react';
 import type { ScrollViewProps } from 'react-native';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
+import { useI18n } from '@/frontend/i18n';
 import { formatSkillError, type SkillFeedbackMessage } from '@/frontend/utils/skillFeedback';
 import { isSkillsError } from '@/shared/contracts/skills';
 
@@ -28,11 +28,13 @@ export function MarketplaceSkills({
   browseHeader,
   contentInsetAdjustmentBehavior = 'never',
   query,
+  topHeader,
 }: {
   alwaysBounceVertical?: boolean;
   browseHeader: ReactNode;
   contentInsetAdjustmentBehavior?: ScrollViewProps['contentInsetAdjustmentBehavior'];
   query: string;
+  topHeader?: ReactElement | null;
 }) {
   const router = useRouter();
   const dockClearance = useRootNavigationDockClearance();
@@ -51,6 +53,7 @@ export function MarketplaceSkills({
         contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
         empty={<SkillDiscoveryState discovery={discoveries.cherryin} isSettling={isSettling} />}
         entries={isSettling ? [] : discoveries.cherryin.entries}
+        header={topHeader}
         testID="marketplace-skills"
       />
     );
@@ -60,7 +63,12 @@ export function MarketplaceSkills({
       alwaysBounceVertical={alwaysBounceVertical}
       bottomClearance={dockClearance}
       contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
-      header={browseHeader}
+      header={
+        <>
+          {topHeader}
+          {browseHeader}
+        </>
+      }
       testID="marketplace-skills"
     >
       {(Object.keys(SKILL_SOURCE_TITLES) as SkillDiscoverySource[]).map((source) => (
@@ -72,7 +80,7 @@ export function MarketplaceSkills({
           onOpen={() =>
             router.push({
               pathname: '/skills/browse',
-              params: { id: source, query: search },
+              params: { kind: 'skills', id: source, query: search },
             })
           }
           state={<SkillDiscoveryState discovery={discoveries[source]} isSettling={isSettling} />}
@@ -92,13 +100,12 @@ export function SkillDiscoveryState({
   discovery: ReturnType<typeof useSkillDiscovery>;
   isSettling?: boolean;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const { hasQuery, query } = discovery;
-  const language = i18n.resolvedLanguage ?? i18n.language;
   if (query.isPending || isSettling) return <ContentState.Loading title={t('skills.loading')} />;
   if (query.isError) {
     const message: SkillFeedbackMessage = isSkillsError(query.error)
-      ? formatSkillError(query.error, t, language)
+      ? formatSkillError(query.error, t, format)
       : { title: t('skills.error.search-unavailable') };
     return (
       <ContentState.Error

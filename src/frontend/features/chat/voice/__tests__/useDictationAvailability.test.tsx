@@ -12,6 +12,7 @@ jest.mock('@tanstack/react-query', () => ({
   useQuery: () => ({ data: mockSystemStatus, isError: mockQueryFailed }),
 }));
 jest.mock('@/frontend/data', () => ({
+  queryKeys: jest.requireActual('@/frontend/data/queryKeys').queryKeys,
   useBackendModule: () => ({}),
   usePreference: () => [mockEngine],
 }));

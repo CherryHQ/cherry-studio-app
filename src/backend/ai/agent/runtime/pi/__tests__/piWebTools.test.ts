@@ -1,3 +1,6 @@
+import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
+
+import { createWebTools } from '../../../tools/web/webTools';
 import type { RuntimeTool, RuntimeWebTools } from '../../types';
 import {
   applyPiWebTools,
@@ -464,5 +467,52 @@ describe('disabled web policy', () => {
     const routes = resolvePiWebToolRoutes(disabled, native, refs);
     expect(routes).toEqual({ search: 'client', fetch: 'none' });
     expect(selectPiClientTools(refs, routes)).toEqual([refs[0], refs[2]]);
+  });
+
+  test('validates web_search empty sibling fields through Pi validateToolArguments before execution', async () => {
+    const searchKeywords = jest.fn(async ({ keywords }: { keywords: string[] }) => ({
+      results: keywords.map((keyword, index) => ({
+        title: keyword,
+        url: `https://example.com/${index}`,
+        content: keyword,
+      })),
+      query: keywords[0],
+    }));
+    const webSearch = createWebTools({
+      webSearch: {
+        searchKeywords: searchKeywords as never,
+        fetchUrls: jest.fn() as never,
+      },
+    }).find((candidate) => candidate.providerName === 'web_search')!;
+
+    for (const args of [
+      { query: '', queries: ['cherry studio'] },
+      { query: null, queries: ['cherry mobile'] },
+      { query: 'cherry search', queries: [] },
+      { query: 'cherry release', queries: ['cherry release', 'cherry changelog'] },
+    ]) {
+      const validated = validateToolArguments(
+        {
+          name: webSearch.providerName,
+          description: webSearch.description,
+          parameters: webSearch.inputSchema as Record<string, unknown>,
+        },
+        { type: 'toolCall', id: 'call-1', name: webSearch.providerName, arguments: args },
+      );
+      const result = await webSearch.execute({
+        input: validated as never,
+        signal: new AbortController().signal,
+        toolCallId: 'call-1',
+        turnId: 'turn-1',
+      });
+      expect(result.failure).toBeUndefined();
+    }
+    expect(searchKeywords.mock.calls.map(([req]) => req.keywords)).toEqual([
+      ['cherry studio'],
+      ['cherry mobile'],
+      ['cherry search'],
+      ['cherry release'],
+      ['cherry changelog'],
+    ]);
   });
 });

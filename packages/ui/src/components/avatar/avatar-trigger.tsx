@@ -6,14 +6,14 @@ import {
   useState,
 } from 'react';
 import { Pressable, View, type ViewProps } from 'react-native';
-import { Pressable as GesturePressable } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
+import { avatarMetrics } from '../../layout/avatar-metrics';
 import { pressMotion } from '../../motion';
 import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences';
-import { cn } from '../../utils';
 import { GestureTouchBarrier } from '../../utils/gesture-touch-barrier';
 import { useTactilePress } from '../button/use-tactile-press';
+import { DrawerPressable } from '../drawer/pressable';
 import { Surface } from '../surface';
 import { Typography } from '../typography';
 import type { AvatarRingProps } from './avatar-ring';
@@ -22,11 +22,19 @@ export type AvatarTriggerProps = PropsWithChildren<{
   active?: boolean;
   ring?: ComponentType<Omit<AvatarRingProps, 'artwork'>>;
   ratios?: readonly number[];
+  variant?: 'avatar' | 'dock';
 }>;
 
 const noRatios: readonly number[] = [];
+const dockIconClass = 'size-11 android:size-12 items-center justify-center';
 
-function Trigger({ active = true, children, ring: Ring, ratios = noRatios }: AvatarTriggerProps) {
+function Trigger({
+  active = true,
+  children,
+  ring: Ring,
+  ratios = noRatios,
+  variant,
+}: AvatarTriggerProps) {
   const reducedMotion = useLiveReducedMotion();
   const ringActive = useAmbientMotion(active);
   // Frame 0 renders the artwork. Each remaining frame shows one measurement.
@@ -47,15 +55,23 @@ function Trigger({ active = true, children, ring: Ring, ratios = noRatios }: Ava
 
   const ratio = reducedMotion ? ratios[0] : ratios[index - 1];
 
-  return Ring ? (
-    <View className="size-11 items-center justify-center">
-      <Ring active={ringActive} ratio={ratio}>
-        {children}
-      </Ring>
+  const inDock = variant === 'dock';
+  const face = (
+    <View className={inDock ? dockIconClass : 'size-11 items-center justify-center'}>
+      {Ring ? (
+        <Ring active={ringActive} ratio={ratio} size={inDock ? avatarMetrics.menu.ring : undefined}>
+          {children}
+        </Ring>
+      ) : (
+        children
+      )}
     </View>
+  );
+  return Ring || inDock ? (
+    face
   ) : (
     <Surface interactive shape="circle">
-      <View className="size-11 items-center justify-center">{children}</View>
+      {face}
     </Surface>
   );
 }
@@ -143,105 +159,74 @@ function Row({
   );
 }
 
-function CapsuleSegment({
+function CapsuleDivider() {
+  return (
+    <View
+      accessibilityElementsHidden
+      className="h-4 w-px bg-border-subtle"
+      importantForAccessibility="no"
+      pointerEvents="none"
+    />
+  );
+}
+
+function CapsuleButton({
   accessibilityLabel,
-  buttonTestID,
   children,
-  className,
-  disabled,
+  disabled = false,
   onPress,
-  shrink = false,
+  selected,
+  testID,
+  variant = 'avatar',
 }: PropsWithChildren<{
   accessibilityLabel: string;
-  buttonTestID?: string;
-  className: string;
-  disabled: boolean;
+  disabled?: boolean;
   onPress: () => void;
-  shrink?: boolean;
+  selected?: boolean;
+  testID?: string;
+  variant?: 'avatar' | 'label' | 'icon';
 }>) {
+  const isLabel = variant === 'label';
   const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
     disabled,
     scaleTo: pressMotion.subtleScale,
   });
 
   return (
-    <GesturePressable
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
-      style={shrink ? { flexShrink: 1 } : undefined}
-      testID={buttonTestID}
-    >
-      <Animated.View
-        className={cn(
-          'min-h-11 android:min-h-12 items-center justify-center',
-          className,
-          disabled && 'opacity-40',
-        )}
-        style={animatedStyle}
+    <>
+      {variant === 'avatar' ? null : <CapsuleDivider />}
+      <DrawerPressable
+        accessibilityLabel={accessibilityLabel}
+        accessibilityRole="button"
+        accessibilityState={{ disabled, selected }}
+        disabled={disabled}
+        onPress={onPress}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        testID={testID}
+        variant={isLabel ? 'dockSegment' : 'row'}
       >
-        {children}
-      </Animated.View>
-    </GesturePressable>
+        <Animated.View
+          className={
+            isLabel
+              ? 'min-h-11 android:min-h-12 flex-row items-center justify-center gap-1 px-2'
+              : dockIconClass
+          }
+          style={animatedStyle}
+        >
+          {children}
+        </Animated.View>
+      </DrawerPressable>
+    </>
   );
 }
 
-function Capsule({
-  accessibilityLabel,
-  action,
-  actionAccessibilityLabel,
-  actionDisabled = false,
-  actionTestID,
-  children,
-  disabled = false,
-  onActionPress,
-  onPress,
-  testID,
-}: PropsWithChildren<{
-  accessibilityLabel: string;
-  action: ReactNode;
-  actionAccessibilityLabel: string;
-  actionDisabled?: boolean;
-  actionTestID?: string;
-  disabled?: boolean;
-  onActionPress: () => void;
-  onPress: () => void;
-  testID?: string;
-}>) {
+/** Keep the menu anchor and each action separate inside a single floating surface. */
+function Capsule({ children }: PropsWithChildren) {
   return (
     <View className="min-w-0 shrink">
       <Surface interactive shape="pill">
-        <View className="min-h-11 android:min-h-12 flex-row items-center">
-          <CapsuleSegment
-            accessibilityLabel={accessibilityLabel}
-            buttonTestID={testID}
-            className="pr-1.5 pl-1"
-            disabled={disabled}
-            onPress={onPress}
-          >
-            {children}
-          </CapsuleSegment>
-          <View
-            accessibilityElementsHidden
-            className="h-4 w-px bg-border-subtle"
-            importantForAccessibility="no"
-            pointerEvents="none"
-          />
-          <CapsuleSegment
-            accessibilityLabel={actionAccessibilityLabel}
-            buttonTestID={actionTestID}
-            className="shrink flex-row gap-1.5 pr-3.5 pl-2.5"
-            disabled={actionDisabled}
-            onPress={onActionPress}
-            shrink
-          >
-            {action}
-          </CapsuleSegment>
-        </View>
+        <View className="min-h-11 android:min-h-12 flex-row items-center">{children}</View>
       </Surface>
     </View>
   );
@@ -250,6 +235,7 @@ function Capsule({
 export const AvatarTrigger = Object.assign(Trigger, {
   Action,
   Capsule,
+  CapsuleButton,
   Target,
   Row,
 });

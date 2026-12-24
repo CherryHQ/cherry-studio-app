@@ -1,8 +1,8 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
-import { useCallback, useLayoutEffect, useMemo } from 'react';
-import { I18nManager, Pressable, Text, View } from 'react-native';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { I18nManager, Pressable, Text, View, type ViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -12,14 +12,25 @@ import Animated, {
   useDerivedValue,
   useSharedValue,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { haptics } from '../../haptics';
+import {
+  GLASS_LENS_BLEED_X,
+  GLASS_LENS_BLEED_Y,
+  GlassLens,
+  LENS_BLOOM_TIMING,
+  LENS_SETTLE_TIMING,
+  useGlassLensPhase,
+  useGlassLensSnapshot,
+} from '../../materials/glass-lens';
 import { useLiveReducedMotion } from '../../motion-preferences';
-import { spring } from '../../motion/tokens';
+import { glassMotion, spring } from '../../motion/tokens';
 import { cn } from '../../utils';
 import { Spinner } from '../loading/spinner';
+import { MorphSlot } from '../morph-slot';
 
 export type SlideToConfirmState = 'idle' | 'pending' | 'success' | 'error';
 
@@ -53,12 +64,13 @@ export type SlideToConfirmProps = SlideToConfirmBaseProps &
 
 const CONFIRM_THRESHOLD = 0.8;
 const PAN_SLOP = 8;
+const DEFAULT_TRACK_HEIGHT = 56;
 const RETURN_SPRING = {
   ...spring.settle,
   overshootClamping: true,
   reduceMotion: ReduceMotion.Never,
 };
-const TRACK_CLASSES = 'min-h-14 justify-center overflow-hidden rounded-full px-12 py-2';
+const TRACK_CLASSES = 'min-h-14 justify-center rounded-full px-12 py-2';
 const THUMB_CLASSES =
   'absolute inset-y-0 start-0 w-12 items-center justify-center rounded-full border-4 border-secondary';
 
@@ -86,10 +98,20 @@ export function SlideToConfirm({
   const canSlide = isInteractiveState && !disabled && !reducedMotion;
   const isInteractive = isInteractiveState && !disabled;
   const direction = I18nManager.isRTL ? -1 : 1;
+  const cleanContentRef = useRef<ViewInstance>(null);
+  const [measuredTrackWidth, setMeasuredTrackWidth] = useState(0);
+  const [measuredTrackHeight, setMeasuredTrackHeight] = useState(DEFAULT_TRACK_HEIGHT);
+  const { canUseLens, endLens, lensActive, lensProgress, startLens } = useGlassLensPhase({
+    enabled: canSlide && measuredTrackWidth > 0,
+    reducedMotion,
+  });
+
   const trackWidth = useSharedValue(0);
+  const trackHeight = useSharedValue(DEFAULT_TRACK_HEIGHT);
   const thumbWidth = useSharedValue(0);
   const position = useSharedValue(0);
   const isDragging = useSharedValue(false);
+  const velocityX = useSharedValue(0);
   const returningAfterConfirm = useSharedValue(false);
   const drag = useSharedValue({ start: 0, confirmed: false });
   const travel = useDerivedValue(() =>
@@ -100,8 +122,10 @@ export function SlideToConfirm({
     if (!canSlide) {
       isDragging.set(false);
       position.set(0);
+      lensProgress.set(0);
+      velocityX.set(0);
     }
-  }, [canSlide, isDragging, position]);
+  }, [canSlide, isDragging, lensProgress, position, velocityX]);
 
   const confirm = useCallback(() => {
     haptics.medium();
@@ -118,17 +142,22 @@ export function SlideToConfirm({
           'worklet';
           cancelAnimation(position);
           isDragging.set(true);
+          if (canUseLens) {
+            lensProgress.set(withTiming(1, LENS_BLOOM_TIMING));
+            scheduleOnRN(startLens);
+          }
           if (returningAfterConfirm.get()) {
             position.set(0);
             returningAfterConfirm.set(false);
           }
           drag.set({ start: position.get(), confirmed: false });
         })
-        .onUpdate(({ translationX }) => {
+        .onUpdate(({ translationX, velocityX: gestureVx }) => {
           'worklet';
           const distance = travel.get();
           const { start, confirmed } = drag.get();
           if (distance === 0 || confirmed) return;
+          velocityX.set(Number.isFinite(gestureVx) ? gestureVx : 0);
           const next = clamp(start + direction * translationX, 0, distance);
           if (next >= distance * CONFIRM_THRESHOLD) {
             drag.set({ start, confirmed: true });
@@ -139,9 +168,8 @@ export function SlideToConfirm({
             position.set(next);
           }
         })
-        .onEnd(({ velocityX }, success) => {
+        .onEnd(({ velocityX: gestureVx }, success) => {
           'worklet';
-          isDragging.set(false);
           if (position.get() === 0) return;
           if (drag.get().confirmed) {
             position.set(
@@ -151,22 +179,71 @@ export function SlideToConfirm({
               }),
             );
           } else {
-            const velocity = success ? direction * velocityX : 0;
+            const velocity = success ? direction * gestureVx : 0;
             position.set(withSpring(0, { ...RETURN_SPRING, velocity }));
           }
+        })
+        .onFinalize(() => {
+          'worklet';
+          isDragging.set(false);
+          velocityX.set(0);
+          if (canUseLens) {
+            lensProgress.set(withTiming(0, LENS_SETTLE_TIMING));
+            scheduleOnRN(endLens);
+          }
         }),
-    [canSlide, confirm, direction, drag, isDragging, position, returningAfterConfirm, travel],
+    [
+      canSlide,
+      canUseLens,
+      confirm,
+      direction,
+      drag,
+      endLens,
+      isDragging,
+      lensProgress,
+      position,
+      returningAfterConfirm,
+      startLens,
+      travel,
+      velocityX,
+    ],
   );
-  const thumbStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: direction * clamp(position.get(), 0, travel.get()) }],
-  }));
-  const lensStyle = useAnimatedStyle(() => {
-    const distance = travel.get();
-    const progress = distance > 0 ? clamp(position.get() / distance, 0, 1) : 0;
-    const active = isDragging.get() && progress > 0;
+
+  const lensSnapshot = useGlassLensSnapshot(cleanContentRef, {
+    active: lensActive,
+    cacheKey: `${measuredTrackWidth}-${measuredTrackHeight}-${state}-${tone}`,
+    enabled: canUseLens,
+  });
+
+  const lensCenterX = useDerivedValue(() => {
+    const tw = thumbWidth.get() || 48;
+    const raw = clamp(position.get(), 0, travel.get()) + tw / 2;
+    return direction === 1 ? raw : trackWidth.get() - raw;
+  });
+  const lensCenterY = useDerivedValue(() => trackHeight.get() / 2);
+  const lensHalfWidth = useDerivedValue(() => {
+    const lp = lensProgress.get();
+    const tw = thumbWidth.get() || 48;
+    const stretch = Math.min(glassMotion.lensStretchMax, Math.abs(velocityX.get()) / 3200);
+    return (tw * (1 + lp * 0.16 + stretch * 0.35)) / 2;
+  });
+  const lensHalfHeight = useDerivedValue(() => {
+    const lp = lensProgress.get();
+    return (trackHeight.get() * (1 + lp * 0.06)) / 2;
+  });
+  const thumbStyle = useAnimatedStyle(() => {
+    const lp = lensProgress.get();
+    const stretch =
+      lp > 0.001 ? Math.min(glassMotion.lensStretchMax, Math.abs(velocityX.get()) / 3200) : 0;
+    const translateX = direction * clamp(position.get(), 0, travel.get());
+    if (lp > 0.001) {
+      return {
+        opacity: 1 - lp * 0.55,
+        transform: [{ translateX }, { scaleX: 1 + lp * 0.06 + stretch * 0.2 }],
+      };
+    }
     return {
-      opacity: active ? 0.35 + progress * 0.45 : 0,
-      transform: [{ scaleX: active ? 1 + Math.min(progress, 0.7) * 0.16 : 1 }],
+      transform: [{ translateX }],
     };
   });
 
@@ -214,33 +291,45 @@ export function SlideToConfirm({
         disabled={!isInteractive}
         onAccessibilityAction={activate}
         onAccessibilityTap={activate}
-        onLayout={({ nativeEvent }) => trackWidth.set(nativeEvent.layout.width)}
+        onLayout={({ nativeEvent }) => {
+          const { height, width } = nativeEvent.layout;
+          trackWidth.set(width);
+          setMeasuredTrackWidth((current) => (current === width ? current : width));
+          if (height > 0) {
+            trackHeight.set(height);
+            setMeasuredTrackHeight((current) => (current === height ? current : height));
+          }
+        }}
         onPress={reducedMotion && isInteractive ? activate : undefined}
         testID={testID}
       >
-        {isIdle ? (
-          <Text className={cn('text-center font-medium', trackText)}>{activeLabel}</Text>
-        ) : (
-          <View className="flex-row items-center justify-center gap-2">
-            {state === 'pending' ? (
-              <Spinner size="sm" />
-            ) : state === 'success' ? (
-              <CheckIcon className="size-4 text-foreground" />
+        <View className="w-full justify-center" collapsable={false} ref={cleanContentRef}>
+          <MorphSlot slotKey={state} variant="glass-swap">
+            {isIdle ? (
+              <Text className={cn('text-center font-medium', trackText)}>{activeLabel}</Text>
             ) : (
-              <CircleAlertIcon
-                className={cn('size-4', reducedMotion ? foreground : 'text-destructive')}
-              />
+              <View className="flex-row items-center justify-center gap-2">
+                {state === 'pending' ? (
+                  <Spinner size="sm" />
+                ) : state === 'success' ? (
+                  <CheckIcon className="size-4 text-foreground" />
+                ) : (
+                  <CircleAlertIcon
+                    className={cn('size-4', reducedMotion ? foreground : 'text-destructive')}
+                  />
+                )}
+                <Text
+                  className={cn(
+                    'text-center font-medium',
+                    state === 'error' && !reducedMotion ? 'text-destructive' : trackText,
+                  )}
+                >
+                  {activeLabel}
+                </Text>
+              </View>
             )}
-            <Text
-              className={cn(
-                'text-center font-medium',
-                state === 'error' && !reducedMotion ? 'text-destructive' : trackText,
-              )}
-            >
-              {activeLabel}
-            </Text>
-          </View>
-        )}
+          </MorphSlot>
+        </View>
         {!reducedMotion && isInteractiveState && (
           <Animated.View
             className={cn(THUMB_CLASSES, fill)}
@@ -248,13 +337,30 @@ export function SlideToConfirm({
             pointerEvents="none"
             style={thumbStyle}
           >
-            <Animated.View
-              className="absolute inset-0 rounded-full border border-constant-white/35 bg-constant-white/20"
-              style={lensStyle}
-            />
             <ChevronRightIcon className={cn('size-5', foreground)} style={iconStyle} />
           </Animated.View>
         )}
+        {lensActive && lensSnapshot ? (
+          <GlassLens
+            bleedX={GLASS_LENS_BLEED_X}
+            bleedY={GLASS_LENS_BLEED_Y}
+            centerX={lensCenterX}
+            centerY={lensCenterY}
+            contentHeight={measuredTrackHeight}
+            contentWidth={measuredTrackWidth}
+            cornerRadius={9999}
+            dispersion={1.3}
+            enabled={lensActive}
+            halfHeight={lensHalfHeight}
+            halfWidth={lensHalfWidth}
+            lensProgress={lensProgress}
+            magnify={0.09}
+            refract={6}
+            snapshot={lensSnapshot}
+            testID={testID ? `${testID}-lens` : undefined}
+            velocityX={velocityX}
+          />
+        ) : null}
       </Pressable>
     </GestureDetector>
   );

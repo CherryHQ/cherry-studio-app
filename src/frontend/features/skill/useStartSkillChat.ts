@@ -1,7 +1,6 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   chatHref,
@@ -10,6 +9,7 @@ import {
   type ChatRouteParamsInput,
 } from '@/frontend/appShell/navigation/chat';
 import { useAgentApiById, useAgentSession, useAgentsApi } from '@/frontend/hooks/agent';
+import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { SkillAction } from '@/shared/data/types/skill';
 
@@ -29,7 +29,7 @@ export function useStartSkillChat() {
   // A session still loading has a current Agent whose mode is unknown, never a free choice.
   const isAvailable = target ? currentAgent?.mode === 'standard' : true;
   const agents = useAgentsApi();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const opening = useRef(false);
   const [isOpening, setIsOpening] = useState(false);

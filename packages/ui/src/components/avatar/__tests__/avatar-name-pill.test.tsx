@@ -6,6 +6,9 @@ import { avatarMetrics } from '../../../layout/avatar-metrics';
 import { pressMotion } from '../../../motion/tokens';
 import { AvatarNamePill } from '../avatar-name-pill';
 
+const PressableType = ((Pressable as unknown as { type?: unknown }).type ??
+  Pressable) as typeof Pressable;
+
 jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
 
 const mockHandlePressIn = jest.fn();
@@ -94,7 +97,7 @@ describe('AvatarNamePill', () => {
     );
 
     const pressable = tree.root.find(
-      (node) => node.type === Pressable && node.props.testID === 'agent-name-pill',
+      (node) => node.type === PressableType && node.props.testID === 'agent-name-pill',
     );
     const surface = tree.root.findByProps({ testID: 'surface' });
 
@@ -152,7 +155,7 @@ describe('AvatarNamePill', () => {
         StyleSheet.flatten(node.props.style)?.marginTop === -avatarMetrics.namePill.mirrorOverlap,
     );
     const pillPressable = pillWrapper.find(
-      (node) => node.type === Pressable && node.props.testID === 'pill',
+      (node) => node.type === PressableType && node.props.testID === 'pill',
     );
 
     expect(avatarWrapper.findByProps({ testID: 'avatar' })).toBeDefined();

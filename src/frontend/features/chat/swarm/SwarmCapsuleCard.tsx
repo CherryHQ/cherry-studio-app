@@ -4,9 +4,9 @@ import {
   type SwarmVisualStatus,
 } from '@cherrystudio/ui/components';
 import { memo, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar } from '@/frontend/components/Avatar';
+import { useI18n } from '@/frontend/i18n';
 import { selectSwarmCapsule } from '@/shared/swarm';
 
 import { resolveSwarmAvatarConfig, resolveSwarmAvatarRenderMode } from './swarmAvatarPreset';
@@ -26,7 +26,7 @@ export const SwarmCapsuleCard = memo(function SwarmCapsuleCard({
   testID = 'chat-swarm-capsule',
   variant = 'floating',
 }: SwarmCapsuleCardProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { coordinator, openWorkbench, primarySwarm } = useSwarm();
 
   const capsule = useMemo(

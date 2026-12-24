@@ -233,3 +233,8 @@ including the quote query. Check, refresh, and cancel sign an empty body and sen
 Diagnostic paths omit quote queries and purchase identifiers. The runtime refreshes account,
 plans, models, and payment methods after Cloud reports a paid order, and foreground return refreshes
 account and entitlement state without persisting pending purchase IDs on the client.
+
+Android WeChat Pay (`wechat_app`, non-Google-Play packages only) uses the same signed session
+control-plane flow under `/api/v1/account/billing/wechat/quote` and
+`/api/v1/account/billing/wechat/purchases`, returning server-signed OpenSDK parameters for the
+native module and confirming `paid` status on the server after return.

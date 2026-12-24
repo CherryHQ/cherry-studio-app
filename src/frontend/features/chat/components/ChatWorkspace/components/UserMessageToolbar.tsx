@@ -5,9 +5,9 @@ import ShareIcon from '@cherrystudio/app-icons/icons/share';
 import { Button, Glyph, MessageActions } from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { MessageListItem } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 
 import {
   useAssistantMessageActions,
@@ -29,7 +29,7 @@ type UserMessageToolbarProps = {
 export const UserMessageToolbar = memo(function UserMessageToolbar({
   message,
 }: UserMessageToolbarProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { isAssistantToolbarEnabled } = useAssistantMessageActionsState();
   const { canEditQuestion, isEditQuestionUnavailable } = useChatMessageRow(message.id);
   const { copyAssistantMessage, editQuestion, shareAssistantMessage } =
@@ -43,7 +43,9 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
         : '',
     [isSettled, message],
   );
-  if (!isSettled) {
+  const hasShareableAttachment =
+    isSettled && (message.data.parts?.some((part) => part.type === 'file') ?? false);
+  if (!isSettled || (!copyText && !hasShareableAttachment)) {
     return null;
   }
 

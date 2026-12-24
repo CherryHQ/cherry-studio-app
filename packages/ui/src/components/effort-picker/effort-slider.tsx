@@ -62,10 +62,11 @@ export const EffortSlider = memo(function EffortSlider({
     options.findIndex((option) => option.value === value),
   );
 
-  const previewStop = useCommittedCallback((index: number) => {
+  const previewStop = useCommittedCallback((index: number, isDragging: boolean) => {
     const option = options[index];
     if (option) {
-      haptics.selection();
+      if (isDragging) haptics.selection({ continuous: true });
+      else haptics.selection();
       onPreviewChange?.(option.value);
     }
   });

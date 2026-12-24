@@ -14,9 +14,9 @@ import {
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type ViewInstance } from 'react-native';
 
+import { FeatureGuideTarget, useRecordGuideAction } from '@/frontend/appShell/featureGuide';
 import {
   useComposerActions,
   useComposerDocumentPicker,
@@ -25,6 +25,7 @@ import {
   useComposerPresentationActions,
 } from '@/frontend/components/Composer';
 import type { ComposerAttachmentSource } from '@/frontend/components/Composer/utils/composerAttachments';
+import { useI18n } from '@/frontend/i18n';
 import { imageEditorLabels } from '@/frontend/utils/imageEditorLabels';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
@@ -70,8 +71,9 @@ export function ChatToolsMenu<TPanel extends string = never>({
   renderPanels?: (controller: ChatToolsMenuController<TPanel>) => ReactNode;
   renderRows?: (controller: ChatToolsMenuController<TPanel>) => ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
+  const recordGuideAction = useRecordGuideAction();
   const focused = useIsFocused();
   const { inputRef } = useComposerMeta();
   const { runInputReplacement } = useComposerPresentationActions();
@@ -185,6 +187,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
   }
 
   function openMenu() {
+    recordGuideAction('composer.plus_opened');
     const surfaces = closingSurfaces.current;
     if (surfaces.size > 0) return;
     void runInputReplacement(() => {
@@ -213,16 +216,18 @@ export function ChatToolsMenu<TPanel extends string = never>({
 
   return (
     <>
-      <ContentStack size="fixed" collapsable={false} ref={triggerRef}>
-        <Composer.Action
-          accessibilityLabel={t('chat.media.attach')}
-          disabled={!enabled}
-          onPress={openMenu}
-          testID="composer-menu"
-        >
-          <Glyph icon={PlusIcon} size="navigation" />
-        </Composer.Action>
-      </ContentStack>
+      <FeatureGuideTarget targetId="chat.composer_plus">
+        <ContentStack size="fixed" collapsable={false} ref={triggerRef}>
+          <Composer.Action
+            accessibilityLabel={t('chat.media.attach')}
+            disabled={!enabled}
+            onPress={openMenu}
+            testID="composer-menu"
+          >
+            <Glyph icon={PlusIcon} size="navigation" />
+          </Composer.Action>
+        </ContentStack>
+      </FeatureGuideTarget>
       <BottomSheet
         active={activePanel === null}
         onClose={() => closeMenu()}

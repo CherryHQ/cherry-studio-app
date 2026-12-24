@@ -21,8 +21,7 @@ import { cacheService } from '@/frontend/data/CacheService';
 import { DataApiProvider } from '@/frontend/data/DataApiProvider';
 import { PreferenceProvider } from '@/frontend/data/PreferenceProvider';
 import { ProviderRegistryQueryBridge } from '@/frontend/data/ProviderRegistryQueryBridge';
-import { SkillQueryBridge } from '@/frontend/data/SkillQueryBridge';
-import i18n, { initI18n } from '@/frontend/i18n';
+import i18n, { initI18n } from '@/frontend/i18n/runtime';
 import { startStartupStage } from '@/shared/core/logger/startupDiagnostics';
 import type { ApiClient } from '@/shared/data/api/types';
 
@@ -177,13 +176,11 @@ export function AppBootstrapProvider({
 
   return (
     <BackendProvider backend={runtime.backend}>
-      <DataApiProvider dataApi={runtime.dataApi}>
-        {postReadyRuntime === runtime && (
-          <>
-            <SkillQueryBridge />
-            <ProviderRegistryQueryBridge />
-          </>
-        )}
+      <DataApiProvider
+        dataApi={runtime.dataApi}
+        skills={postReadyRuntime === runtime ? runtime.backend.skills : undefined}
+      >
+        {postReadyRuntime === runtime && <ProviderRegistryQueryBridge />}
         <PreferenceProvider preference={runtime.preference}>
           <AppBootstrapContext value={state}>
             <AppBootstrapPostReadyContext value={startPostReady}>

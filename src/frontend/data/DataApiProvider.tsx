@@ -1,22 +1,30 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, type PropsWithChildren, use, useEffect } from 'react';
 
+import type { SkillsModule } from '@/shared/contracts/skills';
+import { mcpServerPaths } from '@/shared/data/api/mcpServerPaths';
 import type { ApiClient } from '@/shared/data/api/types';
+
+import { refreshCatalogChanges } from './providers/catalogChanges';
+import { isSkillQuery } from './queryKeys/skills';
+import { useSkillQueryRefresh } from './useSkillQueryRefresh';
 
 const DataApiContext = createContext<ApiClient | null>(null);
 
 type DataApiProviderProps = PropsWithChildren<{
   dataApi: ApiClient;
+  skills?: Pick<SkillsModule, 'subscribeChanges'>;
 }>;
 
-export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
+export function DataApiProvider({ children, dataApi, skills }: DataApiProviderProps) {
   const queryClient = useQueryClient();
+  const queueSkillRefresh = useSkillQueryRefresh(dataApi, skills);
   useEffect(() => {
     const paths = new Set<string>();
-    const refreshedTranscripts = new Map<string, Set<string>>();
+    const refreshedQueries = new Map<string, Set<string>>();
     // Record refreshes after the latest queued write, including events in the same clock tick.
     const unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
-      if (!refreshedTranscripts.size || event.type !== 'updated') return;
+      if (!refreshedQueries.size || event.type !== 'updated') return;
       if (
         event.action.type === 'invalidate' ||
         (event.action.type === 'fetch' && !event.action.meta?.fetchMore) ||
@@ -26,16 +34,50 @@ export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
           queryHash,
           queryKey: [resource],
         } = event.query;
-        refreshedTranscripts.get(String(resource))?.add(queryHash);
+        refreshedQueries.get(String(resource))?.add(queryHash);
       }
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = dataApi.subscribeChanges?.((changedPaths) => {
+      // A collection-only model notification can come from a background projection.
+      // Leave it in the client-scoped queue. Model writes identify their actual rows.
+      const catalog =
+        changedPaths.includes('/desktop-connections') ||
+        changedPaths.includes('/providers') ||
+        changedPaths.some((path) => path.startsWith('/models/'));
+      const catalogPaths: string[] = [];
       for (const path of changedPaths) {
+        if (
+          catalog &&
+          /^\/(?:(?:desktop-connections|models|providers)(?:\/.*)?|(?:agents|agent-sessions)(?:\/[^/]+)?)$/.test(
+            path,
+          )
+        ) {
+          catalogPaths.push(path);
+          continue;
+        }
+        if (isSkillQuery([path])) {
+          queueSkillRefresh();
+          continue;
+        }
+        if (/^\/agents\/[^/]+\/tool-bindings$/.test(path)) {
+          // Editors seed their local draft once. Never reopen from an invalidated snapshot.
+          const filters = { queryKey: [path] };
+          queryClient.removeQueries({ ...filters, type: 'inactive' });
+          void queryClient.cancelQueries(filters);
+          void queryClient.invalidateQueries(filters);
+          continue;
+        }
         paths.add(path);
-        if (/^\/agent-sessions\/[^/]+\/messages$/.test(path))
-          refreshedTranscripts.set(path, new Set());
+        if (
+          path === mcpServerPaths.list ||
+          path.startsWith(`${mcpServerPaths.list}/`) ||
+          /^\/agent-sessions\/[^/]+\/messages$/.test(path)
+        )
+          refreshedQueries.set(path, new Set());
       }
+      if (catalogPaths.length) refreshCatalogChanges(queryClient, catalogPaths);
+      if (!paths.size) return;
       // Coalesce a burst without postponing refresh indefinitely during long tool loops.
       timer ??= setTimeout(() => {
         const changed = new Set(paths);
@@ -46,12 +88,12 @@ export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
             path.startsWith('/files/entries/') ? [path.slice('/files/entries/'.length)] : [],
           ),
         );
-        const transcripts = new Map(refreshedTranscripts);
-        refreshedTranscripts.clear();
+        const alreadyRefreshed = new Map(refreshedQueries);
+        refreshedQueries.clear();
         void queryClient.invalidateQueries({
           predicate: ({ queryKey: [resource, idOrKind], queryHash, meta }) => {
             const path = String(resource);
-            const refreshed = transcripts.get(path);
+            const refreshed = alreadyRefreshed.get(path);
             if (refreshed) {
               // Skip only queries that already started an invalidation or non-pagination refetch
               // after the latest queued write notification.
@@ -73,7 +115,7 @@ export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
       unsubscribeCache();
       if (timer) clearTimeout(timer);
     };
-  }, [dataApi, queryClient]);
+  }, [dataApi, queryClient, queueSkillRefresh]);
   return <DataApiContext value={dataApi}>{children}</DataApiContext>;
 }
 

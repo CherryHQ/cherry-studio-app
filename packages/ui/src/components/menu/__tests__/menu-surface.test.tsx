@@ -60,10 +60,25 @@ describe('MenuSurface', () => {
     expect(classes).toContain('border-continuous');
     expect(classes).not.toContain('dark:bg-secondary');
     expect(surfaceFrame.props.fallbackOverlayClassName).toBe('dark:bg-secondary');
+    expect(surfaceFrame.props.backdropSampling).toBe('active');
+    expect(surfaceFrame.props.material).toBe('tinted');
     expect(surfaceFrame.props.tintClassName).toBeUndefined();
     expect(surfaceFrame.props.tintColor).toBeUndefined();
     expect(surfaceFrame.props.cornerRadius).toBe(32);
     expect(surfaceFrame.props.style).toMatchObject({ borderCurve: 'continuous' });
+  });
+
+  it('allows overriding the default tinted material', () => {
+    act(() => {
+      renderer = create(
+        <MenuSurface material="frosted">
+          <Text>Item</Text>
+        </MenuSurface>,
+      );
+    });
+
+    const surfaceFrame = renderer!.root.findByProps({ testID: 'surface-frame' });
+    expect(surfaceFrame.props.material).toBe('frosted');
   });
 
   it('falls back to the concentric rounded-4xl token radius when class resolution omits a number', () => {

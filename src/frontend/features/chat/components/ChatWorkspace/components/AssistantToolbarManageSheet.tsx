@@ -8,8 +8,8 @@ import SplitIcon from '@cherrystudio/app-icons/icons/split';
 import Trash2Icon from '@cherrystudio/app-icons/icons/trash-2';
 import Volume2Icon from '@cherrystudio/app-icons/icons/volume-2';
 import { BottomSheet, ActionEditor, type ActionEditorItem } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import {
   ASSISTANT_TOOLBAR_MAX_PINNED,
   type AssistantMessageActionId,
@@ -47,16 +47,15 @@ export function AssistantToolbarManageSheet({
   onClosed,
   open,
 }: AssistantToolbarManageSheetProps) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const movableOverflowIds = config.overflow.filter((id) => !isLockedOverflowAction(id));
   const isPinnedFull = config.pinned.length >= ASSISTANT_TOOLBAR_MAX_PINNED;
   const counter = `${config.pinned.length}/${ASSISTANT_TOOLBAR_MAX_PINNED}`;
-  const locale = i18n?.resolvedLanguage ?? i18n?.language;
-  const previewDuration = new Intl.NumberFormat(locale, {
+  const previewDuration = format.number(2.1, {
     style: 'unit',
     unit: 'second',
     maximumFractionDigits: 1,
-  }).format(2.1);
+  });
 
   function action(id: AssistantMessageActionId, isPinned: boolean): ActionEditorItem {
     const { Icon, label } = ACTION_PRESENTATION[id];

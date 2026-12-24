@@ -30,15 +30,30 @@ export const ProviderOauthErrorSchema = z.object({
 });
 
 export function providerAccountError(error: unknown, signal?: AbortSignal): ProviderAccountError {
-  if (signal?.aborted) return new ProviderAccountError('cancelled');
+  if (signal?.aborted) return new ProviderAccountError('cancelled', { detail: 'aborted' });
   if (error instanceof ProviderAccountError) return error;
   if (isHttpError(error)) {
-    if (error.code === 'invalid_client' || error.code === 'unauthorized_client')
-      return new ProviderAccountError('configuration');
-    if (error.code === 'invalid_grant' || error.status === 401)
-      return new ProviderAccountError('authorization');
+    const statusCode = error.status;
+    if (error.code === 'invalid_client')
+      return new ProviderAccountError('configuration', {
+        detail: 'oauth_invalid_client',
+        statusCode,
+      });
+    if (error.code === 'unauthorized_client')
+      return new ProviderAccountError('configuration', {
+        detail: 'oauth_unauthorized_client',
+        statusCode,
+      });
+    if (error.code === 'invalid_grant')
+      return new ProviderAccountError('authorization', {
+        detail: 'oauth_invalid_grant',
+        statusCode,
+      });
+    if (error.status === 401)
+      return new ProviderAccountError('authorization', { detail: 'http_error', statusCode });
     return new ProviderAccountError(
       !error.status || error.status >= 500 || error.status === 429 ? 'network' : 'request',
+      { detail: 'http_error', statusCode },
     );
   }
   return new ProviderAccountError('request');
@@ -47,7 +62,7 @@ export function providerAccountError(error: unknown, signal?: AbortSignal): Prov
 function httpsUrl(value: string) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.hash)
-    throw new ProviderAccountError('configuration');
+    throw new ProviderAccountError('configuration', { detail: 'untrusted_endpoint' });
   return url;
 }
 
@@ -95,9 +110,18 @@ export function createProviderOauthClient(config: {
       if (failure.success)
         throw new ProviderAccountError(
           failure.data.error === 'invalid_grant' ? 'authorization' : 'configuration',
+          {
+            detail:
+              failure.data.error === 'invalid_grant'
+                ? 'oauth_invalid_grant'
+                : failure.data.error === 'invalid_client'
+                  ? 'oauth_invalid_client'
+                  : 'oauth_unauthorized_client',
+          },
         );
       const parsed = TokenResponseSchema.safeParse(response.data);
-      if (!parsed.success) throw new ProviderAccountError('request');
+      if (!parsed.success)
+        throw new ProviderAccountError('request', { detail: 'invalid_token_response' });
       const data = parsed.data;
       return {
         accessToken: data.access_token,
@@ -148,7 +172,8 @@ export function createProviderOauthClient(config: {
       tokens: ProviderOauthTokens,
       signal: AbortSignal,
     ) {
-      if (!tokens.refreshToken) throw new ProviderAccountError('authorization');
+      if (!tokens.refreshToken)
+        throw new ProviderAccountError('authorization', { detail: 'missing_refresh_token' });
       const next = await tokenRequest(
         {
           grant_type: 'refresh_token',

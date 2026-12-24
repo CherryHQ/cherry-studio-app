@@ -10,13 +10,15 @@ import {
   createOrderedUuid,
 } from '@/backend/data/db/schemas';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { AgentService } from '@/backend/data/services/AgentService';
+import type { AgentService } from '@/backend/data/services/AgentService';
 import { FileEntryService } from '@/backend/data/services/FileEntryService';
 import { writeAgentSessionMessagePartsByIdTx } from '@/backend/data/services/utils/agentSessionMessageParts';
+import { createAgentData } from '@/backend/services/agents/agentData';
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
 import { discardInternalEntries } from '@/backend/services/file/fileStorage';
 import { importManagedFile } from '@/backend/services/file/importManagedFile';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
+import type { CloudState } from '@/shared/contracts/cloud';
 import {
   DeepseekImportError,
   type DeepseekImportModule,
@@ -29,7 +31,13 @@ import { parseDeepseekExportUrl } from '@/shared/utils/deepseekExportUrl';
 
 import type { DeepseekArchiveConversation } from './deepseekArchive';
 import { convertDeepseekConversation, deepseekFileKey } from './deepseekConversation';
-import { DEEPSEEK_IMPORT_LIMITS, deepseekConversationSchema } from './deepseekFormat';
+import {
+  DEEPSEEK_IMPORT_LIMITS,
+  type DeepseekConversation,
+  deepseekConversationSchema,
+  type LegacyDeepseekConversation,
+  parseLegacyDeepseekConversations,
+} from './deepseekFormat';
 
 const logger = loggerService.withContext('DeepseekImport');
 const MAX_DOWNLOAD_RATE_LIMIT_RETRIES = 2;
@@ -45,7 +53,7 @@ type ConversationReadReason =
   | 'schema-invalid';
 type ConversationSkipReason = ConversationReadReason | 'no-usable-message';
 type ConversationReadResult =
-  | { ok: true; data: ReturnType<typeof deepseekConversationSchema.parse> }
+  | { ok: true; data: DeepseekConversation }
   | { ok: false; reason: ConversationReadReason };
 
 function dominantSkipReason<T extends ConversationSkipReason>(
@@ -103,10 +111,13 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
   constructor(
     private readonly dbService: DbService,
     preference: PreferenceService,
-    options?: { retryDelayMs?: (attempt: number, retryAfterMs?: number) => number | null },
+    options?: {
+      cloudState?: () => CloudState;
+      retryDelayMs?: (attempt: number, retryAfterMs?: number) => number | null;
+    },
   ) {
     this.files = new FileEntryService(dbService);
-    this.agents = new AgentService(dbService, preference);
+    this.agents = createAgentData(dbService, preference, options?.cloudState);
     this.retryDelayMs = options?.retryDelayMs ?? defaultDownloadRetryDelayMs;
   }
 
@@ -145,6 +156,8 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
     let committed = false;
     let phase: 'link' | 'download' | 'archive' | 'conversation' | 'write' = 'link';
     let skippedConversations = 0;
+    let candidateConversations = 0;
+    let extractedConversations = 0;
     const skipReasons = new Map<ConversationSkipReason, number>();
     const recordSkip = (reason: ConversationSkipReason) => {
       skippedConversations += 1;
@@ -171,26 +184,60 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
       let percentage = -1;
       const contents = new Directory(root, 'contents');
       const { unpackDeepseekArchive } = loadDeepseekArchive();
-      const { conversations, files } = await unpackDeepseekArchive(
-        archive,
-        contents,
-        signal,
-        (completed, total) => {
-          const next = Math.floor((completed / total) * 100);
-          if (next !== percentage) {
-            percentage = next;
-            progress({ phase: 'reading', completed, total });
-          }
-        },
-      );
+      const {
+        conversations,
+        files,
+        archivePrefix = '',
+        legacyConversationsUri,
+      } = await unpackDeepseekArchive(archive, contents, signal, (completed, total) => {
+        const next = Math.floor((completed / total) * 100);
+        if (next !== percentage) {
+          percentage = next;
+          progress({ phase: 'reading', completed, total });
+        }
+      });
       phase = 'conversation';
+      const resolveArchiveFile = (path: string) =>
+        files.get(path) ?? (archivePrefix ? files.get(`${archivePrefix}${path}`) : undefined);
       const slice = createTimeSlice(signal);
+      let legacyById: Map<string, LegacyDeepseekConversation> | undefined;
+      let archiveConversations = conversations;
+      if (archiveConversations.length === 0 && legacyConversationsUri !== undefined) {
+        const rawLegacy = await loadDeepseekArchive().readDeepseekJson(
+          new File(legacyConversationsUri),
+        );
+        const parsedLegacy = parseLegacyDeepseekConversations(rawLegacy);
+        if (parsedLegacy.length === 0) {
+          throw new DeepseekImportError('unsupported');
+        }
+        legacyById = new Map(parsedLegacy.map((entry) => [entry.id, entry]));
+        archiveConversations = parsedLegacy.map(({ id, insertedAt, updatedAt }) => ({
+          id,
+          insertedAt,
+          updatedAt,
+        }));
+      }
+      candidateConversations = archiveConversations.length;
+      extractedConversations = legacyById
+        ? legacyById.size
+        : archiveConversations.filter(
+            (item) => resolveArchiveFile(`chat_sessions/${item.id}.json`) !== undefined,
+          ).length;
+      const readItemConversation = (item: DeepseekArchiveConversation) => {
+        if (legacyById) {
+          const legacy = legacyById.get(item.id);
+          return legacy
+            ? Promise.resolve<ConversationReadResult>({ ok: true, data: legacy.conversation })
+            : Promise.resolve<ConversationReadResult>({ ok: false, reason: 'missing-file' });
+        }
+        return this.readConversation(resolveArchiveFile(`chat_sessions/${item.id}.json`));
+      };
       const readable: { item: DeepseekArchiveConversation; hadMessages: boolean }[] = [];
       let hasReadableConversation = false;
       let hasMessages = false;
-      for (const item of conversations) {
+      for (const item of archiveConversations) {
         await slice();
-        const readResult = await this.readConversation(files.get(`chat_sessions/${item.id}.json`));
+        const readResult = await readItemConversation(item);
         if (!readResult.ok) {
           recordSkip(readResult.reason);
           continue;
@@ -211,7 +258,7 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
             if (fragment.type !== 'FILE') continue;
             for (const file of fragment.files) {
               if (!file.is_image || !file.export_path) continue;
-              const sourceUri = files.get(file.export_path);
+              const sourceUri = resolveArchiveFile(file.export_path);
               if (sourceUri === undefined) continue;
               const key = deepseekFileKey(item.id, file);
               if (importedFiles.has(key)) continue;
@@ -269,9 +316,7 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
         const writeReadReasons = new Map<ConversationReadReason, number>();
         for (const { item, hadMessages } of readable) {
           await slice();
-          const readResult = await this.readConversation(
-            files.get(`chat_sessions/${item.id}.json`),
-          );
+          const readResult = await readItemConversation(item);
           progress({ phase: 'importing', completed: ++completed, total: readable.length });
           if (!readResult.ok) {
             if (hadMessages) {
@@ -341,7 +386,7 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
           sessions,
           messages,
           missingAttachments,
-          skippedConversations: conversations.length - sessions,
+          skippedConversations: archiveConversations.length - sessions,
         };
       });
       committed = true;
@@ -375,6 +420,8 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
         reasonCode: error.reasonCode,
         statusCode: cause instanceof FileDownloadError ? cause.statusCode : undefined,
         skippedConversations: skippedConversations > 0 ? skippedConversations : undefined,
+        candidateConversations: candidateConversations > 0 ? candidateConversations : undefined,
+        extractedConversations: candidateConversations > 0 ? extractedConversations : undefined,
       });
       throw error;
     } finally {

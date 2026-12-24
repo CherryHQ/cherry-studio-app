@@ -23,8 +23,8 @@ opens the front overlay in compact windows over the stationary content and scrim
 receipts use it instead of the raw drawer status.
 
 In a wide window the sidebar stays beside every page in the content region, so its actions read the
-content stack when they run. Agents, Paintings, Plugins, Marketplace, and the avatar's Settings push above
-the chat, or take the place of the destination already open, and the matching row (or the avatar)
+content stack when they run. Agents, Paintings, Plugins, Marketplace, and Settings push above
+the chat, or take the place of the destination already open, and the matching row or Settings button
 shows selected through `resolveSidebarDestination`. Selecting the same page and chat context keeps
 the existing page mounted. In compact windows, a page entry closes the drawer and starts navigation
 in the same tap. With the chat covered, the sidebar remains mounted outside the content row and
@@ -145,18 +145,22 @@ renaming and removal stay in Settings. The Conversations/Agents menu only switch
 `ChatSourceProvider` shares `ui.sidebar.recent_view_mode` across phone `local` and `team` chats while tracking `lastPhoneKind` and last chat target per source, and keeps desktop `remoteViewMode` separate: returning to `"Cherry Studio"` resumes whichever phone kind (`local` or `team`) was most recently open, returning to the last desktop resumes its chat, while another desktop opens at its catalog. Phone recents mount `SidebarConversationList` inside local `ConversationSourceBoundary` plus `TeamCatalogOverlayProvider`, merging local and Team entries (`mergeCatalogAgents` / `mergeCatalogSessions`), wrapping each Team Agent group or flat Team session row in `ConversationSourceScope` for its owning source, marking Team entries with a neutral `CloudMark`, and keeping local-only multi-select registration limited to local sessions. Remote sources mount `SidebarConversationList` inside desktop `ConversationSourceBoundary` without phone search or Team overlays.
 `SidebarDesktopSource` owns only connection framing.
 The original local sidebar is the visual and interaction baseline across sources. Agent headers
-keep the full-width avatar/name/disclosure row. New chat lives in the chat header. The bottom dock shows the avatar and nickname in one
-settings row. Community accounts with a confirmed, currently effective paid subscription also show
-the dashed plan badge beside the nickname. Opening the overlay displays the Cloud service's last
-confirmed snapshot without triggering a refresh. A permanent sidebar refreshes stale data when it
-becomes visible in the foreground. The badge keeps the last confirmed values during a refresh or
-temporary failure while the entitlement is still effective. Remaining percentages use the account
-quota snapshot, matched to confirmed plan metadata by allocation ID.
-Exhausted quotas show 0%.
-The badge cycles the plan name for four seconds and each quota for three seconds through CherryUI
-`TextAnimation.Rotating`. Rotation stops while the drawer is hidden, the app is backgrounded, or
-selection is active; Reduce Motion shows the plan and first remaining percentage statically. Row gutters,
-text columns, selection/pressed surfaces, empty/loading/error spacing and pagination feedback
+keep the full-width avatar/name/disclosure row. The bottom dock groups the avatar, subscription
+or usage action and Settings in one capsule. The separate New chat button on the right opens a
+draft for the current source. In wide-rail mode the rail owns account and Settings actions.
+
+The avatar opens sign-in or the account menu. Eligible guests and free accounts can open the
+subscription page directly. Once Cloud confirms a paid entitlement, the dock and menu use the
+same primary quota window and open the usage page through `openSettingsSubpage`. Cloud matches
+the account's quota pools to plan metadata by allocation ID when available. The dock shows 0%
+when exhausted and the plan label when no quota window is available. The avatar rim cycles
+between the subscription artwork and that same percentage. Rotation pauses while hidden, in
+the background or during selection. Reduce Motion keeps the percentage static.
+Usage details list all windows.
+The account menu checks for stale data when visible in the foreground and rechecks expiry on
+resume. A temporary refresh failure keeps the last confirmed subscription until it expires.
+
+Row gutters, text columns, selection/pressed surfaces, empty/loading/error spacing and pagination feedback
 follow the local presentation. Avatar rendering is shared; desktop emoji is preserved, while a source without avatar metadata uses
 the common fallback.
 A connected PC is represented by a green status dot beside the list view heading, with the device

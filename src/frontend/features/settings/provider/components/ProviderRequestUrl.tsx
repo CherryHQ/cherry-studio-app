@@ -1,7 +1,8 @@
-import { Button, useToast, Typography } from '@cherrystudio/ui/components';
+import { Button, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import * as Clipboard from 'expo-clipboard';
-import { useTranslation } from 'react-i18next';
+
+import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 
 export function ProviderRequestUrl({
   url,
@@ -12,17 +13,15 @@ export function ProviderRequestUrl({
   label?: string;
   disabled?: boolean;
 }) {
-  const { t } = useTranslation();
-  const { toast } = useToast();
+  const { t } = useI18n();
+  const copyToClipboard = useClipboard();
   const title = label ?? t('settings.provider.apiService.requestUrl');
 
   async function copyUrl() {
-    try {
-      await Clipboard.setStringAsync(url);
-      toast.show({ label: t('settings.provider.apiService.urlCopied'), variant: 'success' });
-    } catch {
-      toast.show({ label: t('settings.provider.apiService.urlCopyFailed'), variant: 'danger' });
-    }
+    await copyToClipboard(url, {
+      success: t('settings.provider.apiService.urlCopied'),
+      failure: t('settings.provider.apiService.urlCopyFailed'),
+    });
   }
 
   return (

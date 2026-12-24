@@ -8,6 +8,7 @@ import {
   type RemoteConversationSession,
 } from '@/frontend/appShell/conversation/remote';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
+import { getScheduledRunReportOnlyPart } from '@/shared/data/types/scheduledRunReport';
 
 import type { ChatShareTarget } from '../share/chatShareTarget';
 import { prepareExportAgentAvatar } from '../share/prepareExportAgentAvatar';
@@ -146,6 +147,10 @@ export function remoteChatShareTarget(
                 (message) =>
                   message.completeness === 'complete' &&
                   message.display.role !== 'system' &&
+                  !getScheduledRunReportOnlyPart(
+                    message.display.role,
+                    message.display.data.parts,
+                  ) &&
                   !['pending', 'streaming'].includes(message.state),
               )
               .map((message) => message.key),

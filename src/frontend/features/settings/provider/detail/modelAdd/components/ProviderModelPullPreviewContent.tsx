@@ -1,15 +1,20 @@
 import { Button, Typography, CompactList } from '@cherrystudio/ui/components';
 import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { areAllSelected } from '@/frontend/components/Selection';
+import { useI18n } from '@/frontend/i18n';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 import { ProviderModelPurposeTabs } from '../../../models/components/ProviderModelPurposeTabs';
 import { ProviderModelRow } from '../../../models/components/ProviderModelRow';
 import { useProtectedProviderModelIds } from '../../../models/hooks/useProtectedProviderModelIds';
+import {
+  getDuplicateModelNames,
+  getProviderModelIdDisplay,
+  type ProviderModelIdDisplay,
+} from '../../../models/utils/providerModelIdentifier';
 import {
   buildProviderModelPullListItems,
   filterProviderModelPullPreview,
@@ -29,6 +34,7 @@ import {
 type PullSectionMap<T> = Record<ProviderModelPullSectionKey, T>;
 
 type PullListExtraData = {
+  duplicateModelNames: ReadonlySet<string>;
   protectedIds: ReadonlySet<UniqueModelId>;
   isApplying: boolean;
   onToggleAll: (ids: readonly UniqueModelId[]) => void;
@@ -57,12 +63,13 @@ export function ProviderModelPullPreviewContent({
   toggleAll: (ids: readonly UniqueModelId[]) => void;
   toggleModel: (id: UniqueModelId) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const protectedIds = useProtectedProviderModelIds();
   const deferredSearchText = useDeferredValue(searchText);
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const missingCount = preview.missing.length;
   const previewModels = useMemo(() => [...preview.added, ...preview.missing], [preview]);
+  const duplicateModelNames = useMemo(() => getDuplicateModelNames(previewModels), [previewModels]);
   const modelPurposeCounts = useMemo(
     () => getProviderModelPurposeCounts(previewModels),
     [previewModels],
@@ -107,6 +114,7 @@ export function ProviderModelPullPreviewContent({
   );
   const listExtraData = useMemo<PullListExtraData>(
     () => ({
+      duplicateModelNames,
       protectedIds,
       isApplying,
       onToggleAll: toggleAll,
@@ -122,6 +130,7 @@ export function ProviderModelPullPreviewContent({
     }),
     [
       displayedPreview,
+      duplicateModelNames,
       isApplying,
       protectedIds,
       provider,
@@ -193,6 +202,7 @@ function renderPullListItem({
       isProtected={item.section === 'missing' && listData.protectedIds.has(item.model.id)}
       isSelected={listData.selectedIds.has(item.model.id)}
       model={item.model}
+      modelIdDisplay={getProviderModelIdDisplay(item.model, listData.duplicateModelNames)}
       provider={listData.provider}
       section={item.section}
       onToggleModel={listData.onToggleModel}
@@ -225,7 +235,7 @@ const PullSectionHeader = memo(function PullSectionHeader({
   onToggleAll: (ids: readonly UniqueModelId[]) => void;
   section: ProviderModelPullSectionKey;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const handleActionPress = useCallback(() => onToggleAll(ids), [ids, onToggleAll]);
   const actionLabel = t(isSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll');
 
@@ -258,6 +268,7 @@ const PullModelRow = memo(function PullModelRow({
   isProtected,
   isSelected,
   model,
+  modelIdDisplay,
   onToggleModel,
   provider,
   section,
@@ -266,11 +277,12 @@ const PullModelRow = memo(function PullModelRow({
   isProtected: boolean;
   isSelected: boolean;
   model: Model;
+  modelIdDisplay: ProviderModelIdDisplay;
   onToggleModel: (id: UniqueModelId) => void;
   provider: Provider | undefined;
   section: ProviderModelPullSectionKey;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const handleToggle = useCallback(() => {
     onToggleModel(model.id);
   }, [model.id, onToggleModel]);
@@ -278,6 +290,7 @@ const PullModelRow = memo(function PullModelRow({
   return (
     <ProviderModelRow
       model={model}
+      modelIdDisplay={modelIdDisplay}
       provider={provider}
       selection={{
         isDisabled: isApplying || isProtected,

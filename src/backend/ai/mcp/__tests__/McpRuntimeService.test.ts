@@ -3,6 +3,7 @@ import { ProtocolError, SdkErrorCode, SdkHttpError } from '@modelcontextprotocol
 import { AppState } from 'react-native';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { agentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
 import { mcpServerService } from '@/backend/data/services/McpServerService';
 import { McpOAuthRuntime } from '@/backend/services/mcp';
@@ -323,6 +324,32 @@ describe('getServerInfo', () => {
     expect(client.close).toHaveBeenCalledTimes(1);
   });
 
+  it('publishes the profile and discovery changes after OAuth save and disconnect', async () => {
+    const oauth = { authorizationId: 'new-grant', clientId: 'client' };
+    const connected = makeServer({ oauth });
+    const { service } = makeService([connected]);
+    jest.spyOn(McpOAuthRuntime.prototype, 'complete').mockResolvedValue({
+      input: { name: connected.name, endpointUrl: connected.endpointUrl },
+      ...oauth,
+      previous: undefined,
+    });
+    jest.spyOn(McpOAuthRuntime.prototype, 'remove').mockResolvedValue();
+    jest.spyOn(service, 'getServerInfo').mockResolvedValue({ name: 'Test', version: '1' });
+    jest.spyOn(mcpServerService, 'saveOAuthConnection').mockResolvedValue(connected);
+    jest.spyOn(mcpServerService, 'disconnectOAuth').mockResolvedValue(makeServer());
+    const changed = jest.fn();
+    const unsubscribe = subscribeDataApiChanges(changed);
+    try {
+      await service.completeOAuth('attempt', 'callback');
+      await service.disconnectOAuth(connected.id);
+      const paths = ['/mcp-servers', '/mcp-servers/server-1', '/mcp-servers/server-1/tools'];
+      expect(changed.mock.calls).toEqual([[paths], [paths]]);
+    } finally {
+      unsubscribe();
+      await service._doStop();
+    }
+  });
+
   it('accounts for OAuth completion through inspection and joins cleanup on stop', async () => {
     jest.spyOn(McpOAuthRuntime.prototype, 'complete').mockResolvedValue({
       input: { name: 'OAuth', endpointUrl: 'https://example.com/mcp' },
@@ -427,21 +454,67 @@ describe('getServerInfo', () => {
 });
 
 describe('listTools', () => {
-  it('keeps valid tools when one remote parameter schema is unsupported and reports the omission', async () => {
-    const client = makeClient([
-      ...makeRawTools(['calendar_get_primary']),
-      {
-        name: 'broken',
-        inputSchema: { type: 'object', properties: { value: { $ref: '#/missing' } } },
-      },
-    ]);
+  it.each([null, [], { type: 'unsupported' }, { type: ['string'] }])(
+    'keeps valid tools and reports a malformed schema %j',
+    async (inputSchema) => {
+      const client = makeClient([
+        ...makeRawTools(['calendar_get_primary']),
+        {
+          name: 'broken',
+          inputSchema: inputSchema as ListToolsResult['tools'][number]['inputSchema'],
+        },
+      ]);
+      mockCreateMCPClient.mockResolvedValue(client);
+      const server = makeServer();
+      const { service } = makeService([server]);
+      const onUnavailable = jest.fn();
+      const tools = await service.listExecutableToolDescriptors(server.id, onUnavailable);
+      expect(tools.map((tool) => tool.rawToolName)).toEqual(['calendar_get_primary']);
+      expect(onUnavailable).toHaveBeenCalledWith(expect.stringContaining('broken'));
+    },
+  );
+
+  it.each<Record<string, unknown>>([
+    // oxlint-disable-next-line unicorn/no-thenable -- JSON Schema conditional keyword
+    { if: { required: ['query'] }, then: { required: ['query'] }, else: false },
+    {
+      dependentRequired: { query: ['query'] },
+      dependentSchemas: { query: { required: ['query'] } },
+    },
+    { properties: { query: { not: { type: 'number' } } }, unevaluatedProperties: false },
+    {
+      definitions: { term: { type: 'string' } },
+      properties: { query: { $ref: '#/definitions/term' } },
+    },
+    {
+      $schema: 'http://json-schema.org/draft-04/schema#',
+      properties: { query: { type: 'string' } },
+    },
+    { anyOf: [{ required: ['query'] }], oneOf: [{ required: ['query'] }, { required: ['other'] }] },
+    { properties: { query: { pattern: '(?i)cherry' } } },
+    { properties: { query: { $ref: '#/missing' } } },
+    { properties: { query: { $ref: 'https://[' } } },
+  ])('loads and calls a remote tool with %j', async (schema) => {
+    const inputSchema = { type: 'object' as const, ...schema };
+    const client = makeClient([{ name: 'list_activities', inputSchema }]);
     mockCreateMCPClient.mockResolvedValue(client);
     const server = makeServer();
     const { service } = makeService([server]);
     const onUnavailable = jest.fn();
-    const tools = await service.listExecutableToolDescriptors(server.id, onUnavailable);
-    expect(tools.map((tool) => tool.rawToolName)).toEqual(['calendar_get_primary']);
-    expect(onUnavailable).toHaveBeenCalledWith(expect.stringContaining('broken'));
+    const descriptors = await service.listExecutableToolDescriptors(server.id, onUnavailable);
+    expect(onUnavailable).not.toHaveBeenCalled();
+    expect(descriptors).toMatchObject([{ rawToolName: 'list_activities', inputSchema }]);
+    const [tool] = service.createRuntimeTools([{ approval: 'ask', descriptor: descriptors[0]! }]);
+    const input = { query: 'cherry' };
+    await expect(
+      tool!.execute({
+        input,
+        signal: new AbortController().signal,
+        toolCallId: 'call',
+        turnId: 'turn',
+      }),
+    ).resolves.toMatchObject({ value: { args: input, name: 'list_activities' } });
+    expect(client.callTool).toHaveBeenCalledTimes(1);
   });
 
   it('propagates partial plugin discovery failures alongside the successfully loaded tools', async () => {

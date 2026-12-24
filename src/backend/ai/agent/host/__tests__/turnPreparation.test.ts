@@ -1,13 +1,21 @@
+import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
+import { callableCloudModels } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { parseAnydocDocument } from '@/backend/services/file/anydocParser';
 import type {
   AgentMessageView,
   AgentSessionView,
   AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
+import {
+  CLOUD_AUTO_MODEL_ID,
+  CLOUD_PROVIDER_ID,
+  type CloudState,
+  parseCloudAutoModelPolicy,
+} from '@/shared/contracts/cloud';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
-import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
+import { FileEntryIdSchema, FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
@@ -26,6 +34,7 @@ import type {
 } from '../../sessionStore/AgentSessionStore';
 import type { SystemCapabilitySource } from '../../tools/builtInToolSource';
 import { createReadFileTool } from '../../tools/readFileTool';
+import { WorkspaceFileAccess } from '../../tools/workspaceFileAccess';
 import type { AgentDefinition } from '../agentDefinitions';
 import type { AgentImageGenerationPlan } from '../agentImageGeneration';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
@@ -794,6 +803,7 @@ describe('turn preparation', () => {
       expect(plan.tools.map((entry) => [entry.providerName, entry.approval])).toEqual([
         ['builtin_read', 'auto'],
         ['search', toolApprovalMode === 'auto' ? 'auto' : 'ask'],
+        ['load_workflow', 'auto'],
       ]);
     },
   );
@@ -1055,7 +1065,7 @@ describe('turn preparation', () => {
       truncated: false,
       trust: 'untrusted-user-content',
     });
-    expect(plan.tools.map((tool) => tool.approval)).toEqual(['auto', 'deny']);
+    expect(plan.tools.map((tool) => tool.approval)).toEqual(['auto', 'deny', 'auto']);
     expect(harness.systemTool.approval).toBe('ask');
     expect(harness.configuredTool.approval).toBe('deny');
     expect(plan.inferenceSnapshot).toMatchObject({
@@ -1064,7 +1074,7 @@ describe('turn preparation', () => {
         uniqueModelId: createUniqueModelId(OVERRIDE_MODEL.providerId, OVERRIDE_MODEL.modelId),
       },
       parameters: { maxOutputTokens: 512, temperature: 0.2 },
-      tools: [{ approval: 'auto' }, { approval: 'deny' }],
+      tools: [{ approval: 'auto' }, { approval: 'deny' }, { approval: 'auto' }],
     });
     expect(plan.hasMessages).toBe(false);
     expect(plan.runtimeContextCheckpoint).toBeNull();
@@ -1079,7 +1089,7 @@ describe('turn preparation', () => {
     const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
 
     // The Agent runs in auto mode, but a consent-bearing ask must survive it.
-    expect(plan.tools.map((tool) => tool.approval)).toEqual(['ask', 'deny']);
+    expect(plan.tools.map((tool) => tool.approval)).toEqual(['ask', 'deny', 'auto']);
   });
 
   test('withholds ask_user_question only under the auto approval mode', async () => {
@@ -1097,11 +1107,12 @@ describe('turn preparation', () => {
     };
 
     // Auto mode never blocks on the user, so missing decisions go into the reply.
-    expect(await prepare('auto')).toEqual(['system_tool', 'configured_tool']);
+    expect(await prepare('auto')).toEqual(['system_tool', 'configured_tool', 'load_workflow']);
     expect(await prepare('default')).toEqual([
       'ask_user_question',
       'system_tool',
       'configured_tool',
+      'load_workflow',
     ]);
   });
 
@@ -1133,9 +1144,14 @@ describe('turn preparation', () => {
         ],
       });
       const unselected = await prepare(textInput());
-      expect(selected.tools).toEqual([harness.configuredTool]);
-      expect(selected.inferenceSnapshot.tools).toHaveLength(1);
-      expect(unselected.tools).toEqual(selected.tools);
+      expect(selected.tools).toEqual([
+        harness.configuredTool,
+        expect.objectContaining({ providerName: 'load_workflow' }),
+      ]);
+      expect(selected.inferenceSnapshot.tools).toHaveLength(2);
+      expect(unselected.tools.map((t) => t.providerName)).toEqual(
+        selected.tools.map((t) => t.providerName),
+      );
       expect(unselected.inferenceSnapshot.tools).toEqual(selected.inferenceSnapshot.tools);
       expect(selected.agent).toEqual(AGENT);
       expect(selected.userParts).toEqual([
@@ -1484,7 +1500,10 @@ describe('turn preparation', () => {
     await started.promise;
     expect(harness.resolveRuntimeTools).toHaveBeenCalledTimes(1);
     system.reject(new Error('unavailable'));
-    expect((await plan).tools).toHaveLength(1);
+    expect((await plan).tools.map((t) => t.providerName)).toEqual([
+      'configured_tool',
+      'load_workflow',
+    ]);
   });
 
   test('fails closed when configured tool bindings cannot be resolved', async () => {
@@ -1511,7 +1530,7 @@ describe('turn preparation', () => {
       return { tools: [], pluginGuides: [] };
     });
     const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
-    expect(plan.tools).toHaveLength(1);
+    expect(plan.tools.map((t) => t.providerName)).toEqual(['system_tool', 'load_workflow']);
     expect(plan.toolDiscoveryWarnings).toEqual([
       'Feishu document tools could not be loaded (network).',
     ]);
@@ -1914,6 +1933,16 @@ describe('Skill turn preparation', () => {
     expect(offered.inputSchema).toBe(writer.inputSchema);
     expect(offered.approval).toBe('ask');
     expect(h.enabled).not.toHaveBeenCalled();
+  });
+
+  test('offers cherry-miniapp when mini_app_pack is present without keyword matching', async () => {
+    const h = suggestionHarness('cherry-miniapp');
+    h.getSystemTools.mockResolvedValue([{ ...tool('mini_app_pack', 'auto'), deferred: true }]);
+    const plan = await h.prepare('帮我做一个番茄钟');
+    expect(h.getBuiltInOffer).toHaveBeenCalledWith(AGENT_ID, 'cherry-miniapp');
+    expect(plan.tools.find((item) => item.providerName === 'mini_app_pack')?.description).toContain(
+      'Consider the optional Cherry MiniApp Skill only',
+    );
   });
 
   test('an Office answer cannot authorize HTML', async () => {
@@ -2657,6 +2686,81 @@ describe('Skill turn preparation', () => {
     expect(rebuiltAfterCompaction.history).toEqual([]);
     expect(rebuiltAfterCompaction.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
   });
+
+  test('exposes progressive OpenUI workflow loading on standard non-delegated turns and restores prior loads', async () => {
+    const harness = createHarness();
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui']);
+    const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
+    expect(plan.tools.some((item) => item.providerName === 'load_workflow')).toBe(true);
+    expect(plan.workflowInstructions).toEqual([
+      {
+        key: 'workflow:builtin:openui',
+        text: expect.stringContaining('### Components'),
+      },
+    ]);
+
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui']);
+    const delegated = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      { delegated: true },
+    );
+    expect(delegated.tools.some((item) => item.providerName === 'load_workflow')).toBe(false);
+    expect(delegated.workflowInstructions).toEqual([]);
+  });
+
+  test('applies progressive Skill tool exposure tiers and detects existing subagent history', async () => {
+    const harness = createHarness();
+    const listSubagents = jest.fn(async () => [{ id: 'child-1', callId: 'call-1' }]);
+    harness.dependencies.store.subagents = {
+      parentId: async () => null,
+      list: listSubagents,
+    };
+    const makeEntry = (id: string): SkillTurnEntry => ({
+      id,
+      name: id,
+      description: `${id} workflow`,
+      contentHash: 'hash-1',
+      folderName: id,
+      invocation: { modelInvocable: true, userInvocable: true },
+      files: ['SKILL.md'],
+      limitations: { scripts: [], unavailableTools: [] },
+    });
+    const fewEntries = [makeEntry('skill-a')];
+    harness.dependencies.skills = {
+      resolve: async () => ({
+        entries: fewEntries,
+        readInstructions: async () => 'Skill body',
+        readFile: async () => null,
+      }),
+    };
+
+    const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
+    const deferredOf = (name: string) =>
+      plan.tools.find((item) => item.providerName === name)?.deferred;
+    expect(deferredOf('load_skill')).toBe(false);
+    expect(deferredOf('list_local_skills')).toBe(true);
+    expect(deferredOf('list_skill_files')).toBe(true);
+    expect(deferredOf('read_skill_file')).toBe(true);
+    expect(plan.hasSubagentHistory).toBe(true);
+    expect(listSubagents).toHaveBeenCalledWith(SESSION_ID);
+
+    listSubagents.mockResolvedValueOnce([]);
+    const activePlan = await prepareTurn(
+      harness.dependencies,
+      { ...textInput(), skillIds: ['skill-a'] },
+      new AbortController().signal,
+    );
+    expect(
+      activePlan.tools.find((item) => item.providerName === 'list_skill_files')?.deferred,
+    ).toBe(false);
+    expect(activePlan.tools.find((item) => item.providerName === 'read_skill_file')?.deferred).toBe(
+      false,
+    );
+    expect(activePlan.hasSubagentHistory).toBeUndefined();
+  });
 });
 
 function createHarness() {
@@ -2826,3 +2930,256 @@ function textMessage(id: string, turnId: string): AgentMessageView {
     updatedAt: NOW,
   };
 }
+
+describe('Auto model routing', () => {
+  function autoCloudState(enabled = true, maxContext = 16_000): CloudState {
+    return {
+      phase: 'ready',
+      account: {
+        measured_at: NOW,
+        account: { id: 'u1', status: 'active' },
+        device: { id: 'd1' },
+        entitlements: [],
+        quota_pools: [],
+      },
+      plans: null,
+      isRefreshing: false,
+      models: callableCloudModels('auto-primary', 'auto-backup', 'small-window', 'large-window'),
+      autoPolicy: parseCloudAutoModelPolicy({
+        schema_version: 1,
+        enabled,
+        router_mode: 'policy',
+        scope: 'plan',
+        plan_id: 'p1',
+        revision: 2,
+        auto_model: {
+          id: CLOUD_AUTO_MODEL_ID,
+          display_name: '默认',
+          description: '',
+          is_default: true,
+          is_free: false,
+          capabilities: ['function-call'],
+          available_features: ['agent'],
+          context_window: maxContext,
+          max_output_tokens: 4_096,
+        },
+        default_profile: 'agent',
+        session_stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+        fallback: { max_attempts: 2, retry_on_errors: ['timeout'], only_before_first_token: true },
+        profiles: {
+          agent: {
+            candidates: [
+              {
+                model_id: 'auto-primary',
+                display_name: 'Auto Primary',
+                endpoint_type: 'anthropic-messages',
+                health: 'healthy',
+                is_free: false,
+                capabilities: ['function-call', 'reasoning'],
+                context_window: maxContext,
+                max_output_tokens: 4_096,
+              },
+              {
+                model_id: 'auto-backup',
+                display_name: 'Auto Backup',
+                endpoint_type: 'openai-chat-completions',
+                health: 'healthy',
+                is_free: false,
+                capabilities: ['function-call', 'reasoning'],
+                context_window: maxContext,
+                max_output_tokens: 4_096,
+              },
+            ],
+            fallback_model_ids: [],
+          },
+        },
+      }),
+    };
+  }
+
+  test('validates Auto eligibility pre-submit, sets virtual auto placeholder, and attaches compact autoRouting', async () => {
+    const harness = createHarness();
+    const autoAgent: AgentDefinition = {
+      ...AGENT,
+      model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+      options: { reasoningEffort: 'high', maxOutputTokens: 2_048 },
+    };
+    harness.getAgent.mockResolvedValue(autoAgent);
+    const getSessionAutoModelChoice = jest.fn(async () => ({
+      identityKey: 'account:u1',
+      modelId: 'auto-backup',
+      version: 'plan/p1/2',
+    }));
+    const refreshAutoPolicy = jest.fn(async () => {});
+    const cloudState = autoCloudState(true);
+    const deps: TurnPreparationDependencies = {
+      ...harness.dependencies,
+      cloud: {
+        getState: () => cloudState,
+        refreshAutoPolicy,
+        getAutoIdentityKey: () => 'account:u1',
+        getAutoModelEpoch: () => 3,
+      },
+      store: {
+        ...harness.dependencies.store,
+        getSessionAutoModelChoice,
+      },
+    };
+
+    const plan = await prepareTurn(deps, textInput(), new AbortController().signal);
+    expect(refreshAutoPolicy).toHaveBeenCalledWith('if-stale');
+    // Sticky lookup and full context routing run once in Pi with real context.messages.
+    expect(getSessionAutoModelChoice).not.toHaveBeenCalled();
+    expect(plan.autoRouting).toEqual({
+      identityKey: 'account:u1',
+      epoch: 3,
+      sendsFiles: false,
+      reasoningPreference: 'required',
+      maxOutputTokens: 2_048,
+    });
+    expect(plan.inferenceSnapshot.model).toMatchObject({
+      providerId: CLOUD_PROVIDER_ID,
+      modelId: CLOUD_AUTO_MODEL_ID,
+      uniqueModelId: `${CLOUD_PROVIDER_ID}::${CLOUD_AUTO_MODEL_ID}`,
+      name: '默认',
+    });
+  });
+
+  test('rejects oversized immediate input before reservation when no candidate window fits', async () => {
+    const harness = createHarness();
+    const autoAgent: AgentDefinition = {
+      ...AGENT,
+      model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+      options: {},
+    };
+    harness.getAgent.mockResolvedValue(autoAgent);
+    const enabledState = autoCloudState(true, 8_192);
+    await expect(
+      prepareTurn(
+        {
+          ...harness.dependencies,
+          cloud: { getState: () => enabledState, getAutoIdentityKey: () => 'guest' },
+        },
+        { ...textInput(), parts: [{ type: 'text', text: 'a'.repeat(30_000) }] },
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+  });
+
+  test('rejects before reservation when Auto policy is disabled or no candidate fits', async () => {
+    const harness = createHarness();
+    const autoAgent: AgentDefinition = {
+      ...AGENT,
+      model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+      options: { maxOutputTokens: 100_000 },
+    };
+    harness.getAgent.mockResolvedValue(autoAgent);
+
+    const disabledState = autoCloudState(false);
+    await expect(
+      prepareTurn(
+        {
+          ...harness.dependencies,
+          cloud: { getState: () => disabledState, getAutoIdentityKey: () => 'guest' },
+        },
+        textInput(),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'EXECUTION_UNAVAILABLE' } });
+
+    const enabledState = autoCloudState(true);
+    await expect(
+      prepareTurn(
+        {
+          ...harness.dependencies,
+          cloud: { getState: () => enabledState, getAutoIdentityKey: () => 'guest' },
+        },
+        textInput(),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+  });
+});
+
+describe('cross-turn root write_file reuse through prepareDurableTurn', () => {
+  test('reuses a historical authorized root file even when availableFiles is empty', async () => {
+    const harness = createHarness();
+    const plan = await prepareDurableTurn(
+      harness.dependencies,
+      textInput(),
+      [FILE_ENTRY_ID],
+      new AbortController().signal,
+    );
+    expect(plan.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
+    expect(plan.resources.availableFiles.has(FILE_ENTRY_ID)).toBe(false);
+
+    const library = {
+      contains: jest.fn(async () => false),
+      fileForEntry: jest.fn(async () => ({
+        id: FILE_ENTRY_ID,
+        name: 'report.md',
+        nameKey: 'report.md',
+        folderId: null,
+        currentEntryId: FILE_ENTRY_ID,
+      })),
+      resolvePath: jest.fn(),
+    };
+    const nextEntry = FileEntrySchema.parse({
+      id: '00000000-0000-7000-8000-000000000099',
+      filename: 'report.md',
+      mediaType: 'text/markdown',
+      size: 2,
+      provenance: 'generated',
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const content = {
+      createFileEntry: jest.fn(),
+      createTextEntry: jest.fn(async () => nextEntry),
+      rewriteTextEntry: jest.fn(),
+    };
+    const resolver = {
+      readAsBytes: jest.fn(),
+      resolveAvailable: jest.fn(
+        async () =>
+          new Map([
+            [
+              FILE_ENTRY_ID,
+              {
+                fileEntryId: FILE_ENTRY_ID,
+                name: 'report.md',
+                size: 2,
+                mediaType: 'text/markdown',
+                revision: 7,
+              },
+            ],
+          ]),
+      ),
+    };
+    const access = new WorkspaceFileAccess(
+      null,
+      plan.resources,
+      library as unknown as FileLibraryService,
+      content,
+      resolver,
+    );
+    const result = await access.write(
+      { name: 'report.md', data: 'v2', mediaType: 'text/markdown' },
+      new AbortController().signal,
+    );
+    expect(result).toMatchObject({
+      effect: 'version_created',
+      sourceFileEntryId: FILE_ENTRY_ID,
+      previousRevision: 7,
+    });
+    expect(content.createTextEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseFileEntryId: FILE_ENTRY_ID,
+        baseUpdatedAt: 7,
+        folderId: null,
+        expectedName: 'report.md',
+      }),
+      expect.any(AbortSignal),
+    );
+  });
+});

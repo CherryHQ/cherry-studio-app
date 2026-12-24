@@ -8,7 +8,6 @@ import {
 import { fileBrowserMetrics } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
 import { use, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { SharedValue } from 'react-native-reanimated';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
@@ -25,17 +24,20 @@ import {
   DESKTOP_TASK_PIP_STATUS_KEYS,
   type DesktopTaskPipViewModel,
   type MessageListItem,
-  useDesktopTaskPipViews,
 } from '@/frontend/components/Message';
-import { queryKeys, useQuery } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
+import { useI18n } from '@/frontend/i18n';
 import { desktopTaskPipTargetKey } from '@/shared/utils/desktopTaskPipModel';
 
 import {
-  type ChatArtifactsRemoteSession,
+  type SessionDesktopTasksSnapshot,
+  useSessionDesktopTasks,
+  useSharedSessionDesktopTasks,
+} from '../../../../hooks/useSessionDesktopTasks';
+import {
+  desktopTaskSheetTarget,
   isRemoteDispatchActive,
-  reconcileChatArtifactsDrawer,
-} from './chatArtifactsDrawerModel';
+} from '../../../../utils/sessionDesktopDispatches';
 
 const DOCK_CACHE_KEY = 'chat.artifacts_handle_dock';
 function persistDock(dock: PanelDock) {
@@ -59,35 +61,44 @@ export function ChatArtifactsDrawer({
   sessionId: string;
   messages: readonly MessageListItem[];
 }) {
-  const { data } = useQuery('/agent-sessions/:sessionId/messages/resources', {
-    params: { sessionId },
-    queryKey: [...queryKeys.agentSessions.messages(sessionId), 'resources'],
-  });
-  const { remoteSessions, fileEntryIds } = useMemo(
-    () => reconcileChatArtifactsDrawer(data, messages),
-    [data, messages],
-  );
-  if (!remoteSessions.length && !fileEntryIds.length) return null;
-  return (
-    <ArtifactsHandle {...position} fileEntryIds={fileEntryIds} remoteSessions={remoteSessions} />
-  );
+  const shared = useSharedSessionDesktopTasks(sessionId);
+  if (shared) {
+    return <ArtifactsDrawerContent {...position} tasks={shared} />;
+  }
+  return <StandaloneChatArtifactsDrawer {...position} messages={messages} sessionId={sessionId} />;
+}
+
+function StandaloneChatArtifactsDrawer({
+  sessionId,
+  messages,
+  ...position
+}: DrawerPositionProps & {
+  sessionId: string;
+  messages: readonly MessageListItem[];
+}) {
+  const tasks = useSessionDesktopTasks(sessionId, messages);
+  return <ArtifactsDrawerContent {...position} tasks={tasks} />;
+}
+
+function ArtifactsDrawerContent({
+  tasks,
+  ...position
+}: DrawerPositionProps & { tasks: SessionDesktopTasksSnapshot }) {
+  const { fileEntryIds, sessions } = tasks;
+  if (!sessions.length && !fileEntryIds.length) return null;
+  return <ArtifactsHandle {...position} fileEntryIds={fileEntryIds} sessions={sessions} />;
 }
 
 function ArtifactsHandle({
   fileEntryIds,
-  remoteSessions,
+  sessions,
   ...position
-}: DrawerPositionProps & { fileEntryIds: string[]; remoteSessions: ChatArtifactsRemoteSession[] }) {
-  const { t } = useTranslation();
+}: DrawerPositionProps & {
+  fileEntryIds: readonly string[];
+  sessions: readonly DesktopTaskPipViewModel[];
+}) {
+  const { t } = useI18n();
   const isFocused = useIsFocused();
-  const views = useDesktopTaskPipViews(remoteSessions);
-  // A recovered draft can now point to a session already present in the list.
-  const sessionsByKey = new Map<string, DesktopTaskPipViewModel>();
-  for (const view of views) {
-    const key = desktopTaskPipTargetKey(view);
-    if (key && !sessionsByKey.has(key)) sessionsByKey.set(key, view);
-  }
-  const sessions = [...sessionsByKey.values()];
 
   const [initialDock] = useState(() => cacheService.getPersist(DOCK_CACHE_KEY));
   const controller = useDockedPanel();
@@ -116,18 +127,17 @@ function DrawerSections({
   onClose(): void;
   sessions: readonly DesktopTaskPipViewModel[];
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const openSheet = use(OpenRemoteSessionSheetContext);
   const { openFileEntry } = useOpenFileEntry();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
   const dateFormatter = useMemo(
     () =>
-      new Intl.DateTimeFormat(locale, {
+      format.dateFormatter({
         day: 'numeric',
         month: 'short',
         year: 'numeric',
       }),
-    [locale],
+    [format],
   );
 
   return (
@@ -179,15 +189,9 @@ function RemoteSessionRow({
   view: DesktopTaskPipViewModel;
   onOpen?: (target: RemoteSessionSheetTarget) => void;
 }) {
-  const { t } = useTranslation();
-  const { state, connectionId, agentId, sessionId, draftId, operationId } = view;
-  const target = connectionId
-    ? sessionId
-      ? { connectionId, agentId, sessionId }
-      : draftId
-        ? { connectionId, agentId, draftId, operationId }
-        : undefined
-    : undefined;
+  const { t } = useI18n();
+  const { state } = view;
+  const target = desktopTaskSheetTarget(view);
   const title = view.title ?? t('desktopDispatch.tool.dispatchTask');
   const status = t(DESKTOP_TASK_PIP_STATUS_KEYS[state]);
   return (
@@ -214,7 +218,7 @@ function ArtifactFileRow({
   dateFormatter: Intl.DateTimeFormat;
   onOpen(file: NonNullable<ReturnType<typeof useResolvedFile>['data']>): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { data, entry: storedEntry, isLoading } = useResolvedFile(fileEntryId);
   const entry = data?.entry ?? storedEntry;
   if (isLoading) return <FilePlaceholder.Row />;

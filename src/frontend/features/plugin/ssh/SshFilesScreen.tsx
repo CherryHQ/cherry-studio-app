@@ -23,7 +23,6 @@ import {
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Fragment, useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { openTemporaryFilePreview } from '@/frontend/appShell/filePreview';
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -31,6 +30,7 @@ import { LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { useBackendModule } from '@/frontend/data';
 import { useFileEntryPages } from '@/frontend/hooks/file';
 import { sshErrorLabel, useSshAction, useSshProfiles } from '@/frontend/hooks/ssh';
+import { useI18n } from '@/frontend/i18n';
 import { filenameExtension, type FileEntry } from '@/shared/data/types/file';
 import {
   SshError,
@@ -46,7 +46,7 @@ import { SshDiagnosticsButton } from './SshDiagnosticsButton';
 export function SshFilesScreen() {
   const { profileId } = useLocalSearchParams<{ profileId: string }>();
   const profiles = useSshProfiles();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const profile = profiles.data?.find((item) => item.id === profileId);
   if (profile) return <RemoteFiles key={profile.revision} profile={profile} />;
   return (
@@ -67,7 +67,7 @@ export function SshFilesScreen() {
 }
 
 function RemoteFiles({ profile }: { profile: SshProfile }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale, format } = useI18n();
   const contentTopInset = useHeaderInset(useHeaderHeight());
 
   const { alert } = useAlert();
@@ -81,9 +81,8 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
   const [error, setError] = useState<unknown>();
   const [progress, setProgress] = useState<SshTransferProgress | null>(null);
   const [pickUpload, setPickUpload] = useState(false);
-  const locale = i18n.resolvedLanguage ?? i18n.language;
-  const number = new Intl.NumberFormat(locale);
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
+  const number = format.numberFormatter();
+  const dateFormatter = format.dateFormatter({
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -366,9 +365,9 @@ function SshUploadPicker({
   onClose: () => void;
   onSelect: (entry: FileEntry, name: string) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const files = useFileEntryPages({ enabled: true });
-  const dateFormatter = new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
+  const dateFormatter = format.dateFormatter({
     day: 'numeric',
     month: 'short',
     year: 'numeric',

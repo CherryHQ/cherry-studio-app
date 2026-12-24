@@ -131,10 +131,13 @@ describe('DesktopSession', () => {
     }
   });
 
-  it('reports an unavailable task catalog without closing an older desktop connection', async () => {
+  it('reports unavailable task catalog or run history without closing an older desktop connection', async () => {
     const channel = fakeChannel({
       'connection.hello': () => ({ ...hello['connection.hello'](), agentFailureVersion: 1 }),
       'agent.tasks.list': () => {
+        throw Object.assign(new Error('Method not found'), { code: -32601 });
+      },
+      'agent.tasks.runs.list': () => {
         throw Object.assign(new Error('Method not found'), { code: -32601 });
       },
       'agent.agents.list': () => ({ items: [], nextCursor: null }),
@@ -142,6 +145,11 @@ describe('DesktopSession', () => {
     const session = await DesktopSession.connect(options({ desktop: channel }));
     try {
       await expect(session.request('agent.tasks.list', {})).rejects.toMatchObject({
+        reason: 'UPGRADE_REQUIRED',
+      });
+      await expect(
+        session.request('agent.tasks.runs.list', { taskId: 'task-1' }),
+      ).rejects.toMatchObject({
         reason: 'UPGRADE_REQUIRED',
       });
       await expect(session.request('agent.agents.list', {})).resolves.toMatchObject({ items: [] });
@@ -152,15 +160,14 @@ describe('DesktopSession', () => {
   });
 
   it('keeps optional Agent capabilities local to each connection', async () => {
-    for (const avatarVersion of [1, undefined, '1']) {
-      const version = typeof avatarVersion === 'number' ? avatarVersion : undefined;
+    for (const version of [1, undefined]) {
       const channel = fakeChannel({
         'connection.hello': () => ({
           ...hello['connection.hello'](),
-          agentAvatarsVersion: avatarVersion,
           ...(version === undefined
             ? {}
             : {
+                agentAvatarsVersion: version,
                 agentMessageSummariesVersion: version,
                 agentInteractionFormsVersion: version,
               }),

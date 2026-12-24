@@ -22,6 +22,10 @@ let mockLastAgentId: string | null = null;
 let mockSessionAgentId: string | undefined;
 let mockSessionId: string | undefined;
 let mockScreenFocused = true;
+let mockSidebarPresence: 'persistent' | 'open' | 'closed' = 'closed';
+let mockAgentAvatarMounts = 0;
+const mockUseIsFocused = jest.fn(() => mockScreenFocused);
+const mockUseOptionalSidebarPresence = jest.fn(() => mockSidebarPresence);
 let mockChatSource: {
   source: 'local' | 'remote' | 'team';
   openLocal: jest.Mock;
@@ -45,12 +49,16 @@ const mockUseConversationAgents = jest.fn((_enabled?: boolean) => ({
 }));
 
 jest.mock('expo-router', () => ({
-  useIsFocused: () => mockScreenFocused,
+  useIsFocused: () => mockUseIsFocused(),
   useLocalSearchParams: () => ({
     agentId: mockAgentId,
     sessionId: mockSessionId,
   }),
   useRouter: () => ({ push: mockPush, replace: mockReplace, setParams: mockSetParams }),
+}));
+
+jest.mock('@/frontend/appShell/sidebar', () => ({
+  useOptionalSidebarPresence: () => mockUseOptionalSidebarPresence(),
 }));
 
 jest.mock('@/frontend/components/AgentEditor', () => ({
@@ -61,7 +69,7 @@ jest.mock('@/frontend/components/AgentEditor', () => ({
 }));
 
 jest.mock('@/frontend/components/Avatar', () => {
-  const { createElement } = jest.requireActual('react');
+  const { createElement, useEffect } = jest.requireActual('react');
   return {
     AgentAvatar: ({
       accessibilityLabel,
@@ -79,8 +87,11 @@ jest.mock('@/frontend/components/Avatar', () => {
       onPress?: () => void;
       testID?: string;
       variant?: string;
-    }) =>
-      createElement(
+    }) => {
+      useEffect(() => {
+        mockAgentAvatarMounts += 1;
+      }, []);
+      return createElement(
         'AgentAvatar',
         {
           accessibilityLabel,
@@ -92,7 +103,8 @@ jest.mock('@/frontend/components/Avatar', () => {
           variant,
         },
         badge,
-      ),
+      );
+    },
   };
 });
 
@@ -257,6 +269,7 @@ describe('MainHeaderAgentLabel', () => {
     mockSessionAgentId = 'agent-1';
     mockSessionId = 'session-1';
     mockScreenFocused = true;
+    mockSidebarPresence = 'closed';
     mockChatSource = null;
     mockTeamOverlay = null;
   });
@@ -408,17 +421,48 @@ describe('MainHeaderAgentLabel', () => {
     ).toHaveLength(1);
   });
 
-  it('pauses MainHeaderAgentLabel mirror animation when its hosting screen loses focus', async () => {
+  it('pauses MainHeaderAgentLabel mirror animation when idle, unfocused, or covered by the drawer', async () => {
     mockScreenFocused = true;
+    mockSidebarPresence = 'closed';
 
     await act(async () => {
       renderer = create(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
     });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(
+      false,
+    );
+
+    await act(async () => {
+      renderer!.update(
+        <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
+      );
+    });
     expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
 
+    mockSidebarPresence = 'open';
+    await act(async () => {
+      renderer!.update(
+        <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
+      );
+    });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(
+      false,
+    );
+
+    mockSidebarPresence = 'persistent';
+    await act(async () => {
+      renderer!.update(
+        <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
+      );
+    });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
+
+    mockSidebarPresence = 'closed';
     mockScreenFocused = false;
     await act(async () => {
-      renderer!.update(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
+      renderer!.update(
+        <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
+      );
     });
     expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(
       false,
@@ -426,9 +470,47 @@ describe('MainHeaderAgentLabel', () => {
 
     mockScreenFocused = true;
     await act(async () => {
-      renderer!.update(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
+      renderer!.update(
+        <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
+      );
     });
     expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
+  });
+
+  it('keeps AgentAvatar mounted across idle and active transitions without idle focus subscriptions', async () => {
+    mockScreenFocused = true;
+    mockSidebarPresence = 'closed';
+    mockAgentAvatarMounts = 0;
+    mockUseIsFocused.mockClear();
+    mockUseOptionalSidebarPresence.mockClear();
+
+    await act(async () => {
+      renderer = create(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="idle" />);
+    });
+    expect(mockAgentAvatarMounts).toBe(1);
+    expect(mockUseIsFocused).not.toHaveBeenCalled();
+    expect(mockUseOptionalSidebarPresence).not.toHaveBeenCalled();
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(
+      false,
+    );
+
+    await act(async () => {
+      renderer!.update(
+        <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
+      );
+    });
+    expect(mockAgentAvatarMounts).toBe(1);
+    expect(mockUseIsFocused).toHaveBeenCalled();
+    expect(mockUseOptionalSidebarPresence).toHaveBeenCalled();
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
+
+    await act(async () => {
+      renderer!.update(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="idle" />);
+    });
+    expect(mockAgentAvatarMounts).toBe(1);
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(
+      false,
+    );
   });
 
   it('merges team agents with search, hides edit actions on cloud rows, distinguishes matching IDs by source, and switches to team chat', async () => {

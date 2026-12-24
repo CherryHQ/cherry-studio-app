@@ -1,12 +1,12 @@
 import { TurnDirectory, useTurnDirectory, useToast } from '@cherrystudio/ui/components';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { SharedValue } from 'react-native-reanimated';
 
 import type { HistoryPosition } from '@/frontend/appShell/conversation/remote';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import type { MessageListHandle } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 
 import type { ChatTurn, ChatTurnNavigator } from '../chatTurns';
 
@@ -33,7 +33,7 @@ export function ChatTurnDirectory({
   scrollToMessage: MessageListHandle['scrollToMessage'];
   turnCount?: number;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
 
   const directory = useTurnDirectory(scrollProgress);
@@ -82,7 +82,7 @@ function ChatTurnDirectoryPanel({
   onClose(): void;
   onSelect(turn: ChatTurn, targetProgress?: number): Promise<void>;
 }) {
-  const { i18n, t } = useTranslation();
+  const { locale, t, format } = useI18n();
   const turns = useInfiniteQuery({
     queryKey: navigator.queryKey,
     initialPageParam: undefined as HistoryPosition | undefined,
@@ -99,10 +99,23 @@ function ChatTurnDirectoryPanel({
   const rows = useMemo(() => {
     const byId = new Map<string, ChatTurn>();
     for (const page of turns.data?.pages ?? []) {
-      for (const item of page.items) if (!byId.has(item.id)) byId.set(item.id, item);
+      for (const item of page.items) {
+        if (byId.has(item.id)) continue;
+        byId.set(
+          item.id,
+          !item.preview && item.scheduledTask
+            ? {
+                ...item,
+                preview: item.scheduledTask.name
+                  ? t('chat.scheduledTaskMarker.named', { task: item.scheduledTask.name })
+                  : t('chat.scheduledTaskMarker.unnamed'),
+              }
+            : item,
+        );
+      }
     }
     return [...byId.values()].toReversed();
-  }, [turns.data?.pages]);
+  }, [t, turns.data?.pages]);
   const { fetchNextPage, hasNextPage, isFetching } = turns;
   const knownTotalCount = turns.data?.pages[0]?.totalCount;
   const totalCount =
@@ -120,14 +133,14 @@ function ChatTurnDirectoryPanel({
   const labels = useMemo(
     () => ({
       loadingLabel: t('chat.history.loading'),
-      locale: i18n.resolvedLanguage,
+      locale,
       moreLabel: t('common.more'),
       noText: t('chat.turns.noText'),
       retryLabel: t('common.retry'),
       rowLabel: (number: string, preview: string) =>
         t(numbersFromLatest ? 'chat.turns.rowFromLatest' : 'chat.turns.row', { number, preview }),
     }),
-    [i18n.resolvedLanguage, numbersFromLatest, t],
+    [locale, numbersFromLatest, t],
   );
   const selectTurn = useCallback(
     (turn: ChatTurn, progress?: number) => {
@@ -144,11 +157,7 @@ function ChatTurnDirectoryPanel({
     <TurnDirectory.Panel
       title={t('chat.turns.title')}
       testID="chat-turn-directory"
-      count={
-        totalCount !== undefined && totalCount > 0
-          ? totalCount.toLocaleString(i18n.resolvedLanguage)
-          : undefined
-      }
+      count={totalCount !== undefined && totalCount > 0 ? format.number(totalCount) : undefined}
       closeLabel={t('common.close')}
       onClose={onClose}
       status={

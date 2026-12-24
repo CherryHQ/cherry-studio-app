@@ -19,7 +19,7 @@ import {
   MediaTypeSchema,
   SafeNameSchema,
 } from '@/shared/data/types/file';
-import type { FileVersionGuard } from '@/shared/data/types/fileLibrary';
+import { fileNameKey, type FileVersionGuard } from '@/shared/data/types/fileLibrary';
 
 import {
   assertLibraryLocation,
@@ -58,10 +58,6 @@ export class FileEntryService {
     return this.hostDbService ?? application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   withWriteTx<TValue>(callback: (tx: Database) => Promise<TValue>): Promise<TValue> {
     return this.dbService.withWriteTx(callback);
   }
@@ -71,7 +67,7 @@ export class FileEntryService {
   }
 
   findTrashedById(id: FileEntryId, deletedAt: number): Promise<FileEntry | null> {
-    return this.findByIdTx(this.db, id, deletedAt);
+    return this.dbService.withReadDb((db) => this.findByIdTx(db, id, deletedAt));
   }
 
   /** `null` requires an active entry; a timestamp requires the same trash incarnation. */
@@ -107,10 +103,12 @@ export class FileEntryService {
       return [];
     }
 
-    const rows = await this.db
-      .select()
-      .from(fileEntryTable)
-      .where(and(inArray(fileEntryTable.id, uniqueIds), isNull(fileEntryTable.deletedAt)));
+    const rows = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(fileEntryTable)
+        .where(and(inArray(fileEntryTable.id, uniqueIds), isNull(fileEntryTable.deletedAt))),
+    );
     return rows.map(rowToFileEntry);
   }
 
@@ -216,15 +214,29 @@ export class FileEntryService {
     const [row] = await tx
       .select({ file: libraryFileTable, entry: fileEntryTable })
       .from(fileEntryTable)
-      .innerJoin(libraryFileTable, eq(fileEntryTable.libraryFileId, libraryFileTable.id))
-      .where(
-        and(
-          eq(fileEntryTable.id, id),
-          isNull(fileEntryTable.deletedAt),
-          isNull(libraryFileTable.deletedAt),
-        ),
-      );
+      .leftJoin(libraryFileTable, eq(fileEntryTable.libraryFileId, libraryFileTable.id))
+      .where(and(eq(fileEntryTable.id, id), isNull(fileEntryTable.deletedAt)));
     if (!row) throw DataApiErrorFactory.notFound('FileEntry', id);
+    if (row.entry.libraryFileId === null) {
+      if (placement.saveToLibrary === true)
+        throw DataApiErrorFactory.conflict(
+          'The file is conversation-only, not in the file library.',
+        );
+      if (placement.baseUpdatedAt !== undefined && row.entry.updatedAt !== placement.baseUpdatedAt)
+        throw DataApiErrorFactory.conflict('The draft changed. Read it again before editing.');
+      if (
+        placement.expectedName !== undefined &&
+        fileNameKey(row.entry.filename) !== fileNameKey(placement.expectedName)
+      )
+        throw DataApiErrorFactory.conflict(
+          'The file was moved or renamed. Read it again before editing.',
+        );
+      return;
+    }
+    if (placement.saveToLibrary === false)
+      throw DataApiErrorFactory.conflict('The file is already saved to the file library.');
+    if (!row.file || row.file.deletedAt !== null)
+      throw DataApiErrorFactory.notFound('FileEntry', id);
     if (row.file.currentEntryId !== id)
       throw DataApiErrorFactory.conflict(
         'The file has a newer version. Read it again before editing.',

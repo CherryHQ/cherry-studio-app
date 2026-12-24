@@ -1,53 +1,93 @@
-import { resetProfileCaches } from '../profileCaches';
+import { resetProfileCaches, resetStorageGenerationCaches } from '../profileCaches';
 
-const mockExistingPaths = new Set([
-  'file:///cache/ModelImages',
-  'file:///cache/ImageEdits',
-  'file:///cache/RemoteAgentAvatars',
-  'file:///cache/mcp-00000000-0000-0000-0000-000000000001',
-  'file:///cache/keep-unrelated',
-]);
-const mockDeletedPaths: string[] = [];
+const mockDirectories = new Set<string>();
+const mockFiles = new Set<string>();
 
-jest.mock('expo-file-system', () => ({
-  Paths: {
-    cache: {
-      uri: 'file:///cache',
-      list: () =>
-        [...mockExistingPaths].map((uri) => ({
-          name: uri.slice('file:///cache/'.length),
-          delete: () => {
-            mockExistingPaths.delete(uri);
-            mockDeletedPaths.push(uri);
-          },
-        })),
-    },
-  },
-  Directory: class {
-    readonly uri: string;
-    constructor(...parts: (string | { uri: string })[]) {
-      this.uri = parts.map((part) => (typeof part === 'string' ? part : part.uri)).join('/');
+jest.mock('expo-file-system', () => {
+  class Directory {
+    readonly name: string;
+    constructor(root: unknown, name: string) {
+      if (root !== cache) throw new Error('Unexpected cleanup outside cache');
+      this.name = name;
     }
     get exists() {
-      return mockExistingPaths.has(this.uri);
+      return mockDirectories.has(this.name);
     }
     delete() {
-      mockExistingPaths.delete(this.uri);
-      mockDeletedPaths.push(this.uri);
+      mockDirectories.delete(this.name);
     }
-  },
-}));
+  }
+  const cache = {
+    list: () => [
+      ...Array.from(mockDirectories, (name) => new Directory(cache, name)),
+      ...Array.from(mockFiles, (name) => ({ name, delete: () => mockFiles.delete(name) })),
+    ],
+  };
+  return { Directory, Paths: { cache } };
+});
 
-describe('resetProfileCaches', () => {
-  test('cleans image and remote avatar files alongside other disposable profile caches', () => {
-    resetProfileCaches();
+const id = '8a1f4e9c-2b7d-4c1a-9e3f-1d2c3b4a5f60';
+const unrelated = ['keep-unrelated', 'app-updates', 'ssh'];
+const profileOnly = [
+  'ModelImages',
+  'ImageEdits',
+  'RemoteAgentAvatars',
+  'FilePreviews',
+  'SshTransfers',
+  'SshPreviews',
+  'TextExports',
+  'backups',
+  `backup-schema-${id}`,
+  `deepseek-import-${id}`,
+];
+const derived = [
+  'mcp-tool-catalog',
+  'DeepseekFiles',
+  'FileExports',
+  'DocumentExport',
+  'WecomFiles',
+];
 
-    expect(mockDeletedPaths).toEqual([
-      'file:///cache/RemoteAgentAvatars',
-      'file:///cache/ImageEdits',
-      'file:///cache/ModelImages',
-      'file:///cache/mcp-00000000-0000-0000-0000-000000000001',
-    ]);
-    expect(mockExistingPaths.has('file:///cache/keep-unrelated')).toBe(true);
-  });
+beforeEach(() => {
+  mockDirectories.clear();
+  mockFiles.clear();
+  for (const name of [...unrelated, ...profileOnly, ...derived]) mockDirectories.add(name);
+});
+
+test('clears only owned directories and exact temporary names when the profile changes', () => {
+  const otherId = 'fab59f9c-d5b1-4ebc-be2a-395060b21f8b';
+  const keepFiles = [
+    `deepseek-import-${otherId}`,
+    `deepseek-speech-${id}.wav.bak`,
+    `deepseek-asr-${id}.mp3`,
+    `other-deepseek-asr-${id}.wav`,
+    `deepseek-asr-${'a'.repeat(36)}.wav`,
+    'deepseek-speech-recording.wav',
+  ];
+  const keepDirectories = [
+    ...unrelated,
+    'deepseek-import-documents',
+    `deepseek-import-${id}-copy`,
+    `deepseek-import-${'-'.repeat(36)}`,
+    `deepseek-asr-${otherId}.wav`,
+  ];
+  for (const name of keepDirectories) mockDirectories.add(name);
+  for (const name of keepFiles) mockFiles.add(name);
+  mockFiles.add('mcp-00000000-0000-0000-0000-000000000001');
+  mockFiles.add(`deepseek-asr-${id}.wav`);
+  mockFiles.add(`deepseek-speech-${id.toUpperCase()}.wav`);
+
+  resetProfileCaches();
+
+  expect(mockDirectories).toEqual(new Set(keepDirectories));
+  expect(mockFiles).toEqual(new Set(keepFiles));
+});
+
+test('resets generation-derived results without sweeping backup work or unrelated caches', () => {
+  mockFiles.add(`deepseek-speech-${id}.wav`);
+
+  resetStorageGenerationCaches();
+
+  expect(mockDirectories).toEqual(new Set([...unrelated, ...profileOnly]));
+  expect(mockFiles).toEqual(new Set([`deepseek-speech-${id}.wav`]));
 });

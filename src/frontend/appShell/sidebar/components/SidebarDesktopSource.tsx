@@ -1,16 +1,17 @@
 import { Drawer, type RenderDrawerViewport, ContentState } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+import { memo, type ReactNode, useMemo } from 'react';
 
 import {
   ConversationSourceBoundary,
   useConversationSourceState,
 } from '@/frontend/appShell/conversation';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
+import { useI18n } from '@/frontend/i18n';
 
-export function SidebarDesktopSource({
+export const SidebarDesktopSource = memo(function SidebarDesktopSource({
   header,
   navigationRow,
   renderViewport,
@@ -23,14 +24,23 @@ export function SidebarDesktopSource({
   renderViewport: RenderDrawerViewport;
   children: (header: ReactNode) => ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { remoteTarget } = useChatSource();
   const { connections, isLoading: isLoadingDevices } = useDesktopConnections();
   const connectionId = remoteTarget.connectionId;
   const isSelectingDevice =
     isLoadingDevices || connections.some((connection) => connection.status === 'paired');
-  const selected = connections.find((connection) => connection.id === connectionId);
+  const selectedName = connections.find((connection) => connection.id === connectionId)?.name ?? '';
+  const remoteHeader = useMemo(
+    () => (
+      <RemoteSidebarHeader
+        header={header}
+        status={<RemoteConnectionStatus name={selectedName} />}
+      />
+    ),
+    [header, selectedName],
+  );
   const loading = showLoading ? (
     <Drawer.Inset role="loading">
       <ContentState.Loading title={t('remoteAgent.loading')} />
@@ -60,12 +70,7 @@ export function SidebarDesktopSource({
         )
       }
     >
-      {children(
-        <RemoteSidebarHeader
-          header={header}
-          status={<RemoteConnectionStatus name={selected?.name ?? ''} />}
-        />,
-      )}
+      {children(remoteHeader)}
     </ConversationSourceBoundary>
   ) : (
     fallback(
@@ -78,14 +83,14 @@ export function SidebarDesktopSource({
             description={t('settings.deviceConnections.emptyDescription')}
             primaryAction={{
               children: t('settings.deviceConnections.scan.action'),
-              onPress: () => router.push('/settings/device-connections/scan'),
+              onPress: () => router.push(destinations.scan()),
             }}
           />
         </Drawer.Inset>
       ),
     )
   );
-}
+});
 
 function RemoteSidebarHeader({ header, status }: { header: ReactNode; status?: ReactNode }) {
   return (
@@ -96,7 +101,7 @@ function RemoteSidebarHeader({ header, status }: { header: ReactNode; status?: R
 }
 
 function RemoteConnectionStatus({ name }: { name: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { availability } = useConversationSourceState();
   return availability.state === 'enabled' ? (
     <Drawer.Status

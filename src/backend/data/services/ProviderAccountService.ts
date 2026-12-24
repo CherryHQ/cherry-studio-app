@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 
+import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
 import { userProviderTable } from '@/backend/data/db/schemas';
 import { ProviderAccountError } from '@/shared/contracts';
@@ -12,13 +13,14 @@ export class ProviderAccountService {
   constructor(private readonly db: DbService) {}
 
   async get(providerId: string) {
-    const [row] = await this.db
-      .getDb()
-      .select()
-      .from(userProviderTable)
-      .where(eq(userProviderTable.providerId, providerId))
-      .limit(1);
-    if (!row) throw new ProviderAccountError('configuration');
+    const [row] = await this.db.withReadDb((db) =>
+      db
+        .select()
+        .from(userProviderTable)
+        .where(eq(userProviderTable.providerId, providerId))
+        .limit(1),
+    );
+    if (!row) throw new ProviderAccountError('configuration', { detail: 'provider_not_found' });
     return {
       id: row.providerId,
       presetProviderId: row.presetProviderId ?? undefined,
@@ -33,7 +35,7 @@ export class ProviderAccountService {
     previousKeys: ApiKeyEntry[],
     nextKeys: ApiKeyEntry[],
   ) {
-    return this.db.withWriteTx(async (tx) => {
+    const saved = await this.db.withWriteTx(async (tx) => {
       const identity = and(
         eq(userProviderTable.providerId, providerId),
         eq(userProviderTable.createdAt, createdAt),
@@ -51,6 +53,13 @@ export class ProviderAccountService {
       await tx.update(userProviderTable).set({ apiKeys: keys }).where(identity);
       return true;
     });
+
+    // Remote revocation can outlive the editor. Publish as soon as the local keys commit.
+    if (saved) {
+      const detail = `/providers/${providerId}`;
+      publishDataApiChanges(['/providers', '/providers/page', detail, `${detail}/api-keys`]);
+    }
+    return saved;
   }
 }
 

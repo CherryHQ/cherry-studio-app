@@ -1,5 +1,6 @@
 import { NavigationDock } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { canPinTab, resolveDockPopoverActions } from './dockTabs';
 import {
@@ -9,7 +10,7 @@ import {
   useNavigationShellInteraction,
 } from './state';
 
-/** Floating capsule action bar shown after a 350ms long-press on 「更多」 cards or dock middle tabs. */
+/** Anchored action menu shown after a 350ms long-press on 「更多」 cards or dock middle tabs. */
 export function NavPinPopover() {
   const { popover } = useNavigationShellInteraction();
   if (!popover) return null;
@@ -17,7 +18,7 @@ export function NavPinPopover() {
 }
 
 function NavPinPopoverContent({ popover }: { popover: NavPinPopoverState }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { pinnedTabs } = useNavigationShell();
   const { closePinPopover, pinTabToDock, reorderMiddleTab, unpinTabFromDock } =
     useNavigationShellActions();

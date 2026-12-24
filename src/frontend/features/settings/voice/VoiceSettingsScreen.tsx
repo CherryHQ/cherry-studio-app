@@ -1,9 +1,10 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import { useBackendModule, usePreference } from '@/frontend/data';
+import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
+import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
+import { useI18n } from '@/frontend/i18n';
 import { VOICE_ENGINE_PREFERENCE, type VoiceCapability } from '@/shared/contracts/voice';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -17,7 +18,7 @@ function useEffectiveEngine(capability: VoiceCapability) {
   const voice = useBackendModule('voice');
   const [selected] = usePreference(VOICE_ENGINE_PREFERENCE[capability]);
   return useQuery({
-    queryKey: ['voice', 'effective-engine', capability, selected],
+    queryKey: queryKeys.voice.effectiveEngine(capability, selected),
     queryFn: ({ signal }) => voice.getEffectiveEngine(capability, { signal }),
     // Keep the current engine's controls until the new choice resolves instead of blanking them.
     placeholderData: keepPreviousData,
@@ -26,12 +27,12 @@ function useEffectiveEngine(capability: VoiceCapability) {
 
 /** Keep each engine's controls beside its corresponding capability. */
 export default function VoiceSettingsScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   // Installed system services and voices can change while the user is in device settings.
   useFocusEffect(
     useCallback(() => {
-      void queryClient.invalidateQueries({ queryKey: ['voice'] });
+      void refreshVoiceQueries(queryClient);
     }, [queryClient]),
   );
   const dictationEngine = useEffectiveEngine('dictation');

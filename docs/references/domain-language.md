@@ -141,7 +141,8 @@ An external search/fetch provider configured by web-search preferences and execu
 _Avoid_: Provider-Native Web Search
 
 **CherryAI Signature**:
-The request signing data added to CherryAI chat completion requests.
+The [Cloud request signature](../../src/backend/services/cloud/README.md#session-and-transport)
+for the current guest or member session. Cloud signs the final inference bytes for the selected model.
 _Avoid_: OAuth token, API key rotation
 
 ### Runtime And UI

@@ -11,9 +11,9 @@ import { Inline } from '@cherrystudio/ui/layout';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import { ThemeMode } from '@/shared/data/preference';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -21,13 +21,14 @@ import { useSettingPreferences } from '../hooks/useSettingPreferences';
 import { FONT_SIZE_STEP_LABEL_KEYS } from '../utils/fontSizeOptions';
 import { AutoCollapseProcessSetting } from './components/AutoCollapseProcessSetting';
 import { EnterToSendSetting } from './components/EnterToSendSetting';
+import { HapticsSetting } from './components/HapticsSetting';
 import { MultiModelCardsSetting } from './components/MultiModelCardsSetting';
 import { SessionBranchTreeSetting } from './components/SessionBranchTreeSetting';
 
 const themeModes = [ThemeMode.system, ThemeMode.light, ThemeMode.dark] as const;
 
 export default function AppearanceSettingsScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const router = useRouter();
   const [isLanguagePickerOpen, setIsLanguagePickerOpen] = useState(false);
@@ -129,6 +130,7 @@ export default function AppearanceSettingsScreen() {
             value={isWatermarkEnabled}
           />
           <EnterToSendSetting />
+          <HapticsSetting />
           <Section.SwitchItem
             label={t('settings.keepScreenOn.title')}
             onValueChange={changeKeepScreenOn}

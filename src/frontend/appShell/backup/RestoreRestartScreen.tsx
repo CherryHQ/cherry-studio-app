@@ -1,17 +1,17 @@
 import { Typography } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { useStartupReadyAfterFrames } from '@/frontend/appShell/startup';
+import { useI18n } from '@/frontend/i18n';
 
 import { getBackupStorage } from '../../../../modules/backup-storage';
 
 const RESTART_FALLBACK_MS = 5000;
 
 export function RestoreRestartScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const reportReady = useStartupReadyAfterFrames();
   const [native] = useState(() => (Platform.OS === 'android' ? getBackupStorage() : null));
   const [showManual, setShowManual] = useState(!native?.restartAfterRestore);

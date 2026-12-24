@@ -24,6 +24,7 @@ export function SidebarProfileButton({ disabled }: SidebarProfileButtonProps) {
       subscribeTestID="sidebar-account-menu-subscribe"
       testID="sidebar-account-menu"
       triggerVariant="dock"
+      usageTestID="sidebar-account-menu-usage"
     />
   );
 }

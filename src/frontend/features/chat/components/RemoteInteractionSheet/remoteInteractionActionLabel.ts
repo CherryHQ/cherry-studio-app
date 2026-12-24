@@ -1,5 +1,4 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate } from '@/frontend/i18n';
 import type { InteractionAction, InteractionActionLabelKey } from '@/shared/contracts/interaction';
 
 const actionLabels = {
@@ -20,16 +19,15 @@ const actionLabels = {
   decline: 'remoteAgent.form.action.decline',
 } as const satisfies Record<InteractionActionLabelKey, string>;
 
-export function remoteInteractionActionLabel(action: InteractionAction, t: TFunction): string {
+export function remoteInteractionActionLabel(action: InteractionAction, t: Translate): string {
   if (!action.labelKey || !Object.hasOwn(actionLabels, action.labelKey)) return action.label;
-  if (action.labelKey === 'allow_always_target' && !action.labelParams?.target) return action.label;
-  if (
-    (action.labelKey === 'allow_always_host' || action.labelKey === 'deny_always_host') &&
-    !action.labelParams?.host
-  )
-    return action.label;
-  return t(actionLabels[action.labelKey], {
-    defaultValue: action.label,
-    replace: action.labelParams,
-  });
+  const defaultValue = action.label;
+  const { target, host } = action.labelParams ?? {};
+  if (action.labelKey === 'allow_always_target') {
+    return target ? t(actionLabels[action.labelKey], { target, defaultValue }) : action.label;
+  }
+  if (action.labelKey === 'allow_always_host' || action.labelKey === 'deny_always_host') {
+    return host ? t(actionLabels[action.labelKey], { host, defaultValue }) : action.label;
+  }
+  return t(actionLabels[action.labelKey], { defaultValue });
 }

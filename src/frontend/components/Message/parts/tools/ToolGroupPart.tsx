@@ -3,14 +3,15 @@ import WrenchIcon from '@cherrystudio/app-icons/icons/wrench';
 import { MessagePart } from '@cherrystudio/ui/components';
 import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
 import { getToolActivityTitle } from './toolActivityTitle';
 import {
   deriveToolGroupSummary,
+  getBuiltInToolLookupName,
   getToolDisplayState,
   getToolName,
   hasFileWriteIssue,
@@ -31,7 +32,7 @@ type ToolGroupPartProps = {
 };
 
 function getPreparationStatusKey(part: ToolMessagePart) {
-  const name = getToolName(part);
+  const name = getBuiltInToolLookupName(part) ?? getToolName(part);
   if (part.state === 'input-streaming') {
     if (name === 'write_file') return 'chat.builtinTool.file.generating';
     return ['codemode', 'run_js', 'run_office_script'].includes(name)
@@ -53,7 +54,7 @@ export const ToolGroupPart = memo(
     onExpandedChange,
     tools,
   }: ToolGroupPartProps) {
-    const { t } = useTranslation();
+    const { t } = useI18n();
     const getTitle = useToolTitle();
     const handleDisclosureToggle = useMessageListDisclosureToggle();
     const summary = deriveToolGroupSummary(tools);
@@ -93,7 +94,11 @@ export const ToolGroupPart = memo(
             ? titles[0]
             : t('chat.toolGroup.activity');
     }
-    const toolName = nested?.name ?? (visibleTool ? getToolName(visibleTool) : undefined);
+    const toolName =
+      nested?.name ??
+      (visibleTool
+        ? (getBuiltInToolLookupName(visibleTool) ?? getToolName(visibleTool))
+        : undefined);
     const preparationKey =
       activeTool && !showThinking && !nested ? getPreparationStatusKey(activeTool) : undefined;
     const liveStatusText = summary.approvalCount

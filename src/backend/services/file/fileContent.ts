@@ -71,6 +71,7 @@ const createTextEntryInputSchema = z.strictObject({
   workspaceFolderId: z.uuid().nullable().optional(),
   baseUpdatedAt: z.int().nonnegative().optional(),
   expectedName: SafeNameSchema.optional(),
+  saveToLibrary: z.boolean().optional(),
   data: z.string(),
   mediaType: MediaTypeSchema,
   name: SafeNameSchema,

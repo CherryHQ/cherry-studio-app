@@ -1,10 +1,10 @@
-import type { TFunction } from 'i18next';
+import type { Translate } from '@/frontend/i18n';
 
 export type PaintingAnnotation = { id: number; x: number; y: number; text: string };
 
 /** Coordinates describe the original image, never the viewport or a requested output frame. */
 export function preparePaintingAnnotationPrompts(
-  t: TFunction,
+  t: Translate,
   prompt: string,
   annotations: readonly PaintingAnnotation[],
 ) {

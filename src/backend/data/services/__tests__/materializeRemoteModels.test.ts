@@ -11,8 +11,12 @@ import {
 } from '@/backend/data/services/ProviderRegistryService';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
+import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 
 jest.mock('@/backend/data/services/ProviderRegistryService', () => ({
+  enforceDisallowedChatImageInput: jest.requireActual(
+    '@/backend/data/services/ProviderRegistryService',
+  ).enforceDisallowedChatImageInput,
   mergePresetModel: jest.fn(),
   providerRegistryService: { lookupModel: jest.fn() },
 }));
@@ -137,4 +141,36 @@ describe('materializeRemoteModels', () => {
       ]);
     },
   );
+
+  it('keeps empty capabilities when registry override specifies force: []', () => {
+    jest.mocked(providerRegistryService.lookupModel).mockReturnValue({
+      presetModel: {
+        capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+        id: 'restricted',
+        metadata: {},
+        name: 'Restricted',
+      },
+      reasoningProfile,
+      registryOverride: {
+        capabilities: { force: [] },
+        modelId: 'restricted',
+        providerId: 'cherryin',
+      },
+    });
+    jest.mocked(mergePresetModel).mockReturnValue({
+      capabilities: [],
+      name: 'Restricted',
+    } as unknown as Model);
+
+    const [materialized] = materializeRemoteModels(provider, [
+      {
+        capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+        inputModalities: ['text', 'image'],
+        modelId: 'restricted',
+      },
+    ]);
+    expect(materialized.capabilities).toEqual([]);
+    expect(materialized.inputModalities).toEqual(['text']);
+    expect(supportsChatImageInput(materialized)).toBe(false);
+  });
 });

@@ -1,12 +1,12 @@
 import { Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { useMcpIcon } from '@/frontend/hooks/mcp/useMcpIcon';
 import { useMcpServerRuntimeSummaries, useMcpServersApi } from '@/frontend/hooks/mcp/useMcpServers';
+import { useI18n } from '@/frontend/i18n';
 import type { McpServerRuntimeSummary } from '@/shared/contracts';
 import { managedResourcePolicy } from '@/shared/data/managedPolicy';
 import type { McpServer } from '@/shared/data/types/mcpServer';
@@ -18,7 +18,7 @@ import { PluginRow } from './PluginRow';
  * Built-in servers are listed as plugins.
  */
 export function McpServerGroup() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const mcpIcon = useMcpIcon();
   const { servers: allServers } = useMcpServersApi();
@@ -28,10 +28,10 @@ export function McpServerGroup() {
   );
   const { summaries } = useMcpServerRuntimeSummaries(servers);
   const openServer = (serverId: string) =>
-    router.push({ pathname: '/mcp/[serverId]', params: { serverId } });
+    router.push({ pathname: '/plugins/mcp/[serverId]', params: { serverId } });
 
   return (
-    <Section testID="plugins-mcp">
+    <Section testID="plugins-mcp" title={t('plugins.mcp.title')}>
       {servers.map((server) => {
         const summary = summaries[server.id];
         const status = getServerStatus(server, summary);

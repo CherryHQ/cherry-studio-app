@@ -531,7 +531,7 @@ export class BackgroundReplyRuntime extends BaseService implements BackgroundRep
   private beginReplyDestination(record: TurnRecord): void {
     const notifications = this.environment.replyNotifications;
     notifications?.dismissDestination(record.deepLinkUrl);
-    notifications?.requestPermissionOnce();
+    void notifications?.requestPermissionOnce(() => !this.disposed && this.turns.size > 0);
   }
 
   private async notifyReplyFinished(

@@ -33,7 +33,9 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@/frontend/components/Selection', () =>
   jest.requireActual('@/frontend/components/Selection/selection'),
 );
-jest.mock('@/frontend/data', () => ({ useMutation: () => ({ trigger: mockDelete }) }));
+jest.mock('@/frontend/data/hooks/useDataApi', () => ({
+  useMutation: () => ({ trigger: mockDelete }),
+}));
 jest.mock('@/frontend/components/ModelPicker', () => ({
   MODEL_SETTING_KINDS: ['default', 'translate', 'painting', 'naming'],
   MODEL_SETTING_KIND_TITLE_KEYS: { default: 'Default', naming: 'Naming' },
@@ -46,15 +48,12 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
     },
   }),
 }));
-jest.mock('@/frontend/data/providers/refreshProviderModelQueries', () => ({
-  refreshProviderModelQueries: async () => undefined,
-}));
 
 describe('model management deletion', () => {
   let renderer: ReactTestRenderer;
   let management: ReturnType<typeof useProviderModelManagement>;
   function Probe() {
-    management = useProviderModelManagement('provider', models, models);
+    management = useProviderModelManagement(models, models);
     return null;
   }
   beforeEach(() => {

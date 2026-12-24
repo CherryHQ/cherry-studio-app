@@ -1,14 +1,19 @@
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import { countWebSources, enrichWebSources, parseWebSources } from '../webSource';
 import { WebSourceCard } from '../WebSourceCard';
 import { type MessageWebSearchStore, useMessageWebSearchSnapshot } from './MessageWebSearchContext';
-import { getToolName, getToolStatusTone, isRecord, type ToolMessagePart } from './toolPartState';
+import {
+  getBuiltInToolLookupName,
+  getToolStatusTone,
+  isRecord,
+  type ToolMessagePart,
+} from './toolPartState';
 
 type WebSearchSource = {
   messageParts?: readonly CherryMessagePart[];
@@ -20,7 +25,7 @@ export function WebSearchToolPart({
   part,
   store,
 }: WebSearchSource & { part: ToolMessagePart }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const output = part.state === 'output-available' ? part.output : undefined;
   const resultCount = useMemo(() => countWebSources(output), [output]);
   const outputError =
@@ -33,7 +38,7 @@ export function WebSearchToolPart({
     outputError !== undefined
       ? t('chat.tool.callError')
       : getWebSearchStatusText(part, resultCount, t);
-  const isFetch = getToolName(part) === 'web_fetch';
+  const isFetch = getBuiltInToolLookupName(part) === 'web_fetch';
   const actionTitle = t(isFetch ? 'chat.builtinTool.web.fetch' : 'chat.builtinTool.web.search');
   const detailTitle =
     resultCount > 0
@@ -98,7 +103,7 @@ export function WebSearchToolContent({
   error?: string;
   emptyText: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return error !== undefined ? (
     <MessageDetailText tone="danger" title={t('chat.tool.error')} value={error} />
   ) : results.length === 0 ? (
@@ -108,11 +113,7 @@ export function WebSearchToolContent({
   );
 }
 
-function getWebSearchStatusText(
-  part: ToolMessagePart,
-  resultCount: number,
-  t: ReturnType<typeof useTranslation>['t'],
-) {
+function getWebSearchStatusText(part: ToolMessagePart, resultCount: number, t: Translate) {
   if (part.state === 'output-available') {
     return resultCount === 0
       ? t('chat.webSearch.noResults')
@@ -136,6 +137,8 @@ function getWebSearchStatusText(
   }
 
   return t(
-    getToolName(part) === 'web_fetch' ? 'chat.webSearch.fetching' : 'chat.webSearch.searching',
+    getBuiltInToolLookupName(part) === 'web_fetch'
+      ? 'chat.webSearch.fetching'
+      : 'chat.webSearch.searching',
   );
 }

@@ -2,10 +2,10 @@ import { ContentState, Spinner, SurfaceStatusBar } from '@cherrystudio/ui/compon
 import { ContentStack, StateRegion, PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { usePainting } from '@/frontend/data/paintings/usePaintings';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { PaintingBoardWorkspace } from './components/PaintingBoardWorkspace';
@@ -17,7 +17,7 @@ import { PaintingBoardWorkspace } from './components/PaintingBoardWorkspace';
  * choosing one of its images; neither starts a new board.
  */
 export function PaintingScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   // Screen-scoped rather than `router.setParams`: the receipt can land after
   // the user has already navigated away, and the router's version would write

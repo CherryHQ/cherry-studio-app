@@ -1,4 +1,3 @@
-import { RemoteAgentError } from '../RemoteAgentError';
 import { RemoteReadCoordinator } from '../RemoteReadCoordinator';
 import { RemoteTaskCatalog } from '../RemoteTaskCatalog';
 
@@ -13,14 +12,16 @@ const session = {
   historyRevision: '1',
 };
 
-it('projects task metadata without exposing task configuration or conversation commands', async () => {
+it('projects task metadata including status and nextRunAt without exposing prompt configuration', async () => {
   const request = jest.fn(async () => ({
     items: [
       {
         taskId: 'task',
         agentId: 'a',
         name: 'Daily',
+        status: 'paused',
         trigger: { kind: 'interval', ms: 60_000, anchor: 'createdAt' },
+        nextRunAt: '2026-12-18T01:00:00.000Z',
         prompt: 'Private task configuration',
       },
     ],
@@ -29,10 +30,154 @@ it('projects task metadata without exposing task configuration or conversation c
   const catalog = new RemoteTaskCatalog(new RemoteReadCoordinator(), request as never);
   const caller = signal();
   expect(await catalog.list('current', caller)).toEqual({
-    items: [{ id: 'task', agentId: 'a', name: 'Daily', trigger: { kind: 'interval', ms: 60_000 } }],
+    items: [
+      {
+        id: 'task',
+        agentId: 'a',
+        name: 'Daily',
+        status: 'paused',
+        trigger: { kind: 'interval', ms: 60_000 },
+        nextRunAt: '2026-12-18T01:00:00.000Z',
+      },
+    ],
     next: 'next',
   });
   expect(request).toHaveBeenCalledWith('agent.tasks.list', { cursor: 'current' }, caller);
+});
+
+it('projects task runs across queued, running, completed, skipped, failed, and cancelled states', async () => {
+  const request = jest.fn(async () => ({
+    items: [
+      {
+        runId: 'run-queued',
+        taskId: 'task',
+        status: 'queued',
+        createdAt: '2026-12-17T08:00:00.000Z',
+        scheduledAt: '2026-12-17T08:00:00.000Z',
+        startedAt: null,
+        cancelRequested: false,
+        summary: null,
+        resultLocation: { kind: 'none' },
+      },
+      {
+        runId: 'run-running',
+        taskId: 'task',
+        status: 'running',
+        createdAt: '2026-12-17T07:00:00.000Z',
+        scheduledAt: '2026-12-17T07:00:00.000Z',
+        startedAt: '2026-12-17T07:00:01.000Z',
+        cancelRequested: true,
+        summary: null,
+        resultLocation: { kind: 'none' },
+      },
+      {
+        runId: 'run-completed',
+        taskId: 'task',
+        status: 'completed',
+        outcome: 'executed',
+        createdAt: '2026-12-17T06:00:00.000Z',
+        scheduledAt: '2026-12-17T06:00:00.000Z',
+        startedAt: '2026-12-17T06:00:01.000Z',
+        finishedAt: '2026-12-17T06:00:12.000Z',
+        summary: 'Sent morning summary',
+        resultLocation: { kind: 'session', sessionId: 'report-session' },
+      },
+      {
+        runId: 'run-skipped',
+        taskId: 'task',
+        status: 'completed',
+        outcome: 'skipped',
+        createdAt: '2026-12-17T05:00:00.000Z',
+        scheduledAt: '2026-12-17T05:00:00.000Z',
+        startedAt: null,
+        finishedAt: '2026-12-17T05:00:00.000Z',
+        summary: 'Previous run still in flight',
+        resultLocation: { kind: 'none' },
+      },
+      {
+        runId: 'run-failed',
+        taskId: 'task',
+        status: 'failed',
+        createdAt: '2026-12-17T04:00:00.000Z',
+        scheduledAt: '2026-12-17T04:00:00.000Z',
+        startedAt: '2026-12-17T04:00:01.000Z',
+        finishedAt: '2026-12-17T04:01:00.000Z',
+        summary: null,
+        failure: { message: 'Provider timed out', retryable: true },
+        resultLocation: { kind: 'unavailable' },
+      },
+      {
+        runId: 'run-cancelled',
+        taskId: 'task',
+        status: 'cancelled',
+        createdAt: '2026-12-17T03:00:00.000Z',
+        scheduledAt: '2026-12-17T03:00:00.000Z',
+        startedAt: '2026-12-17T03:00:01.000Z',
+        finishedAt: '2026-12-17T03:00:05.000Z',
+        summary: null,
+        resultLocation: { kind: 'none' },
+      },
+    ],
+    nextCursor: 'runs-next',
+  }));
+  const catalog = new RemoteTaskCatalog(new RemoteReadCoordinator(), request as never);
+  const caller = signal();
+  expect(await catalog.listRuns('task', 'cursor-1', caller)).toEqual({
+    items: [
+      {
+        id: 'run-queued',
+        status: 'queued',
+        scheduledAt: '2026-12-17T08:00:00.000Z',
+        startedAt: null,
+        summary: null,
+      },
+      {
+        id: 'run-running',
+        status: 'running',
+        cancelRequested: true,
+        scheduledAt: '2026-12-17T07:00:00.000Z',
+        startedAt: '2026-12-17T07:00:01.000Z',
+        summary: null,
+      },
+      {
+        id: 'run-completed',
+        status: 'completed',
+        scheduledAt: '2026-12-17T06:00:00.000Z',
+        startedAt: '2026-12-17T06:00:01.000Z',
+        summary: 'Sent morning summary',
+        resultSessionId: 'report-session',
+      },
+      {
+        id: 'run-skipped',
+        status: 'skipped',
+        scheduledAt: '2026-12-17T05:00:00.000Z',
+        startedAt: null,
+        summary: 'Previous run still in flight',
+      },
+      {
+        id: 'run-failed',
+        status: 'failed',
+        scheduledAt: '2026-12-17T04:00:00.000Z',
+        startedAt: '2026-12-17T04:00:01.000Z',
+        summary: null,
+        failureMessage: 'Provider timed out',
+        resultUnavailable: true,
+      },
+      {
+        id: 'run-cancelled',
+        status: 'cancelled',
+        scheduledAt: '2026-12-17T03:00:00.000Z',
+        startedAt: '2026-12-17T03:00:01.000Z',
+        summary: null,
+      },
+    ],
+    next: 'runs-next',
+  });
+  expect(request).toHaveBeenCalledWith(
+    'agent.tasks.runs.list',
+    { taskId: 'task', cursor: 'cursor-1' },
+    caller,
+  );
 });
 
 it('queues expanded task groups within the same read budget as other source reads', async () => {
@@ -70,7 +215,7 @@ it('queues expanded task groups within the same read budget as other source read
   expect(peak).toBe(2);
 });
 
-it.each(['tasks', 'task sessions', 'membership'] as const)(
+it.each(['tasks', 'task sessions', 'task runs'] as const)(
   'cancels queued %s reads before they reach the desktop',
   async (kind) => {
     const reads = new RemoteReadCoordinator(1);
@@ -78,7 +223,7 @@ it.each(['tasks', 'task sessions', 'membership'] as const)(
     const busy = reads.run(signal(), () => new Promise<void>((resolve) => (release = resolve)));
     await tick();
     const request = jest.fn(async (method: string) => ({
-      items: method === 'agent.tasks.list' ? [] : [session],
+      items: method === 'agent.sessions.list' ? [session] : [],
       nextCursor: null,
     }));
     const catalog = new RemoteTaskCatalog(reads, request as never);
@@ -88,7 +233,7 @@ it.each(['tasks', 'task sessions', 'membership'] as const)(
         ? catalog.list(undefined, controller.signal)
         : kind === 'task sessions'
           ? catalog.listSessions('task', undefined, controller.signal)
-          : catalog.readSession('task', 's', controller.signal);
+          : catalog.listRuns('task', undefined, controller.signal);
     await tick();
     expect(request).not.toHaveBeenCalled();
     controller.abort();
@@ -102,101 +247,3 @@ it.each(['tasks', 'task sessions', 'membership'] as const)(
     expect(request).toHaveBeenCalledTimes(1);
   },
 );
-
-it('opens only conversations found in the selected task, including later pages', async () => {
-  const request = jest.fn(async (_method: string, params: Record<string, string>) =>
-    params.cursor ? { items: [session], nextCursor: null } : { items: [], nextCursor: 'next' },
-  );
-  const catalog = new RemoteTaskCatalog(new RemoteReadCoordinator(), request as never);
-  const caller = signal();
-  await expect(catalog.readSession('task', 's', caller)).resolves.toMatchObject({ id: 's' });
-  await expect(catalog.readSession('task', 'foreign-session', caller)).rejects.toMatchObject({
-    code: 'NOT_FOUND',
-  });
-  expect(
-    request.mock.calls.every(
-      ([method, params]) => method === 'agent.sessions.list' && params.taskId === 'task',
-    ),
-  ).toBe(true);
-});
-
-it('rejects a repeated task-session cursor instead of looping indefinitely', async () => {
-  const request = jest.fn(async () => ({ items: [], nextCursor: 'repeated' }));
-  const catalog = new RemoteTaskCatalog(new RemoteReadCoordinator(), request as never);
-  await expect(catalog.readSession('task', 'missing', signal())).rejects.toMatchObject({
-    code: 'PROTOCOL_ERROR',
-  });
-  expect(request).toHaveBeenCalledTimes(2);
-});
-
-it('identifies fresh and reused task conversations across both cursor lists without run records', async () => {
-  const request = jest.fn(async (method: string, params: Record<string, string>) => {
-    if (method === 'agent.tasks.list')
-      return params.cursor
-        ? { items: [{ taskId: 'second', agentId: 'a' }], nextCursor: null }
-        : { items: [{ taskId: 'first', agentId: 'a' }], nextCursor: 'more-tasks' };
-    expect(params.agentId).toBe('a');
-    return params.taskId === 'first'
-      ? params.cursor
-        ? { items: [{ sessionId: 'reused', agentId: 'a' }], nextCursor: null }
-        : { items: [{ sessionId: 'fresh', agentId: 'a' }], nextCursor: 'more-sessions' }
-      : { items: [{ sessionId: 'another', agentId: 'a' }], nextCursor: null };
-  });
-  const catalog = new RemoteTaskCatalog(new RemoteReadCoordinator(), request as never);
-  const result = await catalog.identify('a', ['fresh', 'reused', 'ordinary'], signal());
-  expect([...result]).toEqual([
-    ['fresh', 'first'],
-    ['reused', 'first'],
-    ['another', 'second'],
-  ]);
-  expect(result.has('ordinary')).toBe(false);
-});
-
-it('reuses a known catalog but resolves a newly created result before the metadata cache expires', async () => {
-  const ids = ['existing'];
-  const request = jest.fn(async (method: string) =>
-    method === 'agent.tasks.list'
-      ? { items: [{ taskId: 'task', agentId: 'a' }], nextCursor: null }
-      : { items: ids.map((sessionId) => ({ sessionId, agentId: 'a' })), nextCursor: null },
-  );
-  const catalog = new RemoteTaskCatalog(new RemoteReadCoordinator(), request as never);
-  await catalog.identify('a', ['existing', 'ordinary'], signal());
-  await catalog.identify('a', ['ordinary'], signal());
-  expect(request).toHaveBeenCalledTimes(2);
-  ids.push('new-result');
-  expect((await catalog.identify('a', ['new-result'], signal())).get('new-result')).toBe('task');
-  expect(request).toHaveBeenCalledTimes(4);
-  await catalog.identify('a', ['ordinary'], signal());
-  expect(request).toHaveBeenCalledTimes(4);
-});
-
-it('leaves old desktops usable and retries task discovery after a reconnect', async () => {
-  const request = jest.fn(async () => {
-    throw new RemoteAgentError('UPGRADE_REQUIRED');
-  });
-  const catalog = new RemoteTaskCatalog(new RemoteReadCoordinator(), request as never);
-  expect((await catalog.identify('a', ['ordinary'], signal())).size).toBe(0);
-  await catalog.identify('a', ['ordinary'], signal());
-  expect(request).toHaveBeenCalledTimes(1);
-  catalog.reset();
-  await catalog.identify('a', ['ordinary'], signal());
-  expect(request).toHaveBeenCalledTimes(2);
-});
-
-it("does not treat authorization failures or another Agent's Sessions as ordinary conversations", async () => {
-  const request = jest.fn(async (method: string): Promise<unknown> => {
-    if (method === 'agent.tasks.list')
-      return { items: [{ taskId: 'task', agentId: 'a' }], nextCursor: null };
-    throw new RemoteAgentError('FORBIDDEN');
-  });
-  const catalog = new RemoteTaskCatalog(new RemoteReadCoordinator(), request as never);
-  await expect(catalog.identify('a', ['s'], signal())).rejects.toMatchObject({ code: 'FORBIDDEN' });
-  request.mockImplementation(async (method: string) =>
-    method === 'agent.tasks.list'
-      ? { items: [{ taskId: 'task', agentId: 'a' }], nextCursor: null }
-      : { items: [{ sessionId: 's', agentId: 'another-agent' }], nextCursor: null },
-  );
-  await expect(catalog.identify('a', ['s'], signal())).rejects.toMatchObject({
-    code: 'PROTOCOL_ERROR',
-  });
-});

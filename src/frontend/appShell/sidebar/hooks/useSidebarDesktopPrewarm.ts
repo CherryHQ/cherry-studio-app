@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { DesktopConnection } from '@/shared/data/types/desktopConnection';
 
 import { useSidebarPresence } from './useSidebarPresence';
@@ -37,10 +37,12 @@ export function useSidebarDesktopPrewarm(
       attempt?.abort();
       attempt = undefined;
     };
-    if (AppState.currentState === 'active') start();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'background') stop();
-      else if (state === 'active') start();
+    if (getAppState() === 'active') start();
+    const subscription = observeAppLifecycle({
+      onChange: (state) => {
+        if (state === 'background') stop();
+        else if (state === 'active') start();
+      },
     });
     return () => {
       subscription.remove();

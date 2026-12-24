@@ -1,19 +1,15 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useQuery as useQueryResource, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import { queryKeys, useBackendModule } from '@/frontend/data';
-import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
+import { useBackendModule } from '@/frontend/data';
+import { useModelActions } from '@/frontend/data/providers/useCatalogActions';
 import { useProviderRegistryRefresh } from '@/frontend/data/providers/useProviderRegistryRefresh';
+import { useI18n } from '@/frontend/i18n';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
-import {
-  AUTO_SYNC_COOLDOWN_MS,
-  classifyAutoSyncPullError,
-  selectInitialModelsToAutoAdd,
-} from '../utils/providerDetailAutoSync';
+import { AUTO_SYNC_COOLDOWN_MS, classifyAutoSyncPullError } from '../utils/providerDetailAutoSync';
 
 export type ProviderAutoSyncResult = {
   authError: boolean;
@@ -51,10 +47,11 @@ export function useProviderAutoSync({
   provider: Provider | undefined;
   providerId: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const modelsModule = useBackendModule('models');
-  const providersModule = useBackendModule('providers');
+  const setup = useBackendModule('modelSetup');
+  const { reconcile } = useModelActions();
   const queryClient = useQueryClient();
   const provisionSession = useId();
   const [isCleaningStale, setIsCleaningStale] = useState(false);
@@ -89,37 +86,11 @@ export function useProviderAutoSync({
     enabled: shouldRunPull,
     queryFn: async ({ signal }) => {
       try {
-        const result = await modelsModule.pull(providerId, signal);
+        const result = needsInitialProvision
+          ? await setup.provisionProvider(providerId, signal)
+          : await modelsModule.pull(providerId, signal);
         signal.throwIfAborted();
-        let staleModels: Model[] = [];
-
-        if (result.status === 'changes') {
-          staleModels = result.preview.missing;
-          if (needsInitialProvision && result.preview.added.length > 0) {
-            const toAdd = selectInitialModelsToAutoAdd(result.preview.added);
-            if (toAdd.length > 0) {
-              await modelsModule.reconcile(providerId, { toAdd, toRemove: [] });
-              await refreshProviderModelQueries(queryClient, providerId);
-            }
-          }
-        }
-
-        signal.throwIfAborted();
-        if (needsInitialProvision && provider && !provider.isEnabled) {
-          try {
-            await providersModule.enable(providerId);
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: queryKeys.providers.detail(providerId) }),
-              queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
-              queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
-              queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
-              queryClient.invalidateQueries({ queryKey: queryKeys.models.list() }),
-            ]);
-          } catch {
-            // Leave provider disabled silently if backend preconditions (e.g. no-models) aren't met yet.
-          }
-        }
-
+        const staleModels = result.status === 'changes' ? result.preview.missing : [];
         const synced = { authError: false, staleModels, status: 'synced' } as const;
         if (needsInitialProvision) {
           queryClient.setQueryData(passiveQueryKey, synced);
@@ -172,10 +143,7 @@ export function useProviderAutoSync({
       if (removableIds.length === 0 || isCleaningStale) return false;
       setIsCleaningStale(true);
       try {
-        const result = await modelsModule.reconcile(providerId, {
-          toAdd: [],
-          toRemove: removableIds,
-        });
+        const result = await reconcile(providerId, { toAdd: [], toRemove: removableIds });
         setCleanedIds((previous) => {
           const next = new Set(previous);
           for (const id of result.removedIds) {
@@ -183,7 +151,6 @@ export function useProviderAutoSync({
           }
           return next;
         });
-        await refreshProviderModelQueries(queryClient, providerId);
         queryClient.setQueryData<ProviderAutoSyncResult>(queryKey, (previous) =>
           previous
             ? {
@@ -222,7 +189,7 @@ export function useProviderAutoSync({
         setIsCleaningStale(false);
       }
     },
-    [isCleaningStale, modelsModule, providerId, queryClient, queryKey, t, toast],
+    [isCleaningStale, reconcile, providerId, queryClient, queryKey, t, toast],
   );
 
   return {

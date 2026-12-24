@@ -2,14 +2,39 @@ import { I18nManager, View } from 'react-native';
 import { ReduceMotion, withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { haptics } from '../../../haptics';
 import { spring } from '../../../motion';
 import { Switch } from '../switch';
 
+jest.mock('../../../haptics', () => ({
+  haptics: { selection: jest.fn() },
+}));
+
 let mockReducedMotion = false;
+let mockReducedTransparency = false;
 
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
+
+jest.mock('../../../transparency-preferences', () => ({
+  useLiveReducedTransparency: () => mockReducedTransparency,
+}));
+
+jest.mock('../../../materials/glass-lens', () => {
+  const React = jest.requireActual('react');
+  return {
+    GLASS_LENS_BLEED_X: 24,
+    GLASS_LENS_BLEED_Y: 20,
+    GlassLens: (props: object) => React.createElement('GlassLens', props),
+    LENS_BLOOM_TIMING: { duration: 130, easing: 'settle', reduceMotion: 'never' },
+    LENS_SETTLE_TIMING: { duration: 180, easing: 'settle', reduceMotion: 'never' },
+    useGlassLensPhase: jest.requireActual('../../../materials/glass-lens/use-glass-lens-phase')
+      .useGlassLensPhase,
+    useGlassLensSnapshot: (_ref: unknown, options: { active: boolean; enabled: boolean }) =>
+      options.active && options.enabled ? ({} as object) : null,
+  };
+});
 
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
@@ -17,15 +42,18 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View },
-    Easing: { bezier: () => 'bezier' },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
     ReduceMotion: { Never: 'never' },
     cancelAnimation: jest.fn(),
     useAnimatedStyle: (read: () => object) => read(),
+    useDerivedValue: (read: () => number) => ({ get: read }),
     useSharedValue: (initial: number) => {
       const value = React.useRef(initial);
       return { get: () => value.current, set: (next: number) => (value.current = next) };
     },
+    withSequence: jest.fn((...values: number[]) => values.at(-1) ?? 0),
     withSpring: jest.fn((target: number) => target),
+    withTiming: jest.fn((target: number) => target),
   };
 });
 
@@ -55,6 +83,7 @@ describe('Switch', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     mockReducedMotion = false;
+    mockReducedTransparency = false;
     jest.clearAllMocks();
     jest.restoreAllMocks();
   });
@@ -214,6 +243,36 @@ describe('Switch', () => {
     act(() => pressOwner.props.onPress({ stopPropagation }));
 
     expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(haptics.selection).toHaveBeenCalledTimes(1);
     expect(onValueChange).toHaveBeenCalledWith(false);
+  });
+
+  test('pulses the glass lens on controlled value toggle and disables it under reduced transparency or recycling', () => {
+    act(() => {
+      renderer = create(<FallbackSwitchControl testID="lens-switch" value={false} />);
+    });
+    expect(renderer!.root.findAllByType('GlassLens' as never)).toHaveLength(0);
+
+    // Controlled toggle activates the lens pulse even when rendered presentationally without onValueChange.
+    act(() => renderer!.update(<FallbackSwitchControl testID="lens-switch" value />));
+    expect(renderer!.root.findAllByType('GlassLens' as never)).toHaveLength(1);
+
+    // Recycling key change resets without keeping a lens mounted.
+    act(() =>
+      renderer!.update(
+        <FallbackSwitchControl recyclingKey="row-a" testID="lens-switch" value={false} />,
+      ),
+    );
+    act(() =>
+      renderer!.update(<FallbackSwitchControl recyclingKey="row-b" testID="lens-switch" value />),
+    );
+
+    mockReducedTransparency = true;
+    act(() =>
+      renderer!.update(
+        <FallbackSwitchControl recyclingKey="row-b" testID="lens-switch" value={false} />,
+      ),
+    );
+    expect(renderer!.root.findAllByType('GlassLens' as never)).toHaveLength(0);
   });
 });

@@ -201,3 +201,55 @@ test('falls back to emoji when remote avatar fetch fails', async () => {
   expect(mockPrepareAvatar).toHaveBeenCalledWith({ emoji: '🤖', avatarUri: undefined }, signal);
   expect(result.assistantAvatar).toEqual({ kind: 'emoji', value: '🤖' });
 });
+
+test('readSelectableIds skips scheduled-run-report marker rows while keeping assistant relay replies', async () => {
+  const dispose = jest.fn();
+  const session = createSession({ title: 'Remote chat', messages: [] });
+  (session.history.openLatest as jest.Mock).mockResolvedValue({
+    initial: {
+      items: [
+        {
+          key: 'marker-1',
+          completeness: 'complete',
+          state: 'success',
+          display: {
+            id: 'marker-1',
+            role: 'user',
+            status: 'success',
+            data: {
+              parts: [
+                {
+                  type: 'data-scheduled-run-report',
+                  data: {
+                    taskId: 'task-1',
+                    taskName: 'Daily Digest',
+                    runId: 'run-1',
+                    firedAt: '2026-09-11T08:00:00.000Z',
+                  },
+                },
+              ],
+            },
+          },
+        },
+        {
+          key: 'relay-1',
+          completeness: 'complete',
+          state: 'success',
+          display: {
+            id: 'relay-1',
+            role: 'assistant',
+            status: 'success',
+            data: { parts: [{ type: 'text', text: 'Digest summary' }] },
+          },
+        },
+      ],
+    },
+    read: jest.fn(),
+    dispose,
+  });
+
+  const target = remoteChatShareTarget(session);
+  const selectable = await target.readSelectableIds!(new AbortController().signal);
+  expect(selectable).toEqual(['relay-1']);
+  expect(dispose).toHaveBeenCalledTimes(1);
+});

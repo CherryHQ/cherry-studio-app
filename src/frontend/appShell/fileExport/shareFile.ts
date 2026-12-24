@@ -4,6 +4,7 @@ import * as Sharing from 'expo-sharing';
 
 import type { FilePreviewSource } from '@/shared/contracts/file';
 import type { ExportFile, ExportWatermark } from '@/shared/contracts/fileExport';
+import { exportFileUri } from '@/shared/utils/exportFileUri';
 import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
@@ -83,7 +84,7 @@ export async function shareTextFile(
         const content = await source();
         signal?.throwIfAborted();
         directory.create({ intermediates: true });
-        const file = new File(directory, content.filename);
+        const file = new File(exportFileUri(directory, content.filename));
         file.writeSync(content.text);
         return { uri: file.uri, filename: content.filename, mediaType: content.mediaType };
       },
@@ -120,7 +121,7 @@ export async function prepareSharedFile(
           : 'temporary'
         : `${managed ? file.entry.updatedAt : 'temporary'}-${fnv1a32HexOfJson(watermark)}`,
     );
-    const exported = new File(directory, prepared.filename);
+    const exported = new File(exportFileUri(directory, prepared.filename));
     directory.create({ idempotent: true, intermediates: true });
     if (!exported.exists) {
       try {

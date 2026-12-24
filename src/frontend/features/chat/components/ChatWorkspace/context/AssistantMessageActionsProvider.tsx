@@ -1,6 +1,6 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { feedbackDuration } from '@cherrystudio/ui/utils';
-import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   createContext,
@@ -13,7 +13,6 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import type {
@@ -26,7 +25,9 @@ import { ModelPickerDrawer, type ModelPickerModelItem } from '@/frontend/compone
 import { useModelChoice } from '@/frontend/components/Policy';
 import { usePreference } from '@/frontend/data/hooks';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useClipboard } from '@/frontend/hooks/useClipboard';
 import { useKeyedAsyncActions } from '@/frontend/hooks/useKeyedAsyncActions';
+import { useI18n } from '@/frontend/i18n';
 import { createDebouncedAction } from '@/frontend/utils/scheduling';
 import type { SpeechSourceRef } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -164,7 +165,7 @@ export function AssistantMessageActionsProvider({
   snapshot,
   messages,
 }: AssistantMessageActionsProviderProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { alert } = useAlert();
   const translationStore = useMessageTranslationStore();
@@ -500,7 +501,8 @@ export function ChatMessageActionsProvider({
   onEditQuestion?: AssistantMessageActions['editQuestion'];
   isBusy?: boolean;
 }>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
+  const copyToClipboard = useClipboard();
   const { toast } = useToast();
   const [rawToolbarConfig, setToolbarConfig] = usePreference('ui.chat.assistant_toolbar_actions');
   const toolbarConfig = useMemo(
@@ -536,9 +538,11 @@ export function ChatMessageActionsProvider({
     }: Parameters<AssistantMessageActions['copyAssistantMessage']>[0]) => {
       const outcome = await runCopy(async ({ isCurrent }) => {
         try {
-          if ((await Clipboard.setStringAsync(text)) === false)
-            throw new Error('Clipboard write failed');
+          const result = await copyToClipboard(text);
+          if (result.status === 'failed') throw result.error;
+          if (result.status === 'cancelled') return false;
           if (!isCurrent()) return false;
+          haptics.success();
           copiedMessages.show(messageId);
           if (notifySuccess) {
             toast.show({ label: t('chat.messageActions.copied'), variant: 'success' });
@@ -547,6 +551,7 @@ export function ChatMessageActionsProvider({
         } catch (error) {
           logger.error('Copy assistant message failed', error as Error);
           if (isCurrent()) {
+            haptics.error();
             toast.show({ label: t('chat.messageActions.copyFailed'), variant: 'danger' });
           }
           return false;
@@ -554,7 +559,7 @@ export function ChatMessageActionsProvider({
       });
       return outcome.status === 'completed' && outcome.value;
     },
-    [copiedMessages, runCopy, t, toast],
+    [copyToClipboard, copiedMessages, runCopy, t, toast],
   );
 
   const stateValue = useMemo(

@@ -12,36 +12,39 @@ caller-preserving sign-in/setup return flows.
 - Sidebar root: `testID:sidebar`.
 - Header controls: search trigger `tap testID:sidebar-search` (opens `testID:app-search-input` /
   `testID:app-search-close`) and device switcher `testID:sidebar-device-switcher`.
-- Sidebar destination entries: `testID:sidebar-scheduled-tasks`, `testID:sidebar-settings`, and
-  new-conversation action `testID:sidebar-new-chat`.
-- When signed out (and upgrade entries are available), the sidebar dock fuses the avatar trigger
-  (`testID:sidebar-account-menu`) and subscription action (`testID:sidebar-account-menu-subscribe`)
-  into one rounded pill capsule. Tapping the avatar opens sign-in directly, while tapping
-  Subscription opens the subscription sheet directly. Once signed in, the subscription segment
-  disappears and only the circular avatar remains, opening the account popover
-  (`testID:account-menu-profile`, `testID:account-menu-subscription`, `testID:account-menu-feedback`,
-  `testID:account-menu-switch-account`, `testID:account-menu-sign-out`) and cycling the avatar rim
-  through the subscription and quota-window states.
-  [Light and dark drawer footers](../../.github/images/sidebar/profile-footer.png)
+- Scheduled tasks are available at `testID:sidebar-scheduled-tasks`.
+- The bottom left capsule groups the avatar (`testID:sidebar-account-menu`), subscription or
+  usage, and Settings (`testID:sidebar-settings`). The separate New chat button
+  (`testID:sidebar-new-chat`) shows its icon and label on the right. The wide rail owns the
+  account and Settings controls in wide-rail mode.
+- The avatar opens sign-in or the signed-in account menu (`testID:account-menu-profile`,
+  `testID:account-menu-subscription`, `testID:account-menu-feedback`,
+  `testID:account-menu-switch-account`, `testID:account-menu-sign-out`).
+- Eligible guests and free accounts can open Subscription directly
+  (`testID:sidebar-account-menu-subscribe`). An active subscription replaces that action with
+  the remaining percentage for the primary quota window, or the plan label when no window is
+  available. Tap it to open usage details (`testID:sidebar-account-menu-usage`).
+  See the [signed-out footer](../../.github/images/sidebar/profile-footer.png) and the
+  [subscribed footer with sample quota](../../.github/images/sidebar/profile-footer-usage.png).
 - Compact iOS uses the native `UITabBar` for Chat, pinned tabs, and More (`floating-nav-tab-<id>`).
   Long-pressing a pinned bottom tab opens the native UIKit menu to reorder or unpin it; holding a
   module card in More pins it to the bottom bar.
 - Android and Web compact windows use `testID:floating-nav-dock` with the same tab identifiers.
   The foldable trailing rail (`testID:vertical-nav-rail`) uses `vertical-rail-tab-<id>`.
   Both surfaces support drag-to-pin, reorder, and unpin.
-- More hub module cards include `testID:more-module-card-skills`,
-  `testID:more-module-card-drawings`, `testID:more-module-card-files`,
-  `testID:more-module-card-mcp`, `testID:more-module-card-plugins`,
-  `testID:more-module-card-builtinTools`, `testID:more-module-card-devices`,
-  `testID:more-module-card-ssh`, and `testID:more-module-card-agentMarket`. The settings shortcut
+- More hub module cards include `testID:more-module-card-marketplace`,
+  `testID:more-module-card-miniApps`, `testID:more-module-card-drawings`,
+  `testID:more-module-card-files`, `testID:more-module-card-plugins`,
+  `testID:more-module-card-builtinTools`, and `testID:more-module-card-devices`. The settings shortcut
   renders as a native `Stack.Toolbar.Button` addressed by its accessibility label on iOS 26+ and
   keeps `testID:more-settings-button` on earlier iOS versions and Android; the pin popover uses
   `testID:nav-pin-popover`.
 - Wide icon rail (`testID:wide-nav-rail`): `testID:wide-rail-tab-chat`,
-  `testID:wide-rail-tab-agents`, `testID:wide-rail-tab-skills`, `testID:wide-rail-tab-drawings`,
-  `testID:wide-rail-tab-files`, `testID:wide-rail-tab-mcp`, `testID:wide-rail-tab-plugins`,
-  `testID:wide-rail-tab-builtinTools`, `testID:wide-rail-tab-devices`, `testID:wide-rail-tab-ssh`,
-  `testID:wide-rail-tab-agentMarket`, `testID:wide-rail-subscription`, `testID:wide-rail-settings`,
+  `testID:wide-rail-tab-agents`, `testID:wide-rail-tab-marketplace`,
+  `testID:wide-rail-tab-miniApps`, `testID:wide-rail-tab-drawings`,
+  `testID:wide-rail-tab-files`, `testID:wide-rail-tab-plugins`,
+  `testID:wide-rail-tab-builtinTools`, `testID:wide-rail-tab-devices`,
+  `testID:wide-rail-subscription`, `testID:wide-rail-settings`,
   and `testID:wide-rail-account-menu`.
 - Recents list controls: `testID:sidebar-recents-mode-toggle`, `testID:sidebar-select-all`.
 
@@ -49,6 +52,7 @@ caller-preserving sign-in/setup return flows.
 
 - Focused Jest suites:
   - `pnpm test:app -- src/frontend/appShell/cloud/__tests__/AccountAvatarMenu.test.tsx --runInBand`
+  - `pnpm test:app -- src/frontend/appShell/sidebar/components/__tests__/SidebarFooter.test.tsx --runInBand`
   - `pnpm test:app -- src/frontend/appShell/sidebar/components/__tests__/SidebarProfileButton.test.tsx --runInBand`
   - `pnpm test:app -- src/frontend/appShell/search/__tests__/useAppSearchResults.test.ts --runInBand`
 - Device acceptance: `agent-device` round-trip opening `testID:sidebar`, switching destinations,

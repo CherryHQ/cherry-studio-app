@@ -6,6 +6,10 @@ edge-to-edge layout, and safe-area/inset strategy. Terms follow
 
 ## Principles
 
+- The [route manifest](../../src/frontend/appShell/navigationShell/navRouteManifest.ts) declares static
+  screen order for both platforms and the wide rail. Settings belongs to the drawer. Chat and Agents
+  stay outside the More grid. Keep saved pin IDs and their migrations in preferences. Dynamic MiniApp
+  pins resolve to the existing MiniApps route through `dockTabs.ts`.
 - Android edge back is a platform-native capability. Cherry Mobile does not simulate edge-swipe back in JavaScript.
 - Expo Router `Stack` / React Navigation native-stack bridges native screen stacks and back animations through `react-native-screens`.
 - Edge-to-edge is a platform window layout capability. The app is responsible for fitting headers, chat input, message lists, sheets, and keyboard areas against insets.
@@ -94,8 +98,8 @@ Before enabling it, verify:
   [Settings](../../src/app/%28drawer%29/settings/_layout.tsx) above it. The content group owns the
   Drawer navigator. Its single scene, [(main)](../../src/app/%28drawer%29/%28content%29/%28main%29/_layout.tsx),
   is a Stack starting at the keep-alive [(tabs)](../../src/app/%28drawer%29/%28content%29/%28main%29/%28tabs%29/_layout.tsx)
-  group (`(chat)`, `agents`, `skills`, `drawings`, `library`, `mcp`, `plugins`, `tools`, `devices`,
-  `ssh`, `agent-market`, and `more`),
+  group (`(chat)`, `agents`, `skills`, `mini-apps`, `drawings`, `library`, `plugins`, `tools`,
+  `devices`, and `more`),
   with secondary overlays (`scheduled-tasks`, `trash`, and `paintings`) pushed above it. Route
   groups are omitted from public URLs. [MainTabsNavigator](../../src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx)
   renders a hidden keep-alive tab navigator while `FloatingNavDock` shows the bottom navigation
@@ -123,6 +127,52 @@ Before enabling it, verify:
   The main stack owns `ChatProvider` so local drafts and in-flight submissions survive replacing
   a chat route. Each chat page subscribes to its Session while mounted.
 - Route files stay thin and re-export exact page boundaries from `src/frontend/features`.
+
+## Unified Route Transitions
+
+Every navigator and screen selects its transition from the package-internal `RouteTransitionRole`
+contract inside `@cherrystudio/ui/layout` (`useStackAppearance` and semantic `routeOptions`
+helpers). Business code and individual `_layout.tsx` files must not hand-write raw transition,
+presentation, sheet, or gesture keys; `cherry-navigation/no-raw-route-transition` and
+`cherry-navigation/require-layout-appearance` enforce this in Oxlint (including local `const`
+references, spreads, `useMemo`/`useCallback`, aliased imports, `<*.Screen>`, `<Drawer>`, and
+navigation `.setOptions()`). `routeTransitionContract.test.ts` dynamically checks all `_layout.tsx`
+files and callback routes, plus the 7 known legacy pure redirect routes.
+
+| Role | Usage | Normal (iOS / Android) | Reduce Motion | Gesture |
+| --- | --- | --- | --- | --- |
+| `drill` | Hierarchical push (settings children, details, editors, file viewer, AI usage, pushed chat, `/subscription`, non-expired `/login`) | iOS `default` / Android `slide_from_right` | `fade` (iOS `200ms`, Android `150ms` XML) | Inherits stack default (omits `gestureEnabled` so locks are never clobbered) |
+| `peer` | Dock/rail `(tabs)` switches, chat root source switches (`/`, `/remote`, `/team`) | Cross-fade (iOS `140ms` / Android `Tabs` `150ms`) | `none` | `gestureEnabled: false` |
+| `step` | Linear wizard entry & replacement (`onboarding` root & steps) | `fade` (iOS `200ms`, Android `150ms` XML) | `none` | `gestureEnabled: false` |
+| `search` | `/search` root route | `fade_from_bottom` (iOS `250ms`, Android XML `350ms` in / `250ms` out; Android `transparentModal`) | `fade` (iOS `200ms`, Android `150ms` XML) | `gestureEnabled: true` |
+| `hostOverlay` | Child-owned dismissal surfaces (`/share`, `/drawings/templates`) | `transparentModal` + `none` | Owned by child | `gestureEnabled: false` |
+| `instant` | OAuth/deep-link callbacks, pure redirects, expired auth gate (`locked`) | `none`, header hidden | `none` | Optional lock |
+| `adaptivePanel` | `settings`, `scheduled-tasks` | Compact = `drill`, wide-rail = `peer` | Follows resolved role | Compact `true`, wide `false` |
+
+`animationDuration` is honored on iOS; Android `react-native-screens` ignores `setTransitionDuration`
+and uses its built-in XML resources. `/search` prefers native `transitionEnd` and keeps
+`searchExitFallbackDelay` (`266ms`) only as a fallback.
+
+`/home/ai-usage` and `/home/ai-usage-records` intentionally dropped their legacy
+`fullScreenGestureEnabled: true` override so every stack screen shares one standard edge-back
+gesture policy (note: iOS 26 enables full-screen pop by default natively in `react-native-screens`,
+while earlier iOS versions use leading-edge pop).
+
+Inside `(tabs)`, Android/Web keep Expo Router `<Tabs detachInactiveScreens={false}>` with
+`appearance.tabs` (`peer`, 150ms native-driver cross-fade; note upstream Expo Router 58.0.29
+`useAnimatedHashMap` initializes first-ever lazy tab route keys at progress `0`, so the initial
+visit snaps opaque while subsequent switches cross-fade), while iOS keeps `IosTabDeck` with
+static `ScreenContainer` child order (`[...moreRoutes, ...otherRoutes]`) and
+`CHAT_ROOT_ROUTE_NAMES` (`index`, `remote`, `team`) shared with `(chat)/_layout.tsx` (which uses
+`conversationRoot` at index 0 and `conversationPushed` above index 0). On iOS compact/vertical-rail
+postures, `resolveIosTabTransitionMode` plays a horizontal push/pop slide (`250ms`, `easing.sheet`)
+for `More` ↔ unpinned module transitions (distinguishing the Mini Apps Hub `index` from pinned
+`pinned/[appId]` runners, skipping replay after an interactive edge-back commit, and returning
+`'instant'` to snap cleanly and detach exiting tabs immediately when their nested stack was
+synchronously mutated),
+and a `140ms` DOM-ordered cross-fade for all peer switches. Under Reduce Motion, `peer` snaps
+immediately (keeping cached hidden screens at `opacity: 1` to avoid blank first frames) and
+`More` ↔ unpinned module transitions degrade to `200ms` fade.
 
 ## Window Sizes
 
@@ -159,11 +209,15 @@ retain the same mounted page tree during rotation and resizing. Galleries measur
 viewport and grow their column count from two as space permits; image previews and picker grids
 also measure their own region instead of assuming it fills the window.
 
-The iPad device family supports all four orientations and does not require full screen. iPhone
-keeps its existing portrait policy. The Android `withTabletOrientation` config plugin supplies a
-portrait orientation resource for phones and an unspecified orientation in `values-sw600dp`, with
-resizing enabled. These native declarations require a rebuilt development client. Android 16 may
-override orientation restrictions on large displays; layout follows the actual available region.
+The iPad device family supports all four orientations and does not require full screen. On phones,
+native configuration allows system landscape rotation so `react-native-screens` can keep standard
+routes in `portrait_up` while full-screen viewer/canvas routes (`mini-apps/[appId]`,
+`files/[fileEntryId]`, `mermaid-diagram`, and focused painting boards) follow system rotation.
+Tablets and unfolded displays (`sw600dp` / short edge `>= 600pt`, and iPad) remain unrestricted.
+The Android `withTabletOrientation` config plugin supplies a portrait orientation resource for
+phones and an unspecified orientation in `values-sw600dp`, with resizing enabled. These native
+declarations require a rebuilt development client. Android 16 may override orientation restrictions
+on large displays; layout follows the actual available region.
 
 ## Page Identity And Cached Data
 
@@ -297,21 +351,10 @@ Route-level sheets remain appropriate for page-like flows that need navigation h
 linking, or system-back dismissal semantics. Settings uses a normal card in the drawer shell
 with its own nested Stack. Local pickers use the shared component sheet.
 
-Reach for `presentation: 'modal'` rather than `'formSheet'` unless you actually need detents. On iOS both present as a page sheet, but with `formSheet` (`react-native-screens` 4.25) the sheet's content view comes up offset upward by the height of its own first child. A full-height first child — a `flex: 1` scroll view, say — is then entirely off screen, and the page looks empty apart from whatever is absolutely positioned. Fast Refresh re-lays-out the sheet and hides the bug, so verify this kind of screen from a cold start.
-
-Recommended shape:
-
-```tsx
-<Stack.Screen
-  name="provider-picker"
-  options={{
-    presentation: 'formSheet',
-    sheetAllowedDetents: [0.5, 0.9],
-    sheetInitialDetentIndex: 0,
-    sheetCornerRadius: 24,
-  }}
-/>
-```
+Do not write raw `presentation`, `sheetAllowedDetents`, `sheetInitialDetentIndex`, or
+`sheetCornerRadius` options directly in `<Stack.Screen>`. Route-level sheets and transitions must
+be added as named semantic roles in `packages/ui/src/layout/route-transitions.ts` and exposed
+through `useStackAppearance()`; local pickers use CherryUI's `BottomSheet`.
 
 App search uses a full-window root stack route. On Android it uses `transparentModal` with an opaque
 background so opening search keeps its source fragment attached. This avoids removing and attaching

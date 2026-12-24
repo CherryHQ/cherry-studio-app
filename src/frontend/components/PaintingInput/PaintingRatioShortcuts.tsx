@@ -1,7 +1,7 @@
 import type { CanonicalParamKey } from '@cherrystudio/provider-registry';
 import { Composer, RatioPicker } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import {
   type ImageParamDraft,
   parseImageRatio,
@@ -23,7 +23,7 @@ export function PaintingRatioShortcuts({
   values: ImageParamDraft;
   visible: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const choices = paintingResizeOptions(mode, values);
 
   return (

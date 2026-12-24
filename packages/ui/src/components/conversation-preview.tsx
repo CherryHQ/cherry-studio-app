@@ -1,15 +1,14 @@
 import NavAgentsIcon from '@cherrystudio/app-icons/icons/nav-agents';
 import NavChatFilledIcon from '@cherrystudio/app-icons/icons/nav-chat-filled';
 import NavMoreIcon from '@cherrystudio/app-icons/icons/nav-more';
-import NewConversationIcon from '@cherrystudio/app-icons/icons/new-conversation';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import SendIcon from '@cherrystudio/app-icons/icons/send';
 import SidebarExpandIcon from '@cherrystudio/app-icons/icons/sidebar-expand';
-import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
+import { Platform, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { avatarMetrics } from '../layout/avatar-metrics';
-import { layoutWidths } from '../layout/content-width';
 import { resolveFloatingDockBottomPadding } from '../layout/dock-metrics';
 import { toolbarMetrics } from '../layout/toolbar-metrics';
 import { ConversationPhoto, type ConversationPhotoSource } from '../materials/conversation-photo';
@@ -128,7 +127,7 @@ function Sample({
           ) : (
             <Surface shape="circle" tone="chrome">
               <View className="size-11 items-center justify-center">
-                <Glyph icon={NewConversationIcon} size="control" />
+                <Glyph icon={SquarePenIcon} size="control" />
               </View>
             </Surface>
           )}
@@ -140,11 +139,7 @@ function Sample({
             <AvatarMirror accessibilityLabel={labels.name} emoji={avatar} />
           </View>
         </View>
-        <View
-          className="w-full flex-1 self-center overflow-hidden px-4"
-          style={styles.column}
-          pointerEvents="none"
-        >
+        <View className="w-full flex-1 self-center overflow-hidden px-4" pointerEvents="none">
           {reading ? (
             <View className="gap-5 pt-3">
               <View className="max-w-[85%] self-end rounded-3xl bg-chat-user px-4 py-3">
@@ -174,7 +169,7 @@ function Sample({
             </View>
           )}
         </View>
-        <View className="w-full self-center px-4" style={styles.column} pointerEvents="none">
+        <View className="w-full self-center px-4" pointerEvents="none">
           <Surface shape="pill" tone="chrome">
             <View className="min-h-12.5 flex-row items-center gap-2.5 px-2.5">
               <View className="size-8 items-center justify-center rounded-full bg-secondary">
@@ -208,7 +203,3 @@ function Sample({
     </PreviewCanvas>
   );
 }
-
-const styles = StyleSheet.create({
-  column: { maxWidth: layoutWidths.reading },
-});

@@ -1,7 +1,8 @@
 import { useToast, AttachmentTray } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { ImageDropTargetView, type ImageDropEvent } from '../../../../../modules/image-drop-target';
 import { useComposerActions } from '../context/ComposerProvider';
@@ -37,7 +38,7 @@ type ComposerDropAreaProps = PropsWithChildren<{
 export function ComposerDropArea({ children, enabled = true }: ComposerDropAreaProps) {
   const { addAttachments } = useComposerActions();
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [isHoverActive, setIsHoverActive] = useState(false);
 
   const handleDragEnter = useCallback(() => setIsHoverActive(true), []);

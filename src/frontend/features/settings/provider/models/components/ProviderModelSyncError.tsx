@@ -1,8 +1,8 @@
 import { Button, ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import type { ProviderModelPullLoadResult } from '@/frontend/data/providers/useProviderModelPull';
+import { useI18n } from '@/frontend/i18n';
 
 type SyncError = Exclude<ProviderModelPullLoadResult, 'empty' | 'ready'>;
 
@@ -42,7 +42,7 @@ export function ProviderModelSyncError({
   onRetry: () => void;
   showDescription?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const configureAction = {
     children: t('settings.provider.models.syncRecovery.configure'),
     onPress: onConfigure,

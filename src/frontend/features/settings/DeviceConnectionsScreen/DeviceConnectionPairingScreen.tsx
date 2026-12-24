@@ -1,10 +1,11 @@
 import { Button, ContentState, Typography, Verification } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, StateRegion } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { usePendingDesktopInvitation } from '@/frontend/appShell/devicePairing';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { PairingSteps } from '@/frontend/components/DesktopPairing';
+import { useI18n } from '@/frontend/i18n';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { desktopConnectionErrorMessage } from '../desktopConnectionError';
@@ -14,7 +15,7 @@ import { usePairingNavigation } from './usePairingNavigation';
 export function DeviceConnectionPairingScreen() {
   const input = usePendingDesktopInvitation();
   const { connection, error, progress, repairConnectionId } = useDesktopPairing(input);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const current = progress.at(-1);
 
@@ -24,17 +25,13 @@ export function DeviceConnectionPairingScreen() {
   });
 
   const scanAgain = () =>
-    router.replace({
-      pathname: `${baseRoute}/scan`,
-      params: repairConnectionId ? { connectionId: repairConnectionId } : {},
-    });
+    router.replace(
+      destinations.scan(repairConnectionId ? { connectionId: repairConnectionId } : {}, baseRoute),
+    );
 
   const finish = () => {
     if (!connection) return;
-    router.dismissTo({
-      pathname: `${baseRoute}/[connectionId]`,
-      params: { connectionId: connection.id },
-    });
+    router.dismissTo(destinations.device({ connectionId: connection.id }, baseRoute));
   };
 
   return (

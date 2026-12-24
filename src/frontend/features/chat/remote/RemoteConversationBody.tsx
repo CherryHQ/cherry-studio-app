@@ -17,7 +17,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   type AgentRef,
@@ -46,6 +45,7 @@ import {
   writeActiveRemoteDraft,
 } from '@/frontend/appShell/conversation/remote';
 import type { RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerDismissArea,
@@ -57,6 +57,7 @@ import {
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { ChatWorkspace, RemoteAssistantMessageUsage } from '../components/ChatWorkspace';
@@ -246,7 +247,7 @@ export function RemoteConversationBody({
   const isFocused = useIsFocused() && !isPreview;
   const { availability } = useConversationSourceState();
   const desktopConnections = useBackendModule('desktopConnections');
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const dockClearance = useNavigationDockClearance();
   const session = opened.session;
   const shareContext = useMemo(
@@ -360,13 +361,7 @@ export function RemoteConversationBody({
         onRepair={() => router.push('/settings/device-connections')}
         onReconnect={connectionId ? () => desktopConnections.reconnect(connectionId) : undefined}
         onOpenDeviceSettings={
-          connectionId
-            ? () =>
-                router.push({
-                  pathname: '/settings/device-connections/[connectionId]',
-                  params: { connectionId },
-                })
-            : undefined
+          connectionId ? () => router.push(destinations.device({ connectionId })) : undefined
         }
       />
     ),

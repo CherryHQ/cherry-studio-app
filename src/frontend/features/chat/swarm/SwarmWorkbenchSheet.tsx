@@ -18,10 +18,10 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { useSubagents } from '@/frontend/components/Subagent';
+import { useI18n } from '@/frontend/i18n';
 import {
   ALL_MENTION_TARGET,
   type SwarmDecision,
@@ -74,7 +74,7 @@ export type SwarmWorkbenchSheetProps = {
  * Honeycomb/Group-Chat/Task-Board presentational views.
  */
 export function SwarmWorkbenchSheet(props: SwarmWorkbenchSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
 
   const handlePostFailed = useCallback(() => {
@@ -95,7 +95,7 @@ function SwarmWorkbenchContent({
   swarm,
   workbench,
 }: SwarmWorkbenchSheetProps & { readonly workbench: SwarmWorkbenchController }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const replay = useSwarmReplayController(swarm, { active: open && activeTab === 'stage' });
 
   const memberByName = useMemo(

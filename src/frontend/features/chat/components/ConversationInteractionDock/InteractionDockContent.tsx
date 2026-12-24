@@ -1,15 +1,14 @@
 /* oxlint-disable react/no-array-index-key -- Immutable server details do not carry stable IDs. */
 import { InteractionCard, Typography, NoticeLine } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { TextChangePreview } from '@/frontend/components/TextChangePreview';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import type { InteractionBlock, InteractionNotice } from '@/shared/contracts/interaction';
 
-import { type PendingToolApproval, ToolApprovalContent } from '../ToolApprovalSheet';
+import { type PendingToolApproval, ToolApprovalContent } from '../ToolApprovalContent';
 import type { DockPreviewSummary } from './dockPresentation';
 
 function formatDetailJson(value: unknown): string {
@@ -45,7 +44,7 @@ export function DockHeader({
   subtitle?: string;
   title: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <InteractionCard.Header
@@ -77,7 +76,7 @@ export function CollapsedInteractionBar({
   onExpand: () => void;
   title: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <InteractionCard.Collapsed
@@ -101,7 +100,7 @@ export function DockPreviewStrip({
   preview: DockPreviewSummary;
   testID?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <InteractionCard.Preview
@@ -123,7 +122,7 @@ export function DockPreviewStrip({
   );
 }
 
-function renderRequestDetails(detail: InteractionDetailPayload, t: TFunction) {
+function renderRequestDetails(detail: InteractionDetailPayload, t: Translate) {
   switch (detail.kind) {
     case 'blocks':
       return detail.blocks.map((block, index) => <DetailBlock key={index} block={block} />);

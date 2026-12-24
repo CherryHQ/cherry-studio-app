@@ -6,7 +6,7 @@ import {
   type WebSearchTransport,
 } from '@cherrystudio/web-search';
 
-import { providerService } from '@/backend/data/services/ProviderService';
+import { providerService } from '@/backend/services/providers/providerData';
 import type {
   WebSearchCapability,
   WebSearchExecutionConfig,

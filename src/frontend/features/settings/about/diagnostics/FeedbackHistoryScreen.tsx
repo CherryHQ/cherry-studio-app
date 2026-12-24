@@ -13,9 +13,9 @@ import { Inline, StateRegion } from '@cherrystudio/ui/layout';
 import { useQueries } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule, usePersistCache } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type {
   DiagnosticFeedbackRecord,
   DiagnosticProcessingStatus,
@@ -32,10 +32,10 @@ const STATUS_KEYS = {
   investigating: 'settings.about.feedback.status.investigating',
   resolved: 'settings.about.feedback.status.resolved',
   closed: 'settings.about.feedback.status.closed',
-} satisfies Record<DiagnosticProcessingStatus, string>;
+} as const satisfies Record<DiagnosticProcessingStatus, string>;
 
 export function FeedbackHistoryScreen() {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const router = useRouter();
@@ -57,7 +57,7 @@ export function FeedbackHistoryScreen() {
   const hasRefreshFailure = queries.some(
     (query) => query.isError || query.data?.status === 'failed',
   );
-  const dateFormatter = new Intl.DateTimeFormat(i18n.resolvedLanguage, {
+  const dateFormatter = format.dateFormatter({
     dateStyle: 'medium',
     timeStyle: 'short',
   });

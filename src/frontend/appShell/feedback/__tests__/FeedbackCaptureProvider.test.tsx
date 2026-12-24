@@ -117,7 +117,7 @@ test('updates the route policy without re-rendering the capture provider', () =>
   const initial = value;
   const renders = mockUsePreference.mock.calls.length;
   act(() => {
-    mockPath = '/mcp/server';
+    mockPath = '/plugins/mcp/server';
     mockRouteListeners.forEach((listener) => listener());
   });
   expect(options()).toMatchObject({ route: mockPath, captureScreenshot: false });
@@ -184,7 +184,7 @@ test('observes the persisted shake preference without disabling manual feedback'
 });
 
 test('sensitive routes retain text feedback without claiming that capture failed', () => {
-  mockPath = '/mcp/server';
+  mockPath = '/plugins/mcp/server';
   act(() => renderer.update(tree()));
   expect(options().enabled).toBe(true);
   expect(options().captureScreenshot).toBe(false);

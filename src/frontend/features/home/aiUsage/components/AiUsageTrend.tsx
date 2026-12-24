@@ -1,8 +1,8 @@
 import { Analytics, type BarChartPoint } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useMemo } from 'react';
 
+import { useI18n, type LocaleFormat } from '@/frontend/i18n';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
 import type {
   AiUsageRecordAnalyticsResponse,
@@ -28,22 +28,20 @@ export function AiUsageTrend({
   data,
   range,
   metric,
-  locale,
+  format,
   onMetricChange,
   onOpenRecords,
 }: {
   data: AiUsageRecordAnalyticsResponse;
   range: UsageRange;
   metric: AiUsageRecordMetric;
-  locale: string;
+  format: LocaleFormat;
   onMetricChange: (metric: AiUsageRecordMetric) => void;
   onOpenRecords: (point?: UsagePoint) => void;
 }) {
-  const { t } = useTranslation();
-  const [selectedIndex, setSelectedIndex] = useState<number>();
+  const { t } = useI18n();
   const { points, totalsByDate, hasUnclassified } = useMemo(() => {
-    const dateFormatter = new Intl.DateTimeFormat(
-      locale,
+    const dateFormatter = format.dateFormatter(
       data.granularity === 'year'
         ? { year: 'numeric' }
         : data.granularity === 'month'
@@ -80,8 +78,7 @@ export function AiUsageTrend({
       };
     });
     return { points, totalsByDate, hasUnclassified };
-  }, [data, locale, metric, range]);
-  const selected = selectedIndex === undefined ? undefined : points[selectedIndex];
+  }, [data, format, metric, range]);
   const isEmpty = data.stats.totals.recordCount === 0;
   const totalTokens = isEmpty ? 0 : data.composition.totalTokens;
   const requestCount = data.stats.totals.requestCount;
@@ -111,38 +108,16 @@ export function AiUsageTrend({
             points: metric === 'cost' ? points.map((point) => ({ ...point, value: null })) : points,
           },
         ];
-  const metricLabel = t(
-    metric === 'tokens'
-      ? 'aiUsage.tokens'
-      : metric === 'requests'
-        ? 'aiUsage.calls'
-        : 'aiUsage.cost',
-  );
   const metrics: [string, string][] = [];
   if (metric !== 'requests')
-    metrics.push([t('aiUsage.calls'), formatUsageNumber(requestCount, locale)]);
+    metrics.push([t('aiUsage.calls'), formatUsageNumber(requestCount, format)]);
   if (metric !== 'tokens')
     metrics.push([
       t('aiUsage.tokens'),
       totalTokens === null ? '—' : formatCompactNumber(totalTokens),
     ]);
   if (metric === 'cost' && data.composition.imageCount !== null)
-    metrics.push([t('aiUsage.images'), formatUsageNumber(data.composition.imageCount, locale)]);
-  const selectionValue = selected
-    ? charts
-        .map((chart) => {
-          const value = chart.points[selectedIndex!]?.value ?? null;
-          return chart.currency
-            ? formatUsageCost(value, chart.currency, locale)
-            : value === null
-              ? '—'
-              : metric === 'tokens'
-                ? formatCompactNumber(value)
-                : formatUsageNumber(value, locale);
-        })
-        .join(' · ')
-    : '';
-
+    metrics.push([t('aiUsage.images'), formatUsageNumber(data.composition.imageCount, format)]);
   const title =
     metric === 'cost'
       ? t('aiUsage.cost')
@@ -150,7 +125,7 @@ export function AiUsageTrend({
         ? totalTokens === null
           ? '—'
           : formatCompactNumber(totalTokens)
-        : formatUsageNumber(requestCount, locale);
+        : formatUsageNumber(requestCount, format);
   const legend =
     metric === 'tokens' && !isEmpty
       ? [
@@ -167,16 +142,6 @@ export function AiUsageTrend({
         title={title}
         showTotal={metric !== 'cost'}
         picker={<AiUsageMetricSelect metric={metric} onChange={onMetricChange} />}
-        selection={
-          selected
-            ? {
-                label: selected.label,
-                value: selectionValue,
-                clearLabel: t('common.clear'),
-                onClear: () => setSelectedIndex(undefined),
-              }
-            : undefined
-        }
         legend={legend}
       >
         {charts.map((chart, index) => (
@@ -186,7 +151,7 @@ export function AiUsageTrend({
             summary={
               chart.currency
                 ? {
-                    value: formatUsageCost(chart.total, chart.currency, locale, 'narrowSymbol'),
+                    value: formatUsageCost(chart.total, chart.currency, format, 'narrowSymbol'),
                     unit: chart.currency,
                   }
                 : undefined
@@ -199,27 +164,10 @@ export function AiUsageTrend({
                 : Analytics.series.primary
             }
             isEmpty={isEmpty}
-            accessibilityLabel={t(isEmpty ? 'aiUsage.noRecords' : 'aiUsage.selectPeriod')}
-            accessibilityValueText={
-              selected && selectedIndex !== undefined
-                ? [
-                    selected.label + ',',
-                    chart.currency
-                      ? formatUsageCost(
-                          chart.points[selectedIndex]?.value ?? null,
-                          chart.currency,
-                          locale,
-                        )
-                      : formatUsageNumber(chart.points[selectedIndex]?.value ?? null, locale),
-                    metricLabel,
-                  ].join(' ')
-                : t('aiUsage.rangeTotal')
-            }
+            accessibilityLabel={t(isEmpty ? 'aiUsage.noRecords' : 'aiUsage.rangeTotal')}
             formatTick={(value) =>
-              metric === 'cost' ? formatUsageNumber(value, locale, 4) : formatCompactNumber(value)
+              metric === 'cost' ? formatUsageNumber(value, format, 4) : formatCompactNumber(value)
             }
-            selectedIndex={selectedIndex}
-            onSelectIndex={setSelectedIndex}
           />
         ))}
       </Analytics.Trend>
@@ -229,13 +177,13 @@ export function AiUsageTrend({
           label: t(metric !== 'cost' && costs.length > 0 ? 'aiUsage.cost' : 'aiUsage.costInfo'),
           accessibilityLabel:
             unpricedCount > 0
-              ? `${t('aiUsage.costInfo')}, ${t('aiUsage.unpricedCalls', { value: formatUsageNumber(unpricedCount, locale) })}`
+              ? `${t('aiUsage.costInfo')}, ${t('aiUsage.unpricedCalls', { value: formatUsageNumber(unpricedCount, format) })}`
               : t('aiUsage.costInfo'),
           text: [
             t('aiUsage.costCoverageDetails', {
-              reported: formatUsageNumber(data.providerReportedRequestCount, locale),
-              computed: formatUsageNumber(data.computedRequestCount, locale),
-              unpriced: formatUsageNumber(unpricedCount, locale),
+              reported: formatUsageNumber(data.providerReportedRequestCount, format),
+              computed: formatUsageNumber(data.computedRequestCount, format),
+              unpriced: formatUsageNumber(unpricedCount, format),
             }),
             data.stats.totals.estimatedRequestCount > 0 ? t('aiUsage.legacyHint') : '',
           ]
@@ -246,18 +194,15 @@ export function AiUsageTrend({
           metric !== 'cost'
             ? costs.map((cost) => ({
                 id: cost.currency,
-                value: formatUsageCost(cost.total, cost.currency, locale),
+                value: formatUsageCost(cost.total, cost.currency, format),
               }))
             : undefined
         }
       />
       <Analytics.DetailsLink
         label={t('aiUsage.callDetails')}
-        onPress={() => onOpenRecords(selected)}
-        value={formatUsageNumber(
-          selected ? (totalsByDate.get(selected.date)?.requestCount ?? 0) : requestCount,
-          locale,
-        )}
+        onPress={() => onOpenRecords()}
+        value={formatUsageNumber(requestCount, format)}
       />
     </ContentStack>
   );

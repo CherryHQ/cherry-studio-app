@@ -1,10 +1,10 @@
 import { Section, Typography } from '@cherrystudio/ui/components';
 import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { PolicyDeletable, PolicyGroup, withResourcePolicy } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -19,7 +19,7 @@ import { useProviderModelManagement } from '../../models/hooks/useProviderModelM
 import { ProviderModelPage } from './components/ProviderModelPage';
 
 export default function ProviderModelScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <ProviderModelPage title={t('settings.provider.models.detail.title')}>
       {(model, provider) => <ModelDetails key={model.id} model={model} provider={provider} />}
@@ -32,10 +32,10 @@ export default function ProviderModelScreen() {
  * the same rows the add-model screen uses. The model ID leads those rows.
  */
 function ModelDetailsView({ model, provider }: { model: Model; provider: Provider }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const settings = useSavedModelSettings(model, provider);
-  const management = useProviderModelManagement(provider.id, [model], [model], () => router.back());
+  const management = useProviderModelManagement([model], [model], () => router.back());
   const purpose = t(
     isTextGenerationModel(model)
       ? 'settings.provider.models.section.chat'

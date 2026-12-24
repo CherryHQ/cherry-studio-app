@@ -2,17 +2,17 @@ import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { AgentEditor } from '@/frontend/components/AgentEditor';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
 import { AgentCreateScreen } from '@/frontend/features/agents/create';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 
 export default function AgentEditScreen() {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const params = useLocalSearchParams<{
     agentId?: string | string[];
     startChat?: string | string[];
@@ -22,7 +22,7 @@ export default function AgentEditScreen() {
   const agentId = getSingleRouteParam(params.agentId);
   const templateId = !agentId ? getSingleRouteParam(params.templateId) : undefined;
   const sourceLanguage = getSingleRouteParam(params.templateLanguage);
-  const templateLanguage = sourceLanguage ?? i18n.resolvedLanguage ?? i18n.language;
+  const templateLanguage = sourceLanguage ?? locale;
   const templateIdentity = `${templateId ?? ''}:${sourceLanguage ?? 'app'}`;
   const [templateSeed, setTemplateSeed] = useState<{
     identity: string;

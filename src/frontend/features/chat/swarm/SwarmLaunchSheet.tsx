@@ -8,10 +8,10 @@ import {
 } from '@cherrystudio/ui/components';
 import { ActionRow, ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import {
   buildSwarmCoordinatorPrompt,
   buildSwarmLaunchDraft,
@@ -47,7 +47,7 @@ export function SwarmLaunchSheet({
   open,
   openNonce,
 }: SwarmLaunchSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [templateId, setTemplateId] = useState<SwarmTemplateId>(DEFAULT_TEMPLATE_ID);
   const [goal, setGoal] = useState(initialGoal);
   const [launchError, setLaunchError] = useState<string>();

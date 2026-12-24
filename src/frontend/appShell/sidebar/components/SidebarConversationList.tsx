@@ -32,7 +32,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   type AgentRef,
@@ -62,12 +61,14 @@ import {
   useConversationTarget,
   useOptionalChatSource,
 } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useExportConversation } from '@/frontend/appShell/sharing';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
 import { useBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import { appSidebar } from '@/frontend/utils/constants';
 
 import { useSidebarActions } from '../context';
@@ -101,7 +102,7 @@ export function ConversationDestinationList({ onSelect }: { onSelect: SelectDest
 }
 
 /** One catalog presentation for every conversation source. */
-export function SidebarConversationList({
+export const SidebarConversationList = memo(function SidebarConversationList({
   mode,
   showLoading,
   registerEndReachedHandler,
@@ -161,7 +162,7 @@ export function SidebarConversationList({
     </>
   );
   return renderViewport ? renderViewport(content) : content;
-}
+});
 
 function SidebarDesktopConversationStatus({
   availability,
@@ -180,12 +181,7 @@ function SidebarDesktopConversationStatus({
       placement="drawer"
       onRepair={onRepair}
       onReconnect={() => void desktopConnections.reconnect(connectionId)}
-      onOpenDeviceSettings={() =>
-        router.push({
-          pathname: '/settings/device-connections/[connectionId]',
-          params: { connectionId },
-        })
-      }
+      onOpenDeviceSettings={() => router.push(destinations.device({ connectionId }))}
     />
   );
 }
@@ -197,7 +193,7 @@ function SidebarAgentGroups({
   onSelect?: SelectDestination;
   showLoading: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const query = useConversationAgents();
   const teamOverlay = useOptionalTeamCatalogOverlay();
   const teamSource = teamOverlay?.source;
@@ -283,7 +279,7 @@ function SidebarAgentGroups({
 }
 
 /** Every group starts collapsed; only the user's toggle expands one. */
-function SidebarAgentGroup({
+const SidebarAgentGroup = memo(function SidebarAgentGroup({
   agent,
   onSelect,
   showLoading,
@@ -292,7 +288,7 @@ function SidebarAgentGroup({
   onSelect?: SelectDestination;
   showLoading: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const setBranchTransition = useDrawerBranchTransition();
   const [expanded, setExpanded] = useState(false);
   const status = useConversationAgentStatus(agent.ref, !expanded);
@@ -311,7 +307,7 @@ function SidebarAgentGroup({
     ),
     [agent.avatar, agent.avatarUri, agent.emoji, agent.name, agent.remoteAvatar],
   );
-  const disclosure = <DisclosureChevron expanded={expanded} />;
+  const disclosure = useMemo(() => <DisclosureChevron expanded={expanded} />, [expanded]);
   return (
     <ContentStack testID={`sidebar-agent-group-${agent.id}`}>
       <Drawer.Inset>
@@ -405,7 +401,7 @@ function SidebarAgentGroup({
       </SidebarDisclosureExpanded>
     </ContentStack>
   );
-}
+});
 
 const SidebarAgentLeadingAvatar = memo(function SidebarAgentLeadingAvatar({
   avatar,
@@ -431,7 +427,7 @@ const SidebarAgentLeadingAvatar = memo(function SidebarAgentLeadingAvatar({
 });
 
 function SidebarAgentNewChatItem({ agent }: { agent: AgentSummary }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const source = useConversationSource();
   const { startNewConversation } = useSidebarActions('Sidebar agent new chat');
   const disabled = useSidebarSelectionSnapshot((state) => state.isSelecting || state.isDeleting);
@@ -556,7 +552,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
   sessionsEnabled?: boolean;
   isSessionTreeEnabled?: boolean;
 } & SidebarSessionsProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const refreshBranchLayout = useDrawerBranchLayoutRefresh();
   const source = useConversationSource();
   const teamOverlay = useOptionalTeamCatalogOverlay();
@@ -1010,7 +1006,7 @@ function SidebarSessionChildren({
   depth: number;
   ancestorContinuations: readonly DrawerBranchAncestor[];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isDisclosureExpanded = use(SidebarDisclosureExpanded);
   const listVisible = use(SidebarListVisibilityContext);
   const visible = onSelect ? true : listVisible;
@@ -1129,7 +1125,7 @@ function DestinationSessionRow({
   branch?: DrawerBranchAction;
   children?: ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { status } = useConversationPreview(session.ref, {
     includeDescendants: branch?.expanded === false,
   });
@@ -1248,7 +1244,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
   children?: ReactNode;
   retainRoot?: RetainSessionRoot;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const source = useConversationSource();
@@ -1498,7 +1494,7 @@ function SidebarSessionContent({
 }
 
 function SidebarSessionStatus({ status }: { status?: ConversationListStatus }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   if (status === 'awaiting-approval' || status === 'awaiting-input')
     return (
@@ -1537,7 +1533,7 @@ function LoadMore({
   renderCanvas?: (content: ReactNode, options?: { pressed?: boolean }) => ReactNode;
   testID?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <Drawer.Button
       accessibilityLabel={label ?? t('session.list.loadMore')}
@@ -1572,7 +1568,7 @@ function SidebarSessionBranchToggle({
   sessionId: string;
   disabled?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <Drawer.Toggle
       action={action}

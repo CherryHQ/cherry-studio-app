@@ -68,18 +68,27 @@ export interface AgentRuntimeSession {
   close(): Promise<void>;
 }
 
-/** One text-only provider invocation, without conversation storage, history, or tools. */
+export type RuntimeTextMessage = {
+  images?: readonly { data: string; mimeType: string }[];
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+};
+
+/** One text-generation provider invocation, without conversation storage, history, or tools. */
 export interface RuntimeTextGenerator {
   generateText(
     request: {
       model: RuntimeModel;
       instructions: string;
       text: string;
+      messages?: readonly RuntimeTextMessage[];
       options: RuntimeOptions;
+      autoModelAction?: 'translation' | 'quick_action';
     },
     options?: {
       signal?: AbortSignal;
       onText?: (text: string) => void;
+      onChunk?: (chunk: { delta?: string; reasoningDelta?: string }) => void;
       onUsage?: (report: RuntimeUsageReport) => Promise<void>;
     },
   ): Promise<{ finishReason: string; text: string }>;
@@ -170,6 +179,8 @@ export type RuntimeToolResult = {
   instructions?: { key: string; text: string };
   /** Preserve an already committed effect's receipt if its system instruction update fails. */
   instructionsFailureValue?: RuntimeJsonValue;
+  /** Trusted built-in control hint to expose deferred tools on the next model call. */
+  addTools?: string[];
   /** Trusted callback metadata; never inferred from the JSON inside value. */
   failure?: {
     error: RuntimeError;
@@ -370,6 +381,7 @@ export type RuntimeToolProgress = {
     id: string;
     name: string;
     title?: string;
+    subject?: string;
     args: string;
     status: 'pending' | 'running' | 'ok' | 'error' | 'interrupted';
   }[];

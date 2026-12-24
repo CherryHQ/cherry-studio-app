@@ -10,22 +10,28 @@ import {
 } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 
-import type {
-  ApiPath,
-  BodyForPath,
-  ConcreteApiPaths,
-  ParamsForPath,
-  QueryParamsForPath,
-  ResponseForPath,
-  TemplateApiPaths,
+import {
+  type ApiPath,
+  type ParamsForPath,
+  type QueryParamsForPath,
+  resolveTemplate,
+  type ResponseForPath,
+  type TemplateApiPaths,
 } from '@/shared/data/api/paths';
 import type {
   ApiClient,
+  HttpMethod,
+  MethodsForPath,
+  OptionsArgs,
+  PathsForMethod,
+  QueryOption,
+  RequestOptions,
   CursorPaginationResponse,
   InferPaginationMode,
 } from '@/shared/data/api/types';
 
 import { useApiClient } from '../DataApiProvider';
+import { afterCatalogWrite } from '../providers/catalogChanges';
 
 type DataApiQueryKey = readonly [string] | readonly [string, unknown];
 type MutationMethod = 'DELETE' | 'PATCH' | 'POST' | 'PUT';
@@ -42,10 +48,8 @@ export type ParamsOption<
 export type TriggerArgs<TPath extends ApiPath, TMethod extends MutationMethod> = ParamsOption<
   TPath,
   TMethod
-> & {
-  body?: BodyForPath<TPath, TMethod>;
-  query?: QueryParamsForPath<TPath, TMethod>;
-};
+> &
+  RequestOptions<TPath, TMethod>;
 
 type RefreshContext<TPath extends ApiPath, TMethod extends MutationMethod> = {
   args: TriggerArgs<TPath, TMethod> | undefined;
@@ -76,26 +80,28 @@ function callerQueryOverrides(options?: {
   };
 }
 
-export function useQuery<TPath extends ApiPath>(
+export function useQuery<TPath extends PathsForMethod<'GET'>>(
   path: TPath,
-  options?: ParamsOption<TPath, 'GET'> & {
-    enabled?: boolean;
-    /** Keep the previous key's data on screen while the new key loads. */
-    keepPreviousData?: boolean;
-    query?: QueryParamsForPath<TPath, 'GET'>;
-    /** Group a related read under the same invalidation path. */
-    queryKey?: DataApiQueryKey;
-    /**
-     * Poll while mounted. A function form receives the latest data and returns
-     * the next delay, or `false` to stop (e.g. once a job reaches a terminal
-     * status).
-     */
-    refetchInterval?:
-      | number
-      | ((data: ResponseForPath<TPath, 'GET'> | undefined) => number | false);
-    retry?: UseQueryOptions['retry'];
-    staleTime?: number;
-  },
+  ...[options]: OptionsArgs<
+    ParamsOption<TPath, 'GET'> &
+      QueryOption<TPath> & {
+        enabled?: boolean;
+        /** Keep the previous key's data on screen while the new key loads. */
+        keepPreviousData?: boolean;
+        /** Group a related read under the same invalidation path. */
+        queryKey?: DataApiQueryKey;
+        /**
+         * Poll while mounted. A function form receives the latest data and returns
+         * the next delay, or `false` to stop (e.g. once a job reaches a terminal
+         * status).
+         */
+        refetchInterval?:
+          | number
+          | ((data: ResponseForPath<TPath, 'GET'> | undefined) => number | false);
+        retry?: UseQueryOptions['retry'];
+        staleTime?: number;
+      }
+  >
 ) {
   const dataApi = useApiClient();
   const enabled = options?.enabled !== false;
@@ -108,10 +114,7 @@ export function useQuery<TPath extends ApiPath>(
   const result = useTanStackQuery<ResponseForPath<TPath, 'GET'>, Error>({
     enabled,
     placeholderData: options?.keepPreviousData ? keepPreviousData : undefined,
-    queryFn: () =>
-      dataApi.get(resolvedPath as ConcreteApiPaths, {
-        query: query as QueryParamsForPath<ConcreteApiPaths, 'GET'>,
-      }) as Promise<ResponseForPath<TPath, 'GET'>>,
+    queryFn: () => request<TPath, 'GET'>(dataApi, 'GET', resolvedPath, { query }),
     queryKey: options?.queryKey ?? buildQueryKey(resolvedPath, query),
     ...(refetchInterval === undefined
       ? {}
@@ -141,7 +144,7 @@ export function useQuery<TPath extends ApiPath>(
 
 export function useMutation<
   TPath extends ApiPath,
-  TMethod extends MutationMethod,
+  TMethod extends MutationMethod & MethodsForPath<TPath>,
   TContext = unknown,
 >(
   method: TMethod,
@@ -184,7 +187,10 @@ export function useMutation<
         path,
         args?.params as Record<string, string | number> | undefined,
       );
-      return request(dataApi, method, resolvedPath as ConcreteApiPaths, args);
+      const write = request<TPath, TMethod>(dataApi, method, resolvedPath, args);
+      return /^\/(?:models|providers)(?:\/|$)/.test(path)
+        ? afterCatalogWrite(queryClient, write)
+        : write;
     },
     onError: (error, variables, context) => options?.onError?.(error, variables, context),
     onMutate: options?.onMutate,
@@ -201,7 +207,7 @@ export function useMutation<
   });
   const mutateAsync = mutation.mutateAsync;
   const trigger = useCallback(
-    (args?: TriggerArgs<TPath, TMethod>) => mutateAsync(args),
+    (...[args]: OptionsArgs<TriggerArgs<TPath, TMethod>>) => mutateAsync(args),
     [mutateAsync],
   );
 
@@ -213,19 +219,24 @@ export function useMutation<
 }
 
 type CursorPaginatedPath<TPath extends ApiPath> =
-  InferPaginationMode<ResponseForPath<TPath, 'GET'>> extends 'cursor' ? TPath : never;
+  'cursor' extends InferPaginationMode<ResponseForPath<TPath, 'GET'>> ? TPath : never;
 
-export function useInfiniteQuery<TPath extends ApiPath>(
+type CursorOptions<TPath extends ApiPath> = ParamsOption<TPath, 'GET'> &
+  QueryOption<TPath, Omit<QueryParamsForPath<TPath, 'GET'>, 'cursor' | 'limit'>>;
+
+export function useInfiniteQuery<TPath extends PathsForMethod<'GET'>>(
   path: CursorPaginatedPath<TPath>,
-  options?: ParamsOption<TPath, 'GET'> & {
-    enabled?: boolean;
-    gcTime?: number;
-    limit?: number;
-    query?: Omit<QueryParamsForPath<TPath, 'GET'>, 'cursor' | 'limit'>;
-    refetchOnMount?: boolean | 'always';
-    retry?: boolean | number;
-    staleTime?: number;
-  },
+  ...[options]: OptionsArgs<
+    CursorOptions<TPath> & {
+      enabled?: boolean;
+      gcTime?: number;
+      keepPreviousData?: boolean;
+      limit?: number;
+      refetchOnMount?: boolean | 'always';
+      retry?: boolean | number;
+      staleTime?: number;
+    }
+  >
 ) {
   const dataApi = useApiClient();
   const queryClient = useQueryClient();
@@ -247,14 +258,15 @@ export function useInfiniteQuery<TPath extends ApiPath>(
     enabled,
     getNextPageParam: (lastPage) => (lastPage as CursorPaginationResponse<unknown>).nextCursor,
     initialPageParam: undefined,
+    placeholderData: options?.keepPreviousData ? keepPreviousData : undefined,
     queryFn: ({ pageParam }) =>
-      dataApi.get(resolvedPath as ConcreteApiPaths, {
+      request<TPath, 'GET'>(dataApi, 'GET', resolvedPath, {
         query: {
           ...query,
           cursor: pageParam,
           limit,
-        } as QueryParamsForPath<ConcreteApiPaths, 'GET'>,
-      }) as Promise<ResponseForPath<TPath, 'GET'>>,
+        },
+      }),
     queryKey,
     refetchOnWindowFocus: false,
     ...callerQueryOverrides(options),
@@ -279,6 +291,7 @@ export function useInfiniteQuery<TPath extends ApiPath>(
     hasNext: Boolean(result.hasNextPage),
     isLoading: result.isLoading,
     isLoadingMore: result.isFetchingNextPage,
+    isPlaceholderData: result.isPlaceholderData,
     isRefreshing: result.isFetching && !result.isLoading,
     loadNext,
     pages,
@@ -292,13 +305,14 @@ export function usePrefetchInfiniteQuery() {
   const queryClient = useQueryClient();
 
   return useCallback(
-    <TPath extends ApiPath>(
+    <TPath extends PathsForMethod<'GET'>>(
       path: CursorPaginatedPath<TPath>,
-      options?: ParamsOption<TPath, 'GET'> & {
-        limit?: number;
-        query?: Omit<QueryParamsForPath<TPath, 'GET'>, 'cursor' | 'limit'>;
-        staleTime?: number;
-      },
+      ...[options]: OptionsArgs<
+        CursorOptions<TPath> & {
+          limit?: number;
+          staleTime?: number;
+        }
+      >
     ) => {
       const limit = options?.limit ?? 10;
       const resolvedPath = resolveTemplate(
@@ -318,13 +332,13 @@ export function usePrefetchInfiniteQuery() {
           (lastPage as CursorPaginationResponse<unknown>).nextCursor,
         initialPageParam: undefined,
         queryFn: ({ pageParam }) =>
-          dataApi.get(resolvedPath as ConcreteApiPaths, {
+          request<TPath, 'GET'>(dataApi, 'GET', resolvedPath, {
             query: {
               ...query,
               cursor: pageParam,
               limit,
-            } as QueryParamsForPath<ConcreteApiPaths, 'GET'>,
-          }) as Promise<ResponseForPath<TPath, 'GET'>>,
+            },
+          }),
         queryKey: buildQueryKey(resolvedPath, { ...query, limit }),
         staleTime: options?.staleTime,
       });
@@ -333,33 +347,22 @@ export function usePrefetchInfiniteQuery() {
   );
 }
 
-function request<TPath extends ApiPath, TMethod extends MutationMethod>(
-  dataApi: ApiClient,
-  method: TMethod,
-  path: ConcreteApiPaths,
-  args?: TriggerArgs<TPath, TMethod>,
-): Promise<ResponseForPath<TPath, TMethod>> {
-  switch (method) {
-    case 'DELETE':
-      return dataApi.delete(path, { query: args?.query as never }) as Promise<
-        ResponseForPath<TPath, TMethod>
-      >;
-    case 'PATCH':
-      return dataApi.patch(path, {
-        body: args?.body as never,
-        query: args?.query as never,
-      }) as Promise<ResponseForPath<TPath, TMethod>>;
-    case 'POST':
-      return dataApi.post(path, {
-        body: args?.body as never,
-        query: args?.query as never,
-      }) as Promise<ResponseForPath<TPath, TMethod>>;
-    case 'PUT':
-      return dataApi.put(path, {
-        body: args?.body as never,
-        query: args?.query as never,
-      }) as Promise<ResponseForPath<TPath, TMethod>>;
-  }
+// Templates are checked at the hook boundary. Once substituted, the path is a
+// string and TypeScript can no longer correlate it with the original schema.
+function request<Path extends ApiPath, Method extends HttpMethod>(
+  client: ApiClient,
+  method: Method,
+  path: string,
+  args?: { body?: unknown; query?: unknown },
+): Promise<ResponseForPath<Path, Method>> {
+  const name = method.toLowerCase() as Lowercase<HttpMethod>;
+  const options =
+    method === 'GET' || method === 'DELETE'
+      ? { query: args?.query }
+      : { body: args?.body, query: args?.query };
+  return (
+    client[name] as (path: string, input: typeof options) => Promise<ResponseForPath<Path, Method>>
+  )(path, options);
 }
 
 function invalidatePaths(queryClient: QueryClient, paths: readonly string[]) {
@@ -387,20 +390,6 @@ function buildQueryKey(path: string, query?: unknown): DataApiQueryKey {
     return [path, query];
   }
   return [path];
-}
-
-function resolveTemplate(path: string, params?: Record<string, string | number>): string {
-  if (!path.includes(':')) {
-    return path;
-  }
-
-  return path.replace(/(?<=\/):([a-zA-Z][a-zA-Z0-9]*)\*?/g, (_match, key: string) => {
-    const value = params?.[key];
-    if (value === undefined) {
-      throw new Error(`Missing param "${key}" for path "${path}"`);
-    }
-    return String(value);
-  });
 }
 
 export const __testing = { buildQueryKey, matchesPath, resolveTemplate };

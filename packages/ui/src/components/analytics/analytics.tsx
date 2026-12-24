@@ -2,8 +2,8 @@ import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
+import type { ChartSeries } from '../../charts';
 import { Inline, ContentStack } from '../../layout/content-stack';
-import type { ChartSeries } from '../bar-chart/series';
 import { InfoPopover } from '../info-popover';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
@@ -21,6 +21,7 @@ import {
   FilterNotice,
   FooterValue,
 } from './report';
+import { Table } from './table';
 import { Trend, Plot, Totals, DetailsLink } from './trend';
 
 function Group({ children }: { children: ReactNode }) {
@@ -78,6 +79,7 @@ export const Analytics = {
   RecordFooter,
   RecordRow,
   DisclosureRow,
+  Table,
   Page,
   Controls,
   Content,

@@ -6,8 +6,9 @@ Mobile data services migrated from the desktop `src/main/data/services` director
 
 - Keep service names, method names, ordering semantics, and service comments aligned with desktop
   unless mobile has a documented runtime compatibility reason to diverge.
-- Mobile services receive the bootstrap-owned `DbService` through the constructor instead of using
-  the desktop `application.get('DbService')` singleton.
+- Ordinary entity services are module singletons. Resolve `application.get('DbService')` inside each
+  call so a replacement host never inherits a closed connection. A lifecycle-owned workflow that
+  must finish or cancel work on its original host may pass that host's service to its own instance.
 - Desktop logger calls are omitted here unless mobile has an equivalent logging service.
 - Mobile-only `SshProfileService` persists connection configuration in a dedicated MMKV store,
   separate from disposable caches. Credentials belong to `SshRuntime` and SecureStore.
@@ -17,11 +18,30 @@ Mobile data services migrated from the desktop `src/main/data/services` director
 
 ## Runtime
 
-Services that are part of the mobile data layer are instantiated by
-`src/bootstrap/composition/createDataServices.ts` and assembled by `createBackendServices.ts`.
-That concrete graph is private to bootstrap; resource operations are exposed directly through
+`src/bootstrap/composition/createDataServices.ts` names the entity singletons and exposes the
+current host's cache and preference services. `createBackendServices.ts` combines these with the
+runtime dependencies. That concrete graph is private to bootstrap. Resource operations are exposed through
 handlers in `src/backend/data/api`, while `src/bootstrap/composition/createBackend.ts` exposes only
 orchestration that qualifies for a frontend-visible `XxxModule` in `src/shared/contracts`.
+
+The service layer supplies workflow decisions when it creates the entity services.
+`providers/providerData.ts` waits for catalog seeding before listing providers.
+`providers/modelData.ts` prepares the registry for execution, while list previews can use stored
+labels. `agents/agentData.ts` checks Cloud availability before inheriting a saved default.
+Resolve these dependencies on the active host at call time, or on the originating host for
+a lifecycle-owned import. Do not look up workflow runtimes from the data layer.
+
+## Database Access
+
+Use `DbService.withReadDb` for standalone Drizzle queries and `withRead` for native async reads.
+The app shares one SQLite connection. A direct query can see another operation's uncommitted
+changes, including rows that will roll back. Keep related statements such as a message and its
+parts inside one read callback. Release it before downloading data or awaiting a write.
+
+Inside a read callback or `withWriteTx`, use the supplied database and pass it to helpers.
+Re-entering the queue can make a writer and a reader wait for each other. Use `getSqlite()`
+only for a native statement inside an existing read or transaction on the same service.
+See [service resolution and host replacement](../../../../docs/references/lifecycle/lifecycle-overview.md).
 
 ## Mobile Search Reads
 

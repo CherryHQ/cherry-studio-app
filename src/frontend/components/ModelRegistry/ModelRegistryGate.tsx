@@ -2,9 +2,9 @@ import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useRef, type PropsWithChildren, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 
 /**
  * Model workflows wait for a saved or downloaded catalog; other app surfaces stay usable.
@@ -13,7 +13,7 @@ import { queryKeys, useBackendModule } from '@/frontend/data';
  * failure states keep the route's title and back control.
  */
 export function ModelRegistryGate({ children, header }: PropsWithChildren<{ header?: ReactNode }>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const providers = useBackendModule('providers');
   const forceRetryRef = useRef(false);
   const ready = useQuery({

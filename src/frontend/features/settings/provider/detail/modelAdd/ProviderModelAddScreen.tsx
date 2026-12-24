@@ -1,32 +1,27 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { Redirect, useLocalSearchParams } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
-import {
-  readProviderSetupReturnTo,
-  type ProviderSetupRouteParamsInput,
-} from '@/frontend/appShell/navigation';
+import { parseProviderRoute } from '@/frontend/appShell/navigation/providerSetupRoute';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
+import { useI18n } from '@/frontend/i18n';
 
 import { useProviderDetailSettings } from '../hooks/useProviderDetailSettings';
 import { ProviderModelManualForm } from './components/ProviderModelManualForm';
 import { ProviderModelSyncTask } from './components/ProviderModelSyncTask';
 
 export default function ProviderModelAddScreen() {
-  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const route = parseProviderRoute(useLocalSearchParams());
   return (
-    <ModelRegistryGate
-      header={<ProviderModelAddHeader task={mode === 'sync' ? 'sync' : 'manual'} />}
-    >
-      <ProviderModelAddScreenContent />
+    <ModelRegistryGate header={<ProviderModelAddHeader task={route.mode} />}>
+      <ProviderModelAddScreenContent route={route} />
     </ModelRegistryGate>
   );
 }
 
 function ProviderModelAddHeader({ task }: { task: 'manual' | 'sync' }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <RouteHeader
       title={t(
@@ -38,25 +33,16 @@ function ProviderModelAddHeader({ task }: { task: 'manual' | 'sync' }) {
   );
 }
 
-function ProviderModelAddScreenContent() {
-  const {
-    mode,
-    enableProvider,
-    providerId,
-    returnTo: rawReturnTo,
-  } = useLocalSearchParams<
-    ProviderSetupRouteParamsInput & {
-      mode?: string;
-      enableProvider?: string;
-      providerId?: string;
-    }
-  >();
-  const { t } = useTranslation();
+function ProviderModelAddScreenContent({
+  route,
+}: {
+  route: ReturnType<typeof parseProviderRoute>;
+}) {
+  const { mode: task, enableProvider, providerId, returnTo } = route;
+  const { t } = useI18n();
   const { models, modelsQuery, provider, providerQuery } = useProviderDetailSettings(
     providerId ?? '',
   );
-  const returnTo = readProviderSetupReturnTo(rawReturnTo);
-  const task = mode === 'sync' ? 'sync' : 'manual';
 
   if (!providerId || providerQuery.isError) {
     return <Redirect href="/settings/provider" />;
@@ -75,7 +61,7 @@ function ProviderModelAddScreenContent() {
     );
   }
 
-  const taskProps = { provider, returnTo, shouldEnableProvider: enableProvider === 'true' };
+  const taskProps = { provider, returnTo, shouldEnableProvider: enableProvider };
   return task === 'sync' ? (
     <ProviderModelSyncTask
       key={provider.id}

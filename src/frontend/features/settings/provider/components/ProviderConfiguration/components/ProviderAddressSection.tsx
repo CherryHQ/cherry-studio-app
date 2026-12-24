@@ -2,8 +2,8 @@ import { Badge, Section, Typography } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type {
   ProviderAddress,
   ProviderConfigurationValue,
@@ -16,7 +16,7 @@ import {
   getCustomProviderEndpointRequestPreview,
   isCustomProviderTextEndpointType,
 } from '../../../apiService/utils/providerApiServiceEndpointRules';
-import { getProviderModelEndpointLabelKey } from '../../../models/utils/providerModelAdd';
+import { getProviderModelEndpointLabel } from '../../../models/utils/providerModelAdd';
 import { ProviderRequestUrl } from '../../ProviderRequestUrl';
 import { ProviderValueSheet } from '../../ProviderValueSheet';
 import { useProviderSheetSave } from '../hooks/useProviderSheetSave';
@@ -41,7 +41,7 @@ function displayHost(url: string): string {
  * for almost everyone. A custom provider lists an address per protocol and its default.
  */
 export function ProviderAddressSection({ value }: { value: ProviderConfigurationValue }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [edit, setEdit] = useState<AddressEdit | null>(null);
   const closeEdit = () => setEdit((current) => current && { ...current, open: false });
   const save = useProviderSheetSave(closeEdit);
@@ -117,7 +117,7 @@ export function ProviderAddressSection({ value }: { value: ProviderConfiguration
   ) : null;
 
   if (address.kind === 'primary') {
-    const protocol = t(getProviderModelEndpointLabelKey(address.endpoint));
+    const protocol = getProviderModelEndpointLabel(address.endpoint, t);
     return (
       <>
         <Section title={t('settings.provider.config.advanced')}>
@@ -174,7 +174,7 @@ function CustomAddressRows({
   address: Extract<ProviderAddress, { kind: 'custom' }>;
   onEdit: (endpoint: EndpointType, title: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <Section title={t('settings.provider.config.apiAddress')}>

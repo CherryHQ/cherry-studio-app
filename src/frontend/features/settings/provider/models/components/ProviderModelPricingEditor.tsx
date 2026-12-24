@@ -13,9 +13,9 @@ import {
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
+import { useI18n } from '@/frontend/i18n';
 import { CURRENCY } from '@/shared/data/types/model';
 
 import {
@@ -37,7 +37,7 @@ export function ProviderModelPricingEditor({
   disabled: boolean;
   onChange: (draft: ModelPricingDraft) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const minimumLabel = t('settings.provider.models.pricing.minInputTokens');
   const [expandedTierId, setExpandedTierId] = useState<number | null>(draft.tiers[0]?.id ?? null);
   function updateTier(id: number, field: Exclude<keyof ModelPriceTierDraft, 'id'>, value: string) {
@@ -83,12 +83,10 @@ export function ProviderModelPricingEditor({
           .filter((field) => tier[field].trim())
           .map((field) => `${t(`settings.provider.models.pricing.${field}`)} ${tier[field].trim()}`)
           .join(' · ');
-        const tierLabel = t(
+        const tierLabel =
           index === 0
-            ? 'settings.provider.models.pricing.baseTier'
-            : 'settings.provider.models.pricing.tier',
-          { index },
-        );
+            ? t('settings.provider.models.pricing.baseTier')
+            : t('settings.provider.models.pricing.tier', { index });
         const tierError = hasTierErrors
           ? t('settings.provider.models.pricing.checkTier')
           : undefined;

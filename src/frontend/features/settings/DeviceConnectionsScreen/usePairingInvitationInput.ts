@@ -1,8 +1,8 @@
-import * as Clipboard from 'expo-clipboard';
 import { useRef, useState } from 'react';
-import { AppState } from 'react-native';
 
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { readClipboard } from '@/frontend/hooks/useClipboard';
+import { waitForAppActive } from '@/frontend/utils/appLifecycle';
 import type { DesktopPairingQr } from '@/shared/data/api/schemas/desktopConnections';
 
 import { parseDesktopPairingCode } from './parseDesktopPairingCode';
@@ -39,7 +39,7 @@ export function usePairingInvitationInput({
 
   const paste = async () => {
     await pasteAction.run(async ({ signal }) => {
-      const invitation = parseDesktopPairingCode(await Clipboard.getStringAsync().catch(() => ''));
+      const invitation = parseDesktopPairingCode(await readClipboard().catch(() => ''));
       if (signal.aborted) return;
       if (invitation) {
         // iOS's paste consent alert leaves the app inactive when the read resolves.
@@ -53,28 +53,4 @@ export function usePairingInvitationInput({
   };
 
   return { submitted, scanInvalid, scan, paste, retryScan: () => setScanInvalid(false) };
-}
-
-function waitForAppActive(signal: AbortSignal): Promise<void> {
-  if (signal.aborted || AppState.currentState === 'active') {
-    return Promise.resolve();
-  }
-  return new Promise<void>((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      subscription.remove();
-      signal.removeEventListener('abort', finish);
-      resolve();
-    };
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') finish();
-    });
-    signal.addEventListener('abort', finish, { once: true });
-    // Re-check after subscribing in case the state became active synchronously.
-    if (AppState.currentState === 'active' || signal.aborted) {
-      finish();
-    }
-  });
 }

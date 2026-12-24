@@ -1,6 +1,12 @@
-import type { useTranslation } from 'react-i18next';
+import type { Translate } from '@/frontend/i18n';
 
-import { getToolName, isRecord, isSubagentToolPart, type ToolMessagePart } from './toolPartState';
+import {
+  getBuiltInToolLookupName,
+  getToolName,
+  isRecord,
+  isSubagentToolPart,
+  type ToolMessagePart,
+} from './toolPartState';
 
 const PROJECT_CONFIG_FILES = new Set([
   'package.json',
@@ -18,10 +24,7 @@ function readFilename(value: unknown): string | undefined {
 }
 
 /** Describe known, structured inputs without exposing the path or opaque file ID. */
-export function getToolActivityTitle(
-  part: ToolMessagePart,
-  t: ReturnType<typeof useTranslation>['t'],
-): string | undefined {
+export function getToolActivityTitle(part: ToolMessagePart, t: Translate): string | undefined {
   if (!isRecord(part.input)) return undefined;
 
   if (isSubagentToolPart(part)) {
@@ -36,7 +39,7 @@ export function getToolActivityTitle(
         return readLabel(part.input.description);
     }
   }
-  switch (getToolName(part)) {
+  switch (getBuiltInToolLookupName(part)) {
     case 'read_file': {
       const target = readFilename(part.input.path);
       if (!target) return undefined;
@@ -55,6 +58,9 @@ export function getToolActivityTitle(
     case 'web_search': {
       const target = readLabel(part.input.query);
       return target ? t('chat.toolActivity.searchWeb', { target }) : undefined;
+    }
+    case 'desktop_dispatch_task': {
+      return readLabel(part.input.title);
     }
     default:
       return undefined;

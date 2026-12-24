@@ -2,8 +2,6 @@ import { Section, useToast } from '@cherrystudio/ui/components';
 import Constants from 'expo-constants';
 import { ActivityAction, startActivityAsync } from 'expo-intent-launcher';
 import { openSettings } from 'expo-linking';
-import { requestPermissionsAsync } from 'expo-notifications';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
@@ -12,6 +10,9 @@ import {
   useNotificationSystemSettings,
   usePreference,
 } from '@/frontend/data/hooks';
+import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
+import { useActionFeedback } from '@/frontend/hooks/useActionFeedback';
+import { useI18n } from '@/frontend/i18n';
 import { isNotificationBlocked } from '@/shared/notifications/notificationPermission';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -25,9 +26,11 @@ const STATUS_KEYS = {
 } as const;
 
 export default function NotificationSettingsScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const execution = useBackendModule('backgroundExecution');
+  const permissions = useDeviceAccess();
+  const feedback = useActionFeedback();
   const status = useBackgroundExecutionStatus();
   const {
     settings: systemSettings,
@@ -64,23 +67,17 @@ export default function NotificationSettingsScreen() {
       () => {
         if (!isEnabled) return;
         // The preference is already saved; a request failure is not a save failure.
-        void requestPermissionsAsync().then(
-          (permission) => {
-            recordPermission(permission);
-            if (isNotificationBlocked(permission)) {
-              toast.show({
-                label: t('settings.notifications.completion.permissionDenied'),
-                variant: 'warning',
-              });
-            }
-          },
-          () => {
+        void feedback(permissions.requestNotifications, {
+          failure: t('settings.notifications.completion.permissionFailed'),
+        }).then((result) => {
+          if (result.status !== 'completed') return;
+          recordPermission(result.value);
+          if (isNotificationBlocked(result.value))
             toast.show({
-              label: t('settings.notifications.completion.permissionFailed'),
-              variant: 'danger',
+              label: t('settings.notifications.completion.permissionDenied'),
+              variant: 'warning',
             });
-          },
-        );
+        });
       },
       () => {
         toast.show({ label: t('settings.notifications.completion.saveFailed'), variant: 'danger' });
@@ -190,7 +187,7 @@ export default function NotificationSettingsScreen() {
 }
 
 function ContinuedProcessingSetting() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [enabled, setEnabled] = usePreference('app.ios_continued_processing.enabled');
   const label = t('settings.notifications.continuedProcessing.title');

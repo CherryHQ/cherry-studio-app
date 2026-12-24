@@ -9,7 +9,6 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { type ComponentProps, memo, useEffectEvent, useLayoutEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   type AgentSummary,
@@ -39,6 +38,7 @@ import {
 import { ModelPickerIcon } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
 import { useAutoLoadNextPage } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 
 import { ChatInputAccessories, ChatInputSurface } from '../components/ChatInput';
 import { toAgentInputParts } from '../components/ChatInput/utils/agentInputParts';
@@ -92,7 +92,7 @@ export const RemoteComposer = memo(function RemoteComposer({
   onSelectWorkspace: (workspace: WorkspaceSummary) => void;
   onSessionCreated?(created: RemoteDraftHandoff): boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, format } = useI18n();
   const { toast } = useToast();
   const existing = draftId === undefined;
   const attachments = useComposerAttachments();
@@ -302,7 +302,7 @@ export const RemoteComposer = memo(function RemoteComposer({
                     : item?.state === 'verifying'
                       ? t('remoteAgent.uploadVerifying')
                       : t('remoteAgent.uploadProgress', {
-                          percent: Math.floor((progress ?? 0) * 100),
+                          percent: format.percent(Math.floor((progress ?? 0) * 100) / 100),
                         }),
               };
             }}
@@ -321,7 +321,9 @@ export const RemoteComposer = memo(function RemoteComposer({
           {upload ? (
             <ComposerNotice.Transfer
               progress={t('remoteAgent.uploadProgress', {
-                percent: Math.floor((upload.sent / Math.max(1, upload.total)) * 100),
+                percent: format.percent(
+                  Math.floor((upload.sent / Math.max(1, upload.total)) * 100) / 100,
+                ),
               })}
               label={t('common.cancel')}
               onPress={upload.cancel}
@@ -331,7 +333,6 @@ export const RemoteComposer = memo(function RemoteComposer({
         <ChatInputSurface
           attachmentMode={supportsAttachments ? 'images' : 'text-only'}
           dictation
-          onStop={cancel && allowFollowUp ? handleStop : undefined}
           streaming={canStop}
           leadingAction={
             hasMenuContent ? (

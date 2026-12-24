@@ -12,15 +12,15 @@ import { haptics } from '@cherrystudio/ui/haptics';
 import {
   ContentStack,
   Inline,
+  routeOptions,
   StateRegion,
   toolbarMetrics,
   useHeaderInset,
+  useScreenOrientation,
 } from '@cherrystudio/ui/layout';
-import * as Clipboard from 'expo-clipboard';
 import { Stack, useIsFocused } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { type PropsWithChildren, useCallback, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -32,7 +32,7 @@ import {
   type FeedbackContextInput,
 } from '@/frontend/appShell/feedback';
 import { usePaneChrome } from '@/frontend/appShell/layout';
-import { useShareFiles } from '@/frontend/appShell/sharing';
+import { useFileActions } from '@/frontend/appShell/sharing';
 import {
   ComposerDock,
   ComposerSessionProvider,
@@ -62,6 +62,8 @@ import {
 import { useDeletePaintings } from '@/frontend/data/paintings/usePaintings';
 import { useSharePaintingBoards } from '@/frontend/hooks/painting';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import type { CreationAnnotationSnapshot, Painting } from '@/shared/data/types/painting';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
@@ -162,17 +164,18 @@ function PaintingBoardContent({
   onClose: () => void;
   onReceipt: (paintingId: string | undefined) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isInPane = usePaneChrome() !== null;
   const { openFeedback } = useFeedbackActions();
   const isScreenFocused = useIsFocused();
   const { alert } = useAlert();
+  const copyToClipboard = useClipboard();
   const { toast } = useToast();
   const generation = usePaintingBoardGeneration(initialBoardId);
   const { boardId } = generation;
   const board = usePaintingBoard(boardId);
   const boardSharing = useSharePaintingBoards();
-  const imageSharing = useShareFiles();
+  const imageSharing = useFileActions();
   const [isSelectingImages, setIsSelectingImages] = useState(false);
   const imageIds = board.paintings.flatMap((painting) => painting.files.output);
   const openImageSelection = useCallback(() => {
@@ -273,6 +276,9 @@ function PaintingBoardContent({
     !isSelectingImages &&
     !(boardId && board.loadError && !board.board) &&
     (Boolean(shownImage) || isGenerating || Boolean(focusedNode));
+  const screenOrientation = useScreenOrientation(
+    isImmersiveFocus && !isEditorPresented ? 'allow-landscape' : 'default',
+  );
 
   const focusedPaintingId = focusedNode?.kind === 'painting' ? focusedNode.paintingId : undefined;
   const updateBoard = usePaintingBoardUpdate(boardId, board.board ? focusedPaintingId : undefined);
@@ -543,19 +549,15 @@ function PaintingBoardContent({
   const handleCopyPrompt = useCallback(
     async (prompt: string) => {
       if (!prompt.trim()) return;
-      try {
-        const result = await Clipboard.setStringAsync(prompt);
-        if (result === false) {
-          toast.show({ label: t('painting.focus.info.copyFailed'), variant: 'danger' });
-          return;
-        }
+      const result = await copyToClipboard(prompt, {
+        failure: t('painting.focus.info.copyFailed'),
+        success: t('painting.focus.info.promptCopied'),
+      });
+      if (result.status === 'completed') {
         haptics.success();
-        toast.show({ label: t('painting.focus.info.promptCopied'), variant: 'success' });
-      } catch {
-        toast.show({ label: t('painting.focus.info.copyFailed'), variant: 'danger' });
       }
     },
-    [t, toast],
+    [t, copyToClipboard],
   );
   const handleUsePrompt = useCallback(
     (prompt: string) => {
@@ -782,7 +784,12 @@ function PaintingBoardContent({
           )
         ) : null}
         {/* iOS toolbar composition forces the native header visible while mounted. */}
-        <Stack.Screen options={{ headerShown: isSelectingImages || !isImmersiveFocus }} />
+        <Stack.Screen
+          options={{
+            ...routeOptions.headerVisibility(isSelectingImages || !isImmersiveFocus),
+            orientation: screenOrientation,
+          }}
+        />
         {isSelectingImages ? (
           <PaintingImageSelection
             fileIds={imageIds}

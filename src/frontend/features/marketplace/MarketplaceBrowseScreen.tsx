@@ -8,11 +8,11 @@ import {
 import { PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { MarketplaceList } from './components/MarketplaceList';
@@ -29,28 +29,26 @@ import {
 } from './templates/templateCategories';
 import { useTemplateEntries } from './templates/useTemplateEntries';
 
-/** Full list for a Skill discovery source. */
-export function SkillSourceBrowseScreen() {
+/** Everything in one section of the Marketplace: a Skill source's results or an Agent category. */
+export function MarketplaceBrowseScreen() {
   const params = useLocalSearchParams<{
     id?: string | string[];
+    kind?: string | string[];
     query?: string | string[];
   }>();
   const id = getSingleRouteParam(params.id) ?? '';
+  const kind = getSingleRouteParam(params.kind);
   const initialQuery = getSingleRouteParam(params.query) ?? '';
-  const source: SkillDiscoverySource = id === 'skills-sh' ? 'skills-sh' : 'cherryin';
-  return (
-    <SkillSourceList
-      initialQuery={initialQuery}
-      key={`${source}:${initialQuery}`}
-      source={source}
-    />
-  );
-}
-
-/** Full list for an Agent template category. */
-export function AgentTemplateBrowseScreen() {
-  const params = useLocalSearchParams<{ id?: string | string[] }>();
-  const id = getSingleRouteParam(params.id) ?? '';
+  if (kind === 'skills' || (!kind && !Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id))) {
+    const source: SkillDiscoverySource = id === 'skills-sh' ? 'skills-sh' : 'cherryin';
+    return (
+      <SkillSourceList
+        initialQuery={initialQuery}
+        key={`${source}:${initialQuery}`}
+        source={source}
+      />
+    );
+  }
   const category: TemplateCollectionId = Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id)
     ? (id as TemplateCollectionId)
     : 'other';
@@ -64,7 +62,7 @@ function SkillSourceList({
   initialQuery: string;
   source: SkillDiscoverySource;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [query, setQuery] = useState(initialQuery);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const search = useSettledQuery(query);
@@ -116,8 +114,8 @@ function SkillSourceList({
 }
 
 function TemplateCategoryList({ category }: { category: TemplateCollectionId }) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale } = useI18n();
+  const language = locale;
   const { catalog, error, isLoading, refetch } = useAgentTemplateCatalog(language);
   const toEntry = useTemplateEntries(language);
   const [isSearchFocused, setIsSearchFocused] = useState(false);

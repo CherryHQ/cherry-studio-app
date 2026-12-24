@@ -1,12 +1,14 @@
+import { mcpServerPaths } from '@/shared/data/api/mcpServerPaths';
+
 export const mcpServerQueryKeys = {
-  all: () => ['/mcp-servers'] as const,
-  detail: (serverId: string) => [`/mcp-servers/${serverId}`] as const,
-  list: (params: { isEnabled?: boolean } = {}) => ['/mcp-servers', params] as const,
-  prompts: () => ['/mcp-servers', 'prompts'] as const,
+  all: () => [mcpServerPaths.list] as const,
+  detail: (serverId: string) => [mcpServerPaths.detail(serverId)] as const,
+  list: (params: { isEnabled?: boolean } = {}) => [mcpServerPaths.list, params] as const,
+  prompts: () => [mcpServerPaths.list, 'prompts'] as const,
   runtimeSummaries: (servers: readonly { id: string; isEnabled: boolean; updatedAt: string }[]) => [
-    '/mcp-servers',
+    mcpServerPaths.list,
     'runtime-summaries',
     servers.map((server) => [server.id, server.isEnabled, server.updatedAt]),
   ],
-  tools: (serverId: string) => [`/mcp-servers/${serverId}/tools`] as const,
+  tools: (serverId: string) => [mcpServerPaths.tools(serverId)] as const,
 };

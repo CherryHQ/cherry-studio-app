@@ -1,6 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import type { TemporaryFilePreview } from '@/shared/contracts/file';
 
 type PreviewRequest = {
@@ -26,10 +27,7 @@ export function openTemporaryFilePreview(file: TemporaryFilePreview) {
   requests.set(id, request);
   request.timer = setTimeout(() => finish(id), 30_000);
   try {
-    router.push({
-      pathname: '/files/[fileEntryId]',
-      params: { fileEntryId: file.entry.id, previewRequestId: id },
-    });
+    router.push(destinations.file({ fileEntryId: file.entry.id, previewRequestId: id }));
   } catch (error) {
     finish(id);
     throw error;

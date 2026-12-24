@@ -1,6 +1,6 @@
 import type { SwarmVisualStatus } from '@cherrystudio/ui/components';
-import type { TFunction } from 'i18next';
 
+import type { Translate } from '@/frontend/i18n';
 import type {
   SwarmContextMode,
   SwarmDecisionKind,
@@ -10,7 +10,7 @@ import type {
   SwarmTemplateId,
 } from '@/shared/swarm';
 
-export function getSwarmStatusLabel(status: SwarmVisualStatus, t: TFunction): string {
+export function getSwarmStatusLabel(status: SwarmVisualStatus, t: Translate): string {
   switch (status) {
     case 'active':
       return t('chat.swarm.status.active');
@@ -25,7 +25,7 @@ export function getSwarmStatusLabel(status: SwarmVisualStatus, t: TFunction): st
   }
 }
 
-export function getSwarmMemberStatusLabel(status: SwarmMemberStatus, t: TFunction): string {
+export function getSwarmMemberStatusLabel(status: SwarmMemberStatus, t: Translate): string {
   switch (status) {
     case 'working':
       return t('chat.swarm.memberStatus.working');
@@ -40,15 +40,15 @@ export function getSwarmMemberStatusLabel(status: SwarmMemberStatus, t: TFunctio
   }
 }
 
-export function getSwarmRoleLabel(role: SwarmMemberRole, t: TFunction): string {
+export function getSwarmRoleLabel(role: SwarmMemberRole, t: Translate): string {
   return role === 'coordinator' ? t('chat.swarm.role.coordinator') : t('chat.swarm.role.worker');
 }
 
-export function getSwarmContextModeLabel(mode: SwarmContextMode, t: TFunction): string {
+export function getSwarmContextModeLabel(mode: SwarmContextMode, t: Translate): string {
   return mode === 'fork' ? t('chat.swarm.context.fork') : t('chat.swarm.context.fresh');
 }
 
-export function getSwarmDecisionKindLabel(kind: SwarmDecisionKind, t: TFunction): string {
+export function getSwarmDecisionKindLabel(kind: SwarmDecisionKind, t: Translate): string {
   return kind === 'question'
     ? t('chat.swarm.decision.kind.question')
     : t('chat.swarm.decision.kind.approval');
@@ -56,7 +56,7 @@ export function getSwarmDecisionKindLabel(kind: SwarmDecisionKind, t: TFunction)
 
 export function getSwarmDecisionStatusLabel(
   status: SwarmDecisionStatus,
-  t: TFunction,
+  t: Translate,
 ): { readonly label: string; readonly tone: 'warning' | 'positive' | 'neutral' } {
   switch (status) {
     case 'pending':
@@ -68,7 +68,7 @@ export function getSwarmDecisionStatusLabel(
   }
 }
 
-export function getSwarmTemplateCopy(templateId: SwarmTemplateId, t: TFunction) {
+export function getSwarmTemplateCopy(templateId: SwarmTemplateId, t: Translate) {
   switch (templateId) {
     case 'deep-research-synthesis':
       return {
@@ -91,7 +91,7 @@ export function getSwarmTemplateCopy(templateId: SwarmTemplateId, t: TFunction) 
   }
 }
 
-export function getSwarmRoleKeyLabel(roleLabelKey: string, t: TFunction): string {
+export function getSwarmRoleKeyLabel(roleLabelKey: string, t: Translate): string {
   switch (roleLabelKey) {
     case 'chat.swarm.role.researcher':
       return t('chat.swarm.role.researcher');

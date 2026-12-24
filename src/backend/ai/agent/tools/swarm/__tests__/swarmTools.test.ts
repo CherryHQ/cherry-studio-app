@@ -27,7 +27,8 @@ describe('swarmTools', () => {
     const byName = new Map(tools.map((tool) => [tool.providerName, tool]));
 
     const createRes = await byName.get('swarm_create')!.execute({
-      callId: 'c1',
+      toolCallId: 'c1',
+      turnId: 'turn-1',
       input: {
         title: 'Comparison',
         goal: 'Compare options',
@@ -40,7 +41,8 @@ describe('swarmTools', () => {
     expect(createdValue.swarmId).toBeTruthy();
 
     const spawnRes = await byName.get('swarm_spawn')!.execute({
-      callId: 'c2',
+      toolCallId: 'c2',
+      turnId: 'turn-1',
       input: {
         swarmId: createdValue.swarmId,
         name: 'builder',
@@ -52,7 +54,8 @@ describe('swarmTools', () => {
     expect((spawnRes.value as { workers: unknown[] }).workers).toHaveLength(1);
 
     const postRes = await byName.get('swarm_post')!.execute({
-      callId: 'c3',
+      toolCallId: 'c3',
+      turnId: 'turn-1',
       input: {
         swarmId: createdValue.swarmId,
         text: '@builder prioritize mobile UX',
@@ -66,7 +69,8 @@ describe('swarmTools', () => {
     expect(postValue.mentions).toEqual(['builder']);
 
     const statusRes = await byName.get('swarm_status')!.execute({
-      callId: 'c4',
+      toolCallId: 'c4',
+      turnId: 'turn-1',
       input: { swarmId: createdValue.swarmId, since: 0 },
       signal: abortSignal(),
     });
@@ -75,7 +79,8 @@ describe('swarmTools', () => {
     expect(statusValue.messages).toHaveLength(2);
 
     const completeRes = await byName.get('swarm_complete')!.execute({
-      callId: 'c5',
+      toolCallId: 'c5',
+      turnId: 'turn-1',
       input: {
         swarmId: createdValue.swarmId,
         summary: 'Final synthesis delivered.',
@@ -143,7 +148,8 @@ describe('swarmTools', () => {
           swarm_stop: { memberName: 'reviewer' },
         };
         const result = await tool.execute({
-          callId: 'bad',
+          toolCallId: 'bad',
+          turnId: 'turn-1',
           input: { swarmId: run.id, ...inputs[tool.providerName] },
           signal: abortSignal(),
         });
@@ -155,7 +161,8 @@ describe('swarmTools', () => {
     );
     // Cross-swarm access is rejected
     const wrongSwarmRes = await byName.get('swarm_post')!.execute({
-      callId: 'w1',
+      toolCallId: 'w1',
+      turnId: 'turn-1',
       input: { swarmId: 'other-swarm', text: 'Should fail' },
       signal: abortSignal(),
     });
@@ -165,7 +172,8 @@ describe('swarmTools', () => {
 
     // Full-swarm stop is rejected for workers
     const stopAllRes = await byName.get('swarm_stop')!.execute({
-      callId: 'w2',
+      toolCallId: 'w2',
+      turnId: 'turn-1',
       input: { swarmId: run.id },
       signal: abortSignal(),
     });
@@ -175,7 +183,8 @@ describe('swarmTools', () => {
 
     // Self-stop is also rejected for workers
     const selfStopRes = await byName.get('swarm_stop')!.execute({
-      callId: 'w3',
+      toolCallId: 'w3',
+      turnId: 'turn-1',
       input: { swarmId: run.id, memberName: 'reviewer' },
       signal: abortSignal(),
     });

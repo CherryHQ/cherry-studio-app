@@ -134,6 +134,7 @@ jest.mock('@test/cherry-ui/use-breathing-opacity', () =>
   jest.requireMock('@cherrystudio/ui/motion'),
 );
 jest.mock('@cherrystudio/ui/motion', () => ({
+  ambientMotion: { pulseDuration: 1800 },
   duration: { base: 250, fast: 200 },
   easing: { inOut: 'inOut', settle: 'settle' },
   spring: { settle: {} },
@@ -147,10 +148,11 @@ jest.mock('@cherrystudio/app-icons/icons/monitor', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 
 jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useAmbientMotion: (active = true) => active && !mockReducedMotion,
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 jest.mock('react-native-reanimated', () => {
-  const { useRef } = jest.requireActual('react');
+  const { useEffect, useRef } = jest.requireActual<typeof import('react')>('react');
   const { View } = jest.requireActual('react-native');
   return {
     __esModule: true,
@@ -163,6 +165,14 @@ jest.mock('react-native-reanimated', () => {
           value.current = next;
         },
       };
+    },
+    useAnimatedReaction: <T,>(prepare: () => T, react: (next: T, previous: T | null) => void) => {
+      const previous = useRef<T | null>(null);
+      useEffect(() => {
+        const next = prepare();
+        react(next, previous.current);
+        previous.current = next;
+      });
     },
     useAnimatedStyle: (read: () => object) => read(),
     useDerivedValue: <T,>(read: () => T) => ({ get: read }),
@@ -461,6 +471,26 @@ describe('ChatArtifactsDrawer', () => {
     });
     expect(identified('chat-artifacts-popover')).toHaveLength(0);
     expect(mockBreathing).toHaveBeenLastCalledWith({ active: true });
+  });
+
+  test('keeps awaiting-approval tasks prioritized in the drawer rows', () => {
+    mockPreview = {
+      connectionStatus: 'ready',
+      current: true,
+      executionState: 'awaiting-approval',
+      pendingInteraction: { id: 'approval-1', title: 'Run tests', kind: 'decision' },
+      sessionTitle: 'Needs review',
+    };
+    render(remoteResources);
+    expect(mockBreathing).toHaveBeenLastCalledWith({ active: true });
+    act(() => mockTap!(null, true));
+    const approvalRow = renderer!.root.findAll(
+      (node) =>
+        typeof node.props.onPress === 'function' &&
+        node.props.accessibilityLabel ===
+          'Needs review, desktopDispatch.pip.status.awaiting-approval',
+    )[0];
+    expect(approvalRow).toBeDefined();
   });
 
   test('keeps remote subscriptions stable across unchanged streaming re-renders and re-subscribes when targets change', () => {

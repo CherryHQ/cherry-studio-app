@@ -1,13 +1,18 @@
 import { NavigationDock } from '@cherrystudio/ui/components';
 import type { DockFeedback, NavigationDockProps } from '@cherrystudio/ui/components';
 import { memo, type ReactNode, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
+import { FeatureGuideTarget } from '@/frontend/appShell/featureGuide';
+import { useI18n, type Translate } from '@/frontend/i18n';
+import {
+  parseMiniAppDockTabId,
+  type NavigationDockPinId,
+} from '@/shared/data/preference/preferenceSchema';
 
 import { createDockItem } from './dockItem';
 import { type DockDragPreviewState, type NavTabId, resolveDockDragPreview } from './dockTabs';
 import { type NavDragState, type useNavigationShell, useNavigationShellInteraction } from './state';
+import { useMiniAppDockMetaMap } from './useMiniAppDockMetaMap';
 import { usePinDragGesture } from './usePinDragGesture';
 
 const DockMiddleTabGestureWrapper = memo(function DockMiddleTabGestureWrapper({
@@ -15,21 +20,36 @@ const DockMiddleTabGestureWrapper = memo(function DockMiddleTabGestureWrapper({
   tabId,
 }: {
   children: ReactNode;
-  tabId: NavigationPinTabId;
+  tabId: NavigationDockPinId;
 }) {
   const panGesture = usePinDragGesture(tabId, 'dock');
   return <NavigationDock.DragHandle gesture={panGesture}>{children}</NavigationDock.DragHandle>;
 });
 
-function wrapItem(id: NavTabId, children: ReactNode) {
-  if (id === 'chat' || id === 'more') return children;
+function wrapCompactDockItem(id: NavTabId, children: ReactNode) {
+  if (id === 'chat') return children;
+  if (id === 'more') {
+    return (
+      <FeatureGuideTarget fill targetId="nav.dock_more">
+        {children}
+      </FeatureGuideTarget>
+    );
+  }
+  return <DockMiddleTabGestureWrapper tabId={id}>{children}</DockMiddleTabGestureWrapper>;
+}
+
+function wrapVerticalRailItem(id: NavTabId, children: ReactNode) {
+  if (id === 'chat') return children;
+  if (id === 'more') {
+    return <FeatureGuideTarget targetId="nav.dock_more">{children}</FeatureGuideTarget>;
+  }
   return <DockMiddleTabGestureWrapper tabId={id}>{children}</DockMiddleTabGestureWrapper>;
 }
 
 function getFeedback(
   drag: NavDragState | null,
   preview: DockDragPreviewState,
-  t: (key: string) => string,
+  t: Translate,
 ): DockFeedback | undefined {
   if (!drag) return undefined;
   const tray =
@@ -52,14 +72,23 @@ export function useNavigationDock(
   shell: ReturnType<typeof useNavigationShell>,
   visible: boolean,
 ): NavigationDockProps<NavTabId> {
-  const { t } = useTranslation();
+  const { t, locale } = useI18n();
   const { dragState } = useNavigationShellInteraction();
   const { pinnedTabs, activeDockTab, isAtRoot, navigateToDestination, registerDockRect } = shell;
+  const metaIds = useMemo(
+    () => (dragState ? [...pinnedTabs, dragState.id] : pinnedTabs),
+    [dragState, pinnedTabs],
+  );
+  const miniAppMetaMap = useMiniAppDockMetaMap(metaIds, locale);
   const preview = useMemo(
     () => resolveDockDragPreview(pinnedTabs, dragState),
     [pinnedTabs, dragState],
   );
   const items = useMemo(() => {
+    const getMeta = (id: NavTabId) => {
+      const appId = parseMiniAppDockTabId(id);
+      return appId ? miniAppMetaMap.get(appId) : undefined;
+    };
     const result = preview.tabs.map((id) =>
       createDockItem(
         id,
@@ -69,6 +98,7 @@ export function useNavigationDock(
           : dragState?.source === 'dock' && dragState.id === id && !dragState.draggingOut
             ? 'move'
             : undefined,
+        getMeta(id),
       ),
     );
     // A pending removal must keep its original gesture target alive until release or cancellation.
@@ -78,10 +108,14 @@ export function useNavigationDock(
       !preview.tabs.includes(dragState.id)
     ) {
       const insertAt = Math.min(result.length, Math.max(1, pinnedTabs.indexOf(dragState.id) + 1));
-      result.splice(insertAt, 0, createDockItem(dragState.id, t, 'detached'));
+      result.splice(
+        insertAt,
+        0,
+        createDockItem(dragState.id, t, 'detached', getMeta(dragState.id)),
+      );
     }
     return result;
-  }, [dragState, pinnedTabs, preview, t]);
+  }, [dragState, miniAppMetaMap, pinnedTabs, preview, t]);
 
   return {
     visible,
@@ -90,7 +124,7 @@ export function useNavigationDock(
     value: activeDockTab,
     items,
     onValueChange: navigateToDestination,
-    wrapItem,
+    wrapItem: shell.shellMode === 'compact-dock' ? wrapCompactDockItem : wrapVerticalRailItem,
     drag: getFeedback(dragState, preview, t),
   };
 }

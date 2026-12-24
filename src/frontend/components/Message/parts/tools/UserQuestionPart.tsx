@@ -1,7 +1,7 @@
 import { Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import {
   AgentUserAnswersSchema,
   AgentUserQuestionsSchema,
@@ -14,7 +14,7 @@ import type { ToolMessagePart } from './toolPartState';
 
 /** A flat transcript record of each question and its answer; the live form is the chat's sheet. */
 export function UserQuestionPart({ part }: { part: ToolMessagePart }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const parsed = AgentUserQuestionsSchema.safeParse(part.input);
   if (!parsed.success) return <GenericToolPart part={part} />;
   const request = parsed.data;

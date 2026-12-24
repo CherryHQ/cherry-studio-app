@@ -12,6 +12,7 @@ import {
 import { StyleSheet, View } from 'react-native';
 
 import { PortalAccessibilityBoundary } from './portal-accessibility';
+import { PortalBackdropFrame } from './portal-backdrop-frame/portal-backdrop-frame';
 
 export type PortalProps = {
   children: ReactNode;
@@ -86,7 +87,7 @@ export function PortalProvider({ children }: PortalProviderProps) {
 
   return (
     <PortalContext value={store}>
-      {children}
+      <PortalBackdropFrame>{children}</PortalBackdropFrame>
       <PortalHost store={store} />
     </PortalContext>
   );

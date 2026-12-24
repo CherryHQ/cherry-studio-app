@@ -1,9 +1,10 @@
 import { OptionPickerBottomSheet, Section, useToast } from '@cherrystudio/ui/components';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data';
+import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
+import { useI18n } from '@/frontend/i18n';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { APP_LANGUAGES } from '@/shared/utils/languages';
 
@@ -15,7 +16,7 @@ export function RecognitionLanguageSetting({
 }: {
   capability: 'dictation' | 'transcription';
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const label = t(
@@ -36,7 +37,7 @@ export function RecognitionLanguageSetting({
   const value = selected ?? FOLLOW_APP;
   const change = (next: string) => {
     void setSelected(next === FOLLOW_APP ? null : (next as LanguageVarious))
-      .then(() => queryClient.invalidateQueries({ queryKey: ['voice'] }))
+      .then(() => refreshVoiceQueries(queryClient))
       .catch(() => {
         toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
       });

@@ -3,8 +3,13 @@ import { Platform, Text } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { haptics } from '../../../haptics';
 import { drawerMetrics } from '../../../layout/drawer-metrics';
 import { Slider } from '../slider';
+
+jest.mock('../../../haptics', () => ({
+  haptics: { selection: jest.fn() },
+}));
 
 jest.mock('../slider-control/slider-control', () => {
   const React = jest.requireActual('react');
@@ -16,17 +21,32 @@ jest.mock('../slider-control/slider-control', () => {
   };
 });
 
-jest.mock('react-native-reanimated', () => ({
-  useSharedValue: <T,>(initial: T) => {
-    let current = initial;
-    return {
-      get: () => current,
-      set: (next: T) => {
-        current = next;
-      },
-    };
-  },
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => false,
 }));
+
+jest.mock('react-native-reanimated', () => {
+  const { View } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: { View },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
+    ReduceMotion: { Never: 'never' },
+    cancelAnimation: jest.fn(),
+    useAnimatedStyle: (read: () => object) => read(),
+    useDerivedValue: (read: () => number) => ({ get: read }),
+    useSharedValue: <T,>(initial: T) => {
+      let current = initial;
+      return {
+        get: () => current,
+        set: (next: T) => {
+          current = next;
+        },
+      };
+    },
+    withTiming: (target: number) => target,
+  };
+});
 
 jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
@@ -367,5 +387,48 @@ describe('Slider', () => {
     expect(root.props.style).toEqual({ flex: 1, minWidth: 0 });
     expect(labels.map((label) => label.props.children)).toEqual(['Standard', 'Extra large']);
     expect(labels.every((label) => label.props.allowFontScaling !== false)).toBe(true);
+  });
+
+  test('fires continuous selection haptics only when the slider commits a changed value', () => {
+    jest.mocked(haptics.selection).mockClear();
+    const onValueChange = jest.fn();
+
+    act(() => {
+      renderer = create(
+        <Slider
+          accessibilityLabel="Text size"
+          max={2}
+          min={0}
+          onValueChange={onValueChange}
+          value={1}
+        />,
+      );
+    });
+
+    const control = renderer!.root.findByProps({ mockComponent: 'slider-control' });
+    act(() => control.props.onValueChange(1));
+    expect(haptics.selection).not.toHaveBeenCalled();
+    expect(onValueChange).not.toHaveBeenCalled();
+
+    act(() => control.props.onValueChange(2));
+    expect(haptics.selection).toHaveBeenCalledTimes(1);
+    expect(haptics.selection).toHaveBeenLastCalledWith({ continuous: true });
+    expect(onValueChange).toHaveBeenCalledWith(2);
+
+    act(() => {
+      renderer!.update(
+        <Slider
+          accessibilityLabel="Text size"
+          disabled
+          max={2}
+          min={0}
+          onValueChange={onValueChange}
+          value={2}
+        />,
+      );
+    });
+    const disabledControl = renderer!.root.findByProps({ mockComponent: 'slider-control' });
+    act(() => disabledControl.props.onValueChange(0));
+    expect(haptics.selection).toHaveBeenCalledTimes(1);
   });
 });

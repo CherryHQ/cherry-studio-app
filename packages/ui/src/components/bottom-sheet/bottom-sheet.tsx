@@ -48,11 +48,13 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
+import { haptics } from '../../haptics';
 import { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
 import { cn } from '../../utils';
 import { focusMenuTarget } from '../menu/menu-focus';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
+import { InsideBottomSheetContext, SheetPresentationContext } from './sheet-presentation-context';
 
 const CLOSED_INDEX = 0;
 const OPEN_INDEX = 1;
@@ -73,12 +75,6 @@ export type BottomSheetBackAction = {
   accessibilityLabel: string;
   onPress: () => void;
 };
-
-const SheetPresentationContext = createContext<{
-  height: number;
-  registerChild: () => () => void;
-  returnFocusRef: RefObject<ViewInstance | null>;
-} | null>(null);
 
 const BottomSheetBoundsContext = createContext<{ insetLeft: number; insetRight: number }>({
   insetLeft: 0,
@@ -404,7 +400,12 @@ export function BottomSheet(props: BottomSheetProps) {
       // A gesture can settle before React commits the new index.
       isClosingRef.current = !open || nextIndex === CLOSED_INDEX;
       if (nextIndex === CLOSED_INDEX) {
+        if (open && dismissible && isPresented && !dismissStartedRef.current) {
+          haptics.threshold();
+        }
         notifyDismissStart();
+      } else if (open && nextIndex !== index) {
+        haptics.selection();
       }
       setIndex(nextIndex);
       if (!open) {
@@ -423,7 +424,17 @@ export function BottomSheet(props: BottomSheetProps) {
         }
       }
     },
-    [avoidKeyboard, index, layoutIndex, notifyDismissStart, onSizeChange, open, sizeByIndex],
+    [
+      avoidKeyboard,
+      dismissible,
+      index,
+      isPresented,
+      layoutIndex,
+      notifyDismissStart,
+      onSizeChange,
+      open,
+      sizeByIndex,
+    ],
   );
   const handleSettle = useCallback(
     (nextIndex: number) => {
@@ -579,19 +590,21 @@ export function BottomSheet(props: BottomSheetProps) {
               : { paddingBottom: insets.bottom }
         }
       >
-        <SheetPresentationContext value={childPresentation}>
-          {size === 'content' ? (
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              onContentSizeChange={(_, nextHeight) => setContentHeight(nextHeight)}
-              showsVerticalScrollIndicator={false}
-            >
-              {children}
-            </ScrollView>
-          ) : (
-            children
-          )}
-        </SheetPresentationContext>
+        <InsideBottomSheetContext value={true}>
+          <SheetPresentationContext value={childPresentation}>
+            {size === 'content' ? (
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                onContentSizeChange={(_, nextHeight) => setContentHeight(nextHeight)}
+                showsVerticalScrollIndicator={false}
+              >
+                {children}
+              </ScrollView>
+            ) : (
+              children
+            )}
+          </SheetPresentationContext>
+        </InsideBottomSheetContext>
       </View>
       {hasFooter && !isResizable ? (
         <View

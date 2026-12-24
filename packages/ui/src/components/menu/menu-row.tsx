@@ -30,6 +30,7 @@ export function MenuRow({
   disabled = false,
   icon,
   label,
+  muted = false,
   onPress,
   testID,
   trailing,
@@ -42,6 +43,7 @@ export function MenuRow({
   disabled?: boolean;
   icon?: ReactNode;
   label: string;
+  muted?: boolean;
   onPress: () => void;
   testID?: string;
   trailing?: ReactNode;
@@ -85,7 +87,11 @@ export function MenuRow({
         className={cn(
           'min-w-0 flex-1',
           variant === 'compact' ? 'font-medium text-sm' : 'text-base',
-          destructive ? 'text-destructive' : 'text-popover-foreground',
+          destructive
+            ? 'text-destructive'
+            : muted
+              ? 'text-muted-foreground'
+              : 'text-popover-foreground',
         )}
         numberOfLines={variant === 'compact' ? 1 : undefined}
       >
@@ -106,7 +112,11 @@ export function MenuRow({
           // Uniwind's interactive selectors belong to RN Pressable. Keep the
           // row's geometry and pressed/disabled styling on a native View here.
           <View
-            className={cn(rowClassName, pressed && 'bg-secondary-active', disabled && 'opacity-40')}
+            className={cn(
+              rowClassName,
+              pressed && 'bg-secondary-active',
+              disabled ? 'opacity-40' : muted && 'opacity-60',
+            )}
             collapsable={false}
           >
             {content}
@@ -119,7 +129,11 @@ export function MenuRow({
   return (
     <Pressable
       {...pressableProps}
-      className={cn(rowClassName, 'active:bg-secondary-active disabled:opacity-40')}
+      className={cn(
+        rowClassName,
+        'active:bg-secondary-active disabled:opacity-40',
+        !disabled && muted && 'opacity-60',
+      )}
     >
       {content}
     </Pressable>

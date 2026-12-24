@@ -1,7 +1,7 @@
-import { Surface } from '@cherrystudio/ui/components';
-import { drawerMetrics } from '@cherrystudio/ui/layout';
+import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
+import { AvatarTrigger, Surface } from '@cherrystudio/ui/components';
 import { type ComponentProps, createContext, type ReactNode } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -54,10 +54,13 @@ let lastProfileProps: { disabled?: boolean } | undefined;
 
 jest.mock('@cherrystudio/app-icons/icons/settings', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
-jest.mock('@cherrystudio/app-icons/icons/new-conversation', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/square-pen', () => () => null);
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
 jest.mock('@cherrystudio/ui/components', () => ({
+  AvatarTrigger: jest.requireActual('@cherrystudio/ui/components').AvatarTrigger,
   Drawer: jest.requireActual('@cherrystudio/ui/components').Drawer,
-
   Surface: ({ children }: { children: ReactNode }) => children,
   Spinner: () => null,
 }));
@@ -189,31 +192,42 @@ describe('SidebarFooter', () => {
     expect(pressable).toBeTruthy();
   });
 
-  it('updates settings button selection when destination changes without re-rendering selection controls', () => {
+  it('groups settings with the account, keeps new chat separate and reflects the selected destination', () => {
     mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
     act(() => {
       renderer = create(atDestination());
     });
 
-    const settingsBtn = () => renderer.root.findByProps({ testID: 'sidebar-settings' });
+    const capsule = renderer.root.findByType(AvatarTrigger.Capsule);
+    const settingsBtn = () =>
+      capsule.findByProps({ testID: 'sidebar-settings', accessibilityRole: 'button' });
+    expect(capsule.findByType(SidebarProfileButton)).toBeTruthy();
+    expect(capsule.findAllByProps({ testID: 'sidebar-new-chat' })).toHaveLength(0);
+    expect(capsule.findByType(Surface).props.shape).toBe('pill');
     expect(settingsBtn().props.accessibilityState.selected).toBe(false);
+    act(() => settingsBtn().props.onPress());
+    expect(mockOpenSettings).toHaveBeenCalledTimes(1);
+    expect(mockStartNewConversation).not.toHaveBeenCalled();
 
     act(() => renderer.update(atDestination('settings')));
 
     expect(settingsBtn().props.accessibilityState.selected).toBe(true);
     expect(
       renderer.root.findAllByProps({ testID: 'sidebar-cancel-selection' }, { deep: false }),
-    ).toHaveLength(1);
-    expect(renderer.root.findByType(SidebarProfileButton)).toBeTruthy();
+    ).toHaveLength(0);
   });
 
-  it('starts a new local conversation from the circular new-chat button', () => {
+  it('starts a new local conversation from the separately labeled new-chat pill', () => {
     mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
     act(() => {
       renderer = create(atDestination());
     });
 
     const newChat = renderer.root.findByProps({ testID: 'sidebar-new-chat' });
+    expect(newChat.parent?.props).toMatchObject({ interactive: true, shape: 'pill' });
+    expect(newChat.findByType(SquarePenIcon)).toBeTruthy();
+    expect(newChat.findByType(Text).props.children).toBe('navigation.newChatShort');
+    expect(newChat.props.accessibilityLabel).toBe('navigation.newChatShort');
     act(() => newChat.props.onPress());
     expect(mockStartNewConversation).toHaveBeenCalledWith({
       agentId: 'agent-default',
@@ -235,7 +249,7 @@ describe('SidebarFooter', () => {
       expect(useConversationAgents).not.toHaveBeenCalled();
       const newChat = () => renderer.root.findByProps({ testID: 'sidebar-new-chat' });
       expect(newChat().props.disabled).toBe(true);
-      expect(newChat().parent?.props).toMatchObject({ interactive: true, shape: 'circle' });
+      expect(newChat().findByType(Text).props.children).toBe('navigation.newChatShort');
       expect(
         StyleSheet.flatten(
           newChat()
@@ -243,9 +257,7 @@ describe('SidebarFooter', () => {
             .props.style({ pressed: false }),
         ),
       ).toMatchObject({
-        height: drawerMetrics.dockHeight,
         opacity: 0.4,
-        width: drawerMetrics.dockHeight,
       });
 
       act(() => renderer.update(atDestination(undefined, presence, true)));
@@ -340,6 +352,7 @@ describe('SidebarFooter', () => {
       ),
     );
     expect(lastProfileProps?.disabled).toBe(false);
+    expect(renderer.root.findByProps({ testID: 'sidebar-settings' }).props.disabled).toBe(true);
     expect(newChat().props.disabled).toBe(true);
     act(() => newChat().props.onPress());
     expect(mockRouterPush).not.toHaveBeenCalled();

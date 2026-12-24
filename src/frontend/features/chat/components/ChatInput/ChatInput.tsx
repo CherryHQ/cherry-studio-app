@@ -1,4 +1,3 @@
-import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import {
   BackgroundPressExclusion,
   Button,
@@ -10,7 +9,6 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { ConversationImageResult } from '@/frontend/appShell/conversation';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -50,12 +48,14 @@ import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
 import { formatSshTarget, sshErrorLabel, useSshTargetCleared } from '@/frontend/hooks/ssh';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { SkillAction } from '@/shared/data/types/skill';
 import { SshError } from '@/shared/data/types/ssh';
 import { buildSwarmContinuationPrompt } from '@/shared/swarm';
+import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 import { isImageGenerationModel, isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
 import type { ChatSubscriptionModelSource } from '../../chatSubscriptionRecovery';
@@ -87,13 +87,11 @@ import { useChatInputSessionModelSelection } from './hooks/useChatInputSessionMo
 import { useChatSelectionHandoff } from './hooks/useChatSelectionHandoff';
 import { useSshTargetRestore } from './hooks/useSshTargetRestore';
 import { toAgentInputParts } from './utils/agentInputParts';
+import { finalizeComposerMentions, parseComposerPreSshMentions } from './utils/composerMentions';
 import { deriveContextUsage, resolveContextInputBudget } from './utils/contextUsage';
 import { buildEditUserMessageInput } from './utils/editSubmission';
-import { readPluginMentions } from './utils/pluginMentions';
-import { readSelectionMentions } from './utils/selectionMentions';
 import { getSendErrorLabelKey, ParallelSshSendError } from './utils/sendErrorLabel';
-import { readLastSkillAction, readSkillMentions, removeSkillMentions } from './utils/skillMentions';
-import { readSshMentions } from './utils/sshMentions';
+import { readLastSkillAction, removeSkillMentions } from './utils/skillMentions';
 
 type ChatInputProps = {
   agentId?: string;
@@ -123,7 +121,7 @@ export const ChatInput = memo(function ChatInput({
   selectionHandoff,
   subscriptionModelSource,
 }: ChatInputProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const quoteActions = useChatQuoteActions();
   const imageAttempt = useRef<ReturnType<NonNullable<typeof quoteActions>['capture']> | undefined>(
     undefined,
@@ -355,15 +353,9 @@ export const ChatInput = memo(function ChatInput({
   );
   const canAttachInPureMode =
     mode === 'pure' &&
-    Boolean(
-      replyModels
-        ? replyModels.every((id) =>
-            modelPickerData
-              .getModelItem(id)
-              ?.model.capabilities?.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION),
-          )
-        : selectedModelItem?.model.capabilities?.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION),
-    );
+    (replyModels
+      ? replyModels.every((id) => supportsChatImageInput(modelPickerData.getModelItem(id)?.model))
+      : supportsChatImageInput(selectedModelItem?.model));
 
   return (
     <PaintingInputProvider result={latestImageResult}>
@@ -376,7 +368,7 @@ export const ChatInput = memo(function ChatInput({
             <Composer.EditingBanner
               title={t('chat.input.editing.title')}
               detail={
-                (editing.attachmentCount ?? 0) > 0
+                editing.attachmentCount !== undefined && editing.attachmentCount > 0
                   ? t('chat.input.editing.attachments', { number: editing.attachmentCount })
                   : undefined
               }
@@ -444,7 +436,6 @@ export const ChatInput = memo(function ChatInput({
         {subscriptionModelSource && agentId && !isApprovalPending ? (
           <ChatSubscriptionModelPicker
             source={subscriptionModelSource}
-            cloudState={modelPickerData.cloudState}
             agentId={agentId}
             sessionId={sessionId}
             modelId={selectedModelId}
@@ -513,7 +504,7 @@ const TextChatInput = memo(function TextChatInput({
   setReplyModels: (models: readonly UniqueModelId[] | null) => void;
 }) {
   const quoteActions = useChatQuoteActions();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const ssh = useBackendModule('ssh');
   const sshContextId = sessionId ?? (sshDraftId ? `draft:${sshDraftId}` : undefined);
@@ -684,19 +675,8 @@ const TextChatInput = memo(function TextChatInput({
       }
       const attempt = quoteActions?.capture(text);
       try {
-        const plugins =
-          mode === 'standard' ? readPluginMentions(text) : { pluginReferences: [], text };
-        // Skill parsing adjusts plugin offsets after removing the remaining link syntax.
-        const {
-          skills,
-          skillAction,
-          skillReferences,
-          pluginReferences,
-          text: prompt,
-        } = mode === 'standard'
-          ? readSkillMentions(plugins.text, plugins.pluginReferences)
-          : { skills: [], skillAction: undefined, skillReferences: [], pluginReferences: [], text };
-        const sshMentions = readSshMentions(prompt);
+        const preSsh = parseComposerPreSshMentions(text, mode);
+        const { skills, skillAction, sshMentions } = preSsh;
         if (isParallel && sshMentions.references.length > 0)
           throw new ParallelSshSendError('SSH requires a single reply model.');
         const sshPreparation = prepareSshTarget(sshMentions.references);
@@ -712,30 +692,11 @@ const TextChatInput = memo(function TextChatInput({
           )
         )
           throw new SshError('changed');
-        // Selection chips come from Office previews in any mode; their parsing shifts earlier offsets.
-        const selections = readSelectionMentions(sshMentions.text);
-        const quoted = readQuoteMentions(selections.text, attempt?.fields.quotes);
-        const shifted = <T extends { offset: number }>(references: T[]) =>
-          references.map((reference) => ({
-            ...reference,
-            offset: quoted.shift(selections.shift(sshMentions.shift(reference.offset))),
-          }));
+        const finalized = finalizeComposerMentions(preSsh, attempt?.fields.quotes);
         const parts = attachMessageQuote(
-          toAgentInputParts(
-            { attachments, text: quoted.text },
-            shifted(pluginReferences),
-            shifted(skillReferences),
-            selections.selectionReferences.map((reference) => ({
-              ...reference,
-              offset: quoted.shift(reference.offset),
-            })),
-            sshMentions.sshReferences.map((reference) => ({
-              ...reference,
-              offset: quoted.shift(selections.shift(reference.offset)),
-            })),
-          ),
-          quoted.quotes.length
-            ? { quotes: quoted.quotes, quoteAuthor: attempt?.fields.quoteAuthor }
+          toAgentInputParts({ attachments, text: finalized.text }, finalized.references),
+          finalized.quotes.length
+            ? { quotes: finalized.quotes, quoteAuthor: attempt?.fields.quoteAuthor }
             : {},
         );
         const appContexts = mode === 'standard' ? (mcpApps?.snapshot() ?? []) : [];
@@ -842,7 +803,6 @@ const TextChatInput = memo(function TextChatInput({
                   ? t(skillAction === 'create' ? 'skills.create.hint' : 'skills.find.hint')
                   : placeholder
               }
-              onStop={handleStop}
               leadingAction={
                 mode !== 'pure' || canAttachInPureMode ? (
                   <ChatInputMenu

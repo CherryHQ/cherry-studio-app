@@ -67,7 +67,7 @@ export type FilePreviewProps = {
   file?: FilePreviewFile | null;
   labels: FilePreviewLabels;
   onError?: (error: Error, operation: FilePreviewOperation) => void;
-  onPress: () => void;
+  onPress?: () => void;
   size?: number;
   /** Glyph size for the icon variant; defaults to 24 independently of the tile. */
   iconSize?: number;
@@ -82,4 +82,5 @@ export type FileAttachmentPreviewProps = Omit<
   disabled?: boolean;
   /** The row can display metadata before the caller resolves the file bytes. */
   file?: Pick<FilePreviewFile, 'displayName' | 'extensionLabel' | 'kind'> | null;
+  onPress: () => void;
 };

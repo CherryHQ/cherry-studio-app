@@ -2,11 +2,11 @@ import { PlaybackBar, useToast } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { usePathname, useRouter } from 'expo-router';
 import { useCallback, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { ConversationRef } from '@/frontend/appShell/conversation';
 import { conversationHref, useConversationTarget } from '@/frontend/appShell/navigation/chat';
 import { useBackendModule, usePreference } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { SPEECH_PLAYBACK_RATE_PREFERENCE, type SpeechSourceRef } from '@/shared/contracts/voice';
 
 import { SpeechPlaybackBar } from './SpeechPlaybackBar';
@@ -24,7 +24,7 @@ function toConversationRef(source: SpeechSourceRef | undefined): ConversationRef
 
 /** App-wide floating control capsule shown inside the active content column during read-aloud. */
 export function SpeechPlaybackOverlay() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const voice = useBackendModule('voice');
   const [playbackRate, setPlaybackRate] = usePreference(SPEECH_PLAYBACK_RATE_PREFERENCE);

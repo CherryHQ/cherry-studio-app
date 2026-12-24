@@ -42,6 +42,7 @@ describe('JobRuntime.enqueueTx', () => {
 
   it('commits the job with the caller transaction and executes it after commit', async () => {
     const { db, jobService, runtime } = await setup([['internal.echo', makeEchoHandler()]]);
+    const read = jest.spyOn(db.dbService, 'withReadDb');
 
     const handle = await db.dbService.withWriteTx(async (tx) => {
       // Stand-in for the business write sharing the transaction. Terminal
@@ -55,10 +56,14 @@ describe('JobRuntime.enqueueTx', () => {
         status: 'completed',
         type: 'internal.echo',
       });
-      return enqueueTxTest(runtime, tx, 'internal.echo', { message: 'tx' });
+      const queued = await enqueueTxTest(runtime, tx, 'internal.echo', { message: 'tx' });
+      // The first enqueue can start lazy recovery while its caller still owns the write lock.
+      expect(read).not.toHaveBeenCalled();
+      return queued;
     });
 
     const finished = await handle.finished;
+    expect(read).toHaveBeenCalled();
     expect(finished.status).toBe('completed');
     expect(finished.output).toEqual({ echoed: 'echo: tx' });
     expect(await jobService.getById('business-row')).not.toBeNull();

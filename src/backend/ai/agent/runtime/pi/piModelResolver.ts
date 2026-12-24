@@ -20,6 +20,8 @@ import { getLowerBaseModelName, isDeepSeekModel } from '@cherrystudio/universal/
 import type { FetchFunction, Model as PiModel, ModelThinkingLevel } from '@earendil-works/pi-ai';
 import { ANTHROPIC_MODELS } from '@earendil-works/pi-ai/providers/anthropic.models';
 import { DEEPSEEK_MODELS } from '@earendil-works/pi-ai/providers/deepseek.models';
+import { GOOGLE_VERTEX_MODELS } from '@earendil-works/pi-ai/providers/google-vertex.models';
+import { GOOGLE_MODELS } from '@earendil-works/pi-ai/providers/google.models';
 import { KIMI_CODING_MODELS } from '@earendil-works/pi-ai/providers/kimi-coding.models';
 import { OPENAI_MODELS } from '@earendil-works/pi-ai/providers/openai.models';
 import { XAI_MODELS } from '@earendil-works/pi-ai/providers/xai.models';
@@ -29,19 +31,20 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { createDevMockFetch } from '@/backend/ai/provider/devMockProviderFetch';
 import { resolveProviderConnection } from '@/backend/ai/provider/providerConnection';
 import { application } from '@/backend/core/application/Application';
-import { modelService, type ResolvedModelLimitSources } from '@/backend/data/services/ModelService';
+import type { ResolvedModelLimitSources } from '@/backend/data/services/ModelService';
 import {
   projectRuntimeReasoning,
   providerRegistryService,
 } from '@/backend/data/services/ProviderRegistryService';
-import { providerService } from '@/backend/data/services/ProviderService';
 import {
   DeepseekDocumentUnavailableError,
   uploadDeepseekDocument,
 } from '@/backend/services/file/deepseekFiles';
 import { fileContent } from '@/backend/services/file/fileContent';
 import { createDeepseekConnection } from '@/backend/services/providers/deepseekConnection';
+import { modelService } from '@/backend/services/providers/modelData';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { normalizeKnownEndpointUrl } from '@/backend/utils/normalizeKnownEndpointUrl';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
@@ -51,6 +54,7 @@ import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import { resolveEndpointDialect } from '@/shared/data/types/provider';
 import type { Provider } from '@/shared/data/types/provider';
 import { DEV_MOCK_PROVIDER_ID, isDevMockProviderEnabled } from '@/shared/utils/devMockProvider';
+import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
@@ -81,6 +85,7 @@ import {
   positiveTokenCount,
   resolvePiOutputPolicy,
 } from './piOutputReservation';
+import { withPiReasoningFallback } from './piReasoningFallback';
 import type { ReadPiResponsesPdf } from './piResponsesFiles';
 import { withPiStreamIdleTimeout } from './piStreamIdleTimeout';
 import type { PiNativeWebTools, PiWebDialect } from './piWebTools';
@@ -245,7 +250,7 @@ export function createPiModelResolver(
         provider.authMethods?.includes('oauth') &&
         !provider.authMethods.includes('api-key')
       ) {
-        throw new ProviderAccountError('authorization');
+        throw new ProviderAccountError('authorization', { detail: 'not_signed_in' });
       }
       const adapter = oauthModel
         ? resolvePiApiAdapter(
@@ -352,6 +357,10 @@ export function createPiModelResolver(
         !vertex && !oauth
           ? officialModelCompat(connection.baseUrl, modelId, adapter.api)
           : undefined;
+      const googleCompat =
+        !oauth && (adapter.api === 'google-generative-ai' || adapter.api === 'google-vertex')
+          ? googleModelCompat(modelId, adapter.api)
+          : undefined;
       const localMaxOutputTokens = positiveTokenCount(model.maxOutputTokens);
       const oauthMaxOutputTokens = positiveTokenCount(oauthModel?.maxTokens);
       const configuredMaxOutputTokens =
@@ -430,10 +439,11 @@ export function createPiModelResolver(
                   : {}),
               },
             }
-          : catalogCompat || forceAdaptiveThinking
+          : catalogCompat || googleCompat || forceAdaptiveThinking
             ? {
                 compat: {
                   ...catalogCompat,
+                  ...googleCompat,
                   ...(forceAdaptiveThinking ? { forceAdaptiveThinking: true } : {}),
                 },
               }
@@ -541,7 +551,11 @@ export function createPiModelResolver(
           adapter.api === 'openai-codex-responses' ? undefined : runtimeOptions.temperature,
         azureApiVersion,
       };
-      const bindDocuments = (stream: Awaited<ReturnType<typeof bindPiStream>>, apiKey: string) => {
+      const bindProviderStream = (
+        bound: Awaited<ReturnType<typeof bindPiStream>>,
+        apiKey: string,
+      ) => {
+        const stream = withPiReasoningFallback(bound, provider.id);
         if (!deepseekFiles) return stream;
         const auth = Object.entries(headers).find(
           ([name]) => name.toLowerCase() === 'authorization',
@@ -571,7 +585,7 @@ export function createPiModelResolver(
           }
         });
       };
-      const primaryStream = bindDocuments(
+      const primaryStream = bindProviderStream(
         await bindPiStream(adapter, streamBinding),
         selectedApiKey.value,
       );
@@ -631,7 +645,7 @@ export function createPiModelResolver(
                   apiKey: selected.value,
                 });
                 usageContext.credentialReceipt = selected.apiKeySelection;
-                return bindDocuments(stream, selected.value);
+                return bindProviderStream(stream, selected.value);
               }),
             ]);
 
@@ -703,6 +717,7 @@ const DIRECT_NATIVE_WEB_PROVIDERS = new Set([
   'grok',
   'doubao',
   'zhipu',
+  'zai',
   'dashscope',
   'qwencloud',
   'perplexity',
@@ -897,8 +912,8 @@ function resolveWebDialect(
         return undefined;
       if (preset === 'qwencloud' && QWENCLOUD_RESPONSES_ONLY_SEARCH.test(wireModelId))
         return undefined;
-      return preset === 'zhipu' ||
-        preset === 'dashscope' ||
+      if (preset === 'zhipu' || preset === 'zai') return 'zhipu';
+      return preset === 'dashscope' ||
         preset === 'qwencloud' ||
         preset === 'openrouter' ||
         preset === 'perplexity'
@@ -992,9 +1007,7 @@ export function toPiModelPreflight(model: Model, api?: SupportedPiApi): RuntimeM
   return {
     contextWindow,
     ...(configuredContextWindow !== undefined ? { configuredContextWindow } : {}),
-    inputModalities: model.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION)
-      ? ['text', 'image']
-      : ['text'],
+    inputModalities: supportsChatImageInput(model) ? ['text', 'image'] : ['text'],
     maxInputTokens,
     maxOutputTokens,
     ...(configuredMaxOutputTokens !== undefined ? { configuredMaxOutputTokens } : {}),
@@ -1071,7 +1084,28 @@ const officialCatalogs = new Map<string, Record<string, PiModel<SupportedPiApi>>
   ['api.kimi.com', KIMI_CODING_MODELS],
   ['api.openai.com', OPENAI_MODELS],
   ['api.x.ai', XAI_MODELS],
+  ['generativelanguage.googleapis.com', GOOGLE_MODELS],
 ]);
+
+const GOOGLE_COMPAT_KEYS = ['thinkingConfig', 'requiresToolCallId', 'supportsStrictMode'] as const;
+
+const GOOGLE_MODEL_CATALOG = GOOGLE_MODELS as Record<string, PiModel<SupportedPiApi>>;
+const GOOGLE_VERTEX_MODEL_CATALOG = GOOGLE_VERTEX_MODELS as Record<string, PiModel<SupportedPiApi>>;
+
+function googleModelCompat(modelId: string, api: SupportedPiApi) {
+  const stripped = modelId.replace(/^google\//, '');
+  const entry =
+    api === 'google-vertex'
+      ? (GOOGLE_VERTEX_MODEL_CATALOG[stripped] ?? GOOGLE_MODEL_CATALOG[stripped])
+      : GOOGLE_MODEL_CATALOG[stripped];
+  if (!entry?.compat) return undefined;
+  const source = entry.compat as Record<string, unknown>;
+  const picked: Record<string, unknown> = {};
+  for (const key of GOOGLE_COMPAT_KEYS) {
+    if (source[key] !== undefined) picked[key] = source[key];
+  }
+  return Object.keys(picked).length > 0 ? picked : undefined;
+}
 
 const OFFICIAL_CACHE_AND_TOOL_COMPAT_KEYS = [
   'supportsMidConvoSystemMessages',

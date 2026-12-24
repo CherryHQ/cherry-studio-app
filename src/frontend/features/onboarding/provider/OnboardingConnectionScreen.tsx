@@ -1,8 +1,8 @@
 import { Typography, FirstUse } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 
 import { OnboardingPage } from '../components/OnboardingPage';
@@ -29,7 +29,7 @@ export function OnboardingConnectionScreen({
   retry?: () => void;
   value?: ProviderConfigurationValue;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const back = onBack ?? (() => router.replace('/onboarding/provider'));
   return (

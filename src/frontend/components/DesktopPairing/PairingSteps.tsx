@@ -1,6 +1,6 @@
 import { Verification } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { DesktopPairingProgress } from '@/shared/contracts';
 
 type PairingStepsProps = {
@@ -11,7 +11,7 @@ type PairingStepsProps = {
 };
 
 export function PairingSteps({ progress, complete, failed, detailed }: PairingStepsProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <Verification.Steps
       title={detailed ? t('settings.deviceConnections.pairing.progress') : undefined}

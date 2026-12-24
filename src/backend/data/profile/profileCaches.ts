@@ -1,40 +1,39 @@
 import { Directory, Paths } from 'expo-file-system';
 
-import { DIAGNOSTIC_SCREENSHOT_DIRECTORY } from '@/shared/contracts/diagnostics';
+import {
+  CACHE_ROOT_TEMP_RESOURCES,
+  type CacheRootTempResource,
+  PROFILE_RESET_CACHE_DIRECTORIES,
+  STORAGE_GENERATION_CACHE_DIRECTORIES,
+} from '@/backend/data/storage/storageResources';
 
-/** Disposable content shared by older runtimes; canonical profile data is never removed. */
-const CONTENT_DIRECTORIES = [
-  'FilePreviewImages',
-  'PdfText',
-  'mcp-tool-catalog',
-  'RemoteAgentAvatars',
-  'RemoteAttachments',
-  'ImageEdits',
-  'ImageExports',
-  'ModelImages',
-  'FileExports',
-  'DocumentExport',
-  'DocumentExportStitch',
-  'HtmlConversion',
-  'OfficeJobs',
-  'WecomFiles',
-  'SkillStaging',
-  'backups',
-  'Diagnostics',
-  DIAGNOSTIC_SCREENSHOT_DIRECTORY,
-  // Expo's temporary picker/manipulation copies can also contain user attachments.
-  'ImagePicker',
-  'DocumentPicker',
-  'ImageManipulator',
-];
+const PROFILE_RESET_ROOT_ENTRIES: readonly CacheRootTempResource[] = Object.values(
+  CACHE_ROOT_TEMP_RESOURCES,
+).filter((resource) => resource.resetOnProfileChange);
 
-/** Run before profile stores/readers open, after the previous JS runtime has stopped. */
-export function resetProfileCaches(): void {
-  for (const name of CONTENT_DIRECTORIES) {
+function deleteCacheDirectories(names: readonly string[]): void {
+  for (const name of names) {
     const directory = new Directory(Paths.cache, name);
     if (directory.exists) directory.delete();
   }
+}
+
+/** Run before readers open a restored or rolled-back storage generation. */
+export function resetStorageGenerationCaches(): void {
+  deleteCacheDirectories(STORAGE_GENERATION_CACHE_DIRECTORIES);
+}
+
+/** Run before profile stores/readers open, after the previous JS runtime has stopped. */
+export function resetProfileCaches(): void {
+  deleteCacheDirectories(PROFILE_RESET_CACHE_DIRECTORIES);
   for (const entry of Paths.cache.list()) {
-    if (/^(?:mcp-[\da-f-]{36}|backup-schema-[\da-f-]{36})$/.test(entry.name)) entry.delete();
+    const entryKind = entry instanceof Directory ? 'directory' : 'file';
+    if (
+      PROFILE_RESET_ROOT_ENTRIES.some(
+        (spec) => spec.kind === entryKind && spec.profileResetPattern.test(entry.name),
+      )
+    ) {
+      entry.delete();
+    }
   }
 }

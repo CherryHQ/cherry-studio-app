@@ -2,18 +2,19 @@ import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, ContentState, Typography, CompactList } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
-import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
-import { readProviderSetupReturnTo } from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
+import { parseProviderRoute } from '@/frontend/appShell/navigation/providerSetupRoute';
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { withCapability } from '@/frontend/components/Policy';
 import { SelectionToolbar } from '@/frontend/components/Selection';
-import { queryKeys, useBackendModule, useQuery } from '@/frontend/data';
+import { useQuery } from '@/frontend/data';
+import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
+import { useI18n } from '@/frontend/i18n';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { Model } from '@/shared/data/types/model';
 
@@ -46,14 +47,7 @@ import { useProviderInlineModelSync } from './hooks/useProviderInlineModelSync';
 
 export default function ProviderDetailSettingsScreen() {
   const { autoEnable, openSync, presetId, providerId, providerName, returnTo } =
-    useLocalSearchParams<{
-      autoEnable?: string;
-      openSync?: string;
-      presetId?: string;
-      providerId?: string;
-      providerName?: string;
-      returnTo?: string;
-    }>();
+    parseProviderRoute(useLocalSearchParams());
 
   if (!providerId) {
     return <Redirect href="/settings/provider" />;
@@ -62,13 +56,13 @@ export default function ProviderDetailSettingsScreen() {
 
   return (
     <ProviderDetail
-      autoEnable={autoEnable === 'true'}
+      autoEnable={autoEnable}
       key={providerId}
-      openSync={openSync === 'true'}
+      openSync={openSync}
       presetId={presetId}
       providerId={providerId}
       providerName={providerName}
-      returnTo={readProviderSetupReturnTo(returnTo)}
+      returnTo={returnTo}
     />
   );
 }
@@ -97,10 +91,9 @@ function ProviderDetailSettings({
   providerName,
   returnTo,
 }: ProviderDetailProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const providersModule = useBackendModule('providers');
+  const { enableProvider } = useProviderActions();
   const [autoEnable, setAutoEnable] = useState(initialAutoEnable);
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const [isConfigPanelOpen, setIsConfigPanelOpen] = useState(false);
@@ -152,25 +145,18 @@ function ProviderDetailSettings({
     () => filterProviderModelsByPurpose(searchedModels, effectiveModelPurpose),
     [effectiveModelPurpose, searchedModels],
   );
-  const management = useProviderModelManagement(providerId, managedModels, listedModels);
+  const management = useProviderModelManagement(managedModels, listedModels);
   const isModelListFiltered = isModelSearchActive || effectiveModelPurpose !== 'all';
   const showsModelPurposeTabs = hasMultipleProviderModelPurposes(modelPurposeCounts);
   const isConfigurationBusy = configuration.value?.isBusy ?? false;
   const handleInlineSyncApplied = useCallback(async () => {
     if (!autoEnable || provider?.isEnabled) return;
     try {
-      await providersModule.enable(providerId);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.detail(providerId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.models.list() }),
-      ]);
+      await enableProvider(providerId);
     } catch {
       // Leave provider disabled silently if preconditions remain unmet.
     }
-  }, [autoEnable, provider?.isEnabled, providerId, providersModule, queryClient]);
+  }, [autoEnable, provider?.isEnabled, providerId, enableProvider]);
   const sync = useProviderInlineModelSync({
     initialOpen: openSync,
     onApplied: handleInlineSyncApplied,
@@ -236,17 +222,16 @@ function ProviderDetailSettings({
   };
 
   function openModelAddSettings(shouldEnable = false) {
-    const detailReturnTo = `/settings/provider/${encodeURIComponent(providerId)}`;
-    router.push({
-      params: {
+    const detailReturnTo = destinations.provider.returnTo(providerId);
+    router.push(
+      destinations.provider.addModels({
         mode: 'manual',
         returnTo: shouldEnable ? (returnTo ?? detailReturnTo) : detailReturnTo,
-        ...(shouldEnable ? { enableProvider: 'true' } : {}),
+        enableProvider: shouldEnable,
         ...(configuredProviderName ? { providerName: configuredProviderName } : {}),
         providerId,
-      },
-      pathname: '/settings/provider/[providerId]/model-add',
-    });
+      }),
+    );
   }
   const openManualAdd = () => openModelAddSettings();
 
@@ -389,7 +374,6 @@ function ProviderDetailSettings({
                 <ProviderStaleModelsBanner
                   isCleaning={autoSync.isCleaningStale}
                   onCleanup={autoSync.cleanupStaleModels}
-                  provider={provider}
                   staleModels={autoSync.staleModels}
                 />
               ) : null}

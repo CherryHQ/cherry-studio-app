@@ -8,8 +8,11 @@ import {
   getNavHref,
   getNavStackRoute,
   getNavTitleKey,
+  MORE_MODULE_IDS,
+  WIDE_RAIL_DESTINATIONS,
   NAV_DESTINATION_IDS,
-} from '../navRouteManifest';
+} from '../dockTabs';
+import { MAIN_TAB_ROUTES } from '../navRouteManifest';
 
 const repoRoot = path.resolve(__dirname, '../../../../..');
 const shellRouteDir = path.join(repoRoot, 'src/app/(drawer)');
@@ -21,6 +24,8 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
   it('covers chat, more, settings, and every pinnable module with unique stack routes and hrefs', () => {
     const expectedIds = new Set(['chat', ...NAVIGATION_PINNABLE_TAB_IDS, 'more', 'settings']);
     expect(new Set(NAV_DESTINATION_IDS)).toEqual(expectedIds);
+    expect(new Set(MORE_MODULE_IDS).size).toBe(MORE_MODULE_IDS.length);
+    expect(new Set(['agents', ...MORE_MODULE_IDS])).toEqual(new Set(NAVIGATION_PINNABLE_TAB_IDS));
 
     const stackRoutes = NAV_DESTINATION_IDS.map((id) => getNavStackRoute(id));
     const hrefs = NAV_DESTINATION_IDS.map((id) => getNavHref(id));
@@ -43,13 +48,12 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
     const tabs = fs.readFileSync(path.join(mainTabsRouteDir, '_layout.tsx'), 'utf8');
     expect(shell).toContain('NAV_ROUTE_MANIFEST.settings.stackRoute');
     expect(tabs).toContain('<MainTabsNavigator />');
-    const source = fs.readFileSync(
-      path.join(__dirname, '../MainTabsNavigator/MainTabsNavigator.tsx'),
-      'utf8',
+    const screens = NAV_DESTINATION_IDS.filter((id) => id !== 'settings');
+    expect(MAIN_TAB_ROUTES).toEqual(screens.map(getNavStackRoute));
+    expect(WIDE_RAIL_DESTINATIONS).toEqual(screens.filter((id) => id !== 'more'));
+    expect(MORE_MODULE_IDS).toEqual(
+      screens.filter((id) => !['chat', 'agents', 'more'].includes(id)),
     );
-    for (const id of NAV_DESTINATION_IDS.filter((destination) => destination !== 'settings')) {
-      expect(source).toContain(`NAV_ROUTE_MANIFEST.${id}.stackRoute`);
-    }
   });
 
   it('anchors Settings over the existing Drawer content', () => {
@@ -63,11 +67,10 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
   });
 
   it('references valid non-empty i18n title keys in en-US', () => {
-    const catalog = enUS as Record<string, string>;
     for (const id of NAV_DESTINATION_IDS) {
-      const key = getNavTitleKey(id);
-      expect(typeof catalog[key]).toBe('string');
-      expect(catalog[key].length).toBeGreaterThan(0);
+      const key: keyof typeof enUS = getNavTitleKey(id);
+      expect(typeof enUS[key]).toBe('string');
+      expect(enUS[key].length).toBeGreaterThan(0);
     }
   });
 });

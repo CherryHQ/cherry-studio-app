@@ -2,10 +2,10 @@ import { BottomSheetProvider, ContentState, Spinner } from '@cherrystudio/ui/com
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ComposerSessionProvider } from '@/frontend/components/Composer';
 import { PaintingInputProvider } from '@/frontend/components/PaintingInput';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { usePaintingTemplates } from '../hooks/usePaintingTemplates';
@@ -18,7 +18,7 @@ import { TemplateStage } from './components/TemplateStage';
  * first. Using a template starts its board here and hands over to `/paintings`.
  */
 export function PaintingTemplateStageScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const params = useLocalSearchParams<{ templateId?: string | string[] }>();
   const [templateId] = useState(() => getSingleRouteParam(params.templateId));

@@ -4,15 +4,13 @@ import type { MoreModuleId } from './dockTabs';
 import { NavIcon } from './NavIcon';
 
 const moduleTones = {
-  skills: 'green',
+  marketplace: 'green',
+  miniApps: 'indigo',
   drawings: 'amber',
   files: 'teal',
-  mcp: 'indigo',
   plugins: 'violet',
   builtinTools: 'slate',
   devices: 'red',
-  ssh: 'slate',
-  agentMarket: 'blue',
 } as const satisfies Record<MoreModuleId, string>;
 
 export function NavCardBadge({ id }: { id: MoreModuleId }) {

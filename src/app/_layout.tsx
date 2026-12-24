@@ -1,4 +1,4 @@
-import { useStackAppearance, routeOptions } from '@cherrystudio/ui/layout';
+import { useScreenOrientation, useStackAppearance, routeOptions } from '@cherrystudio/ui/layout';
 import {
   Alert,
   BottomSheetProvider,
@@ -13,10 +13,11 @@ import '@/bootstrap/preboot/abortSignal';
 import '@/bootstrap/preboot/blob';
 import '@/bootstrap/preboot/promise';
 import '@/bootstrap/preboot/webCrypto';
+import * as Application from 'expo-application';
+import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import type { PropsWithChildren } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
@@ -30,12 +31,14 @@ import { AccountSessionGate, OrganizationLockAppearance } from '@/frontend/appSh
 import { AppUpdateProvider } from '@/frontend/appShell/appUpdate';
 import { BackgroundActivityBridge } from '@/frontend/appShell/backgroundActivity';
 import { ConversationProvider } from '@/frontend/appShell/conversation';
+import { FeatureGuideProvider } from '@/frontend/appShell/featureGuide';
 import { FeedbackCaptureProvider, FeedbackHintProvider } from '@/frontend/appShell/feedback';
+import { HapticsPreferenceObserver } from '@/frontend/appShell/haptics';
 import { RouteHeaderProvider } from '@/frontend/appShell/header';
-import { NavigationThemeProvider } from '@/frontend/appShell/navigation';
+import { NavigationThemeProvider, useFirstUseAdmission } from '@/frontend/appShell/navigation';
 import { AppStatusBar, BackgroundKeyboardDismissBridge } from '@/frontend/appShell/navigationShell';
 import { configureReporting, wrapReportingRoot } from '@/frontend/appShell/observability';
-import { PrivacyConsentGate } from '@/frontend/appShell/privacy';
+import { PrivacyConsentGate, usePrivacyConsentPending } from '@/frontend/appShell/privacy';
 import { AppErrorBoundary } from '@/frontend/appShell/recovery';
 import { MarkdownClipboardFeedback } from '@/frontend/appShell/sharing';
 import {
@@ -49,7 +52,8 @@ import { SystemEntryBridge } from '@/frontend/appShell/systemEntry';
 import { UuRemoteCallbackBridge } from '@/frontend/appShell/uuRemote';
 import { MermaidRendererHost } from '@/frontend/components/MermaidDiagram/host';
 import { QueryProvider } from '@/frontend/data/QueryProvider';
-import { LanguagePreferenceObserver } from '@/frontend/i18n';
+import { useI18n } from '@/frontend/i18n';
+import { LanguagePreferenceObserver } from '@/frontend/i18n/runtime';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 // Hold the native launch screen until bootstrap and initial content are ready.
@@ -84,24 +88,27 @@ function RootLayout() {
                                     <RouteHeaderProvider rootAction="back">
                                       <AppUpdateProvider>
                                         <BackgroundActivityBridge />
+                                        <HapticsPreferenceObserver />
                                         <LanguagePreferenceObserver />
                                         <MarkdownClipboardFeedback />
                                         <UuRemoteCallbackBridge />
                                         {/* Before the navigator, so opaque screens cover the renderer page. */}
                                         <MermaidRendererHost />
-                                        <FeedbackCaptureProvider>
-                                          <FeedbackHintProvider>
-                                            <AccountSessionGate>
-                                              <ConversationProvider>
-                                                <SystemEntryBridge>
-                                                  <StartupChatInputMeasurement>
-                                                    <RootStack />
-                                                  </StartupChatInputMeasurement>
-                                                </SystemEntryBridge>
-                                              </ConversationProvider>
-                                            </AccountSessionGate>
-                                          </FeedbackHintProvider>
-                                        </FeedbackCaptureProvider>
+                                        <AppFeatureGuideProvider>
+                                          <FeedbackCaptureProvider>
+                                            <FeedbackHintProvider>
+                                              <AccountSessionGate>
+                                                <ConversationProvider>
+                                                  <SystemEntryBridge>
+                                                    <StartupChatInputMeasurement>
+                                                      <RootStack />
+                                                    </StartupChatInputMeasurement>
+                                                  </SystemEntryBridge>
+                                                </ConversationProvider>
+                                              </AccountSessionGate>
+                                            </FeedbackHintProvider>
+                                          </FeedbackCaptureProvider>
+                                        </AppFeatureGuideProvider>
                                         <PrivacyConsentGate />
                                         <PostSplashOverlays />
                                       </AppUpdateProvider>
@@ -131,12 +138,35 @@ function RootLayout() {
 export default wrapReportingRoot(RootLayout);
 
 function AppAlertProvider({ children }: PropsWithChildren) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <Alert.Provider labels={{ cancel: t('common.cancel'), ok: t('common.ok') }}>
       {children}
     </Alert.Provider>
+  );
+}
+
+const APP_RELEASE_VERSION =
+  Application.nativeApplicationVersion?.trim() || Constants.expoConfig?.version?.trim() || null;
+
+function AppFeatureGuideProvider({ children }: PropsWithChildren) {
+  const isStartupIdle = useAfterStartupIdle(300);
+  const admission = useFirstUseAdmission();
+  const isPrivacyPending = usePrivacyConsentPending();
+
+  return (
+    <FeatureGuideProvider
+      admission={{
+        currentVersion: APP_RELEASE_VERSION,
+        isAdmitted: admission === 'admitted',
+        isBlockingGateActive: isPrivacyPending,
+        isInFirstUseFlow: admission === 'new' || admission === 'resume',
+        isStartupIdle,
+      }}
+    >
+      {children}
+    </FeatureGuideProvider>
   );
 }
 
@@ -215,28 +245,26 @@ function PostSplashOverlays() {
 
 function RootStack() {
   const appearance = useStackAppearance();
+  const landscapeOrientation = useScreenOrientation('allow-landscape');
 
   return (
     <Stack screenOptions={appearance.root}>
-      <Stack.Screen name="(drawer)" options={{ headerShown: false }} />
-      <Stack.Screen name="onboarding" options={{ headerShown: false }} />
-      <Stack.Screen
-        name="subscription"
-        getId={() => 'subscription'}
-        options={{ headerShown: false }}
-      />
+      <Stack.Screen name="(drawer)" options={appearance.hidden} />
+      <Stack.Screen name="onboarding" options={appearance.onboarding} />
+      <Stack.Screen name="subscription" getId={() => 'subscription'} options={appearance.hidden} />
       <Stack.Screen
         name="login"
         getId={() => 'login'}
         options={({ route }) =>
           (route.params as { purpose?: string } | undefined)?.purpose === 'expired'
-            ? routeOptions.instant
-            : routeOptions.hidden
+            ? appearance.lockedInstant
+            : appearance.hidden
         }
       />
-      <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
-      <Stack.Screen name="auth/private-callback/[state]" options={{ headerShown: false }} />
-      <Stack.Screen name="home" options={{ headerShown: false }} />
+      <Stack.Screen name="auth/callback" options={appearance.instant} />
+      <Stack.Screen name="auth/private-callback/[state]" options={appearance.instant} />
+      <Stack.Screen name="oauth/callback" options={appearance.instant} />
+      <Stack.Screen name="home" options={appearance.hidden} />
       <Stack.Screen name="search" options={appearance.search} />
       <Stack.Screen
         // Reopening the file already on top reuses it, so a repeated tap cannot stack a copy.
@@ -246,13 +274,16 @@ function RootStack() {
           return imageEditRequestId ? `${fileEntryId}:${imageEditRequestId}` : fileEntryId;
         }}
         name="files/[fileEntryId]"
-        options={routeOptions.opaqueHeader}
+        options={{ ...routeOptions.opaqueHeader, orientation: landscapeOrientation }}
       />
       <Stack.Screen name="share-destination" options={routeOptions.opaqueHeader} />
-      <Stack.Screen name="mermaid-diagram" options={routeOptions.opaqueHeader} />
+      <Stack.Screen
+        name="mermaid-diagram"
+        options={{ ...routeOptions.opaqueHeader, orientation: landscapeOrientation }}
+      />
       <Stack.Screen name="edit-reply" options={routeOptions.opaqueHeader} />
-      <Stack.Screen name="uu-remote/callback" options={routeOptions.instant} />
-      <Stack.Screen name="share" options={routeOptions.fixedOverlay} />
+      <Stack.Screen name="uu-remote/callback" options={appearance.instant} />
+      <Stack.Screen name="share" options={appearance.hostOverlay} />
     </Stack>
   );
 }

@@ -1,8 +1,9 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { answerLabels } from '@/frontend/components/Message/interactive/text';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import { readableFilename } from '@/shared/data/types/file';
 
 import { type ConversationRef, useConversationSource } from '../conversation';
@@ -12,7 +13,7 @@ import { conversationToMarkdown, ConversationExportError } from './conversationM
 export function useExportConversation(ref: ConversationRef) {
   const source = useConversationSource();
   const readTranscript = ref.source.kind === 'local' ? source.catalog.readTranscript : undefined;
-  const { t } = useTranslation();
+  const { t, format } = useI18n();
   const { toast } = useToast();
   const { isRunning: isExporting, run } = useAsyncAction({
     resetKey: `${ref.source.kind}:${ref.sessionId}`,
@@ -27,24 +28,31 @@ export function useExportConversation(ref: ConversationRef) {
         return {
           filename: readableFilename(title, { extension: 'md', fallback: 'conversation' }),
           mediaType: 'text/markdown',
-          text: conversationToMarkdown(snapshot, {
-            title,
-            user: t('chat.share.user'),
-            assistant: t('chat.share.assistant'),
-            reasoning: t('session.export.reasoning'),
-            response: t('session.export.response'),
-            file: t('chat.share.file'),
-            sources: t('documentExport.content.sources'),
-            status: t('chat.share.status'),
-            messageStatuses: {
-              pending: t('chat.share.unsettled'),
-              streaming: t('chat.share.unsettled'),
-              success: t('chat.share.completed'),
-              error: t('chat.share.error'),
-              cancelled: t('chat.share.cancelled'),
-              interrupted: t('chat.share.interrupted'),
+          text: conversationToMarkdown(
+            snapshot,
+            {
+              title,
+              user: t('chat.share.user'),
+              assistant: t('chat.share.assistant'),
+              reasoning: t('session.export.reasoning'),
+              response: t('session.export.response'),
+              file: t('chat.share.file'),
+              sources: t('documentExport.content.sources'),
+              status: t('chat.share.status'),
+              messageStatuses: {
+                pending: t('chat.share.unsettled'),
+                streaming: t('chat.share.unsettled'),
+                success: t('chat.share.completed'),
+                error: t('chat.share.error'),
+                cancelled: t('chat.share.cancelled'),
+                interrupted: t('chat.share.interrupted'),
+              },
             },
-          }),
+            {
+              sessionId: ref.sessionId,
+              labels: answerLabels(t, format),
+            },
+          ),
         };
       }, signal);
     });
@@ -60,6 +68,6 @@ export function useExportConversation(ref: ConversationRef) {
         variant: 'danger',
       });
     }
-  }, [readTranscript, ref, run, t, toast]);
+  }, [readTranscript, ref, run, t, toast, format]);
   return { exportConversation, isExporting, canExport: Boolean(readTranscript) };
 }

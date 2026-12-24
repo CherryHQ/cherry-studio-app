@@ -44,13 +44,13 @@ export class AgentToolBindingService {
     return application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
+  async list(agentId: string): Promise<{ items: AgentToolBinding[] }> {
+    return this.dbService.withReadDb((db) => this.listTx(db, agentId));
   }
 
-  async list(agentId: string): Promise<{ items: AgentToolBinding[] }> {
-    await this.assertAgentWritable(this.db, agentId, { read: true });
-    const rows = await this.readRows(this.db, agentId);
+  private async listTx(db: Database, agentId: string) {
+    await this.assertAgentWritable(db, agentId, { read: true });
+    const rows = await this.readRows(db, agentId);
     return ListAgentToolBindingsResponseSchema.parse({ items: rows.map(rowToBinding) });
   }
 
@@ -68,7 +68,7 @@ export class AgentToolBindingService {
         (candidate) => bindingIdentity(candidate) === bindingIdentity(parsed),
       );
       assertExpectedBindingVersion(existing, options.expectedUpdatedAt);
-      await this.assertMcpTargetsExist(tx, [parsed], existingRows);
+      await this.normalizeMcpTargets(tx, [parsed], existingRows);
       return this.writeBindingTx(tx, agentId, parsed, existing);
     });
 
@@ -88,7 +88,7 @@ export class AgentToolBindingService {
       const existingByIdentity = new Map(
         existingRows.map((row) => [bindingIdentity(row), row] as const),
       );
-      await this.assertMcpTargetsExist(tx, parsed.bindings, existingRows);
+      await this.normalizeMcpTargets(tx, parsed.bindings, existingRows);
 
       const retainedIds: string[] = [];
       const writtenRows: AgentToolBindingRow[] = [];
@@ -147,33 +147,35 @@ export class AgentToolBindingService {
     input: ResolveAgentMcpToolBindingInput,
   ): Promise<ResolvedAgentMcpToolBinding> {
     const parsed = parseResolutionInput(input);
-    const { items } = await this.list(agentId);
-    const [server] = await this.db
-      .select({ isEnabled: mcpServerTable.isEnabled })
-      .from(mcpServerTable)
-      .where(eq(mcpServerTable.id, parsed.serverId))
-      .limit(1);
-    const candidates = items.filter((binding) => binding.serverId === parsed.serverId);
-    const binding =
-      candidates.find((candidate) => candidate.rawToolName === parsed.rawToolName) ??
-      candidates.find((candidate) => candidate.rawToolName === undefined) ??
-      null;
+    return this.dbService.withReadDb(async (db) => {
+      const { items } = await this.listTx(db, agentId);
+      const [server] = await db
+        .select({ isEnabled: mcpServerTable.isEnabled })
+        .from(mcpServerTable)
+        .where(eq(mcpServerTable.id, parsed.serverId))
+        .limit(1);
+      const candidates = items.filter((binding) => binding.serverId === parsed.serverId);
+      const binding =
+        candidates.find((candidate) => candidate.rawToolName === parsed.rawToolName) ??
+        candidates.find((candidate) => candidate.rawToolName === undefined) ??
+        null;
 
-    const availability = !binding
-      ? 'unbound'
-      : !server?.isEnabled
-        ? 'server-unavailable'
-        : !binding.enabled
-          ? 'binding-disabled'
-          : !parsed.isToolAvailable
-            ? 'tool-unavailable'
-            : 'available';
+      const availability = !binding
+        ? 'unbound'
+        : !server?.isEnabled
+          ? 'server-unavailable'
+          : !binding.enabled
+            ? 'binding-disabled'
+            : !parsed.isToolAvailable
+              ? 'tool-unavailable'
+              : 'available';
 
-    return ResolvedAgentMcpToolBindingSchema.parse({
-      approval: binding?.approval ?? null,
-      availability,
-      binding,
-      enabled: availability === 'available',
+      return ResolvedAgentMcpToolBindingSchema.parse({
+        approval: binding?.approval ?? null,
+        availability,
+        binding,
+        enabled: availability === 'available',
+      });
     });
   }
 
@@ -201,7 +203,7 @@ export class AgentToolBindingService {
       .orderBy(asc(agentToolBindingTable.createdAt), asc(agentToolBindingTable.id));
   }
 
-  private async assertMcpTargetsExist(
+  private async normalizeMcpTargets(
     tx: Database,
     bindings: readonly WriteAgentToolBinding[],
     existingRows: readonly AgentToolBindingRow[],
@@ -220,10 +222,11 @@ export class AgentToolBindingService {
     const fieldErrors: Record<string, string[]> = {};
 
     for (const [index, binding] of bindings.entries()) {
-      if (
-        !existingServerIds.has(binding.serverId) &&
-        !existingIdentities.has(bindingIdentity(binding))
-      ) {
+      if (existingServerIds.has(binding.serverId)) continue;
+      if (existingIdentities.has(bindingIdentity(binding))) {
+        // A draft loaded before deletion can retain the binding, but cannot re-enable it.
+        binding.enabled = false;
+      } else {
         fieldErrors[`bindings.${index}.serverId`] = [
           `MCP server '${binding.serverId}' does not exist; only an existing dangling binding may be preserved`,
         ];

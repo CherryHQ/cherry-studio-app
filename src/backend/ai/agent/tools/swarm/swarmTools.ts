@@ -197,7 +197,7 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
         'swarm_create',
         'Create a multi-agent Swarm on this conversation with you as coordinator. Use when a complex goal benefits from parallel specialized workers sharing a public message board.',
         createSwarmSchema,
-        async ({ input, signal }) => {
+        async ({ input, signal }): Promise<RuntimeToolResult> => {
           signal.throwIfAborted();
           try {
             const parsed = createSwarmSchema.parse(input);
@@ -237,7 +237,7 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
       'swarm_spawn',
       'Spawn one named worker, n homogeneous workers (<name>-1..<name>-n), or sharded workers from tasks[]. Posts each public brief to the shared board and executes workers in parallel. Set contextMode="fork" to inherit parent history with the parent model; omit or use "fresh" for clean context (optionally pinning an enabled model).',
       spawnWorkersSchema,
-      async ({ input, signal }) => {
+      async ({ input, signal }): Promise<RuntimeToolResult> => {
         signal.throwIfAborted();
         try {
           const parsed = spawnWorkersSchema.parse(input);
@@ -281,7 +281,7 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
       'swarm_post',
       'Post a concise message to the Swarm shared message board. Address peers with @name or @all to wake waiting/finished workers. Include [done] when finishing your assigned slice or [blocked] when blocked. Pass readSince to pull newer board posts.',
       postMessageSchema,
-      async ({ input, signal }) => {
+      async ({ input, signal }): Promise<RuntimeToolResult> => {
         signal.throwIfAborted();
         try {
           const parsed = postMessageSchema.parse(input);
@@ -328,7 +328,7 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
       'swarm_status',
       'Inspect Swarm overview, roster states, pending user decisions, and ordered board messages (optionally filtered by since cursor or seqs). Never poll in a tight loop.',
       statusSchema,
-      async ({ input, signal }) => {
+      async ({ input, signal }): Promise<RuntimeToolResult> => {
         signal.throwIfAborted();
         try {
           const parsed = statusSchema.parse(input);
@@ -386,7 +386,7 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
         'swarm_complete',
         'Complete the current Swarm round after synthesizing worker outputs. Posts the final [done] coordinator summary to the board, stops any still-working workers, and leaves waiting/done workers parked for follow-up.',
         completeSwarmSchema,
-        async ({ input, signal }) => {
+        async ({ input, signal }): Promise<RuntimeToolResult> => {
           signal.throwIfAborted();
           try {
             const parsed = completeSwarmSchema.parse(input);
@@ -419,7 +419,7 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
       'swarm_stop',
       'Permanently stop one named worker (memberName) or stop the entire Swarm (omit memberName; coordinator only). Workers may only stop helpers they own and cannot self-stop or stop ancestors.',
       stopSwarmSchema,
-      async ({ input, signal }) => {
+      async ({ input, signal }): Promise<RuntimeToolResult> => {
         signal.throwIfAborted();
         try {
           const parsed = stopSwarmSchema.parse(input);

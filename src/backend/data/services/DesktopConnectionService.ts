@@ -53,6 +53,7 @@ import {
   hasConfiguredChatEndpoint,
 } from './providerModelEndpointIntegrity';
 import { providerRegistryService } from './ProviderRegistryService';
+import { providerChangePaths } from './ProviderService';
 import { insertManyWithOrderKey, insertWithOrderKey } from './utils/orderKey';
 
 const logger = loggerService.withContext('DesktopConnectionService');
@@ -327,7 +328,7 @@ function mapModel(
 export class DesktopConnectionService {
   // Workflows bind the originating host's database; API reads use the active host.
   constructor(
-    private readonly database?: Pick<DbService, 'getDb' | 'withWriteTx'>,
+    private readonly database?: Pick<DbService, 'withReadDb' | 'withWriteTx'>,
     private readonly accountCapabilities?: (
       provider: ProviderAccountIdentity,
     ) => ProviderAccountCapabilities,
@@ -337,15 +338,10 @@ export class DesktopConnectionService {
     return this.database ?? application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   async list(): Promise<{ items: DesktopConnection[]; total: number }> {
-    const rows = await this.db
-      .select()
-      .from(desktopConnectionTable)
-      .orderBy(asc(desktopConnectionTable.createdAt));
+    const rows = await this.dbService.withReadDb((db) =>
+      db.select().from(desktopConnectionTable).orderBy(asc(desktopConnectionTable.createdAt)),
+    );
     return { items: rows.map(rowToConnection), total: rows.length };
   }
 
@@ -354,11 +350,9 @@ export class DesktopConnectionService {
   }
 
   async getRow(id: string): Promise<DesktopConnectionRow> {
-    const [row] = await this.db
-      .select()
-      .from(desktopConnectionTable)
-      .where(eq(desktopConnectionTable.id, id))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db.select().from(desktopConnectionTable).where(eq(desktopConnectionTable.id, id)).limit(1),
+    );
     if (!row) throw DataApiErrorFactory.notFound('DesktopConnection', id);
     return row;
   }
@@ -549,15 +543,18 @@ export class DesktopConnectionService {
   }
 
   async preview(snapshot: DesktopProvidersSnapshot): Promise<DesktopImportPreview> {
-    const [providerRows, modelRows] = await Promise.all([
-      this.db
+    const [providerRows, modelRows] = await this.dbService.withReadDb(async (db) => {
+      const providers = await db
         .select({
           endpointConfigs: userProviderTable.endpointConfigs,
           id: userProviderTable.providerId,
         })
-        .from(userProviderTable),
-      this.db.select({ id: userModelTable.id, notes: userModelTable.notes }).from(userModelTable),
-    ]);
+        .from(userProviderTable);
+      const models = await db
+        .select({ id: userModelTable.id, notes: userModelTable.notes })
+        .from(userModelTable);
+      return [providers, models] as const;
+    });
     // Retained mobile endpoints widen what an update accepts, so judge against them.
     const existingProviders = new Map(providerRows.map((row) => [row.id, row.endpointConfigs]));
     const existingNotesById = new Map(modelRows.map((row) => [row.id, row.notes]));
@@ -620,8 +617,9 @@ export class DesktopConnectionService {
       }
     }
 
-    const result = await this.dbService.withWriteTx(async (tx) => {
+    const { result, paths } = await this.dbService.withWriteTx(async (tx) => {
       signal.throwIfAborted();
+      const paths = new Set(['/desktop-connections', `/desktop-connections/${id}`]);
       const result: DesktopImportResult = {
         modelsAdded: 0,
         modelsSkipped: 0,
@@ -673,6 +671,7 @@ export class DesktopConnectionService {
           });
           result.providersAdded += 1;
         }
+        for (const path of providerChangePaths(providerId, 'all')) paths.add(path);
         if (mode !== 'provider-models') continue;
 
         const existingNotesById = new Map(
@@ -697,6 +696,7 @@ export class DesktopConnectionService {
                 .update(userModelTable)
                 .set({ notes: model.remark })
                 .where(eq(userModelTable.id, modelId));
+              paths.add(`/models/${modelId}`);
               result.modelsUpdated += 1;
             } else {
               result.modelsSkipped += 1;
@@ -710,6 +710,7 @@ export class DesktopConnectionService {
               endpointTypes: model.endpointTypes ?? [],
             });
           }
+          paths.add(`/models/${modelId}`);
           newModels.push(mapModel(provider, model, configuration));
         }
         // Keep each statement within SQLite's conservative variable limit.
@@ -738,9 +739,9 @@ export class DesktopConnectionService {
         .returning({ id: desktopConnectionTable.id });
       if (!connection) throw DataApiErrorFactory.notFound('DesktopConnection', id);
       signal.throwIfAborted();
-      return result;
+      return { result, paths };
     });
-    publishDataApiChanges(['/desktop-connections', `/desktop-connections/${id}`]);
+    publishDataApiChanges([...paths]);
     return result;
   }
 }

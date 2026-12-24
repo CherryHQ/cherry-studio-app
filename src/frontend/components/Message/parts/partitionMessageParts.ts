@@ -2,13 +2,8 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import {
-  isAgentMutationToolPart,
-  isDesktopDispatchToolPart,
-  isGeneratingImageToolPart,
-  isProviderWebSearchToolPart,
   isToolMessagePart,
-  isUserQuestionToolPart,
-  isSkillAdaptationToolPart,
+  resolveToolPartPlacement,
   type ToolMessagePart,
 } from './tools/toolPartState';
 
@@ -68,6 +63,8 @@ export type PartitionedMessageParts = {
   boundaries: readonly MessageBodyItem[];
   /** Images and final result text in transcript order, retaining their original indices. */
   body: readonly MessageBodyItem[];
+  /** Completed desktop task dispatches, anchored at the bottom alongside deliverables. */
+  dispatches: readonly MessageBodyItem[];
   /** Non-image files, shown as one row after the body. */
   files: readonly MessageFilePart[];
   /** Intermediate prose, reasoning, and tools. */
@@ -100,6 +97,7 @@ export function partitionMessageParts(
 ): PartitionedMessageParts {
   const boundaries: MessageBodyItem[] = [];
   const body: MessageBodyItem[] = [];
+  const dispatches: MessageBodyItem[] = [];
   const files: MessageFilePart[] = [];
   const process: MessageProcessItem[] = [];
   const resultTextStartIndex = findResultTextStartIndex(parts);
@@ -122,7 +120,10 @@ export function partitionMessageParts(
       return;
     }
 
-    if (part.type === 'data-compaction-anchor' && part.data.phase !== 'in-loop') {
+    if (
+      (part.type === 'data-compaction-anchor' && part.data.phase !== 'in-loop') ||
+      part.type === 'data-scheduled-run-report'
+    ) {
       boundaries.push({ index, kind: 'part', part });
       return;
     }
@@ -134,18 +135,17 @@ export function partitionMessageParts(
       return;
     }
 
-    // Keep questions, image progress, and actionable outcomes in the transcript.
-    if (
-      isToolMessagePart(part) &&
-      (isUserQuestionToolPart(part) ||
-        isGeneratingImageToolPart(part) ||
-        ((isAgentMutationToolPart(part) ||
-          isSkillAdaptationToolPart(part) ||
-          isDesktopDispatchToolPart(part)) &&
-          part.state === 'output-available'))
-    ) {
-      body.push({ index, kind: 'part', part });
-      return;
+    // Keep questions, image progress, and actionable outcomes in the transcript; completed desktop dispatches live in the footer.
+    if (isToolMessagePart(part)) {
+      const placement = resolveToolPartPlacement(part);
+      if (placement === 'dispatches') {
+        dispatches.push({ index, kind: 'part', part });
+        return;
+      }
+      if (placement === 'body') {
+        body.push({ index, kind: 'part', part });
+        return;
+      }
     }
 
     if (
@@ -160,7 +160,7 @@ export function partitionMessageParts(
     body.push({ index, kind: 'part', part });
   });
 
-  return { boundaries, body, files, process };
+  return { boundaries, body, dispatches, files, process };
 }
 
 function findResultTextStartIndex(parts: readonly CherryMessagePart[]): number | undefined {
@@ -174,6 +174,7 @@ function findResultTextStartIndex(parts: readonly CherryMessagePart[]): number |
       part.type === 'data-search-suggestions' ||
       part.type === 'data-error' ||
       part.type === 'data-compaction-anchor' ||
+      part.type === 'data-scheduled-run-report' ||
       (part.type === 'file' && startIndex === undefined) ||
       isInvisiblePart(part)
     ) {
@@ -198,6 +199,6 @@ function isInvisiblePart(part: CherryMessagePart) {
     part.type === 'source-document' ||
     part.type === 'data-video' ||
     (part.type === 'data-compaction-anchor' && part.data.status === 'skipped') ||
-    (isToolMessagePart(part) && isProviderWebSearchToolPart(part))
+    (isToolMessagePart(part) && resolveToolPartPlacement(part) === 'invisible')
   );
 }

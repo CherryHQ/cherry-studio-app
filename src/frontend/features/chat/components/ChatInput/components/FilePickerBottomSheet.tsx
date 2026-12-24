@@ -1,7 +1,6 @@
 import { BottomSheet, Button, FileTree } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { type RefObject, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { ViewInstance } from 'react-native';
 
 import { useComposerActions, useComposerAttachments } from '@/frontend/components/Composer';
@@ -12,6 +11,7 @@ import {
 } from '@/frontend/components/Composer/utils/composerAttachments';
 import { useCreateFileFolder } from '@/frontend/components/FileFolderPicker';
 import type { ResolvedFileEntry } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import { FilePickerList } from './FilePickerList';
@@ -38,7 +38,7 @@ export function FilePickerBottomSheet({
   open,
   returnFocusRef,
 }: FilePickerBottomSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const attachments = useComposerAttachments();
   const { addAttachments } = useComposerActions();
   const { requestCreate, isCreating } = useCreateFileFolder(null);

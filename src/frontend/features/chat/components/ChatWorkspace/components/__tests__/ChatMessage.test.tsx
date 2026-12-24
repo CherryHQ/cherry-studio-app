@@ -89,8 +89,10 @@ jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => [mockAreCardsEnabled],
 }));
 
+const mockChatShareSelectionRow = jest.fn(({ children }: { children: ReactNode }) => children);
 jest.mock('../../../../share/ChatShareControls', () => ({
-  ChatShareSelectionRow: ({ children }: { children: ReactNode }) => children,
+  ChatShareSelectionRow: (props: { children: ReactNode; messageId: string }) =>
+    mockChatShareSelectionRow(props),
 }));
 
 jest.mock('../../../../share/chatShareSelection', () => ({
@@ -122,6 +124,7 @@ jest.mock('@/frontend/components/Message', () => {
   return {
     AssistantMessage: ({ children, ...props }: { children: ReactNode }) =>
       createElement('AssistantMessage', props, children),
+    ScheduledRunReportPart: (props: object) => createElement('ScheduledRunReportPart', props),
     UserMessage: () => createElement('UserMessage', null),
     useMessageListDisclosureToggle: () => mockPreserveReadingPosition,
   };
@@ -176,16 +179,34 @@ describe('ChatMessage', () => {
   });
 
   test('fades in the toolbar and disclaimer when this streaming message settles', () => {
-    act(() => {
-      renderer = create(renderMessage(createMessage('pending'), true, true));
+    const frames: FrameRequestCallback[] = [];
+    const rafSpy = jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
     });
-    expect(mockEntrance).not.toHaveBeenCalled();
+    const cancelRafSpy = jest
+      .spyOn(globalThis, 'cancelAnimationFrame')
+      .mockImplementation(() => {});
+    try {
+      act(() => {
+        renderer = create(renderMessage(createMessage('pending'), true, true));
+      });
+      expect(mockEntrance).not.toHaveBeenCalled();
 
-    act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
-    expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [expect.any(FadeIn)]]);
+      act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
+      // Disclaimer mounts on frame 0; toolbar/usage defer by one frame and enter with FadeIn.
+      expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)]]);
+      expect(frames).toHaveLength(1);
 
-    act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
-    expect(mockEntrance).toHaveBeenCalledTimes(2);
+      act(() => frames.shift()!(16));
+      expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [expect.any(FadeIn)]]);
+
+      act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
+      expect(mockEntrance).toHaveBeenCalledTimes(2);
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+    }
   });
 
   test('mounts already settled history with no entrance', () => {
@@ -196,14 +217,28 @@ describe('ChatMessage', () => {
   });
 
   test('does not fade in a disclaimer enabled after the message has settled', () => {
-    act(() => {
-      renderer = create(renderMessage(createMessage('pending')));
+    const frames: FrameRequestCallback[] = [];
+    const rafSpy = jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
     });
-    act(() => renderer!.update(renderMessage(createMessage('success'))));
-    expect(mockEntrance).toHaveBeenCalledWith(expect.any(FadeIn));
+    const cancelRafSpy = jest
+      .spyOn(globalThis, 'cancelAnimationFrame')
+      .mockImplementation(() => {});
+    try {
+      act(() => {
+        renderer = create(renderMessage(createMessage('pending')));
+      });
+      act(() => renderer!.update(renderMessage(createMessage('success'))));
+      act(() => frames.shift()!(16));
+      expect(mockEntrance).toHaveBeenCalledWith(expect.any(FadeIn));
 
-    act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
-    expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [undefined]]);
+      act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
+      expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [undefined]]);
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+    }
   });
 
   test('does not fade a settled message that replaces a pending one in a recycled row', () => {
@@ -274,6 +309,33 @@ describe('ChatMessage', () => {
 
     expect(renderer!.root.findAllByType('UserMessageToolbar' as never)).toHaveLength(0);
     expect(renderer!.root.findAllByProps({ testID: 'question-version-previous' })).toHaveLength(0);
+  });
+
+  test('renders scheduled-run-report-only user rows as standalone markers without bubble, toolbar, or share wrapper', () => {
+    const markerPart = {
+      type: 'data-scheduled-run-report' as const,
+      data: {
+        taskId: 'task-1',
+        taskName: 'Morning Digest',
+        runId: 'run-1',
+        firedAt: '2026-09-11T08:00:00.000Z',
+      },
+    };
+    const message: MessageListItem = {
+      ...createMessage('success'),
+      data: { parts: [markerPart] },
+      id: 'user-marker-1',
+      role: 'user',
+    };
+    act(() => {
+      renderer = create(renderMessage(message));
+    });
+
+    const marker = renderer!.root.findByType('ScheduledRunReportPart' as never);
+    expect(marker.props.data).toEqual(markerPart.data);
+    expect(renderer!.root.findAllByType('UserMessage' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByType('UserMessageToolbar' as never)).toHaveLength(0);
+    expect(mockChatShareSelectionRow).not.toHaveBeenCalled();
   });
 
   test('labels the original continuation without dimming message content', () => {

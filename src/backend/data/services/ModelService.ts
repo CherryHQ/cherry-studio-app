@@ -10,7 +10,6 @@ import {
   readSqliteRows,
   sqliteSelection,
 } from '@/backend/data/db/readSqliteRows';
-import { agentSessionTable, agentTable, monotonicUpdateTimestamp } from '@/backend/data/db/schemas';
 import type { InsertUserModelRow, UserModelRow } from '@/backend/data/db/schemas/userModel';
 import { userModelTable } from '@/backend/data/db/schemas/userModel';
 import { userProviderTable } from '@/backend/data/db/schemas/userProvider';
@@ -36,9 +35,11 @@ import type { Provider } from '@/shared/data/types/provider';
 import { deepEqual } from '@/shared/utils/deepEqual';
 
 import { assertUserOwnedProvider, guardMethods, providerSettingsChecks } from './managedResources';
+import { touchModelReferences } from './modelReferences';
 import { assertCustomProviderModelEndpointTypes } from './providerModelEndpointIntegrity';
 import {
   createCustomModel,
+  enforceDisallowedChatImageInput,
   type ModelRegistryLookup,
   mergePresetModel,
   providerRegistryService,
@@ -366,26 +367,27 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
     providerConfig,
   );
 
-  if (!row.presetModelId && registryBaseline) {
-    return {
-      ...model,
-      ...(registryBaseline.capabilities.length > 0 &&
-      !row.capabilitiesExplicit &&
-      !model.capabilities.length
-        ? { capabilities: registryBaseline.capabilities }
-        : {}),
-      ...(registryBaseline.imageGeneration
-        ? { imageGeneration: registryBaseline.imageGeneration }
-        : {}),
-      ...(registryBaseline.ownedBy ? { ownedBy: registryBaseline.ownedBy } : {}),
-      ...(registryBaseline.reasoning && !row.reasoning
-        ? { reasoning: registryBaseline.reasoning }
-        : {}),
-      ...(registryBaseline.supportsFastMode ? { supportsFastMode: true } : {}),
-    };
-  }
+  const resolved =
+    !row.presetModelId && registryBaseline
+      ? {
+          ...model,
+          ...(registryBaseline.capabilities.length > 0 &&
+          !row.capabilitiesExplicit &&
+          !model.capabilities.length
+            ? { capabilities: registryBaseline.capabilities }
+            : {}),
+          ...(registryBaseline.imageGeneration
+            ? { imageGeneration: registryBaseline.imageGeneration }
+            : {}),
+          ...(registryBaseline.ownedBy ? { ownedBy: registryBaseline.ownedBy } : {}),
+          ...(registryBaseline.reasoning && !row.reasoning
+            ? { reasoning: registryBaseline.reasoning }
+            : {}),
+          ...(registryBaseline.supportsFastMode ? { supportsFastMode: true } : {}),
+        }
+      : model;
 
-  return model;
+  return enforceDisallowedChatImageInput(resolved, registryData.registryOverride);
 }
 
 function customInputToInsert(input: CreateModelInput): ModelInputWithoutOrderKey {
@@ -574,6 +576,8 @@ function resolveStoredLimitSource(
 }
 
 export class ModelService {
+  constructor(private readonly prepareRegistry?: () => Promise<void>) {}
+
   /**
    * Resolved per call rather than injected once, so the instance holds no
    * reference to a particular host generation and a replaced host cannot leave
@@ -613,14 +617,6 @@ export class ModelService {
     return configs;
   }
 
-  private async ensureRegistryReady(): Promise<void> {
-    if (providerRegistryService.isReady()) return;
-    if (application.current?.container.has('ProviderRegistryUpdaterService')) {
-      await application.get('ProviderRegistryUpdaterService').ensureReady();
-    }
-    providerRegistryService.assertReady();
-  }
-
   private async enrichModels(
     rows: UserModelRow[],
     options?: { allowStoredFallback?: boolean },
@@ -631,7 +627,8 @@ export class ModelService {
         const configs = await this.getProviderConfigs(rows.map((row) => row.providerId));
         return rows.map((row) => materializeStoredModel(row, configs.get(row.providerId)));
       }
-      await this.ensureRegistryReady();
+      await this.prepareRegistry?.();
+      providerRegistryService.assertReady();
     }
     const configs = await this.getProviderConfigs(rows.map((row) => row.providerId));
     return rows.map((row) => enrichModelFromRegistry(row, configs.get(row.providerId)));
@@ -715,6 +712,7 @@ export class ModelService {
         scope: eq(userModelTable.providerId, input.providerId),
       });
     })) as UserModelRow;
+    publishDataApiChanges(['/models', `/models/${row.id}`]);
     return (await this.enrichModels([row]))[0];
   }
 
@@ -738,6 +736,7 @@ export class ModelService {
       }
       return result;
     });
+    publishDataApiChanges(['/models', ...rows.map((row) => `/models/${row.id}`)]);
     return this.enrichModels(rows);
   }
 
@@ -881,15 +880,8 @@ export class ModelService {
     const id = createUniqueModelId(providerId, modelId);
     await this.assertNotUsedAsDefault(id, `delete model ${id}`);
 
-    await this.dbService.withWriteTx(async (tx) => {
-      await tx
-        .update(agentSessionTable)
-        .set({ updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt) })
-        .where(eq(agentSessionTable.model, id));
-      await tx
-        .update(agentTable)
-        .set({ updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt) })
-        .where(eq(agentTable.model, id));
+    const affected = await this.dbService.withWriteTx(async (tx) => {
+      const paths = await touchModelReferences(tx, [id]);
       const rows = await tx
         .delete(userModelTable)
         .where(and(eq(userModelTable.providerId, providerId), eq(userModelTable.modelId, modelId)))
@@ -897,8 +889,9 @@ export class ModelService {
       if (rows.length === 0) {
         throw DataApiErrorFactory.notFound('Model', `${providerId}/${modelId}`);
       }
+      return paths;
     });
-    publishDataApiChanges(['/models', `/models/${id}`, '/agents']);
+    publishDataApiChanges(['/models', `/models/${id}`, '/agents', ...affected]);
   }
 
   async bulkDelete(items: { modelId: string; providerId: string }[]): Promise<void> {
@@ -914,7 +907,8 @@ export class ModelService {
       await this.assertNotUsedAsDefault(id, `delete model ${id}`);
     }
 
-    await this.dbService.withWriteTx(async (tx) => {
+    const affected = await this.dbService.withWriteTx(async (tx) => {
+      const paths: string[] = [];
       const existingIds = new Set<string>();
       for (const idChunk of chunks(ids, sqliteBatchSize)) {
         // react-doctor-disable-next-line async-await-in-loop -- chunks avoid SQLite's variable limit
@@ -932,22 +926,14 @@ export class ModelService {
       }
 
       for (const idChunk of chunks(ids, sqliteBatchSize)) {
-        // Keep Agent and Session row versions ahead of the FK's model -> null cascade.
         // react-doctor-disable-next-line async-await-in-loop -- chunks avoid SQLite's variable limit
-        await tx
-          .update(agentSessionTable)
-          .set({ updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt) })
-          .where(inArray(agentSessionTable.model, idChunk));
-        // react-doctor-disable-next-line async-await-in-loop -- chunks avoid SQLite's variable limit
-        await tx
-          .update(agentTable)
-          .set({ updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt) })
-          .where(inArray(agentTable.model, idChunk));
+        paths.push(...(await touchModelReferences(tx, idChunk)));
         // react-doctor-disable-next-line async-await-in-loop -- chunks avoid SQLite's variable limit
         await tx.delete(userModelTable).where(inArray(userModelTable.id, idChunk));
       }
+      return paths;
     });
-    publishDataApiChanges(['/models', ...ids.map((id) => `/models/${id}`), '/agents']);
+    publishDataApiChanges(['/models', ...ids.map((id) => `/models/${id}`), '/agents', ...affected]);
   }
 
   async reconcileProviderModels(
@@ -963,6 +949,8 @@ export class ModelService {
       publishDataApiChanges([
         '/models',
         ...result.removedIds.map((id) => `/models/${id}`),
+        ...result.inserted.map(({ id }) => `/models/${id}`),
+        ...result.paths,
         ...(result.removedIds.length > 0 ? ['/agents'] : []),
       ]);
     }
@@ -988,7 +976,7 @@ export class ModelService {
       }),
     );
 
-    publishDataApiChanges(['/models']);
+    publishDataApiChanges(['/models', ...moves.map(({ id }) => `/models/${id}`)]);
   }
 
   async createFromRegistry(
@@ -1094,11 +1082,11 @@ export class ModelService {
           presetProviderId?: string | null;
         }
       | undefined,
-  ): Promise<{ inserted: UserModelRow[]; removedIds: string[] }> {
+  ): Promise<{ inserted: UserModelRow[]; removedIds: string[]; paths: string[] }> {
     const toAdd = input.toAdd ?? [];
     const requestedRemoveIds = Array.from(new Set(input.toRemove ?? []));
     if (toAdd.length === 0 && requestedRemoveIds.length === 0) {
-      return { inserted: [], removedIds: [] };
+      return { inserted: [], removedIds: [], paths: [] };
     }
 
     const config = providerConfig ?? (await this.getProviderConfigs([providerId])).get(providerId);
@@ -1137,18 +1125,10 @@ export class ModelService {
         protectedIds.has(row.id) ? [] : [row.id],
       );
       const removedIds: string[] = [];
+      const paths: string[] = [];
       for (const idChunk of chunks(removableIds, sqliteBatchSize)) {
-        // Keep Agent and Session row versions ahead of the FK's model -> null cascade.
         // react-doctor-disable-next-line async-await-in-loop -- chunks avoid SQLite's variable limit
-        await tx
-          .update(agentSessionTable)
-          .set({ updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt) })
-          .where(inArray(agentSessionTable.model, idChunk));
-        // react-doctor-disable-next-line async-await-in-loop -- chunks avoid SQLite's variable limit
-        await tx
-          .update(agentTable)
-          .set({ updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt) })
-          .where(inArray(agentTable.model, idChunk));
+        paths.push(...(await touchModelReferences(tx, idChunk)));
         // react-doctor-disable-next-line async-await-in-loop -- chunks avoid SQLite's variable limit
         const rows = await tx
           .delete(userModelTable)
@@ -1170,7 +1150,7 @@ export class ModelService {
         );
       }
 
-      return { inserted, removedIds };
+      return { inserted, removedIds, paths };
     });
   }
 
@@ -1239,8 +1219,6 @@ guardMethods(ModelService, {
     }),
   createFromRegistry: (input) => assertUserOwnedProvider(input.providerId),
 });
-
-export const modelService = new ModelService();
 
 function chunks<TValue>(values: TValue[], size: number): TValue[][] {
   const result: TValue[][] = [];

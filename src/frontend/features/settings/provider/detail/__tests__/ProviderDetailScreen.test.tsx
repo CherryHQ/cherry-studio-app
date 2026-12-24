@@ -138,15 +138,6 @@ jest.mock('@/frontend/components/Selection', () => ({
   SelectionToolbar: () => null,
 }));
 jest.mock('@/frontend/data', () => ({
-  queryKeys: {
-    models: { list: () => ['/models'] },
-    providers: {
-      catalog: () => ['providers', 'catalog'],
-      detail: (id: string) => [`/providers/${id}`],
-      list: () => ['/providers'],
-      page: () => ['/providers/page'],
-    },
-  },
   useBackendModule: () => mockModelsModule,
   useQuery: () => ({
     data: mockModels,

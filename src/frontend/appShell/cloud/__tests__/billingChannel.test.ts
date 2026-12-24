@@ -1,6 +1,7 @@
 import type { CloudBillingMethods, CloudBillingMethodsState } from '@/shared/contracts/cloud';
 
 import { getNativeStoreBilling } from '../../../../../modules/store-billing';
+import { getNativeWechatPay } from '../../../../../modules/wechat-pay';
 import { storeMocks } from '../__fixtures__/storeBillingFixtures';
 import {
   canShowCloudUpgradeEntries,
@@ -14,8 +15,12 @@ import {
 import { getImplementedBillingMethods } from '../storeBillingClient';
 
 jest.mock('../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
+jest.mock('../../../../../modules/wechat-pay', () => ({ getNativeWechatPay: jest.fn() }));
 
-beforeEach(() => jest.mocked(getNativeStoreBilling).mockReturnValue(null));
+beforeEach(() => {
+  jest.mocked(getNativeStoreBilling).mockReturnValue(null);
+  jest.mocked(getNativeWechatPay).mockReturnValue(null);
+});
 
 const alipayWeb = {
   provider: 'alipay',
@@ -25,6 +30,7 @@ const alipayWeb = {
   available_on: ['web', 'desktop'],
 };
 const alipayApp = { provider: 'alipay', method: 'alipay_app', available_for_session: true };
+const wechatApp = { provider: 'wechat', method: 'wechat_app', available_for_session: true };
 const stripe = { provider: 'stripe', method: 'stripe_web', available_for_session: true };
 const play = { provider: 'google_play', method: 'google_play', available_for_session: true };
 const store = { provider: 'app_store', method: 'app_store', available_for_session: true };
@@ -487,4 +493,62 @@ test('extracts public App Store product candidates and matches the first store p
     byPlanId: { plus: { productId: 'plus.fallback', displayPrice: '$9.99' } },
     complete: false,
   });
+});
+
+test('allows WeChat Pay only on Android non-Play cn channels when native WechatPay is present', () => {
+  const nativeWechat = {
+    apiVersion: 1,
+    isWechatInstalled: jest.fn(),
+    launchMiniProgram: jest.fn(),
+  };
+  jest.mocked(getNativeWechatPay).mockReturnValue(nativeWechat);
+
+  for (const distributionChannel of ['production-apk', 'production-domestic-stores'] as const) {
+    expect(
+      resolveCloudBillingResolution({
+        platform: 'android',
+        distributionChannel,
+        billingState: ready({
+          distribution_channel: distributionChannel,
+          payment_methods: [stripe, wechatApp, alipayApp],
+        }),
+      }),
+    ).toMatchObject({
+      canPurchase: true,
+      primaryMethod: 'wechat_app',
+      primarySurface: 'native',
+      secondaryMethods: ['alipay_app', 'stripe_web'],
+    });
+  }
+
+  expect(
+    resolveCloudBillingResolution({
+      ...apk,
+      billingState: ready({ region: 'global', payment_methods: [wechatApp, stripe] }),
+    }),
+  ).toMatchObject({ primaryMethod: 'stripe_web', secondaryMethods: [] });
+
+  expect(
+    resolveCloudBillingResolution({
+      platform: 'android',
+      distributionChannel: 'production-google-play',
+      billingState: ready({
+        distribution_channel: 'production-google-play',
+        payment_methods: [wechatApp],
+      }),
+    }),
+  ).toMatchObject({ canPurchase: false, unavailableReason: 'region_unavailable' });
+
+  expect(
+    resolveCloudBillingResolution({
+      platform: 'ios',
+      distributionChannel: 'production-ios',
+      billingState: ready({
+        client_platform: 'ios',
+        distribution_channel: 'production-ios',
+        payment_methods: [wechatApp],
+      }),
+    }),
+  ).toMatchObject({ canPurchase: false, unavailableReason: 'region_unavailable' });
+  expect(cloudBillingMethodSurface('wechat_app')).toBe('native');
 });

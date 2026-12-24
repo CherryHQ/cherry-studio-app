@@ -4818,8 +4818,10 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
           status: phase === 'present' ? 'running' : 'completed',
           metadata: {},
         };
+        recordApprovalWait(state, active);
         expect(() => state.emit(corruptTurn)).not.toThrow();
         await settle();
+        expect(state.host['approvalWaits'].size).toBe(0);
         expect(events).toContainEqual({ type: 'runtime.failed', reason: 'session-isolated' });
         await expect(async () =>
           state.host.submitMessage({
@@ -5241,8 +5243,10 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     'blocks further reopens after storage exhaustion during %s',
     async (path) => {
       const state = fixture({ shouldRecoverStorage: () => true });
-      await state.reserve('running');
+      const turn = await state.reserve('running');
       await state.host.initialize();
+      recordApprovalWait(state, turn);
+      expect(state.host['approvalWaits'].size).toBe(1);
       const memoryError = new Error('NativeDatabase rejected the read: SQLITE_NOMEM');
       const initialize = jest.spyOn(state.conversations, 'initialize');
       if (path === 'automatic reopen') initialize.mockRejectedValueOnce(memoryError);
@@ -5269,6 +5273,8 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
           view: { code: 'EXECUTION_UNAVAILABLE', retryable: false },
         });
         expect(state.host.isAccepting()).toBe(false);
+        await settle();
+        expect(state.host['approvalWaits'].size).toBe(0);
         expect(initialize).toHaveBeenCalledTimes(path === 'runtime closure' ? 1 : 2);
         expect(state.conversations.submit).not.toHaveBeenCalled();
       } finally {
@@ -8242,6 +8248,64 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       copy.turns.filter((turn) => turn.status === 'running'),
     );
 
+  function recordApprovalWait(state: ReturnType<typeof fixture>, turn: RuntimeDurableTurn) {
+    const { slot, requestId, turnId } = turn.identity;
+    const notify = state.listeners.get(laneKey(turn.identity))!;
+    const startedAt = turn.createdAt + 100;
+    const completedAt = startedAt + 300 + slot;
+    const approvalId = `approval-${slot}`;
+    const toolCallId = `read-${slot}`;
+    notify({
+      type: 'approvals.updated',
+      approvals: [
+        {
+          id: approvalId,
+          turnId,
+          requestId,
+          toolCallId,
+          toolRef: { source: 'mcp', serverId: 'server', rawToolName: 'read' },
+          providerName: 'read',
+          displayName: 'Read',
+          input: {},
+          requestedAt: startedAt,
+        },
+      ],
+    });
+    const now = jest.spyOn(Date, 'now').mockReturnValue(completedAt);
+    try {
+      notify({ type: 'approvals.updated', approvals: [] });
+    } finally {
+      now.mockRestore();
+    }
+    return {
+      id: `approval:${approvalId}`,
+      kind: 'approval-wait',
+      approvalId,
+      toolCallId,
+      toolName: 'Read',
+      startedAt,
+      completedAt,
+    };
+  }
+
+  function completeAfterApproval(state: ReturnType<typeof fixture>, turn: RuntimeDurableTurn) {
+    const wait = recordApprovalWait(state, turn);
+    state.emit({
+      ...turn,
+      status: 'completed',
+      updatedAt: wait.completedAt + 100,
+      timing: { startedAt: turn.createdAt, tools: [] },
+    });
+    return wait;
+  }
+
+  function failBothSettlementWrites(state: ReturnType<typeof fixture>) {
+    return jest
+      .spyOn(state.store, 'finalizeAssistantMessage')
+      .mockRejectedValueOnce(new Error('Write failed'))
+      .mockRejectedValueOnce(new Error('Retry failed'));
+  }
+
   test.each([false, true])(
     'observation restores settled siblings and keeps events during its read (settle during read: %s)',
     async (settleDuringRead) => {
@@ -8579,7 +8643,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     },
   );
 
-  test('releases preparation and execution after both settlement writes fail', async () => {
+  test('releases execution after both writes fail and recovers approval timing on the next send', async () => {
     const protection = executionProtection();
     const state = fixture({ executionLease: protection.acquire });
     await state.reserve('completed');
@@ -8588,10 +8652,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       throw new Error('Preparation cleanup failed');
     });
     jest.spyOn(state.background, 'prepareSession').mockReturnValue(cancelPreparation);
-    const finalize = jest
-      .spyOn(state.store, 'finalizeAssistantMessage')
-      .mockRejectedValueOnce(new Error('Write failed'))
-      .mockRejectedValueOnce(new Error('Retry failed'));
+    const finalize = failBothSettlementWrites(state);
     try {
       await state.host.submitMessage({
         sessionId: state.sessionId,
@@ -8602,7 +8663,13 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await settle();
       const [turn] = runningTurns(state);
       expect(state.background.startTurn).toHaveBeenCalledTimes(1);
-      state.emit({ ...turn!, status: 'completed' });
+      const streaming: RuntimeDurableTurn = {
+        ...turn!,
+        parts: [{ id: 'answer', type: 'text', text: 'Answer', state: 'done' }],
+      };
+      state.emit(streaming);
+      expect(state.host['completedPartWrites'].size).toBe(1);
+      const wait = completeAfterApproval(state, streaming);
       await settle();
       expect(finalize).toHaveBeenCalledTimes(2);
       expect(state.reply.retire).toHaveBeenCalledTimes(1);
@@ -8610,12 +8677,135 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(protection.lease.release).toHaveBeenCalledTimes(1);
       expect(protection.lease.release).not.toHaveBeenCalledWith('completed');
       expect(
-        (await state.store.getMessage(state.sessionId, turn!.assistantMessageId))?.status,
-      ).toBe('pending');
+        await state.store.getMessage(state.sessionId, streaming.assistantMessageId),
+      ).toMatchObject({
+        status: 'pending',
+        parts: streaming.parts,
+      });
+      expect(state.host['prepared'].size).toBe(0);
+      expect(state.host['completedPartWrites'].size).toBe(0);
+      const receipts = jest.spyOn(state.store, 'listUnsettledAssistantMessages');
+      for (let i = 0; i < 2; i++)
+        (await state.host.observeSession(state.sessionId, () => {})).unsubscribe();
+      expect(receipts).not.toHaveBeenCalled();
+      expect(finalize).toHaveBeenCalledTimes(2);
+
+      await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Continue' }],
+      });
+      expect(finalize).toHaveBeenCalledTimes(3);
+      expect(await state.store.getMessage(state.sessionId, turn!.assistantMessageId)).toMatchObject(
+        {
+          status: 'success',
+          stats: { runtimeTiming: { spans: [wait] } },
+        },
+      );
+      expect(state.host['approvalWaits'].size).toBe(0);
     } finally {
       await state.host.close();
     }
   });
+
+  test('backup recovers only the failed sibling and preserves its wait through another write failure', async () => {
+    const state = fixture();
+    await state.reserve('completed');
+    await state.host.initialize();
+    try {
+      await askTwoModels(state);
+      const [first, second] = runningTurns(state);
+      const finalize = failBothSettlementWrites(state);
+      const firstWait = completeAfterApproval(state, first!);
+      const secondWait = completeAfterApproval(state, second!);
+      await settle();
+      expect(finalize).toHaveBeenCalledTimes(3);
+      expect(
+        await state.store.getMessage(state.sessionId, second!.assistantMessageId),
+      ).toMatchObject({
+        status: 'success',
+        stats: { runtimeTiming: { spans: [secondWait] } },
+      });
+      expect(state.host['approvalWaits'].size).toBe(1);
+
+      finalize.mockRejectedValueOnce(new Error('Still busy'));
+      await expect(state.host.quiesce()).rejects.toThrow('Still busy');
+      expect(finalize).toHaveBeenCalledTimes(4);
+      expect(state.host['approvalWaits'].size).toBe(1);
+      await Promise.all([state.host.quiesce(), state.host.quiesce()]);
+      expect(finalize).toHaveBeenCalledTimes(5);
+      expect(
+        await state.store.getMessage(state.sessionId, first!.assistantMessageId),
+      ).toMatchObject({
+        status: 'success',
+        stats: { runtimeTiming: { spans: [firstWait] } },
+      });
+      expect(state.host['approvalWaits'].size).toBe(0);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('a transcript notification failure cannot retry a committed answer', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await state.host.observeSession(state.sessionId, (event) =>
+      events.push(event),
+    );
+    try {
+      const finalize = jest.spyOn(state.store, 'finalizeAssistantMessage');
+      jest.spyOn(state.ports.durableStorage!, 'notifyTranscript').mockImplementationOnce(() => {
+        throw new Error('Notification failed');
+      });
+      const wait = completeAfterApproval(state, turn);
+      await state.host.quiesce();
+      expect(finalize).toHaveBeenCalledTimes(1);
+      // A late native terminal frame must not overwrite the committed timing either.
+      state.emit(state.copies.get(state.sessionId)!.turns[0]!);
+      await state.host.quiesce();
+      expect(finalize).toHaveBeenCalledTimes(1);
+      expect(events.filter((event) => event.type === 'message.finalized')).toHaveLength(1);
+      expect(await state.store.getMessage(state.sessionId, turn.assistantMessageId)).toMatchObject({
+        status: 'success',
+        stats: { runtimeTiming: { spans: [wait] } },
+      });
+      expect(state.host['approvalWaits'].size).toBe(0);
+    } finally {
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test.each(['missing receipt', 'missing Pi result'] as const)(
+    'drops retained approval timing after recovery confirms a %s',
+    async (missing) => {
+      const state = fixture();
+      const turn = await state.reserve('running');
+      await state.host.initialize();
+      const finalize = failBothSettlementWrites(state);
+      try {
+        completeAfterApproval(state, turn);
+        await settle();
+        expect(state.host['approvalWaits'].size).toBe(1);
+        if (missing === 'missing receipt') {
+          await state.store.finalizeAssistantMessage(finalize.mock.calls[0]![0]);
+        } else {
+          state.copies.clear();
+        }
+        await Promise.all([state.host.quiesce(), state.host.quiesce()]);
+        expect(state.host['approvalWaits'].size).toBe(0);
+        expect(finalize).toHaveBeenCalledTimes(3);
+        expect(
+          (await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status,
+        ).toBe(missing === 'missing receipt' ? 'success' : 'interrupted');
+      } finally {
+        await state.host.close();
+      }
+    },
+  );
 
   test('releases the execution lease even when final delivery and retirement both fail', async () => {
     const protection = executionProtection();
@@ -10056,12 +10246,14 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect([...prepared.values()].map(({ sessionId }) => sessionId)).toContain(state.sessionId);
       expect(protection.lease.release).not.toHaveBeenCalled();
 
-      jest
+      const finalize = jest
         .spyOn(state.store, 'finalizeAssistantMessage')
         .mockRejectedValueOnce(new Error('SQLITE_NOMEM'));
-      state.emit({ ...turn, status: 'completed', answerBoundary: 'pi:3' });
+      completeAfterApproval(state, { ...turn, answerBoundary: 'pi:3' });
       await settle();
 
+      expect(finalize).toHaveBeenCalledTimes(1);
+      expect(state.host['approvalWaits'].size).toBe(0);
       await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
         view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
       });
@@ -10342,14 +10534,10 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const state = fixture();
     const turn = await state.reserve('running');
     await state.host.initialize();
-    const finalize = jest
-      .spyOn(state.store, 'finalizeAssistantMessage')
-      .mockRejectedValueOnce(new Error('transient sqlite busy'))
-      .mockRejectedValueOnce(new Error('transient sqlite busy'));
+    const finalize = failBothSettlementWrites(state);
     try {
-      state.emit({
+      const wait = completeAfterApproval(state, {
         ...turn,
-        status: 'completed',
         parts: [{ id: 'done-1', type: 'text', text: 'Complete recovered answer', state: 'done' }],
       });
       await settle();
@@ -10360,6 +10548,9 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(state.host.getSessionStatus(state.sessionId)).toBeNull();
 
       await state.host.deleteSession({ sessionId: state.sessionId });
+      expect(state.host['approvalWaits'].size).toBe(0);
+      expect(finalize).toHaveBeenCalledTimes(3);
+      expect(finalize.mock.calls[2]![0].runtimeStats.runtimeTiming.spans).toEqual([wait]);
       expect(
         state.raw
           .prepare('SELECT status FROM agent_session_message WHERE id = ?')

@@ -4,12 +4,12 @@ import { Drawer, type MenuItem, Surface } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { memo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useChatHeaderHeight } from '@/frontend/appShell/layout';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
 import { useUuRemoteAction } from '@/frontend/appShell/uuRemote';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
+import { useI18n } from '@/frontend/i18n';
 
 import { useSidebarActions } from '../context';
 import { useSidebarDesktopPrewarm } from '../hooks/useSidebarDesktopPrewarm';
@@ -25,15 +25,15 @@ import { useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
  * `box-none` on the container: the band itself must not eat touches meant for
  * the rows underneath.
  */
-export const SidebarHeader = memo(function SidebarHeader() {
-  const { t } = useTranslation();
+export const SidebarHeader = memo(function SidebarHeader({ overPhoto }: { overPhoto?: boolean }) {
+  const { t } = useI18n();
   const { closeDrawer, openSearch } = useSidebarActions('SidebarHeader');
   const { column } = useSidebarColumn();
   const disabled = useSidebarSelectionSnapshot((state) => state.isSelecting || state.isDeleting);
   const headerHeight = useChatHeaderHeight();
   const showCloseButton = column.kind === 'overlay';
   return (
-    <Drawer.Header headerHeight={headerHeight}>
+    <Drawer.Header headerHeight={headerHeight} overPhoto={overPhoto}>
       <SidebarDeviceTitle />
       {openSearch ? (
         <ContentStack size="fixed">
@@ -79,7 +79,7 @@ const brand = 'Cherry Studio';
  * Once a desktop is paired it becomes the device switcher; until then it stays plain text.
  */
 function SidebarDeviceTitle() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { closeDrawer, prepareExternalNavigation, returnToChat } =
     useSidebarActions('SidebarDeviceTitle');

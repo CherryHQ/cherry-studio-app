@@ -11,6 +11,8 @@ const preferenceKey = 'app.ios_continued_processing.enabled';
 const titleKey = 'settings.notifications.continuedProcessing.title';
 const originalVersion = Object.getOwnPropertyDescriptor(Platform, 'Version')!;
 const mockShowToast = jest.fn();
+const mockRequestNotificationPermission = jest.fn();
+const mockRecordPermission = jest.fn();
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
@@ -29,12 +31,15 @@ jest.mock('../../components/SettingsScrollPage', () => ({
   SettingsScrollPage: ({ children }: PropsWithChildren) => children,
 }));
 jest.mock('@/frontend/data', () => ({
-  useBackendModule: () => ({ openSettings: jest.fn() }),
+  useBackendModule: (key: string) =>
+    key === 'permissions'
+      ? { requestNotificationPermission: mockRequestNotificationPermission }
+      : { openSettings: jest.fn() },
 }));
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: jest.requireActual('@/frontend/data/hooks/usePreference').usePreference,
   useBackgroundExecutionStatus: () => 'idle',
-  useNotificationSystemSettings: () => ({ settings: {} }),
+  useNotificationSystemSettings: () => ({ settings: {}, recordPermission: mockRecordPermission }),
 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -75,6 +80,12 @@ function continuedProcessingSwitches() {
     .filter((row) => row.props.label === titleKey);
 }
 
+function setCompletionEnabled(enabled: boolean) {
+  renderer.root
+    .findByProps({ label: 'settings.notifications.completion.title' })
+    .props.onValueChange(enabled);
+}
+
 function sectionFooters() {
   return renderer.root.findAllByType('Section' as never).map((section) => section.props.footer);
 }
@@ -93,6 +104,63 @@ afterEach(() => {
   act(() => renderer.unmount());
   jest.restoreAllMocks();
   Object.defineProperty(Platform, 'Version', originalVersion);
+});
+
+test('saves before requesting notification permission and records the blocked system result', async () => {
+  render('ios', '18.7');
+  const write = Promise.withResolvers<void>();
+  const blocked = { granted: false, canAskAgain: false };
+  setPreference.mockReturnValueOnce(write.promise);
+  mockRequestNotificationPermission.mockResolvedValueOnce(blocked);
+  act(() => setCompletionEnabled(true));
+  expect(setPreference).toHaveBeenCalledWith(
+    'chat.completion_notifications.enabled',
+    true,
+    undefined,
+  );
+  expect(mockRequestNotificationPermission).not.toHaveBeenCalled();
+  await act(async () => write.resolve());
+  expect(mockRequestNotificationPermission).toHaveBeenCalledTimes(1);
+  expect(mockRecordPermission).toHaveBeenCalledWith(blocked);
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: 'settings.notifications.completion.permissionDenied',
+    variant: 'warning',
+  });
+});
+
+test('keeps the saved preference and previous system cache when the native request fails', async () => {
+  render('android', 35);
+  mockRequestNotificationPermission.mockRejectedValueOnce(new Error('Native failure'));
+  await act(async () => setCompletionEnabled(true));
+  expect(setPreference).toHaveBeenCalledTimes(1);
+  expect(setPreference).toHaveBeenCalledWith(
+    'chat.completion_notifications.enabled',
+    true,
+    undefined,
+  );
+  expect(mockRecordPermission).not.toHaveBeenCalled();
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: 'settings.notifications.completion.permissionFailed',
+    variant: 'danger',
+  });
+});
+
+test('skips the prompt when disabling notifications or when saving fails', async () => {
+  render('android', 35);
+  await act(async () => setCompletionEnabled(false));
+  expect(setPreference).toHaveBeenCalledWith(
+    'chat.completion_notifications.enabled',
+    false,
+    undefined,
+  );
+  expect(mockShowToast).not.toHaveBeenCalled();
+  setPreference.mockRejectedValueOnce(new Error('Write failed'));
+  await act(async () => setCompletionEnabled(true));
+  expect(mockRequestNotificationPermission).not.toHaveBeenCalled();
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: 'settings.notifications.completion.saveFailed',
+    variant: 'danger',
+  });
 });
 
 test.each([

@@ -1,5 +1,6 @@
 import { createInstance } from 'i18next';
 
+import { formatForLocale } from '@/frontend/i18n/format';
 import en from '@/frontend/i18n/locales/en-us.json';
 import zh from '@/frontend/i18n/locales/zh-cn.json';
 import type { CloudQuotaWindow } from '@/shared/contracts/cloud';
@@ -47,9 +48,13 @@ test.each([
   ).toBe(expected);
 });
 
-test('formats and rounds a whole percent with locale-specific spacing', () => {
-  expect(formatQuotaPercent(0.256, 'en-US')).toBe('26%');
-  expect(formatQuotaPercent(0.256, 'fr-FR')).toBe('26\u00a0%');
+test('floors remaining quota percentage with locale-specific spacing', () => {
+  expect(formatQuotaPercent(0.256, formatForLocale('en-US'))).toBe('25%');
+  expect(formatQuotaPercent(0.256, formatForLocale('fr-FR'))).toBe('25\u00a0%');
+  expect(formatQuotaPercent(0.9989, formatForLocale('en-US'))).toBe('99%');
+  expect(formatQuotaPercent(0.29, formatForLocale('en-US'))).toBe('29%');
+  expect(formatQuotaPercent(1, formatForLocale('en-US'))).toBe('100%');
+  expect(formatQuotaPercent(0, formatForLocale('en-US'))).toBe('0%');
 });
 
 test('formats a medium date in the current timezone after the device timezone changes', () => {
@@ -62,9 +67,9 @@ test('formats a medium date in the current timezone after the device timezone ch
     );
   const timestamp = Date.parse('2026-12-02T03:00:00Z');
   try {
-    expect(formatMediumDate(timestamp, 'en-US')).toBe('Dec 2, 2026');
+    expect(formatMediumDate(timestamp, formatForLocale('en-US'))).toBe('Dec 2, 2026');
     timeZone = 'America/Los_Angeles';
-    expect(formatMediumDate(timestamp, 'en-US')).toBe('Dec 1, 2026');
+    expect(formatMediumDate(timestamp, formatForLocale('en-US'))).toBe('Dec 1, 2026');
   } finally {
     formatter.mockRestore();
   }
@@ -83,11 +88,21 @@ test.each([
   [48 * hour - 1, 'Resets in 48 hrs', 'Some quota returns in 48 hrs'],
 ])('formats reset and recovery %i ms away', (offset, reset, recovery) => {
   const timestamp = atOffset(offset);
-  expect(formatQuotaResetLabel({ ...window, period_end: timestamp }, 'en-US', i18n.t, now)).toBe(
-    reset,
-  );
   expect(
-    formatQuotaResetLabel({ ...window, next_recovery_at: timestamp }, 'en-US', i18n.t, now),
+    formatQuotaResetLabel(
+      { ...window, period_end: timestamp },
+      formatForLocale('en-US'),
+      i18n.t,
+      now,
+    ),
+  ).toBe(reset);
+  expect(
+    formatQuotaResetLabel(
+      { ...window, next_recovery_at: timestamp },
+      formatForLocale('en-US'),
+      i18n.t,
+      now,
+    ),
   ).toBe(recovery);
 });
 
@@ -97,7 +112,12 @@ test.each([-minute, 0])(
     const timestamp = atOffset(offset);
     for (const field of ['next_recovery_at', 'period_end']) {
       expect(
-        formatQuotaResetLabel({ ...window, [field]: timestamp }, 'en-US', i18n.t, now),
+        formatQuotaResetLabel(
+          { ...window, [field]: timestamp },
+          formatForLocale('en-US'),
+          i18n.t,
+          now,
+        ),
       ).toBeUndefined();
     }
   },
@@ -111,7 +131,7 @@ test('formats resets and recoveries at least 48 hours away as a localized calend
   expect(
     formatQuotaResetLabel(
       { ...window, period_end: timestamp },
-      'zh-CN',
+      formatForLocale('zh-CN'),
       i18n.getFixedT('zh-CN'),
       now,
     ),
@@ -119,7 +139,7 @@ test('formats resets and recoveries at least 48 hours away as a localized calend
   expect(
     formatQuotaResetLabel(
       { ...window, next_recovery_at: timestamp },
-      'zh-CN',
+      formatForLocale('zh-CN'),
       i18n.getFixedT('zh-CN'),
       now,
     ),
@@ -137,18 +157,23 @@ test.each<[CloudQuotaWindow['window_type'], string]>([
     next_recovery_at: atOffset(3 * minute),
     period_end: atOffset(2 * hour),
   };
-  expect(formatQuotaResetLabel(quota, 'en-US', i18n.t, now)).toBe(expected);
+  expect(formatQuotaResetLabel(quota, formatForLocale('en-US'), i18n.t, now)).toBe(expected);
 });
 
 test('falls back to the alternate timestamp only when the preferred one is missing', () => {
   const timestamp = atOffset(2 * hour);
-  expect(formatQuotaResetLabel({ ...window, period_end: timestamp }, 'en-US', i18n.t, now)).toBe(
-    'Resets in 2 hrs',
-  );
+  expect(
+    formatQuotaResetLabel(
+      { ...window, period_end: timestamp },
+      formatForLocale('en-US'),
+      i18n.t,
+      now,
+    ),
+  ).toBe('Resets in 2 hrs');
   expect(
     formatQuotaResetLabel(
       { ...window, window_type: 'calendar_day', next_recovery_at: timestamp },
-      'en-US',
+      formatForLocale('en-US'),
       i18n.t,
       now,
     ),
@@ -156,19 +181,19 @@ test('falls back to the alternate timestamp only when the preferred one is missi
   expect(
     formatQuotaResetLabel(
       { ...window, next_recovery_at: 'invalid', period_end: timestamp },
-      'en-US',
+      formatForLocale('en-US'),
       i18n.t,
       now,
     ),
   ).toBeUndefined();
-  expect(formatQuotaResetLabel(window, 'en-US', i18n.t, now)).toBeUndefined();
+  expect(formatQuotaResetLabel(window, formatForLocale('en-US'), i18n.t, now)).toBeUndefined();
 });
 
 test.each(['month', 'MONTHLY'])('formats whole USD prices for %s billing', (interval) => {
   expect(
     formatSubscriptionPrice(
       { product_name: 'Plus', currency: 'usd', unit_amount: 1000, interval },
-      'en-US',
+      formatForLocale('en-US'),
       i18n.t,
     ),
   ).toEqual({ formattedAmount: '$10', intervalLabel: 'Monthly', combinedLabel: '$10/mo' });
@@ -178,7 +203,7 @@ test.each(['week', 'WEEKLY'])('formats USD prices for %s billing', (interval) =>
   expect(
     formatSubscriptionPrice(
       { product_name: 'Plus', currency: 'USD', unit_amount: 299, interval },
-      'en-US',
+      formatForLocale('en-US'),
       i18n.t,
     ),
   ).toEqual({ formattedAmount: '$2.99', intervalLabel: 'Weekly', combinedLabel: '$2.99/Wk.' });
@@ -190,7 +215,7 @@ test.each(['year', 'yearly', 'Annual'])(
     expect(
       formatSubscriptionPrice(
         { product_name: 'Plus', currency: 'cny', unit_amount: 12850, interval },
-        'zh-CN',
+        formatForLocale('zh-CN'),
         i18n.getFixedT('zh-CN'),
       ),
     ).toEqual({
@@ -205,7 +230,7 @@ test('preserves the supplied custom interval', () => {
   expect(
     formatSubscriptionPrice(
       { product_name: 'Plus', currency: 'USD', unit_amount: 1250, interval: 'Quarter' },
-      'en-US',
+      formatForLocale('en-US'),
       i18n.t,
     ),
   ).toEqual({
@@ -219,7 +244,7 @@ test('falls back to the uppercase currency code when Intl rejects it', () => {
   expect(
     formatSubscriptionPrice(
       { product_name: 'Plus', currency: 'usd!', unit_amount: 1250, interval: 'month' },
-      'en-US',
+      formatForLocale('en-US'),
       i18n.t,
     ),
   ).toEqual({
@@ -256,16 +281,20 @@ test('formats public money allowances from millionths and preserves sub-cent pre
     limit_units: 999_000_000,
   } as const;
   expect(
-    formatPlanModelAllowance({ ...allowance, display_limit_units: 60_000_000 }, 'zh-CN', i18n.t),
+    formatPlanModelAllowance(
+      { ...allowance, display_limit_units: 60_000_000 },
+      formatForLocale('zh-CN'),
+      i18n.t,
+    ),
   ).toBe('¥60');
   expect(
     formatPlanModelAllowance(
       { ...allowance, currency: 'USD', display_limit_units: 123_456 },
-      'en-US',
+      formatForLocale('en-US'),
       i18n.t,
     ),
   ).toBe('$0.123456');
-  expect(formatPlanModelAllowance(allowance, 'en-US', i18n.t)).toBeUndefined();
+  expect(formatPlanModelAllowance(allowance, formatForLocale('en-US'), i18n.t)).toBeUndefined();
 });
 
 test('uses the real request count for plural selection and formats it for the app language', () => {
@@ -275,11 +304,13 @@ test('uses the real request count for plural selection and formats it for the ap
     limit_units: 1,
     display_limit_units: 700,
   } as const;
-  expect(formatPlanModelAllowance(allowance, 'en-US', i18n.getFixedT('en-US'))).toBe('1 request');
+  expect(
+    formatPlanModelAllowance(allowance, formatForLocale('en-US'), i18n.getFixedT('en-US')),
+  ).toBe('1 request');
   expect(
     formatPlanModelAllowance(
       { ...allowance, limit_units: 1_500 },
-      'de-DE',
+      formatForLocale('de-DE'),
       i18n.getFixedT('en-US'),
     ),
   ).toBe('1.500 requests');
@@ -295,7 +326,7 @@ test('formats introductory offer prices, badges, and renewal footnotes in zh-CN 
         discounted_cycles: 1,
         offer_version: 'v1',
       },
-      'zh-CN',
+      formatForLocale('zh-CN'),
       i18n.getFixedT('zh-CN'),
     ),
   ).toEqual({
@@ -315,7 +346,7 @@ test('formats introductory offer prices, badges, and renewal footnotes in zh-CN 
         discounted_cycles: 2,
         offer_version: 'v2',
       },
-      'en-US',
+      formatForLocale('en-US'),
       i18n.getFixedT('en-US'),
     ),
   ).toEqual({

@@ -1,9 +1,9 @@
 import { Swarm } from '@cherrystudio/ui/components';
 import { memo, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { findSwarmDecisionForSession } from '@/frontend/hooks/swarm';
+import { useI18n } from '@/frontend/i18n';
 
 import { resolveSwarmAvatarConfig, resolveSwarmAvatarRenderMode } from './swarmAvatarPreset';
 import { useSwarm } from './SwarmContext';
@@ -19,7 +19,7 @@ export const SwarmDecisionBannerOverlay = memo(function SwarmDecisionBannerOverl
   readonly requestId?: string;
   readonly workerSessionId?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { coordinator, openWorkbench, swarms } = useSwarm();
 
   const match = useMemo(

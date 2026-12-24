@@ -4,23 +4,43 @@ import {
   I18nManager,
   type LayoutChangeEvent,
   Platform,
+  StyleSheet,
   View,
+  type ViewInstance,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { useSharedValue } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import {
+  GLASS_LENS_BLEED_X,
+  GLASS_LENS_BLEED_Y,
+  GlassLens,
+  LENS_BLOOM_TIMING,
+  LENS_SETTLE_TIMING,
+  useGlassLensPhase,
+  useGlassLensSnapshot,
+} from '../../../materials/glass-lens';
+import { glassMotion } from '../../../motion';
+import { useLiveReducedMotion } from '../../../motion-preferences';
 import { cn, useCommittedCallback } from '../../../utils';
 import type { SliderControlProps } from './slider-control.types';
 
 const ACCESSIBILITY_ACTIONS = [{ name: 'decrement' }, { name: 'increment' }] as const;
 const THUMB_SIZE = 24;
+const DEFAULT_TRACK_HEIGHT = 48;
 // Resolve pan ownership at 8dp (before the sidebar drawer's 16dp threshold) by
 // dominant axis so horizontal-leaning drags claim the scrub while vertical-leaning
 // drags fail immediately and yield to parent scroll views.
 const PAN_SLOP = 8;
 
 function clamp(value: number, min: number, max: number) {
+  'worklet';
   return Math.min(max, Math.max(min, value));
 }
 
@@ -69,24 +89,45 @@ export function SliderControl({
   value,
 }: SliderControlProps) {
   const [trackWidth, setTrackWidth] = useState(0);
+  const [trackHeight, setTrackHeight] = useState(DEFAULT_TRACK_HEIGHT);
+  const reducedMotion = useLiveReducedMotion();
   const isWeb = Platform.OS === 'web';
+  const isRTL = I18nManager.isRTL;
+  const direction = isRTL ? -1 : 1;
+  const cleanTrackRef = useRef<ViewInstance>(null);
+  const { canUseLens, endLens, lensActive, lensProgress, startLens } = useGlassLensPhase({
+    enabled: !disabled && !isWeb && trackWidth > 0,
+    reducedMotion,
+  });
   const lastEmittedRef = useRef(value);
   const dragOrigin = useSharedValue<{ x: number; y: number } | null>(null);
   const panResolved = useSharedValue(false);
   const panActive = useSharedValue(false);
   const activationX = useSharedValue<number | null>(null);
   const liftX = useSharedValue<number | null>(null);
+  // Stored in logical leading offset `[0, effectiveTrackWidth]` to match `thumbOffset` in LTR & RTL.
+  const visualThumbOffset = useSharedValue(0);
+  const velocityX = useSharedValue(0);
+
+  const percent = max > min ? clamp((value - min) / (max - min), 0, 1) : 0;
+  const percentNow = Math.round(percent * 100);
+  const fillBucket = Math.round(percent * 10);
+  const effectiveTrackWidth = Math.max(0, trackWidth - THUMB_SIZE);
+  const thumbOffset = percent * effectiveTrackWidth;
 
   useLayoutEffect(() => {
     lastEmittedRef.current = value;
-  }, [value]);
+    if (!panActive.get()) {
+      visualThumbOffset.set(thumbOffset);
+    }
+  }, [panActive, thumbOffset, value, visualThumbOffset]);
 
   const emitFromX = useCommittedCallback((x: number) => {
     if (disabled) {
       return;
     }
 
-    const nextValue = valueFromTrackX(x, trackWidth, min, max, step, I18nManager.isRTL);
+    const nextValue = valueFromTrackX(x, trackWidth, min, max, step, isRTL);
     if (nextValue === undefined || nextValue === lastEmittedRef.current) {
       return;
     }
@@ -100,8 +141,11 @@ export function SliderControl({
   });
 
   const handleLayout = useCallback((event: LayoutChangeEvent) => {
-    const nextWidth = event.nativeEvent.layout.width;
+    const { height: nextHeight, width: nextWidth } = event.nativeEvent.layout;
     setTrackWidth((current) => (current === nextWidth ? current : nextWidth));
+    if (nextHeight > 0) {
+      setTrackHeight((current) => (current === nextHeight ? current : nextHeight));
+    }
   }, []);
 
   const handleAccessibilityAction = (event: AccessibilityActionEvent) => {
@@ -114,8 +158,8 @@ export function SliderControl({
       return;
     }
 
-    const direction = actionName === 'increment' ? 1 : -1;
-    const nextValue = clamp(Number((value + direction * step).toPrecision(12)), min, max);
+    const stepDirection = actionName === 'increment' ? 1 : -1;
+    const nextValue = clamp(Number((value + stepDirection * step).toPrecision(12)), min, max);
     if (nextValue !== value) {
       onValueChange(nextValue);
     }
@@ -123,10 +167,6 @@ export function SliderControl({
 
   const gesture = useMemo(() => {
     const panBase = Gesture.Pan().enabled(!disabled).maxPointers(1);
-    // On Web, out-of-bounds moves only reach onTouchesMove after activation, so use
-    // built-in directional offsets (vertical page scroll is owned by touchAction="pan-y").
-    // On Android, resolve ownership manually by dominant axis at 8dp so horizontal-leaning
-    // drags beat the 16dp sidebar drawer while vertical-leaning drags yield to scroll views.
     const pan = (
       isWeb
         ? panBase.activeOffsetX([-PAN_SLOP, PAN_SLOP]).failOffsetY([-PAN_SLOP, PAN_SLOP])
@@ -196,10 +236,22 @@ export function SliderControl({
         panActive.set(true);
         const startX = activationX.get();
         activationX.set(null);
-        scheduleOnRN(emitFromX, startX ?? event.x);
+        const x = startX ?? event.x;
+        const maxOffset = Math.max(0, trackWidth - THUMB_SIZE);
+        const leading = isRTL ? trackWidth - x - THUMB_SIZE / 2 : x - THUMB_SIZE / 2;
+        visualThumbOffset.set(clamp(leading, 0, maxOffset));
+        if (canUseLens) {
+          lensProgress.set(withTiming(1, LENS_BLOOM_TIMING));
+          scheduleOnRN(startLens);
+        }
+        scheduleOnRN(emitFromX, x);
       })
       .onUpdate((event) => {
         'worklet';
+        const maxOffset = Math.max(0, trackWidth - THUMB_SIZE);
+        const leading = isRTL ? trackWidth - event.x - THUMB_SIZE / 2 : event.x - THUMB_SIZE / 2;
+        visualThumbOffset.set(clamp(leading, 0, maxOffset));
+        velocityX.set(event.velocityX);
         scheduleOnRN(emitFromX, event.x);
       })
       .onEnd((event, success) => {
@@ -215,6 +267,11 @@ export function SliderControl({
         panActive.set(false);
         activationX.set(null);
         liftX.set(null);
+        velocityX.set(0);
+        if (canUseLens) {
+          lensProgress.set(withTiming(0, LENS_SETTLE_TIMING));
+          scheduleOnRN(endLens);
+        }
         scheduleOnRN(resetLastEmitted);
       });
 
@@ -243,20 +300,62 @@ export function SliderControl({
     return Gesture.Race(pan, tap);
   }, [
     activationX,
+    canUseLens,
     disabled,
     dragOrigin,
     emitFromX,
+    endLens,
+    isRTL,
     isWeb,
+    lensProgress,
     liftX,
     panActive,
     panResolved,
     resetLastEmitted,
+    startLens,
+    trackWidth,
+    velocityX,
+    visualThumbOffset,
   ]);
 
-  const percent = max > min ? clamp((value - min) / (max - min), 0, 1) : 0;
-  const percentNow = Math.round(percent * 100);
-  const effectiveTrackWidth = Math.max(0, trackWidth - THUMB_SIZE);
-  const thumbOffset = percent * effectiveTrackWidth;
+  const lensSnapshot = useGlassLensSnapshot(cleanTrackRef, {
+    active: lensActive,
+    cacheKey: `${trackWidth}-${trackHeight}-${fillBucket}`,
+    enabled: canUseLens,
+    keepPrevious: true,
+  });
+
+  const lensCenterX = useDerivedValue(() => {
+    const offset = panActive.get() ? visualThumbOffset.get() : thumbOffset;
+    const raw = offset + THUMB_SIZE / 2;
+    return isRTL ? trackWidth - raw : raw;
+  });
+  const lensCenterY = useDerivedValue(() => trackHeight / 2);
+  const lensHalfWidth = useDerivedValue(() => {
+    const lp = lensProgress.get();
+    const stretch = Math.min(glassMotion.lensStretchMax, Math.abs(velocityX.get()) / 3500);
+    return (THUMB_SIZE * (1 + lp * 0.35 + stretch * 0.35)) / 2;
+  });
+  const lensHalfHeight = useDerivedValue(() => {
+    const lp = lensProgress.get();
+    return (THUMB_SIZE * (1 + lp * 0.16)) / 2;
+  });
+
+  const thumbAnimatedStyle = useAnimatedStyle(() => {
+    const lp = reducedMotion ? 0 : lensProgress.get();
+    const offset = panActive.get() ? visualThumbOffset.get() : thumbOffset;
+    const stretch =
+      lp > 0.001 ? Math.min(glassMotion.lensStretchMax, Math.abs(velocityX.get()) / 3500) : 0;
+    return {
+      opacity: 1 - lp * 0.85,
+      transform: [
+        { translateX: direction * offset },
+        { scaleX: 1 + lp * 0.25 + stretch * 0.2 },
+        { scaleY: 1 + lp * 0.12 },
+      ],
+    };
+  });
+
   const fillStyle =
     trackWidth > 0
       ? { width: Math.min(trackWidth, thumbOffset + THUMB_SIZE / 2) }
@@ -288,21 +387,52 @@ export function SliderControl({
         testID={testID}
       >
         <View
-          className="h-1.5 w-full overflow-hidden rounded-full bg-primary/10"
+          collapsable={false}
           pointerEvents="none"
+          ref={cleanTrackRef}
+          style={[StyleSheet.absoluteFill, styles.trackHost]}
         >
-          <View className="h-full rounded-full bg-primary" style={fillStyle} />
+          <View className="h-1.5 w-full overflow-hidden rounded-full bg-primary/10">
+            <View className="h-full rounded-full bg-primary" style={fillStyle} />
+          </View>
         </View>
         {trackWidth > 0 ? (
-          <View
-            className="absolute size-6 rounded-full bg-background p-0.5"
+          <Animated.View
+            className="absolute start-0 size-6 rounded-full bg-background p-0.5"
             pointerEvents="none"
-            style={{ start: thumbOffset }}
+            style={thumbAnimatedStyle}
           >
             <View className="flex-1 rounded-full bg-primary" />
-          </View>
+          </Animated.View>
+        ) : null}
+        {lensActive && lensSnapshot ? (
+          <GlassLens
+            bleedX={GLASS_LENS_BLEED_X}
+            bleedY={GLASS_LENS_BLEED_Y}
+            centerX={lensCenterX}
+            centerY={lensCenterY}
+            contentHeight={trackHeight}
+            contentWidth={trackWidth}
+            cornerRadius={9999}
+            dispersion={1.4}
+            enabled={lensActive}
+            halfHeight={lensHalfHeight}
+            halfWidth={lensHalfWidth}
+            lensProgress={lensProgress}
+            magnify={0.12}
+            refract={6.5}
+            snapshot={lensSnapshot}
+            testID={testID ? `${testID}-lens` : undefined}
+            velocityX={velocityX}
+          />
         ) : null}
       </View>
     </GestureDetector>
   );
 }
+
+const styles = StyleSheet.create({
+  trackHost: {
+    justifyContent: 'center',
+  },
+});

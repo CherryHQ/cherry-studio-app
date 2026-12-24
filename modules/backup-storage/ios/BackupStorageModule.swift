@@ -11,6 +11,9 @@ public class BackupStorageModule: Module {
   public func definition() -> ModuleDefinition {
     Name("BackupStorage")
     Function("processId") { backupProcessId }
+    Function("unlinkCacheFile") { (components: [String]) throws -> Double? in
+      try self.unlinkCacheFile(components)
+    }
     Function("readControl") { (documentUri: String) throws -> String? in
       controlLock.lock()
       defer { controlLock.unlock() }
@@ -45,6 +48,40 @@ public class BackupStorageModule: Module {
       try self.seal(root)
       try self.flush(root.deletingLastPathComponent())
     }.runOnQueue(storageQueue)
+  }
+
+  private func unlinkCacheFile(_ components: [String]) throws -> Double? {
+    guard let root = appContext?.config.cacheDirectory, let name = components.last,
+      components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." &&
+        !$0.contains("/") && !$0.contains("\\") && !$0.contains("\0") })
+    else { throw failure("Invalid cache path") }
+
+    // Pin each parent and refuse links, even when a cache writer replaces a directory.
+    let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+    var parent = open(root.path, flags)
+    guard parent >= 0 else { throw failure("Cannot open cache directory") }
+    defer { close(parent) }
+    for component in components.dropLast() {
+      let next = openat(parent, component, flags)
+      guard next >= 0 else {
+        if errno == ENOENT { return nil }
+        throw failure("Cannot open cache subdirectory")
+      }
+      close(parent)
+      parent = next
+    }
+
+    var info = stat()
+    guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+      if errno == ENOENT { return nil }
+      throw failure("Cannot inspect cache file")
+    }
+    guard info.st_mode & S_IFMT == S_IFREG else { throw failure("Expected a regular cache file") }
+    guard unlinkat(parent, name, 0) == 0 else {
+      if errno == ENOENT { return nil }
+      throw failure("Cannot unlink cache file")
+    }
+    return Double(info.st_size)
   }
 
   private func controlFile(_ documentUri: String) throws -> URL {

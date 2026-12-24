@@ -1,14 +1,5 @@
-import { Button, InteractionCard } from '@cherrystudio/ui/components';
 import { mergeStatements } from '@openuidev/lang-core';
-import {
-  createParser,
-  Renderer,
-  useDataSources,
-  useIsStreaming,
-  useCreateFormValidation,
-  FormValidationContext,
-  useRendererQuery,
-} from '@openuidev/react-lang';
+import { Renderer, useCreateFormValidation, FormValidationContext } from '@openuidev/react-lang';
 import {
   type ComponentProps,
   type ReactElement,
@@ -18,15 +9,21 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
+import {
+  inputState,
+  cachedCard,
+  type CardRevision,
+  type FieldValue,
+  readValidatedStatic,
+  programStatements,
+  readProgram,
+} from '@/frontend/components/Message/interactive';
 
+import { type CardHost, CardActions, useCardActions } from './cardActions';
 import { CardLoading } from './CardLoading';
-import { type CardHost, CardActions, ContinueAnswer, useCardActions } from './ContinueAnswer';
-import { inputState, savedCard } from './inputState';
 import { library } from './library';
-import { type Field, MAX_PROGRAM_SOURCE_LENGTH, programStatements, readProgram } from './program';
 
 type Props = {
   host?: CardHost;
@@ -35,98 +32,13 @@ type Props = {
   source: string;
   fallback: ReactElement;
 };
-const parser = createParser(library.toJSONSchema(), library.root);
-
-type ValidatedStatic = {
-  program: NonNullable<ReturnType<typeof readProgram>>;
-  stateDeclarations: ReturnType<typeof parser.parse>['stateDeclarations'];
-};
-
-const MAX_VALIDATED_CACHE = 64;
-const validatedCache = new Map<string, ValidatedStatic | null>();
-
-function readValidatedStatic(
-  source: string,
-  preParsed?: ReturnType<typeof readProgram>,
-): ValidatedStatic | null {
-  if (source.length > MAX_PROGRAM_SOURCE_LENGTH) return null;
-  if (validatedCache.has(source)) {
-    const cached = validatedCache.get(source) ?? null;
-    validatedCache.delete(source);
-    validatedCache.set(source, cached);
-    return cached;
-  }
-  let validated: ValidatedStatic | null = null;
-  const program = preParsed === undefined ? readProgram(source, false) : preParsed;
-  if (program) {
-    try {
-      const { root, meta, queryStatements, mutationStatements, stateDeclarations } = parser.parse(
-        program.response,
-      );
-      if (
-        root &&
-        !meta.incomplete &&
-        !meta.unresolved.length &&
-        !meta.errors.length &&
-        !queryStatements.some(({ toolAST }) => toolAST?.k !== 'Str' || toolAST.v !== 'usage') &&
-        !mutationStatements.some(({ toolAST }) => toolAST?.k !== 'Str' || toolAST.v !== 'copyText')
-      ) {
-        validated = { program, stateDeclarations };
-      }
-    } catch {
-      validated = null;
-    }
-  }
-  if (validatedCache.size >= MAX_VALIDATED_CACHE) {
-    const oldest = validatedCache.keys().next().value;
-    if (oldest !== undefined) validatedCache.delete(oldest);
-  }
-  validatedCache.set(source, validated);
-  return validated;
-}
-
 const loading = <CardLoading />;
-
-// The last chunk may also introduce a new binding. Keep earlier content
-// mounted while OpenUI initializes its value, even after the fence closes.
-function BoundContent({
-  fields,
-  title,
-  canSubmit,
-}: {
-  fields: Field[];
-  title: string;
-  canSubmit: boolean;
-}) {
-  const { t } = useTranslation();
-  const query = useRendererQuery();
-  const streaming = useIsStreaming();
-  const sources = useDataSources();
-  const busy = streaming || fields.some(({ key }) => sources?.state[key] === undefined);
-  return (
-    <InteractionCard.Inline
-      busy={busy}
-      title={title}
-      footer={
-        query.errors.length ? (
-          <Button variant="secondary" loading={query.isRetrying} onPress={query.retry}>
-            {t('common.retry')}
-          </Button>
-        ) : canSubmit && !busy ? (
-          <ContinueAnswer title={title} />
-        ) : null
-      }
-    >
-      <Renderer.DefaultContent />
-    </InteractionCard.Inline>
-  );
-}
 
 function validatedProgram(
   source: string,
   streaming: boolean,
   scope?: string,
-  revision?: Parameters<typeof inputState>[4],
+  revision?: CardRevision,
   program?: ReturnType<typeof readProgram>,
 ) {
   if (streaming) {
@@ -135,16 +47,19 @@ function validatedProgram(
   }
   const validated = readValidatedStatic(source, program);
   if (!validated) return null;
-  const { program: parsed, stateDeclarations } = validated;
+  const {
+    program: parsed,
+    result: { stateDeclarations },
+  } = validated;
   const inputs =
     scope && (revision || Object.keys(stateDeclarations).length)
-      ? inputState(scope, source, parsed.fields, undefined, revision, stateDeclarations)
+      ? inputState(scope, source, parsed.fields, { revision, defaults: stateDeclarations })
       : undefined;
   return { ...parsed, inputs };
 }
 
 // Merge only finished edits. A complete standalone answer always owns fresh state.
-// Cache the merged SDK message under this answer so it can outlive its source page.
+// Keep a merged revision in memory while the original answer is offscreen.
 function applyEdit(
   source: string,
   scope?: string,
@@ -153,8 +68,8 @@ function applyEdit(
   if (!scope || !host) return { program: null, waitingForBase: false };
   try {
     const changes = programStatements(source);
-    const stored = savedCard({ scope, source });
-    if (stored.saved && stored.content.trim() !== source.trim()) {
+    const stored = cachedCard({ scope, source });
+    if (stored?.content) {
       return {
         program: validatedProgram(stored.content, false, scope, { patch: source, inherited: {} }),
         waitingForBase: false,
@@ -163,21 +78,26 @@ function applyEdit(
     if (!host.previous) return { program: null, waitingForBase: false };
     const previous = host.previous();
     if (!previous) return { program: null, waitingForBase: true };
-    const base = savedCard(previous);
-    const original = readProgram(base.content);
+    const base = cachedCard(previous);
+    const content = base?.content ?? previous.source;
+    const original = readProgram(content);
     if (!original) return { program: null, waitingForBase: false };
     if (!changes.some((change) => original.ids.has(change.id))) {
       return { program: null, waitingForBase: false };
     }
-    const merged = mergeStatements(base.content, source);
+    const merged = mergeStatements(content, source);
     const next = readProgram(merged);
     if (!next) return { program: null, waitingForBase: false };
     const inherited: Record<string, unknown> = {};
-    for (const { key, label, options } of next.fields) {
+    for (const { key, label, options, inspection } of next.fields) {
       if (changes.some((change) => change.id === key)) continue;
       const prior = original.fields.find((f) => f.key === key);
-      if (prior?.label === label && JSON.stringify(prior.options) === JSON.stringify(options))
-        inherited[key] = base.state[key];
+      if (
+        prior?.label === label &&
+        prior.inspection === inspection &&
+        JSON.stringify(prior.options) === JSON.stringify(options)
+      )
+        inherited[key] = base?.state[key];
     }
     return {
       program: validatedProgram(merged, false, scope, { patch: source, inherited }, next),
@@ -272,7 +192,46 @@ const Program = memo(function Program({
     },
     [onFail, streaming],
   );
+  // A streaming renderer may be discarded. Remember only edits made in this
+  // renderer, in memory, until the same program passes complete validation.
+  const [draft, setDraft] = useState<Record<string, FieldValue>>({});
+  const remember = useCallback(
+    (snapshot: Record<string, unknown>) => {
+      setDraft((last) => {
+        const next = { ...last };
+        for (const field of program.fields) {
+          const value = snapshot[field.key];
+          if (
+            field.accepts(value) &&
+            (Object.hasOwn(last, field.key) ||
+              JSON.stringify(value) !== JSON.stringify(field.initial))
+          )
+            next[field.key] = value;
+        }
+        return next;
+      });
+    },
+    [program.fields],
+  );
   const { inputs } = program;
+  const settled = useMemo(() => {
+    if (!inputs || !Object.keys(draft).length) return inputs;
+    const initialState = { ...inputs.initialState };
+    for (const { key, accepts } of program.fields) {
+      const value = draft[key];
+      if (accepts(value)) initialState[key] = value;
+    }
+    let saved = false;
+    return {
+      ...inputs,
+      initialState,
+      rememberRevision: () => {
+        if (saved) return;
+        saved = true;
+        inputs.save(initialState);
+      },
+    };
+  }, [draft, inputs, program.fields]);
   return (
     <FormValidationContext value={form}>
       <CardActions value={actions.value}>
@@ -281,19 +240,13 @@ const Program = memo(function Program({
           onAction={actions.onAction}
           toolProvider={tools}
           isStreaming={streaming}
-          initialState={inputs?.initialState}
-          onStateUpdate={inputs?.save}
-          onParseResult={inputs?.persistRevision}
+          initialState={settled?.initialState}
+          onStateUpdate={streaming ? remember : settled?.save}
+          onParseResult={settled?.rememberRevision}
           library={library}
           publishObservability={false}
           onError={handleError}
-        >
-          <BoundContent
-            title={program.title}
-            fields={program.fields}
-            canSubmit={!!inputs && !!program.fields.length && !program.hasContinuation}
-          />
-        </Renderer>
+        />
       </CardActions>
     </FormValidationContext>
   );

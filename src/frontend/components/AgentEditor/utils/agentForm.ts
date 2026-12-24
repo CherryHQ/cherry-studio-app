@@ -1,14 +1,13 @@
+import type { TextKey } from '@/frontend/i18n';
 import type { CreateAgentDto } from '@/shared/data/api/schemas/agents';
 import {
   type Agent,
-  AgentCherryIpAvatarSchema,
-  AgentEmojiAvatarSchema,
   type AgentMode,
-  DEEPSEEK_AGENT_AVATAR,
   DEFAULT_AGENT_MODE,
   DEFAULT_AGENT_TOOL_APPROVAL_MODE,
   type AgentToolApprovalMode,
 } from '@/shared/data/types/agent';
+import { isCreateAgentAvatarLiteral } from '@/shared/data/types/agentAvatar';
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
@@ -35,15 +34,6 @@ type BuildAgentDtoOptions = {
   inheritDefaultModel?: boolean;
 };
 
-function isCreateAvatarLiteral(value: string | null): value is string {
-  if (!value) return false;
-  return (
-    value === DEEPSEEK_AGENT_AVATAR ||
-    AgentCherryIpAvatarSchema.safeParse(value).success ||
-    AgentEmojiAvatarSchema.safeParse(value).success
-  );
-}
-
 export type AgentFormInitialDraft = Partial<
   Pick<AgentFormState, 'avatar' | 'avatarUri' | 'instructions' | 'model' | 'name'>
 >;
@@ -69,7 +59,7 @@ export function createAgentFormState(
 export function buildAgentDto(
   form: AgentFormState,
   options: BuildAgentDtoOptions = {},
-): { ok: true; value: CreateAgentDto } | { errorKey: string; ok: false } {
+): { ok: true; value: CreateAgentDto } | { errorKey: TextKey; ok: false } {
   const name = form.name.trim();
 
   if (!name) {
@@ -79,7 +69,7 @@ export function buildAgentDto(
   return {
     ok: true,
     value: {
-      ...(isCreateAvatarLiteral(form.avatar) ? { avatar: form.avatar } : {}),
+      ...(isCreateAgentAvatarLiteral(form.avatar) ? { avatar: form.avatar } : {}),
       ...(form.mode === 'standard' && form.defaultSshProfileId
         ? { defaultSshProfileId: form.defaultSshProfileId }
         : {}),

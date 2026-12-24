@@ -579,8 +579,8 @@ through `tool_search`. The `health` Agent capability contains these tools:
 | `health_get_record` | Record details, waveform/route/quantity points and attachments |
 
 All personal-data tools require application approval even in automatic approval mode. Only public
-catalog discovery can run automatically. The approval sheet names the receiving model service and
-explains sharing and conversation retention; it blocks approval when that service cannot be
+catalog discovery can run automatically. The approval dock names the receiving model service and
+explains sharing and conversation retention. It blocks approval when that service cannot be
 resolved. The first-run Agent enables health; manually created Agents start with it disabled.
 Existing Agents retain their stored preference. Android has no Health Connect bridge or health entry.
 
@@ -783,9 +783,20 @@ extensions return `unsupported_file_format` before storage. Text source files an
 
 Creating an occupied workspace path fails. For `append` or `overwrite`, supply both
 `base_file_entry_id` and `base_revision` from the same read or saved result. Keep any directory
-prefix when reusing the saved filename. Without a workspace the root permits duplicate names.
-Only `append` to a text draft granted in this turn is allowed there after creation, even when
-the first write was empty. It checks the id, filename, root membership and revision.
+prefix when reusing the saved filename. Repeating a create write to the same filename in a single
+turn updates that turn's draft in place (`draft_updated`) instead of creating duplicates; draft
+identity is derived live from the turn's granted draft ids and re-verified against the file library
+so mid-turn approvals, directory renames, and "Save to Library" actions stay safe. Without a
+workspace, creating a file whose name matches a unique active root file authorized in the
+conversation advances a new version on that logical file (returning `sourceFileEntryId` and
+`previousRevision`) instead of creating a duplicate root entry; ambiguous duplicate names create a
+fresh file. Set `save_to_library: false` for intermediate or scratch source files (such as MiniApp
+sources before `mini_app_pack`) to create a conversation-only entry (`library_file_id = null`) that
+stays accessible to `read_file`, `edit_file`, same-turn `append`, and packing tools without
+appearing in the File Library. Segmented writes isolate library and conversation-only staging
+directories and inherit `save_to_library: false` once started on `part: 1`. Only `append` to a text
+draft granted in this turn is allowed at root after creation, even when the first write was empty.
+It checks the id, filename, storage target (`library_file_id`), root membership and revision.
 
 For a new CSV or TSV created in one call, set `line_ending` to `lf` or `crlf` only when a
 specific record separator is requested. Omitting it preserves all bytes. Conversion keeps breaks
@@ -991,9 +1002,9 @@ again if its pixels are needed. Arbitrary paths and directory enumeration remain
 ## Approval And Failure Policy
 
 Tool configuration, OS permission, turn resource ledger, and per-call approval are independent
-gates. All must allow execution. `auto` skips only the interactive approval sheet; it does not
-bypass the other gates, expose a missing tool, or broaden application-managed data access. `deny`
-is fail-closed and no callback runs.
+gates. All must allow execution. `auto` skips the interactive decision only for calls eligible for
+automatic approval. It cannot bypass the other gates, expose a missing tool, or broaden
+application-managed data access. `deny` is fail-closed and no callback runs.
 
 Every callback receives the turn `AbortSignal`, applies a capability-specific timeout, redacts
 credentials and private payloads from errors, and returns portable values. Cancellation propagates

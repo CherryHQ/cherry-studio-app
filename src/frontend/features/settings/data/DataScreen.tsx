@@ -1,27 +1,21 @@
-import { Section, useAlert, useToast, Typography } from '@cherrystudio/ui/components';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Section, Typography } from '@cherrystudio/ui/components';
+import { useQuery } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import {
-  backupContentNoticeKey,
-  formatStorageSize,
-  useBackupErrorReporter,
-} from '@/frontend/appShell/backup';
-import { useBackendModule } from '@/frontend/data/BackendProvider';
+import { backupContentNoticeKey, useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
+import { useI18n } from '@/frontend/i18n';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { CLOUD_BACKUP_SETTINGS_KEY } from './cloud';
+import { LocalStorageSection } from './LocalStorageSection';
 
-const WORKING_STORAGE_SIZE_KEY = ['agent-working-storage-size'] as const;
-
-/** Backup and local storage maintenance; the app-wide `BackupDialog` shows backup progress. */
+/** Local storage overview, backup, and conversation import; `BackupDialog` shows backup progress. */
 export function DataScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const report = useBackupErrorReporter();
   const { backup, state } = useBackupState();
@@ -73,6 +67,7 @@ export function DataScreen() {
 
   return (
     <SettingsScrollPage gap="section" headerProps={{ title: t('settings.data.title') }}>
+      <LocalStorageSection disabled={busy} onClearingChange={setClearing} />
       <Section
         title={t('backup.title')}
         footer={t(available ? backupContentNoticeKey() : 'backup.unavailable')}
@@ -123,81 +118,6 @@ export function DataScreen() {
           disabled={busy}
         />
       </Section>
-      <StorageSection disabled={busy} onClearingChange={setClearing} />
     </SettingsScrollPage>
-  );
-}
-
-function StorageSection({
-  disabled,
-  onClearingChange,
-}: {
-  disabled: boolean;
-  onClearingChange: (clearing: boolean) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const { alert } = useAlert();
-  const { toast } = useToast();
-  const report = useBackupErrorReporter();
-  const agent = useBackendModule('agent');
-  const queryClient = useQueryClient();
-  const { data: size, refetch } = useQuery({
-    queryKey: WORKING_STORAGE_SIZE_KEY,
-    queryFn: () => agent.getWorkingStorageSize(),
-    networkMode: 'always',
-    gcTime: 0,
-    staleTime: 0,
-    retry: false,
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
-  });
-
-  const clear = async () => {
-    onClearingChange(true);
-    try {
-      await queryClient.cancelQueries({ queryKey: WORKING_STORAGE_SIZE_KEY });
-      const before = await agent.getWorkingStorageSize();
-      await agent.clearWorkingStorage();
-      const after = await agent.getWorkingStorageSize();
-      queryClient.setQueryData(WORKING_STORAGE_SIZE_KEY, after);
-      toast.show({
-        label: t('settings.data.runtimeCache.cleared', {
-          size: formatStorageSize(Math.max(before - after, 0), t, i18n.language),
-        }),
-        variant: 'success',
-      });
-    } catch (error) {
-      report(error);
-      void refetch();
-    } finally {
-      onClearingChange(false);
-    }
-  };
-  const confirm = () =>
-    alert.confirm({
-      confirmLabel: t('settings.data.runtimeCache.confirm'),
-      description: t('settings.data.runtimeCache.confirmDescription'),
-      role: 'destructive',
-      title: t('settings.data.runtimeCache.confirmTitle'),
-      onConfirm: () => void clear(),
-    });
-
-  return (
-    <Section title={t('settings.data.storage')} footer={t('settings.data.runtimeCache.footer')}>
-      <Section.Item
-        label={t('settings.data.runtimeCache.clear')}
-        onPress={confirm}
-        showChevron={false}
-        disabled={disabled}
-        testID="settings-data-clear-runtime-cache"
-        trailing={
-          size === undefined ? undefined : (
-            <Typography.Span tone="muted">
-              {formatStorageSize(size, t, i18n.language)}
-            </Typography.Span>
-          )
-        }
-      />
-    </Section>
   );
 }

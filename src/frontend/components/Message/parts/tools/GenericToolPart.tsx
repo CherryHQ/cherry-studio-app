@@ -1,12 +1,13 @@
 import { hasMessagePartValue, MessagePart, Typography } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
+import { useI18n, type Translate, type TextKey } from '@/frontend/i18n';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
 import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import {
+  getBuiltInToolLookupName,
   getToolDisplayState,
   getToolName,
   getToolStatusTone,
@@ -24,9 +25,9 @@ type GenericToolPartProps = ToolPartDetailProps & {
 
 export function GenericToolPart({ runningStatusText, ...detailProps }: GenericToolPartProps) {
   const { part } = detailProps;
-  const { t } = useTranslation();
-  const toolName = getToolName(part);
-  const toolDisplay = getBuiltInToolDisplay(toolName);
+  const { t } = useI18n();
+  const builtInName = getBuiltInToolLookupName(part);
+  const toolDisplay = builtInName ? getBuiltInToolDisplay(builtInName) : undefined;
   const title = getToolLabel(part, toolDisplay?.titleKey, t);
   // The app closed this call out when the turn ended; that is not a tool failure.
   const isSettledByApp = readCherryMeta(part)?.settledByApp === true;
@@ -46,7 +47,7 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
       testID="tool-part"
       title={title}
       titleAnimation={
-        part.state === 'input-streaming' && toolName === 'edit_file' ? 'none' : 'shimmer'
+        part.state === 'input-streaming' && builtInName === 'edit_file' ? 'none' : 'shimmer'
       }
     >
       {part.progress ? <ToolProgress progress={part.progress} /> : null}
@@ -78,7 +79,7 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
 }
 
 export function GenericToolContent({ output }: { output: unknown }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   if (!hasMessagePartValue(output)) {
     return <Typography.Description selectable>{t('chat.tool.noOutput')}</Typography.Description>;
@@ -110,11 +111,7 @@ function genericToolResultContent(output: unknown): ToolResultContent {
   return { content: String(output), kind: 'text' };
 }
 
-function getToolLabel(
-  part: ToolMessagePart,
-  builtInTitleKey: string | undefined,
-  t: ReturnType<typeof useTranslation>['t'],
-) {
+function getToolLabel(part: ToolMessagePart, builtInTitleKey: TextKey | undefined, t: Translate) {
   if (builtInTitleKey) {
     return t(builtInTitleKey);
   }
@@ -125,7 +122,7 @@ function getToolLabel(
   return getToolName(part);
 }
 
-function getToolStatusText(part: ToolMessagePart, t: ReturnType<typeof useTranslation>['t']) {
+function getToolStatusText(part: ToolMessagePart, t: Translate) {
   if (part.state === 'input-streaming') {
     return t('chat.tool.preparingInput');
   }

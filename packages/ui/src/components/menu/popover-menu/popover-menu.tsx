@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useCallback, useRef, useState } from 'react';
 import {
   type AccessibilityState,
   type AccessibilityValue,
@@ -11,7 +11,6 @@ import {
   type ViewInstance,
 } from 'react-native';
 import { Pressable as GesturePressable } from 'react-native-gesture-handler';
-import { KeyboardEvents } from 'react-native-keyboard-controller';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -20,6 +19,7 @@ import { useLiveReducedTransparency } from '../../../transparency-preferences';
 import { cn } from '../../../utils';
 import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../../utils/press-surface';
+import { AnchoredMenuSurface } from '../anchored-menu-surface';
 import { getAnchoredPanelLayout } from '../anchored-panel-layout';
 import { AnchoredTrigger } from '../anchored-trigger';
 import {
@@ -32,6 +32,7 @@ import { MenuOverlay } from '../menu-overlay';
 import { MenuRow } from '../menu-row';
 import { MenuSurface } from '../menu-surface';
 import type { MenuAnchor } from '../menu.types';
+import { useAndroidMenuKeyboardDismiss } from '../use-android-menu-keyboard-dismiss';
 import { useMenuMotion } from '../use-menu-motion';
 import { useMenuState } from '../use-menu-state';
 
@@ -151,21 +152,7 @@ function groupPopoverItems(items: readonly PopoverMenuItem[]): PopoverMenuItem[]
   return groups;
 }
 
-function PopoverMenuContent({
-  anchor,
-  header,
-  headerAccessibilityLabel,
-  headerTestID,
-  isOpen,
-  items,
-  menuTestID,
-  onClose,
-  onClosed,
-  onHeaderPress,
-  preferredAlign,
-  preferredPlacement,
-  preferredWidth,
-}: {
+type PopoverMenuContentProps = {
   anchor: MenuAnchor;
   header?: ReactNode;
   headerAccessibilityLabel?: string;
@@ -179,7 +166,115 @@ function PopoverMenuContent({
   preferredAlign: 'start' | 'end';
   preferredPlacement: 'above' | 'below';
   preferredWidth: number;
-}) {
+};
+
+function PopoverMenuItems({
+  header,
+  headerAccessibilityLabel,
+  headerTestID,
+  items,
+  onHeaderPress,
+}: Pick<
+  PopoverMenuContentProps,
+  'header' | 'headerAccessibilityLabel' | 'headerTestID' | 'items' | 'onHeaderPress'
+>) {
+  const itemGroups = groupPopoverItems(items);
+  return (
+    <View className="gap-1.5">
+      {header ? (
+        <PopoverMenuHeader
+          accessibilityLabel={headerAccessibilityLabel}
+          onPress={onHeaderPress}
+          testID={headerTestID}
+        >
+          {header}
+        </PopoverMenuHeader>
+      ) : null}
+      {itemGroups.map((group) => (
+        <View className="gap-0.5" key={group[0].id}>
+          {group.map((item) => (
+            <MenuRow
+              accessibilityValue={item.accessibilityValue}
+              destructive={item.destructive}
+              disabled={item.disabled}
+              icon={item.icon}
+              key={item.id}
+              label={item.label}
+              onPress={item.onPress}
+              testID={item.testID}
+              trailing={item.trailing}
+              variant="compact"
+            />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function PopoverMenuContent(props: PopoverMenuContentProps) {
+  if (Platform.OS === 'android') {
+    return <AndroidPopoverMenuContent {...props} />;
+  }
+  return <IosPopoverMenuContent {...props} />;
+}
+
+/**
+ * Android uses the shared expanding overshoot panel directly: LiquidGlassSurfaceView handles
+ * `onSizeChanged` cleanly and does not need iOS GlassView's opacity/mount deferral workarounds.
+ */
+function AndroidPopoverMenuContent({
+  anchor,
+  header,
+  headerAccessibilityLabel,
+  headerTestID,
+  isOpen,
+  items,
+  menuTestID,
+  onClose,
+  onClosed,
+  onHeaderPress,
+  preferredAlign,
+  preferredPlacement,
+  preferredWidth,
+}: PopoverMenuContentProps) {
+  return (
+    <AnchoredMenuSurface
+      anchor={anchor}
+      isOpen={isOpen}
+      menuTestID={menuTestID}
+      onClose={onClose}
+      onClosed={onClosed}
+      preferredAlign={preferredAlign}
+      preferredPlacement={preferredPlacement}
+      preferredWidth={preferredWidth}
+    >
+      <PopoverMenuItems
+        header={header}
+        headerAccessibilityLabel={headerAccessibilityLabel}
+        headerTestID={headerTestID}
+        items={items}
+        onHeaderPress={onHeaderPress}
+      />
+    </AnchoredMenuSurface>
+  );
+}
+
+function IosPopoverMenuContent({
+  anchor,
+  header,
+  headerAccessibilityLabel,
+  headerTestID,
+  isOpen,
+  items,
+  menuTestID,
+  onClose,
+  onClosed,
+  onHeaderPress,
+  preferredAlign,
+  preferredPlacement,
+  preferredWidth,
+}: PopoverMenuContentProps) {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const reducedTransparency = useLiveReducedTransparency();
@@ -203,14 +298,7 @@ function PopoverMenuContent({
   }
   const handleOverlayShow = useCallback(() => setIsOverlayShown(true), []);
 
-  useEffect(() => {
-    if (Platform.OS !== 'android' || !isOpen) return;
-    // The keyboard can move the trigger without changing the window dimensions.
-    const subscriptions = (['keyboardWillShow', 'keyboardWillHide'] as const).map((event) =>
-      KeyboardEvents.addListener(event, () => onClose()),
-    );
-    return () => subscriptions.forEach((subscription) => subscription.remove());
-  }, [isOpen, onClose]);
+  useAndroidMenuKeyboardDismiss(isOpen, onClose);
 
   const {
     left,
@@ -234,7 +322,6 @@ function PopoverMenuContent({
     const nextHeight = Math.ceil(nativeEvent.layout.height);
     setPanelHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));
   };
-  const itemGroups = groupPopoverItems(items);
   const menuBody = (
     <ScrollView
       bounces={false}
@@ -242,35 +329,13 @@ function PopoverMenuContent({
       contentContainerClassName={`gap-0.5 ${pressSurface.menu.containerPaddingClassName}`}
       keyboardShouldPersistTaps="handled"
     >
-      <View className="gap-1.5">
-        {header ? (
-          <PopoverMenuHeader
-            accessibilityLabel={headerAccessibilityLabel}
-            onPress={onHeaderPress}
-            testID={headerTestID}
-          >
-            {header}
-          </PopoverMenuHeader>
-        ) : null}
-        {itemGroups.map((group) => (
-          <View className="gap-0.5" key={group[0].id}>
-            {group.map((item) => (
-              <MenuRow
-                accessibilityValue={item.accessibilityValue}
-                destructive={item.destructive}
-                disabled={item.disabled}
-                icon={item.icon}
-                key={item.id}
-                label={item.label}
-                onPress={item.onPress}
-                testID={item.testID}
-                trailing={item.trailing}
-                variant="compact"
-              />
-            ))}
-          </View>
-        ))}
-      </View>
+      <PopoverMenuItems
+        header={header}
+        headerAccessibilityLabel={headerAccessibilityLabel}
+        headerTestID={headerTestID}
+        items={items}
+        onHeaderPress={onHeaderPress}
+      />
     </ScrollView>
   );
 

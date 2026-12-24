@@ -8,7 +8,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { moveCrop, type CropHandle } from './crop-geometry';
+import { FULL_IMAGE_CROP, moveCrop, type CropHandle } from './crop-geometry';
+import { ImageAnnotationOverlay } from './image-annotation-overlay';
 import { ImageCropPreview } from './image-crop-preview/image-crop-preview';
 import type {
   ImageCrop,
@@ -99,6 +100,18 @@ export function ImageCropCanvas({
         scale={scale}
         source={source}
       />
+      {edit.annotations && edit.annotations.length > 0 ? (
+        <ImageAnnotationOverlay
+          annotations={edit.annotations}
+          crop={FULL_IMAGE_CROP}
+          frameWidth={rotatedWidth}
+          frameHeight={rotatedHeight}
+          canvasWidth={frameWidth}
+          canvasHeight={frameHeight}
+          matrix={geometry.matrix}
+          source={source}
+        />
+      ) : null}
       <CropShade crop={crop} height={frameHeight} width={frameWidth} />
       <CropControl {...shared} handle="move" />
       {HANDLES.map((handle) => (

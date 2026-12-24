@@ -90,6 +90,8 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   read_file: 'chat.builtinTool.file.read',
   search_file_content: 'chat.builtinTool.file.searchContent',
   write_file: 'chat.builtinTool.file.write',
+  mini_app_pack: 'miniApps.tool.pack',
+  mini_app_read: 'miniApps.tool.read',
   transcribe_audio: 'chat.builtinTool.media.transcribeAudio',
   download_file: 'chat.builtinTool.file.download',
   generate_image: 'chat.builtinTool.media.generateImage',
@@ -111,6 +113,6 @@ export function isBuiltInToolTitleName(name: string): name is BuiltInToolTitleNa
   return Object.hasOwn(BUILT_IN_TOOL_TITLE_KEYS, name);
 }
 
-export function getBuiltInToolTitleKey(name: string): string | undefined {
+export function getBuiltInToolTitleKey(name: string) {
   return isBuiltInToolTitleName(name) ? BUILT_IN_TOOL_TITLE_KEYS[name] : undefined;
 }

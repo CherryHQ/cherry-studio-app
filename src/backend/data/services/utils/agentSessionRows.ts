@@ -35,6 +35,7 @@ export type AgentSessionViewRow = Omit<
   | 'spawnToolCallId'
   | 'deletedAt'
   | 'trashedWith'
+  | 'autoModelChoice'
 >;
 
 function toSessionViewInput(row: AgentSessionViewRow) {

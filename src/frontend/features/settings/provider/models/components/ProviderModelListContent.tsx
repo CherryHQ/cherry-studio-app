@@ -3,19 +3,25 @@ import { Button, type MenuItem, Sortable, Glyph, CompactList } from '@cherrystud
 import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useRouter } from 'expo-router';
 import { type ReactElement, useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useListBottomInset } from '@/frontend/components/Selection';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
+import { useI18n } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 import type { useProviderModelManagement } from '../hooks/useProviderModelManagement';
-import { getProviderModelEndpointLabelKey } from '../utils/providerModelAdd';
+import { getProviderModelEndpointLabel } from '../utils/providerModelAdd';
 import {
   getProviderModelEndpointState,
   shouldShowProviderModelEndpointPicker,
 } from '../utils/providerModelEndpoint';
+import {
+  getDuplicateModelNames,
+  getProviderModelIdDisplay,
+  type ProviderModelIdDisplay,
+} from '../utils/providerModelIdentifier';
 import {
   buildProviderModelListItems,
   type ProviderModelListItem,
@@ -53,6 +59,7 @@ type ModelSortableGroup = {
 
 type ProviderModelListExtraData = {
   canReorder: boolean;
+  duplicateModelNames: ReadonlySet<string>;
   supportedModelIds?: ReadonlySet<string>;
   management?: ReturnType<typeof useProviderModelManagement>;
   isEndpointSelectionDisabled: boolean;
@@ -77,8 +84,9 @@ export function ProviderModelListContent({
   provider,
   updatingModelId,
 }: ProviderModelListContentProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const bottomInset = useListBottomInset();
+  const duplicateModelNames = useMemo(() => getDuplicateModelNames(models), [models]);
   const listItems = useMemo(
     () => buildProviderModelListItems(models, groupByPurpose),
     [groupByPurpose, models],
@@ -130,6 +138,7 @@ export function ProviderModelListContent({
   const extraData = useMemo<ProviderModelListExtraData>(
     () => ({
       canReorder,
+      duplicateModelNames,
       management,
       supportedModelIds,
       isEndpointSelectionDisabled,
@@ -141,6 +150,7 @@ export function ProviderModelListContent({
     }),
     [
       canReorder,
+      duplicateModelNames,
       supportedModelIds,
       management,
       isEndpointSelectionDisabled,
@@ -185,6 +195,11 @@ export function ProviderModelListContent({
         <Sortable.Exclusion>{rawEndpointButton}</Sortable.Exclusion>
       ) : null;
 
+      const modelIdDisplay = getProviderModelIdDisplay(
+        item.model,
+        itemExtraData.duplicateModelNames,
+      );
+
       if (itemExtraData.management) {
         const position = itemExtraData.modelPositionById.get(item.model.id) ?? {
           groupId: 'models',
@@ -199,6 +214,7 @@ export function ProviderModelListContent({
             isSelected={itemExtraData.management.selectedIds.has(item.model.id)}
             isSelecting={itemExtraData.management.isSelecting}
             model={item.model}
+            modelIdDisplay={modelIdDisplay}
             onDelete={itemExtraData.management.requestDelete}
             onMoveToTop={() =>
               itemExtraData.onReorderGroup(position.groupId, position.groupIndex, 0)
@@ -219,7 +235,7 @@ export function ProviderModelListContent({
         );
       }
       return (
-        <DetailModelRow model={item.model} provider={itemProvider}>
+        <DetailModelRow model={item.model} modelIdDisplay={modelIdDisplay} provider={itemProvider}>
           {rawEndpointButton}
         </DetailModelRow>
       );
@@ -257,16 +273,19 @@ export function ProviderModelListContent({
 function DetailModelRow({
   children,
   model,
+  modelIdDisplay,
   provider,
 }: {
   children: ReactElement | null;
   model: Model;
+  modelIdDisplay: ProviderModelIdDisplay;
   provider: Provider | undefined;
 }) {
   const router = useRouter();
   return (
     <ProviderModelRow
       model={model}
+      modelIdDisplay={modelIdDisplay}
       provider={provider}
       variant="management"
       onPress={() => openModelDetails(router, model)}
@@ -277,15 +296,13 @@ function DetailModelRow({
 }
 
 function openModelDetails(router: ReturnType<typeof useRouter>, model: Model) {
-  router.push({
-    pathname: '/settings/provider/[providerId]/model',
-    params: { providerId: model.providerId, modelId: model.id },
-  });
+  router.push(destinations.provider.model({ providerId: model.providerId, modelId: model.id }));
 }
 
 function ManagedModelRow({
   canReorder,
   model,
+  modelIdDisplay,
   position,
   provider,
   isSelecting,
@@ -300,6 +317,7 @@ function ManagedModelRow({
 }: {
   canReorder: boolean;
   model: Model;
+  modelIdDisplay: ProviderModelIdDisplay;
   position: ModelSortablePosition;
   provider: Provider | undefined;
   isSelecting: boolean;
@@ -312,7 +330,7 @@ function ManagedModelRow({
   statusLabel?: string;
   endpointButton: ReactElement | null;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const openModel = () => openModelDetails(router, model);
   const canMove = canReorder && !isDeleting && position.groupSize > 1;
@@ -347,6 +365,7 @@ function ManagedModelRow({
     return (
       <ProviderModelRow
         model={model}
+        modelIdDisplay={modelIdDisplay}
         provider={provider}
         variant="management"
         statusLabel={statusLabel}
@@ -375,6 +394,7 @@ function ManagedModelRow({
     >
       <ProviderModelRow
         model={model}
+        modelIdDisplay={modelIdDisplay}
         provider={provider}
         variant="management"
         statusLabel={statusLabel}
@@ -398,18 +418,15 @@ function ProviderModelEndpointButton({
   onPress: (model: Model) => void;
   provider: Provider;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const endpointState = getProviderModelEndpointState(provider, model);
-  const endpointLabel =
-    (endpointState.kind === 'default' || endpointState.kind === 'explicit') &&
-    endpointState.endpointType
-      ? t(getProviderModelEndpointLabelKey(endpointState.endpointType))
-      : undefined;
   const label =
     endpointState.kind === 'default'
-      ? t('settings.provider.models.endpoint.defaultLabel', { endpoint: endpointLabel })
+      ? t('settings.provider.models.endpoint.defaultLabel', {
+          endpoint: getProviderModelEndpointLabel(endpointState.endpointType, t),
+        })
       : endpointState.kind === 'explicit'
-        ? endpointLabel
+        ? getProviderModelEndpointLabel(endpointState.endpointType, t)
         : t(
             endpointState.kind === 'unsupported'
               ? 'settings.provider.models.endpoint.unsupported'

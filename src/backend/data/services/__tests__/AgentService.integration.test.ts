@@ -7,12 +7,13 @@ import { installTestHost, uninstallTestHost } from '@/backend/core/application/t
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { schema } from '@/backend/data/db/schemas';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
+import { DEFAULT_INITIAL_AGENT_AVATAR } from '@/shared/data/types/agent';
 
 import { subscribeDataApiChanges } from '../../dataApiChanges';
 import type { PreferenceService } from '../../PreferenceService';
 import { agentGlobalSkillService } from '../AgentGlobalSkillService';
-import { agentService } from '../AgentService';
 import { providerRegistryService } from '../ProviderRegistryService';
+import { agentService } from './_testAgentService';
 import { applyMigrations } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
@@ -46,7 +47,6 @@ describe('AgentService persistence', () => {
       { casing: 'snake_case', schema },
     ) as unknown as Database;
     dbService = {
-      getDb: () => database,
       withReadDb: async <T>(callback: (db: Database) => Promise<T>) => callback(database),
       withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {
         sqlite.exec('BEGIN IMMEDIATE');
@@ -499,7 +499,7 @@ describe('AgentService persistence', () => {
     const initial = await agentService.createInitialAgent({ name: 'Cherry Agent' });
 
     expect(initial).toMatchObject({
-      avatar: '🍒',
+      avatar: DEFAULT_INITIAL_AGENT_AVATAR,
       name: 'Cherry Agent',
       toolApprovalMode: 'auto',
     });
@@ -508,7 +508,7 @@ describe('AgentService persistence', () => {
 
     await agentService.update(initial!.id, { name: 'My Assistant' });
     expect(await agentService.getById(initial!.id)).toMatchObject({
-      avatar: '🍒',
+      avatar: DEFAULT_INITIAL_AGENT_AVATAR,
       name: 'My Assistant',
     });
   });
@@ -548,7 +548,7 @@ describe('AgentService persistence', () => {
 
     const initial = await agentService.createInitialAgent({ name: 'Cherry Agent' });
 
-    expect(initial).toMatchObject({ avatar: '🍒', name: 'Cherry Agent' });
+    expect(initial).toMatchObject({ avatar: DEFAULT_INITIAL_AGENT_AVATAR, name: 'Cherry Agent' });
     expect((await agentService.list()).items.map((agent) => agent.id)).toEqual([
       managed.id,
       initial!.id,

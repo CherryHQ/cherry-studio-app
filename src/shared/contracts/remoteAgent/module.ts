@@ -25,6 +25,7 @@ export type RemoteHistoryIndexItem = {
   id: string;
   role: RemoteMessageView['role'];
   preview?: string;
+  scheduledTask?: { name?: string };
 };
 
 /** One retained credential-free scope. Disposing observations never cancels desktop execution. */
@@ -115,4 +116,11 @@ export interface RemoteAgentModule {
   subscribeDispatches?(connectionId: string, listener: () => void): () => void;
   peekLiveSession?(connectionId: string, sessionId: string): RemoteSessionLivePreview | undefined;
   subscribeLiveSession?(connectionId: string, sessionId: string, listener: () => void): () => void;
+  peekAvatarUri?(digest: string): string | undefined;
+  subscribeAvatarUri?(digest: string, listener: () => void): () => void;
+  readAvatar?(
+    connectionId: string,
+    digest: string,
+    signal?: AbortSignal,
+  ): Promise<string | undefined>;
 }

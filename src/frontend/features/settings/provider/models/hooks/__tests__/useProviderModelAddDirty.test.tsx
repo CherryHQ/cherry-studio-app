@@ -22,7 +22,6 @@ jest.mock('@cherrystudio/ui/components', () => ({
 }));
 
 jest.mock('@/frontend/data', () => ({
-  useMutation: () => ({ isLoading: false, trigger: mockAddModels }),
   useQuery: (path: string, options?: { query?: { ids: string } }) => {
     if (path === '/models') return { data: mockExistingModels, refetch: mockRefetchModels };
     const id = options?.query?.ids ?? '';
@@ -48,6 +47,9 @@ jest.mock('@/frontend/data', () => ({
       refetch: jest.fn(),
     };
   },
+}));
+jest.mock('@/frontend/data/hooks/useDataApi', () => ({
+  useMutation: () => ({ isLoading: false, trigger: mockAddModels }),
 }));
 
 const customProvider: Provider = {

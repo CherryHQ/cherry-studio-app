@@ -1,6 +1,7 @@
 import {
   diagnosticProviderCode,
   readProviderErrorDiagnostics,
+  readProviderErrorMessage,
   summarizeResponsesRequestParameters,
 } from '../providerDiagnostics';
 
@@ -127,4 +128,24 @@ test('never reports credential or private parameter names', () => {
   expect(
     readProviderErrorDiagnostics(undefined, "Unsupported parameter: 'private_parameter'"),
   ).toEqual({});
+});
+
+test('reads nested provider messages without parsing inline JSON examples inside plain strings', () => {
+  expect(
+    readProviderErrorMessage({
+      detail: { error: { message: "To use tools, set reasoning_effort to 'none'." } },
+    }),
+  ).toBe("To use tools, set reasoning_effort to 'none'.");
+  expect(
+    readProviderErrorMessage(
+      undefined,
+      '400 {"error":{"message":"Function tools with reasoning_effort are not supported."}}',
+    ),
+  ).toBe('Function tools with reasoning_effort are not supported.');
+  expect(
+    readProviderErrorMessage(
+      undefined,
+      'Invalid value. Example payload: {"message":"set reasoning_effort to \'none\'"}',
+    ),
+  ).toBe('Invalid value. Example payload: {"message":"set reasoning_effort to \'none\'"}');
 });

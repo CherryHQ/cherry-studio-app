@@ -1,6 +1,6 @@
 import { BottomSheet, Section, SheetContent } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 
 import { ProviderAddressSection } from '../../components/ProviderConfiguration/components/ProviderAddressSection';
@@ -40,7 +40,7 @@ export function ProviderDetailMoreSheet({
   open,
   value,
 }: ProviderDetailMoreSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   if (!value) return null;
 

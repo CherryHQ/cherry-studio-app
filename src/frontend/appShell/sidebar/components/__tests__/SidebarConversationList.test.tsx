@@ -1,5 +1,5 @@
 import type { RenderDrawerViewport } from '@cherrystudio/ui/components';
-import { Fragment, type ReactNode, useLayoutEffect } from 'react';
+import { Fragment, type ReactNode, useLayoutEffect, useSyncExternalStore } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type {
@@ -46,6 +46,23 @@ const mockPreview = jest.fn((_ref: ConversationSummary['ref']) => ({}));
 const mockDrawerSelection = jest.fn((): { registerList: (...args: unknown[]) => () => void } => {
   throw new Error('The destination list must not require drawer selection');
 });
+
+// Memoized lists subscribe to the same changing inputs as the real hooks.
+const mockSidebarListeners = new Set<() => void>();
+function mockSubscribeSidebar(listener: () => void) {
+  mockSidebarListeners.add(listener);
+  return () => mockSidebarListeners.delete(listener);
+}
+
+const mockUseSidebarValue = function useSidebarValue<T>(read: () => T) {
+  return useSyncExternalStore(mockSubscribeSidebar, read);
+};
+
+function notifySidebar() {
+  act(() => {
+    for (const listener of mockSidebarListeners) listener();
+  });
+}
 
 const mockCloseDrawer = jest.fn();
 const mockOpenLocal = jest.fn();
@@ -94,22 +111,26 @@ jest.mock('@/frontend/appShell/conversation', () => {
     useConversationSessions: (...args: unknown[]) => mockSessions(...args),
     useConversationSessionChildren: (...args: unknown[]) => mockChildren(...args),
     useConversationSessionPath: (...args: unknown[]) => mockPath(...args),
-    useConversationSource: () =>
-      useContext(ScopeContext) ??
-      mockSource ?? {
-        scope: 'local-scope',
-        ref: { kind: 'local' },
-        state: {
-          getSnapshot: () => ({ availability: { state: 'enabled' } }),
-          subscribe: () => () => {},
-        },
-        catalog: {
-          listSessionChildren: jest.fn(),
-          previewSession: () => ({
-            remove: { availability: { state: 'enabled' }, execute: jest.fn() },
-          }),
-        },
-      },
+    useConversationSource: () => {
+      const source = mockUseSidebarValue(() => mockSource);
+      return (
+        useContext(ScopeContext) ??
+        source ?? {
+          scope: 'local-scope',
+          ref: { kind: 'local' },
+          state: {
+            getSnapshot: () => ({ availability: { state: 'enabled' } }),
+            subscribe: () => () => {},
+          },
+          catalog: {
+            listSessionChildren: jest.fn(),
+            previewSession: () => ({
+              remove: { availability: { state: 'enabled' }, execute: jest.fn() },
+            }),
+          },
+        }
+      );
+    },
     useConversationPreview: (ref: ConversationSummary['ref']) => mockPreview(ref),
     useConversationAgentStatus: () => undefined,
     useConversationSourceState: () => ({ availability: { state: 'enabled' } }),
@@ -127,7 +148,7 @@ jest.mock('@/frontend/appShell/conversation/team', () => {
   };
 });
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
-  useConversationTarget: () => ({ sessionId: mockSelectedSessionId }),
+  useConversationTarget: () => ({ sessionId: mockUseSidebarValue(() => mockSelectedSessionId) }),
   useOptionalChatSource: () => mockChatSource,
   conversationHref: (ref: ConversationSummary['ref']) => ({
     pathname: ref.source.kind === 'team' ? '/team' : '/',
@@ -161,7 +182,7 @@ jest.mock('@/frontend/data', () => ({
   useBackendModule: () => ({ reconnect: jest.fn() }),
 }));
 jest.mock('@/frontend/data/hooks', () => ({
-  usePreference: () => [mockIsSessionTreeEnabled, jest.fn()],
+  usePreference: () => [mockUseSidebarValue(() => mockIsSessionTreeEnabled), jest.fn()],
 }));
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({}),
@@ -169,7 +190,7 @@ jest.mock('uniwind', () => ({
   useCSSVariable: (tokens: string[]) => tokens.map(() => 'currentColor'),
 }));
 jest.mock('../../hooks/useSidebarPresence', () => ({
-  useSidebarPresence: () => mockSidebarPresence,
+  useSidebarPresence: () => mockUseSidebarValue(() => mockSidebarPresence),
 }));
 jest.mock('../../context', () => ({
   useSidebarActions: () => ({
@@ -297,6 +318,19 @@ function SelectableSidebar() {
 
 let renderer: ReactTestRenderer;
 const onSelect = jest.fn();
+
+function renderSessionList(renderViewport: RenderDrawerViewport) {
+  act(() => {
+    renderer.update(
+      <SidebarConversationList
+        mode="sessions"
+        showLoading
+        registerEndReachedHandler={jest.fn()}
+        renderViewport={renderViewport}
+      />,
+    );
+  });
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -470,7 +504,7 @@ it.each(['sessions', 'agents'] as const)(
 
     mockIsSessionTreeEnabled = true;
     mockSessions.mockReturnValue({ data: {}, items: [root], isSuccess: true });
-    act(() => renderer.update(sidebar()));
+    notifySidebar();
     expect(mockPath).toHaveBeenLastCalledWith('branch', true);
     expect(mockChildren).toHaveBeenCalledWith(root.ref, true);
     expect(
@@ -505,27 +539,14 @@ it('keeps flat viewport references stable while drawer visibility gates desktop 
     viewport = { renderItem: list?.renderItem, extraData: list?.extraData };
     return header;
   };
-  const registerEndReachedHandler = jest.fn();
-  const updateList = () =>
-    act(() =>
-      renderer.update(
-        <SidebarConversationList
-          mode="sessions"
-          showLoading
-          registerEndReachedHandler={registerEndReachedHandler}
-          renderViewport={renderViewport}
-        />,
-      ),
-    );
-
-  updateList();
+  renderSessionList(renderViewport);
   expect(mockSessions).toHaveBeenLastCalledWith(undefined, false, { includeBranches: true });
   const closedList = viewport;
   expect(closedList.renderItem).toEqual(expect.any(Function));
   expect(closedList.extraData).toBeDefined();
 
   mockSidebarPresence = 'open';
-  updateList();
+  notifySidebar();
   expect(mockSessions).toHaveBeenLastCalledWith(undefined, true, { includeBranches: true });
   expect(viewport.renderItem).toBe(closedList.renderItem);
   expect(viewport.extraData).toBe(closedList.extraData);
@@ -1245,11 +1266,7 @@ it('disables expanded team agent session queries when the sidebar drawer is clos
   expect(mockSessions).toHaveBeenLastCalledWith(teamAgent.ref, true, { includeBranches: false });
 
   mockSidebarPresence = 'closed';
-  act(() => {
-    renderer.update(
-      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
-    );
-  });
+  notifySidebar();
   expect(mockSessions).toHaveBeenLastCalledWith(teamAgent.ref, false, { includeBranches: false });
 });
 
@@ -1289,29 +1306,19 @@ it('keeps tree viewport renderItem and extraData stable across drawer open and c
     viewport = { renderItem: list?.renderItem, extraData: list?.extraData };
     return header;
   };
-  const registerEndReachedHandler = jest.fn();
-  const updateList = () =>
-    act(() =>
-      renderer.update(
-        <SidebarConversationList
-          mode="sessions"
-          showLoading
-          registerEndReachedHandler={registerEndReachedHandler}
-          renderViewport={renderViewport}
-        />,
-      ),
-    );
-
   // Local tree list keeps renderItem and extraData stable across drawer open and close.
-  updateList();
+  renderSessionList(renderViewport);
+  expect(mockPath).toHaveBeenLastCalledWith(undefined, false);
   expect(renderViewportCalls).toBe(1);
   const closedLocalViewport = viewport;
   expect(closedLocalViewport.renderItem).toEqual(expect.any(Function));
   expect(closedLocalViewport.extraData).toBeDefined();
 
   mockSidebarPresence = 'open';
-  updateList();
-  expect(renderViewportCalls).toBe(2);
+  notifySidebar();
+  // Opening re-enables the path query. The local session list already stays enabled.
+  expect(mockPath).toHaveBeenLastCalledWith(undefined, true);
+  expect(renderViewportCalls).toBe(1);
   expect(viewport.renderItem).toBe(closedLocalViewport.renderItem);
   expect(viewport.extraData).toBe(closedLocalViewport.extraData);
 
@@ -1331,12 +1338,12 @@ it('keeps tree viewport renderItem and extraData stable across drawer open and c
     },
     dispose: () => {},
   };
-  updateList();
+  notifySidebar();
   const closedDesktopViewport = viewport;
   expect(mockSessions).toHaveBeenLastCalledWith(undefined, false, { includeBranches: false });
 
   mockSidebarPresence = 'open';
-  updateList();
+  notifySidebar();
   expect(mockSessions).toHaveBeenLastCalledWith(undefined, true, { includeBranches: false });
   expect(viewport.renderItem).toBe(closedDesktopViewport.renderItem);
   expect(viewport.extraData).toBe(closedDesktopViewport.extraData);
@@ -1457,7 +1464,7 @@ it('defers fetchNextPage while a background refetch is in flight and resumes wit
     ...mockSession,
     ref: { ...mockSession.ref, sessionId: `bg-${index}` },
   }));
-  const queryResult = {
+  let queryResult = {
     data: {},
     items: sessions,
     isPending: false,
@@ -1468,7 +1475,7 @@ it('defers fetchNextPage while a background refetch is in flight and resumes wit
     hasNextPage: true,
     fetchNextPage,
   };
-  mockSessions.mockImplementation(() => queryResult);
+  mockSessions.mockImplementation(() => mockUseSidebarValue(() => queryResult));
 
   act(() => {
     renderer.update(
@@ -1481,13 +1488,8 @@ it('defers fetchNextPage while a background refetch is in flight and resumes wit
   expect(fetchNextPage).not.toHaveBeenCalled();
 
   // Once the background refetch finishes (isFetching -> false), pagination resumes without cancelRefetch.
-  queryResult.isFetching = false;
-  mockSelectedSessionId = 'bg-0';
-  act(() => {
-    renderer.update(
-      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
-    );
-  });
+  queryResult = { ...queryResult, isFetching: false };
+  notifySidebar();
   expect(fetchNextPage).toHaveBeenCalledTimes(1);
   expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
 });
@@ -1500,7 +1502,7 @@ it('drops deferred pagination if the group collapses while a background refetch 
     ...mockSession,
     ref: { ...mockSession.ref, sessionId: `collapse-bg-${index}` },
   }));
-  const queryResult = {
+  let queryResult = {
     data: {},
     items: sessions,
     isPending: false,
@@ -1512,7 +1514,7 @@ it('drops deferred pagination if the group collapses while a background refetch 
     hasNextPage: true,
     fetchNextPage,
   };
-  mockSessions.mockImplementation(() => queryResult);
+  mockSessions.mockImplementation(() => mockUseSidebarValue(() => queryResult));
 
   act(() => {
     renderer.update(
@@ -1525,14 +1527,8 @@ it('drops deferred pagination if the group collapses while a background refetch 
 
   // Collapse the group while the disclosure animation keeps the list mounted, then finish refetch.
   press('sidebar-agent-agent-1');
-  queryResult.isEnabled = false;
-  queryResult.isFetching = false;
-  mockSelectedSessionId = 'collapse-bg-0';
-  act(() => {
-    renderer.update(
-      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
-    );
-  });
+  queryResult = { ...queryResult, isEnabled: false, isFetching: false };
+  notifySidebar();
   expect(fetchNextPage).not.toHaveBeenCalled();
 });
 
@@ -1559,35 +1555,22 @@ it('retains the last visible selected session while closed and syncs when reopen
     viewport = { renderItem: list?.renderItem, extraData: list?.extraData };
     return header;
   };
-  const registerEndReachedHandler = jest.fn();
-  const updateList = () =>
-    act(() =>
-      renderer.update(
-        <SidebarConversationList
-          mode="sessions"
-          showLoading
-          registerEndReachedHandler={registerEndReachedHandler}
-          renderViewport={renderViewport}
-        />,
-      ),
-    );
-
-  updateList();
+  renderSessionList(renderViewport);
   mockSidebarPresence = 'closed';
-  updateList();
+  notifySidebar();
   const closedViewport = viewport;
   expect(closedViewport.renderItem).toEqual(expect.any(Function));
   expect(closedViewport.extraData).toBeDefined();
 
   // Switching to another tab clears the chat session route param while the drawer stays closed.
   mockSelectedSessionId = undefined;
-  updateList();
+  notifySidebar();
   expect(viewport.renderItem).toBe(closedViewport.renderItem);
   expect(viewport.extraData).toBe(closedViewport.extraData);
 
   // Returning to another session and reopening the drawer immediately syncs selection.
   mockSelectedSessionId = 'session-2';
   mockSidebarPresence = 'open';
-  updateList();
+  notifySidebar();
   expect(viewport.extraData).not.toBe(closedViewport.extraData);
 });

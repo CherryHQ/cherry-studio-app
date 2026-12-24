@@ -1,39 +1,35 @@
 import { ContentState, SurfaceStatusBar } from '@cherrystudio/ui/components';
 import { PageContainer, StateRegion, useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack, useGlobalSearchParams, useLocalSearchParams } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { useTemporaryFilePreview } from '@/frontend/appShell/filePreview';
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
-  parseChatPreviewSource,
   parseChatRoute,
   type ChatRouteParamsInput,
   type ChatTarget,
   useLocalChat,
 } from '@/frontend/appShell/navigation/chat';
-import { fileEntryPreviewKind, useResolvedFile } from '@/frontend/components/FileEntryPreview';
-import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import { type FileEntryId, FileEntryIdSchema } from '@/shared/data/types/file';
+import { parseFileRoute } from '@/frontend/appShell/navigation/destinations';
+import {
+  isMiniAppFileEntry,
+  resolveFilePresentation,
+  useResolvedFile,
+} from '@/frontend/components/FileEntryPreview';
+import { useI18n } from '@/frontend/i18n';
+import type { FileEntryId } from '@/shared/data/types/file';
 
 import { FileDocumentViewer } from './components/FileDocumentViewer';
 import { FileImageViewer } from './components/FileImageViewer';
+import { FileMiniAppViewer } from './components/FileMiniAppViewer';
 import { FileTextViewer } from './components/FileTextViewer';
 import type { FileViewerSource } from './fileViewerSource';
 
 export function FileViewerScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const appearance = useStackAppearance();
-  const params = useLocalSearchParams<{
-    fileEntryId?: string | string[];
-    imageEditRequestId?: string | string[];
-    previewRequestId?: string | string[];
-    sourceChat?: string | string[];
-  }>();
-  const sourceChat = parseChatPreviewSource(getSingleRouteParam(params.sourceChat));
-  const imageEditRequestId = getSingleRouteParam(params.imageEditRequestId);
-  const previewRequestId = getSingleRouteParam(params.previewRequestId);
-  const entryId = FileEntryIdSchema.safeParse(getSingleRouteParam(params.fileEntryId));
+  const { sourceChat, imageEditRequestId, previewRequestId, entryId } =
+    parseFileRoute(useLocalSearchParams());
 
   if (!entryId.success) {
     return (
@@ -93,7 +89,7 @@ function FileViewer({
   imageEditRequestId?: string;
   sourceChat?: ChatTarget;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const query = useResolvedFile(entryId);
   const file = query.data;
 
@@ -127,7 +123,7 @@ function FileViewer({
 }
 
 function TemporaryFileViewer({ entryId, requestId }: { entryId: string; requestId: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const file = useTemporaryFilePreview(requestId, entryId);
 
   return (
@@ -155,15 +151,18 @@ function FileViewerContent({
   imageEditRequestId?: string;
   sourceChat?: ChatTarget;
 }) {
-  const kind = fileEntryPreviewKind(file.entry);
-  return kind === 'image' ? (
+  if (isMiniAppFileEntry(file.entry)) {
+    return <FileMiniAppViewer file={file} key={file.entry.id} />;
+  }
+  const { kind, viewer } = resolveFilePresentation(file.entry);
+  return viewer === 'image' ? (
     <FileImageViewer
       file={file}
       imageEditRequestId={imageEditRequestId}
       key={`${file.entry.updatedAt}:${file.uri}`}
       sourceChat={sourceChat}
     />
-  ) : kind === 'document' || kind === 'audio' ? (
+  ) : viewer === 'document' ? (
     <FileDocumentViewer file={file} sourceChat={sourceChat} key={file.entry.id} />
   ) : (
     <FileTextViewer

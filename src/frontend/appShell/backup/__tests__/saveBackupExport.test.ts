@@ -7,7 +7,7 @@ const mockCopy = jest.fn();
 const mockFile = jest.fn((_uri: string) => ({ copy: mockCopy }));
 const mockSaveToDownloads = jest.fn();
 const mockGetBackupStorage = jest.fn();
-const mockRequestPermission = jest.fn();
+const permissions = { requestLegacyDownloadWriteAccess: jest.fn<Promise<boolean>, []>() };
 
 jest.mock('expo-file-system', () => ({
   Directory: {
@@ -19,11 +19,6 @@ jest.mock('expo-file-system', () => ({
 }));
 
 jest.mock('react-native', () => ({
-  PermissionsAndroid: {
-    PERMISSIONS: { WRITE_EXTERNAL_STORAGE: 'android.permission.WRITE_EXTERNAL_STORAGE' },
-    RESULTS: { GRANTED: 'granted', DENIED: 'denied' },
-    request: (...args: unknown[]) => mockRequestPermission(...args),
-  },
   Platform: {
     OS: 'ios',
     Version: 18,
@@ -48,7 +43,7 @@ describe('saveBackupExport', () => {
     mockCopy.mockResolvedValue(undefined);
     mockSaveToDownloads.mockResolvedValue('content://downloads/1');
     mockGetBackupStorage.mockReturnValue({ saveToDownloads: mockSaveToDownloads });
-    mockRequestPermission.mockResolvedValue('granted');
+    permissions.requestLegacyDownloadWriteAccess.mockResolvedValue(true);
   });
 
   test('uses system folder picker on iOS and returns files', async () => {
@@ -56,35 +51,36 @@ describe('saveBackupExport', () => {
     mockPlatform.Version = 18;
 
     expect(canSaveBackupToDownloads()).toBe(false);
-    await expect(saveBackupExport(sampleExport)).resolves.toBe('files');
+    await expect(saveBackupExport(sampleExport, permissions)).resolves.toBe('files');
 
     expect(mockSaveToDownloads).not.toHaveBeenCalled();
-    expect(mockRequestPermission).not.toHaveBeenCalled();
+    expect(permissions.requestLegacyDownloadWriteAccess).not.toHaveBeenCalled();
     expect(mockPickDirectoryAsync).toHaveBeenCalledTimes(1);
     expect(mockFile).toHaveBeenCalledWith(sampleExport.uri);
     expect(mockCopy).toHaveBeenCalledWith({ uri: 'content://picked-dir' });
   });
 
-  test('saves directly to Downloads on Android API 29+ without requesting legacy permission', async () => {
-    mockPlatform.OS = 'android';
-    mockPlatform.Version = 34;
+  test.each([29, 34])(
+    'saves directly to Downloads on Android API %i without requesting legacy permission',
+    async (version) => {
+      mockPlatform.OS = 'android';
+      mockPlatform.Version = version;
 
-    expect(canSaveBackupToDownloads()).toBe(true);
-    await expect(saveBackupExport(sampleExport)).resolves.toBe('downloads');
+      expect(canSaveBackupToDownloads()).toBe(true);
+      await expect(saveBackupExport(sampleExport, permissions)).resolves.toBe('downloads');
 
-    expect(mockRequestPermission).not.toHaveBeenCalled();
-    expect(mockPickDirectoryAsync).not.toHaveBeenCalled();
-    expect(mockSaveToDownloads).toHaveBeenCalledWith(sampleExport.uri, sampleExport.filename);
-  });
+      expect(permissions.requestLegacyDownloadWriteAccess).not.toHaveBeenCalled();
+      expect(mockPickDirectoryAsync).not.toHaveBeenCalled();
+      expect(mockSaveToDownloads).toHaveBeenCalledWith(sampleExport.uri, sampleExport.filename);
+    },
+  );
 
   test('requests WRITE_EXTERNAL_STORAGE on Android API 28 and saves to Downloads when granted', async () => {
     mockPlatform.OS = 'android';
     mockPlatform.Version = 28;
-    mockRequestPermission.mockResolvedValue('granted');
+    await expect(saveBackupExport(sampleExport, permissions)).resolves.toBe('downloads');
 
-    await expect(saveBackupExport(sampleExport)).resolves.toBe('downloads');
-
-    expect(mockRequestPermission).toHaveBeenCalledWith('android.permission.WRITE_EXTERNAL_STORAGE');
+    expect(permissions.requestLegacyDownloadWriteAccess).toHaveBeenCalledTimes(1);
     expect(mockSaveToDownloads).toHaveBeenCalledWith(sampleExport.uri, sampleExport.filename);
     expect(mockPickDirectoryAsync).not.toHaveBeenCalled();
   });
@@ -92,25 +88,29 @@ describe('saveBackupExport', () => {
   test('falls back to folder picker on Android API 28 when WRITE_EXTERNAL_STORAGE is denied', async () => {
     mockPlatform.OS = 'android';
     mockPlatform.Version = 28;
-    mockRequestPermission.mockResolvedValue('denied');
+    permissions.requestLegacyDownloadWriteAccess.mockResolvedValue(false);
 
-    await expect(saveBackupExport(sampleExport)).resolves.toBe('files');
+    await expect(saveBackupExport(sampleExport, permissions)).resolves.toBe('files');
 
-    expect(mockRequestPermission).toHaveBeenCalledWith('android.permission.WRITE_EXTERNAL_STORAGE');
+    expect(permissions.requestLegacyDownloadWriteAccess).toHaveBeenCalledTimes(1);
     expect(mockSaveToDownloads).not.toHaveBeenCalled();
     expect(mockPickDirectoryAsync).toHaveBeenCalledTimes(1);
     expect(mockCopy).toHaveBeenCalledWith({ uri: 'content://picked-dir' });
   });
 
-  test('falls back to folder picker on older native Android clients missing saveToDownloads', async () => {
-    mockPlatform.OS = 'android';
-    mockPlatform.Version = 34;
-    mockGetBackupStorage.mockReturnValue({ processId: () => 'pid-1' });
+  test.each([28, 34])(
+    'falls back without asking on Android API %i clients missing saveToDownloads',
+    async (version) => {
+      mockPlatform.OS = 'android';
+      mockPlatform.Version = version;
+      mockGetBackupStorage.mockReturnValue({ processId: () => 'pid-1' });
 
-    expect(canSaveBackupToDownloads()).toBe(false);
-    await expect(saveBackupExport(sampleExport)).resolves.toBe('files');
+      expect(canSaveBackupToDownloads()).toBe(false);
+      await expect(saveBackupExport(sampleExport, permissions)).resolves.toBe('files');
 
-    expect(mockPickDirectoryAsync).toHaveBeenCalledTimes(1);
-    expect(mockCopy).toHaveBeenCalledWith({ uri: 'content://picked-dir' });
-  });
+      expect(permissions.requestLegacyDownloadWriteAccess).not.toHaveBeenCalled();
+      expect(mockPickDirectoryAsync).toHaveBeenCalledTimes(1);
+      expect(mockCopy).toHaveBeenCalledWith({ uri: 'content://picked-dir' });
+    },
+  );
 });

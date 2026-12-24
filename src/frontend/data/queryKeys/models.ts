@@ -1,12 +1,6 @@
 export const modelQueryKeys = {
   setup: (providerId: string) => ['onboarding-models', providerId] as const,
   detail: (modelId: string) => [`/models/${modelId}`] as const,
-  list: (
-    params: {
-      capability?: string;
-      enabled?: boolean;
-      isSystemSupported?: boolean;
-      providerId?: string;
-    } = {},
-  ) => ['/models', params] as const,
+  // Data API drops empty query parameters, so the path alone covers every list variant.
+  list: () => ['/models'] as const,
 };
