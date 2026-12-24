@@ -1,16 +1,13 @@
 import { useMemo } from 'react';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
-import {
-  ACTIVE_LIQUID_BACKDROP_ID,
-  LiquidGlassSurfaceView,
-  liquidMaterialCapabilities,
-} from '../../../../../../modules/liquid-material';
+import { ACTIVE_LIQUID_BACKDROP_ID } from '../../../../../../modules/liquid-material';
 import {
   useIsInsideLiquidBackdropTarget,
   useLiquidBackdropId,
 } from '../../../utils/liquid-backdrop-context';
 import type { SurfaceMaterial } from '../surface.types';
+import { resolveAndroidGlassSurface } from './android-glass-surface';
 import { FallbackSurfaceFrame, getShapeStyle } from './surface-frame-base';
 import type { SurfaceFrameProps } from './surface-frame.types';
 
@@ -53,11 +50,11 @@ type AndroidLiquidGlassSurfaceFrameProps = Pick<
   | 'testID'
   | 'tintClassName'
   | 'tintColor'
-> & {
-  backdropId: string;
-};
+> &
+  NonNullable<ReturnType<typeof resolveAndroidGlassSurface>>;
 
 function AndroidLiquidGlassSurfaceFrame({
+  NativeGlassSurface,
   backdropId,
   children,
   cornerRadius,
@@ -82,8 +79,6 @@ function AndroidLiquidGlassSurfaceFrame({
     () => [shape, { backgroundColor: resolvedTint }, style],
     [shape, resolvedTint, style],
   );
-  const NativeGlassSurface = LiquidGlassSurfaceView!;
-
   return (
     <NativeGlassSurface
       backdropId={backdropId}
@@ -129,14 +124,11 @@ export function SurfaceFrame({
     scopedBackdropId ??
     (backdropSampling === 'active' && !isInsideTarget ? ACTIVE_LIQUID_BACKDROP_ID : undefined);
 
-  if (
-    effectiveBackdropId !== undefined &&
-    LiquidGlassSurfaceView !== null &&
-    liquidMaterialCapabilities.supportsAndroidGpuMaterial
-  ) {
+  const glass = resolveAndroidGlassSurface(effectiveBackdropId);
+  if (glass) {
     return (
       <AndroidLiquidGlassSurfaceFrame
-        backdropId={effectiveBackdropId}
+        {...glass}
         cornerRadius={cornerRadius}
         interactive={interactive}
         material={material}

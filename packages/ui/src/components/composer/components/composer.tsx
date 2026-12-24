@@ -2,9 +2,9 @@ import { type RefObject, useMemo, useState, useSyncExternalStore } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
-import { liquidMaterialCapabilities } from '../../../../../../modules/liquid-material';
 import { useLiquidBackdropId } from '../../../utils/liquid-backdrop-context';
 import { BackgroundPressArea } from '../../background-press/background-press';
+import { resolveAndroidGlassSurface } from '../../surface/surface-frame/android-glass-surface';
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import type { ComposerInputHandle, ComposerLabels, ComposerProps } from '../composer.types';
 import {
@@ -180,10 +180,6 @@ function ComposerRoot({
 }: ComposerProps) {
   const isExpansionPresented = useComposerExpansion()?.state.isPresented ?? false;
   const backdropId = useLiquidBackdropId();
-  const usesAndroidGpuSurface =
-    Platform.OS === 'android' &&
-    backdropId !== undefined &&
-    liquidMaterialCapabilities.supportsAndroidGpuMaterial;
   const resolvedCanSend = canSend ?? value.trim().length > 0;
   const state = useMemo<ComposerStateContextValue>(
     () => ({
@@ -262,7 +258,7 @@ function ComposerRoot({
       {isAndroid ? (
         <View
           className={
-            isExpansionPresented || usesAndroidGpuSurface || isAndroidMorphActive
+            isExpansionPresented || isAndroidMorphActive || resolveAndroidGlassSurface(backdropId)
               ? undefined
               : 'android:shadow-sm'
           }

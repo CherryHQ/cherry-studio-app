@@ -140,7 +140,7 @@ export function AiUsageRecords({
                   })),
                 ]}
               >
-                <Button size="sm" variant="ghost">
+                <Button accessibilityLabel={sortLabel} size="sm" variant="ghost">
                   {sortLabel}
                 </Button>
               </ActionMenu>

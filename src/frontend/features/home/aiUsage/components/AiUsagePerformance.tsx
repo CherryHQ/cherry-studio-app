@@ -1,5 +1,4 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import { ActionMenu, Button, Analytics, Typography, Glyph } from '@cherrystudio/ui/components';
+import { Analytics, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +9,7 @@ import type {
 } from '@/shared/data/api/schemas/aiUsageRecords';
 
 import { formatUsageNumber } from '../utils/aiUsageAnalytics';
+import { AiUsageMenu } from './AiUsageMenu';
 
 export const PERFORMANCE_LABELS = {
   timeFirstTokenMs: 'chat.messageUsage.firstToken',
@@ -43,23 +43,16 @@ export function AiUsagePerformance({
         header={
           <Inline gap="item" justify="between" wrap>
             <Typography.Body emphasis="strong">{t('aiUsage.responsePerformance')}</Typography.Body>
-            <ActionMenu
+            <AiUsageMenu
+              label={statisticLabels[statistic]}
+              accessibilityLabel={`${t('aiUsage.performance')}: ${statisticLabels[statistic]}`}
               items={(['median', 'p95', 'average'] as const).map((value) => ({
                 id: value,
                 label: statisticLabels[value],
                 checked: value === statistic,
                 onPress: () => setStatistic(value),
               }))}
-            >
-              <Button
-                accessibilityLabel={`${t('aiUsage.performance')}: ${statisticLabels[statistic]}`}
-                size="sm"
-                variant="ghost"
-              >
-                <Button.Label>{statisticLabels[statistic]}</Button.Label>
-                <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
-              </Button>
-            </ActionMenu>
+            />
           </Inline>
         }
         items={Object.entries(PERFORMANCE_LABELS).map(([metric, label]) => {

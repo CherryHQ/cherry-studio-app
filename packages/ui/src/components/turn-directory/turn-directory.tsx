@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Platform, View, Pressable } from 'react-native';
+import { View, Pressable } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
   Extrapolation,
@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { edgePanelInsets } from '../../layout/edge-panel';
-import { supportsLiquidGlass } from '../../materials/glass-capability';
+import { useNativeLiquidGlass } from '../../materials/use-glass-capabilities';
 import { BackgroundPressExclusion } from '../background-press';
 import { DirectoryList } from './directory-list';
 import { DirectoryPanel } from './directory-panel';
@@ -89,20 +89,21 @@ function DirectoryPanelLayer({
   top: number;
   usesNativeLiquidGlass: boolean;
 }) {
-  // UIKit drops UIGlassEffect when an ancestor mounts with low opacity; keep GlassView opaque until motion advances, scaling any earlier close fade from that peak.
-  const fadeSpan = useSharedValue(usesNativeLiquidGlass ? 0 : 0.25);
+  // UIKit needs an opaque ancestor when glass mounts, including mid-transition.
+  // Keep the peak across interrupted closes only while the same glass is mounted.
+  const glassPeak = useSharedValue(0);
   useAnimatedReaction(
-    () => (usesNativeLiquidGlass ? Math.min(0.25, Math.max(0, motion.get())) : 0.25),
-    (nextSpan) => {
-      if (nextSpan > fadeSpan.get()) {
-        fadeSpan.set(nextSpan);
-      }
+    () => (usesNativeLiquidGlass ? Math.min(0.25, motion.get()) : null),
+    (progress) => {
+      if (progress === null) glassPeak.set(0);
+      else if (progress > glassPeak.get()) glassPeak.set(progress);
     },
   );
   const panelMotion = useAnimatedStyle(() => {
     const progress = motion.get();
-    const span = fadeSpan.get();
-    const opacity = span > 0 ? Math.min(1, Math.max(0, progress / span)) : isOpen ? 1 : 0;
+    const span = usesNativeLiquidGlass ? glassPeak.get() : 0.25;
+    const opacity =
+      span > 0 ? Math.min(1, Math.max(0, progress / span)) : isOpen || progress > 0 ? 1 : 0;
     return {
       opacity,
       transform: [
@@ -161,7 +162,7 @@ function Frame({
       },
     ],
   }));
-  const usesNativeLiquidGlass = Platform.OS === 'ios' && supportsLiquidGlass();
+  const usesNativeLiquidGlass = useNativeLiquidGlass();
   const triggerMotion = useAnimatedStyle(() => ({
     opacity: interpolate(motion.get(), [0, 0.25, 1], [1, 0, 0], Extrapolation.CLAMP),
     transform: [{ translateX: interpolate(motion.get(), [0, 1], [0, 8], Extrapolation.CLAMP) }],

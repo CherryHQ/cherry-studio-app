@@ -1,6 +1,5 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import {
-  ActionMenu,
   Button,
   ContentState,
   Analytics,
@@ -35,6 +34,7 @@ import {
   usageTokenParts,
   type UsageRange,
 } from '../utils/aiUsageAnalytics';
+import { AiUsageMenu } from './AiUsageMenu';
 
 export const GROUP_LABELS = {
   model: 'chat.messageUsage.model',
@@ -257,23 +257,16 @@ export function AiUsageMetricSelect({
     requests: t('aiUsage.calls'),
   };
   return (
-    <ActionMenu
+    <AiUsageMenu
+      label={labels[metric]}
+      accessibilityLabel={`${t('aiUsage.metric')}: ${labels[metric]}`}
       items={(['tokens', 'cost', 'requests'] as const).map((value) => ({
         id: value,
         label: labels[value],
         checked: value === metric,
         onPress: () => onChange(value),
       }))}
-    >
-      <Button
-        accessibilityLabel={`${t('aiUsage.metric')}: ${labels[metric]}`}
-        size="sm"
-        variant="ghost"
-      >
-        <Button.Label>{labels[metric]}</Button.Label>
-        <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
-      </Button>
-    </ActionMenu>
+    />
   );
 }
 

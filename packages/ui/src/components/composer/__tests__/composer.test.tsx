@@ -10,6 +10,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
 import { duration, easing, pressMotion, spring } from '../../../motion';
+import { LiquidBackdropScope } from '../../../utils/liquid-backdrop-context';
 import { findPressTarget } from '../../__tests__/_press-target';
 import { Composer } from '../components/composer';
 import { RecordingControl } from '../components/recording-control';
@@ -23,8 +24,22 @@ jest.mock('../../background-press/background-press-adapter/background-press-adap
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 
 let mockReducedMotion = false;
+let mockAndroidGpu = false;
+let mockAndroidGlassView = false;
+
+jest.mock('../../../../../../modules/liquid-material', () => ({
+  get LiquidGlassSurfaceView() {
+    return mockAndroidGlassView ? 'LiquidGlassSurfaceView' : null;
+  },
+  liquidMaterialCapabilities: {
+    get supportsAndroidGpuMaterial() {
+      return mockAndroidGpu;
+    },
+  },
+}));
 
 jest.mock('uniwind', () => ({
+  useUniwind: () => ({ theme: 'light' }),
   useCSSVariable: (names: string[]) => {
     const variables: Record<string, string> = {
       '--color-muted-foreground': 'muted-foreground',
@@ -81,6 +96,8 @@ describe('Composer', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     mockReducedMotion = false;
+    mockAndroidGpu = false;
+    mockAndroidGlassView = false;
     jest.clearAllMocks();
     jest.restoreAllMocks();
   });
@@ -878,6 +895,32 @@ describe('Composer', () => {
     });
     expect(inputRef.current!.focus).toHaveBeenCalledTimes(1);
   });
+
+  test.each([
+    { gpu: false, view: true, shadow: 'android:shadow-sm' },
+    { gpu: true, view: false, shadow: 'android:shadow-sm' },
+    { gpu: true, view: true, shadow: undefined },
+  ])(
+    'matches the Android shadow to the scoped surface (GPU $gpu, view $view)',
+    ({ gpu, view, shadow }) => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      mockAndroidGpu = gpu;
+      mockAndroidGlassView = view;
+      act(() => {
+        renderer = create(
+          <LiquidBackdropScope backdropId="chat">
+            <Composer onChangeText={jest.fn()} onSend={jest.fn()} value="">
+              <View />
+            </Composer>
+          </LiquidBackdropScope>,
+        );
+      });
+      const shell = renderer!.root.find(
+        (node) => node.type === View && node.props.pointerEvents === 'auto',
+      );
+      expect(shell.props.className).toBe(shadow);
+    },
+  );
 
   it('clips and shifts Android Composer surface and content while Composer.Editor holds an active morph', () => {
     const originalOS = Platform.OS;
