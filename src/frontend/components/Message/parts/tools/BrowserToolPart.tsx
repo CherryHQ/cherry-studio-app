@@ -1,6 +1,7 @@
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { GenericToolPart } from './GenericToolPart';
 import { getToolName, isRecord, type ToolPartDetailProps } from './toolPartState';
@@ -8,7 +9,7 @@ import { getToolName, isRecord, type ToolPartDetailProps } from './toolPartState
 /** A transcript receipt never reconnects to a live tab or renders website markup. */
 export function BrowserToolPart(props: ToolPartDetailProps) {
   const { part } = props;
-  const { t } = useTranslation();
+  const { t, format } = useI18n();
   if (part.state !== 'output-available' || !isRecord(part.output) || part.deferredToolResult)
     return <GenericToolPart {...props} />;
   const { site, title, tab, tabs, status } = part.output;
@@ -24,7 +25,9 @@ export function BrowserToolPart(props: ToolPartDetailProps) {
   );
   const host = site.slice('https://'.length);
   const position =
-    typeof tab === 'number' && typeof tabs === 'number' && tabs > 1 ? ` · ${tab}/${tabs}` : '';
+    typeof tab === 'number' && typeof tabs === 'number' && tabs > 1
+      ? ` · ${format.number(tab)}/${format.number(tabs)}`
+      : '';
   const purpose =
     isRecord(part.input) && typeof part.input.purpose === 'string' ? part.input.purpose : undefined;
   const incomplete = status === 'stale' || status === 'busy';
