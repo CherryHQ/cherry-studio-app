@@ -1,10 +1,8 @@
 import { useToast } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import { useMutation } from '@/frontend/data';
-import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
+import { useUpdateModel } from '@/frontend/data/providers/useCatalogMutations';
+import { useI18n } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 
 import {
@@ -13,11 +11,9 @@ import {
 } from '../utils/providerModelEndpoint';
 
 export function useProviderModelEndpointUpdate() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const updateMutation = useMutation('PATCH', '/models/:uniqueModelId*');
-  const updateModel = updateMutation.trigger;
+  const { updateModel } = useUpdateModel();
   const [updatingModelId, setUpdatingModelId] = useState<string>();
 
   const updateEndpoint = useCallback(
@@ -28,13 +24,9 @@ export function useProviderModelEndpointUpdate() {
 
       setUpdatingModelId(model.id);
       try {
-        await updateModel({
-          body: {
-            endpointTypes: selection === PROVIDER_DEFAULT_ENDPOINT_SELECTION ? [] : [selection],
-          },
-          params: { uniqueModelId: model.id },
+        await updateModel(model.id, {
+          endpointTypes: selection === PROVIDER_DEFAULT_ENDPOINT_SELECTION ? [] : [selection],
         });
-        await refreshProviderModelQueries(queryClient);
         return true;
       } catch {
         toast.show({
@@ -46,7 +38,7 @@ export function useProviderModelEndpointUpdate() {
         setUpdatingModelId(undefined);
       }
     },
-    [queryClient, t, toast, updateModel, updatingModelId],
+    [t, toast, updateModel, updatingModelId],
   );
 
   return { updateEndpoint, updatingModelId };

@@ -2,9 +2,9 @@ import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import ShareIcon from '@cherrystudio/app-icons/icons/share';
 import { Glyph, MessageMenu, type MessageMenuItem } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import type { MessageListItem } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 
 import {
   useAssistantMessageActions,
@@ -22,7 +22,7 @@ export function UserMessageToolbar({
   message: MessageListItem;
   timestamp?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { isAssistantToolbarEnabled } = useAssistantMessageActionsState();
   const { canEditQuestion, isEditQuestionUnavailable } = useChatMessageRow(message.id);
   const { copyAssistantMessage, editQuestion, shareAssistantMessage } =

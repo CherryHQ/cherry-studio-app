@@ -1,7 +1,6 @@
 import { Composer } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ComposerModelPill } from '@/frontend/components/Composer';
 import {
@@ -9,6 +8,7 @@ import {
   type ModelPickerModelItem,
   useModelPickerData,
 } from '@/frontend/components/ModelPicker';
+import { useI18n } from '@/frontend/i18n';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 /**
@@ -74,7 +74,7 @@ function StackedReplyModelPill({
   onPress: () => void;
   replyModels: readonly UniqueModelId[];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const modelPickerData = useModelPickerData({ modelType: 'all' });
   return (
     <ComposerModelPill

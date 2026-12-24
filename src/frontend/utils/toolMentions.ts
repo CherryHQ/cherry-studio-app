@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 /**
  * Tools a message invoked by naming them in its own text.
  *
@@ -15,7 +16,7 @@
 
 export type ToolMention = {
   id: string;
-  titleKey: string;
+  titleKey: TextKey;
 };
 
 export type ToolMentionId = ToolMention['id'];

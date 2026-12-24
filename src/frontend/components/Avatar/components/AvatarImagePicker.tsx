@@ -1,9 +1,9 @@
 import { ActionMenu, type MenuItem, AvatarTrigger } from '@cherrystudio/ui/components';
 import * as ImagePicker from 'expo-image-picker';
 import { type ReactElement, useCallback, useMemo, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
+import { useI18n } from '@/frontend/i18n';
 
 type AvatarImagePickerProps = {
   accessibilityLabel: string;
@@ -36,7 +36,7 @@ export function AvatarImagePicker({
   onSelect,
   size,
 }: AvatarImagePickerProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isSelectingRef = useRef(false);
   const requestCameraAccess = useCameraAccess();
 

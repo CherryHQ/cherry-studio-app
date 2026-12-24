@@ -1,16 +1,16 @@
 import { Section, Slider, useToast } from '@cherrystudio/ui/components';
 import { normalizeFontSizeStep, applyFontSizeStep } from '@cherrystudio/ui/utils';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { FONT_SIZE_STEP_LABEL_KEYS } from '../utils/fontSizeOptions';
 
 export default function FontSizeSettingsScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [storedStep, setStoredStep] = usePreference('ui.font_size_step');
   const [draftStep, setDraftStep] = useState(() => normalizeFontSizeStep(storedStep));

@@ -11,12 +11,12 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQueries } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { useMcpIcon } from '@/frontend/hooks/mcp/useMcpIcon';
+import { useI18n } from '@/frontend/i18n';
 import type { WriteAgentToolBinding } from '@/shared/data/api/schemas/agentToolBindings';
 import type { AgentToolBinding } from '@/shared/data/types/agentToolBinding';
 import type { McpServer } from '@/shared/data/types/mcpServer';
@@ -53,7 +53,7 @@ function ToolsSection({
   readOnly = false,
   servers,
 }: AgentToolsSectionProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const mcpIcon = useMcpIcon();
   const [isAdding, setIsAdding] = useState(false);
@@ -66,7 +66,7 @@ function ToolsSection({
   const perToolBindings = useMemo(
     () =>
       bindings.filter(
-        (binding) =>
+        (binding): binding is typeof binding & { rawToolName: string } =>
           (readOnly || binding.enabled) &&
           binding.rawToolName !== undefined &&
           !servers.some((server) => server.id === binding.serverId && server.origin === 'builtin'),
@@ -136,7 +136,10 @@ function ToolsSection({
             return (
               <Section.Item
                 key={option.serverId}
-                description={statusCaption(t, 'agent.tools.serverStatus', option.status)}
+                description={statusCaption(
+                  option.status,
+                  t(`agent.tools.serverStatus.${option.status}`),
+                )}
                 label={displayName}
                 locked={readOnly}
                 accessibilityLabel={accessibilityLabel}
@@ -183,7 +186,7 @@ function ToolsSection({
             return (
               <Section.Item
                 key={toolBindingKey(binding)}
-                description={statusCaption(t, 'agent.tools.toolStatus', status)}
+                description={statusCaption(status, t(`agent.tools.toolStatus.${status}`))}
                 label={`${displayName} · ${binding.rawToolName}`}
                 locked={readOnly}
                 trailing={
@@ -261,16 +264,15 @@ const QUIET_STATUSES: ReadonlySet<AgentMcpServerOptionStatus | AgentMcpToolBindi
 );
 
 function statusCaption(
-  t: (key: string) => string,
-  translationPrefix: 'agent.tools.serverStatus' | 'agent.tools.toolStatus',
   status: AgentMcpServerOptionStatus | AgentMcpToolBindingStatus,
+  label: string,
 ) {
   if (QUIET_STATUSES.has(status)) {
     return undefined;
   }
   return (
     <Typography.Compact tone="error" selectable>
-      {t(`${translationPrefix}.${status}`)}
+      {label}
     </Typography.Compact>
   );
 }

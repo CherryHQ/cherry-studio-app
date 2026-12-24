@@ -1,7 +1,7 @@
 import { useWatermarkAppearance } from '@cherrystudio/ui/layout';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { ExportWatermark, ExportWatermarkStyle } from '@/shared/contracts/fileExport';
 
 import { EXPORT_BRAND, EXPORT_BRAND_LOGOS } from './exportBrand';
@@ -12,7 +12,7 @@ export function useExportWatermark(
   surface: 'white' | 'card' = 'white',
 ) {
   const resolvedStyle = useExportWatermarkStyle(style);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { background, foreground, brandColor, logoTheme } = useWatermarkAppearance(surface);
   const logoDataUrl = EXPORT_BRAND_LOGOS[logoTheme];
   // Document capture observes this value; unrelated screen renders must not restart it.

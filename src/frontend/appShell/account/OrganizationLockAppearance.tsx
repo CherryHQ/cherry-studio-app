@@ -1,7 +1,8 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import { LockedAppearanceProvider } from '@cherrystudio/ui/shell';
 import { type PropsWithChildren, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { organizationLabel } from './organizationLabel';
 import { useAccount } from './useAccount';
@@ -11,7 +12,7 @@ import { useAccount } from './useAccount';
  * cannot change. Local data has no organization, so its locks stay silent.
  */
 export function OrganizationLockAppearance({ children }: PropsWithChildren) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { state } = useAccount();
   const organization = organizationLabel(state)?.label;
   const value = useMemo(

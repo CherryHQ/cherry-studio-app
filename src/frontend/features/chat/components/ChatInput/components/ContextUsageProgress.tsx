@@ -1,5 +1,6 @@
 import { CapacityMeter } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import {
   type ContextUsage,
@@ -8,12 +9,11 @@ import {
 } from '../utils/contextUsage';
 
 export function ContextUsageProgress({ usage }: { usage: ContextUsage }) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, format } = useI18n();
   const percent =
     usage.ratio === undefined
       ? '—'
-      : formatContextUsagePercent(usage.ratio, language, usage.estimated);
+      : formatContextUsagePercent(usage.ratio, format, usage.estimated);
   return (
     <CapacityMeter
       label={percent}
@@ -21,7 +21,7 @@ export function ContextUsageProgress({ usage }: { usage: ContextUsage }) {
       severity={usage.severity}
       unavailableLabel={t('chat.messageUsage.unavailable')}
       caption={t('chat.contextUsage.capacityShort', {
-        value: formatContextCapacity(usage.capacity, language),
+        value: formatContextCapacity(usage.capacity, format),
       })}
       trackTestID="chat-context-usage-progress"
     />

@@ -1,5 +1,4 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate } from '@/frontend/i18n';
 import type { EndpointType, Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { isTextGenerationModel } from '@/shared/utils/modelPurpose';
@@ -7,7 +6,7 @@ import { CHAT_ENDPOINT_TYPES } from '@/shared/utils/providerEndpoints';
 
 import {
   getProviderChatEndpointTypes,
-  getProviderModelEndpointLabelKey,
+  getProviderModelEndpointLabel,
   type ProviderModelChatEndpointType,
 } from './providerModelAdd';
 
@@ -19,10 +18,10 @@ export type ProviderModelEndpointSelection =
 
 export function getProviderModelEndpointOptions(
   provider: Provider,
-  t: TFunction,
+  t: Translate,
 ): { label: string; value: ProviderModelEndpointSelection }[] {
   const defaultEndpoint = provider.defaultChatEndpoint
-    ? t(getProviderModelEndpointLabelKey(provider.defaultChatEndpoint))
+    ? getProviderModelEndpointLabel(provider.defaultChatEndpoint, t)
     : t('settings.provider.models.endpoint.unavailable');
   return [
     {
@@ -30,7 +29,7 @@ export function getProviderModelEndpointOptions(
       value: PROVIDER_DEFAULT_ENDPOINT_SELECTION,
     },
     ...getProviderChatEndpointTypes(provider).map((value) => ({
-      label: t(getProviderModelEndpointLabelKey(value)),
+      label: getProviderModelEndpointLabel(value, t),
       value,
     })),
   ];

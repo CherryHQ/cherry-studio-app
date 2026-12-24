@@ -1,11 +1,11 @@
 import { useToast } from '@cherrystudio/ui/components';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
-import { useMutation } from '@/frontend/data';
+import { useCreateProvider } from '@/frontend/data/providers/useCatalogMutations';
 import { useProviderAvatarActions } from '@/frontend/hooks/useProviderAvatar';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 
 import {
@@ -31,12 +31,10 @@ const NEW_PROVIDER_KEY = 'new-provider';
  * value as a saved provider, so the configuration screen cannot tell them apart.
  */
 export function useNewProviderConfiguration() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const providerAvatars = useProviderAvatarActions();
-  const createProviderMutation = useMutation('POST', '/providers', {
-    refresh: ['/providers', '/providers/page'],
-  });
+  const createProvider = useCreateProvider();
   const [isCreating, setIsCreating] = useState(false);
   const draft = useProviderConfigurationDraft({
     createInitialValues: createEmptyProviderConfigurationValues,
@@ -132,16 +130,14 @@ export function useNewProviderConfiguration() {
         preferredChatEndpoint: state.defaultChatEndpoint,
       });
       const apiKeys = normalizeApiKeyEntries(state.apiKeys);
-      await createProviderMutation.trigger({
-        body: {
-          apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
-          authConfig: { type: 'api-key' },
-          defaultChatEndpoint,
-          endpointConfigs,
-          ...(state.logoKey ? { logoKey: state.logoKey } : {}),
-          name: providerName,
-          providerId,
-        },
+      await createProvider({
+        apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
+        authConfig: { type: 'api-key' },
+        defaultChatEndpoint,
+        endpointConfigs,
+        ...(state.logoKey ? { logoKey: state.logoKey } : {}),
+        name: providerName,
+        providerId,
       });
       // The provider exists now; a lost avatar must not send the user back to create it twice.
       if (state.avatarUri) {

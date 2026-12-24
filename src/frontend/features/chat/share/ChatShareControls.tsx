@@ -1,9 +1,9 @@
 import { TranscriptSelection } from '@cherrystudio/ui/components';
 import { memo, type PropsWithChildren } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import type { MessageListItem } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 
 import { useChatMessageRow } from '../components/ChatWorkspace/context/ChatMessageRowContext';
 import {
@@ -32,7 +32,7 @@ export const ChatShareSelectionControls = memo(function ChatShareSelectionContro
 });
 
 function ActiveChatShareSelectionControls() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { isEditing, isSharing, isSelectingAll, allSelected } = useChatShareSelectionState();
   const { cancelSelection, confirmSelection, toggleAll } = useChatShareSelectionActions();
   const { onHeightChange } = useChatShareFooterHeight();
@@ -70,7 +70,7 @@ function ActiveMessageSelection({
   message,
   children,
 }: PropsWithChildren<{ message: MessageListItem }>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { isSharing, isSelectingAll } = useChatShareSelectionState();
   const { toggleMessage } = useChatShareSelectionActions();
   const selected = useIsChatMessageSelected(message.id);

@@ -1,11 +1,16 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import { useExportWatermarkStyle } from '@/frontend/appShell/fileExport';
+import {
+  prepareSharedFile,
+  useExportWatermark,
+  useSaveImagesToPhotos,
+  useExportWatermarkStyle,
+} from '@/frontend/appShell/fileExport';
 import { useApiClient, useBackendModule } from '@/frontend/data';
-import type { ResolvedFile } from '@/shared/contracts/file';
+import { useI18n } from '@/frontend/i18n';
+import type { FilePreviewSource, ResolvedFile } from '@/shared/contracts/file';
 import type { FileExportOptions } from '@/shared/contracts/fileExport';
 import type { FileEntryId } from '@/shared/data/types/file';
 
@@ -17,8 +22,8 @@ type FileShareOptions = FileExportOptions & {
 };
 
 /** Freeze the complete ordered selection before presenting the common share sheet. */
-export function useShareFiles(options: FileShareOptions = {}) {
-  const { t } = useTranslation();
+export function useFileActions(options: FileShareOptions = {}) {
+  const { t } = useI18n();
   const { toast } = useToast();
   const api = useApiClient();
   const fileModule = useBackendModule('file');
@@ -34,6 +39,16 @@ export function useShareFiles(options: FileShareOptions = {}) {
   }, []);
   const defaultWatermark = useExportWatermarkStyle();
   const watermark = options.watermark ?? defaultWatermark;
+  const createWatermark = useExportWatermark(watermark);
+  const saveImages = useSaveImagesToPhotos();
+  const saveToPhotos = useCallback(
+    (uri: string) => saveImages(async () => [{ uri }]),
+    [saveImages],
+  );
+  const exportFile = useCallback(
+    (file: FilePreviewSource) => prepareSharedFile(file, { watermark: createWatermark() }),
+    [createWatermark],
+  );
   const allowConversion = options.allowConversion ?? true;
   const share = useCallback(
     async (source: readonly (FileEntryId | ResolvedFile)[]) => {
@@ -84,17 +99,5 @@ export function useShareFiles(options: FileShareOptions = {}) {
     },
     [allowConversion, api, fileModule, t, toast, watermark],
   );
-  return { isSharing, share };
-}
-
-export function useShareFile(
-  file: ResolvedFile | null | undefined,
-  options: FileShareOptions = {},
-) {
-  const { isSharing, share: shareFiles } = useShareFiles(options);
-  const share = useCallback(
-    () => (file ? shareFiles([file]) : Promise.resolve()),
-    [file, shareFiles],
-  );
-  return { isSharing, share };
+  return { isSharing, share, saveToPhotos, exportFile };
 }

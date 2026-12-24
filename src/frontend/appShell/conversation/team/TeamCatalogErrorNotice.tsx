@@ -1,8 +1,9 @@
 import { RecoveryNotice } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 export function TeamCatalogErrorNotice({ onRetry }: { onRetry(): void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <RecoveryNotice
       variant="inline"

@@ -2,9 +2,9 @@ import { Button, ContentState, useAlert, Typography, Section } from '@cherrystud
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
+import { useI18n } from '@/frontend/i18n';
 import type { PluginCatalogEntry, PluginInteractiveMethod } from '@/shared/data/types/plugin';
 
 import { PluginIdentity } from '../../components/PluginIdentity';
@@ -21,7 +21,7 @@ export function InteractiveConnect({
   method: PluginInteractiveMethod;
   children: ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const router = useRouter();
   const {
@@ -41,7 +41,7 @@ export function InteractiveConnect({
     confirm,
   } = useInteractiveConnect(entry, method);
   const name = t(`plugins.catalog.${entry.id}.name`);
-  const textKey = `plugins.catalog.${entry.id}.authMethods.${method.id}`;
+  const textKey = `plugins.catalog.${entry.id}.authMethods.${method.id}` as const;
   const applicationFields = method.applicationFields;
   const waiting = state?.status === 'waiting' || state?.status === 'callback' ? state : null;
   const review = state?.status === 'review' ? state : null;

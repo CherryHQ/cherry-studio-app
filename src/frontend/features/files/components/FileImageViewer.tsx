@@ -18,13 +18,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import { useSaveImageToPhotos } from '@/frontend/appShell/fileExport';
 import { usePaneChrome } from '@/frontend/appShell/layout';
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
+import { useFileActions } from '@/frontend/appShell/sharing';
 import { ArtifactImagePages, ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
 import { queryKeys } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { imageEditorLabels } from '@/frontend/utils/imageEditorLabels';
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
 import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
@@ -44,7 +44,7 @@ export function FileImageViewer({
   imageEditRequestId?: string;
   sourceChat?: ChatTarget;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
 
   const reportedHeaderHeight = useHeaderHeight();
@@ -52,7 +52,7 @@ export function FileImageViewer({
   // A pane is not a stack screen: it has no screen options to set, and sits below the status bar.
   const isInPane = usePaneChrome() !== null;
   const { file } = editing;
-  const saveToPhotos = useSaveImageToPhotos({ uri: file.uri });
+  const { saveToPhotos } = useFileActions();
   const addToChat = useAddFileToChat(file.kind === 'managed' ? file : undefined, sourceChat);
   const [isZoomed, setIsZoomed] = useState(false);
   const [stillImageUri, setStillImageUri] = useState<string>();
@@ -107,7 +107,7 @@ export function FileImageViewer({
     items.push({
       id: 'save',
       label: t('sharing.saveToPhotos'),
-      onPress: () => void saveToPhotos(),
+      onPress: () => void saveToPhotos(file.uri),
     });
   }
 

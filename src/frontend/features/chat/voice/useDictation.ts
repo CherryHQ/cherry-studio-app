@@ -2,11 +2,12 @@ import { useAlert, useToast, useRecordingLevel } from '@cherrystudio/ui/componen
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useComposerActions } from '@/frontend/components/Composer';
 import { useBackendModule } from '@/frontend/data';
+import { useOpenPermissionSettings } from '@/frontend/hooks/devicePermission/useOpenPermissionSettings';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
+import { useI18n } from '@/frontend/i18n';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import { VoiceError, type DictationSession } from '@/shared/contracts/voice';
 import { appendUtterance } from '@/shared/utils/dictationText';
@@ -31,11 +32,11 @@ type ActiveDictation = {
  * the user and cancels the session, so nothing more is captured or written.
  */
 export function useDictation() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
+  const openSettings = useOpenPermissionSettings(t('settings.permissions.actionFailed'));
   const { toast } = useToast();
   const { alert } = useAlert();
   const voice = useBackendModule('voice');
-  const permissions = useBackendModule('permissions');
   const showDictationSetup = useDictationSetup();
   const router = useRouter();
   const { getState, setDraft, subscribeDraftEdits } = useComposerActions();
@@ -73,16 +74,13 @@ export function useDictation() {
           title: t('settings.permissions.accessRequired'),
           description: t('voice.error.permissionDenied'),
           confirmLabel: t('settings.permissions.openSystemSettings'),
-          onConfirm: () =>
-            permissions.openSystemSettings().catch(() => {
-              toast.show({ label: t('settings.permissions.actionFailed'), variant: 'danger' });
-            }),
+          onConfirm: () => openSettings(),
         });
         return;
       }
       toast.show({ label: t(voiceErrorLabelKey(error)), variant: 'danger' });
     },
-    [alert, permissions, router, showDictationSetup, t, toast],
+    [alert, openSettings, router, showDictationSetup, t, toast],
   );
 
   const start = useCallback(async () => {

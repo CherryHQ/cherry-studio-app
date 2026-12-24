@@ -1,10 +1,11 @@
 import { ContentState, useToast } from '@cherrystudio/ui/components';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { useAuthorizationReturn } from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { ProviderAccountError } from '@/shared/contracts';
 
 import { refreshAccountProvider } from '../components/ProviderAccount';
@@ -14,7 +15,7 @@ export function ProviderAccountCallbackScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   useAuthorizationReturn((url) => {
     const returnToForm = router.canGoBack();
@@ -28,7 +29,7 @@ export function ProviderAccountCallbackScreen() {
         if (!providerId) return;
         await refreshAccountProvider(queryClient, accounts, providerId);
         if (!returnToForm) {
-          router.replace({ pathname: '/settings/provider/[providerId]', params: { providerId } });
+          router.replace(destinations.provider.detail({ providerId }));
         }
       })
       .catch((error: unknown) => {

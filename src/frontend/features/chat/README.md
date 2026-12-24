@@ -8,6 +8,11 @@ Message sharing is owned by `share/`. The assistant toolbar opens a separate sum
 selection page; confirming the selected messages opens the existing export preview. The original
 message list keeps its geometry and selection does not subscribe into the chat renderer.
 
+The local screen binds the current Session to `share/localChatShareTarget.ts` and
+`quotes/localChatTurnNavigator.ts`. The former reads the saved selection and prepares its avatar
+and citations. The latter carries the active branch from the turn directory into quote navigation.
+Preview routes do not expose turn navigation. Remote implementations remain in `remote/`.
+
 ## Public Interface
 
 - `ChatScreen` is exported from `index.ts`.

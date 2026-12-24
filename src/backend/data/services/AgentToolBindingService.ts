@@ -68,7 +68,7 @@ export class AgentToolBindingService {
         (candidate) => bindingIdentity(candidate) === bindingIdentity(parsed),
       );
       assertExpectedBindingVersion(existing, options.expectedUpdatedAt);
-      await this.assertMcpTargetsExist(tx, [parsed], existingRows);
+      await this.normalizeMcpTargets(tx, [parsed], existingRows);
       return this.writeBindingTx(tx, agentId, parsed, existing);
     });
 
@@ -88,7 +88,7 @@ export class AgentToolBindingService {
       const existingByIdentity = new Map(
         existingRows.map((row) => [bindingIdentity(row), row] as const),
       );
-      await this.assertMcpTargetsExist(tx, parsed.bindings, existingRows);
+      await this.normalizeMcpTargets(tx, parsed.bindings, existingRows);
 
       const retainedIds: string[] = [];
       const writtenRows: AgentToolBindingRow[] = [];
@@ -203,7 +203,7 @@ export class AgentToolBindingService {
       .orderBy(asc(agentToolBindingTable.createdAt), asc(agentToolBindingTable.id));
   }
 
-  private async assertMcpTargetsExist(
+  private async normalizeMcpTargets(
     tx: Database,
     bindings: readonly WriteAgentToolBinding[],
     existingRows: readonly AgentToolBindingRow[],
@@ -222,10 +222,11 @@ export class AgentToolBindingService {
     const fieldErrors: Record<string, string[]> = {};
 
     for (const [index, binding] of bindings.entries()) {
-      if (
-        !existingServerIds.has(binding.serverId) &&
-        !existingIdentities.has(bindingIdentity(binding))
-      ) {
+      if (existingServerIds.has(binding.serverId)) continue;
+      if (existingIdentities.has(bindingIdentity(binding))) {
+        // A draft loaded before deletion can retain the binding, but cannot re-enable it.
+        binding.enabled = false;
+      } else {
         fieldErrors[`bindings.${index}.serverId`] = [
           `MCP server '${binding.serverId}' does not exist; only an existing dangling binding may be preserved`,
         ];

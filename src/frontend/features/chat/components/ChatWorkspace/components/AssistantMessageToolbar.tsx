@@ -33,7 +33,6 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { useMessageSelectionAction, type MessageListItem } from '@/frontend/components/Message';
@@ -42,6 +41,7 @@ import {
   hasInteractiveAnswer,
   projectAnswer,
 } from '@/frontend/components/Message/interactive/text';
+import { useI18n } from '@/frontend/i18n';
 import type { AssistantMessageActionId } from '@/shared/data/types/assistantMessageToolbar';
 import { APP_LANGUAGES, type AppLanguage } from '@/shared/utils/languages';
 
@@ -86,7 +86,7 @@ export function AssistantMessageMenu({
   children,
   preview,
 }: AssistantMenuProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [detail, setDetail] = useState<RenderUsageDetail | null>(null);
   const languages = useTranslationLanguagePicker(message);
   const canSelect =
@@ -173,7 +173,7 @@ function TranslationLanguagePicker({
   onClose: () => void;
   onClosed: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const translation = useMessageTranslation(message);
   return (
     <OptionPickerBottomSheet<AppLanguage | ''>
@@ -197,7 +197,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   message,
   menu,
 }: AssistantMessageToolbarProps) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const selection = useMessageSelectionAction();
   const { toast } = useToast();
   const languages = useTranslationLanguagePicker(message);
@@ -264,7 +264,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           message.id,
           {
             sessionId,
-            labels: answerLabels(t, i18n.resolvedLanguage ?? i18n.language),
+            labels: answerLabels(t, format),
           },
           'plain',
         )

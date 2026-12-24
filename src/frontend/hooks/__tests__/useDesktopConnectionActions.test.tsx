@@ -76,18 +76,10 @@ describe('useDesktopConnectionActions', () => {
     });
 
     expect(actions.isPreviewing).toBe(false);
-    expect(mockInvalidateQueries).toHaveBeenCalledTimes(1);
-    const predicate = (
-      mockInvalidateQueries.mock.calls[0] as unknown as [
-        { predicate: (q: { queryKey: unknown[] }) => boolean },
-      ]
-    )[0].predicate;
-    expect(predicate({ queryKey: ['/desktop-connections'] })).toBe(true);
-    expect(predicate({ queryKey: ['/providers'] })).toBe(false);
-    expect(predicate({ queryKey: ['providers', 'catalog'] })).toBe(false);
+    expect(mockInvalidateQueries).not.toHaveBeenCalled();
   });
 
-  it('invalidates affected queries and returns undefined on unmount abort, while rethrowing live failures', async () => {
+  it('relies on committed changes even on unmount and rethrows live failures', async () => {
     const importDeferred = createDeferred<{ imported: number }>();
     let importSignal!: AbortSignal;
     mockImport.mockImplementationOnce((_id, _input, signal: AbortSignal) => {
@@ -101,7 +93,7 @@ describe('useDesktopConnectionActions', () => {
       await expect(actions.remove('conn-1')).rejects.toThrow('network error');
     });
     expect(actions.isRemoving).toBe(false);
-    expect(mockInvalidateQueries).toHaveBeenCalledTimes(1);
+    expect(mockInvalidateQueries).not.toHaveBeenCalled();
 
     mockInvalidateQueries.mockClear();
     let pendingImport!: Promise<unknown>;
@@ -117,15 +109,6 @@ describe('useDesktopConnectionActions', () => {
 
     importDeferred.resolve({ imported: 1 });
     expect(await pendingImport).toBeUndefined();
-    expect(mockInvalidateQueries).toHaveBeenCalledTimes(1);
-    const predicate = (
-      mockInvalidateQueries.mock.calls[0] as unknown as [
-        { predicate: (q: { queryKey: unknown[] }) => boolean },
-      ]
-    )[0].predicate;
-    expect(predicate({ queryKey: ['/providers/p1'] })).toBe(true);
-    expect(predicate({ queryKey: ['/models'] })).toBe(true);
-    expect(predicate({ queryKey: ['providers', 'catalog'] })).toBe(true);
-    expect(predicate({ queryKey: ['providers', 'account', 'p1'] })).toBe(false);
+    expect(mockInvalidateQueries).not.toHaveBeenCalled();
   });
 });

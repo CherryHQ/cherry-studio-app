@@ -1,6 +1,7 @@
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
 import { Badge } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import type { ModelPickerBadge as ModelPickerBadgeValue } from '../utils/modelPickerBadges';
 
@@ -14,7 +15,7 @@ export function ModelPickerBadge({
   testIDPrefix?: string;
   variant?: 'chip' | 'icon';
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const testID = `${testIDPrefix}-${badge}`;
   return badge === 'free' ? (
     <Badge label={t('models.badge.free')} tone="positive" testID={testID} />

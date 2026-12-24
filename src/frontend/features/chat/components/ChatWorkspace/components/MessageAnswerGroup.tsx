@@ -1,7 +1,6 @@
 import { AnswerCarousel } from '@cherrystudio/ui/components';
 import { ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import type { PropsWithChildren, ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import {
@@ -10,6 +9,7 @@ import {
   useMessageListDisclosureToggle,
 } from '@/frontend/components/Message';
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 
 import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
 import { MessageAnswerCards, useAnswerGroup } from './MessageAnswerCards';
@@ -46,7 +46,7 @@ export function MessageAnswerGroup({
 }
 
 function AnswerNavigation({ message }: { message: MessageListItem }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const { selectBranch } = useAssistantMessageActions();
   const preserveReadingPosition = useMessageListDisclosureToggle();
   const { models, names, siblings, pageLabel } = useAnswerGroup(message);
@@ -55,7 +55,6 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
     siblings.findIndex((sibling) => sibling.id === message.id),
   );
   const model = models[index];
-  const locale = i18n.resolvedLanguage ?? i18n.language;
 
   const show = (targetIndex: number) => {
     const target = siblings[targetIndex];
@@ -75,7 +74,7 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
         ) : null
       }
       pageLabel={pageLabel(index)}
-      countLabel={`${(index + 1).toLocaleString(locale)} / ${siblings.length.toLocaleString(locale)}`}
+      countLabel={`${format.number(index + 1)} / ${format.number(siblings.length)}`}
       previousLabel={t('chat.branch.previous')}
       nextLabel={t('chat.branch.next')}
       onPrevious={selectBranch && index > 0 ? () => show(index - 1) : undefined}

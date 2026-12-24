@@ -1,9 +1,9 @@
 import { Analytics, MessagePart, Typography, ValueRow } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
+import { useI18n } from '@/frontend/i18n';
 import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
 import type { MessageUsageSummary } from '@/shared/contracts/messageUsage';
 import type { Model } from '@/shared/data/types/model';
@@ -31,19 +31,18 @@ export function AiUsageDetail({
   providerName?: string;
   children?: ReactNode;
 }) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { t, format } = useI18n();
   const date = createdAt ? new Date(createdAt) : undefined;
   const formattedCreatedAt =
     date && !Number.isNaN(date.getTime())
-      ? new Intl.DateTimeFormat(locale, {
+      ? format.date(date, {
           dateStyle: 'medium',
           timeStyle: 'medium',
-        }).format(date)
+        })
       : undefined;
-  const numbers = new Intl.NumberFormat(locale);
-  const decimals = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-  const seconds = new Intl.NumberFormat(locale, {
+  const numbers = format.numberFormatter();
+  const decimals = format.numberFormatter({ maximumFractionDigits: 1 });
+  const seconds = format.numberFormatter({
     style: 'unit',
     unit: 'second',
     maximumFractionDigits: 2,
@@ -184,7 +183,7 @@ export function AiUsageDetail({
                 key={cost.currency}
                 unit={cost.currency}
                 description={t(sourceKey)}
-                value={formatAiUsageCost(cost.amount, cost.currency, locale)}
+                value={formatAiUsageCost(cost.amount, cost.currency, format)}
               />
             );
           })}

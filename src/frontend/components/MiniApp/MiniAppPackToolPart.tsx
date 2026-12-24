@@ -1,26 +1,23 @@
 import { Badge, Button, MessagePart, Typography, useToast } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   useNavigationShellActions,
   useNavigationShellLayout,
 } from '@/frontend/appShell/navigationShell/state';
 import { useBackendModule } from '@/frontend/data';
-import { useMiniApp } from '@/frontend/hooks/miniApps';
+import { useMiniApp, useMiniAppInstaller } from '@/frontend/hooks/miniApps';
+import { useI18n } from '@/frontend/i18n';
 import { toMiniAppDockTabId } from '@/shared/data/preference/preferenceSchema';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import {
   evaluateMiniAppUpdateEligibility,
   expandPermissions,
   isPermissionToken,
-  type MiniAppPreview,
 } from '@/shared/miniApp';
 
 import { MiniAppIcon } from './MiniAppIcon';
-import { MiniAppInstallSheet, type MiniAppInstallConfirmOptions } from './MiniAppInstallSheet';
+import { MiniAppInstallSheet } from './MiniAppInstallSheet';
 
 export type MiniAppPackToolPartInput = {
   state: string;
@@ -80,20 +77,14 @@ function parsePackedOutput(output: unknown): PackedMiniAppOutput | null {
 }
 
 export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
-  const router = useRouter();
   const fileModule = useBackendModule('file');
-  const miniApps = useBackendModule('miniApps');
+  const installer = useMiniAppInstaller(t);
   const { pinnedTabs } = useNavigationShellLayout();
   const { pinTabToDock, unpinTabFromDock } = useNavigationShellActions();
 
-  const [preview, setPreview] = useState<MiniAppPreview | null>(null);
-  const [resolvedUri, setResolvedUri] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [installing, setInstalling] = useState(false);
-  const [installError, setInstallError] = useState<string | null>(null);
-
+  const { loadingPreview: loading, installing } = installer;
   const isRunning = part.state === 'input-streaming' || part.state === 'input-available';
   const packed = part.state === 'output-available' ? parsePackedOutput(part.output) : null;
   const installedQuery = useMiniApp(packed?.manifest.id);
@@ -117,88 +108,24 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
       ? part.output.message
       : null);
 
-  const openInstallPreview = async () => {
-    if (!packed) return;
-    const parsedId = FileEntryIdSchema.safeParse(packed.fileEntryId);
-    if (!parsedId.success) return;
-    setLoading(true);
-    setInstallError(null);
-    try {
-      const uri = await fileModule.getUri(parsedId.data);
-      if (!uri) {
-        toast.show({ label: t('filePreview.unavailable'), variant: 'danger' });
-        return;
-      }
-      const nextPreview = await miniApps.previewFromFile({ uri, filename: packed.filename });
-      setResolvedUri(uri);
-      setPreview(nextPreview);
-    } catch (error) {
-      toast.show({
-        label: error instanceof Error ? error.message : t('miniApps.error.loadFailed'),
-        variant: 'danger',
-      });
-    } finally {
-      setLoading(false);
+  const resolvePackage = async () => {
+    if (!packed) return null;
+    const parsed = FileEntryIdSchema.safeParse(packed.fileEntryId);
+    if (!parsed.success) return null;
+    const uri = await fileModule.getUri(parsed.data);
+    if (!uri) {
+      toast.show({ label: t('filePreview.unavailable'), variant: 'danger' });
+      return null;
     }
+    return {
+      kind: 'file',
+      uri,
+      filename: packed.filename,
+      fileEntryId: packed.fileEntryId,
+    } as const;
   };
-
-  const handleOneTapUpdate = async () => {
-    if (!packed || !installed) return;
-    const parsedId = FileEntryIdSchema.safeParse(packed.fileEntryId);
-    if (!parsedId.success) return;
-    setInstalling(true);
-    setInstallError(null);
-    try {
-      const uri = await fileModule.getUri(parsedId.data);
-      if (!uri) {
-        toast.show({ label: t('filePreview.unavailable'), variant: 'danger' });
-        return;
-      }
-      const updated = await miniApps.installFromFile(
-        { uri, filename: packed.filename, fileEntryId: packed.fileEntryId },
-        {
-          reviewed: { updateAppId: installed.id },
-        },
-      );
-      toast.show({
-        label: t('miniApps.install.updated', { version: updated.manifest.version }),
-        variant: 'success',
-      });
-    } catch (error) {
-      toast.show({
-        label: error instanceof Error ? error.message : t('miniApps.error.installFailed'),
-        variant: 'danger',
-      });
-    } finally {
-      setInstalling(false);
-    }
-  };
-
-  const handleConfirmInstall = async (options: MiniAppInstallConfirmOptions) => {
-    if (!packed || !resolvedUri) return;
-    setInstalling(true);
-    setInstallError(null);
-    try {
-      const installed = await miniApps.installFromFile(
-        { uri: resolvedUri, filename: packed.filename, fileEntryId: packed.fileEntryId },
-        {
-          reviewed: options.reviewed,
-          grantedOptionalPermissions: options.grantedOptionalPermissions,
-          clearExistingData: options.clearExistingData,
-        },
-      );
-      setPreview(null);
-      toast.show({ label: t('miniApps.install.success'), variant: 'success' });
-      if (options.openAfterInstall) {
-        router.push({ pathname: '/mini-apps/[appId]', params: { appId: installed.id } });
-      }
-    } catch (error) {
-      setInstallError(error instanceof Error ? error.message : t('miniApps.error.installFailed'));
-    } finally {
-      setInstalling(false);
-    }
-  };
-
+  const openInstallPreview = () => installer.inspect(resolvePackage);
+  const handleOneTapUpdate = () => installed && installer.update(resolvePackage, installed.id);
   if (isRunning) {
     return (
       <MessagePart.Tool
@@ -281,16 +208,7 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
             ) : isAlreadyApplied ? (
               <>
                 <Button
-                  onPress={() =>
-                    router.push(
-                      isPinnedToDock
-                        ? {
-                            pathname: '/mini-apps/pinned/[appId]',
-                            params: { appId: installed.id },
-                          }
-                        : { pathname: '/mini-apps/[appId]', params: { appId: installed.id } },
-                    )
-                  }
+                  onPress={() => installer.openRunner(installed.id, isPinnedToDock)}
                   size="sm"
                 >
                   {t('miniApps.detail.open')}
@@ -341,16 +259,7 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
                   {t('miniApps.install.inspect')}
                 </Button>
                 <Button
-                  onPress={() =>
-                    router.push(
-                      isPinnedToDock
-                        ? {
-                            pathname: '/mini-apps/pinned/[appId]',
-                            params: { appId: installed.id },
-                          }
-                        : { pathname: '/mini-apps/[appId]', params: { appId: installed.id } },
-                    )
-                  }
+                  onPress={() => installer.openRunner(installed.id, isPinnedToDock)}
                   size="sm"
                   variant="secondary"
                 >
@@ -382,16 +291,7 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
                   {t('miniApps.install.reviewUpdate')}
                 </Button>
                 <Button
-                  onPress={() =>
-                    router.push(
-                      isPinnedToDock
-                        ? {
-                            pathname: '/mini-apps/pinned/[appId]',
-                            params: { appId: installed.id },
-                          }
-                        : { pathname: '/mini-apps/[appId]', params: { appId: installed.id } },
-                    )
-                  }
+                  onPress={() => installer.openRunner(installed.id, isPinnedToDock)}
                   size="sm"
                   variant="secondary"
                 >
@@ -415,14 +315,7 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
           </Inline>
         </ContentStack>
       </MessagePart.Tool>
-      <MiniAppInstallSheet
-        error={installError}
-        installing={installing}
-        onClose={() => setPreview(null)}
-        onConfirm={(opts) => void handleConfirmInstall(opts)}
-        open={preview !== null}
-        preview={preview}
-      />
+      <MiniAppInstallSheet {...installer.sheetProps} />
     </>
   );
 }

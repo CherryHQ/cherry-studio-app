@@ -1,9 +1,9 @@
 import { type MenuItem, SelectionIndicator, FileCollection } from '@cherrystudio/ui/components';
 import { memo, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type AccessibilityActionInfo } from 'react-native';
 
 import { FileEntryIcon } from '@/frontend/components/FileEntryPreview';
+import { useI18n } from '@/frontend/i18n';
 import type { ResolvedFile } from '@/shared/contracts/file';
 
 import type { FileLibraryEntry } from '../hooks/useFileEntries';
@@ -34,7 +34,7 @@ export const FileLibraryRow = memo(function FileLibraryRow({
   onOpen: (file: ResolvedFile) => void;
   onToggle: (fileEntryId: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const name = item.libraryFile?.name ?? item.entry.filename;
   const description = !item.uri
     ? t('filePreview.unavailable')

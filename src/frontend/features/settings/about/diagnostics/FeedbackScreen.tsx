@@ -5,11 +5,11 @@ import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { useFeedbackCapture } from '@/frontend/appShell/feedback';
 import { RouteHeader } from '@/frontend/appShell/header';
+import { useI18n } from '@/frontend/i18n';
 import {
   diagnosticDescriptionByteLength,
   diagnosticReportDescription,
@@ -24,7 +24,7 @@ import { useDiagnosticBundle } from './useDiagnosticBundle';
 export function FeedbackScreen() {
   const router = useRouter();
   const { screenshot, captureFailed, context, diagnosis } = useFeedbackCapture();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [form, setForm] = useState<FeedbackFormValue>(() => ({
     description: '',
     feature: context?.feature,

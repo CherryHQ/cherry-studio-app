@@ -1,9 +1,9 @@
 import { ContentState, useToast } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { useAuthorizationReturn } from '@/frontend/appShell/navigation';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { PluginError } from '@/shared/contracts/plugins';
 import { PluginIdSchema } from '@/shared/data/types/plugin';
 
@@ -13,7 +13,7 @@ export function PluginCallbackScreen() {
   const plugins = useBackendModule('plugins');
   const router = useRouter();
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   useAuthorizationReturn((url) => {
     const parsed = PluginIdSchema.safeParse(pluginId);

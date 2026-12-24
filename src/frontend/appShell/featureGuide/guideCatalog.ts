@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import type { GuideDefinition } from '@/shared/featureGuide';
 
 const CORE_TOUR_GUIDE_ID = 'core.chat_basics';
@@ -10,7 +11,7 @@ const CORE_TOUR_GUIDE_ID = 'core.chat_basics';
  * multiple versions automatically receive all missed guides in chronological order,
  * with same-target spotlight steps deduplicated to the newest release.
  */
-export const FEATURE_GUIDE_CATALOG: readonly GuideDefinition[] = [
+export const FEATURE_GUIDE_CATALOG = [
   {
     id: CORE_TOUR_GUIDE_ID,
     mode: 'spotlight',
@@ -48,4 +49,6 @@ export const FEATURE_GUIDE_CATALOG: readonly GuideDefinition[] = [
       },
     ],
   },
-];
+] as const satisfies readonly (GuideDefinition & {
+  steps: readonly (GuideDefinition['steps'][number] & { titleKey: TextKey; bodyKey: TextKey })[];
+})[];

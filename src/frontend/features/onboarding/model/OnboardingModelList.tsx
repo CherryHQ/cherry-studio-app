@@ -1,6 +1,5 @@
 import { ContentStack, PageContainer } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { SearchRow, useInlineSearch } from '@/frontend/components/InlineSearch';
 import {
@@ -8,6 +7,7 @@ import {
   ModelPickerList,
   type ModelPickerGroup,
 } from '@/frontend/components/ModelPicker';
+import { useI18n } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -27,7 +27,7 @@ export function OnboardingModelList({
   providers: Provider[];
   selectedId?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { query, results, setQuery } = useInlineSearch({
     fields: (model: Model) => [
       model.name,

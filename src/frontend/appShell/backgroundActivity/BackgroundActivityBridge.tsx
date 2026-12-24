@@ -4,10 +4,11 @@ import { resolveScheme } from 'expo-linking';
 import { getPermissionsAsync } from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import { usePreference, useBackgroundExecutionStatus } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { parseBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
 
 import {
@@ -21,7 +22,7 @@ export function BackgroundActivityBridge() {
   useBackgroundActivityNavigation();
   const { toast } = useToast();
   const { alert } = useAlert();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const status = useBackgroundExecutionStatus();
   const [hasSeenGuidance, setHasSeenGuidance] = usePreference('app.background_run_guidance.seen');
@@ -36,7 +37,7 @@ export function BackgroundActivityBridge() {
       return;
     let cancelled = false;
     const showGuidance = () => {
-      if (AppState.currentState !== 'active') return;
+      if (getAppState() !== 'active') return;
       void getPermissionsAsync()
         .then((permission) => {
           // Let the native permission sheet settle before presenting guidance.
@@ -44,7 +45,7 @@ export function BackgroundActivityBridge() {
             cancelled ||
             hasShownGuidance.current ||
             permission.status === 'undetermined' ||
-            AppState.currentState !== 'active'
+            getAppState() !== 'active'
           )
             return;
           hasShownGuidance.current = true;
@@ -76,11 +77,9 @@ export function BackgroundActivityBridge() {
         .catch(() => {});
     };
     showGuidance();
-    const changes = AppState.addEventListener('change', (state) => {
-      if (state === 'active') showGuidance();
-    });
+    const changes = observeAppLifecycle({ onActive: showGuidance });
     const focus =
-      Platform.OS === 'android' ? AppState.addEventListener('focus', showGuidance) : undefined;
+      Platform.OS === 'android' ? observeAppLifecycle({ onFocus: showGuidance }) : undefined;
     return () => {
       cancelled = true;
       changes.remove();
@@ -101,7 +100,7 @@ export function BackgroundActivityBridge() {
     () =>
       subscribeForegroundActivityAttention((attention) => {
         if (
-          AppState.currentState !== 'active' ||
+          getAppState() !== 'active' ||
           isBackgroundTaskVisible(parseBackgroundTaskUrl(attention.url, resolveScheme({})))
         )
           return;

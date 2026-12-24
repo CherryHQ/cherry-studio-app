@@ -1,4 +1,4 @@
-import type { BodyForPath, ConcreteApiPaths, QueryParamsForPath, ResponseForPath } from './paths';
+import type { ApiPath, ResolvedPath, ResponseForPath, SchemaKeyForPath } from './paths';
 import type { ApiSchemas } from './schemas/apiSchemas';
 
 export type HttpMethod = 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT';
@@ -51,35 +51,11 @@ export interface ApiClient {
    */
   subscribeChanges?(listener: (paths: readonly string[]) => void): () => void;
 
-  delete<TPath extends ConcreteApiPaths>(
-    path: TPath,
-    options?: { query?: QueryParamsForPath<TPath, 'DELETE'> },
-  ): Promise<ResponseForPath<TPath, 'DELETE'>>;
-  get<TPath extends ConcreteApiPaths>(
-    path: TPath,
-    options?: { query?: QueryParamsForPath<TPath, 'GET'>; signal?: AbortSignal },
-  ): Promise<ResponseForPath<TPath, 'GET'>>;
-  patch<TPath extends ConcreteApiPaths>(
-    path: TPath,
-    options: {
-      body?: BodyForPath<TPath, 'PATCH'>;
-      query?: QueryParamsForPath<TPath, 'PATCH'>;
-    },
-  ): Promise<ResponseForPath<TPath, 'PATCH'>>;
-  post<TPath extends ConcreteApiPaths>(
-    path: TPath,
-    options: {
-      body?: BodyForPath<TPath, 'POST'>;
-      query?: QueryParamsForPath<TPath, 'POST'>;
-    },
-  ): Promise<ResponseForPath<TPath, 'POST'>>;
-  put<TPath extends ConcreteApiPaths>(
-    path: TPath,
-    options: {
-      body: BodyForPath<TPath, 'PUT'>;
-      query?: QueryParamsForPath<TPath, 'PUT'>;
-    },
-  ): Promise<ResponseForPath<TPath, 'PUT'>>;
+  delete: ApiCall<'DELETE'>;
+  get: ApiCall<'GET'>;
+  patch: ApiCall<'PATCH'>;
+  post: ApiCall<'POST'>;
+  put: ApiCall<'PUT'>;
 }
 
 export type ApiPaths = keyof ApiSchemas & string;
@@ -87,19 +63,48 @@ export type ApiMethods<Path extends ApiPaths> = keyof ApiSchemas[Path] & HttpMet
 
 type MethodShape<Path extends ApiPaths, Method extends ApiMethods<Path>> = ApiSchemas[Path][Method];
 type Field<Shape, Key extends PropertyKey> = Key extends keyof Shape ? Shape[Key] : never;
-type RequiredField<Shape, Key extends PropertyKey> =
-  Shape extends Record<Key, unknown> ? true : false;
+type InputField<Shape, Key extends PropertyKey, Value = Field<Shape, Key>> = [Shape] extends [
+  Record<Key, unknown>,
+]
+  ? { [K in Key]: Value }
+  : { [K in Key]?: Value };
+
+export type PathsForMethod<Method extends HttpMethod> = {
+  [Path in ApiPaths]: Method extends ApiMethods<Path> ? ResolvedPath<Path> : never;
+}[ApiPaths];
+
+export type MethodsForPath<Path extends ApiPath> = ApiMethods<SchemaKeyForPath<Path>>;
+
+type RequestShape<Path extends ApiPath, Method extends HttpMethod> =
+  ApiSchemas[SchemaKeyForPath<Path>] extends Record<Method, infer Shape> ? Shape : never;
+
+export type QueryOption<
+  Path extends ApiPath,
+  Query = Field<RequestShape<Path, 'GET'>, 'query'>,
+> = InputField<RequestShape<Path, 'GET'>, 'query', Query>;
+
+export type RequestOptions<Path extends ApiPath, Method extends HttpMethod> = InputField<
+  RequestShape<Path, Method>,
+  'body'
+> &
+  InputField<RequestShape<Path, Method>, 'query'>;
+
+export type OptionsArgs<Options> =
+  Record<never, never> extends Options ? [options?: Options] : [options: Options];
+
+type ApiCall<Method extends HttpMethod> = <Path extends PathsForMethod<Method>>(
+  path: Path,
+  ...args: OptionsArgs<
+    RequestOptions<Path, Method> &
+      (Method extends 'GET' ? { signal?: AbortSignal } : unknown) &
+      ([Path] extends [`${string}/:${string}`] ? { params: never } : unknown)
+  >
+) => Promise<ResponseForPath<Path, Method>>;
 
 export type ApiHandler<Path extends ApiPaths, Method extends ApiMethods<Path>> = (
-  input: { signal?: AbortSignal } & (RequiredField<MethodShape<Path, Method>, 'params'> extends true
-    ? { params: Field<MethodShape<Path, Method>, 'params'> }
-    : { params?: Field<MethodShape<Path, Method>, 'params'> }) &
-    (RequiredField<MethodShape<Path, Method>, 'query'> extends true
-      ? { query: Field<MethodShape<Path, Method>, 'query'> }
-      : { query?: Field<MethodShape<Path, Method>, 'query'> }) &
-    (RequiredField<MethodShape<Path, Method>, 'body'> extends true
-      ? { body: Field<MethodShape<Path, Method>, 'body'> }
-      : { body?: Field<MethodShape<Path, Method>, 'body'> }),
+  input: { signal?: AbortSignal } & InputField<MethodShape<Path, Method>, 'params'> &
+    InputField<MethodShape<Path, Method>, 'query'> &
+    InputField<MethodShape<Path, Method>, 'body'>,
 ) => Promise<
   Field<MethodShape<Path, Method>, 'response'> extends undefined
     ? void

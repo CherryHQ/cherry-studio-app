@@ -3,10 +3,10 @@ import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type ReactNode, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { remoteChatHref } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
 import { useCloseCoveredSidebar } from '@/frontend/appShell/sidebar';
 import { useUuRemoteAction } from '@/frontend/appShell/uuRemote';
@@ -15,6 +15,7 @@ import {
   useDesktopConnection,
   useDesktopConnectionActions,
 } from '@/frontend/hooks/useDesktopConnections';
+import { useI18n } from '@/frontend/i18n';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -23,7 +24,7 @@ import { desktopConnectionErrorMessage } from '../desktopConnectionError';
 
 export function DeviceConnectionDetailScreen() {
   const { connectionId } = useLocalSearchParams<{ connectionId?: string }>();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const shell = useOptionalNavigationShell();
   const closeCoveredSidebar = useCloseCoveredSidebar();
@@ -171,13 +172,12 @@ export function DeviceConnectionDetailScreen() {
               label={t('settings.deviceConnections.syncGuide.entry')}
               locked={isConfigurationLocked}
               onPress={() =>
-                router.push({
-                  params: {
+                router.push(
+                  destinations.provider.desktop({
                     connectionId: connection.id,
-                    returnTo: `${baseRoute}/${encodeURIComponent(connection.id)}`,
-                  },
-                  pathname: '/settings/provider/desktop-sync',
-                })
+                    returnTo: destinations.deviceReturn(connection.id, baseRoute),
+                  }),
+                )
               }
             />
           ) : null}
@@ -191,12 +191,7 @@ export function DeviceConnectionDetailScreen() {
       <Section>
         <Section.Item
           label={t('settings.deviceConnections.location.scan')}
-          onPress={() =>
-            router.push({
-              params: { connectionId: connection.id },
-              pathname: `${baseRoute}/scan`,
-            })
-          }
+          onPress={() => router.push(destinations.scan({ connectionId: connection.id }, baseRoute))}
         />
       </Section>
 
@@ -214,7 +209,7 @@ export function DeviceConnectionDetailScreen() {
 }
 
 function UuRemoteBindingItem({ connectionId }: { connectionId: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const uuRemote = useBackendModule('uuRemote');
   const remoteDesktop = useUuRemoteAction();
   const binding = useQuery({

@@ -1,9 +1,9 @@
 import { Color, Stack } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { usePaneChrome } from '@/frontend/appShell/layout';
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
+import { useI18n } from '@/frontend/i18n';
 
 import { InlineSelectionToolbar } from './InlineSelectionToolbar';
 import type { SelectionToolbarProps } from './types';
@@ -35,7 +35,7 @@ function NativeSelectionToolbar({
   selectableCount,
 }: SelectionToolbarProps) {
   useHideFloatingDock(true);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const selectionLabel = t(
     allSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll',
   );

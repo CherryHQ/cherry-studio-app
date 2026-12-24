@@ -1,12 +1,12 @@
 import { EffortPicker } from '@cherrystudio/ui/components';
 import { type ReactNode, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import {
   type ChatInputReasoningEffort,
   getChatInputReasoningEffortOption,
 } from '@/frontend/components/Composer/utils/chatInputReasoning';
+import { useI18n } from '@/frontend/i18n';
 
 type ChatInputEffortOverlayProps = {
   children: ReactNode;
@@ -32,13 +32,13 @@ export function ChatInputEffortOverlay({
   reasoningEfforts,
   selectionScope,
 }: ChatInputEffortOverlayProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const options = useMemo(
     () =>
-      reasoningEfforts.map((value) => ({
-        label: t(getChatInputReasoningEffortOption(value)?.labelKey ?? value),
-        value,
-      })),
+      reasoningEfforts.map((value) => {
+        const option = getChatInputReasoningEffortOption(value);
+        return { label: option ? t(option.labelKey) : value, value };
+      }),
     [reasoningEfforts, t],
   );
 

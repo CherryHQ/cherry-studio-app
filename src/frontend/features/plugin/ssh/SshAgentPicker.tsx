@@ -1,9 +1,9 @@
 import { ContentState } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
 import { useAgentsApi } from '@/frontend/hooks/agent';
 import { formatSshTarget } from '@/frontend/hooks/ssh';
+import { useI18n } from '@/frontend/i18n';
 import type { SshProfile } from '@/shared/data/types/ssh';
 
 export function SshAgentPicker({
@@ -19,7 +19,7 @@ export function SshAgentPicker({
   onClosed: () => void;
   onSelect: (agentId: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const agents = useAgentsApi();
   const available = agents.agents.filter((agent) => agent.mode === 'standard');
   return (

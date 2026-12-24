@@ -1,11 +1,11 @@
 import { RecordingControl } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   useComposerHasSendableContent,
   useComposerIsSubmitting,
 } from '@/frontend/components/Composer';
+import { useI18n } from '@/frontend/i18n';
 
 import type { useDictation } from './useDictation';
 
@@ -29,7 +29,7 @@ export function ChatInputPrimaryAction({
   send: ReactNode;
   streaming: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const hasSendableContent = useComposerHasSendableContent();
   const isSubmitting = useComposerIsSubmitting();
   const showsDictation =

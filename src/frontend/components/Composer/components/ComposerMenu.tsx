@@ -3,9 +3,9 @@ import ImagesIcon from '@cherrystudio/app-icons/icons/images';
 import PaperclipIcon from '@cherrystudio/app-icons/icons/paperclip';
 import { Composer, Glyph } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, type RefObject, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type ViewInstance } from 'react-native';
 
+import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { useComposerPresentationActions } from '../context/ComposerProvider';
@@ -46,7 +46,7 @@ export function ComposerMenu({
   onPickFiles,
   triggerRef,
 }: ComposerMenuProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { openCamera, openPhotoLibrary } = useComposerMediaActions();
   const { runInputReplacement } = useComposerPresentationActions();
   const openDocumentPicker = useComposerDocumentPicker();

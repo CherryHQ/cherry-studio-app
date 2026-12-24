@@ -1,9 +1,9 @@
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import { TextChangePreview } from '@/frontend/components/TextChangePreview';
+import { useI18n } from '@/frontend/i18n';
 import { SkillActivationSchema } from '@/shared/data/types/skill';
 
 import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
@@ -13,7 +13,7 @@ import { getBuiltInToolLookupName, isRecord, type ToolPartDetailProps } from './
 /** A load receipt is activity; its instruction body is not a completed user task. */
 export function SkillToolPart(detailProps: ToolPartDetailProps) {
   const { part } = detailProps;
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const output = part.state === 'output-available' && isRecord(part.output) ? part.output : null;
   const toolName = getBuiltInToolLookupName(part);
   if (toolName === 'adapt_skill') return <SkillAdaptationPart {...detailProps} output={output} />;
@@ -46,7 +46,7 @@ function SkillAdaptationPart({
 }: ToolPartDetailProps & {
   output: Record<string, unknown> | null;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (output?.status === 'error')
     return (
       <ContentStack gap="compact" size="fullWidth">
@@ -114,7 +114,7 @@ function SkillManagementPart({
 }: ToolPartDetailProps & {
   output: Record<string, unknown> | null;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (output?.status === 'installed') {
     return (
       <MessagePart.Tool

@@ -1,8 +1,9 @@
 import { Input, TextField } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type TextInputInstance } from 'react-native';
+
+import { useI18n } from '@/frontend/i18n';
 
 import type { useAccountSignInForm } from './useAccountSignInForm';
 
@@ -18,7 +19,7 @@ export function AccountSignInFields({
   /** Submits the password; address entry continues to the deployment instead. */
   onSubmit: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const passwordInput = useRef<TextInputInstance>(null);
   if (!form.server) {
     return (

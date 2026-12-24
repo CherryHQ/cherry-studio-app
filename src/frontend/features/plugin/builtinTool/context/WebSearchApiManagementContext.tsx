@@ -1,6 +1,6 @@
 import { createContext, use } from 'react';
-import type { useTranslation } from 'react-i18next';
 
+import type { Translate } from '@/frontend/i18n';
 import type { WebSearchProviderPreset } from '@/shared/data/presets/webSearchProviders';
 import type {
   WebSearchCapability,
@@ -22,7 +22,7 @@ export type WebSearchApiManagementContextValue = {
     openZhipuApiKeySettings: () => void;
   };
   meta: {
-    t: ReturnType<typeof useTranslation>['t'];
+    t: Translate;
   };
   state: {
     capability: WebSearchCapability;

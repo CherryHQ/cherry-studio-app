@@ -11,9 +11,9 @@ import { Inline } from '@cherrystudio/ui/layout';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import { ThemeMode } from '@/shared/data/preference';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -28,7 +28,7 @@ import { SessionBranchTreeSetting } from './components/SessionBranchTreeSetting'
 const themeModes = [ThemeMode.system, ThemeMode.light, ThemeMode.dark] as const;
 
 export default function AppearanceSettingsScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const router = useRouter();
   const [isLanguagePickerOpen, setIsLanguagePickerOpen] = useState(false);

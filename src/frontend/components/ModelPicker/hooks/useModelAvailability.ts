@@ -1,0 +1,113 @@
+import { useMemo } from 'react';
+
+import { useModels, useProviders } from '@/frontend/hooks/chat';
+import { useCloud } from '@/frontend/hooks/useCloud';
+import {
+  CLOUD_AUTO_MODEL_ID,
+  CLOUD_PROVIDER_ID,
+  cloudModelUnavailable,
+  isCloudModelListed,
+  type CloudModelUse,
+} from '@/shared/contracts/cloud';
+import { isEnterpriseProfile } from '@/shared/data/activeProfile';
+import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
+
+import type { ModelTypeFilter } from '../utils/modelTypeFilter';
+
+type Target = {
+  enabled: boolean;
+  modelType: ModelTypeFilter;
+  cloudUse: CloudModelUse;
+  providerId?: string;
+  id?: UniqueModelId;
+};
+
+// Single selection and browse use the same eligibility rules but keep their own query shapes.
+export function useModelAvailability({ enabled, modelType, providerId, cloudUse, id }: Target) {
+  const target = id && parseUniqueModelId(id);
+  const includeCloud =
+    enabled &&
+    !isEnterpriseProfile() &&
+    (!target || target.providerId === CLOUD_PROVIDER_ID) &&
+    (!providerId || providerId === CLOUD_PROVIDER_ID);
+  const { state: cloud } = useCloud({ enabled: includeCloud });
+  const {
+    isLoading: isModelsLoading,
+    models,
+    modelsQuery,
+    refetch: refetchModels,
+  } = useModels(
+    {
+      enabled: true,
+      ...(modelType === 'image' ? { forPainting: true } : { isSystemSupported: true }),
+      ...(id ? { id } : { providerId }),
+    },
+    { enabled },
+  );
+  const {
+    isLoading: isProvidersLoading,
+    providers: enabledProviders,
+    providersQuery,
+    refetch: refetchProviders,
+  } = useProviders({ enabled: true }, { enabled });
+  const error = modelsQuery.error ?? providersQuery.error;
+  const providers = useMemo(
+    () =>
+      providerId
+        ? enabledProviders.filter((provider) => provider.id === providerId)
+        : enabledProviders,
+    [enabledProviders, providerId],
+  );
+
+  const cloudEnabled =
+    includeCloud && providers.some((provider) => provider.id === CLOUD_PROVIDER_ID);
+  const reason =
+    cloudEnabled && target ? cloudModelUnavailable(cloud, target.modelId, cloudUse) : undefined;
+  const projected = models.some((model) =>
+    id ? model.id === id : model.providerId === CLOUD_PROVIDER_ID,
+  );
+  // A published cloud catalog can briefly precede its persisted projection.
+  // Only wait for a row that is expected in this query.
+  const isCloudCatalogPending =
+    modelType !== 'image' &&
+    cloudEnabled &&
+    cloud.guestCatalog !== 'error' &&
+    cloud.phase !== 'error' &&
+    (cloud.phase === 'loading' ||
+      (cloud.phase === 'signed_out' && cloud.guestCatalog !== 'ready') ||
+      (!projected &&
+        (target
+          ? !reason
+          : isCloudModelListed(cloud, CLOUD_AUTO_MODEL_ID) ||
+            cloud.models.some((model) => isCloudModelListed(cloud, model.id)))));
+  const hasLoadedCatalog =
+    enabled &&
+    !error &&
+    modelsQuery.data !== undefined &&
+    providersQuery.data !== undefined &&
+    !isCloudCatalogPending;
+  const isLoading =
+    enabled && (isModelsLoading || isProvidersLoading || (!error && isCloudCatalogPending));
+  const selectableModels = useMemo(() => {
+    if (!cloudEnabled || !projected) return models;
+    if (id) return reason ? [] : models;
+    return models.filter(
+      (model) =>
+        model.providerId !== CLOUD_PROVIDER_ID ||
+        !cloudModelUnavailable(cloud, model.modelId, cloudUse),
+    );
+  }, [cloud, cloudEnabled, cloudUse, projected, models, id, reason]);
+
+  return {
+    cloud,
+    error,
+    hasLoadedCatalog,
+    isLoading,
+    models,
+    providers,
+    reason,
+    refetchModels,
+    refetchProviders,
+    selectableModels,
+  };
+}

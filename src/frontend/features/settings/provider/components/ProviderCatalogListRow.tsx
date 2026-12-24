@@ -1,9 +1,9 @@
 import { Section, Badge } from '@cherrystudio/ui/components';
 import { memo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
 
 export const ProviderCatalogListRow = memo(function ProviderCatalogListRow({
@@ -13,7 +13,7 @@ export const ProviderCatalogListRow = memo(function ProviderCatalogListRow({
   entry: ProviderCatalogEntry;
   onOpen: (entry: ProviderCatalogEntry) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const accounts = useBackendModule('providers').accounts;
   const supportsSignIn = accounts.getCapabilities(entry).signIn;
 

@@ -1,8 +1,8 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePaneChrome } from '@/frontend/appShell/layout';
+import { useI18n } from '@/frontend/i18n';
 
 import type { HeaderToolbarAction } from '../components/HeaderAction';
 import { HeaderChrome } from '../components/HeaderChrome';
@@ -18,7 +18,7 @@ export function RouteHeader({
   title = '',
   titleElement,
 }: RouteHeaderProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const paneChrome = usePaneChrome();
   const leadingAction = useRouteHeaderLeadingAction(onBack);
   const defaultLeftActions = useMemo<HeaderToolbarAction[]>(

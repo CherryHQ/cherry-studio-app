@@ -1,5 +1,4 @@
-import { useTranslation } from 'react-i18next';
-
+import { useI18n } from '@/frontend/i18n';
 import { ENDPOINT_TYPE } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -7,7 +6,7 @@ import type { useProviderModelAdd } from '../../hooks/useProviderModelAdd';
 import {
   getDefaultProviderModelGroupName,
   getProviderModelAddEndpointOptions,
-  getProviderModelEndpointLabelKey,
+  getProviderModelEndpointLabel,
 } from '../../utils/providerModelAdd';
 import type { ProviderModelLimitField, ProviderModelSettingsValue } from './types';
 
@@ -19,7 +18,7 @@ export function useNewModelSettings(
   add: ReturnType<typeof useProviderModelAdd>,
   provider: Provider,
 ): ProviderModelSettingsValue {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { baseline, formState } = add;
   const disabled = add.isSubmitting || add.isResolving || add.hasLookupError;
   const endpointOptions = [
@@ -71,7 +70,7 @@ export function useNewModelSettings(
       label:
         formState.endpointType === 'auto'
           ? t('settings.provider.models.addEndpointAuto')
-          : t(getProviderModelEndpointLabelKey(formState.endpointType)),
+          : getProviderModelEndpointLabel(formState.endpointType, t),
       options: endpointOptions,
       value: formState.endpointType,
     },

@@ -1,31 +1,28 @@
 import { useToast } from '@cherrystudio/ui/components';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useCallback } from 'react';
 
-import { useShareFiles } from '@/frontend/appShell/sharing';
+import { useFileActions } from '@/frontend/appShell/sharing';
 import { useApiClient } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 
 /** Read complete receipts, never the gallery's four-generation cover summary. */
 export function useSharePaintingBoards() {
   const api = useApiClient();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
-  const { share: shareFiles, isSharing } = useShareFiles();
-  const pending = useRef<AbortController | undefined>(undefined);
-  const [isLoading, setIsLoading] = useState(false);
-  useEffect(() => () => pending.current?.abort(), []);
+  const { share: shareFiles, isSharing } = useFileActions();
+  const { run, isRunning: isLoading } = useAsyncAction();
   const share = useCallback(
     async (boardIds: readonly string[]) => {
-      if (pending.current || !boardIds.length || isSharing) return;
-      const controller = new AbortController();
-      pending.current = controller;
-      setIsLoading(true);
-      try {
+      if (!boardIds.length || isSharing) return;
+      const outcome = await run(async ({ signal }) => {
         const fileIds = new Set<string>();
         for (const id of boardIds) {
           const paintings = await api.get(`/painting-boards/${id}/paintings`, {
-            signal: controller.signal,
+            signal,
           });
+          signal.throwIfAborted();
           const outputs = paintings.flatMap((painting) => painting.files.output);
           if (!outputs.length) {
             toast.show({ label: t('sharing.noBoardImages'), variant: 'danger' });
@@ -33,17 +30,13 @@ export function useSharePaintingBoards() {
           }
           for (const fileId of outputs) fileIds.add(fileId);
         }
-        controller.signal.throwIfAborted();
+        signal.throwIfAborted();
         await shareFiles([...fileIds]);
-      } catch {
-        if (!controller.signal.aborted)
-          toast.show({ label: t('fileViewer.shareFailed'), variant: 'danger' });
-      } finally {
-        if (pending.current === controller) pending.current = undefined;
-        if (!controller.signal.aborted) setIsLoading(false);
-      }
+      });
+      if (outcome.status === 'failed')
+        toast.show({ label: t('fileViewer.shareFailed'), variant: 'danger' });
     },
-    [api, isSharing, shareFiles, t, toast],
+    [api, run, isSharing, shareFiles, t, toast],
   );
   return { share, isSharing: isLoading || isSharing };
 }

@@ -12,6 +12,7 @@ import {
 import { BackHandler } from 'react-native';
 
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
+import type { TextKey } from '@/frontend/i18n';
 
 import { areAllSelected, toggleSelection } from './selection';
 
@@ -21,7 +22,11 @@ import { areAllSelected, toggleSelection } from './selection';
 // generic toolbar stays free of any topic/painting specifics.
 export type SelectionSource = {
   canDeleteSelected?: (ids: readonly string[]) => boolean | Promise<boolean>;
-  copy: { deleteFailed: string; deleteMessage: string; deleteTitle: string };
+  copy: {
+    deleteFailed: TextKey;
+    deleteMessage: 'agent.selection.deleteMessage' | 'library.selection.deleteMessage';
+    deleteTitle: TextKey;
+  };
   deleteSelected: (ids: readonly string[]) => Promise<void>;
   getAllIds: () => readonly string[];
 };

@@ -7,10 +7,10 @@ import {
 import { ContentState, WebSurface } from '@cherrystudio/ui/components';
 import { StateRegion, useDocumentAppearance } from '@cherrystudio/ui/layout';
 import { useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 
 import { useFileDocumentPreviewBridge } from '@/frontend/appShell/filePreview';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { FilePreviewSource } from '@/shared/contracts/file';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -47,14 +47,14 @@ export function FileDocumentPreview({
   onSelection?: (selection: FilePreviewSelection | null) => void;
   bottomInset?: number;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const appearance = useDocumentAppearance(bottomInset);
   const { id: entryId, filename, mediaType, updatedAt } = file.entry;
   const renderMessage: HostMessage = {
     type: 'render',
     captureSelection: Boolean(onSelection),
     source: { id: entryId, name: filename, mediaType, revision: updatedAt },
-    locale: i18n.language,
+    locale,
     ...appearance,
   };
   const webViewRef = useRef<WebView>(null);

@@ -14,11 +14,11 @@ import {
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
 import { usePluginCatalog, usePluginConnections } from '@/frontend/hooks/plugin';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { PluginDisconnectResult } from '@/shared/contracts/plugins';
 import { PluginIdSchema, type PluginId } from '@/shared/data/types/plugin';
@@ -30,13 +30,13 @@ import { useRefreshPluginConnections } from '../useRefreshPluginConnections';
 export function PluginDetailScreen() {
   const { pluginId } = useLocalSearchParams<{ pluginId: string }>();
   const parsed = PluginIdSchema.safeParse(pluginId);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (!parsed.success) return <ContentState.Empty title={t('plugins.notFound')} />;
   return <PluginDetail key={parsed.data} pluginId={parsed.data} />;
 }
 
 function PluginDetail({ pluginId }: { pluginId: PluginId }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { alert } = useAlert();
   const { toast } = useToast();

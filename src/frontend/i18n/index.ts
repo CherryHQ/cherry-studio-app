@@ -1,2 +1,4 @@
-export { default, initI18n, resolveLanguage } from './i18n';
-export { LanguagePreferenceObserver } from './LanguagePreferenceObserver';
+export type { LocaleFormat } from './format';
+export { Trans } from './Trans';
+export type { TextKey, Translate, TranslationKey } from './translation';
+export { useI18n } from './useI18n';

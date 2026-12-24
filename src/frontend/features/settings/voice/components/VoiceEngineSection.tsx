@@ -1,13 +1,13 @@
 import { BottomSheet, Section, useToast } from '@cherrystudio/ui/components';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
 import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
+import { useI18n } from '@/frontend/i18n';
 import {
   VOICE_ENGINE_DEFINITIONS,
   VOICE_ENGINE_PREFERENCE,
@@ -27,7 +27,7 @@ export function VoiceEngineSection({
   effectiveEngine: VoiceEngineId | null;
   children?: ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const voice = useBackendModule('voice');
   const queryClient = useQueryClient();

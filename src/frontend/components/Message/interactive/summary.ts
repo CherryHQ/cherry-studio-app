@@ -73,7 +73,7 @@ export function summarizeCard(card: CardSource, labels: AnswerLabels) {
     const measure = (value: unknown) => {
       const parsed = cardComponents.Metric.props.shape.value.safeParse(value);
       if (!parsed.success) return '';
-      return formatMeasurement(parsed.data, labels.locale);
+      return formatMeasurement(parsed.data, labels.format);
     };
     function lines(value: unknown): string[] {
       if (Array.isArray(value)) return value.flatMap(lines);
@@ -108,7 +108,7 @@ export function summarizeCard(card: CardSource, labels: AnswerLabels) {
           const { label, keys, names, series, options } = parsed.data;
           const at = keys.indexOf(selected);
           if (at < 0) return [];
-          const format = measurementFormatter(labels.locale, options, labels.missing);
+          const format = measurementFormatter(labels.format, options, labels.missing);
           const amounts = series.map((s) => s[at]);
           const rows = names.map((n, i) => join(n, format(amounts[i])));
           const [a, b] = amounts;
@@ -133,7 +133,14 @@ export function summarizeCard(card: CardSource, labels: AnswerLabels) {
         case 'metric':
           return [join(p.label, measure(p.value), p.detail)];
         case 'progress':
-          return [join(p.label, text(p.percent) + '%')];
+          return [
+            join(
+              p.label,
+              typeof p.percent === 'number' && Number.isFinite(p.percent)
+                ? labels.format.percent(p.percent / 100, { maximumSignificantDigits: 15 })
+                : labels.missing,
+            ),
+          ];
         case 'steps':
           return Array.isArray(p.items)
             ? p.items.map((item, i) => String(i + 1) + '. ' + text(item))

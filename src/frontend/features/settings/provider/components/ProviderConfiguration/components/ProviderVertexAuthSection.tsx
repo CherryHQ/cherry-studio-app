@@ -7,8 +7,8 @@ import {
   SheetContent,
 } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderVertexAuth } from '@/frontend/types/providerConfiguration';
 
 import {
@@ -27,7 +27,7 @@ export function ProviderVertexAuthSection({
   auth: ProviderVertexAuth;
   disabled: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [edit, setEdit] = useState<Edit | null>(null);
   const parsed = edit ? parseVertexAuthEdit(auth.config, edit.field, edit.text) : undefined;
   const error = edit?.touched ? parsed?.error : undefined;

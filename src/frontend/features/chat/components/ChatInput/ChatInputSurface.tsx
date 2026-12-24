@@ -1,7 +1,6 @@
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import { Composer, type ComposerInputProps, Glyph } from '@cherrystudio/ui/components';
 import { type ComponentProps, type PropsWithChildren, type ReactNode, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   ComposerEditor,
@@ -11,6 +10,7 @@ import {
   useComposerSubmit,
 } from '@/frontend/components/Composer';
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import type { AgentSessionSnapshot } from '@/shared/contracts/agent';
 
 import { ChatInputPrimaryAction } from '../../voice/ChatInputPrimaryAction';
@@ -107,7 +107,7 @@ function ChatInputLayout({
 }: Omit<ChatInputSurfaceProps, 'dictation'> & {
   renderPrimary?: (send: ReactNode) => ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [submitOnReturn] = usePreference('chat.input.enter_to_send');
   const submit = useComposerSubmit();
   const standaloneStop = useComposerStandaloneStop();

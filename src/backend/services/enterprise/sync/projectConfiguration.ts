@@ -24,6 +24,7 @@ import {
   hasProjectionChanges,
   projectionInsertBatches,
 } from '@/backend/data/services/utils/projectionRows';
+import { mcpServerPaths } from '@/shared/data/api/mcpServerPaths';
 import { MODEL_CAPABILITY, type UniqueModelId } from '@/shared/data/types/model';
 
 import type {
@@ -423,8 +424,8 @@ export async function projectConfiguration(tx: Database, input: ProjectionInput)
       '/providers/page',
       ...providerIds.map((id) => `/providers/${id}`),
       '/models',
-      '/mcp-servers',
-      ...[...serverIds.values(), ...changedServers].map((id) => `/mcp-servers/${id}`),
+      mcpServerPaths.list,
+      ...[...serverIds.values(), ...changedServers].map(mcpServerPaths.detail),
       '/skills',
       '/agents',
       ...(changedSessionIds.size ? ['/agent-sessions'] : []),

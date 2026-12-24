@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
 
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import {
   type AsyncActionContext,
   type AsyncActionMachine,
@@ -87,12 +87,14 @@ export function useAsyncAction<TKind extends string = 'default'>(
 
   useEffect(() => {
     if (!hasBackgroundCancel) return;
-    const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') return;
-      const current = machine.getState();
-      if (current.status === 'running' && shouldCancelOnBackground(current.kind)) {
-        machine.cancel();
-      }
+    const subscription = observeAppLifecycle({
+      onChange: (nextState) => {
+        if (nextState === 'active') return;
+        const current = machine.getState();
+        if (current.status === 'running' && shouldCancelOnBackground(current.kind)) {
+          machine.cancel();
+        }
+      },
     });
     return () => {
       subscription.remove();

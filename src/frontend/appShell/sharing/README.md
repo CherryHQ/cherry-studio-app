@@ -1,7 +1,7 @@
 # Sharing Entry
 
-`useDocumentExport().open` freezes a document and `useShareFiles().share` freezes an ordered file
-collection. `useShareFile` is the single-file entry. Both use `/share`; navigation carries only a
+`useDocumentExport().open` freezes a document and `useFileActions().share` freezes an ordered file
+collection, including a one-element selection. Both use `/share`. Navigation carries only a
 request ID, never content or callbacks. The request admits one panel at a time and expires if its
 route never claims it.
 
@@ -13,7 +13,7 @@ Sharing initializes its watermark from the global setting. Users choose watermar
 settings; sharing panels expose no watermark control. Original bitmap shares use the resolved
 style as well; other original files retain their bytes. Local saving always uses an unwatermarked artifact,
 independently of the share preview. The global preference is unchanged.
-File-library entry points use `useShareFiles({ allowConversion: false })`. The frozen request keeps
+File-library entry points use `useFileActions({ allowConversion: false })`. The frozen request keeps
 that policy, so single files and all-HTML selections expose no format-conversion choices. Sharing
 watermark treatment still applies to bitmap copies.
 

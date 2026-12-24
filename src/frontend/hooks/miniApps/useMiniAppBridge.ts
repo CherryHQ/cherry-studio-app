@@ -1,5 +1,4 @@
 import { useToast, useAlert } from '@cherrystudio/ui/components';
-import * as Clipboard from 'expo-clipboard';
 import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import {
@@ -7,16 +6,16 @@ import {
   launchImageLibraryAsync,
   UIImagePickerPreferredAssetRepresentationMode,
 } from 'expo-image-picker';
-import { useIsFocused } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 
 import { formatMiniAppPermissionLabel } from '@/frontend/components/MiniApp/permissionLabels';
 import { useBackendModule } from '@/frontend/data';
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
+import { readClipboard, useClipboard } from '@/frontend/hooks/useClipboard';
+import { usePageVisibility } from '@/frontend/hooks/usePageVisibility';
+import { useI18n } from '@/frontend/i18n';
 import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApp';
 import { filenameExtension } from '@/shared/data/types/file';
 import {
@@ -53,20 +52,19 @@ export function useMiniAppBridge({
   dockInset?: number;
 }) {
   const miniApps = useBackendModule('miniApps');
+  const copyToClipboard = useClipboard();
   const { toast } = useToast();
   const { alert } = useAlert();
   const cameraAccess = useCameraAccess();
   const picker = useRef<AbortController | null>(null);
   const routeController = useRef(new AbortController());
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   const webViewRef = useRef<WebView>(null);
-  const isFocused = useIsFocused();
-  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+  const { isFocused, isVisible } = usePageVisibility();
   const [generation, setGeneration] = useState(1);
   const generationRef = useRef(generation);
   const sessionControllerRef = useRef<AbortController>(new AbortController());
-  const isVisible = appActive && isFocused;
   const visibleRef = useRef(isVisible);
   const [runtimeError, setRuntimeError] = useState<MiniAppRuntimeError | null>(null);
 
@@ -169,16 +167,6 @@ export function useMiniAppBridge({
       payload: { dockInset },
     });
   }, [dockInset, sendToWebView]);
-
-  // Track app foreground state separately so keep-alive tab blur and backgrounding both pause the session.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      setAppActive(state === 'active');
-    });
-    return () => {
-      sub.remove();
-    };
-  }, []);
 
   // Session visibility lifecycle: losing focus or backgrounding aborts only this session's in-flight calls.
   useEffect(() => {
@@ -299,9 +287,10 @@ export function useMiniAppBridge({
             chunk,
           });
         },
-        readClipboard: () => Clipboard.getStringAsync(),
+        readClipboard,
         writeClipboard: async (text) => {
-          await Clipboard.setStringAsync(text);
+          const result = await copyToClipboard(text);
+          if (result.status === 'failed') throw result.error;
         },
         showNotification: async ({ title, body }) => {
           toast.show({
@@ -350,7 +339,7 @@ export function useMiniAppBridge({
           });
         });
     },
-    [appId, miniApps, sendToWebView, t, toast, alert, pickMedia],
+    [appId, copyToClipboard, miniApps, sendToWebView, t, toast, alert, pickMedia],
   );
 
   const [reloadInsets, setReloadInsets] = useState(() => ({ top: topInset, dock: dockInset }));

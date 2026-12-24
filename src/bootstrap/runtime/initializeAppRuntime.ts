@@ -1,7 +1,7 @@
 import { applyTheme } from '@cherrystudio/ui/utils';
 
 import type { BackendServices } from '@/bootstrap/composition/createBackendServices';
-import i18n, { initI18n } from '@/frontend/i18n';
+import i18n, { initI18n } from '@/frontend/i18n/runtime';
 import { measureStartupStage, startStartupStage } from '@/shared/core/logger/startupDiagnostics';
 
 const bootPreferenceKeys = {

@@ -9,11 +9,11 @@ import {
   Typography,
 } from '@cherrystudio/ui/components';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 
 import { formatStorageSize, useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
+import { useI18n } from '@/frontend/i18n';
 import {
   BackupError,
   type CloudBackupEntry,
@@ -33,7 +33,7 @@ export function CloudBackupListSection({
   revision,
   disabled,
 }: CloudBackupListSectionProps) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const report = useBackupErrorReporter();
@@ -57,7 +57,7 @@ export function CloudBackupListSection({
 
   if (revision === null) return null;
 
-  const dateFormatter = new Intl.DateTimeFormat(i18n.language, {
+  const dateFormatter = format.dateFormatter({
     dateStyle: 'medium',
     timeStyle: 'short',
   });
@@ -139,8 +139,7 @@ export function CloudBackupListSection({
       ) : (
         entries.map((entry) => {
           const displayName = formatEntryTitle(entry);
-          const sizeLabel =
-            entry.size !== null ? formatStorageSize(entry.size, t, i18n.language) : null;
+          const sizeLabel = entry.size !== null ? formatStorageSize(entry.size, t, format) : null;
 
           return (
             <Section.Item

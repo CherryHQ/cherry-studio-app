@@ -2,11 +2,11 @@ import { BottomSheet, Button, ContentState, FileTree } from '@cherrystudio/ui/co
 import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useIsFocused } from 'expo-router';
 import { memo, type ReactNode, type RefObject, useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { ViewInstance } from 'react-native';
 
 import { useOpenFileEntry, FileEntryIcon } from '@/frontend/components/FileEntryPreview';
 import { useFileEntryPages } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import { useCreateFileFolder } from './useCreateFileFolder';
@@ -68,7 +68,7 @@ export function FileWorkspaceFolderSheet({
   testID = 'file-workspace-sheet',
   title,
 }: FileWorkspaceFolderSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const focused = useIsFocused();
   const isSheetOpen = open && focused;
   const { requestCreate, isCreating } = useCreateFileFolder(null);
@@ -234,7 +234,7 @@ const WorkspaceOptionRow = memo(function WorkspaceOptionRow({
   onToggle: (id: string) => void;
   selectedId: string | null;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const id = folder?.id ?? null;
   const name = folder?.name ?? t('workspace.none');
   const selected = selectedId === id;
@@ -290,7 +290,7 @@ function WorkspaceFolderFiles({
   hasChildFolders: boolean;
   onOpenPreview?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { openFileEntry } = useOpenFileEntry();
   const query = useFileEntryPages({ folderId, enabled });
 

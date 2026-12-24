@@ -34,6 +34,7 @@ it already exists. For a user action that crosses layers, start with
 | Built-in browser plugin authorization and grant renewal | `BrowserPluginAuthorizationRuntime` in `src/backend/services/builtInMcp/authorization` |
 | Built-in authorization attempt and renewal cancellation | `createPluginAuthorizationLifetime` in `src/backend/services/builtInMcp/authorization/pluginAuthorization.ts`; each provider owns its pending state and grant cleanup |
 | Official cloud sign-in, its region and the region's product addresses | Accounts Portal SDK `createCherryAccount`, composed in `bootstrap/profile/installationAccount` and exposed through `AccountRuntime` |
+| Remote MCP edits from settings and Agent tools | `createMcpServerMutations` in `src/backend/services/mcp/mcpServerMutations.ts` coordinates persistence and connection cleanup. OAuth and edits use `publishMcpServerChange` with `mcpServerPaths` from `src/shared/data/api/mcpServerPaths.ts`. |
 | OAuth discovery, registration, code exchange, refresh | MCP SDK functions over `createFetchBridge`, as in `src/backend/services/mcp/McpOAuthRuntime.ts` |
 | Google Cloud service-account signing and token exchange | `VertexAuthClient` in `src/backend/services/providers/vertex`, shared by model discovery and the pi-durable model resolver |
 | Vertex service-account field validation | `VertexAuthFieldsSchema` in `src/shared/utils/vertexAuth.ts`, shared by provider settings and backend configuration checks |
@@ -41,6 +42,7 @@ it already exists. For a user action that crosses layers, start with
 | SHA-256 of bytes or text | `sha256Hex`, `sha256HexOfText` in `src/shared/utils/sha256.ts`; `sha256HexChunks` incrementally hashes package bytes while yielding to the runtime |
 | Model and request failure reasons | `classifyAiFailureReason` in `src/shared/utils/aiFailure.ts` |
 | Provider failure facts | `normalizeAiError` in `src/backend/ai/normalizeAiError.ts`; `piModelError.ts` adapts Pi terminal messages for turn projection and diagnostics |
+| One-shot text generation and language usage outside a conversation | `createWorkflowLanguage` in `src/backend/ai/createWorkflowLanguage.ts` binds the runtime lazily. Use its text generator for workflow calls and its usage callbacks for model checks and diagnostics. |
 | AI invocation usage attribution and credential snapshot | `AiUsageCaptureContext` in the shared AI usage-record types |
 | Provider diagnostic metadata for traces and feedback | `src/shared/utils/providerDiagnostics.ts` projects bounded protocol fields, message roles and Cherry Cloud request IDs |
 | Inline bytes of MCP content blocks | `readMcpBinaryBlock` in `src/shared/contracts/mcpContent.ts` |

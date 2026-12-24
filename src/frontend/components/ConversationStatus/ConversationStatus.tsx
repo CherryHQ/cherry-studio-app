@@ -1,12 +1,12 @@
 import { Button, RecoveryNotice } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import type { Availability } from '@/frontend/appShell/conversation';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 
 type DisabledReason = Extract<Availability, { state: 'disabled' }>['reason'];
 
 type DisabledReasonSpec = {
-  readonly messageKey: string;
+  readonly messageKey: TextKey;
   readonly allowDeviceSettings?: true;
   readonly allowReconnect?: true;
   readonly allowRepair?: true;
@@ -93,7 +93,7 @@ export function ConversationStatus({
   onOpenDeviceSettings?: () => void;
   onReconnect?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (availability.state === 'enabled') return null;
   const spec = getDisabledReasonSpec(availability.reason);
   const { showOpenDeviceSettings, showReconnect, showRepair } = resolveConversationStatusActions(

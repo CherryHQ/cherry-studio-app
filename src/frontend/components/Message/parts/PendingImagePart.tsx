@@ -1,5 +1,6 @@
 import { ImageGenerationLoader, GenerationFrame } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 /**
  * Holds a generating image's requested shape at full message width with the
@@ -12,7 +13,7 @@ export function PendingImagePart({
   aspectRatio: number;
   testID?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <GenerationFrame aspectRatio={aspectRatio}>
       {(size) => (

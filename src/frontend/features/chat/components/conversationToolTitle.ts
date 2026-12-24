@@ -1,9 +1,8 @@
-import type { TFunction } from 'i18next';
-
 import { getBuiltInToolDisplay } from '@/frontend/components/Message';
+import type { Translate, TextKey } from '@/frontend/i18n';
 
 // Exact names used by desktop runtimes. These are display labels only.
-const titleKeys = new Map<string, string>([
+const titleKeys = new Map<string, TextKey>([
   ['read', 'chat.builtinTool.file.read'],
   ['Read', 'chat.builtinTool.file.read'],
   ['write', 'chat.builtinTool.file.write'],
@@ -49,7 +48,7 @@ const titleKeys = new Map<string, string>([
   ['tool_exec', 'chat.metaToolExec.title'],
 ]);
 
-export function getConversationToolTitle(name: string | undefined, t: TFunction): string {
+export function getConversationToolTitle(name: string | undefined, t: Translate): string {
   if (!name) return t('remoteAgent.details');
   const titleKey = titleKeys.get(name) ?? getBuiltInToolDisplay(name)?.titleKey;
   // Preserve custom/MCP identities; do not strip namespaces or guess from a matching suffix.
