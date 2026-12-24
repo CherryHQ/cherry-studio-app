@@ -53,7 +53,7 @@ export const pageResult = z.discriminatedUnion('kind', [
       )
       .max(64),
   }),
-  z.object({ kind: z.enum(['changed', 'login', 'manual', 'stale', 'busy']) }),
+  z.object({ kind: z.enum(['changed', 'login', 'manual', 'stale']) }),
 ]);
 
 /**
@@ -71,7 +71,7 @@ export function pageScript(
   return `(() => {
     const {origin,command,revision,viewport}=${input};
     if (location.origin !== origin) return {kind:'stale'};
-    if (!document.body) return {kind:'busy'};
+    if (!document.body) return {loading:true};
     const visible = el => {
       const box=el.getBoundingClientRect();
       return box.height>0 && box.width>0 && box.bottom>0 && box.top<innerHeight &&

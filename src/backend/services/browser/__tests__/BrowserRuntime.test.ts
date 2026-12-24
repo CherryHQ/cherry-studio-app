@@ -109,6 +109,18 @@ test('only explicit clearing of an idle profile removes data and blocks concurre
   await runtime.open({ ...scope, turnId: 'later' }, site);
 });
 
+test('opening a redirect waits locally for the document without reopening the site', async () => {
+  const { driver, open } = fixture();
+  const empty = runInNewContext(pageScript(site, { action: 'read' }, 'initial'), {
+    location: { origin: site },
+    document: { body: null },
+  });
+  driver.evaluate.mockResolvedValueOnce(JSON.stringify(empty));
+  await expect(open()).resolves.toMatchObject({ kind: 'page', text: 'Example' });
+  expect(driver.open).toHaveBeenCalledTimes(1);
+  expect(driver.evaluate).toHaveBeenCalledTimes(2);
+});
+
 test('sign-in never reads the other origin and waits for an explicit return at each private step', async () => {
   const { runtime, driver, open, control } = fixture();
   driver.evaluate
