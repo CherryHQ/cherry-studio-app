@@ -1,9 +1,7 @@
 import type { DiagnosticFeedbackFeature } from '@/shared/contracts/diagnostics';
-import {
-  parseMiniAppDockTabId,
-  toMiniAppDockTabId,
-  type NavigationDockPinId,
-  type NavigationPinTabId,
+import type {
+  NavigationDockPinId,
+  NavigationPinTabId,
 } from '@/shared/data/preference/preferenceSchema';
 
 export type StaticNavTabId = 'chat' | NavigationPinTabId | 'more';
@@ -11,20 +9,6 @@ export type StaticNavDestinationId = StaticNavTabId | 'settings';
 export type NavTabId = 'chat' | NavigationDockPinId | 'more';
 export type NavDestinationId = NavTabId | 'settings';
 export type MoreModuleId = Exclude<NavigationPinTabId, 'agents'>;
-
-export const MINI_APP_PINNED_PATH_PREFIX = '/mini-apps/pinned/';
-
-export function parsePinnedMiniAppPathname(pathname: string): string | null {
-  if (!pathname.startsWith(MINI_APP_PINNED_PATH_PREFIX)) return null;
-  const segment = pathname.slice(MINI_APP_PINNED_PATH_PREFIX.length);
-  if (!segment || segment.includes('/')) return null;
-  try {
-    const decoded = decodeURIComponent(segment);
-    return parseMiniAppDockTabId(toMiniAppDockTabId(decoded));
-  } catch {
-    return null;
-  }
-}
 
 export type SidebarNavDestination =
   | 'agents'
@@ -50,8 +34,8 @@ export type NavRouteSpec = {
 };
 
 /**
- * Single source of truth for top-level destinations in the drawer shell:
- * route names, hrefs, path prefixes, dock root detection, sidebar highlight mapping, and titles.
+ * Declaration order sets the static screen order on both platforms.
+ * Settings belongs to the drawer. Individual MiniApp pins reuse the MiniApps screen.
  */
 export const NAV_ROUTE_MANIFEST = {
   chat: {
@@ -160,18 +144,15 @@ export const NAV_DESTINATION_IDS = Object.keys(
   NAV_ROUTE_MANIFEST,
 ) as readonly StaticNavDestinationId[];
 
-export function getNavHref(id: NavDestinationId): string {
-  const appId = parseMiniAppDockTabId(id);
-  if (appId) return `${MINI_APP_PINNED_PATH_PREFIX}${encodeURIComponent(appId)}`;
-  return NAV_ROUTE_MANIFEST[id as StaticNavDestinationId].href;
-}
-
-export function getNavTitleKey(id: NavDestinationId): string {
-  if (parseMiniAppDockTabId(id)) return 'miniApps.title';
-  return NAV_ROUTE_MANIFEST[id as StaticNavDestinationId].titleKey;
-}
-
-export function getNavStackRoute(id: NavDestinationId): string {
-  if (parseMiniAppDockTabId(id)) return 'mini-apps';
-  return NAV_ROUTE_MANIFEST[id as StaticNavDestinationId].stackRoute;
-}
+const MAIN_TAB_IDS: readonly StaticNavTabId[] = NAV_DESTINATION_IDS.filter(
+  (id) => id !== 'settings',
+);
+export const MAIN_TAB_ROUTES = Object.freeze(
+  MAIN_TAB_IDS.map((id) => NAV_ROUTE_MANIFEST[id].stackRoute),
+);
+export const WIDE_RAIL_DESTINATIONS: readonly ('chat' | NavigationPinTabId)[] = MAIN_TAB_IDS.filter(
+  (id) => id !== 'more',
+);
+export const MORE_MODULE_IDS: readonly MoreModuleId[] = WIDE_RAIL_DESTINATIONS.filter(
+  (id) => id !== 'chat' && id !== 'agents',
+);
