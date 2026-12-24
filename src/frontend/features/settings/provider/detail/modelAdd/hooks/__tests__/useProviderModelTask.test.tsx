@@ -17,8 +17,8 @@ jest.mock('expo-router', () => ({
 jest.mock('../../../../hooks/useProviderSetup', () => ({
   useProviderSetup: () => ({ completeSetup: mockCompleteSetup }),
 }));
-jest.mock('../../../../apiService', () => ({
-  useProviderApiServiceSheetClose: () => ({
+jest.mock('@/frontend/components/ProviderConfiguration/editing', () => ({
+  useProviderEditGuard: () => ({
     allowNavigation: mockAllowNavigation,
     closeWithoutPrompt: jest.fn(),
     requestClose: jest.fn(),

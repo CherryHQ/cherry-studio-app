@@ -2,9 +2,9 @@ import { type Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { destinations } from '@/frontend/appShell/navigation/destinations';
+import { useProviderEditGuard } from '@/frontend/components/ProviderConfiguration/editing';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 
-import { useProviderApiServiceSheetClose } from '../../../apiService';
 import { useProviderSetup } from '../../../hooks/useProviderSetup';
 import type { ProviderModelTaskProps } from '../types';
 
@@ -25,7 +25,7 @@ export function useProviderModelTask({
   const { completeSetup } = useProviderSetup();
   const [hasSavedModels, setHasSavedModels] = useState(false);
   const { isRunning: isEnabling, run, getState, isActive } = useAsyncAction();
-  const { allowNavigation, closeWithoutPrompt, requestClose } = useProviderApiServiceSheetClose({
+  const { allowNavigation, closeWithoutPrompt, requestClose } = useProviderEditGuard({
     hasUnsavedChanges: hasUnsavedChanges && !hasSavedModels,
     isSaving: isSaving || isEnabling,
   });

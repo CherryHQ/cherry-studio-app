@@ -1,5 +1,6 @@
 import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 
+import { detectClipboardApiKeyCandidate } from '@/frontend/components/ProviderConfiguration/editing/utils/providerApiServiceApiKeys';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { ModelPullError } from '@/shared/contracts/models';
 import { ProviderSetupError } from '@/shared/contracts/providers';
@@ -10,7 +11,6 @@ import {
   type Provider,
 } from '@/shared/data/types/provider';
 
-import { detectClipboardApiKeyCandidate } from '../../apiService/utils/providerApiServiceApiKeys';
 import { getRemovableModelIds } from '../../models/utils/providerModelPullPreview';
 import {
   classifyAutoSyncPullError,

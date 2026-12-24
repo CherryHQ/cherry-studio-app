@@ -140,7 +140,7 @@ jest.mock('@/frontend/data', () => ({
 jest.mock('@/frontend/data/hooks/useDataApi', () => ({
   useMutation: () => ({ trigger: mockPatch }),
 }));
-jest.mock('../../components/ProviderConfiguration', () => ({
+jest.mock('@/frontend/components/ProviderConfiguration', () => ({
   useSavedProviderConfiguration: () => mockSaved(),
 }));
 jest.mock('@/frontend/components/Policy', () => ({
@@ -151,13 +151,13 @@ jest.mock('@/frontend/utils/openExternalUrl', () => ({
   openAuthBrowserSession: () => mockOpenAuth(),
 }));
 jest.mock(
-  '../../components/ProviderConfiguration/components/ProviderConnectionTestSection',
+  '@/frontend/components/ProviderConfiguration/components/ProviderConnectionTestSection',
   () => ({
     ProviderConnectionTestSection: () =>
       jest.requireActual('react').createElement('ConnectionTest'),
   }),
 );
-jest.mock('../../components/ProviderConfiguration/components/ProviderIdentitySection', () => ({
+jest.mock('@/frontend/components/ProviderConfiguration/components/ProviderIdentitySection', () => ({
   ProviderIdentitySection: () => jest.requireActual('react').createElement('ProviderIdentity'),
 }));
 jest.mock('../components/DeepseekSafetySetting', () => ({

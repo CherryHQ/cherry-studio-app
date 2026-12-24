@@ -96,7 +96,7 @@ jest.mock('../ChatInputSsh', () => ({
   ChatInputSshSheet: (props: object) =>
     jest.requireActual('react').createElement('SshSheet', props),
 }));
-jest.mock('../FilePickerBottomSheet', () => ({
+jest.mock('../../../ChatToolsMenu/components/FilePickerBottomSheet', () => ({
   FilePickerBottomSheet: (props: object) =>
     jest.requireActual('react').createElement('FilePickerSheet', props),
 }));

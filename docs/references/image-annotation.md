@@ -28,7 +28,7 @@ changes to `packages/universal`, and no new native dependency (reuses installed
 | Strict Zod input contract & animated/vector exclusion (`canEditFileImage`) | `src/shared/contracts/fileImageEdit.ts` | `zod`, `@cherrystudio/ui/image-annotations` |
 | Full-resolution CPU Skia raster baking (transform + crop + mosaic + vector + text) | `src/backend/services/file/imageEditing/renderEditedImage.ts` | `@shopify/react-native-skia`, `expo-file-system`, `@cherrystudio/ui/image-annotations` |
 | Managed-file derivative creation without mutating original bytes | `src/backend/services/file/imageEditing/index.ts` | Existing file storage boundary |
-| Composer attachment & library edit handoff (`Edit` / `Annotate` in `FileImageViewer`) | `src/frontend/features/files/components/FileImageViewer.tsx`, `useFileImageEdit.ts`, `src/frontend/utils/imageEditorLabels.ts` | Existing `imageEditRequestId` lease & `replacePreviewImage` |
+| Composer attachment & library edit handoff (`Edit` / `Annotate` in `FileImageViewer`) | `src/frontend/features/files/components/FileImageViewer/index.tsx`, `useFileImageEdit.ts`, `src/frontend/utils/imageEditorLabels.ts` | Existing `imageEditRequestId` lease & `replacePreviewImage` |
 
 ### Non-Goals & Preserved Invariants
 

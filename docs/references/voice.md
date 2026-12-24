@@ -33,9 +33,9 @@ content, and stop while a reply streams. Dictation off or an unavailable system 
 the send action. An offline engine waiting for a model keeps an actionable voice entry that explains
 where to download it.
 
-[ChatInputSurface](../../src/frontend/features/chat/components/ChatInput/ChatInputSurface.tsx)
+[ChatInputSurface](../../src/frontend/features/chat/components/ChatInput/ChatInputSurface/index.tsx)
 keeps the editor mounted and opens a separate full-screen
-[dictation overlay](../../src/frontend/features/chat/voice/DictationVoiceOverlay.tsx).
+[dictation overlay](../../src/frontend/features/chat/voice/DictationVoiceOverlay/index.tsx).
 The overlay shows the draft transcript, elapsed time, cancel and finish controls. Finish is available
 only while listening. During transcription the timer stops and the finish action shows progress.
 Cancel discards the recording's contribution to the draft, including while a final result is

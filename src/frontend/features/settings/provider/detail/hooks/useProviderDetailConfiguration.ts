@@ -1,6 +1,16 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
+import { useSavedProviderConfiguration } from '@/frontend/components/ProviderConfiguration';
+import {
+  normalizeApiKeyEntries,
+  getEffectiveAuthConfig,
+  shouldShowApiKeys,
+  getPrimaryEndpoint,
+  getProviderPrimaryBaseUrl,
+  buildProviderPrimaryBaseUrlUpdates,
+} from '@/frontend/components/ProviderConfiguration/editing';
+import { resolveProviderConfigurationEndpointTypes } from '@/frontend/components/ProviderConfiguration/validation';
 import { useBackendModule } from '@/frontend/data';
 import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
 import { useUpdateProvider } from '@/frontend/data/providers/useCatalogMutations';
@@ -13,18 +23,6 @@ import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import type { UpdateProviderInput } from '@/shared/data/api/schemas/providers';
 import type { ApiKeyEntry, AuthConfig, Provider } from '@/shared/data/types/provider';
 
-import { normalizeApiKeyEntries } from '../../apiService/utils/providerApiServiceApiKeys';
-import {
-  getEffectiveAuthConfig,
-  shouldShowApiKeys,
-} from '../../apiService/utils/providerApiServiceAuth';
-import {
-  getPrimaryEndpoint,
-  getProviderPrimaryBaseUrl,
-} from '../../apiService/utils/providerApiServiceEndpointRules';
-import { buildProviderPrimaryBaseUrlUpdates } from '../../apiService/utils/providerApiServiceSave';
-import { useSavedProviderConfiguration } from '../../components/ProviderConfiguration';
-import { resolveProviderConfigurationEndpointTypes } from '../../components/ProviderConfiguration/utils/providerConfigurationValues';
 import { isProviderConfigurationReady } from '../utils/providerDetailAutoSync';
 
 /** Preview an uninstalled preset without writing until the first setup action. */

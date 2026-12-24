@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 import { createUniqueModelId } from '@/shared/data/types/model';
 
-import { useModelSettingsSelectedModels } from '../ModelSettingsScreen';
+import { useModelSettingsSelectedModels } from '..';
 
 const mockProvider = { id: CLOUD_PROVIDER_ID, isEnabled: true, name: 'CherryAI' };
 const mockProviders = [mockProvider];
@@ -45,7 +45,7 @@ jest.mock('@/frontend/appShell/navigation', () => ({}));
 jest.mock('@/frontend/components/Avatar', () => ({}));
 jest.mock('@/frontend/components/Policy', () => ({ withResourcePolicy: (view: unknown) => view }));
 jest.mock('@/frontend/data/hooks', () => ({}));
-jest.mock('../../components/SettingsScrollPage', () => ({}));
+jest.mock('@/frontend/components/SettingsScrollPage', () => ({}));
 jest.mock('@/frontend/components/ModelPicker', () => ({
   MODEL_SETTING_KINDS: ['default', 'translate', 'painting', 'naming'],
   useSelectedModelItem: jest.requireActual(

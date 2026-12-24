@@ -198,5 +198,5 @@ coverage against the assigned desktop/mobile instances.
   [export dependencies](../../../src/backend/services/documentExport/createDocumentExportDependencies.ts),
   [sharing](../../../src/frontend/features/chat/share/README.md).
 - Remote frontend path: [source boundary](../../../src/frontend/appShell/conversation/ConversationSourceBoundary/index.tsx),
-  [remote screen](../../../src/frontend/features/chat/remote/RemoteChatScreen.tsx),
+  [remote screen](../../../src/frontend/features/chat/remote/conversation/index.tsx),
   [shared sidebar](../../../src/frontend/appShell/sidebar/components/SidebarConversationList/index.tsx).

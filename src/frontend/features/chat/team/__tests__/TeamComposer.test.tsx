@@ -40,7 +40,7 @@ jest.mock('@/frontend/components/Composer', () => ({
   useComposerState: () => ({ draft: mockDraft }),
   useComposerActions: () => ({ setDraft: mockSetDraft }),
 }));
-jest.mock('../../components/ChatInput', () => ({ ChatInputSurface: () => null }));
+jest.mock('../../components/ChatInput/ChatInputSurface', () => ({ ChatInputSurface: () => null }));
 
 beforeEach(() => {
   mockDraft = 'hello';

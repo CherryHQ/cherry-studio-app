@@ -1,6 +1,6 @@
 # Local Storage Management
 
-The [Data settings section](../../../src/frontend/features/settings/data/LocalStorageSection.tsx)
+The [Data settings section](../../../src/frontend/features/settings/data/LocalStorageSection/index.tsx)
 reads [`Backend.storage`](../../../src/shared/contracts/storage/index.ts) on entry, on return from
 another screen and after cleanup. Its total covers the categories below. It excludes unmeasured
 app and operating system data. A failed directory read during inspection offers a retry.

@@ -15,9 +15,9 @@ import type { AgentMode } from '@/shared/data/types/agent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
+import { ChatInput } from '..';
 import type { ChatSubscriptionModelChoice } from '../../../chatSubscriptionRecovery';
 import { createQuoteMention, readQuoteMentions } from '../../../quotes/quoteMentions';
-import { ChatInput } from '../ChatInput';
 import { ChatInputSshSheet } from '../components/ChatInputSsh';
 import { createPluginMentionUrl } from '../utils/pluginMentions';
 import { createSelectionMention } from '../utils/selectionMentions';

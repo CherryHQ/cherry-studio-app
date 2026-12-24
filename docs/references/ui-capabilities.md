@@ -65,8 +65,8 @@ rounded corners for compact layouts and forms. Use `variant="destructive"` for d
 `RadioGroup` needs `options` when the value can be absent or deselected. With
 `allowDeselect`, pressing the selected item calls `onValueChange(undefined)`.
 
-For product lists, compare [a catalog](../../src/frontend/features/marketplace/components/MarketplaceList.tsx)
-and [a directory](../../src/frontend/features/settings/provider/ProviderListScreen.tsx).
+For product lists, compare [a catalog](../../src/frontend/features/marketplace/components/MarketplaceList/index.tsx)
+and [a directory](../../src/frontend/features/settings/provider/index.tsx).
 Use the app's `InlineSearch` for screen-level search. In a drawer use `Drawer.Button` so dragging
 can cancel the tap. For [custom rows](../../src/frontend/components/FileEntryPreview/FileEntryImage/index.tsx),
 keep hit testing on the outer target and scale the content. Keep gesture-specific targets where

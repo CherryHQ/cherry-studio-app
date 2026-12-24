@@ -1,10 +1,9 @@
 import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 
+import { isVertexAuthConfigured } from '@/frontend/components/ProviderConfiguration/validation';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { ModelPullError } from '@/shared/contracts/models';
 import { ProviderSetupError } from '@/shared/contracts/providers';
-
-import { isVertexAuthConfigured } from '../../components/ProviderConfiguration/utils/providerVertexAuth';
 
 /** Cooldown for passive background model-list checks per provider (bypassed on credential change). */
 export const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000;

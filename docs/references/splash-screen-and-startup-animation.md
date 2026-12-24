@@ -87,6 +87,6 @@ splash dismissal in preview or production builds on both platforms.[^expo-api] [
 - [`app.json`](../../app.json)
 - [`src/app/_layout.tsx`](../../src/app/_layout.tsx)
 - [`src/frontend/appShell/startup`](../../src/frontend/appShell/startup)
-- [`src/frontend/features/chat/ChatScreen.tsx`](../../src/frontend/features/chat/ChatScreen.tsx)
+- [`src/frontend/features/chat/index.tsx`](../../src/frontend/features/chat/index.tsx)
 - [`src/bootstrap/components/AppBootstrapProvider/index.tsx`](../../src/bootstrap/components/AppBootstrapProvider/index.tsx)
 - [`packages/ui/src/components/first-use/mark`](../../packages/ui/src/components/first-use/mark)

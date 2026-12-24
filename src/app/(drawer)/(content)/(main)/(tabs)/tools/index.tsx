@@ -1,1 +1,1 @@
-export { BuiltinToolListScreen as default } from '@/frontend/features/plugin/builtinTool';
+export { BuiltinToolListScreen as default } from '@/frontend/features/plugin/toolSettings';

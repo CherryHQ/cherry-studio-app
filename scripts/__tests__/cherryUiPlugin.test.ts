@@ -744,7 +744,7 @@ const tokenEnforcementCode =
 
 const animatedLayoutOwnershipCases = [
   ['src/frontend/appShell/sidebar/components/SidebarSessionBranch.tsx', 1],
-  ['src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer.tsx', 1],
+  ['src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer/index.tsx', 1],
   ['packages/ui/src/layout/keyboard-spacer.tsx', 0],
   ['packages/ui/src/layout/page-container.tsx', 1],
   ['packages/ui/src/components/composer/components/composer-editor.tsx', 0],
@@ -797,8 +797,8 @@ const blockedProductPackages = [
 const productLists = ['Catalog', 'DirectoryList', 'Gallery'];
 const listFiles = [
   'src/frontend/components/ArtifactPreview/components/ArtifactImagePages/index.tsx',
-  'src/frontend/features/drawings/components/PaintingTemplateStrip.tsx',
-  'src/frontend/features/paintings/components/PaintingImageSelection.tsx',
+  'src/frontend/features/drawings/components/PaintingTemplateStrip/index.tsx',
+  'src/frontend/features/paintings/components/PaintingImageSelection/index.tsx',
 ];
 const touchables = ['TouchableOpacity', 'TouchableHighlight', 'TouchableWithoutFeedback'];
 const uiPackageAllowedAdapters = [
@@ -903,7 +903,7 @@ beforeAll(() => {
   );
   for (const filePath of [
     'src/backend/services/file/preview/index.ts',
-    'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
+    'src/frontend/features/paintings/components/PaintingFocusCanvas/index.tsx',
   ]) {
     registerConfigCase(
       filePath,
@@ -915,7 +915,7 @@ beforeAll(() => {
   registerConfigCase('src/backend/services/file/preview/index.ts', previewDecoderCode);
   registerConfigCase('src/backend/services/file/storage/index.ts', previewDecoderCode);
   registerConfigCase(
-    'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
+    'src/frontend/features/paintings/components/PaintingFocusCanvas/index.tsx',
     "import { useImage, type ImageRef } from 'expo-image'; export { useImage, type ImageRef };",
   );
   for (const [file, source, name] of uiPackageAllowedAdapters) {
@@ -958,7 +958,7 @@ beforeAll(() => {
   }
   for (const [source, name] of allowedFieldTypes) {
     registerConfigCase(
-      'src/frontend/features/settings/profile/ProfileSettingsScreen.tsx',
+      'src/frontend/features/settings/profile/index.tsx',
       `import type { ${name} } from '${source}'; export type { ${name} };`,
     );
   }
@@ -1128,7 +1128,7 @@ describe('React Native UI imports', () => {
 
   it.each([
     'src/backend/services/file/preview/index.ts',
-    'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
+    'src/frontend/features/paintings/components/PaintingFocusCanvas/index.tsx',
   ])('keeps expo-image display types restricted in %s', (filePath) => {
     const messages = lintWithConfig(
       filePath,
@@ -1152,7 +1152,7 @@ describe('React Native UI imports', () => {
 
   it('allows painting canvas image loading without importing the display component', () => {
     const messages = lintWithConfig(
-      'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
+      'src/frontend/features/paintings/components/PaintingFocusCanvas/index.tsx',
       "import { useImage, type ImageRef } from 'expo-image'; export { useImage, type ImageRef };",
     );
     expect(messages).toEqual([]);
@@ -1227,7 +1227,7 @@ describe('React Native UI imports', () => {
 
   it.each(allowedFieldTypes)('allows product fields to reference %s type %s', (source, name) => {
     const messages = lintWithConfig(
-      'src/frontend/features/settings/profile/ProfileSettingsScreen.tsx',
+      'src/frontend/features/settings/profile/index.tsx',
       `import type { ${name} } from '${source}'; export type { ${name} };`,
     );
     expect(messages).toEqual([]);
