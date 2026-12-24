@@ -10,7 +10,6 @@ import {
 import {
   type AccessibilityActionEvent,
   type LayoutChangeEvent,
-  Platform,
   type ScrollViewInstance,
   StyleSheet,
   Text,
@@ -27,7 +26,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { haptics } from '../../haptics';
-import { useGlassCapabilities } from '../../materials/use-glass-capabilities';
+import { useNativeLiquidGlass } from '../../materials/use-glass-capabilities';
 import { duration } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { IndexBackdrop } from './index-backdrop';
@@ -91,8 +90,7 @@ function Rail<T extends RailAnchor>({
   );
   const [previewHeight, setPreviewHeight] = useState(ESTIMATED_PREVIEW_HEIGHT);
   const reducedMotion = useLiveReducedMotion();
-  const { reducedTransparency, supportsLiquidGlass: hasLiquidGlass } = useGlassCapabilities();
-  const usesNativeLiquidGlass = Platform.OS === 'ios' && hasLiquidGlass && !reducedTransparency;
+  const usesNativeLiquidGlass = useNativeLiquidGlass();
   if (pressPreview && retainedPreview !== pressPreview) {
     setRetainedPreview(pressPreview);
   } else if (!pressPreview && retainedPreview && reducedMotion) {

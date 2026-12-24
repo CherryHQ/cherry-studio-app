@@ -7,7 +7,7 @@ import { MiniAppAiRunner } from '../miniAppAiRunner';
 import { MiniAppCapabilityDispatcher } from '../miniAppCapabilities';
 import { MiniAppHostCapabilityRunner } from '../miniAppHostCapabilities';
 import { MiniAppVoice } from '../miniAppVoice';
-import { createStore } from './_miniAppTestStore';
+import { createStore, enabledModelAccess } from './_miniAppTestStore';
 
 function makeRecord(overrides: Partial<MiniAppRecord> = {}): MiniAppRecord {
   return {
@@ -73,10 +73,12 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
         getState: () => ({ phase: 'idle', accountIssue: null }) as never,
         refresh: async () => ({ phase: 'idle', accountIssue: null }) as never,
       },
+      ...enabledModelAccess,
       models: {
         getById: async () =>
           ({
             id: 'openai::gpt-4o',
+            isEnabled: true,
             capabilities: [MODEL_CAPABILITY.REASONING],
             contextWindow: undefined,
           }) as never,
@@ -143,10 +145,12 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
     const aiRunner = new MiniAppAiRunner({
       ai: { generateText: jest.fn() },
       cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
+      ...enabledModelAccess,
       models: {
         getById: async () =>
           ({
             id: 'relay::vision',
+            isEnabled: true,
             capabilities: [],
             inputModalities: ['text', 'image'],
             contextWindow: 128_000,
@@ -170,6 +174,7 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
     const aiRunner = new MiniAppAiRunner({
       ai: { generateText },
       cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
+      ...enabledModelAccess,
       models: {
         getById: async () => {
           controller.abort();
@@ -196,6 +201,7 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
     const aiRunner = new MiniAppAiRunner({
       ai: { generateText: jest.fn() },
       cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
+      ...enabledModelAccess,
       models: { getById: async () => null },
       preference: { get: async () => null },
       locale: () => 'en-US',
@@ -263,6 +269,45 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
   });
 });
 
+it.each(['provider', 'model', 'hidden', 'unsupported'])(
+  'rejects a revoked %s at selection and execution without calling the AI transport',
+  async (revoked) => {
+    const id = 'openai::gpt-4o';
+    const generateText = jest.fn();
+    const runner = new MiniAppAiRunner({
+      ai: { generateText },
+      cloud: { getState: jest.fn(), refresh: jest.fn() },
+      models: {
+        getById: async () =>
+          ({
+            id,
+            capabilities: [],
+            isEnabled: revoked !== 'model',
+            isHidden: revoked === 'hidden',
+          }) as never,
+      },
+      getProvider: async () => ({ isEnabled: revoked !== 'provider' }) as never,
+      isModelSupported: () => revoked !== 'unsupported',
+      preference: { get: async () => id },
+      locale: () => 'en',
+    });
+    const app = makeRecord({ modelSlots: { defaultModelId: id } });
+    await expect(runner.validateModelSlots({ defaultModelId: id })).rejects.toMatchObject({
+      code: 'Unavailable',
+    });
+    await expect(runner.getCapabilities(app)).resolves.toEqual({ available: false });
+    await expect(runner.getCapabilities(app, 'quick')).resolves.toEqual({ available: false });
+    await expect(
+      runner.chat({
+        app,
+        callId: 'revoked',
+        request: { messages: [{ role: 'user', content: 'Hello' }] },
+      }),
+    ).rejects.toMatchObject({ code: 'Unavailable' });
+    expect(generateText).not.toHaveBeenCalled();
+  },
+);
+
 it('sends only recognized private images to a vision model and requires a separate read grant', async () => {
   const loadImage = jest.fn(async () => new Uint8Array([255, 216, 255]));
   const generateText = jest.fn().mockResolvedValue({ finishReason: 'stop', text: 'photo' });
@@ -270,8 +315,10 @@ it('sends only recognized private images to a vision model and requires a separa
     ai: { generateText },
     loadImage,
     cloud: { getState: jest.fn(), refresh: jest.fn() },
+    ...enabledModelAccess,
     models: {
-      getById: async () => ({ capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION] }) as never,
+      getById: async () =>
+        ({ isEnabled: true, capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION] }) as never,
     },
     preference: { get: async () => 'openai::gpt-4o' },
     locale: () => 'en',
@@ -314,6 +361,7 @@ it('filters host discovery, refuses other tools and asks before invoking a grant
     aiRunner: new MiniAppAiRunner({
       ai: { generateText: jest.fn() },
       cloud: { getState: jest.fn(), refresh: jest.fn() },
+      ...enabledModelAccess,
       models: { getById: jest.fn() },
       preference: { get: jest.fn() },
       locale: () => 'en',
@@ -365,6 +413,7 @@ it('copies only the selected media into the calling installation and requires fi
     aiRunner: new MiniAppAiRunner({
       ai: { generateText: jest.fn() },
       cloud: { getState: jest.fn(), refresh: jest.fn() },
+      ...enabledModelAccess,
       models: { getById: jest.fn() },
       preference: { get: jest.fn() },
       locale: () => 'en',
@@ -414,6 +463,7 @@ it('rechecks queued writes on revocation and returns committed IDs even after a 
     aiRunner: new MiniAppAiRunner({
       ai: { generateText: jest.fn() },
       cloud: { getState: jest.fn(), refresh: jest.fn() },
+      ...enabledModelAccess,
       models: { getById: jest.fn() },
       preference: { get: jest.fn() },
       locale: () => 'en',

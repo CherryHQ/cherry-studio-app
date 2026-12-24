@@ -120,7 +120,8 @@ export function useProviderDetailConfiguration({
       account: capabilities.signIn
         ? {
             capabilities,
-            onBusyChange: () => {},
+            // Login starts before import and can outlive the first saved credentials.
+            onBusyChange: saved.onAccountBusyChange,
             signedIn: false,
           }
         : undefined,
@@ -160,7 +161,14 @@ export function useProviderDetailConfiguration({
           }
         : undefined,
     };
-  }, [importAndPatch, isImporting, isVirtualPreset, providersModule.accounts, virtualPreset]);
+  }, [
+    importAndPatch,
+    isImporting,
+    isVirtualPreset,
+    providersModule.accounts,
+    saved.onAccountBusyChange,
+    virtualPreset,
+  ]);
 
   const effectiveProvider =
     saved.provider ??

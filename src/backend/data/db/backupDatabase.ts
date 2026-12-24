@@ -10,7 +10,7 @@ import {
 } from '@/shared/data/preference/preferenceSchema';
 
 import { EnterpriseIdentitySchema } from '../profile';
-import { customSqlStatements } from './customSql';
+import { installMessageSearch } from './customSql';
 import { validateFileLibraryDatabase } from './fileLibraryValidation';
 import { applyDatabaseMigrations, type DatabaseMigrationProgress } from './migrationRunner';
 import { migrations } from './migrations';
@@ -393,10 +393,7 @@ export async function normalizeBackupDatabase(
         await copyBackupRows(db, file);
         // Search row IDs and FTS tables are derived state, not portable records.
         await db.execAsync('UPDATE agent_session_message SET fts_rowid = rowid');
-        for (const sql of customSqlStatements) await db.execAsync(sql);
-        await db.execAsync(
-          "INSERT INTO agent_session_message_fts(agent_session_message_fts) VALUES ('rebuild')",
-        );
+        await installMessageSearch(db);
         await validateDatabaseContents(db);
         await backupDatabaseAsync({ sourceDatabase: db, destDatabase: source });
       });
@@ -423,7 +420,7 @@ export async function prepareRestoredDatabase(
 ): Promise<void> {
   await withBackupDatabase(file, async (db) => {
     await applyMigrations(db, migrations.journal.entries.length, onProgress);
-    for (const sql of customSqlStatements) await db.execAsync(sql);
+    await installMessageSearch(db);
     await restoreDeviceState(db, preferences);
     await sealDatabase(db);
   });

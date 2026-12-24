@@ -137,6 +137,7 @@
   "agent.list.myAgents": "Agenții mei",
   "agent.list.noResults": "Niciun agent care se potrivește",
   "agent.list.title": "Agenți",
+  "agent.mode.chatModelRequired": "Selectați un model de conversație înainte de a comuta la acest mod.",
   "agent.mode.minimal.description": "Conversații, înțelegerea imaginilor, fișiere atașate compatibile și căutare web integrată, fără alte instrumente ale aplicației, skill-uri sau extensii.",
   "agent.mode.minimal.label": "Minimal",
   "agent.mode.pure.description": "Fără prompt al aplicației — doar instrucțiunile tale personalizate și capabilitățile native ale modelului, precum recunoașterea directă a imaginilor și căutarea web nativă, fără instrumente ale aplicației, parsare de fișiere, skill-uri sau extensii.",

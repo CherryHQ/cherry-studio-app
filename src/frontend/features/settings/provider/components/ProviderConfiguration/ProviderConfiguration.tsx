@@ -79,7 +79,7 @@ function ProviderSections({
                 }
         }
         disabled={value.isBusy}
-        models={value.models}
+
         providerId={value.providerId}
       />
     ) : null;

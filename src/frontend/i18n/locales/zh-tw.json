@@ -137,6 +137,7 @@
   "agent.list.myAgents": "我的智能體",
   "agent.list.noResults": "沒有匹配的智能體",
   "agent.list.title": "Agent",
+  "agent.mode.chatModelRequired": "請先選擇聊天模型，再切換至此模式。",
   "agent.mode.minimal.description": "聊天、辨識圖片、支援的檔案附件與預設聯網搜尋，不使用其他應用程式工具、技能或外掛。",
   "agent.mode.minimal.label": "極簡",
   "agent.mode.pure.description": "無應用程式提示詞，僅傳送自訂指令並支援模型原生能力（如原生辨識圖片、原生聯網），不使用應用程式工具、檔案解析、技能或外掛。",

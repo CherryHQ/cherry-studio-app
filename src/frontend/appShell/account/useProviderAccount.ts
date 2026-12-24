@@ -13,7 +13,6 @@ import {
   ProviderAccountError,
   type ProviderAccountErrorReason,
   type ProviderAccountsModule,
-  type ProviderAccountStatus,
   type ProviderSignInEvent,
   type ProviderSignInPrompt,
 } from '@/shared/contracts';
@@ -28,12 +27,19 @@ export async function refreshAccountProvider(
   return status;
 }
 
-export function useProviderAccount(
-  providerId: string,
-  onStatusChange: ((status: ProviderAccountStatus) => void) | undefined,
-  onBusyChange: (busy: boolean) => void,
-  interactive = false,
-) {
+export function useProviderAccount({
+  providerId,
+  onSignedIn,
+  onBusyChange,
+  interactive,
+  importPreset,
+}: {
+  providerId: string;
+  onSignedIn?: () => void;
+  onBusyChange: (busy: boolean) => void;
+  interactive: boolean;
+  importPreset?: () => Promise<{ id: string } | null>;
+}) {
   const { t } = useI18n();
   const copyToClipboard = useClipboard();
   const accounts = useBackendModule('providers').accounts;
@@ -58,6 +64,7 @@ export function useProviderAccount(
     if (busy) return beginBusy();
   }, [busy, providerId]);
   const status = useQuery({
+    enabled: !importPreset,
     queryKey: queryKeys.providers.account(providerId),
     queryFn: () => accounts.getStatus(providerId),
     retry: false,
@@ -87,19 +94,19 @@ export function useProviderAccount(
 
   useFocusEffect(
     useCallback(() => {
-      if (getState().status === 'idle') void refresh();
-    }, [refresh, getState]),
+      if (!importPreset && getState().status === 'idle') void refresh();
+    }, [refresh, getState, importPreset]),
   );
-  async function act(action: (signal: AbortSignal) => Promise<void>) {
+  async function act(action: (signal: AbortSignal) => Promise<string | null>) {
     await run(async ({ signal, isCurrent }) => {
       cancelRefresh();
       setError(null);
       Keyboard.dismiss();
       try {
-        await action(signal);
+        const signedInProviderId = await action(signal);
         // Account state is shared. Only the editor callback is scoped to this run.
         const confirmed = await refreshAccountProvider(queryClient, accounts, providerId);
-        if (isCurrent()) onStatusChange?.(confirmed);
+        if (isCurrent() && signedInProviderId === providerId && confirmed.signedIn) onSignedIn?.();
       } catch (error) {
         const reason = error instanceof ProviderAccountError ? error.reason : 'request';
         if (isCurrent() && reason !== 'cancelled') setError(reason);
@@ -109,6 +116,11 @@ export function useProviderAccount(
 
   const login = (mode: 'default' | 'enterprise' = 'default') =>
     act(async (loginSignal) => {
+      if (importPreset) {
+        const imported = await importPreset();
+        loginSignal.throwIfAborted();
+        if (imported?.id !== providerId) throw new ProviderAccountError('cancelled');
+      }
       if (interactive) {
         const attempt = getState();
         setLoginEvent({ type: 'progress' });
@@ -153,25 +165,28 @@ export function useProviderAccount(
             setLoginEvent(null);
           }
         }
-        return;
+        return providerId;
       }
       const attempt = await accounts.begin(providerId);
+      let signedInProviderId: string | null = null;
       try {
         loginSignal.throwIfAborted();
         const result = await openAuthBrowserSession(attempt.authorizationUrl, attempt.redirectUrl);
         if (result.type === 'success') {
           clearInitialURL();
-          await accounts.receiveRedirect(result.url);
+          signedInProviderId = await accounts.receiveRedirect(result.url);
         }
       } finally {
         await accounts.cancel(attempt.attemptId);
       }
       if (!loginSignal.aborted) await refresh();
+      return signedInProviderId;
     });
   const logout = () =>
     act(async () => {
       await queryClient.cancelQueries({ queryKey: queryKeys.providers.account(providerId) });
       await accounts.logout(providerId);
+      return null;
     });
 
   return {

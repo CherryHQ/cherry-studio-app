@@ -66,7 +66,7 @@ function StackedReplyModelPill({
   replyModels: readonly UniqueModelId[];
 }) {
   const { t } = useI18n();
-  const modelPickerData = useModelPickerData({ modelType: 'all' });
+  const modelPickerData = useModelPickerData({ purpose: 'chat' });
   return (
     <ComposerModelPill
       disabled={disabled}

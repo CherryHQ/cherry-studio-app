@@ -42,7 +42,9 @@ export type ComposerProps = {
   /** Required for `streaming` to be actionable; without it the button stays a send arrow. */
   onStop?: () => void;
   placeholder?: string;
-  /** Turns the send arrow into a stop square while a reply streams in. */
+  /** Where Stop appears while streaming. Beside Send, both actions remain visible. */
+  stopPlacement?: 'primary' | 'beside-send';
+  /** Shows Stop when the caller supplies a stop handler. */
   streaming?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -137,6 +139,10 @@ export type ComposerInputProps = {
 };
 
 export type ComposerSendProps = {
+  /** Wrap or replace the primary slot independently of a separate Stop button. */
+  renderPrimary?: (primary: ReactNode) => ReactNode;
+  /** Follows Stop between positions. Defaults to testID when Stop takes the primary slot. */
+  stopTestID?: string;
   testID?: string;
 };
 

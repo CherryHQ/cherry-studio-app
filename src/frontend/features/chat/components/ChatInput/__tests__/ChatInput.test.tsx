@@ -224,6 +224,9 @@ const mockUseModelPickerDataCalls: unknown[] = [];
 const mockUseSelectedModelItemCalls: unknown[] = [];
 
 jest.mock('@/frontend/components/ModelPicker', () => ({
+  getSubscriptionModelIds: jest.requireActual(
+    '@/frontend/components/ModelPicker/utils/modelPickerData',
+  ).getSubscriptionModelIds,
   useModelPickerData: (options: { enabled?: boolean; providerId?: string }) => {
     mockUseModelPickerDataCalls.push(options);
     return {
@@ -254,8 +257,13 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
           : undefined,
     };
   },
-  useSelectedModelItem: ({ enabled, modelId }: { enabled?: boolean; modelId: string | null }) => {
-    mockUseSelectedModelItemCalls.push({ enabled, modelId });
+  useSelectedModelItem: (options: {
+    enabled?: boolean;
+    modelId: string | null;
+    purpose: string;
+  }) => {
+    mockUseSelectedModelItemCalls.push(options);
+    const { enabled, modelId } = options;
     return {
       error: undefined,
       hasResolved: true,
@@ -281,6 +289,7 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
   ModelPickerIcon: () => null,
 }));
 jest.mock('@/shared/utils/modelPurpose', () => ({
+  ...jest.requireActual('@/shared/utils/modelPurpose'),
   isImageGenerationModel: () => mockImageMode,
   isTextGenerationModel: () => !mockImageMode,
 }));
@@ -423,7 +432,7 @@ test.each(['s', undefined])(
         />,
       );
     });
-    expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, modelType: 'all' });
+    expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, purpose: 'chat' });
     expect(source.get()).toBeUndefined();
     act(() => mockCloudState.set(paid));
     expect(source.get()?.modelId).toBe('p::m');
@@ -590,7 +599,11 @@ test('pure mode hides attachments for text-only models and exposes image-only me
   let surface = renderer.root.findByType('TextSurface' as never);
   expect(surface.props.attachmentMode).toBe('text-only');
   expect(surface.props.leadingAction).toBeUndefined();
-  expect(renderer.root.findByType('ModelPickerDrawer' as never).props.modelType).toBe('text');
+  expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, purpose: 'textChat' });
+  expect(mockUseSelectedModelItemCalls).toContainEqual(
+    expect.objectContaining({ enabled: true, purpose: 'textChat' }),
+  );
+  expect(renderer.root.findByType('ModelPickerDrawer' as never).props.purpose).toBe('textChat');
 
   act(() => renderer.unmount());
   mockModelCapabilities = [MODEL_CAPABILITY.FUNCTION_CALL];
@@ -1178,8 +1191,12 @@ test('keeps full model catalog disabled on initial single-model mount until user
     renderer = create(<ChatInput agentId="a" controls={mockControls as never} />);
   });
 
-  expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, modelType: 'all' });
-  expect(mockUseSelectedModelItemCalls).toContainEqual({ enabled: true, modelId: 'p::m' });
+  expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, purpose: 'chat' });
+  expect(mockUseSelectedModelItemCalls).toContainEqual({
+    enabled: true,
+    modelId: 'p::m',
+    purpose: 'chat',
+  });
   expect(renderer.root.findByType('TextComposer' as never).props.canSend).toBe(true);
 });
 

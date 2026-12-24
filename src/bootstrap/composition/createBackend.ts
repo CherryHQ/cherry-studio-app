@@ -642,6 +642,9 @@ export function createBackend(
       hostCapabilities,
       ai: {
         ai: getWorkflowLanguage().textGenerator('MiniAppModule'),
+        getProvider: (id) => services.provider.getByProviderId(id),
+        isModelSupported: (provider, model) =>
+          getModelSupport().isModelSupportedBySystem(provider, model),
         cloud: {
           getState: () => infrastructure.cloud.getState(),
           refresh: (mode) => infrastructure.cloud.refresh(mode),

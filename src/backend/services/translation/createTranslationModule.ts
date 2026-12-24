@@ -10,6 +10,7 @@ import {
 import { TranslationError, type TranslationModule } from '@/shared/contracts/translation';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import { APP_LANGUAGES } from '@/shared/utils/languages';
+import { cloudUseForModel } from '@/shared/utils/modelPurpose';
 
 export function createTranslationModule({
   ai,
@@ -64,7 +65,7 @@ export function createTranslationModule({
           signal?.throwIfAborted();
         }
         const cloudState = cloud.getState();
-        const use = model.modelId === CLOUD_AUTO_MODEL_ID ? 'translate' : 'general';
+        const use = cloudUseForModel('translate', model.modelId);
         cloudModelUnavailable = isCloudModelDefinitelyUnavailable(cloudState, model.modelId, use);
         if (cloudModelUnavailable && cloudState.phase === 'ready' && !cloudState.accountIssue) {
           signal?.throwIfAborted();

@@ -137,6 +137,7 @@
   "agent.list.myAgents": "My Agents",
   "agent.list.noResults": "No matching agents",
   "agent.list.title": "Agents",
+  "agent.mode.chatModelRequired": "Select a chat model before switching to this mode.",
   "agent.mode.minimal.description": "Chat, image understanding, supported file attachments, and built-in web search, without other app tools, Skills, or plugins.",
   "agent.mode.minimal.label": "Minimal",
   "agent.mode.pure.description": "No app prompt—only your custom instructions and model-native capabilities such as direct vision and native web search, without app tools, file parsing, Skills, or plugins.",

@@ -137,6 +137,7 @@
   "agent.list.myAgents": "Ajanlarım",
   "agent.list.noResults": "Eşleşen ajan yok",
   "agent.list.title": "Ajanlar",
+  "agent.mode.chatModelRequired": "Bu moda geçmeden önce bir sohbet modeli seçin.",
   "agent.mode.minimal.description": "Sohbet, görselleri anlama, desteklenen dosya ekleri ve yerleşik web araması. Diğer uygulama araçları, beceriler ve eklentiler kullanılamaz.",
   "agent.mode.minimal.label": "Minimal",
   "agent.mode.pure.description": "Uygulama istemi olmadan yalnızca özel yönergelerinizi ve doğrudan görsel anlama ile yerleşik model web araması gibi yerel model yeteneklerini kullanır; uygulama araçları, dosya ayrıştırma, beceriler ve eklentiler devre dışıdır.",

@@ -99,7 +99,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
   const [createdSummary, setCreatedSummary] = useState<CreatedAgentSummary | null>(null);
 
   const [defaultModelPreference] = usePreference('agent.default_model_id');
-  const modelPickerData = useModelPickerData({ modelType: 'all' });
+  const modelPickerData = useModelPickerData({ purpose: 'chat' });
   const defaultModelId = modelPickerData.getModelItem(defaultModelPreference)?.modelId ?? null;
 
   if (!hasPickedModel && defaultModelId !== seededModelId) {
@@ -201,8 +201,12 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
 
   const handleStartCreate = useCallback(async () => {
     if (view !== 'entry' || !draft.name.trim()) return;
+    if (draft.model && !selectedModel) {
+      toast.show({ label: t('settings.model.unavailable'), variant: 'danger' });
+      return;
+    }
     setView('working');
-    const result = await start(draft);
+    const result = await start({ ...draft, model: selectedModel?.model ?? null });
     if (result.status === 'created') {
       setCreatedSummary(result.summary);
       setView('result');
@@ -212,7 +216,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
       toast.show({ label: t('agent.toast.saveFailed'), variant: 'danger' });
     }
     setView('entry');
-  }, [draft, start, t, toast, view]);
+  }, [draft, selectedModel, start, t, toast, view]);
 
   const handleCancelWorking = useCallback(() => {
     cancel();
@@ -480,7 +484,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
       />
       <ModelPickerDrawer
         loginReturnTo={returnTo}
-        modelType="all"
+        purpose="chat"
         onAddProvider={handleAddProvider}
         onClose={() => setIsModelPickerOpen(false)}
         onSelect={handleSelectModel}

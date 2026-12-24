@@ -137,6 +137,7 @@
   "agent.list.myAgents": "Os meus agentes",
   "agent.list.noResults": "Nenhum agente correspondente",
   "agent.list.title": "Agentes",
+  "agent.mode.chatModelRequired": "Selecione um modelo de chat antes de mudar para este modo.",
   "agent.mode.minimal.description": "Conversa, compreensão de imagens, anexos de ficheiros compatíveis e pesquisa na Web integrada, sem outras ferramentas da aplicação, Skills ou plugins.",
   "agent.mode.minimal.label": "Minimalista",
   "agent.mode.pure.description": "Sem prompt da aplicação: apenas as suas instruções personalizadas e capacidades nativas do modelo, como visão direta e pesquisa na Web nativa, sem ferramentas da aplicação, análise de ficheiros, Skills ou plugins.",

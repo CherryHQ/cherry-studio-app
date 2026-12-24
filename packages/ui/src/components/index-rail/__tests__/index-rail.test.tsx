@@ -23,12 +23,7 @@ let mockPreviewDragHandlers: { onStart?: () => void; onUpdate?: (event: { y: num
 let mockNativeScrollHandlers: { onFinalize?: (event: object, success: boolean) => void };
 let mockScrollHandlers: ScrollHandlers;
 
-let mockGlassCapabilities = {
-  canUseGlassMaterial: false,
-  reducedTransparency: false,
-  supportsAndroidGpuMaterial: false,
-  supportsLiquidGlass: false,
-};
+let mockSupportsLiquidGlass = false;
 let mockTimingReturnValue: number | undefined;
 let mockDeferHide = false;
 let mockPendingHideCallback: ((finished: boolean) => void) | undefined;
@@ -36,9 +31,10 @@ let mockPendingHideCallback: ((finished: boolean) => void) | undefined;
 jest.mock('../index-backdrop', () => ({
   IndexBackdrop: ({ children }: { children?: ReactNode }) => children ?? null,
 }));
-jest.mock('../../../materials/use-glass-capabilities', () => ({
-  useGlassCapabilities: () => mockGlassCapabilities,
+jest.mock('../../../materials/glass-capability', () => ({
+  supportsLiquidGlass: () => mockSupportsLiquidGlass,
 }));
+jest.mock('../../../transparency-preferences', () => ({ useLiveReducedTransparency: () => false }));
 jest.mock('../../../haptics', () => ({ haptics: { selection: jest.fn() } }));
 jest.mock('react-native-gesture-handler', () => {
   const chain = (handlers: object = {}) => {
@@ -163,12 +159,7 @@ describe('IndexRail interactions', () => {
   beforeEach(() => {
     jest.mocked(haptics.selection).mockClear();
     mockWithTimingCalls = [];
-    mockGlassCapabilities = {
-      canUseGlassMaterial: false,
-      reducedTransparency: false,
-      supportsAndroidGpuMaterial: false,
-      supportsLiquidGlass: false,
-    };
+    mockSupportsLiquidGlass = false;
     mockTimingReturnValue = undefined;
     mockDeferHide = false;
     mockPendingHideCallback = undefined;
@@ -308,12 +299,7 @@ describe('IndexRail interactions', () => {
   test('keeps the preview glass container opaque while opening on iOS 26+ and fades it on close', () => {
     act(() => renderer.unmount());
     jest.replaceProperty(Platform, 'OS', 'ios');
-    mockGlassCapabilities = {
-      canUseGlassMaterial: true,
-      reducedTransparency: false,
-      supportsAndroidGpuMaterial: false,
-      supportsLiquidGlass: true,
-    };
+    mockSupportsLiquidGlass = true;
     mockTimingReturnValue = 0;
     mockDeferHide = true;
     mountRail();
@@ -368,12 +354,7 @@ describe('IndexRail interactions', () => {
 
     act(() => renderer.unmount());
     jest.replaceProperty(Platform, 'OS', 'android');
-    mockGlassCapabilities = {
-      canUseGlassMaterial: true,
-      reducedTransparency: false,
-      supportsAndroidGpuMaterial: true,
-      supportsLiquidGlass: false,
-    };
+    mockSupportsLiquidGlass = false;
     mountRail();
     beginTap(80);
 

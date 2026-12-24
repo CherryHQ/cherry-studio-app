@@ -1,3 +1,4 @@
+import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import type { ReactNode } from 'react';
 import { Text, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -12,6 +13,8 @@ const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
 const mockSetAgentAvatar = jest.fn();
 const mockUpdateAgent = jest.fn();
+const mockImageCapabilities = [MODEL_CAPABILITY.IMAGE_GENERATION];
+let mockImageAgent = false;
 const mockToast = { show: jest.fn() };
 const mockTranslate = (key: string) => key;
 let mockPathname: string;
@@ -230,6 +233,7 @@ jest.mock('@/frontend/components/FileFolderPicker', () => {
   };
 });
 jest.mock('@/frontend/components/ModelPicker', () => ({
+  ModelPickerIcon: () => null,
   ModelPickerDrawer: jest.requireActual(
     '@/frontend/components/ModelPicker/components/ModelPickerDrawer',
   ).ModelPickerDrawer,
@@ -239,7 +243,14 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
 jest.mock('@/frontend/components/ModelPicker/hooks/useModelPickerData', () => ({
   useModelPickerData: () => ({
     cloudState: mockCloudState,
-    getModelItem: () => undefined,
+    getModelItem: (id: string) =>
+      mockImageAgent && id === 'local::image'
+        ? {
+            model: { id, name: 'Image', capabilities: mockImageCapabilities },
+            provider: { id: 'local' },
+            modelId: id,
+          }
+        : undefined,
     groups: [],
     hasLoadedCatalog: true,
     isLoading: false,
@@ -279,6 +290,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
       ? {
           id,
           name: 'Existing Agent',
+          model: mockImageAgent ? 'local::image' : null,
           defaultSshProfileId: mockDefaultSshProfileId,
           defaultWorkspaceFolderId: mockDefaultFolderId,
         }
@@ -522,6 +534,25 @@ describe('default workspace folder', () => {
     mockFolderQuery.mockImplementation((id) => ({ data: id === child.id ? child : root }));
     mockWorkspaceFolders.mockReturnValue({ data: [root, child] });
   });
+
+  test.each(['pure', 'minimal'])(
+    'keeps the saved mode and image model until a chat model is selected for %s',
+    async (mode) => {
+      mockImageAgent = true;
+      try {
+        renderEditor();
+        act(() => pressable('agent.mode.title').props.onPress());
+        await act(async () => pressable(mode).props.onPress());
+        expect(mockUpdateAgent).not.toHaveBeenCalled();
+        expect(mockToast.show).toHaveBeenCalledWith(
+          expect.objectContaining({ label: 'agent.mode.chatModelRequired' }),
+        );
+        expect(pressable('agent.form.model').findByType(Text).props.children).toBe('Image');
+      } finally {
+        mockImageAgent = false;
+      }
+    },
+  );
 
   test('opens FileWorkspaceFolderSheet, saves selection/unlink, ignores re-select, and preserves across mode changes', async () => {
     renderEditor();

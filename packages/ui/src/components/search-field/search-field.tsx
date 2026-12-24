@@ -1,18 +1,11 @@
 import CircleXIcon from '@cherrystudio/app-icons/icons/circle-x';
 import SearchIcon from '@cherrystudio/app-icons/icons/search';
 import { useLayoutEffect, useRef, useState } from 'react';
-import {
-  Platform,
-  Pressable,
-  StyleSheet,
-  TextInput,
-  type TextInputInstance,
-  View,
-} from 'react-native';
-import { useCSSVariable } from 'uniwind';
+import { Pressable, StyleSheet, TextInput, type TextInputInstance, View } from 'react-native';
 
 import { Presence } from '../../motion';
 import { cn } from '../../utils';
+import { useInputSelectionColors } from '../../utils/text-selection';
 import { useAutoFocus } from '../input/use-auto-focus';
 import { useFieldText } from '../input/use-field-text';
 import { Surface } from '../surface';
@@ -53,18 +46,7 @@ export function SearchField({
   }, [text]);
   const autoFocusProps = useAutoFocus({ autoFocus, disabled, inputRef });
 
-  const [selectionTint, selectionHighlight, selectionFallback] = useCSSVariable([
-    '--color-muted-foreground',
-    '--color-selection-highlight',
-    '--color-secondary',
-  ]);
-  const tint = typeof selectionTint === 'string' ? selectionTint : undefined;
-  const selectionColor =
-    Platform.OS === 'android'
-      ? selectionHighlight
-      : Platform.OS === 'ios'
-        ? selectionTint
-        : selectionFallback;
+  const { tint, selectionColor } = useInputSelectionColors();
 
   const handleChange = (nextValue: string) => {
     if (nextValue === '' && clearedByButtonRef.current) {
@@ -149,7 +131,7 @@ export function SearchField({
           placeholder={placeholder}
           placeholderTextColor={tint}
           returnKeyType="search"
-          selectionColor={typeof selectionColor === 'string' ? selectionColor : undefined}
+          selectionColor={selectionColor}
           selectionHandleColor={tint}
           style={styles.input}
           testID={testID}
