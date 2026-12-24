@@ -432,7 +432,6 @@ export const ChatInput = memo(function ChatInput({
         {subscriptionModelSource && agentId && !isApprovalPending ? (
           <ChatSubscriptionModelPicker
             source={subscriptionModelSource}
-            cloudState={modelPickerData.cloudState}
             agentId={agentId}
             sessionId={sessionId}
             modelId={selectedModelId}
