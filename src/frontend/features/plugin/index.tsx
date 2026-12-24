@@ -6,6 +6,7 @@ import { useI18n } from '@/frontend/i18n';
 
 import { McpServerGroup } from './components/McpServerGroup';
 import { PluginCatalogGroup } from './components/PluginCatalogGroup';
+import { RuntimePluginGroup } from './components/RuntimePluginGroup';
 import { SshConnectionGroup } from './components/SshConnectionGroup';
 
 export function PluginListScreen() {
@@ -16,6 +17,7 @@ export function PluginListScreen() {
       <RouteHeader title={t('plugins.title')} />
       <ScrollPage bottomClearance={dockClearance} gap="page" testID="plugins-list">
         <PluginCatalogGroup />
+        <RuntimePluginGroup />
         <McpServerGroup />
         <SshConnectionGroup />
       </ScrollPage>
