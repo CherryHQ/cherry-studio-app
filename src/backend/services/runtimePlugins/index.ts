@@ -20,6 +20,8 @@ import {
 import { getRuntimeDevice, type Installation, type RuntimePluginEngine } from './device';
 import { createRuntimeDownloads, type RuntimeDownloadOptions } from './downloads';
 import { publishInstallation, readInstallation } from './installation';
+import { createProjectBindings, ProjectJob, type ProjectRunner } from './projects';
+import { selectRegistry } from './registries';
 import { describeRelease, pluginFailure } from './workflow';
 
 export {
@@ -32,6 +34,7 @@ export {
   type RuntimeTarget,
 } from './catalog';
 
+export type { ProjectRunner, ProjectResult } from './projects';
 export type { RuntimePluginEngine } from './device';
 
 export function createRuntimePluginsModule(options: {
@@ -71,6 +74,7 @@ export function createRuntimePluginsModule(options: {
         return catalog.releases.map(describeRelease);
       });
     },
+    selected: (signal) => call(signal, false, (owner) => owner.selected(signal)),
     preview: (selection, signal) =>
       call(signal, false, (owner) => owner.preview(selection, signal)),
     install(selection, signal, progress) {
@@ -87,7 +91,16 @@ export function createRuntimePluginsModule(options: {
       return call(signal, true, (owner) => owner.install(selection, signal, report));
     },
   };
+  const projects: ProjectRunner = {
+    async available(signal) {
+      if (!runtime || stopped) return false;
+      return !!(await module.selected(signal));
+    },
+    execute: (folderId, job, signal) =>
+      call(signal, true, (owner) => owner.execute(folderId, job, signal)),
+  };
   return {
+    projects,
     module,
     busy: () => runtime?.busy() ?? false,
     async dispose() {
@@ -112,6 +125,7 @@ export function createRuntimePlugins(
   const pending = new Set<Promise<unknown>>();
   const root = options.directory.replace(/\/+$/, '');
   const { engine } = options;
+  const bindings = createProjectBindings(root);
 
   function run<T>(signal: AbortSignal, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const linked = linkAbortSignals([signal, lifetime.signal]);
@@ -174,6 +188,7 @@ export function createRuntimePlugins(
     signal: AbortSignal,
     progress?: (event: RuntimeInstallProgress) => void,
   ) {
+    const digest = selection.catalog;
     const plan = await resolve(selection, signal);
     const objects = new Map<string, string>();
     for (const asset of plan.assets) {
@@ -186,9 +201,16 @@ export function createRuntimePlugins(
     const release = await writer.acquire(signal);
     try {
       const { directory, key, releases } = plan;
+      const activate = async () => {
+        await bindings.select(
+          { catalog: digest, plugins: releases.map(({ id, version }) => ({ id, version })) },
+          signal,
+        );
+        return key;
+      };
       const current = await readInstallation(directory, key, signal);
       signal.throwIfAborted();
-      if (current.status === 'ready') return key;
+      if (current.status === 'ready') return await activate();
       if (plan.extraDiskBytes && (await FileSystem.getFreeDiskStorageAsync()) < plan.extraDiskBytes)
         throw new RuntimePluginError('disk-space');
       signal.throwIfAborted();
@@ -213,14 +235,60 @@ export function createRuntimePlugins(
         },
         signal,
       );
-      return key;
+      return await activate();
     } finally {
       release();
     }
   }
 
+  async function open(selection: RuntimeSelection, signal: AbortSignal): Promise<Installation> {
+    const { plan, objects, installed, missingBytes } = await inspect(selection, signal);
+    if (missingBytes || installed.status !== 'ready') throw new RuntimePluginError('not-ready');
+    return { key: plan.key, releases: plan.releases, objects, systemImage: installed.path };
+  }
+
   return {
     busy: () => pending.size > 0,
+    selected(signal: AbortSignal) {
+      return run(signal, async (linked) => {
+        const result = await bindings.current();
+        linked.throwIfAborted();
+        return result;
+      });
+    },
+    execute(folderId: string, input: ProjectJob, signal: AbortSignal) {
+      return run(signal, async (linked) => {
+        const parsed = ProjectJob.safeParse(input);
+        if (!folderId || !parsed.success) throw new RuntimePluginError('invalid');
+        const job = parsed.data;
+        const project = sha256HexOfText(folderId);
+        const release = await writer.acquire(linked);
+        try {
+          const { selection, pinned } = await bindings.resolve(project);
+          const installation = await open(selection, linked);
+          if (
+            job.kind === 'install' &&
+            !installation.releases.some(
+              (item) => item.id === (job.manager === 'npm' ? 'node' : 'python'),
+            )
+          )
+            throw new RuntimePluginError('missing');
+          const operation =
+            job.kind === 'install'
+              ? {
+                  ...job,
+                  project,
+                  registry: await selectRegistry(job.manager, options.getRegion, linked),
+                }
+              : { ...job, project };
+          linked.throwIfAborted();
+          if (!pinned) await bindings.bind(project, selection, linked);
+          return await engine.execute(installation, operation, linked);
+        } finally {
+          release();
+        }
+      });
+    },
     readCatalog(digest: string, mode: 'offline' | 'download', signal: AbortSignal) {
       return run(signal, (linked) => catalog(digest, mode, linked));
     },
@@ -247,11 +315,7 @@ export function createRuntimePlugins(
     },
     /** Backend-only launch input. Opening never initiates repairs or network access. */
     open(selection: RuntimeSelection, signal: AbortSignal): Promise<Installation> {
-      return run(signal, async (linked) => {
-        const { plan, objects, installed, missingBytes } = await inspect(selection, linked);
-        if (missingBytes || installed.status !== 'ready') throw new RuntimePluginError('not-ready');
-        return { key: plan.key, releases: plan.releases, objects, systemImage: installed.path };
-      });
+      return run(signal, (linked) => open(selection, linked));
     },
     async dispose() {
       lifetime.abort();

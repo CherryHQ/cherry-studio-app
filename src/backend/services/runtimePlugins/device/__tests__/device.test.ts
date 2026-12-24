@@ -40,7 +40,8 @@ const config = {
 const prepare = jest.fn(async () => {});
 const probe = jest.fn(async () => [0, 0, 0, 0, 0]);
 const cancel = jest.fn();
-const binding = { configuration: () => config, prepare, probe, cancel };
+const execute = jest.fn(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
+const binding = { configuration: () => config, prepare, probe, execute, cancel };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -55,6 +56,7 @@ test('older clients, incomplete cancellation support and mismatched distribution
   for (const native of [
     null,
     { ...binding, cancel: undefined },
+    { ...binding, execute: undefined },
     {
       ...binding,
       configuration() {

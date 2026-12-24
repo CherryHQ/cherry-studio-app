@@ -4,9 +4,11 @@ import { StorageMutationGate } from '@/backend/core/storage/StorageMutationGate'
 
 import { createRuntimePlugins, createRuntimePluginsModule, type RuntimePluginEngine } from '..';
 import { getRuntimeDevice } from '../device';
+import { selectRegistry } from '../registries';
 import { catalogPin, createDisk, directory, objectUri } from './_files';
 import { base, linux, node, python, target } from './_fixtures';
 
+jest.mock('../registries', () => ({ selectRegistry: jest.fn() }));
 jest.mock('../device', () => ({ getRuntimeDevice: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({
   makeDirectoryAsync: jest.fn(async () => {}),
@@ -41,14 +43,18 @@ function setup() {
     ReturnType<RuntimePluginEngine['probe']>,
     Parameters<RuntimePluginEngine['probe']>
   >(async ({ releases }) => releases.flatMap((plugin) => plugin.checks.map(() => 0)));
+  const execute = jest.fn<
+    ReturnType<RuntimePluginEngine['execute']>,
+    Parameters<RuntimePluginEngine['execute']>
+  >(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
   const create = (fingerprint = 'engine-1') =>
     createRuntimePlugins({
       directory,
       catalogs: [catalogPin],
       getRegion,
-      engine: { prepare, probe, target, fingerprint },
+      engine: { prepare, probe, execute, target, fingerprint },
     });
-  return { ...disk, getRegion, prepare, probe, create, runtime: create() };
+  return { ...disk, getRegion, prepare, probe, execute, create, runtime: create() };
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -226,7 +232,13 @@ function createWorkflow() {
   jest.mocked(getRuntimeDevice).mockReturnValue({
     catalogs: [catalogPin],
     directory,
-    engine: { target, prepare: fixture.prepare, probe: fixture.probe, fingerprint: 'engine-1' },
+    engine: {
+      target,
+      execute: fixture.execute,
+      prepare: fixture.prepare,
+      probe: fixture.probe,
+      fingerprint: 'engine-1',
+    },
   });
   const workflow = createRuntimePluginsModule({
     getRegion: fixture.getRegion,
@@ -315,4 +327,92 @@ test('a failing progress subscriber cannot break a shared download or publicatio
   expect(current).toHaveBeenCalledWith(expect.objectContaining({ status: 'verifying' }));
   expect(requests).toHaveLength(6);
   expect(prepare).toHaveBeenCalledTimes(1);
+});
+const command = {
+  kind: 'run' as const,
+  argv: ['cat', '/workspace/orders.csv'],
+  files: [{ name: 'orders.csv', text: '123' }],
+};
+
+test('existing folders reopen their pinned environment after a change of default and process restart', async () => {
+  const { runtime, execute, create, getRegion } = setup();
+  expect(await runtime.selected(signal)).toBeNull();
+  await runtime.readCatalog(catalog, 'download', signal);
+  const first = await runtime.install(selection, signal);
+  await runtime.execute('folder A', command, signal);
+  const second = await runtime.install({ catalog, plugins: [python] }, signal);
+  await runtime.dispose();
+  getRegion.mockClear();
+  const reopened = create();
+  await reopened.execute('folder A', command, signal);
+  await reopened.execute('folder B', command, signal);
+  expect(execute.mock.calls.map(([image]) => image.key)).toEqual([first, first, second]);
+  const [a, b, c] = execute.mock.calls.map(([, job]) => job.project);
+  expect(a).toMatch(/^[a-f0-9]{64}$/);
+  expect(a).toBe(b);
+  expect(c).not.toBe(a);
+  expect(getRegion).not.toHaveBeenCalled();
+  expect(selectRegistry).not.toHaveBeenCalled();
+});
+
+test('a missing active file after interruption recovers the previous selection', async () => {
+  const { contents, runtime, create } = setup();
+  await runtime.readCatalog(catalog, 'download', signal);
+  await runtime.install(selection, signal);
+  const old = await runtime.selected(signal);
+  await runtime.install({ catalog, plugins: [python] }, signal);
+  contents.delete(directory + '/active.json');
+  expect(await create().selected(signal)).toEqual(old);
+});
+
+test('only the backend picks a registry and a failed package job is not replayed', async () => {
+  const { runtime, execute, getRegion } = setup();
+  await runtime.readCatalog(catalog, 'download', signal);
+  await runtime.install(selection, signal);
+  const job = {
+    kind: 'install' as const,
+    manager: 'npm' as const,
+    packages: ['@scope/reader@^2.0', 'lodash'],
+  };
+  for (const bad of [
+    { ...job, packages: ['--registry'] },
+    { ...job, packages: ['git+https://elsewhere'] },
+    { ...job, registry: 'https://elsewhere' },
+  ]) {
+    await expect(runtime.execute('a', bad, signal)).rejects.toMatchObject({ code: 'invalid' });
+  }
+  await expect(
+    runtime.execute('a', { ...job, manager: 'pip', packages: ['idna==3.10'] }, signal),
+  ).rejects.toMatchObject({ code: 'missing' });
+  expect(selectRegistry).not.toHaveBeenCalled();
+  const registry = 'https://registry.npmjs.org/';
+  jest.mocked(selectRegistry).mockResolvedValueOnce(registry);
+  execute.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: 'script failed' });
+  await expect(runtime.execute('a', job, signal)).resolves.toMatchObject({ exitCode: 1 });
+  expect(selectRegistry).toHaveBeenCalledWith('npm', getRegion, expect.anything());
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(execute.mock.calls[0][1]).toMatchObject({ ...job, registry });
+});
+
+test('a stopped workflow joins project teardown and cannot start a queued job', async () => {
+  const { workflow, execute } = createWorkflow();
+  const { module: plugins, projects } = workflow;
+  expect(await projects.available(signal)).toBe(false);
+  await plugins.readCatalog(catalog, 'download', signal);
+  await plugins.install(selection, signal);
+  const started = Promise.withResolvers<void>();
+  execute.mockImplementationOnce(async (_image, _job, linked) => {
+    started.resolve();
+    return new Promise((_, reject) =>
+      linked.addEventListener('abort', () => reject(linked.reason)),
+    );
+  });
+  const first = projects.execute('A', command, signal);
+  await started.promise;
+  const queued = projects.execute('B', command, signal);
+  const settled = Promise.allSettled([first, queued]);
+  await workflow.dispose();
+  expect((await settled).map((x) => x.status)).toEqual(['rejected', 'rejected']);
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(await projects.available(signal)).toBe(false);
 });
