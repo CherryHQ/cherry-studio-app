@@ -24,8 +24,7 @@ export function useCherryinSkillInstall({
   queryKey: readonly ['skills', 'cherryin-detail', string];
   detail: CherryinSkillLibraryDetail | undefined;
 }) {
-  const { t, locale } = useI18n();
-  const language = locale;
+  const { t, format } = useI18n();
   const router = useRouter();
   const { toast } = useToast();
   const skills = useBackendModule('skills');
@@ -67,7 +66,7 @@ export function useCherryinSkillInstall({
 
   function reportError(error: SkillErrorSummary) {
     setOperationError(error);
-    toast.show({ label: formatSkillErrorToast(error, t, language), variant: 'danger' });
+    toast.show({ label: formatSkillErrorToast(error, t, format), variant: 'danger' });
   }
 
   function resetMembers() {

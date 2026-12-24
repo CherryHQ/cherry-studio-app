@@ -89,14 +89,14 @@ function SessionSearchResultRow({
   query?: string;
   result: SessionSearchResult;
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const title =
     (result.kind === 'session' ? result.item.name : result.item.sessionTitle) ||
     t('session.list.untitled');
   const subtitle =
     result.kind === 'message'
       ? result.item.snippet
-      : new Date(result.item.lastActivityAt).toLocaleString(locale);
+      : format.dateTime(new Date(result.item.lastActivityAt));
 
   const titleMatch = useMemo(
     () =>

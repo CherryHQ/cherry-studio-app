@@ -45,7 +45,7 @@ export function MiniAppDetailSheet({
   onOpenApp,
   onUninstalled,
 }: MiniAppDetailSheetProps) {
-  const { t, locale } = useI18n();
+  const { t, locale, format } = useI18n();
   const { toast } = useToast();
   const miniApps = useBackendModule('miniApps');
   const { pinnedTabs } = useNavigationShellLayout();
@@ -284,11 +284,11 @@ export function MiniAppDetailSheet({
               description={
                 usage
                   ? t('miniApps.detail.storageSummary', {
-                      kvSize: formatByteSize(usage.storageBytes, locale),
+                      kvSize: formatByteSize(usage.storageBytes, format),
                       kvCount: usage.storageCount,
-                      recordSize: formatByteSize(usage.recordBytes, locale),
+                      recordSize: formatByteSize(usage.recordBytes, format),
                       recordCount: usage.recordCount,
-                      fileSize: formatByteSize(usage.fileBytes, locale),
+                      fileSize: formatByteSize(usage.fileBytes, format),
                       fileCount: usage.fileCount,
                     })
                   : t('miniApps.runner.loading')

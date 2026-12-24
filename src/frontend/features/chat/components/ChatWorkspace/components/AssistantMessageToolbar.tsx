@@ -62,7 +62,7 @@ type AssistantMessageToolbarProps = {
 export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   message,
 }: AssistantMessageToolbarProps) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const selection = useMessageSelectionAction();
   const { toast } = useToast();
   const [languagePicker, setLanguagePicker] = useState<{ messageId: string; open: boolean } | null>(
@@ -130,7 +130,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           message.id,
           {
             sessionId,
-            labels: answerLabels(t, locale),
+            labels: answerLabels(t, format),
           },
           'plain',
         )

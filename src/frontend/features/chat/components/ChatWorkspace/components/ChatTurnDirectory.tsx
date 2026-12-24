@@ -82,7 +82,7 @@ function ChatTurnDirectoryPanel({
   onClose(): void;
   onSelect(turn: ChatTurn, targetProgress?: number): Promise<void>;
 }) {
-  const { locale, t } = useI18n();
+  const { locale, t, format } = useI18n();
   const turns = useInfiniteQuery({
     queryKey: navigator.queryKey,
     initialPageParam: undefined as HistoryPosition | undefined,
@@ -157,9 +157,7 @@ function ChatTurnDirectoryPanel({
     <TurnDirectory.Panel
       title={t('chat.turns.title')}
       testID="chat-turn-directory"
-      count={
-        totalCount !== undefined && totalCount > 0 ? totalCount.toLocaleString(locale) : undefined
-      }
+      count={totalCount !== undefined && totalCount > 0 ? format.number(totalCount) : undefined}
       closeLabel={t('common.close')}
       onClose={onClose}
       status={

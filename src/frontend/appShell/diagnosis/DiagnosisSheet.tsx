@@ -59,7 +59,7 @@ export function DiagnosisSheet({
   onClose: () => void;
   onFeedback: (summary?: DiagnosticFeedbackSummary) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const router = useRouter();
   const overlays = useOverlayNavigation();
   const workflow = useDiagnosticSession(context);
@@ -90,7 +90,7 @@ export function DiagnosisSheet({
         : finding
           ? findingLabel
           : t('diagnosis.localPassed');
-  const numbers = new Intl.NumberFormat(locale);
+  const numbers = format.numberFormatter();
   const completed = checks.filter((check) => check.status !== 'pending').length;
   const settingsLabel =
     finding?.id === 'runtime'
@@ -403,9 +403,9 @@ function DiagnosticCheckEvidence({
   checks: DiagnosticCheck[];
   summary: string;
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const [isExpanded, setIsExpanded] = useState(false);
-  const numbers = new Intl.NumberFormat(locale);
+  const numbers = format.numberFormatter();
 
   return (
     <ContentStack gap="compact">
@@ -481,8 +481,8 @@ function DiagnosticCheckDetail({
   check: DiagnosticCheck;
   onSettings: (check: DiagnosticCheck) => Promise<void>;
 }) {
-  const { t, locale } = useI18n();
-  const numbers = new Intl.NumberFormat(locale);
+  const { t, format } = useI18n();
+  const numbers = format.numberFormatter();
   return (
     <>
       <Typography.Heading emphasis="medium">

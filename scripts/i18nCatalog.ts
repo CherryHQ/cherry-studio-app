@@ -139,6 +139,9 @@ export function checkCatalog(
       errors.push(`${key}: missing translation`);
       continue;
     }
+    if (/(?:{{(?:percent|progress)}}\s*%|%\s*{{(?:percent|progress)}})/.test(translation)) {
+      errors.push(`${key}: pass the complete value from format.percent()`);
+    }
     if (!translation.trim()) errors.push(`${key}: empty translation`);
     if (/\[to be translated\]/i.test(translation)) errors.push(`${key}: unfinished translation`);
 
@@ -173,7 +176,10 @@ export function checkSourceKeys(
   base: TranslationCatalog,
 ): string[] {
   const errors: string[] = [];
-  if (!text.includes('i18n')) return errors;
+  const usesTranslations = text.includes('i18n');
+  const isUI = filename.startsWith('src/frontend/') || filename.startsWith('src/app/');
+  if (!usesTranslations && !(isUI && /%|\bIntl\b|\btoLocale(?:Date|Time)?String\b/.test(text)))
+    return errors;
   const program = parseStrict(filename, text);
   const lineOf = (offset: number) => text.slice(0, offset).split(LINE_BREAK_RE).length;
   const check = (node: Expression | JSXAttributeValue) => {
@@ -205,7 +211,35 @@ export function checkSourceKeys(
       errors.push(`${filename}:${lineOf(node.start)}: use @/frontend/i18n for app translations`);
     }
   };
+  const reportPercent = (start: number) => {
+    errors.push(`${filename}:${lineOf(start)}: use format.percent() for display`);
+  };
   new Visitor({
+    TemplateLiteral(node) {
+      if (
+        isUI &&
+        node.quasis.some(
+          ({ value }, index) =>
+            (index > 0 && /^\s*%/.test(value.raw)) ||
+            (index < node.expressions.length && /%\s*$/.test(value.raw)),
+        )
+      )
+        reportPercent(node.start);
+    },
+    BinaryExpression(node) {
+      if (
+        isUI &&
+        node.operator === '+' &&
+        [node.left, node.right].some(
+          (part) =>
+            part.type === 'Literal' && typeof part.value === 'string' && part.value.trim() === '%',
+        )
+      )
+        reportPercent(node.start);
+    },
+    JSXText(node) {
+      if (isUI && node.value.trim() === '%') reportPercent(node.start);
+    },
     ImportDeclaration(node) {
       checkImport(node.source);
     },
@@ -218,7 +252,20 @@ export function checkSourceKeys(
     ImportExpression(node) {
       checkImport(node.source);
     },
+    MemberExpression(node) {
+      if (!isUI || node.computed || node.property.type !== 'Identifier') return;
+      const name = node.property.name;
+      if (
+        (node.object.type === 'Identifier' &&
+          node.object.name === 'Intl' &&
+          (name === 'NumberFormat' || name === 'DateTimeFormat')) ||
+        /^toLocale(?:Date|Time)?String$/.test(name)
+      ) {
+        errors.push(`${filename}:${lineOf(node.start)}: use format from useI18n() for display`);
+      }
+    },
     CallExpression(node) {
+      if (!usesTranslations) return;
       const firstArg = node.arguments[0];
       if (!firstArg || firstArg.type === 'SpreadElement') return;
       if (node.callee.type === 'Identifier' && node.callee.name === 'require') {

@@ -120,18 +120,67 @@ describe('translation catalog checks', () => {
     ]);
   });
 
-  test.each(['react-i18next', 'i18next', '@/frontend/i18n/resources', '@/frontend/i18n/runtime'])(
-    'rejects the private translation entry %s in features',
-    (source) => {
-      expect(
-        checkSourceKeys(
-          'src/frontend/features/Example.tsx',
-          `import * as library from '${source}';`,
-          base,
-        ),
-      ).toEqual([expect.stringContaining('use @/frontend/i18n')]);
-    },
-  );
+  test.each([
+    'react-i18next',
+    'i18next',
+    '@/frontend/i18n/resources',
+    '@/frontend/i18n/runtime',
+    '@/frontend/i18n/format',
+  ])('rejects the private translation entry %s in features', (source) => {
+    expect(
+      checkSourceKeys(
+        'src/frontend/features/Example.tsx',
+        `import * as library from '${source}';`,
+        base,
+      ),
+    ).toEqual([expect.stringContaining('use @/frontend/i18n')]);
+  });
+
+  test.each([
+    'new Intl.NumberFormat(language)',
+    'Intl.DateTimeFormat()',
+    'count.toLocaleString()',
+    'date.toLocaleDateString(language)',
+    'date.toLocaleTimeString()',
+  ])('rejects direct UI formatting without any translation imports in %s', (code) => {
+    expect(checkSourceKeys('src/frontend/features/Example.tsx', code, base)).toEqual([
+      expect.stringContaining('use format from useI18n()'),
+    ]);
+    expect(checkSourceKeys('src/backend/example.ts', code, base)).toEqual([]);
+  });
+
+  test.each([
+    'const label = `${value}%`',
+    'const label = `%${value}`',
+    "const label = value + ' %'",
+    "const label = '%' + value",
+    'const label = <Text>{value}%</Text>',
+  ])('reserves percentage display for the locale formatter in %s', (code) => {
+    expect(checkSourceKeys('src/frontend/Example.tsx', code, base)).toEqual([
+      expect.stringContaining('format.percent'),
+    ]);
+    expect(checkSourceKeys('src/backend/example.ts', code, base)).toEqual([]);
+  });
+
+  test('allows numeric progress and layout dimensions, rejects doubled catalog signs', () => {
+    expect(
+      checkSourceKeys(
+        'src/frontend/Example.tsx',
+        "const width = '50%'; format.percent(value % 2)",
+        base,
+      ),
+    ).toEqual([]);
+    for (const label of ['{{percent}} %', '%{{percent}}']) {
+      expect(checkCatalog({ label: '{{percent}}' }, { label }, 'tr-TR')).toEqual([
+        expect.stringContaining('format.percent'),
+      ]);
+    }
+  });
+
+  test('permits formatting types and the app formatter in UI code', () => {
+    const source = 'const numbers: Intl.NumberFormat = format.numberFormatter()';
+    expect(checkSourceKeys('src/app/example.tsx', source, base)).toEqual([]);
+  });
 
   test('source checks catch missing literal and conditional keys but accept plural stems', () => {
     const errors = checkSourceKeys(

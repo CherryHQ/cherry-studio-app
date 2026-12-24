@@ -11,21 +11,6 @@ import type { FileEntryId } from '@/shared/data/types/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 const EMPTY_FOLDERS: readonly FileFolder[] = [];
-const dateFormatters = new Map<string, Intl.DateTimeFormat>();
-
-function getDateFormatter(language: string): Intl.DateTimeFormat {
-  let formatter = dateFormatters.get(language);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(language, {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-    dateFormatters.set(language, formatter);
-  }
-  return formatter;
-}
-
 type FilePickerDirectoryItem =
   | { kind: 'folder'; folder: FileFolder }
   | { kind: 'file'; file: ResolvedFileEntry };
@@ -51,14 +36,14 @@ export function FilePickerList({
   selectedIds,
   onToggle,
 }: FilePickerSelection) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const folders = useQuery('/files/folders');
   const folderData = folders.data ?? EMPTY_FOLDERS;
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const directory = useFilePickerDirectory(null, folderData);
   const error = folders.error ?? directory.error;
   const isLoading = folders.isLoading || directory.isLoading;
-  const dateFormatter = getDateFormatter(locale);
+  const dateFormatter = format.dateFormatter({ day: 'numeric', month: 'short', year: 'numeric' });
 
   const toggleFolder = useCallback((id: string) => {
     setExpandedIds((current) => {

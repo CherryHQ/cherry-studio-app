@@ -10,7 +10,6 @@ import { CLOUD_PROVIDER_NAME, type CloudStoreProvider } from '@/shared/contracts
 
 import { toCloudModelPreview } from './cloudModelPreview';
 import {
-  formatCloudNumber,
   formatMediumDate,
   formatPlanModelAllowance,
   formatSubscriptionPrice,
@@ -164,7 +163,7 @@ export function SubscriptionSheet({
   onSelectPlan,
   actionProps: providedActions,
 }: SubscriptionSheetProps) {
-  const { t, locale } = useI18n();
+  const { t, locale, format } = useI18n();
   const [entry, setEntry] = useState({
     request,
     planId: request?.planId,
@@ -187,9 +186,7 @@ export function SubscriptionSheet({
   const planTitle = actionPlan?.display_name ?? CLOUD_PROVIDER_NAME;
   const language = locale;
   const expiryTime = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
-  const expiryDate = Number.isFinite(expiryTime)
-    ? formatMediumDate(expiryTime, language)
-    : undefined;
+  const expiryDate = Number.isFinite(expiryTime) ? formatMediumDate(expiryTime, format) : undefined;
   const display = resolveCloudPlanDisplay(actionPlan?.display, language);
   const contextualSubtitle =
     !isSubscribed &&
@@ -202,7 +199,7 @@ export function SubscriptionSheet({
   const price =
     (!actionProps?.storeChannel || actionProps?.allowPlanPriceFallback) &&
     actionPlan?.subscription_price
-      ? formatSubscriptionPrice(actionPlan.subscription_price, language, t)
+      ? formatSubscriptionPrice(actionPlan.subscription_price, format, t)
       : undefined;
   const isLoading = actionProps?.isBillingLoading;
   const resolvedPriceLabel = isLoading
@@ -342,8 +339,7 @@ function summarizeAllowanceFlags(groups: readonly CloudPlanAllowanceGroup[]) {
 }
 
 function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGroup[] }) {
-  const { t, locale } = useI18n();
-  const language = locale;
+  const { t, format } = useI18n();
   const { hasRollingWindow, hasDailyWindow } = summarizeAllowanceFlags(groups);
   const columns = new Map<string, CloudPlanModelAllowanceEntry[]>();
 
@@ -353,7 +349,7 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
       let label: string;
       if (allowance?.window_type === 'rolling' && allowance.duration_seconds !== undefined) {
         label = t('cloud.sheet.rollingAllowanceColumn', {
-          days: formatCloudNumber(allowance.duration_seconds / 86_400, language, {
+          days: format.number(allowance.duration_seconds / 86_400, {
             maximumFractionDigits: 6,
           }),
         });
@@ -395,7 +391,7 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
             <ContentStack gap="panel" key={label}>
               {showWindowHeading ? <Usage.WindowTitle>{label}</Usage.WindowTitle> : null}
               {models.map(({ id, catalogModel, displayName, allowance, ratio }) => {
-                const amount = allowance && formatPlanModelAllowance(allowance, language, t);
+                const amount = allowance && formatPlanModelAllowance(allowance, format, t);
                 const isTopAllowance = amount !== undefined && ratio === 1 && hasLowerAllowance;
                 return (
                   <Usage.Comparison

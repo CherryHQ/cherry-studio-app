@@ -55,7 +55,7 @@ const renderers = {
       </Inline>
     ),
   Metric: function Result({ props }) {
-    const { locale } = useI18n();
+    const { format } = useI18n();
     const result = cardComponents.Metric.props.safeParse(props);
     if (!result.success) return null;
     const { label, value } = result.data;
@@ -63,7 +63,7 @@ const renderers = {
       <ContentStack gap="tight">
         <Typography.Description>{label}</Typography.Description>
         <Typography.SectionTitle format="numeric">
-          {typeof value === 'object' ? formatMeasurement(value, locale) : value}
+          {typeof value === 'object' ? formatMeasurement(value, format) : value}
         </Typography.SectionTitle>
       </ContentStack>
     );

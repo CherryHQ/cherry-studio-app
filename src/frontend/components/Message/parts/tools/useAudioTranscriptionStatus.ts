@@ -9,7 +9,7 @@ import {
 
 /** Match the executing call, including tools that selected their recording by workspace path. */
 export function useAudioTranscriptionStatus(part: ToolMessagePart | undefined) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const key =
     part &&
     getBuiltInToolLookupName(part) === 'transcribe_audio' &&
@@ -21,10 +21,9 @@ export function useAudioTranscriptionStatus(part: ToolMessagePart | undefined) {
   const progress = activity.progress;
   return progress && progress.totalSeconds > 0
     ? t('attachments.audio.progress', {
-        percent: Math.min(1, progress.completedSeconds / progress.totalSeconds).toLocaleString(
-          locale,
-          { style: 'percent', maximumFractionDigits: 0 },
-        ),
+        percent: format.percent(Math.min(1, progress.completedSeconds / progress.totalSeconds), {
+          maximumFractionDigits: 0,
+        }),
       })
     : t('attachments.audio.transcribing');
 }

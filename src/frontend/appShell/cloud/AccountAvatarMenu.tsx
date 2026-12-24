@@ -69,7 +69,7 @@ export function AccountAvatarMenu({
   usageTestID = `${testID}-usage`,
   triggerVariant = 'avatar',
 }: AccountAvatarMenuProps) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const router = useRouter();
   const [userName] = usePreference('app.user.name');
   const {
@@ -128,13 +128,13 @@ export function AccountAvatarMenu({
     ? summary.activePlan?.display_name?.trim() || t('cloud.subscribed')
     : t('cloud.subscription');
   const primaryQuota = isSubscribed ? summary.primaryQuotaWindow : undefined;
-  const remaining = primaryQuota ? formatQuotaPercent(primaryQuota.ratio, locale) : undefined;
+  const remaining = primaryQuota ? formatQuotaPercent(primaryQuota.ratio, format) : undefined;
   const remainingLabel = remaining
     ? t('cloud.remainingPercentShort', { percent: remaining })
     : undefined;
   const subscriptionA11yLabel =
     primaryQuota && remaining
-      ? `${subscriptionLabel} · ${formatQuotaWindow(primaryQuota.window, locale, t)} ${t('cloud.remainingPercent', { percent: remaining })}`
+      ? `${subscriptionLabel} · ${formatQuotaWindow(primaryQuota.window, format, t)} ${t('cloud.remainingPercent', { percent: remaining })}`
       : subscriptionLabel;
 
   const navigateToSettingsSubpage = (
@@ -292,8 +292,8 @@ export function AccountAvatarMenu({
     summary.activePlan?.display_name,
     ...quotas.map(
       (entry) =>
-        `${formatQuotaWindow(entry.window, locale, t)} ${t('cloud.remainingPercent', {
-          percent: formatQuotaPercent(entry.ratio, locale),
+        `${formatQuotaWindow(entry.window, format, t)} ${t('cloud.remainingPercent', {
+          percent: formatQuotaPercent(entry.ratio, format),
         })}`,
     ),
   ]

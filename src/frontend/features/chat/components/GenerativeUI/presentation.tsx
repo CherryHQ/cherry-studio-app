@@ -28,7 +28,7 @@ function displayKeys(labels: readonly (string | number)[]) {
 // Expressions can resolve after their siblings or change shape as the user edits a field.
 // Keep the controls mounted while a derived display has no usable data.
 const metrics: CardRenderer<'MetricGroup'> = function Metrics({ props }) {
-  const { locale } = useI18n();
+  const { format } = useI18n();
   const result = cardComponents.MetricGroup.props.safeParse(props);
   if (!result.success) return null;
   const { labels, values } = result.data;
@@ -40,7 +40,7 @@ const metrics: CardRenderer<'MetricGroup'> = function Metrics({ props }) {
         <Analytics.Value
           key={keys[index]}
           label={label}
-          value={formatMeasurement(values[index], locale)}
+          value={formatMeasurement(values[index], format)}
         />
       ))}
     </Analytics.Columns>
@@ -48,19 +48,19 @@ const metrics: CardRenderer<'MetricGroup'> = function Metrics({ props }) {
 };
 
 const table: CardRenderer<'Table'> = function Table({ props }) {
-  const { locale } = useI18n();
+  const { format } = useI18n();
   const result = cardComponents.Table.props.safeParse(props);
   if (!result.success) return null;
   const { headers, rows } = result.data;
   if (rows.some((row) => row.length !== headers.length)) return null;
-  const rowKeys = displayKeys(rows.map((row) => formatMeasurement(row[0], locale)));
+  const rowKeys = displayKeys(rows.map((row) => formatMeasurement(row[0], format)));
   return (
     <Analytics.Table
       headers={headers}
       rows={rows.map((row, i) => ({
         key: rowKeys[i],
         cells: row.map((value) => ({
-          text: formatMeasurement(value, locale),
+          text: formatMeasurement(value, format),
           numeric: typeof value !== 'string',
         })),
       }))}
@@ -69,16 +69,15 @@ const table: CardRenderer<'Table'> = function Table({ props }) {
 };
 
 const breakdown: CardRenderer<'Breakdown'> = function Breakdown({ props }) {
-  const { locale } = useI18n();
+  const { format } = useI18n();
   const result = cardComponents.Breakdown.props.safeParse(props);
   if (!result.success) return null;
   const { title, labels, values } = result.data;
   if (labels.length < 2 || labels.length > 8 || labels.length !== values.length) return null;
   const keys = displayKeys(labels);
   const formatAmount = (value: number | null) =>
-    value === null ? '—' : value.toLocaleString(locale, { maximumSignificantDigits: 17 });
-  const formatPercent = (ratio: number) =>
-    ratio.toLocaleString(locale, { style: 'percent', maximumFractionDigits: 1 });
+    value === null ? '—' : format.number(value, { maximumSignificantDigits: 17 });
+  const formatPercent = (ratio: number) => format.percent(ratio, { maximumFractionDigits: 1 });
   return (
     <ContentStack gap="compact">
       <Typography.Body emphasis="medium">{title}</Typography.Body>
@@ -96,11 +95,14 @@ const breakdown: CardRenderer<'Breakdown'> = function Breakdown({ props }) {
   );
 };
 
-const progress: CardRenderer<'Progress'> = ({ props }) => {
+const progress: CardRenderer<'Progress'> = function Progress({ props }) {
+  const { format } = useI18n();
   const { label, percent } = props;
   if (typeof label !== 'string' || !Number.isFinite(percent)) return null;
   if (percent < 0 || percent > 100) {
-    return <ValueRow label={label} value={`${Math.round(percent)}%`} variant="detail" />;
+    return (
+      <ValueRow label={label} value={format.percent(Math.round(percent) / 100)} variant="detail" />
+    );
   }
   return (
     <ContentStack gap="tight">
@@ -154,11 +156,11 @@ export const presentation = {
     return result.success ? <Typography.Caption>{result.data.text}</Typography.Caption> : null;
   },
   ValueRow: function Detail({ props }) {
-    const { locale } = useI18n();
+    const { format } = useI18n();
     const result = cardComponents.ValueRow.props.safeParse(props);
     if (!result.success) return null;
     const { label, value, detail } = result.data;
-    const text = formatMeasurement(value, locale);
+    const text = formatMeasurement(value, format);
     return detail ? (
       <Inline justify="between" wrap gap="compact">
         <ContentStack gap="detail" size="contained">

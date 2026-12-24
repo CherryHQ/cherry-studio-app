@@ -27,7 +27,7 @@ export function AudioTranscriptionSheet({
   onClose(): void;
   onRetry(): void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const router = useRouter();
   const files = useBackendModule('file');
   const { openFileEntry } = useOpenFileEntry();
@@ -109,8 +109,7 @@ export function AudioTranscriptionSheet({
                 accessibilityValue={{ min: 0, max: 100, now: Math.floor(fraction * 100) }}
               >
                 <Typography.Description>
-                  {fraction.toLocaleString(locale, {
-                    style: 'percent',
+                  {format.percent(fraction, {
                     maximumFractionDigits: 0,
                   })}
                 </Typography.Description>

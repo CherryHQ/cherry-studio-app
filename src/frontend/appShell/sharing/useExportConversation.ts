@@ -13,7 +13,7 @@ import { conversationToMarkdown, ConversationExportError } from './conversationM
 export function useExportConversation(ref: ConversationRef) {
   const source = useConversationSource();
   const readTranscript = ref.source.kind === 'local' ? source.catalog.readTranscript : undefined;
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const { toast } = useToast();
   const { isRunning: isExporting, run } = useAsyncAction({
     resetKey: `${ref.source.kind}:${ref.sessionId}`,
@@ -50,7 +50,7 @@ export function useExportConversation(ref: ConversationRef) {
             },
             {
               sessionId: ref.sessionId,
-              labels: answerLabels(t, locale),
+              labels: answerLabels(t, format),
             },
           ),
         };
@@ -68,6 +68,6 @@ export function useExportConversation(ref: ConversationRef) {
         variant: 'danger',
       });
     }
-  }, [readTranscript, ref, run, t, toast, locale]);
+  }, [readTranscript, ref, run, t, toast, format]);
   return { exportConversation, isExporting, canExport: Boolean(readTranscript) };
 }

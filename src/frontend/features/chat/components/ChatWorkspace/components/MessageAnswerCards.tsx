@@ -146,17 +146,17 @@ const AnswerCard = memo(function AnswerCard({
   status: MessageListItem['status'];
   testID: string;
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const isRunning = status === 'pending';
   const parts = answer?.data.parts;
   const messageId = answer?.id;
   const sessionId = answer?.imageGeneration ? undefined : answer?.agentSessionId;
   const store = useMemo(() => {
     if (!sessionId || !messageId || !parts) return;
-    const labels = answerLabels(t, locale);
+    const labels = answerLabels(t, format);
     if (isRunning) labels.incomplete = t('chat.interactive.loading');
     return observeAnswerPreview(parts, messageId, { sessionId, labels });
-  }, [locale, isRunning, messageId, parts, sessionId, t]);
+  }, [format, isRunning, messageId, parts, sessionId, t]);
   const projected = useSyncExternalStore<typeof parts>(
     store?.subscribe ?? noSubscription,
     store?.getSnapshot ?? noPreview,
@@ -182,7 +182,7 @@ const AnswerCard = memo(function AnswerCard({
       pendingLabel={pendingLabel}
       lengthLabel={() =>
         t('chat.branch.length', {
-          length: preview.length.toLocaleString(locale),
+          length: format.number(preview.length),
         })
       }
       testID={testID}

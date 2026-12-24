@@ -17,8 +17,7 @@ import { SkillPage } from './SkillPage';
 import { useSkillCandidate } from './useSkillCandidate';
 
 export function SkillCandidateScreen() {
-  const { t, locale } = useI18n();
-  const language = locale;
+  const { t, format } = useI18n();
   const router = useRouter();
   const params = useLocalSearchParams<{
     candidateId?: string | string[];
@@ -47,7 +46,7 @@ export function SkillCandidateScreen() {
     );
   }
   if (inspection.isError || !inspection.data) {
-    const message = formatSkillError(toSkillErrorSummary(inspection.error), t, language);
+    const message = formatSkillError(toSkillErrorSummary(inspection.error), t, format);
     return (
       <SkillPage headerProps={{ title: name ?? t('skills.candidate.title') }}>
         <ContentState.Error
@@ -109,7 +108,7 @@ export function SkillCandidateScreen() {
           {t('skills.candidate.invalidPackage')}
         </Typography.Body>
         {issues.map((issue) => {
-          const message = formatSkillIssue(issue, t, language);
+          const message = formatSkillIssue(issue, t, format);
           return (
             <Catalog.Issue
               key={`${issue.code}:${issue.subject ?? ''}`}

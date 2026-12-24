@@ -28,7 +28,7 @@ import { ProviderModelRow } from '../../models/components/ProviderModelRow';
 
 /** Browses the published CherryAI catalog and shows access for the current account. */
 export function CloudProviderDetail() {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const path = destinations.provider.returnTo(CLOUD_PROVIDER_ID);
   const isEnterprise = isEnterpriseProfile();
   const {
@@ -136,7 +136,7 @@ export function CloudProviderDetail() {
                     ? {
                         percent: Math.round(primaryQuota.ratio * 100),
                         label: t('cloud.remainingPercent', {
-                          percent: formatQuotaPercent(primaryQuota.ratio, locale),
+                          percent: formatQuotaPercent(primaryQuota.ratio, format),
                         }),
                       }
                     : undefined

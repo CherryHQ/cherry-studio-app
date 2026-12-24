@@ -33,7 +33,7 @@ export function CloudBackupListSection({
   revision,
   disabled,
 }: CloudBackupListSectionProps) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const report = useBackupErrorReporter();
@@ -57,7 +57,7 @@ export function CloudBackupListSection({
 
   if (revision === null) return null;
 
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
+  const dateFormatter = format.dateFormatter({
     dateStyle: 'medium',
     timeStyle: 'short',
   });
@@ -139,7 +139,7 @@ export function CloudBackupListSection({
       ) : (
         entries.map((entry) => {
           const displayName = formatEntryTitle(entry);
-          const sizeLabel = entry.size !== null ? formatStorageSize(entry.size, t, locale) : null;
+          const sizeLabel = entry.size !== null ? formatStorageSize(entry.size, t, format) : null;
 
           return (
             <Section.Item

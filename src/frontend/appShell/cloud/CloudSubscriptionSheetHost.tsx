@@ -481,7 +481,7 @@ function CloudSubscriptionSheetContent({
   const { account: accountModule, state: account } = useAccount();
   const reportAccountError = useAccountErrorReporter('CloudSubscriptionSheetHost');
   const { toast } = useToast();
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const { isEnterprise, isSignedIn } = account;
   const isRestoring = account.isRestoringSession || account.isRestoringCommunitySession;
   const handledRequest = useRef<SubscriptionSheetRequest | null>(null);
@@ -1350,7 +1350,7 @@ function CloudSubscriptionSheetContent({
               ?.subscription_price
           : undefined;
       const intervalLabel = price
-        ? formatSubscriptionPrice(price, locale, t).intervalLabel
+        ? formatSubscriptionPrice(price, format, t).intervalLabel
         : undefined;
       const clearPendingLaunch = () => {
         if (driver.keepPendingOnPanelHide) {
@@ -1489,7 +1489,7 @@ function CloudSubscriptionSheetContent({
         ? plan?.intro_offer
         : undefined;
     const formattedIntroOffer = introOffer
-      ? formatIntroOfferPrice(introOffer, locale, t)
+      ? formatIntroOfferPrice(introOffer, format, t)
       : undefined;
     const isStorePurchase = Boolean(storeChannel && primaryMethod === storeChannel);
     const storeProductQueryFailed =

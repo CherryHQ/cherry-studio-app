@@ -30,7 +30,7 @@ import { ProviderModelRow } from '../provider/models/components/ProviderModelRow
 const USAGE_PATH = '/settings/usage';
 
 export function CloudUsageScreen() {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const router = useRouter();
   const { cloud, state } = useCloud();
   const { state: account } = useAccount();
@@ -67,7 +67,7 @@ export function CloudUsageScreen() {
   const targetPlanName = summary.featuredAvailablePlan?.display_name ?? CLOUD_PROVIDER_NAME;
   const requiresSignIn = state.accountIssue === 'reauth_required';
   const expiry = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
-  const expiryDate = Number.isFinite(expiry) ? formatMediumDate(expiry, locale) : undefined;
+  const expiryDate = Number.isFinite(expiry) ? formatMediumDate(expiry, format) : undefined;
 
   if (isEnterprise) return <Redirect href="/settings" />;
 
@@ -218,12 +218,12 @@ export function CloudUsageScreen() {
 }
 
 function CloudQuotaBlock({ entry }: { entry: CloudQuotaWindowEntry }) {
-  const { t, locale } = useI18n();
-  const title = formatQuotaWindow(entry.window, locale, t);
-  const resetLabel = formatQuotaResetLabel(entry.window, locale, t);
+  const { t, format } = useI18n();
+  const title = formatQuotaWindow(entry.window, format, t);
+  const resetLabel = formatQuotaResetLabel(entry.window, format, t);
   const percent = Math.round(entry.ratio * 100);
   const remainingLabel = t('cloud.remainingPercent', {
-    percent: formatQuotaPercent(entry.ratio, locale),
+    percent: formatQuotaPercent(entry.ratio, format),
   });
 
   return (

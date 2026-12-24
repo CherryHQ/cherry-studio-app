@@ -90,7 +90,7 @@ export function FileLibraryList({
   openLibraryFile,
   searchQuery = '',
 }: FileLibraryListProps) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const listRef = useResetScrollOnChange<LegendListRef>(
     JSON.stringify([Boolean(directory), folderId, searchQuery]),
   );
@@ -150,12 +150,12 @@ export function FileLibraryList({
   useRegisterSelectionSource(fileLibrarySelectionScope, selectionSource);
   const dateFormatter = useMemo(
     () =>
-      new Intl.DateTimeFormat(locale, {
+      format.dateFormatter({
         day: 'numeric',
         month: 'short',
         year: 'numeric',
       }),
-    [locale],
+    [format],
   );
   const masterDetail = useLibraryMasterDetail();
   const visibleFileIds = useMemo(

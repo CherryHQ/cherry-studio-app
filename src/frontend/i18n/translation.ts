@@ -9,7 +9,11 @@ export type TextKey = Exclude<CatalogKey, keyof Interpolations | `${PluralKey}_$
 export type TranslationKey = TextKey | keyof Interpolations;
 
 export type TranslationValues<Key extends keyof Interpolations> = {
-  [Name in Interpolations[Key]]: Name extends 'count' ? number : string | number;
+  [Name in Interpolations[Key]]: Name extends 'count'
+    ? number
+    : Name extends 'percent' | 'progress'
+      ? string
+      : string | number;
 };
 
 // Plugin IDs arrive at runtime. A dynamic path still has to match a known

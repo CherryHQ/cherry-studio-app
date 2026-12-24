@@ -17,7 +17,7 @@ type FilePartProps = {
 };
 
 export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const fileEntryId = readCherryMeta(part)?.fileEntryId as FileEntryId | undefined;
   const transcription = useAudioTranscriptionActivity(fileEntryId);
   const audioProgress = transcription?.progress;
@@ -28,8 +28,7 @@ export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps)
   const transcriptionLabel =
     fraction === undefined
       ? t('attachments.audio.transcribing')
-      : fraction.toLocaleString(locale, {
-          style: 'percent',
+      : format.percent(fraction, {
           maximumFractionDigits: 0,
         });
   // Recognition belongs to this file, independently of other sends or file tools.

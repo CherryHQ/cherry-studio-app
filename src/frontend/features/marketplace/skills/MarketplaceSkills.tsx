@@ -100,13 +100,12 @@ export function SkillDiscoveryState({
   discovery: ReturnType<typeof useSkillDiscovery>;
   isSettling?: boolean;
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const { hasQuery, query } = discovery;
-  const language = locale;
   if (query.isPending || isSettling) return <ContentState.Loading title={t('skills.loading')} />;
   if (query.isError) {
     const message: SkillFeedbackMessage = isSkillsError(query.error)
-      ? formatSkillError(query.error, t, language)
+      ? formatSkillError(query.error, t, format)
       : { title: t('skills.error.search-unavailable') };
     return (
       <ContentState.Error

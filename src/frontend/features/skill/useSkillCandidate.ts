@@ -9,8 +9,7 @@ import { formatSkillErrorToast, toSkillErrorSummary } from '@/frontend/utils/ski
 import { isSkillsError, SkillsError, type SkillInspection } from '@/shared/contracts/skills';
 
 export function useSkillCandidate(candidateId: string, url: string) {
-  const { t, locale } = useI18n();
-  const language = locale;
+  const { t, format } = useI18n();
   const router = useRouter();
   const { toast } = useToast();
   const skills = useBackendModule('skills');
@@ -68,7 +67,7 @@ export function useSkillCandidate(candidateId: string, url: string) {
       router.replace({ pathname: '/skills/[skillId]', params: { skillId: skill.id } });
     } catch (error) {
       const summary = toSkillErrorSummary(error);
-      toast.show({ label: formatSkillErrorToast(summary, t, language), variant: 'danger' });
+      toast.show({ label: formatSkillErrorToast(summary, t, format), variant: 'danger' });
       const { code } = summary;
       if (code === 'candidate-expired' || code === 'package-invalid') {
         await recheck();
