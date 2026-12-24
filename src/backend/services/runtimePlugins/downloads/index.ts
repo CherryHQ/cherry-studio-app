@@ -17,8 +17,7 @@ import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { RuntimeAssetSchema, RuntimeCatalogSchema, type RuntimeAsset } from '../catalog';
 
-export type RuntimeDownloadProgress = FileDownloadProgress & { source: RepositorySource };
-type Observer = (progress: RuntimeDownloadProgress) => void;
+type Observer = (progress: FileDownloadProgress) => void;
 type Transfer = {
   bytes: number;
   controller: AbortController;
@@ -86,7 +85,7 @@ export function createRuntimeDownloads({ directory, getRegion }: RuntimeDownload
           timeoutMs: 30 * 60_000,
           signal,
           onProgress(progress) {
-            for (const observer of observers) observer({ ...progress, source });
+            for (const observer of observers) observer(progress);
           },
         });
       } catch (error) {
