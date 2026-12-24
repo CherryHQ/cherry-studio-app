@@ -10,7 +10,7 @@ import {
   ModelPickerDrawer,
   type ModelPickerModelItem,
   type ModelSettingKind,
-  useModelPickerData,
+  useSelectedModelItem,
   useModelSettingSelections,
 } from '@/frontend/components/ModelPicker';
 import { PolicyGroup, PolicySelectItem, withResourcePolicy } from '@/frontend/components/Policy';
@@ -24,30 +24,25 @@ import { SettingsScrollPage } from '../components/SettingsScrollPage';
 
 const VISIBLE_MODEL_SETTING_KINDS = MODEL_SETTING_KINDS.filter((kind) => kind !== 'naming');
 
-function isNamingModelVisible(item: ModelPickerModelItem): boolean {
-  return !item.provider.authMethods?.includes('external-cli');
-}
-
 export function useModelSettingsSelectedModels(
   selections: ReturnType<typeof useModelSettingSelections>['selections'],
 ) {
-  const { getModelItem: getImageModel } = useModelPickerData({ modelType: 'image' });
-  const { getModelItem: getAgentTextModel } = useModelPickerData({
-    modelType: 'text',
-    cloudUse: 'agent',
+  const { item: defaultModel } = useSelectedModelItem({
+    purpose: 'default',
+    modelId: selections.default,
   });
-  const { getModelItem: getGeneralTextModel } = useModelPickerData({
-    modelType: 'text',
-    cloudUse: 'general',
+  const { item: translate } = useSelectedModelItem({
+    purpose: 'translate',
+    modelId: selections.translate,
   });
+  const { item: painting } = useSelectedModelItem({
+    purpose: 'painting',
+    modelId: selections.painting,
+  });
+  const { item: naming } = useSelectedModelItem({ purpose: 'naming', modelId: selections.naming });
   return useMemo(
-    () => ({
-      default: getAgentTextModel(selections.default),
-      translate: getGeneralTextModel(selections.translate),
-      painting: getImageModel(selections.painting),
-      naming: getGeneralTextModel(selections.naming),
-    }),
-    [getAgentTextModel, getGeneralTextModel, getImageModel, selections],
+    () => ({ default: defaultModel, translate, painting, naming }),
+    [defaultModel, translate, painting, naming],
   );
 }
 
@@ -181,10 +176,8 @@ function ModelSettingsView() {
       </SettingsScrollPage>
       {activeKind ? (
         <ModelPickerDrawer
-          cloudUse={activeKind === 'default' ? 'agent' : 'general'}
-          isModelVisible={activeKind === 'naming' ? isNamingModelVisible : undefined}
+          purpose={activeKind}
           loginReturnTo="/settings/model"
-          modelType={activeKind === 'painting' ? 'image' : 'text'}
           open
           onAddProvider={handleAddProvider}
           onClose={closeModelPicker}

@@ -203,7 +203,7 @@ function PaintingBoardContent({
   } = usePaintingInputSession();
   const { dismissInput } = useComposerPresentationActions();
   const isEditorPresented = useComposerExpansion()?.state.isPresented ?? false;
-  const models = useModelPickerData({ modelType: 'image' });
+  const models = useModelPickerData({ purpose: 'painting' });
   const [defaultPaintingModelId] = usePreference('feature.paintings.default_model_id');
   // A board opened as a whole lands on its canvas; a specific image opens on that image.
   const [mode, setMode] = useState<'focus' | 'overview'>(() =>

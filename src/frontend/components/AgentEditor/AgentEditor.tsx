@@ -76,6 +76,7 @@ import type { FileFolder } from '@/shared/data/types/fileLibrary';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { SkillListItem } from '@/shared/data/types/skill';
+import { getChatModelPurpose } from '@/shared/utils/modelPurpose';
 
 import { AgentInstructionsSection } from './components/AgentInstructionsSection';
 import { AgentSkillsSection } from './components/AgentSkillsSection';
@@ -299,7 +300,6 @@ function AgentEditForm({
     saveToolBindings,
     skillBindingUpdates,
   } = useAgentAutoSave(agentId, isFocused);
-  const modelPickerData = useModelPickerData({ modelType: 'all' });
   const createReturnTo = template
     ? destinations.agentCreationReturn({ id: template.content.id, language: template.language })
     : shouldStartChat
@@ -316,6 +316,8 @@ function AgentEditForm({
   const [form, setForm] = useState<AgentFormState>(() =>
     createAgentFormState(agent, template?.content, initialDraft),
   );
+  const modelPurpose = getChatModelPurpose(form.mode);
+  const modelPickerData = useModelPickerData({ purpose: modelPurpose });
   const [syncedDefaultSshProfileId, setSyncedDefaultSshProfileId] = useState(
     agent?.defaultSshProfileId ?? null,
   );
@@ -916,7 +918,7 @@ function AgentEditForm({
       />
       <ModelPickerDrawer
         loginReturnTo={loginReturnTo ?? createReturnTo ?? pathname}
-        modelType={form.mode === 'standard' ? 'all' : 'text'}
+        purpose={modelPurpose}
         open={isModelPickerOpen}
         onAddProvider={handleAddProvider}
         onClose={closeModelPicker}

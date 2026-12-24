@@ -1,10 +1,7 @@
 import { useCallback, useMemo } from 'react';
 
-import {
-  CLOUD_AUTO_MODEL_ID,
-  CLOUD_PROVIDER_ID,
-  type CloudModelUse,
-} from '@/shared/contracts/cloud';
+import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import type { ModelSelectionPurpose } from '@/shared/utils/modelPurpose';
 
 import {
   buildModelPickerGroups,
@@ -12,29 +9,27 @@ import {
   type ModelPickerGroup,
   type ModelPickerModelItem,
 } from '../utils/modelPickerData';
-import type { ModelTypeFilter } from '../utils/modelTypeFilter';
 import { useModelAvailability } from './useModelAvailability';
 
 const EMPTY_GROUPS: ModelPickerGroup[] = [];
 const EMPTY_ITEMS: ModelPickerModelItem[] = [];
 
 type UseModelPickerDataOptions = {
-  modelType: ModelTypeFilter;
+  purpose: ModelSelectionPurpose;
   providerId?: string;
   searchText?: string;
-  cloudUse?: CloudModelUse;
   enabled?: boolean;
 };
 
 export function useModelPickerData({
-  modelType,
+  purpose,
   providerId,
   searchText = '',
-  cloudUse = 'agent',
   enabled = true,
 }: UseModelPickerDataOptions) {
   const {
     cloud,
+    modelType,
     error,
     hasLoadedCatalog,
     isLoading,
@@ -43,7 +38,7 @@ export function useModelPickerData({
     refetchModels,
     refetchProviders,
     selectableModels,
-  } = useModelAvailability({ enabled, modelType, providerId, cloudUse });
+  } = useModelAvailability({ enabled, purpose, providerId });
   const groups = useMemo(
     () =>
       enabled

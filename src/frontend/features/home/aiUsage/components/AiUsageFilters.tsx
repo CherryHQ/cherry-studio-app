@@ -87,7 +87,7 @@ export function AiUsageFilters({
       </Inline>
       {field === 'model' ? (
         <ModelPickerDrawer
-          modelType="all"
+          purpose="usage"
           onClose={closePicker}
           onSelect={(item) =>
             selectScope('model', {

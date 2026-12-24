@@ -2,13 +2,13 @@ import { useCallback, useLayoutEffect, useState } from 'react';
 
 import { selectCloudSubscriptionSummary } from '@/frontend/appShell/cloud/cloudSubscriptionSummary';
 import {
+  getSubscriptionModelIds,
   ModelPickerDrawer,
-  type ModelTypeFilter,
   useModelPickerData,
 } from '@/frontend/components/ModelPicker';
 import { useModelChoice } from '@/frontend/components/Policy';
 import { useCloud } from '@/frontend/hooks/useCloud';
-import { CLOUD_PROVIDER_ID, getAvailableCloudSubscriptionModelIds } from '@/shared/contracts/cloud';
+import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { UNIQUE_MODEL_ID_SEPARATOR, type UniqueModelId } from '@/shared/data/types/model';
 
@@ -21,7 +21,7 @@ export function ChatSubscriptionModelPicker({
   sessionId,
   modelId,
   replyModels,
-  modelType,
+  purpose,
   onSelect,
 }: {
   source: ChatSubscriptionModelSource;
@@ -29,7 +29,7 @@ export function ChatSubscriptionModelPicker({
   sessionId?: string;
   modelId: UniqueModelId | null;
   replyModels?: readonly UniqueModelId[] | null;
-  modelType: ModelTypeFilter;
+  purpose: 'chat' | 'textChat';
   onSelect: (modelId: UniqueModelId) => void;
 }) {
   const scope = sessionId ?? agentId;
@@ -38,12 +38,12 @@ export function ChatSubscriptionModelPicker({
   const isEnterprise = isEnterpriseProfile();
   // Recovery must track account changes even when the composer skips the full catalog.
   const { state: cloudState } = useCloud({ enabled: !isEnterprise && !isLocked });
-  const availableIds = getAvailableCloudSubscriptionModelIds(cloudState, 'agent');
+  const availableIds = getSubscriptionModelIds(cloudState, purpose);
   const canChoose = !isEnterprise && !isLocked && availableIds.size > 0;
   const { modelItems } = useModelPickerData({
     enabled: canChoose,
     providerId: CLOUD_PROVIDER_ID,
-    modelType,
+    purpose,
   });
   const canSwitch =
     canChoose &&
@@ -84,7 +84,7 @@ export function ChatSubscriptionModelPicker({
   return (
     <ModelPickerDrawer
       cloudSubscriptionOnly
-      modelType={modelType}
+      purpose={purpose}
       onClose={() => setOpenScope(undefined)}
       onSelect={(item) => {
         setOpenScope(undefined);

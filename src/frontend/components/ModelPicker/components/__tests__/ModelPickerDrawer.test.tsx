@@ -261,7 +261,7 @@ describe('ModelPickerDrawer', () => {
     act(() => {
       renderer = create(
         <ModelPickerDrawer
-          modelType="text"
+          purpose="textChat"
           onClose={jest.fn()}
           onSelect={jest.fn()}
           open
@@ -282,7 +282,7 @@ describe('ModelPickerDrawer', () => {
       act(() => {
         renderer.update(
           <ModelPickerDrawer
-            modelType="text"
+            purpose="textChat"
             onClose={jest.fn()}
             onSelect={jest.fn()}
             open
@@ -311,7 +311,7 @@ describe('ModelPickerDrawer', () => {
       act(() => {
         renderer.update(
           <ModelPickerDrawer
-            modelType="text"
+            purpose="textChat"
             onClose={jest.fn()}
             onSelect={jest.fn()}
             open
@@ -363,7 +363,7 @@ describe('ModelPickerDrawer', () => {
       renderer.update(
         <ModelPickerDrawer
           loginReturnTo={loginReturnTo}
-          modelType="text"
+          purpose="textChat"
           onClose={jest.fn()}
           onSelect={onSelect}
           open
@@ -450,7 +450,7 @@ describe('ModelPickerDrawer', () => {
       renderer.update(
         <ModelPickerDrawer
           cloudSubscriptionOnly
-          modelType="text"
+          purpose="textChat"
           onClose={jest.fn()}
           onSelect={onSelect}
           open
@@ -475,8 +475,7 @@ describe('ModelPickerDrawer', () => {
     act(() => {
       renderer.update(
         <ModelPickerDrawer
-          cloudUse="general"
-          modelType="text"
+          purpose="miniApp"
           onClose={jest.fn()}
           onSelect={jest.fn()}
           open
@@ -523,7 +522,7 @@ describe('ModelPickerDrawer', () => {
     act(() => {
       renderer.update(
         <ModelPickerDrawer
-          modelType="text"
+          purpose="textChat"
           onClose={jest.fn()}
           onSelect={jest.fn()}
           open
@@ -540,7 +539,7 @@ describe('ModelPickerDrawer', () => {
     act(() => {
       renderer.update(
         <ModelPickerDrawer
-          modelType="text"
+          purpose="textChat"
           onClose={jest.fn()}
           onSelect={jest.fn()}
           open={false}
@@ -558,7 +557,7 @@ describe('ModelPickerDrawer', () => {
     act(() => {
       renderer.update(
         <ModelPickerDrawer
-          modelType="text"
+          purpose="textChat"
           onClose={jest.fn()}
           onSelect={jest.fn()}
           open
@@ -587,7 +586,7 @@ describe('ModelPickerDrawer', () => {
     act(() => {
       renderer.update(
         <ModelPickerDrawer
-          modelType="text"
+          purpose="textChat"
           onClose={jest.fn()}
           onSelect={jest.fn()}
           open
@@ -613,23 +612,14 @@ describe('ModelPickerDrawer', () => {
     ).toEqual({ selected: false });
   });
 
-  test('keeps only caller-compatible models and uses the caller empty copy', () => {
+  test('uses the caller empty copy when no compatible models remain', () => {
     act(() => renderer.unmount());
-    mockGroups = [
-      {
-        items: [localModel('compatible'), localModel('incompatible')],
-        key: 'provider',
-        provider: localProvider,
-        title: 'Provider',
-      },
-    ];
-
+    mockGroups = [];
     act(() => {
       renderer = create(
         <ModelPickerDrawer
           emptyText="No compatible models"
-          isModelVisible={(item) => item.modelId === 'provider::compatible'}
-          modelType="image"
+          purpose="painting"
           onClose={jest.fn()}
           onSelect={jest.fn()}
           open
@@ -637,12 +627,7 @@ describe('ModelPickerDrawer', () => {
         />,
       );
     });
-
-    expect(
-      mockListProps?.listItems
-        .filter((item) => item.type === 'model')
-        .map((item) => item.selectionId),
-    ).toEqual(['provider::compatible']);
+    expect(mockListProps?.listItems).toHaveLength(0);
     expect(mockListProps?.emptyText).toBe('No compatible models');
   });
 
@@ -666,7 +651,7 @@ describe('ModelPickerDrawer', () => {
           })}
         >
           <ModelPickerDrawer
-            modelType="text"
+            purpose="textChat"
             onClose={jest.fn()}
             onSelect={jest.fn()}
             open
@@ -697,7 +682,7 @@ describe('ModelPickerDrawer', () => {
       act(() => {
         renderer.update(
           <ModelPickerDrawer
-            modelType="text"
+            purpose="textChat"
             onClose={jest.fn()}
             onSelect={jest.fn()}
             open
@@ -748,7 +733,7 @@ describe('ModelPickerDrawer', () => {
       act(() => {
         renderer.update(
           <ModelPickerDrawer
-            modelType="text"
+            purpose="textChat"
             multiSelect={{ ...multiSelect, enabled }}
             onClose={jest.fn()}
             onSelect={jest.fn()}
@@ -802,7 +787,7 @@ describe('ModelPickerDrawer', () => {
         renderer.update(
           <ModelPickerDrawer
             loginReturnTo={loginReturnTo}
-            modelType="text"
+            purpose="textChat"
             onClose={onClose}
             onSelect={jest.fn()}
             open
@@ -839,7 +824,7 @@ describe('ModelPickerDrawer', () => {
       act(() => {
         renderer.update(
           <ModelPickerDrawer
-            modelType="text"
+            purpose="textChat"
             onClose={onClose}
             onSelect={jest.fn()}
             open

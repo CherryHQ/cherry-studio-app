@@ -40,7 +40,7 @@ export function useAnswerGroup(
   answers?: ReadonlyMap<string, MessageListItem>,
 ): Answers {
   const { t } = useI18n();
-  const { getModelItem } = useModelPickerData({ modelType: 'all' });
+  const { getModelItem } = useModelPickerData({ purpose: 'chat' });
   const { id, model } = message;
   const siblings = message.branch?.siblings ?? EMPTY_SIBLINGS;
   const catalogModels = useMemo(

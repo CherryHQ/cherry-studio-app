@@ -8,7 +8,11 @@ export { ModelPickerList } from './components/ModelPickerList';
 export { useModelPickerData } from './hooks/useModelPickerData';
 export { useSelectedModelItem } from './hooks/useSelectedModelItem';
 export { useModelSettingSelections } from './hooks/useModelSettingSelections';
-export { type ModelPickerGroup, type ModelPickerModelItem } from './utils/modelPickerData';
+export {
+  getSubscriptionModelIds,
+  type ModelPickerGroup,
+  type ModelPickerModelItem,
+} from './utils/modelPickerData';
 export { buildLocalModelPickerList } from './utils/buildLocalModelPickerList';
 export { buildModelPickerListItems } from './utils/modelPickerListItems';
 export {
@@ -17,10 +21,5 @@ export {
   MODEL_SETTING_KINDS,
   type ModelSettingKind,
 } from './utils/modelSettings';
-export {
-  filterModelsByType,
-  matchesModelTypeFilter,
-  MODEL_TYPE_FILTERS,
-  type ModelTypeFilter,
-} from './utils/modelTypeFilter';
+export { filterModelsForPurpose } from './utils/modelTypeFilter';
 export { ModelPickerSheet } from './components/ModelPickerSheet';

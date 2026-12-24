@@ -450,7 +450,7 @@ export function AssistantMessageActionsProvider({
       <ChatMessageRowActionPolicy value={actionPolicy}>{children}</ChatMessageRowActionPolicy>
       {answeringMessage ? (
         <ModelPickerDrawer
-          modelType={isRetryModelWithdrawn(answeringMessage, allowedModelIds) ? 'all' : 'text'}
+          purpose={isRetryModelWithdrawn(answeringMessage, allowedModelIds) ? 'chat' : 'textChat'}
           onClose={closeAnswerModelPicker}
           onSelect={answerWith}
           open

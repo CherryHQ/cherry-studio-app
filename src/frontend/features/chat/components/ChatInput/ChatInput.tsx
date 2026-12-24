@@ -55,7 +55,11 @@ import type { UniqueModelId } from '@/shared/data/types/model';
 import type { SkillAction } from '@/shared/data/types/skill';
 import { SshError } from '@/shared/data/types/ssh';
 import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
-import { isImageGenerationModel, isTextGenerationModel } from '@/shared/utils/modelPurpose';
+import {
+  getChatModelPurpose,
+  isImageGenerationModel,
+  isTextGenerationModel,
+} from '@/shared/utils/modelPurpose';
 
 import type { ChatSubscriptionModelSource } from '../../chatSubscriptionRecovery';
 import { useChatQuoteActions } from '../../quotes/ChatQuoteContext';
@@ -158,6 +162,7 @@ export const ChatInput = memo(function ChatInput({
     !sessionId && sshDraftId ? `draft:${sshDraftId}` : undefined,
   );
   const mode = agent?.mode ?? DEFAULT_AGENT_MODE;
+  const modelPurpose = getChatModelPurpose(mode);
   const skillAction = useComposerDraftSelector((draft) =>
     mode === 'standard' ? readLastSkillAction(draft) : undefined,
   );
@@ -179,7 +184,7 @@ export const ChatInput = memo(function ChatInput({
     Boolean(replySelection && replySelection.agentId === agentId);
   const modelPickerData = useModelPickerData({
     enabled: needsFullCatalog,
-    modelType: 'all',
+    purpose: modelPurpose,
   });
   const isModelAvailable = useCallback(
     (modelId: UniqueModelId | undefined) =>
@@ -255,7 +260,7 @@ export const ChatInput = memo(function ChatInput({
   const singleSelectedModel = useSelectedModelItem({
     enabled: !needsFullCatalog,
     modelId: selectedModelId,
-    modelType: 'all',
+    purpose: modelPurpose,
   });
   const selectedModelItem = needsFullCatalog
     ? modelPickerData.getModelItem(replyModels?.[0] ?? selectedModelId)
@@ -436,7 +441,7 @@ export const ChatInput = memo(function ChatInput({
             sessionId={sessionId}
             modelId={selectedModelId}
             replyModels={replyModels}
-            modelType={mode === 'standard' ? 'all' : 'text'}
+            purpose={modelPurpose}
             onSelect={(modelId) => {
               setReplyModels(null);
               selectModel(modelId);
@@ -821,7 +826,7 @@ const TextChatInput = memo(function TextChatInput({
       ) : null}
       <ModelPickerDrawer
         // Parallel answers refuse image generation, so several models are chosen among text ones.
-        modelType={mode !== 'standard' || modelPicker.multiSelect?.enabled ? 'text' : 'all'}
+        purpose={modelPicker.multiSelect?.enabled ? 'textChat' : getChatModelPurpose(mode)}
         multiSelect={modelPicker.multiSelect}
         open={modelPicker.isOpen}
         onAddProvider={handleAddProvider}

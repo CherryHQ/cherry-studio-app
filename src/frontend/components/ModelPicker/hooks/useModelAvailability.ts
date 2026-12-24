@@ -7,23 +7,21 @@ import {
   CLOUD_PROVIDER_ID,
   cloudModelUnavailable,
   isCloudModelListed,
-  type CloudModelUse,
 } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
-
-import type { ModelTypeFilter } from '../utils/modelTypeFilter';
+import { MODEL_SELECTIONS, type ModelSelectionPurpose } from '@/shared/utils/modelPurpose';
 
 type Target = {
   enabled: boolean;
-  modelType: ModelTypeFilter;
-  cloudUse: CloudModelUse;
+  purpose: ModelSelectionPurpose;
   providerId?: string;
   id?: UniqueModelId;
 };
 
 // Single selection and browse use the same eligibility rules but keep their own query shapes.
-export function useModelAvailability({ enabled, modelType, providerId, cloudUse, id }: Target) {
+export function useModelAvailability({ enabled, purpose, providerId, id }: Target) {
+  const { modelType, cloudUse } = MODEL_SELECTIONS[purpose];
   const target = id && parseUniqueModelId(id);
   const includeCloud =
     enabled &&
@@ -51,13 +49,14 @@ export function useModelAvailability({ enabled, modelType, providerId, cloudUse,
     refetch: refetchProviders,
   } = useProviders({ enabled: true }, { enabled });
   const error = modelsQuery.error ?? providersQuery.error;
-  const providers = useMemo(
-    () =>
-      providerId
-        ? enabledProviders.filter((provider) => provider.id === providerId)
-        : enabledProviders,
-    [enabledProviders, providerId],
-  );
+  const providers = useMemo(() => {
+    if (!providerId && purpose !== 'naming') return enabledProviders;
+    return enabledProviders.filter(
+      (provider) =>
+        (!providerId || provider.id === providerId) &&
+        (purpose !== 'naming' || !provider.authMethods?.includes('external-cli')),
+    );
+  }, [enabledProviders, providerId, purpose]);
 
   const cloudEnabled =
     includeCloud && providers.some((provider) => provider.id === CLOUD_PROVIDER_ID);
@@ -99,6 +98,7 @@ export function useModelAvailability({ enabled, modelType, providerId, cloudUse,
   }, [cloud, cloudEnabled, cloudUse, projected, models, id, reason]);
 
   return {
+    modelType,
     cloud,
     error,
     hasLoadedCatalog,

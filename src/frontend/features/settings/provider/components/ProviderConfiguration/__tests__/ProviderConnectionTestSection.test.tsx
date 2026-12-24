@@ -21,7 +21,7 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/frontend/components/ModelPicker', () => ({
-  filterModelsByType: (models: unknown) => models,
+  filterModelsForPurpose: (models: unknown) => models,
   ModelPickerDrawer: () => null,
 }));
 jest.mock('../../../models/hooks/useProviderModelCheck', () => ({

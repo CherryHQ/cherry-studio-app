@@ -99,7 +99,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
   const [createdSummary, setCreatedSummary] = useState<CreatedAgentSummary | null>(null);
 
   const [defaultModelPreference] = usePreference('agent.default_model_id');
-  const modelPickerData = useModelPickerData({ modelType: 'all' });
+  const modelPickerData = useModelPickerData({ purpose: 'chat' });
   const defaultModelId = modelPickerData.getModelItem(defaultModelPreference)?.modelId ?? null;
 
   if (!hasPickedModel && defaultModelId !== seededModelId) {
@@ -480,7 +480,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
       />
       <ModelPickerDrawer
         loginReturnTo={returnTo}
-        modelType="all"
+        purpose="chat"
         onAddProvider={handleAddProvider}
         onClose={() => setIsModelPickerOpen(false)}
         onSelect={handleSelectModel}

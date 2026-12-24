@@ -3,7 +3,7 @@ import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useMemo, useState } from 'react';
 
 import {
-  filterModelsByType,
+  filterModelsForPurpose,
   ModelPickerDrawer,
   type ModelPickerModelItem,
 } from '@/frontend/components/ModelPicker';
@@ -44,7 +44,7 @@ export function ProviderConnectionTestSection({
   const [selectedApiKeyId, setSelectedApiKeyId] = useState<string>();
   const [isKeyPickerOpen, setIsKeyPickerOpen] = useState(false);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
-  const textModels = useMemo(() => filterModelsByType(models, 'text'), [models]);
+  const textModels = useMemo(() => filterModelsForPurpose(models, 'connectionTest'), [models]);
   const { isChecking, modelStatus, selectedApiKey, selectedModel, startCheck } =
     useProviderModelCheck({
       apiKeys,
@@ -160,7 +160,7 @@ export function ProviderConnectionTestSection({
         />
       ) : null}
       <ModelPickerDrawer
-        modelType="text"
+        purpose="connectionTest"
         onClose={() => setIsModelPickerOpen(false)}
         onSelect={handleModelSelect}
         open={isModelPickerOpen}

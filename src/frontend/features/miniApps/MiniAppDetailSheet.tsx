@@ -312,7 +312,7 @@ export function MiniAppDetailSheet({
       </BottomSheet>
 
       <ModelPickerDrawer
-        modelType="text"
+        purpose="miniApp"
         onClose={() => setPickingSlot(null)}
         onSelect={(item) => {
           if (pickingSlot) void handleSelectSlotModel(pickingSlot, item.modelId);

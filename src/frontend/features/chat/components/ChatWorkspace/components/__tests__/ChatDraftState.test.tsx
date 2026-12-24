@@ -99,7 +99,7 @@ jest.mock('@cherrystudio/ui/components', () => {
 
 const defaultModelSetup: ChatDraftModelSetup = {
   modelId: null,
-  modelType: 'all',
+  purpose: 'chat',
   returnTo: '/?agentId=assistant-1',
 };
 
@@ -240,11 +240,11 @@ describe('ChatDraftState', () => {
     expect(mockSelectedModelCalls).toContainEqual({
       enabled: true,
       modelId: 'openai::gpt-4o',
-      modelType: 'all',
+      purpose: 'chat',
     });
     expect(mockModelPickerCalls).toContainEqual({
       enabled: false,
-      modelType: 'all',
+      purpose: 'chat',
     });
     expect(collectText(renderer!.root)).toBe('What should we create together today?');
 
@@ -255,7 +255,7 @@ describe('ChatDraftState', () => {
     });
     expect(mockModelPickerCalls).toContainEqual({
       enabled: true,
-      modelType: 'all',
+      purpose: 'chat',
     });
     expect(collectText(renderer!.root)).toContain('Connect a provider');
   });

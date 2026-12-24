@@ -48,9 +48,9 @@ jest.mock('@/frontend/data/hooks', () => ({}));
 jest.mock('../../components/SettingsScrollPage', () => ({}));
 jest.mock('@/frontend/components/ModelPicker', () => ({
   MODEL_SETTING_KINDS: ['default', 'translate', 'painting', 'naming'],
-  useModelPickerData: jest.requireActual(
-    '@/frontend/components/ModelPicker/hooks/useModelPickerData',
-  ).useModelPickerData,
+  useSelectedModelItem: jest.requireActual(
+    '@/frontend/components/ModelPicker/hooks/useSelectedModelItem',
+  ).useSelectedModelItem,
 }));
 jest.mock('@/frontend/hooks/useCloud', () => ({ useCloud: () => ({ state: mockCloud }) }));
 jest.mock('@/frontend/hooks/chat', () => ({

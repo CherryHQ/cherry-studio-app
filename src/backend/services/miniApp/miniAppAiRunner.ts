@@ -7,6 +7,7 @@ import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   CLOUD_PROVIDER_ID,
   type CloudModule,
+  cloudModelUnavailable,
   isCloudModelDefinitelyUnavailable,
 } from '@/shared/contracts/cloud';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
@@ -20,6 +21,7 @@ import {
   type MiniAppAiChatMessage,
   type MiniAppAiChatRequest,
   type MiniAppModelSlot,
+  type MiniAppModelSlots,
   type MiniAppRecord,
 } from '@/shared/miniApp';
 import {
@@ -27,6 +29,7 @@ import {
   isAiSupportedImageMediaType,
 } from '@/shared/utils/imageFileTypes';
 import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
+import { MODEL_SELECTIONS, matchesModelTypeFilter } from '@/shared/utils/modelPurpose';
 
 type ResolvedMessage = Omit<MiniAppAiChatMessage, 'images'> & {
   images?: { mimeType: string; data: string }[];
@@ -82,18 +85,46 @@ export class MiniAppAiRunner {
           (await this.deps.preference.get('agent.default_model_id')))
         : await this.deps.preference.get('agent.default_model_id'));
 
+    return this.resolveModel(candidateId, 'run', signal);
+  }
+
+  async validateModelSlots(slots: MiniAppModelSlots) {
+    // Validate the complete patch before persisting either slot. Clearing restores inheritance.
+    const ids = new Set([slots.defaultModelId, slots.quickModelId]);
+    await Promise.all(
+      Array.from(ids, async (id) => {
+        if (id != null && !(await this.resolveModel(id, 'select'))) {
+          throw new MiniAppError(
+            'Unavailable',
+            'The selected model is unavailable for this MiniApp.',
+          );
+        }
+      }),
+    );
+  }
+
+  private async resolveModel(
+    candidateId: string | null,
+    intent: 'select' | 'run',
+    signal?: AbortSignal,
+  ) {
     if (!candidateId || !isUniqueModelId(candidateId)) return null;
+    const { modelType, cloudUse } = MODEL_SELECTIONS.miniApp;
     const configured = await this.deps.models.getById(candidateId);
-    if (!configured) return null;
+    if (!configured || !matchesModelTypeFilter(configured, modelType)) return null;
+    if (intent === 'select' && (!configured.isEnabled || configured.isHidden)) return null;
 
     const parsed = parseUniqueModelId(candidateId);
     if (parsed.providerId === CLOUD_PROVIDER_ID) {
-      let unavailable = isCloudModelDefinitelyUnavailable(
-        this.deps.cloud.getState(),
-        parsed.modelId,
-        'general',
-      );
       const state = this.deps.cloud.getState();
+      // New selections need a current offer. Existing references retain request-time
+      // admission while the cloud catalog is still loading.
+      if (intent === 'select') {
+        return cloudModelUnavailable(state, parsed.modelId, cloudUse)
+          ? null
+          : { parsed, configured };
+      }
+      let unavailable = isCloudModelDefinitelyUnavailable(state, parsed.modelId, cloudUse);
       if (unavailable && state.phase === 'ready' && !state.accountIssue) {
         try {
           const refresh = this.deps.cloud.refresh('if-stale');
@@ -104,7 +135,7 @@ export class MiniAppAiRunner {
         unavailable = isCloudModelDefinitelyUnavailable(
           this.deps.cloud.getState(),
           parsed.modelId,
-          'general',
+          cloudUse,
         );
       }
       if (unavailable) return null;

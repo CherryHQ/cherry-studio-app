@@ -1,8 +1,17 @@
+import { getAvailableCloudSubscriptionModelIds, type CloudState } from '@/shared/contracts/cloud';
 import type { PaintingModelListItem } from '@/shared/data/api/schemas/models';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
+import {
+  matchesModelTypeFilter,
+  type ModelTypeFilter,
+  type ModelSelectionPurpose,
+  MODEL_SELECTIONS,
+} from '@/shared/utils/modelPurpose';
 
-import { matchesModelTypeFilter, type ModelTypeFilter } from './modelTypeFilter';
+export function getSubscriptionModelIds(state: CloudState, purpose: ModelSelectionPurpose) {
+  return getAvailableCloudSubscriptionModelIds(state, MODEL_SELECTIONS[purpose].cloudUse);
+}
 
 export type ModelPickerModelItem = {
   key: string;

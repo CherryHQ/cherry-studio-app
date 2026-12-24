@@ -79,21 +79,21 @@ describe('useModelPickerData', () => {
   });
 
   test('returns the same reference across re-renders', () => {
-    const results = renderHookTwice(() => useModelPickerData({ modelType: 'text' }));
+    const results = renderHookTwice(() => useModelPickerData({ purpose: 'textChat' }));
 
     expect(results[1]).toBe(results[0]);
   });
 
   test('keeps the grouped result stable across an unchanged search', () => {
     const results = renderHookTwice(() =>
-      useModelPickerData({ modelType: 'text', searchText: '' }),
+      useModelPickerData({ purpose: 'textChat', searchText: '' }),
     );
 
     expect(results[1]?.groups).toBe(results[0]?.groups);
   });
 
   test('exposes only reference-stable fields', () => {
-    const [result] = renderHookTwice(() => useModelPickerData({ modelType: 'text' }));
+    const [result] = renderHookTwice(() => useModelPickerData({ purpose: 'textChat' }));
 
     // `queries` (react-query hands back a newly tracked proxy each render) can
     // never be stable, so the hook must not surface it.
@@ -101,7 +101,7 @@ describe('useModelPickerData', () => {
   });
 
   test('limits the model query to one provider when requested', () => {
-    renderHookTwice(() => useModelPickerData({ modelType: 'text', providerId: 'provider-1' }));
+    renderHookTwice(() => useModelPickerData({ purpose: 'textChat', providerId: 'provider-1' }));
 
     expect(mockModelQueries).toContainEqual({
       enabled: true,
@@ -111,7 +111,7 @@ describe('useModelPickerData', () => {
   });
 
   test('requests painting eligibility and credential issues for image selection', () => {
-    renderHookTwice(() => useModelPickerData({ modelType: 'image', providerId: 'vertexai' }));
+    renderHookTwice(() => useModelPickerData({ purpose: 'painting', providerId: 'vertexai' }));
     expect(mockModelQueries).toContainEqual({
       enabled: true,
       forPainting: true,
@@ -138,7 +138,7 @@ describe('useModelPickerData', () => {
       ],
     };
 
-    const [result] = renderHookTwice(() => useModelPickerData({ modelType: 'image' }));
+    const [result] = renderHookTwice(() => useModelPickerData({ purpose: 'painting' }));
 
     expect(result?.modelItems).toEqual([]);
     expect(result?.hasLoadedCatalog).toBe(true);
@@ -153,7 +153,7 @@ describe('useModelPickerData', () => {
     mockProviders = [cloudProvider];
     mockCloudState = { ...signedOut, ...state };
 
-    const [result, rerendered] = renderHookTwice(() => useModelPickerData({ modelType: 'text' }));
+    const [result, rerendered] = renderHookTwice(() => useModelPickerData({ purpose: 'textChat' }));
     expect(result?.hasLoadedCatalog).toBe(false);
     expect(rerendered).toBe(result);
   });
@@ -174,7 +174,7 @@ describe('useModelPickerData', () => {
     };
 
     const [beforeRefetch, afterRefetch] = renderHookTwice(
-      () => useModelPickerData({ modelType: 'all' }),
+      () => useModelPickerData({ purpose: 'chat' }),
       () => {
         mockModels = [
           {
@@ -223,14 +223,12 @@ describe('useModelPickerData', () => {
       models: [CloudModelSchema.parse({ id: 'paid', available_features: ['chat'] })],
     };
 
-    const [general] = renderHookTwice(() =>
-      useModelPickerData({ modelType: 'text', cloudUse: 'general' }),
-    );
+    const [general] = renderHookTwice(() => useModelPickerData({ purpose: 'miniApp' }));
     expect(general?.getModelItem(id)).toBeUndefined();
     expect(general?.modelItems).toEqual([]);
 
     const [entitled, revoked] = renderHookTwice(
-      () => useModelPickerData({ modelType: 'text' }),
+      () => useModelPickerData({ purpose: 'textChat' }),
       () => {
         mockCloudState = {
           ...mockCloudState,
@@ -254,7 +252,7 @@ describe('useModelPickerData', () => {
   ] as const)('settles an empty enabled cloud catalog for %o', (state) => {
     mockProviders = [cloudProvider];
     mockCloudState = { ...signedOut, ...state };
-    const [result] = renderHookTwice(() => useModelPickerData({ modelType: 'text' }));
+    const [result] = renderHookTwice(() => useModelPickerData({ purpose: 'textChat' }));
 
     expect(result?.hasLoadedCatalog).toBe(true);
     expect(result?.modelItems).toHaveLength(0);
@@ -267,7 +265,7 @@ describe('useModelPickerData', () => {
       mockEnterprise = scope === 'enterprise';
       const [result] = renderHookTwice(() =>
         useModelPickerData({
-          modelType: 'text',
+          purpose: 'textChat',
           providerId: scope === 'other-provider' ? 'provider-1' : undefined,
         }),
       );
@@ -277,7 +275,7 @@ describe('useModelPickerData', () => {
 
   test('does not confirm an empty catalog when a model source failed to load', () => {
     mockProviderQueryError = new Error('Could not load the providers');
-    const [result] = renderHookTwice(() => useModelPickerData({ modelType: 'text' }));
+    const [result] = renderHookTwice(() => useModelPickerData({ purpose: 'textChat' }));
 
     expect(result?.modelItems).toHaveLength(0);
     expect(result?.hasLoadedCatalog).toBe(false);
@@ -287,7 +285,7 @@ describe('useModelPickerData', () => {
   test('disables underlying model and provider queries when enabled is false', () => {
     mockProviders = [cloudProvider];
     const [result] = renderHookTwice(() =>
-      useModelPickerData({ enabled: false, modelType: 'text' }),
+      useModelPickerData({ enabled: false, purpose: 'textChat' }),
     );
 
     expect(mockModelOptions).toContainEqual({ enabled: false });
@@ -296,6 +294,28 @@ describe('useModelPickerData', () => {
     expect(result?.modelItems).toHaveLength(0);
     expect(result?.hasLoadedCatalog).toBe(false);
     expect(result?.isLoading).toBe(false);
+  });
+
+  test('applies the naming restriction to both the list and selected model', () => {
+    mockProviders = [{ ...cloudProvider, id: 'local', authMethods: ['external-cli'] }];
+    mockModels = [
+      {
+        id: 'local::model',
+        modelId: 'model',
+        providerId: 'local',
+        isEnabled: true,
+        name: 'Model',
+        capabilities: [],
+        isDeprecated: false,
+        supportsStreaming: true,
+        isHidden: false,
+      },
+    ];
+    const [chat] = renderHookTwice(() => useModelPickerData({ purpose: 'textChat' }));
+    const [naming] = renderHookTwice(() => useModelPickerData({ purpose: 'naming' }));
+    expect(chat?.getModelItem('local::model')).toBeDefined();
+    expect(naming?.modelItems).toEqual([]);
+    expect(naming?.getModelItem('local::model')).toBeUndefined();
   });
 
   test('pins Cherry Cloud Auto model first without policy description override and with isCloudFree badge', () => {
@@ -375,7 +395,7 @@ describe('useModelPickerData', () => {
       autoPolicy,
     };
 
-    const [result] = renderHookTwice(() => useModelPickerData({ modelType: 'text' }));
+    const [result] = renderHookTwice(() => useModelPickerData({ purpose: 'textChat' }));
     const cloudGroup = result?.groups.find((group) => group.provider.id === CLOUD_PROVIDER_ID);
     expect(cloudGroup?.items.map((item) => item.model.modelId)).toEqual([
       CLOUD_AUTO_MODEL_ID,
@@ -385,6 +405,9 @@ describe('useModelPickerData', () => {
       isCloudFree: true,
     });
     expect(cloudGroup?.items[0]?.model.description).toBeUndefined();
+    const [miniApp] = renderHookTwice(() => useModelPickerData({ purpose: 'miniApp' }));
+    expect(miniApp?.modelItems.map((item) => item.model.modelId)).not.toContain('alpha');
+    expect(miniApp?.getModelItem(`${CLOUD_PROVIDER_ID}::alpha`)).toBeUndefined();
   });
 });
 

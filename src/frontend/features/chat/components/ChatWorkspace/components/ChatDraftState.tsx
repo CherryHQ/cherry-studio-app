@@ -11,11 +11,7 @@ import { useRouter } from 'expo-router';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
-import {
-  type ModelTypeFilter,
-  useModelPickerData,
-  useSelectedModelItem,
-} from '@/frontend/components/ModelPicker';
+import { useModelPickerData, useSelectedModelItem } from '@/frontend/components/ModelPicker';
 import { useModelChoice } from '@/frontend/components/Policy';
 import { useI18n } from '@/frontend/i18n';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
@@ -23,7 +19,7 @@ import type { UniqueModelId } from '@/shared/data/types/model';
 
 export type ChatDraftModelSetup = {
   modelId: UniqueModelId | null;
-  modelType: ModelTypeFilter;
+  purpose: 'chat' | 'textChat';
   returnTo: string;
 };
 
@@ -53,20 +49,20 @@ function DraftGreeting() {
   );
 }
 
-function LocalDraftContent({ modelId, modelType, returnTo }: ChatDraftModelSetup) {
+function LocalDraftContent({ modelId, purpose, returnTo }: ChatDraftModelSetup) {
   const { t } = useI18n();
   const router = useRouter();
   const { allowedModelIds } = useModelChoice();
   const selected = useSelectedModelItem({
     enabled: !allowedModelIds && Boolean(modelId),
     modelId,
-    modelType,
+    purpose,
   });
   const needsCatalogFallback =
     !allowedModelIds && (!modelId || (selected.hasResolved && !selected.item));
   const { getModelItem, hasLoadedCatalog, modelItems } = useModelPickerData({
     enabled: needsCatalogFallback,
-    modelType,
+    purpose,
   });
   const openProviderSetup = useOpenProviderSetup(returnTo);
 
