@@ -7,7 +7,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { backupContentNoticeKey, useBackupErrorReporter } from '@/frontend/appShell/backup';
+import { ProviderBrandAvatar } from '@/frontend/components/Avatar';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
+import { CONVERSATION_SOURCES } from '@/shared/contracts/conversationImport';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { CLOUD_BACKUP_SETTINGS_KEY } from './cloud';
@@ -112,11 +114,28 @@ export function DataScreen() {
         />
       </Section>
       <Section title={t('settings.data.import')}>
-        <Section.Item
-          label={t('settings.data.deepseek.title')}
-          onPress={() => router.push('/settings/data/deepseek')}
-          disabled={busy}
-        />
+        {(['deepseek', 'chatgpt', 'claude'] as const).map((source) => (
+          <Section.Item
+            key={source}
+            leading={
+              <ProviderBrandAvatar
+                providerId={
+                  source === 'chatgpt' ? 'openai' : source === 'claude' ? 'anthropic' : source
+                }
+                providerName={CONVERSATION_SOURCES[source]}
+              />
+            }
+            label={CONVERSATION_SOURCES[source]}
+            description={
+              source === 'deepseek'
+                ? t('settings.data.conversationImport.linkOrFile')
+                : t('settings.data.conversationImport.fileTypes')
+            }
+            onPress={() => router.push(`/settings/data/${source}`)}
+            disabled={busy}
+            showChevron
+          />
+        ))}
       </Section>
     </SettingsScrollPage>
   );

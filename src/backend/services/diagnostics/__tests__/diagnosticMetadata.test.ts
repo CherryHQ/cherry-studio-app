@@ -250,23 +250,32 @@ test('retains useful error facts without free text, credentials, payloads or sta
 
 test.each([
   ['DeepSeek import failed', { phase: 'link', code: 'share-link' }],
-  ['DeepSeek import failed', { phase: 'download', code: 'download', statusCode: 403 }],
+  ['Conversation import failed', { phase: 'link', code: 'share-link' }],
+  ['Conversation import failed', { phase: 'download', code: 'download', statusCode: 403 }],
   [
-    'DeepSeek import failed',
+    'Conversation import failed',
     { phase: 'archive', code: 'invalid', reasonCode: 'missing-directory' },
   ],
-  ['DeepSeek import skipped archive entries', { phase: 'archive', skippedEntries: 2 }],
+  ['Conversation import skipped archive entries', { phase: 'archive', skippedEntries: 2 }],
   [
-    'DeepSeek import completed with skips',
-    { importedConversations: 9, skippedConversations: 1, missingAttachments: 3 },
+    'Conversation import completed with skips',
+    {
+      operation: 'claude',
+      importedConversations: 9,
+      skippedConversations: 1,
+      missingAttachments: 3,
+      omittedParts: 1,
+      unreadableFiles: 2,
+      conflictingConversations: 2,
+    },
   ],
 ])('exports the fixed %s summary without the link, filename or chat content', (message, facts) => {
-  const raw = createLogRecord('warn', message, 'DeepseekImport', {}, [
+  const raw = createLogRecord('warn', message, 'ConversationImport', {}, [
     { ...facts, url: 'private-signed-link', filename: 'private.zip', body: 'private chat' },
   ]);
   const persisted = projectDiagnosticLog(raw);
   const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
-  expect(exported).toMatchObject({ module: 'DeepseekImport', message });
+  expect(exported).toMatchObject({ module: 'ConversationImport', message });
   expect(exported?.facts).toMatchObject(facts);
   expect(JSON.stringify(exported)).not.toContain('private');
 });
@@ -1059,7 +1068,7 @@ test.each([
   'rate-limited',
 ] as const)('persists and re-exports DeepSeek import reasonCode %s', (reasonCode) => {
   const persisted = projectDiagnosticLog(
-    createLogRecord('warn', 'DeepSeek import failed', 'DeepseekImport', {}, [
+    createLogRecord('warn', 'Conversation import failed', 'ConversationImport', {}, [
       { phase: 'conversation', code: 'invalid', reasonCode, skippedConversations: 2 },
     ]),
   );

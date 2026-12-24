@@ -1,3 +1,5 @@
-import { DeepseekImportScreen } from '@/frontend/features/settings/data/deepseek';
+import { ConversationImportScreen } from '@/frontend/features/settings/data/conversationImport';
 
-export default DeepseekImportScreen;
+export default function DeepseekImportRoute() {
+  return <ConversationImportScreen source="deepseek" />;
+}

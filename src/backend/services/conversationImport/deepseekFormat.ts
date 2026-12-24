@@ -1,28 +1,8 @@
 import * as z from 'zod';
 
-export const DEEPSEEK_IMPORT_LIMITS = {
-  archiveBytes: 1024 * 1024 * 1024,
-  expandedBytes: 1024 * 1024 * 1024,
-  entries: 65_535,
-  jsonBytes: 32 * 1024 * 1024,
-} as const;
+import { record as asRecord, timestamp as parseTimestampValue } from './conversation';
 
-/** ISO text or epoch seconds/milliseconds; anything else falls back to a neighbouring time. */
-const timestamp = z
-  .unknown()
-  .transform((value) => {
-    const time =
-      typeof value === 'number'
-        ? value < 1e12
-          ? value * 1000
-          : value
-        : typeof value === 'string'
-          ? Date.parse(value)
-          : NaN;
-    // 8.64e15 ms is the largest time a JavaScript Date can represent.
-    return time >= 0 && time <= 8.64e15 ? Math.round(time) : undefined;
-  })
-  .optional();
+const timestamp = z.unknown().transform(parseTimestampValue).optional();
 const idText = z.union([z.string().min(1), z.number()]).transform(String);
 const nonNegativeInt = z
   .union([z.number().int().nonnegative(), z.string().regex(/^\d+$/).transform(Number)])
@@ -93,25 +73,6 @@ export const deepseekConversationSchema = z.object({
 
 export type DeepseekConversation = z.infer<typeof deepseekConversationSchema>;
 export type DeepseekMessage = DeepseekConversation['messages'][number];
-export type DeepseekFile = z.infer<typeof file>;
-
-export type LegacyDeepseekConversation = {
-  id: string;
-  conversation: DeepseekConversation;
-  insertedAt?: number;
-  updatedAt?: number;
-};
-
-function parseTimestampValue(value: unknown): number | undefined {
-  const parsed = timestamp.safeParse(value);
-  return parsed.success ? parsed.data : undefined;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
 
 function parseLegacyFragments(
   role: 'USER' | 'ASSISTANT',
@@ -139,7 +100,10 @@ function parseLegacyFragments(
   return fragments;
 }
 
-function parseLegacyMapping(mapping: Record<string, unknown>): {
+function parseLegacyMapping(
+  mapping: Record<string, unknown>,
+  selected: unknown,
+): {
   messages: DeepseekMessage[];
   currentMessageId: number | null;
 } {
@@ -167,22 +131,16 @@ function parseLegacyMapping(mapping: Record<string, unknown>): {
 
   // Assign numeric IDs in topological (parent-before-child) order so repairDeepseekTree keeps branches intact.
   const nodeByKey = new Map(rawNodes.map((entry) => [entry.nodeKey, entry]));
-  const visiting = new Set<string>();
-  const assignId = (key: string): number => {
-    const existing = idMap.get(key);
-    if (existing !== undefined) return existing;
-    if (visiting.has(key)) return 0;
-    visiting.add(key);
-    const entry = nodeByKey.get(key);
-    if (entry?.parentKey && nodeByKey.has(entry.parentKey)) {
-      assignId(entry.parentKey);
+  // Avoid exhausting the JS stack on a deep, reverse-ordered parent chain.
+  for (const entry of rawNodes) {
+    const path = new Set<string>();
+    let key: string | null = entry.nodeKey;
+    while (key && nodeByKey.has(key) && !idMap.has(key) && !path.has(key)) {
+      path.add(key);
+      key = nodeByKey.get(key)!.parentKey;
     }
-    visiting.delete(key);
-    const assigned = nextId++;
-    idMap.set(key, assigned);
-    return assigned;
-  };
-  for (const entry of rawNodes) assignId(entry.nodeKey);
+    for (const id of [...path].toReversed()) idMap.set(id, nextId++);
+  }
 
   const messages: DeepseekMessage[] = [];
   for (const entry of rawNodes) {
@@ -205,56 +163,37 @@ function parseLegacyMapping(mapping: Record<string, unknown>): {
     });
   }
   const currentMessageId =
-    messages.length > 0 ? Math.max(...messages.map((item) => item.id)) : null;
+    (typeof selected === 'string' ? idMap.get(selected) : undefined) ??
+    messages.reduce<number | null>((max, item) => Math.max(max ?? 0, item.id), null);
   return { messages, currentMessageId };
 }
 
-/**
- * Parses legacy root-level `conversations.json` arrays (either `messages` or `mapping` nodes)
- * into the canonical `DeepseekConversation` structure used by the shared converter.
- */
-export function parseLegacyDeepseekConversations(raw: unknown): LegacyDeepseekConversation[] {
-  if (!Array.isArray(raw)) return [];
-  const results: LegacyDeepseekConversation[] = [];
-  for (const [index, entry] of raw.entries()) {
-    const record = asRecord(entry);
-    if (!record) continue;
-    const id =
-      typeof record.id === 'string' && record.id
-        ? record.id
-        : typeof record.conversation_id === 'string' && record.conversation_id
-          ? record.conversation_id
-          : `legacy-${index + 1}`;
-    const title = typeof record.title === 'string' ? record.title : null;
-    const insertedAt = parseTimestampValue(record.inserted_at ?? record.create_time);
-    const updatedAt = parseTimestampValue(record.updated_at ?? record.update_time);
-    if (Array.isArray(record.messages)) {
-      const parsed = deepseekConversationSchema.safeParse({
-        title,
-        inserted_at: insertedAt,
-        current_message_id: record.current_message_id,
-        messages: record.messages,
-      });
-      if (!parsed.success) continue;
-      results.push({ id, conversation: parsed.data, insertedAt, updatedAt });
-      continue;
-    }
-    const mapping = asRecord(record.mapping);
-    if (!mapping) continue;
-    const { messages, currentMessageId } = parseLegacyMapping(mapping);
-    results.push({
-      id,
-      conversation: {
-        title,
-        inserted_at: insertedAt,
-        current_message_id: currentMessageId,
-        messages,
-      },
-      insertedAt,
-      updatedAt,
+/** Convert one indexed legacy record. Its array position is never a source identity. */
+export function parseLegacyDeepseekConversation(record: Record<string, unknown>) {
+  const title = typeof record.title === 'string' ? record.title : null;
+  const insertedAt = parseTimestampValue(record.inserted_at ?? record.create_time);
+  const updatedAt = parseTimestampValue(record.updated_at ?? record.update_time);
+  if (Array.isArray(record.messages)) {
+    const parsed = deepseekConversationSchema.safeParse({
+      title,
+      inserted_at: insertedAt,
+      current_message_id: record.current_message_id,
+      messages: record.messages,
     });
+    return parsed.success ? { conversation: parsed.data, updatedAt } : undefined;
   }
-  return results;
+  const mapping = asRecord(record.mapping);
+  if (!mapping) return undefined;
+  const { messages, currentMessageId } = parseLegacyMapping(mapping, record.current_node);
+  return {
+    conversation: {
+      title,
+      inserted_at: insertedAt,
+      current_message_id: currentMessageId,
+      messages,
+    },
+    updatedAt,
+  };
 }
 
 /**

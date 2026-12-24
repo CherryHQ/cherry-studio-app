@@ -17,7 +17,7 @@ export type StorageLeaseKind =
   | 'download'
   | 'ssh'
   | 'file-import'
-  | 'deepseek-import'
+  | 'conversation-import'
   | 'skill-staging'
   | 'voice'
   | 'diagnostics';

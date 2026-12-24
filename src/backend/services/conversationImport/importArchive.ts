@@ -1,8 +1,8 @@
-import { type Directory, File, FileMode, Paths } from 'expo-file-system';
+import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { strFromU8 } from 'fflate';
 
 import { extractZipEntries, readZipDirectory } from '@/backend/utils/zipReader';
-import { DeepseekImportError } from '@/shared/contracts/deepseekImport';
+import { ConversationImportError } from '@/shared/contracts/conversationImport';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { filenameExtension } from '@/shared/data/types/file';
 import {
@@ -10,9 +10,19 @@ import {
   imageMediaTypeFromHeader,
 } from '@/shared/utils/imageFileTypes';
 
-import { DEEPSEEK_IMPORT_LIMITS, deepseekIndexSchema } from './deepseekFormat';
+import { deepseekIndexSchema } from './deepseekFormat';
+import { indexJsonRecords } from './jsonRecords';
 
-const logger = loggerService.withContext('DeepseekImport');
+export const IMPORT_LIMITS = {
+  archiveBytes: 1024 * 1024 * 1024,
+  expandedBytes: 1024 * 1024 * 1024,
+  entries: 65_535,
+  // Bound the strings retained in ZIP directories and the cross-file identity index.
+  metadataChars: 8 * 1024 * 1024,
+  jsonBytes: 32 * 1024 * 1024,
+} as const;
+
+const logger = loggerService.withContext('ConversationImport');
 
 function isArchivePath(path: string): boolean {
   return (
@@ -23,23 +33,31 @@ function isArchivePath(path: string): boolean {
   );
 }
 
-export async function readDeepseekJson(file: File): Promise<unknown> {
+export async function readDeepseekJson(
+  file: File,
+  checkpoint: () => Promise<void> = async () => {},
+): Promise<unknown> {
   if (!file.exists) {
-    throw new DeepseekImportError('invalid', { reasonCode: 'missing-file' });
+    throw new ConversationImportError('invalid', { reasonCode: 'missing-file' });
   }
-  if (file.size > DEEPSEEK_IMPORT_LIMITS.jsonBytes) {
-    throw new DeepseekImportError('too-large', { reasonCode: 'too-large' });
+  if (file.size > IMPORT_LIMITS.jsonBytes) {
+    throw new ConversationImportError('too-large', { reasonCode: 'too-large' });
   }
+  // A deeply nested or extremely dense session can exhaust the heap in JSON.parse
+  // even within the original 32 MiB per-file limit. Inspect its shape first.
+  const [document] = await indexJsonRecords(file, 1, checkpoint, IMPORT_LIMITS.jsonBytes);
+  if (document.oversized)
+    throw new ConversationImportError('too-large', { reasonCode: 'too-large' });
   let text: string;
   try {
     text = await file.text();
   } catch (cause) {
-    throw new DeepseekImportError('invalid', { cause, reasonCode: 'read-failed' });
+    throw new ConversationImportError('invalid', { cause, reasonCode: 'read-failed' });
   }
   try {
     return JSON.parse(text);
   } catch (cause) {
-    throw new DeepseekImportError('invalid', { cause, reasonCode: 'invalid-json' });
+    throw new ConversationImportError('invalid', { cause, reasonCode: 'invalid-json' });
   }
 }
 
@@ -63,34 +81,35 @@ export type DeepseekArchiveConversation = {
 };
 
 const CONVERSATION_FILE = /^(?:([^/]+)\/)?chat_sessions\/([^/]+)\.json$/;
-const LEGACY_CONVERSATIONS_FILE = /^(?:([^/]+)\/)?conversations\.json$/;
+const HISTORY_FILE = /^(?!__MACOSX\/)(?:[^/]+\/)*conversations(?:[-_.]?\d+)?\.json$/i;
 
-export type DeepseekArchiveResult = {
+export type ImportArchive = {
   conversations: DeepseekArchiveConversation[];
   files: Map<string, string>;
   archivePrefix: string;
-  legacyConversationsUri?: string;
+  jsonFiles: string[];
+  extractImages?: (paths: ReadonlySet<string>) => Promise<void>;
+  unreadableFiles: number;
 };
 
-/**
- * Extract entries under app-owned names. The ZIP directory identifies conversation candidates;
- * only entries that passed extraction can be read. Supports an optional single top-level folder
- * prefix and falls back to legacy `conversations.json` when no v3 `chat_sessions/*.json` exist.
- */
-export async function unpackDeepseekArchive(
+async function extractArchive(
   input: File,
   root: Directory,
   signal: AbortSignal,
   onProgress: (completed: number, total: number) => void,
-): Promise<DeepseekArchiveResult> {
-  if (!input.exists || input.size <= 0) throw new DeepseekImportError('invalid');
+  imagePaths?: ReadonlySet<string>,
+) {
+  if (!input.exists || input.size <= 0) throw new ConversationImportError('invalid');
   const size = input.size;
-  if (size > DEEPSEEK_IMPORT_LIMITS.archiveBytes) throw new DeepseekImportError('too-large');
+  if (size > IMPORT_LIMITS.archiveBytes) throw new ConversationImportError('too-large');
   const handle = input.open(FileMode.ReadOnly);
+  let nameBytes = 0;
   const format = {
-    invalid: (reasonCode: DeepseekImportError['reasonCode']) =>
-      new DeepseekImportError('invalid', { reasonCode }),
+    invalid: (reasonCode: ConversationImportError['reasonCode']) =>
+      new ConversationImportError('invalid', { reasonCode }),
     decodeName: (bytes: Uint8Array) => {
+      nameBytes += bytes.length;
+      if (nameBytes > IMPORT_LIMITS.metadataChars) throw new ConversationImportError('too-large');
       try {
         return strFromU8(bytes);
       } catch {
@@ -102,6 +121,7 @@ export async function unpackDeepseekArchive(
   const files = new Map<string, string>();
   const candidatesByPrefix = new Map<string, Set<string>>();
   let skippedEntries = 0;
+  let unreadableFiles = 0;
   const addCandidate = (name: string) => {
     const match = CONVERSATION_FILE.exec(name);
     if (!match) return;
@@ -125,20 +145,28 @@ export async function unpackDeepseekArchive(
     };
     const directory = readZipDirectory(source, {
       ...format,
-      tooLarge: () => new DeepseekImportError('too-large'),
-      maxRecords: DEEPSEEK_IMPORT_LIMITS.entries,
-      maxExpandedBytes: DEEPSEEK_IMPORT_LIMITS.expandedBytes,
+      tooLarge: () => new ConversationImportError('too-large'),
+      maxRecords: IMPORT_LIMITS.entries,
+      maxExpandedBytes: IMPORT_LIMITS.expandedBytes,
       allowDirectories: true,
       checkRecord: () => {},
       onInvalidEntry: (name) => {
         skippedEntries += 1;
-        if (name !== undefined) addCandidate(name);
+        if (name !== undefined) {
+          addCandidate(name);
+          if (HISTORY_FILE.test(name)) unreadableFiles++;
+        }
       },
     });
+    for (const { name } of directory.entries) addCandidate(name);
+    const hasSessions = candidatesByPrefix.size > 0;
+    // DeepSeek session files may reference arbitrary paths. Aggregate exports only need history JSON.
     const entries = directory.entries.filter(({ name }) => {
-      addCandidate(name);
+      if (imagePaths ? !imagePaths.has(name) : !hasSessions && !HISTORY_FILE.test(name))
+        return false;
       if (isArchivePath(name)) return true;
       skippedEntries += 1;
+      if (HISTORY_FILE.test(name)) unreadableFiles++;
       return false;
     });
     root.create({ intermediates: true });
@@ -153,6 +181,7 @@ export async function unpackDeepseekArchive(
         onRead: (position) => onProgress(Math.min(position, size), size),
         onInvalidEntry: (name) => {
           skippedEntries += 1;
+          if (HISTORY_FILE.test(name)) unreadableFiles++;
           const uri = files.get(name);
           files.delete(name);
           if (uri !== undefined) {
@@ -171,7 +200,7 @@ export async function unpackDeepseekArchive(
           return {
             write: (chunk) => {
               if (Paths.availableDiskSpace < chunk.length + 32 * 1024 * 1024) {
-                throw new DeepseekImportError('disk-space');
+                throw new ConversationImportError('disk-space');
               }
               output.writeBytesSync(chunk);
             },
@@ -184,6 +213,20 @@ export async function unpackDeepseekArchive(
     handle.close();
   }
   signal.throwIfAborted();
+  return { files, candidatesByPrefix, skippedEntries, unreadableFiles };
+}
+
+/** Unique staging paths prevent collisions across identically named files and archives. */
+export async function unpackArchive(
+  input: File,
+  root: Directory,
+  signal: AbortSignal,
+  onProgress: (completed: number, total: number) => void,
+  checkpoint: () => Promise<void> = async () => {},
+): Promise<ImportArchive> {
+  const extracted = await extractArchive(input, root, signal, onProgress);
+  const { files, candidatesByPrefix, unreadableFiles } = extracted;
+  let { skippedEntries } = extracted;
   let archivePrefix = '';
   let candidateIds = new Set<string>();
   if (candidatesByPrefix.has('')) {
@@ -206,7 +249,9 @@ export async function unpackDeepseekArchive(
   const indexUri = files.get(`${archivePrefix}chat_session_index.json`);
   if (indexUri !== undefined && candidateIds.size > 0) {
     try {
-      const index = deepseekIndexSchema.parse(await readDeepseekJson(new File(indexUri)));
+      const index = deepseekIndexSchema.parse(
+        await readDeepseekJson(new File(indexUri), checkpoint),
+      );
       for (const item of index)
         if (candidateIds.has(item.id) && !conversations.has(item.id))
           conversations.set(item.id, {
@@ -215,37 +260,46 @@ export async function unpackDeepseekArchive(
             updatedAt: item.updated_at,
           });
     } catch (error) {
-      if (!(error instanceof DeepseekImportError)) throw error;
+      if (!(error instanceof ConversationImportError)) throw error;
       // An unreadable index only loses its timestamps; the conversation files remain.
       skippedEntries += 1;
     }
   }
   for (const id of candidateIds) if (!conversations.has(id)) conversations.set(id, { id });
-  let legacyConversationsUri: string | undefined;
-  if (conversations.size === 0) {
-    if (files.has('conversations.json')) {
-      archivePrefix = '';
-      legacyConversationsUri = files.get('conversations.json');
-    } else {
-      for (const [name, uri] of files) {
-        const match = LEGACY_CONVERSATIONS_FILE.exec(name);
-        if (match) {
-          archivePrefix = match[1] ? `${match[1]}/` : '';
-          legacyConversationsUri = uri;
-          break;
-        }
-      }
-    }
+  const jsonFiles = conversations.size
+    ? []
+    : [...files].filter(([name]) => HISTORY_FILE.test(name)).map(([, uri]) => uri);
+  if (jsonFiles.length > 0) {
+    const name = files.keys().next().value!;
+    archivePrefix = name.slice(0, name.lastIndexOf('/') + 1);
   }
   if (skippedEntries > 0)
-    logger.warn('DeepSeek import skipped archive entries', { phase: 'archive', skippedEntries });
-  if (conversations.size === 0 && legacyConversationsUri === undefined) {
-    throw new DeepseekImportError('unsupported');
+    logger.warn('Conversation import skipped archive entries', {
+      phase: 'archive',
+      skippedEntries,
+    });
+  if (conversations.size === 0 && jsonFiles.length === 0) {
+    throw new ConversationImportError('unsupported');
   }
   return {
     conversations: [...conversations.values()],
     files,
     archivePrefix,
-    ...(legacyConversationsUri !== undefined ? { legacyConversationsUri } : {}),
+    jsonFiles,
+    unreadableFiles,
+    // Legacy DeepSeek uses the same history filename as ChatGPT and Claude. Only
+    // revisit its ZIP after seeing actual image references in the conversation.
+    extractImages: jsonFiles.length
+      ? async (paths) => {
+          const staged = await extractArchive(
+            input,
+            new Directory(root, 'images'),
+            signal,
+            () => {},
+            paths,
+          );
+          for (const [path, uri] of staged.files) files.set(path, uri);
+        }
+      : undefined,
   };
 }
