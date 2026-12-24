@@ -1,6 +1,7 @@
 import {
   checkCatalog,
   checkSourceKeys,
+  interpolationTypes,
   readCatalog,
   sortCatalog,
   synchronizeCatalog,
@@ -8,6 +9,19 @@ import {
 
 describe('translation catalog checks', () => {
   const base = { files_one: '{{count}} file', files_other: '{{count}} files', save: 'Save' };
+
+  test('derives one public key per plural and combines the parameters of all forms', () => {
+    const types = interpolationTypes({
+      files_other: '{{name}} added {{count}} files',
+      files_one: '{{name}} added a file for {{user}}',
+      label: 'Label',
+      hello: 'Hello {{name}} and {{name}}',
+    });
+    expect(types).toContain('"files": "count" | "name" | "user"');
+    expect(types).toContain('"hello": "name";');
+    expect(types).not.toMatch(/files_|label/);
+    expect(interpolationTypes({ items_other: 'Several' })).toContain('"items": "count"');
+  });
 
   test('rejects duplicate keys before JSON parsing can hide one', () => {
     expect(() => readCatalog('{"save":"Save","save":"Overwrite"}', 'en-us.json')).toThrow(
