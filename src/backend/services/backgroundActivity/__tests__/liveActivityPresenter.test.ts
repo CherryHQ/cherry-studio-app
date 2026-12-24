@@ -2,6 +2,7 @@ import {
   BACKGROUND_ACTIVITY_LINGER_MS,
   type BackgroundActivityBaseProps,
 } from '@/shared/backgroundActivity/types';
+import { loggerService, LoggerService } from '@/shared/core/logger/LoggerService';
 
 import { createLiveActivityPresenter } from '../liveActivityPresenter';
 
@@ -158,6 +159,70 @@ describe('createLiveActivityPresenter', () => {
     await handle.dismiss();
 
     expect(end).toHaveBeenCalledWith('immediate');
+  });
+
+  it('logs closed lifecycle metadata on start and end without deep links or untrusted props', async () => {
+    const infoSpy = jest.spyOn(LoggerService.prototype, 'info').mockImplementation(() => {});
+    const warnSpy = jest.spyOn(LoggerService.prototype, 'warn').mockImplementation(() => {});
+    const reporter = jest.fn();
+    const removeReporter = loggerService.setErrorReporter(reporter);
+    try {
+      const end = jest.fn(async () => undefined);
+      const factory = {
+        getInstances: jest.fn(() => []),
+        start: jest.fn(() => ({ end, update: jest.fn(async () => undefined) })),
+      };
+      const presenter = createLiveActivityPresenter<TestProps>(() => factory as never);
+      const handle = presenter.start(
+        { detail: 'private text', startedAtEpochMs: 100 },
+        'cherrystudio://private-session',
+      );
+      await handle.end('default', {
+        detail: 'private done',
+        phase: 'failed',
+        finishedAtEpochMs: 12_345,
+        startedAtEpochMs: 100,
+      });
+      await handle.end('default', {
+        detail: 'private arbitrary',
+        phase: 'private-phase',
+        finishedAtEpochMs: 12_345,
+        startedAtEpochMs: 100,
+      });
+      expect(infoSpy).toHaveBeenCalledWith('Live Activity lifecycle', {
+        operation: 'background.live_activity.start',
+        outcome: 'started',
+      });
+      expect(infoSpy).toHaveBeenCalledWith('Live Activity lifecycle', {
+        operation: 'background.live_activity.end',
+        outcome: 'deferred',
+        phase: 'failed',
+      });
+      expect(infoSpy).toHaveBeenCalledWith('Live Activity lifecycle', {
+        operation: 'background.live_activity.end',
+        outcome: 'deferred',
+      });
+      expect(JSON.stringify(infoSpy.mock.calls)).not.toMatch(/private|cherrystudio/);
+
+      end.mockRejectedValueOnce(new Error('native failure'));
+      await expect(
+        handle.end('immediate', {
+          detail: 'private fail',
+          phase: 'completed',
+          startedAtEpochMs: 100,
+        }),
+      ).rejects.toThrow('native failure');
+      expect(warnSpy).toHaveBeenCalledWith('Live Activity lifecycle', {
+        operation: 'background.live_activity.end',
+        outcome: 'failed',
+        phase: 'completed',
+      });
+      expect(reporter).not.toHaveBeenCalled();
+    } finally {
+      removeReporter();
+      infoSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 
   function startHandle() {

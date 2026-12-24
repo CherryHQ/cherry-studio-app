@@ -4,9 +4,18 @@ import {
   BACKGROUND_ACTIVITY_LINGER_MS,
   type BackgroundActivityBaseProps,
 } from '@/shared/backgroundActivity/types';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { fitLiveActivityProps } from './liveActivityPayload';
 import { type BackgroundActivityPresenter, noopBackgroundActivityPresenter } from './presenter';
+
+const logger = loggerService.withContext('LiveActivityPresenter');
+
+function readTerminalPhase(props: BackgroundActivityBaseProps): string | undefined {
+  return props.phase === 'completed' || props.phase === 'failed' || props.phase === 'cancelled'
+    ? props.phase
+    : undefined;
+}
 
 /**
  * Wraps a feature-registered expo-widgets Live Activity factory as a presenter.
@@ -38,6 +47,10 @@ export function createLiveActivityPresenter<Props extends BackgroundActivityBase
       // Sweep before each start so a long-lived factory cannot accumulate them.
       factory.getInstances();
       const activity = factory.start(fitLiveActivityProps(props, deepLinkUrl), deepLinkUrl);
+      logger.info('Live Activity lifecycle', {
+        operation: 'background.live_activity.start',
+        outcome: 'started',
+      });
       return {
         // Check before retiring/recreating a surface so a user-dismissed task
         // stays dismissed. The factory exposes active and stale instances only.
@@ -56,15 +69,36 @@ export function createLiveActivityPresenter<Props extends BackgroundActivityBase
             policy === 'immediate'
               ? 'immediate'
               : { after: new Date(finishedAt + BACKGROUND_ACTIVITY_LINGER_MS) };
+          const phase = readTerminalPhase(endProps);
+          const phaseFact = phase ? { phase } : {};
           let boundedProps: typeof endProps;
           try {
             boundedProps = fitLiveActivityProps(endProps, deepLinkUrl);
           } catch (error) {
+            logger.warn('Live Activity lifecycle', {
+              operation: 'background.live_activity.end',
+              outcome: 'invalid_props',
+              ...phaseFact,
+            });
             // Invalid final metadata must not leave a running card behind.
             await activity.end('immediate');
             throw error;
           }
-          return activity.end(dismissal, boundedProps, new Date(finishedAt));
+          try {
+            await activity.end(dismissal, boundedProps, new Date(finishedAt));
+            logger.info('Live Activity lifecycle', {
+              operation: 'background.live_activity.end',
+              outcome: policy === 'immediate' ? 'immediate' : 'deferred',
+              ...phaseFact,
+            });
+          } catch (error) {
+            logger.warn('Live Activity lifecycle', {
+              operation: 'background.live_activity.end',
+              outcome: 'failed',
+              ...phaseFact,
+            });
+            throw error;
+          }
         },
         update: async (updateProps) =>
           activity.update(fitLiveActivityProps(updateProps, deepLinkUrl)),

@@ -2,7 +2,8 @@ import { randomUUID as mockRandomUUID } from 'node:crypto';
 
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 
-import { LoggerService } from '@/shared/core/logger/LoggerService';
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
+import { installLogWriter, loggerService, LoggerService } from '@/shared/core/logger/LoggerService';
 
 import type { KeepAliveTask } from '..';
 import { IosBackgroundExecutionSource } from '../IosBackgroundExecutionSource';
@@ -703,6 +704,120 @@ describe('IosBackgroundExecutionSource', () => {
     await flushOperations();
     expect(mockBeginContinued).not.toHaveBeenCalled();
     await source._doStop();
+  });
+
+  test('logs closed metadata for continued processing lifecycle without expanding Sentry reporting', async () => {
+    const reporter = jest.fn();
+    const writer = jest.fn(projectDiagnosticLog);
+    const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeWriter = installLogWriter(writer);
+    try {
+      // 1. Activation and completion request on an active task.
+      mockBeginContinued.mockResolvedValue(true);
+      const source = new IosBackgroundExecutionSource(preference);
+      await source._doInit();
+      const observedOrder: string[] = [];
+      source.systemActivities.onChange(() => observedOrder.push('change'));
+      writer.mockImplementation((record) => {
+        if (record.message === 'Continued processing state changed') observedOrder.push('log');
+        return projectDiagnosticLog(record);
+      });
+      const lease = source.acquire('chat', jest.fn(), task);
+      await flushOperations();
+      const id = mockBeginContinued.mock.calls[0]![0];
+      observedOrder.length = 0;
+      mockContinuedState({ id, state: 'active' });
+      await flushOperations();
+      expect(observedOrder).toEqual(['log', 'change']);
+      lease.release('completed');
+      await flushOperations();
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          level: 'info',
+          module: 'IosBackgroundExecution',
+          message: 'Continued processing state changed',
+          facts: { operation: 'background.continued_processing', outcome: 'active' },
+        }),
+      );
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          level: 'info',
+          module: 'IosBackgroundExecution',
+          message: 'Continued processing retired',
+          facts: {
+            operation: 'background.continued_processing',
+            outcome: 'completion_requested',
+            reasonCode: 'active',
+          },
+        }),
+      );
+
+      // 2. Rejected submission + completed lease reports unavailable state (not completed).
+      writer.mockClear();
+      mockBeginContinued.mockResolvedValueOnce(false);
+      const rejectedLease = source.acquire('chat', jest.fn(), task);
+      await flushOperations();
+      rejectedLease.release('completed');
+      await flushOperations();
+      const rejectWarnings = writer.mock.results
+        .map((r) => r.value)
+        .filter((v) => v?.message === 'Continued processing unavailable; using fallback');
+      expect(rejectWarnings).toHaveLength(1);
+      expect(rejectWarnings[0]?.facts).toEqual({
+        operation: 'background.continued_processing',
+        reasonCode: 'submission-rejected',
+      });
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          message: 'Continued processing retired',
+          facts: {
+            operation: 'background.continued_processing',
+            outcome: 'completion_requested',
+            reasonCode: 'unavailable',
+          },
+        }),
+      );
+
+      // 3. Submission error emits only one warning (not submission-rejected).
+      writer.mockClear();
+      mockBeginContinued.mockRejectedValueOnce(new Error('private submit error'));
+      const errorLease = source.acquire('chat', jest.fn(), task);
+      await flushOperations();
+      const errorWarnings = writer.mock.results
+        .map((r) => r.value)
+        .filter((v) => v?.message === 'Continued processing unavailable; using fallback');
+      expect(errorWarnings).toHaveLength(1);
+      expect(errorWarnings[0]?.facts).toEqual({
+        operation: 'background.continued_processing',
+        reasonCode: 'submission-error',
+      });
+      expect(JSON.stringify(errorWarnings)).not.toMatch(/private submit error/);
+
+      // 4. Cleanup failure logs locally with zero Sentry reporting.
+      writer.mockClear();
+      const cleanupError = Object.assign(new Error('private cleanup error'), { code: 'E_CLEAN' });
+      mockEndContinued.mockRejectedValueOnce(cleanupError);
+      errorLease.release();
+      await flushOperations();
+      expect(reporter).not.toHaveBeenCalled();
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          level: 'error',
+          module: 'IosBackgroundExecution',
+          message: 'Continued processing cleanup failed',
+          facts: {
+            operation: 'background.continued_processing',
+            'error.type': 'Error',
+            'error.code': 'E_CLEAN',
+          },
+        }),
+      );
+      expect(JSON.stringify(writer.mock.results)).not.toMatch(/private cleanup error/);
+      await source._doStop();
+    } finally {
+      removeWriter();
+      removeReporter();
+    }
   });
 });
 

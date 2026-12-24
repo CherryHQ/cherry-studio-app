@@ -69,6 +69,16 @@ const LOG_MESSAGES = new Set([
   'Pi durable generation retry scheduled',
   'Pi durable tool execution interrupted',
   'Pi durable context compaction',
+  'Continued processing expired',
+  'Continued processing state changed',
+  'Continued processing retired',
+  'Continued processing unavailable; using fallback',
+  'Continued processing cleanup failed',
+  'Background execution admission failed',
+  'Background audio unavailable; using the finite window',
+  'Background interruption cleanup failed',
+  'Background activity failed to start',
+  'Live Activity lifecycle',
 ]);
 const LOG_STRING_FIELDS = new Set([
   'code',
@@ -298,7 +308,12 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
     (record.module === 'ConversationImport' && record.message === 'Conversation import') ||
     (record.module === 'Office' && record.message === 'Office stage') ||
     (record.module === 'PiDurableObserver' && record.message === 'Pi durable context compaction') ||
-    (record.module === 'DurableAgentHost' && record.message === 'Agent cancellation requested');
+    (record.module === 'DurableAgentHost' && record.message === 'Agent cancellation requested') ||
+    (record.module === 'IosBackgroundExecution' &&
+      (record.message === 'Continued processing expired' ||
+        record.message === 'Continued processing state changed' ||
+        record.message === 'Continued processing retired')) ||
+    (record.module === 'LiveActivityPresenter' && record.message === 'Live Activity lifecycle');
   if (
     record.level !== 'warn' &&
     record.level !== 'error' &&

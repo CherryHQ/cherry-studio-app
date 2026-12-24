@@ -1108,3 +1108,100 @@ test('retains model limit provenance and output budget diagnostics through sanit
     })?.attributes,
   ).toEqual({});
 });
+
+test('retains iOS continued processing and Live Activity lifecycle metadata without private fields', () => {
+  const continuedRaw = createLogRecord(
+    'info',
+    'Continued processing state changed',
+    'IosBackgroundExecution',
+    {},
+    [
+      {
+        operation: 'background.continued_processing',
+        outcome: 'active',
+        deepLinkUrl: 'cherrystudio://private-session',
+        title: 'private chat title',
+      },
+    ],
+  );
+  const continued = projectDiagnosticLog(continuedRaw);
+  expect(continued).toMatchObject({
+    level: 'info',
+    module: 'IosBackgroundExecution',
+    message: 'Continued processing state changed',
+    facts: {
+      operation: 'background.continued_processing',
+      outcome: 'active',
+    },
+  });
+  expect(JSON.stringify(continued)).not.toMatch(/private|cherrystudio/);
+
+  const expired = projectDiagnosticLog(
+    createLogRecord('info', 'Continued processing expired', 'IosBackgroundExecution', {}, [
+      {
+        operation: 'background.continued_processing',
+        reasonCode: 'continued-processing-expired',
+      },
+    ]),
+  );
+  expect(expired).toMatchObject({
+    level: 'info',
+    module: 'IosBackgroundExecution',
+    message: 'Continued processing expired',
+    facts: {
+      operation: 'background.continued_processing',
+      reasonCode: 'continued-processing-expired',
+    },
+  });
+
+  const liveActivityRaw = createLogRecord(
+    'info',
+    'Live Activity lifecycle',
+    'LiveActivityPresenter',
+    {},
+    [
+      {
+        operation: 'background.live_activity.end',
+        outcome: 'deferred',
+        phase: 'failed',
+        deepLinkUrl: 'cherrystudio://private-session',
+      },
+    ],
+  );
+  const persisted = projectDiagnosticLog({
+    ...liveActivityRaw,
+    environment: { profileId: 'local' },
+  });
+  const exported = projectDiagnosticLine(
+    { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(persisted)) },
+    'logs',
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
+  );
+  if (!exported || exported === 'malformed') throw new Error('Expected Live Activity metadata');
+  const liveActivity = JSON.parse(new TextDecoder().decode(exported.data));
+  expect(liveActivity).toMatchObject({
+    level: 'info',
+    module: 'LiveActivityPresenter',
+    message: 'Live Activity lifecycle',
+    facts: {
+      operation: 'background.live_activity.end',
+      outcome: 'deferred',
+      phase: 'failed',
+    },
+  });
+  expect(JSON.stringify(liveActivity)).not.toMatch(/private|cherrystudio/);
+  expect(projectDiagnosticLog({ ...liveActivityRaw, module: 'UnlistedModule' })).toBeUndefined();
+
+  const startFailed = projectDiagnosticLog(
+    createLogRecord('warn', 'Background activity failed to start', 'BackgroundActivity', {}, [
+      new Error('private native error'),
+    ]),
+  );
+  expect(startFailed).toMatchObject({
+    level: 'warn',
+    module: 'BackgroundActivity',
+    message: 'Background activity failed to start',
+    facts: { 'error.type': 'Error' },
+  });
+  expect(JSON.stringify(startFailed)).not.toMatch(/private native error/);
+});
