@@ -11,6 +11,7 @@ import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import {
   type ModelTypeFilter,
   useModelPickerData,
@@ -114,12 +115,7 @@ function LocalDraftContent({ modelId, modelType, returnTo }: ChatDraftModelSetup
           <Button
             haptic="light"
             icon={<MonitorIcon />}
-            onPress={() =>
-              router.push({
-                pathname: '/settings/provider/desktop-sync',
-                params: { returnTo },
-              })
-            }
+            onPress={() => router.push(destinations.provider.desktop({ returnTo }))}
             shape="pill"
             size="sm"
             testID="chat-draft-desktop-sync"

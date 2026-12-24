@@ -46,6 +46,7 @@ import {
   writeActiveRemoteDraft,
 } from '@/frontend/appShell/conversation/remote';
 import type { RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerDismissArea,
@@ -360,13 +361,7 @@ export function RemoteConversationBody({
         onRepair={() => router.push('/settings/device-connections')}
         onReconnect={connectionId ? () => desktopConnections.reconnect(connectionId) : undefined}
         onOpenDeviceSettings={
-          connectionId
-            ? () =>
-                router.push({
-                  pathname: '/settings/device-connections/[connectionId]',
-                  params: { connectionId },
-                })
-            : undefined
+          connectionId ? () => router.push(destinations.device({ connectionId })) : undefined
         }
       />
     ),

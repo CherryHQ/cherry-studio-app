@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { type AccessibilityProps, type ViewProps } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
 import { withPolicy, withResourcePolicy } from '@/frontend/components/Policy';
 import { queryKeys, useBackendModule, useQuery, useReorder } from '@/frontend/data';
@@ -198,10 +199,9 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
       }
 
       isNavigatingRef.current = true;
-      router.push({
-        pathname: '/settings/provider/[providerId]',
-        params: { providerId: provider.id, providerName: provider.name },
-      });
+      router.push(
+        destinations.provider.detail({ providerId: provider.id, providerName: provider.name }),
+      );
     },
     [router],
   );
@@ -212,15 +212,14 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
       }
 
       isNavigatingRef.current = true;
-      router.push({
-        pathname: '/settings/provider/[providerId]',
-        params: {
-          autoEnable: 'true',
+      router.push(
+        destinations.provider.detail({
+          autoEnable: true,
           presetId: entry.id,
           providerId: entry.id,
           providerName: entry.name,
-        },
-      });
+        }),
+      );
     },
     [router],
   );
@@ -230,7 +229,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
     }
 
     isNavigatingRef.current = true;
-    router.push('/settings/provider/new');
+    router.push(destinations.provider.configure());
   }, [router]);
   const openDesktopSync = useCallback(() => {
     if (isNavigatingRef.current) {
@@ -238,10 +237,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
     }
 
     isNavigatingRef.current = true;
-    router.push({
-      pathname: '/settings/provider/desktop-sync',
-      params: { returnTo: '/settings/provider' },
-    });
+    router.push(destinations.provider.desktop({ returnTo: '/settings/provider' }));
   }, [router]);
 
   const { disabledMovable, disabledMovableIds, enabledMovable, enabledMovableIds, providerItems } =

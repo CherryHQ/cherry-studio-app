@@ -5,6 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { useAgentsApi } from '@/frontend/hooks/agent';
 import { useSkillsApi } from '@/frontend/hooks/skill';
@@ -72,9 +73,7 @@ export function MarketplaceAgentLibraryPreview() {
         <Catalog.LibraryItem
           key={agent.id}
           name={agent.name}
-          onPress={() =>
-            router.push({ pathname: '/agents/[agentId]/edit', params: { agentId: agent.id } })
-          }
+          onPress={() => router.push(destinations.agentEditor({ agentId: agent.id }))}
           testID={`marketplace-owned-agent-${agent.id}`}
         >
           <AgentAvatar

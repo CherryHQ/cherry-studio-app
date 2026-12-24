@@ -5,10 +5,8 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
-import {
-  readProviderSetupReturnTo,
-  type ProviderSetupRouteParamsInput,
-} from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
+import { parseProviderRoute } from '@/frontend/appShell/navigation/providerSetupRoute';
 import type { ProviderConfigurationIssue } from '@/shared/contracts';
 
 import { useProviderApiServiceSheetClose } from '../apiService';
@@ -26,20 +24,12 @@ export default function ProviderCreationScreen() {
     providerName,
     intent,
     issue,
-    returnTo: rawReturnTo,
-  } = useLocalSearchParams<
-    ProviderSetupRouteParamsInput & {
-      providerId?: string;
-      providerName?: string;
-      intent?: string;
-      issue?: ProviderConfigurationIssue;
-    }
-  >();
-  const returnTo = readProviderSetupReturnTo(rawReturnTo) ?? '/settings/provider';
+    returnTo = '/settings/provider',
+  } = parseProviderRoute(useLocalSearchParams());
 
   return providerId ? (
     <SavedProviderSetupScreen
-      intent={intent === 'sync' ? 'sync' : 'enable'}
+      intent={intent}
       issue={issue}
       providerId={providerId}
       providerName={providerName}
@@ -63,16 +53,15 @@ function NewProviderScreen({ returnTo }: { returnTo: string }) {
     void create().then((created) => {
       if (!created) return;
       allowNavigation();
-      router.replace({
-        params: {
-          enableProvider: 'true',
+      router.replace(
+        destinations.provider.addModels({
+          enableProvider: true,
           mode: 'sync',
           providerId: created.providerId,
           providerName: created.providerName,
           returnTo,
-        },
-        pathname: '/settings/provider/[providerId]/model-add',
-      });
+        }),
+      );
     });
   }, [allowNavigation, create, returnTo, router]);
 

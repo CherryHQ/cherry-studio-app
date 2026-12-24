@@ -18,6 +18,7 @@ import {
   type FirstUseSetupIntent,
   type ProviderSetupRouteParamsInput,
 } from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import {
   InlineSearch,
@@ -200,25 +201,20 @@ export function ProviderCatalogContent({
 
   const openProviderSetup = useCallback(
     (provider: Pick<ProviderCatalogEntry, 'id' | 'name'>) => {
-      const href = {
-        pathname:
-          intent === 'chat'
-            ? ('/onboarding/connection' as const)
-            : ('/settings/provider/new' as const),
-        params: {
+      const href = destinations.provider.configure(
+        {
           providerId: provider.id,
           providerName: provider.name,
           returnTo,
         },
-      };
+        intent,
+      );
       router.replace(href);
     },
     [intent, returnTo, router],
   );
   const openCustomProvider = useCallback(() => {
-    if (intent === 'chat')
-      router.replace({ pathname: '/onboarding/connection', params: { returnTo } });
-    else router.replace({ pathname: '/settings/provider/new', params: { returnTo } });
+    router.replace(destinations.provider.configure({ returnTo }, intent));
   }, [intent, returnTo, router]);
   const importMutation = useMutation({
     mutationFn: importPreset,

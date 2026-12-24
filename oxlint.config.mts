@@ -987,6 +987,16 @@ export function createOxlintConfig(options?: {
         },
       },
       {
+        files: ['src/app/**/*.{ts,tsx}', 'src/frontend/**/*.{ts,tsx}'],
+        excludeFiles: [
+          '**/__tests__/**',
+          '**/*.test.{ts,tsx}',
+          'src/frontend/appShell/navigation/destinations.ts',
+          'src/frontend/appShell/navigation/providerSetupRoute.ts',
+        ],
+        rules: { 'cherry-navigation/no-raw-destination': 'error' },
+      },
+      {
         files: [
           'src/app/**/_layout.tsx',
           'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',

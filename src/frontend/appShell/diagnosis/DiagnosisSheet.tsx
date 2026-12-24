@@ -21,6 +21,7 @@ import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import type { ModelPickerModelItem } from '@/frontend/components/ModelPicker';
 import type { DiagnosticFeedbackContext } from '@/shared/contracts/diagnostics';
 import type {
@@ -120,10 +121,7 @@ export function DiagnosisSheet({
     if (!(await overlays.prepareForNavigation(controller.signal))) return;
     if (destination) router.push(destination);
     else if (target?.providerId)
-      router.push({
-        pathname: '/settings/provider/[providerId]',
-        params: { providerId: target.providerId },
-      });
+      router.push(destinations.provider.detail({ providerId: target.providerId }));
     else router.push('/settings/provider');
   }
 

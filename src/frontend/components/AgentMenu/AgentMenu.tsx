@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useAgentsApi } from '@/frontend/hooks/agent';
 import type { Agent } from '@/shared/data/types/agent';
 
@@ -38,7 +39,7 @@ export function AgentMenu({
             {
               id: 'agent-create',
               label: t('agent.create.title'),
-              onPress: () => router.push('/agents/new'),
+              onPress: () => router.push(destinations.createAgent()),
             },
           ];
 

@@ -9,6 +9,7 @@ import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import {
   areAllSelected,
@@ -61,7 +62,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
     [language],
   );
   const openBoard = useCallback(
-    (boardId: string) => router.push({ params: { boardId }, pathname: '/paintings' }),
+    (boardId: string) => router.push(destinations.painting({ boardId })),
     [router],
   );
   const getCard = useCallback(

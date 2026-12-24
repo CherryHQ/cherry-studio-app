@@ -18,6 +18,7 @@ import { type AccessibilityProps, type ViewProps } from 'react-native';
 import { useTeamAgentState, useTeamDirectorySync } from '@/frontend/appShell/conversation/team';
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { chatRouteParams, teamChatHref, useChatSource } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigationShell/state';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
@@ -236,7 +237,7 @@ function AgentListScreenBody() {
   );
 
   const openCreateAgent = useCallback(() => {
-    router.push('/agents/new');
+    router.push(destinations.createAgent());
   }, [router]);
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
@@ -253,10 +254,7 @@ function AgentListScreenBody() {
   );
   const openAgentEditor = useCallback(
     (agentId: string) => {
-      router.push({
-        pathname: '/agents/[agentId]/edit',
-        params: { agentId },
-      });
+      router.push(destinations.agentEditor({ agentId }));
     },
     [router],
   );

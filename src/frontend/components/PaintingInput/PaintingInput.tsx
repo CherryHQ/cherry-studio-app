@@ -14,6 +14,7 @@ import { type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import {
   ComposerAttachmentStrip,
   ComposerField,
@@ -156,8 +157,7 @@ function PaintingInputControls({
   });
   const { reference, strategy } = input;
   const openProviderSetup = useOpenProviderSetup(
-    modelSelection?.providerSetupReturnTo ??
-      (painting ? `/paintings?paintingId=${encodeURIComponent(painting.id)}` : '/paintings'),
+    modelSelection?.providerSetupReturnTo ?? destinations.paintingReturn(painting?.id),
   );
   const { runInputReplacement } = useComposerPresentationActions();
   const isReferenceVisible = !input.isSubmitting && status === 'idle' && canSend !== false;

@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerDock,
@@ -77,7 +78,7 @@ function DrawingsScreenBody() {
   const handleGenerate = useCallback(
     async (input: PaintingInputSubmission) => {
       const started = await startGeneration(paintingGenerationInput(input));
-      router.push({ params: { paintingId: started.paintingId }, pathname: '/paintings' });
+      router.push(destinations.painting({ paintingId: started.paintingId }));
     },
     [router, startGeneration],
   );

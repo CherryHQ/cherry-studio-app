@@ -7,7 +7,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
-import { readProviderSetupReturnTo } from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
+import { parseProviderRoute } from '@/frontend/appShell/navigation/providerSetupRoute';
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { withCapability } from '@/frontend/components/Policy';
@@ -46,14 +47,7 @@ import { useProviderInlineModelSync } from './hooks/useProviderInlineModelSync';
 
 export default function ProviderDetailSettingsScreen() {
   const { autoEnable, openSync, presetId, providerId, providerName, returnTo } =
-    useLocalSearchParams<{
-      autoEnable?: string;
-      openSync?: string;
-      presetId?: string;
-      providerId?: string;
-      providerName?: string;
-      returnTo?: string;
-    }>();
+    parseProviderRoute(useLocalSearchParams());
 
   if (!providerId) {
     return <Redirect href="/settings/provider" />;
@@ -62,13 +56,13 @@ export default function ProviderDetailSettingsScreen() {
 
   return (
     <ProviderDetail
-      autoEnable={autoEnable === 'true'}
+      autoEnable={autoEnable}
       key={providerId}
-      openSync={openSync === 'true'}
+      openSync={openSync}
       presetId={presetId}
       providerId={providerId}
       providerName={providerName}
-      returnTo={readProviderSetupReturnTo(returnTo)}
+      returnTo={returnTo}
     />
   );
 }
@@ -228,17 +222,16 @@ function ProviderDetailSettings({
   };
 
   function openModelAddSettings(shouldEnable = false) {
-    const detailReturnTo = `/settings/provider/${encodeURIComponent(providerId)}`;
-    router.push({
-      params: {
+    const detailReturnTo = destinations.provider.returnTo(providerId);
+    router.push(
+      destinations.provider.addModels({
         mode: 'manual',
         returnTo: shouldEnable ? (returnTo ?? detailReturnTo) : detailReturnTo,
-        ...(shouldEnable ? { enableProvider: 'true' } : {}),
+        enableProvider: shouldEnable,
         ...(configuredProviderName ? { providerName: configuredProviderName } : {}),
         providerId,
-      },
-      pathname: '/settings/provider/[providerId]/model-add',
-    });
+      }),
+    );
   }
   const openManualAdd = () => openModelAddSettings();
 

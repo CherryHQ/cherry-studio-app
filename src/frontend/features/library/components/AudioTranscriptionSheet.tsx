@@ -10,6 +10,7 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 import { useBackendModule, usePreference } from '@/frontend/data';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
@@ -79,10 +80,10 @@ export function AudioTranscriptionSheet({
                     onClose();
                     router.push(
                       needsService
-                        ? {
-                            pathname: '/settings/provider/[providerId]',
-                            params: { providerId: 'deepseek', providerName: 'DeepSeek' },
-                          }
+                        ? destinations.provider.detail({
+                            providerId: 'deepseek',
+                            providerName: 'DeepSeek',
+                          })
                         : '/settings/voice',
                     );
                   }

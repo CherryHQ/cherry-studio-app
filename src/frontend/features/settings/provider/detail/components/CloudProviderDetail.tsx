@@ -16,6 +16,7 @@ import {
   useCloudModelBrowser,
   useReturnedCloudModel,
 } from '@/frontend/appShell/cloud';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { CloudModelLock, getCloudModelLockLabelKey } from '@/frontend/components/CloudModelLock';
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
@@ -28,7 +29,7 @@ import { ProviderModelRow } from '../../models/components/ProviderModelRow';
 /** Browses the published CherryAI catalog and shows access for the current account. */
 export function CloudProviderDetail() {
   const { t, i18n } = useTranslation();
-  const path = `/settings/provider/${CLOUD_PROVIDER_ID}`;
+  const path = destinations.provider.returnTo(CLOUD_PROVIDER_ID);
   const isEnterprise = isEnterpriseProfile();
   const {
     accountState: account,
