@@ -8,7 +8,7 @@ import type { RemoteSessionLivePreview } from '@/shared/contracts/remoteAgent';
 import type { AgentSessionResources } from '@/shared/data/api/schemas/agentSessionMessages';
 import type { DesktopDispatchResult } from '@/shared/data/types/desktopDispatchTool';
 
-import { ChatArtifactsDrawer } from '../ChatArtifactsDrawer';
+import { ChatArtifactsDrawer } from '..';
 
 const mockUseQuery = jest.fn();
 const mockGetPersist = jest.fn();

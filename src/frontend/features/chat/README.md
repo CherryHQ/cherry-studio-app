@@ -15,7 +15,7 @@ Preview routes do not expose turn navigation. Remote implementations remain in `
 
 ## Public Interface
 
-- `ChatScreen` is exported from `index.ts`.
+- `ChatScreen` is exported from `index.tsx`.
 - `RemoteChatScreen` and `RemoteTaskSessionScreen` are the desktop chat and scheduled-task
   conversation route entries.
 

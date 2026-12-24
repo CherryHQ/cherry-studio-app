@@ -9,7 +9,7 @@ import {
   type AgentMessageView,
 } from '@/shared/contracts/agent';
 
-import { EditReplyScreen } from '../EditReplyScreen';
+import { EditReplyScreen } from '..';
 
 const mockBack = jest.fn();
 const mockEditMessage = jest.fn();

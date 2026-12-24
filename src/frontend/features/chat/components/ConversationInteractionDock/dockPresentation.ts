@@ -8,8 +8,8 @@ import type {
 import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
 import { readableDesktopTargetName } from '@/shared/utils/desktopTaskPipModel';
 
+import type { PendingToolApproval } from '../ToolApprovalContent';
 import { parseLocalApprovalPresentation } from '../ToolApprovalContent/localApprovalPresentation';
-import type { PendingToolApproval } from '../ToolApprovalContent/ToolApprovalContent';
 
 export type DockPreviewSummary = {
   kind: 'code' | 'summary';

@@ -13,7 +13,7 @@ import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
-import { ChatScreen } from '../ChatScreen';
+import { ChatScreen } from '..';
 import { readSelectionMentions } from '../components/ChatInput/utils/selectionMentions';
 import { ChatContinuationContext } from '../context/ChatContinuationContext';
 import type { useAgentChatControls } from '../runtime/ChatProvider';

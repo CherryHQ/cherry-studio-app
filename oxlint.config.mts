@@ -711,7 +711,7 @@ export function createOxlintConfig(options?: {
           'src/frontend/appShell/conversation/__tests__/ConversationSourceBoundary.test.tsx',
           'src/frontend/appShell/sidebar/components/SidebarRecents/index.tsx',
           'src/frontend/appShell/sidebar/components/SidebarDesktopSource/index.tsx',
-          'src/frontend/features/chat/remote/RemoteChatScreen.tsx',
+          'src/frontend/features/chat/remote/conversation/index.tsx',
         ],
         rules: {
           'react/no-unstable-nested-components': [
@@ -811,7 +811,8 @@ export function createOxlintConfig(options?: {
       {
         files: [
           'src/frontend/features/settings/provider/**/*.{ts,tsx}',
-          'src/frontend/features/settings/DeviceConnectionsScreen/**/*.{ts,tsx}',
+          'src/frontend/components/ProviderConfiguration/**/*.{ts,tsx}',
+          'src/frontend/features/deviceConnections/**/*.{ts,tsx}',
           'src/frontend/hooks/useDesktop*.ts',
         ],
         excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],

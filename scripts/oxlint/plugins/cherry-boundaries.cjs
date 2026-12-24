@@ -203,7 +203,8 @@ function frontendCapabilityVisitors(context) {
       if (
         name === 'useProviderAccount' &&
         file !== 'src/frontend/appShell/account/index.ts' &&
-        file !== provider + 'components/ProviderConfiguration/components/ProviderAccountSection.tsx'
+        file !==
+          'src/frontend/components/ProviderConfiguration/components/ProviderAccountSection/index.tsx'
       ) {
         report(
           specifier,

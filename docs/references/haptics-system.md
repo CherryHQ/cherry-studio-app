@@ -140,7 +140,7 @@ Owned by `createHapticScheduler` in `packages/ui/src/haptics/scheduler.ts`:
 - **Observer:** `HapticsPreferenceObserver` in `src/frontend/appShell/haptics/HapticsPreferenceObserver/index.tsx`, mounted once in `src/app/_layout.tsx` alongside `LanguagePreferenceObserver`.
   - Reads `usePreference('ui.haptics.enabled')` and pushes it into `setHapticsEnabled(enabled)`.
   - Listens to `AppState` `'change'` and calls `cancelHaptics()` whenever the app leaves `'active'`.
-- **Settings UI:** `HapticsSetting` in `src/frontend/features/settings/appearance/components/HapticsSetting.tsx`, rendered in `AppearanceSettingsScreen.tsx` using the shared `PreferenceSwitchItem` (handles pending disablement, persistence rollback, and translated error toast).
+- **Settings UI:** `HapticsSetting` in `src/frontend/features/settings/appearance/components/HapticsSetting/index.tsx`, rendered in `AppearanceSettingsScreen.tsx` using the shared `PreferenceSwitchItem` (handles pending disablement, persistence rollback, and translated error toast).
 - **Translations:** `settings.haptics.title` and `settings.haptics.saveFailed` translated directly in all 13 catalogs under `src/frontend/i18n/locales/*.json`.
 
 ## Wired Product Moments & Duplicate-Haptics Prevention
@@ -154,7 +154,7 @@ Owned by `createHapticScheduler` in `packages/ui/src/haptics/scheduler.ts`:
 | **Error arrival (foreground visible)** | `src/frontend/appShell/haptics/useConversationHaptics.ts` | `haptics.error()` | Fires only on live non-`failed` -> `failed` execution transition; prioritized over `attention`/`complete` so at most one cue fires per snapshot; historical error mounts stay silent |
 | **Foreground attention (other background task)** | `src/frontend/appShell/backgroundActivity/BackgroundActivityBridge/index.tsx` | `haptics.error()` (`phase === 'failed'`) or `haptics.attention()` (`awaiting-approval` / `awaiting-answer`) | Guarded by `AppState.currentState === 'active' && !isBackgroundTaskVisible(...)` — never overlaps with `useConversationHaptics` on the visible conversation |
 | **BottomSheet dismiss threshold & detent snap** | `packages/ui/src/components/bottom-sheet/bottom-sheet.tsx` (`handleIndexChange`) | `haptics.threshold()` on interactive swipe-down dismiss; `haptics.selection()` on interactive resize detent change | `threshold` fires strictly when `nextIndex === CLOSED_INDEX && open && dismissible && isPresented && !dismissStartedRef.current` — never on close button, scrim press, hardware back, controlled `open={false}`, or duplicate exit events; keeps `onPositionChange` unset on footerless sheets |
-| **Copy confirmation (messages & code blocks)** | `src/frontend/features/chat/components/ChatWorkspace/context/AssistantMessageActionsProvider.tsx` (`copyAssistantMessage`) & `src/frontend/components/MessageDetail/index.tsx` (`useCopyDetailText`) | `haptics.success()` on clipboard write success; `haptics.error()` on failure | `Button` defaults to `haptic={false}`; `AssistantMessageToolbar`, `UserMessageToolbar`, `MessageDetailSection`, and `CodeBlock` do not opt into press haptics on their copy buttons. Existing `PaintingBoardWorkspace`, `PaintingGenerationInfoSheet`, and `MessageTranslation` callers already own their own `haptics.success()` and are untouched |
+| **Copy confirmation (messages & code blocks)** | `src/frontend/features/chat/components/ChatWorkspace/context/AssistantMessageActionsProvider/index.tsx` (`copyAssistantMessage`) & `src/frontend/components/MessageDetail/index.tsx` (`useCopyDetailText`) | `haptics.success()` on clipboard write success; `haptics.error()` on failure | `Button` defaults to `haptic={false}`; `AssistantMessageToolbar`, `UserMessageToolbar`, `MessageDetailSection`, and `CodeBlock` do not opt into press haptics on their copy buttons. Existing `PaintingBoardWorkspace`, `PaintingGenerationInfoSheet`, and `MessageTranslation` callers already own their own `haptics.success()` and are untouched |
 | **Switches** | `packages/ui/src/components/switch/switch.tsx` (`Switch.handlePress`) & `packages/ui/src/components/section/section.tsx` (`SectionSwitchItem.onPress`) | `haptics.selection()` | `Switch` and `SectionSwitchItem` both render non-interactive `SwitchIndicator` (`pointerEvents="none"`, no `onValueChange`), never nesting one inside the other; callers do not fire haptics in `onValueChange` |
 | **Sliders** | `packages/ui/src/components/slider/slider.tsx` (`Slider` wrapping `onValueChange`) | `haptics.selection({ continuous: true })` | Fires only when `!disabled && nextValue !== lastValue`; covers both iOS (`SliderControl.ios`) and Android (`SliderControl`) from one owner; suppressed completely on `'rotor'` motors; no `<Slider>` caller fires duplicate haptics |
 
@@ -195,11 +195,11 @@ Owned by `createHapticScheduler` in `packages/ui/src/haptics/scheduler.ts`:
 - `src/frontend/appShell/backgroundActivity/BackgroundActivityBridge/index.tsx`
 - `src/frontend/components/Composer/components/ComposerSurface/index.tsx`
 - `src/frontend/components/MessageDetail/index.tsx`
-- `src/frontend/features/chat/components/ChatWorkspace/ChatWorkspace.tsx`
-- `src/frontend/features/chat/components/ChatWorkspace/context/AssistantMessageActionsProvider.tsx`
+- `src/frontend/features/chat/components/ChatWorkspace/index.tsx`
+- `src/frontend/features/chat/components/ChatWorkspace/context/AssistantMessageActionsProvider/index.tsx`
 - `src/frontend/features/chat/components/ChatWorkspace/__tests__/ChatWorkspace.test.tsx`
-- `src/frontend/features/settings/appearance/AppearanceSettingsScreen.tsx`
-- `src/frontend/features/settings/appearance/components/HapticsSetting.tsx`
+- `src/frontend/features/settings/appearance/index.tsx`
+- `src/frontend/features/settings/appearance/components/HapticsSetting/index.tsx`
 - `src/frontend/features/settings/appearance/components/__tests__/HapticsSetting.test.tsx`
 - `src/frontend/i18n/locales/*.json` (all 13 locale catalogs)
 

@@ -11,29 +11,37 @@ owns their navigation flow instead of being promoted into flat domain modules.
 
 ```text
 features/
-  plugin/
-    PluginListScreen.tsx
-    builtinTool/
-      BuiltinToolScreen.tsx
-    mcpServer/
-      McpServerScreen.tsx
-      components/
-  settings/
-    SettingsScreen.tsx
+  chat/
+    index.tsx
     components/
-    hooks/
-    appearance/
-      AppearanceSettingsScreen.tsx
-      components/
+      ChatWorkspace/
+        index.tsx
+        components/
+          ChatArtifactsDrawer/
+            index.tsx
+            components/
+              ArtifactFileRow/index.tsx
+              RemoteSessionRow/index.tsx
+  deviceConnections/
+    index.tsx
+    detail/index.tsx
+    pair/index.tsx
+    scan/index.tsx
+  plugin/
+    index.tsx
+    toolSettings/
+      index.tsx
+      catalog/index.ts
+    mcpServer/index.tsx
+  settings/
+    index.tsx
     provider/
-      ProviderListScreen.tsx
-      catalog/
-      new/
+      index.tsx
+      new/index.tsx
       detail/
-        ProviderDetailScreen.tsx
-        edit/
-        modelAdd/
-        modelPull/
+        index.tsx
+        model/index.tsx
+        modelAdd/index.tsx
 ```
 
 The implementation name may use repository `camelCase` conventions even when the URL uses
@@ -48,7 +56,7 @@ The implementation name may use repository `camelCase` conventions even when the
   `frontend/data`, `frontend/hooks`, or `frontend/utils`.
 - App-wide navigation, sidebar, startup, background activity, and transient route coordination live
   in `frontend/appShell`; they are not pages.
-- Route adapters import the public `index.ts` of the exact page they mount. Parent and child page
+- Route adapters import the public directory entry of the exact page they mount. Parent and child page
   internals use relative imports.
 - One page must not import another page's private files. Promote the shared capability instead.
 
@@ -63,7 +71,7 @@ The implementation name may use repository `camelCase` conventions even when the
 - `onboarding/`: onboarding page.
 - `paintings/`: painting composer plus `viewer/` and `viewer/conversation/` child pages.
 - `plugin/`: the Plugins page, grouping plugins, user-added MCP servers, and built-in tools, plus
-  plugin detail, connection, MCP server (`mcpServer/`), and built-in tool (`builtinTool/`) child
+  plugin detail, connection, MCP server (`mcpServer/`), and built-in tool (`toolSettings/`) child
   pages.
 - `search/`: transient search result page; its cross-page request session lives in
   `appShell/search`.

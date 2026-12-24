@@ -25,7 +25,7 @@ Keep provider-private code and tests beneath that provider. `authorization` and 
 internal responsibility groups; they do not add public barrels. Each plugin exposes only its
 definition through `plugins/<id>/index.ts`.
 
-The [connection page](../../../frontend/features/plugin/detail/connect/PluginConnectScreen.tsx)
+The [connection page](../../../frontend/features/plugin/detail/connect/index.tsx)
 selects between `CredentialConnect` and `InteractiveConnect`. `useInteractiveConnect` owns route
 observation, browser actions and form state; backend observers own polling and completion.
 

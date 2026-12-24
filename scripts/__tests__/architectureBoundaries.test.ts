@@ -761,7 +761,7 @@ const organizationCases = [
     0,
   ],
   [
-    'src/frontend/features/sharing/components/FileShareSheet.tsx',
+    'src/frontend/features/sharing/components/FileShareSheet/index.tsx',
     "import { prepareSharedFile } from '@/frontend/appShell/fileExport';",
     'frontend-capability-owners',
     0,
