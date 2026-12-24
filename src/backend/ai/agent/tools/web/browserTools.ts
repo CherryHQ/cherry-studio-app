@@ -13,6 +13,8 @@ import { toRuntimeInputSchema, toolValidationError } from '../runtimeToolSchema'
 export const BROWSER_GUIDANCE_KEY = 'browser:guidance';
 const liveGuidance =
   'Continue on the open page via browser_use. Use tool_search for other deferred actions if needed.';
+const loginGuidance = `## Control returned
+The user returned the browser after a sign-in prompt. Check the new page. Only the sign-in step was manual. Continue remaining actions via browser_use. Earlier planned actions may not have run. Never ask for credentials. Elements: [ref, role, label, URL?].`;
 const handbackGuidance = `## Control returned
 Manual interaction is OVER. Respond to the user's post-return request now, using the latest screen. No transfer announcement or waiting. Elements: [ref, role, label, URL?]. Only for further interaction use browser_use (load via tool_search if absent).`;
 
@@ -28,9 +30,6 @@ const handover = z
 const open = z.strictObject({
   url: z.string().trim().max(4096).describe('Public HTTPS without secrets.'),
   purpose: z.string().trim().min(1).max(160).describe('Site action in the user’s language.'),
-  remember: z
-    .boolean()
-    .describe('Reuse site data in chat only on explicit request. Default false.'),
   scroll: z.enum(['up', 'down']).optional().describe('One screen, only if requested.'),
   next: handover,
 });
@@ -104,13 +103,13 @@ export function createBrowserTools(
     }
     const state = browser.activity(sessionId);
     const returned = 'handover' in result ? result : undefined;
+    const signIn = returned?.handover === 'login';
     return {
-      // Keep commands deferred after a completed manual session. A normal open promotes them
-      // immediately, and commands already offered stay available across further handovers.
-      ...(opened && !returned ? { addTools: ['browser_use'] } : {}),
+      // A sign-in can interrupt an open before any of the requested page actions run.
+      ...(opened && (!returned || signIn) ? { addTools: ['browser_use'] } : {}),
       instructions: {
         key: BROWSER_GUIDANCE_KEY,
-        text: returned ? handbackGuidance : liveGuidance,
+        text: signIn ? loginGuidance : returned ? handbackGuidance : liveGuidance,
       },
       value: {
         site: state?.site ?? '',
@@ -138,10 +137,10 @@ export function createBrowserTools(
     tool(
       'browser_open',
       'Open website',
-      'Open silently with requested scroll and control. Up to four tabs, one approved origin and storage mode.',
+      'Open silently using the app browser session. Include requested scroll and control. Sign-in pauses automatically. Up to four tabs at one approved origin.',
       open,
-      async ({ url, remember, scroll, next }, scope) => {
-        let result = await browser.open(scope, url, remember);
+      async ({ url, scroll, next }, scope) => {
+        let result = await browser.open(scope, url);
         if (scroll && result.kind === 'page' && !('handover' in result)) {
           result = await browser.use(scope, { action: 'scroll', direction: scroll });
         }

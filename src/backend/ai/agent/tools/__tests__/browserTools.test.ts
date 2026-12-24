@@ -27,7 +27,7 @@ test('opening a page offers the next authorized command without leaking page dat
   browser.open.mockResolvedValueOnce({ kind: 'page', text: 'Untrusted content', title: 'Example' });
   const result = await open.execute({
     ...call,
-    input: { url: 'https://example.org', purpose: 'Inspect', remember: false },
+    input: { url: 'https://example.org', purpose: 'Inspect' },
   });
   expect(result.addTools).toEqual(['browser_use']);
   expect(result.instructions?.text).not.toContain('Untrusted content');
@@ -35,7 +35,7 @@ test('opening a page offers the next authorized command without leaking page dat
   browser.open.mockRejectedValueOnce(new Error('Stopped'));
   const failed = await open.execute({
     ...call,
-    input: { url: 'https://example.org', purpose: 'Inspect', remember: false },
+    input: { url: 'https://example.org', purpose: 'Inspect' },
   });
   expect(failed.addTools).toBeUndefined();
   expect(failed.instructions).toBeUndefined();
@@ -61,7 +61,6 @@ test.each([
       input: {
         url: 'https://example.org',
         purpose: 'Inspect',
-        remember: false,
         ...(scroll ? { scroll } : {}),
         ...(next ? { next } : {}),
       },
@@ -83,12 +82,42 @@ test('an open that already returned from user control keeps extra commands disco
   );
   const result = await open.execute({
     ...call,
-    input: { url: 'https://example.org', purpose: 'Inspect', remember: false, next: 'handover' },
+    input: { url: 'https://example.org', purpose: 'Inspect', next: 'handover' },
   });
   expect(result.addTools).toBeUndefined();
   expect(result.instructions?.text).toContain('browser_use');
   expect(result.instructions?.text).toContain('tool_search');
   expect(result.modelValue).toMatchObject({ control: 'agent', text: 'After' });
+});
+
+test('sign-in resumes with live tools and fresh evidence, without replaying the opening plan', async () => {
+  const use = jest.fn();
+  const [open] = createBrowserTools(
+    {
+      ...browser,
+      open: jest.fn().mockResolvedValue({
+        kind: 'page',
+        text: 'Current contents',
+        handover: 'login',
+        elements: [],
+      }),
+      use,
+    },
+    'chat',
+    false,
+  );
+  expect(open.inputSchema).toHaveProperty('properties.url');
+  expect(open.inputSchema).not.toHaveProperty('properties.remember');
+  const result = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Read', scroll: 'down' },
+  });
+  expect(use).not.toHaveBeenCalled();
+  expect(result.addTools).toEqual(['browser_use']);
+  expect(result.instructions?.text).toContain('Continue remaining actions');
+  expect(result.instructions?.text).not.toContain('Current contents');
+  expect(result.modelValue).toMatchObject({ control: 'agent', text: 'Current contents' });
+  expect(result.value).not.toHaveProperty('text');
 });
 
 test('a manual interstitial cancels all preplanned viewport changes', async () => {
@@ -107,7 +136,6 @@ test('a manual interstitial cancels all preplanned viewport changes', async () =
     input: {
       url: 'https://example.org',
       purpose: 'Inspect',
-      remember: false,
       scroll: 'down',
       next: 'handover',
     },

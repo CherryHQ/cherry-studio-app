@@ -15,6 +15,7 @@ import type {
 import { BrowserSurface } from '../../../../../modules/agent-browser';
 
 const steps = {
+  login: 'browser.login',
   answering: 'browser.answering',
   open: 'browser.open',
   read: 'browser.read',
@@ -54,18 +55,27 @@ function BrowserControls({
   const { t, format } = useI18n();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [host, setHost] = useState<string>();
   const { control, step, site, turnId, tabId, tabIds, history } = activity;
-  const status = control === 'agent' ? t(steps[step]) : t(`browser.${control}`);
+  const status =
+    control === 'agent' || (control === 'waiting' && step === 'login')
+      ? t(steps[step])
+      : t(`browser.${control}`);
   const location = site.slice('https://'.length);
   const position =
     tabIds.length > 1
       ? `  ·  ${format.number(tabIds.indexOf(tabId) + 1)}/${format.number(tabIds.length)}`
       : '';
   function command(action: Parameters<BrowserModule['control']>[2], viewport?: BrowserViewport) {
-    void browser
-      .control(sessionId, turnId, action, viewport)
-      .catch(() => toast.show({ label: t('browser.failed'), variant: 'danger' }));
+    void browser.control(sessionId, turnId, action, viewport).catch(() =>
+      toast.show({
+        label:
+          action === 'resume' && control === 'user'
+            ? t('browser.returnToSite', { site: location })
+            : t('browser.failed'),
+        variant: 'danger',
+      }),
+    );
   }
   function show() {
     Keyboard.dismiss();
@@ -74,37 +84,27 @@ function BrowserControls({
   }
   function hide() {
     setOpen(false);
-    setConfirmClear(false);
   }
   const actions = [];
-  if (confirmClear) {
+  if (control !== 'user')
     actions.push({
-      label: t('browser.forget'),
-      testID: 'browser-forget',
-      destructive: true,
-      onPress: () => command('forget'),
+      label: t('browser.take'),
+      disabled: !tabId,
+      testID: 'browser-take',
+      onPress: () => command('take'),
     });
-  } else {
-    if (control !== 'user')
-      actions.push({
-        label: t('browser.take'),
-        disabled: !tabId,
-        testID: 'browser-take',
-        onPress: () => command('take'),
-      });
-    if (control === 'user' || control === 'paused')
-      actions.push({
-        label: t('browser.resume'),
-        testID: 'browser-resume',
-        onPress: (viewport?: BrowserViewport) => command('resume', viewport),
-      });
+  if (control === 'user' || control === 'paused')
     actions.push({
-      label: t('chat.subagent.stop'),
-      testID: 'browser-panel-stop',
-      destructive: true,
-      onPress: () => command('stop'),
+      label: t('browser.resume'),
+      testID: 'browser-resume',
+      onPress: (viewport?: BrowserViewport) => command('resume', viewport),
     });
-  }
+  actions.push({
+    label: t('chat.subagent.stop'),
+    testID: 'browser-panel-stop',
+    destructive: true,
+    onPress: () => command('stop'),
+  });
 
   const recent = history.slice(-3).map((entry) => t(steps[entry]));
   return (
@@ -138,16 +138,9 @@ function BrowserControls({
         onClose={hide}
         size="full"
         avoidKeyboard
-        title={location + position}
+        title={(control === 'user' && host ? host : location) + position}
         closeAction={{ accessibilityLabel: t('common.close') }}
         testID="browser-panel"
-        headerAction={
-          activity.remembered ? (
-            <Button size="sm" variant="ghost" onPress={() => setConfirmClear(!confirmClear)}>
-              {t('common.clear')}
-            </Button>
-          ) : null
-        }
       >
         {open ? (
           <WebSurface.Stage
@@ -172,7 +165,12 @@ function BrowserControls({
               actions,
             }}
           >
-            {tabId ? <BrowserSurface tabId={tabId} /> : null}
+            {tabId ? (
+              <BrowserSurface
+                tabId={tabId}
+                onHostChange={({ nativeEvent }) => setHost(nativeEvent.host)}
+              />
+            ) : null}
           </WebSurface.Stage>
         ) : null}
       </BottomSheet>

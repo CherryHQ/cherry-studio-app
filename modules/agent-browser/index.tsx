@@ -1,12 +1,15 @@
 import { requireOptionalNativeModule, requireNativeView } from 'expo';
-import type { ViewProps } from 'react-native';
+import type { NativeSyntheticEvent, ViewProps } from 'react-native';
 
-type Props = { tabId: string };
+type Props = {
+  tabId: string;
+  onHostChange?: (event: NativeSyntheticEvent<{ host: string }>) => void;
+};
 const Surface = requireOptionalNativeModule('AgentBrowser')
   ? requireNativeView<Props & ViewProps>('AgentBrowser')
   : null;
 
-export function BrowserSurface({ tabId }: Props) {
+export function BrowserSurface(props: Props) {
   if (!Surface) return null;
-  return <Surface tabId={tabId} style={{ flex: 1 }} />;
+  return <Surface {...props} style={{ flex: 1 }} />;
 }

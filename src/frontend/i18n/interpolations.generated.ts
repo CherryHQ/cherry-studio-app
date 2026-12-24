@@ -30,6 +30,7 @@ export type Interpolations = {
   'backup.details.sizeValue': 'size';
   'backup.details.sizeValueKb': 'size';
   'backup.details.sourceValue': 'platform' | 'version';
+  'browser.returnToSite': 'site';
   'chat.agentTool.chatWithAgent': 'name';
   'chat.attachments.dropFailed': 'count';
   'chat.attachments.importFailed': 'count';
