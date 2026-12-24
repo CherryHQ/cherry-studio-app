@@ -14,7 +14,6 @@ import {
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type ViewInstance } from 'react-native';
 
 import { FeatureGuideTarget, useRecordGuideAction } from '@/frontend/appShell/featureGuide';
@@ -26,6 +25,7 @@ import {
   useComposerPresentationActions,
 } from '@/frontend/components/Composer';
 import type { ComposerAttachmentSource } from '@/frontend/components/Composer/utils/composerAttachments';
+import { useI18n } from '@/frontend/i18n';
 import { imageEditorLabels } from '@/frontend/utils/imageEditorLabels';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
@@ -71,7 +71,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
   renderPanels?: (controller: ChatToolsMenuController<TPanel>) => ReactNode;
   renderRows?: (controller: ChatToolsMenuController<TPanel>) => ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const recordGuideAction = useRecordGuideAction();
   const focused = useIsFocused();

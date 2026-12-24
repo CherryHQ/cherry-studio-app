@@ -1,9 +1,9 @@
 import { TaskCard, type TaskCardProps } from '@cherrystudio/ui/components';
 import { use, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { OpenRemoteSessionSheetContext } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar } from '@/frontend/components/Avatar';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import {
@@ -24,7 +24,7 @@ export function DesktopTaskPipPart({ part }: { part: ToolMessagePart }) {
   );
 }
 
-const DISPATCH_ERROR_KEYS: Record<string, string> = {
+const DISPATCH_ERROR_KEYS: Record<string, TextKey> = {
   ATTACHMENT_UNAVAILABLE: 'desktopDispatch.pip.error.attachmentUnavailable',
   DESKTOP_NOT_PAIRED: 'desktopDispatch.pip.error.notPaired',
   DESKTOP_TIMEOUT: 'desktopDispatch.pip.error.timeout',
@@ -41,7 +41,7 @@ function useDesktopAvatarRenderer(view: DesktopTaskPipViewModel, fallbackName: s
 }
 
 function PendingDesktopTaskPip({ part }: { part: ToolMessagePart }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const view = useMemo(() => buildDesktopTaskPipViewModel({ input: part.input }), [part.input]);
   const title = view.title ?? t('desktopDispatch.tool.dispatchTask');
   const connection = view.connectionName ?? t('desktopDispatch.pip.desktop');
@@ -89,7 +89,7 @@ function PendingDesktopTaskPip({ part }: { part: ToolMessagePart }) {
 }
 
 function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const openSheet = use(OpenRemoteSessionSheetContext);
   const receipt = useMemo(() => buildDesktopTaskPipViewModel({ input, output }), [input, output]);
   const { connectionId, agentId, draftId, operationId } = receipt;

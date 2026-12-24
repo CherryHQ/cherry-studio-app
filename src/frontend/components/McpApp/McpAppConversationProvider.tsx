@@ -1,10 +1,10 @@
 import { Button, Dialog, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { createContext, type PropsWithChildren, use, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useComposerActions, useComposerMeta } from '@/frontend/components/Composer';
 import type { ComposerAttachmentReady } from '@/frontend/components/Composer/utils/composerAttachments';
+import { useI18n } from '@/frontend/i18n';
 
 type AppContextEntry = { key: string; title: string; text: string };
 type AppConversationActions = {
@@ -72,7 +72,7 @@ export function McpAppConversationBridge({
 export function McpAppContextNotice() {
   const entries = use(PendingContext);
   const actions = useMcpAppConversation();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [reviewing, setReviewing] = useState(false);
   if (!actions || !entries.length) return null;
   return (

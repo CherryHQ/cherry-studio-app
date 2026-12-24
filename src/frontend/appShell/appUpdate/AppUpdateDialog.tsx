@@ -9,12 +9,12 @@ import { Button, Dialog, Spinner } from '@cherrystudio/ui/shell';
 import { normalizeFontSizeStep, type TypographySizeStep } from '@cherrystudio/ui/utils';
 import { useIsFetching, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { BackHandler, Platform } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data/BackendProvider';
 import { usePreference } from '@/frontend/data/hooks';
 import { queryKeys } from '@/frontend/data/queryKeys';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type {
   ApkUpdateRelease,
@@ -101,7 +101,7 @@ function AppUpdateDialogContent({
 }) {
   const appUpdate = useBackendModule('appUpdate');
   const [fontSizeStep] = usePreference('ui.font_size_step');
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const selectionMenuLabels = useMemo(
     () => ({
       copy: t('common.copy'),
@@ -113,7 +113,7 @@ function AppUpdateDialogContent({
   );
   const checking = useIsFetching({ queryKey: queryKeys.appUpdate.latest(appUpdate.channel) }) > 0;
   const notes = useQuery({
-    ...appUpdateReleaseNotesQueryOptions(appUpdate, current, i18n.language),
+    ...appUpdateReleaseNotesQueryOptions(appUpdate, current, locale),
     enabled: open && current !== null,
   });
 
@@ -238,7 +238,7 @@ function AppUpdateDialogActionsView({
   required: boolean;
   transfer: AppUpdateDownload;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const later = !required && (
     <Button onPress={actions.close} testID="app-update-later" variant="ghost">
       {t('appUpdate.later')}

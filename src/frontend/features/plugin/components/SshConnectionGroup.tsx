@@ -1,16 +1,16 @@
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
 import { ContentState, Typography, Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { useBackendModule } from '@/frontend/data';
 import { useSshProfiles } from '@/frontend/hooks/ssh';
+import { useI18n } from '@/frontend/i18n';
 
 import { PluginRow } from './PluginRow';
 
 export function SshConnectionGroup() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const profiles = useSshProfiles();
   const ssh = useBackendModule('ssh');

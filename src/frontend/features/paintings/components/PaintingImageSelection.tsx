@@ -3,12 +3,12 @@ import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { FileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { orderedSelection, toggleSelection } from '@/frontend/components/Selection';
+import { useI18n } from '@/frontend/i18n';
 
 export function PaintingImageSelection({
   fileIds,
@@ -21,7 +21,7 @@ export function PaintingImageSelection({
   onClose(): void;
   onShare(ids: readonly string[]): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [ids] = useState(() => [...new Set(fileIds)]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(
     () => new Set(initialId && ids.includes(initialId) ? [initialId] : []),

@@ -1,7 +1,7 @@
 import { Toolbar } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
+import { useI18n } from '@/frontend/i18n';
 
 import type { SelectionToolbarProps } from './types';
 
@@ -15,7 +15,7 @@ export function InlineSelectionToolbar({
   selectedCount,
   selectableCount,
 }: SelectionToolbarProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   useHideFloatingDock(true);
   const isDeleteDisabled = selectedCount === 0 || isPending;

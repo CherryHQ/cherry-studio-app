@@ -1,8 +1,8 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { memo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
+import { useI18n } from '@/frontend/i18n';
 
 import type { MessageListItem, MessageRenderer } from '../types';
 
@@ -41,7 +41,7 @@ function renderMessageFailure() {
 }
 
 function MessageRenderFailure() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return <ContentState.Error description={t('chat.message.renderFailed')} layout="leading" />;
 }

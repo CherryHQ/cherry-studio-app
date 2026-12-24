@@ -110,13 +110,15 @@ export const DiagnosticConfigurationSchema = z.strictObject({
 });
 export type DiagnosticConfiguration = z.infer<typeof DiagnosticConfigurationSchema>;
 
+export const DIAGNOSTIC_PLUGIN_LIMIT = 200;
+
 export const DiagnosticPluginsSchema = z.strictObject({
   enabledCount: z.number().int().nonnegative(),
   connectedCount: z.number().int().nonnegative(),
   truncated: z.boolean(),
   connections: z
     .array(z.strictObject({ state: z.enum(['connected', 'connecting', 'disabled', 'error']) }))
-    .max(200),
+    .max(DIAGNOSTIC_PLUGIN_LIMIT),
 });
 export type DiagnosticPlugins = z.infer<typeof DiagnosticPluginsSchema>;
 

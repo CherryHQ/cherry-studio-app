@@ -1,10 +1,11 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { Button, useToast, Glyph, WebSurface } from '@cherrystudio/ui/components';
+import { Button, Glyph, WebSurface } from '@cherrystudio/ui/components';
 import { useProductColorScheme } from '@cherrystudio/ui/utils';
-import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 
 import { useMermaidRender } from '../hooks/useMermaidRender';
 import { createMermaidViewerHandoff } from '../utils/mermaidViewerHandoff';
@@ -21,20 +22,18 @@ type MermaidBlockProps = {
  * so finishing a streamed fence or remounting a scrolled-away message does not move the transcript.
  */
 export function MermaidBlock({ source, fallback }: MermaidBlockProps) {
-  const { t } = useTranslation();
-  const { toast } = useToast();
+  const { t } = useI18n();
+  const copyToClipboard = useClipboard();
   const theme = useProductColorScheme();
   const result = useMermaidRender(source, theme === 'dark');
 
   if (result?.status === 'failed') return fallback;
 
   const copy = async () => {
-    try {
-      await Clipboard.setStringAsync(source);
-      toast.show({ label: t('mermaid.copied'), variant: 'success' });
-    } catch {
-      toast.show({ label: t('mermaid.copyFailed'), variant: 'danger' });
-    }
+    await copyToClipboard(source, {
+      success: t('mermaid.copied'),
+      failure: t('mermaid.copyFailed'),
+    });
   };
   const open = () => {
     router.push({

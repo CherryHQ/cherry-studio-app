@@ -1,10 +1,10 @@
 import { Button, useAlert } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { SshDiagnostics } from '@/shared/data/types/ssh';
 
 export function SshDiagnosticsButton({ diagnostics }: { diagnostics: SshDiagnostics }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   return (
     <Button

@@ -1,8 +1,8 @@
 import { Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { Button, Dialog } from '@cherrystudio/ui/shell';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
@@ -22,9 +22,9 @@ export function PrivacyConsentDialog({
   onDecline,
   open,
 }: PrivacyConsentDialogProps) {
-  const { i18n, t } = useTranslation();
+  const { locale, t } = useI18n();
   const policyUrl = getLegalLinkUrl('privacyPolicy', {
-    language: i18n.resolvedLanguage ?? i18n.language,
+    language: locale,
   });
 
   return (

@@ -1,5 +1,4 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate } from '@/frontend/i18n';
 import type {
   InteractionAction,
   InteractionBlock,
@@ -136,7 +135,7 @@ export function extractDockPreview(form: InteractionForm): DockPreviewSummary | 
 /** Summarizes a local tool approval payload into a compact 1–2 line dock preview. */
 export function summarizeToolApproval(
   approval: PendingToolApproval,
-  t: TFunction,
+  t: Translate,
 ): (DockPreviewSummary & { hasDetails: boolean; title: string }) | undefined {
   const titleKey = getBuiltInToolTitleKey(approval.toolName ?? '');
   const title = titleKey ? t(titleKey) : approval.displayName;

@@ -1,4 +1,4 @@
-import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
+import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { ModelPullError, ProviderSetupError } from '@/shared/contracts';
@@ -8,16 +8,12 @@ import {
   DEFAULT_PROVIDER_SETTINGS,
   type Provider,
 } from '@/shared/data/types/provider';
-import { isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
 import { detectClipboardApiKeyCandidate } from '../../apiService/utils/providerApiServiceApiKeys';
 import { getRemovableModelIds } from '../../models/utils/providerModelPullPreview';
 import {
-  AUTO_ADD_CURATED_LIMIT,
-  AUTO_ADD_FULL_THRESHOLD,
   classifyAutoSyncPullError,
   isProviderConfigurationReady,
-  selectInitialModelsToAutoAdd,
 } from '../utils/providerDetailAutoSync';
 
 function createModel(index: number, overrides: Partial<Model> = {}): Model {
@@ -84,28 +80,6 @@ function createConfigValue(
     ...overrides,
   };
 }
-
-describe('selectInitialModelsToAutoAdd', () => {
-  it('returns all models when catalog size is at or below threshold', () => {
-    const models = Array.from({ length: AUTO_ADD_FULL_THRESHOLD }, (_, idx) => createModel(idx));
-    expect(selectInitialModelsToAutoAdd(models)).toHaveLength(AUTO_ADD_FULL_THRESHOLD);
-  });
-
-  it('caps large catalogs and prioritizes text models first', () => {
-    const imageModels = Array.from({ length: 15 }, (_, idx) =>
-      createModel(idx, {
-        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
-        id: `openai::img-${idx}`,
-      }),
-    );
-    const textModels = Array.from({ length: 20 }, (_, idx) =>
-      createModel(idx, { id: `openai::txt-${idx}` }),
-    );
-    const selected = selectInitialModelsToAutoAdd([...imageModels, ...textModels]);
-    expect(selected).toHaveLength(AUTO_ADD_CURATED_LIMIT);
-    expect(selected.every((model) => isTextGenerationModel(model))).toBe(true);
-  });
-});
 
 describe('classifyAutoSyncPullError', () => {
   it('detects authentication failures for bounce-back', () => {
@@ -177,7 +151,6 @@ describe('isProviderConfigurationReady', () => {
               signIn: true,
             },
             onBusyChange: jest.fn(),
-            onKeysChanged: jest.fn(),
             signedIn: true,
           },
           address: { kind: 'none' },

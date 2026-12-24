@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 
+import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
 import { userProviderTable } from '@/backend/data/db/schemas';
 import { ProviderAccountError } from '@/shared/contracts';
@@ -34,7 +35,7 @@ export class ProviderAccountService {
     previousKeys: ApiKeyEntry[],
     nextKeys: ApiKeyEntry[],
   ) {
-    return this.db.withWriteTx(async (tx) => {
+    const saved = await this.db.withWriteTx(async (tx) => {
       const identity = and(
         eq(userProviderTable.providerId, providerId),
         eq(userProviderTable.createdAt, createdAt),
@@ -52,6 +53,13 @@ export class ProviderAccountService {
       await tx.update(userProviderTable).set({ apiKeys: keys }).where(identity);
       return true;
     });
+
+    // Remote revocation can outlive the editor. Publish as soon as the local keys commit.
+    if (saved) {
+      const detail = `/providers/${providerId}`;
+      publishDataApiChanges(['/providers', '/providers/page', detail, `${detail}/api-keys`]);
+    }
+    return saved;
   }
 }
 

@@ -19,11 +19,11 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { useCopyDetailText } from '@/frontend/components/MessageDetail';
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { AgentReadReasoningInput } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
@@ -44,7 +44,7 @@ export function ReasoningDetailProvider({
   items: readonly { key: string; part: CherryMessagePart }[];
   message: MessageListItem;
 }>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [openedPhase, setOpenedPhase] = useState<number>();
   const phases = useMemo(() => items.filter((item) => item.part.type === 'reasoning'), [items]);
   const latestPhases = useRef(phases);
@@ -104,7 +104,7 @@ type ReasoningPartProps = {
 };
 
 export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPartProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const openDetail = use(ReasoningDetailContext);
   const handleDisclosureToggle = useMessageListDisclosureToggle();
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -177,7 +177,7 @@ export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPa
 }
 
 function ReasoningCopyAction({ part, source }: Pick<ReasoningPartProps, 'part' | 'source'>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const agent = useBackendModule('agent');
   const copy = useCopyDetailText();
   const [isCopying, setIsCopying] = useState(false);
@@ -216,7 +216,7 @@ function LocalReasoningContent({
   source: AgentReadReasoningInput;
   variant?: 'full' | 'preview';
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const agent = useBackendModule('agent');
   const result = useQuery({
     queryKey: [
@@ -267,7 +267,7 @@ function ReasoningText({
   isStreaming: boolean;
   variant?: 'full' | 'preview';
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (!text) return <ContentState.Loading title={t('chat.reasoningStatus.thinking')} />;
   if (variant === 'full') return <MarkdownText isStreaming={isStreaming} markdown={text} />;
 

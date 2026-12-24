@@ -56,7 +56,11 @@ function UnstableSourceBody() {
   // A brand-new source object on every render — the exact shape that used to
   // feed setState back into its own registration effect and loop forever.
   const source: SelectionSource = {
-    copy: { deleteFailed: 'x', deleteMessage: 'y', deleteTitle: 'z' },
+    copy: {
+      deleteFailed: 'library.selection.deleteFailed',
+      deleteMessage: 'library.selection.deleteMessage',
+      deleteTitle: 'library.selection.deleteTitle',
+    },
     deleteSelected: async () => undefined,
     getAllIds: () => ['a', 'b'],
   };

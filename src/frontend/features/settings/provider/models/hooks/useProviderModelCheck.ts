@@ -1,9 +1,9 @@
 import { useAlert } from '@cherrystudio/ui/components';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
@@ -36,10 +36,9 @@ export function useProviderModelCheck({
   selectedApiKeyId,
   selectedModelId,
 }: UseProviderModelCheckOptions) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const modelsBackend = useBackendModule('models');
-  const { isRunning: isChecking, run } = useAsyncAction({ resetKey: providerId });
   const [resultState, setResultState] = useState<ProviderModelCheckResultState | null>(null);
   const selectedModel = useMemo(
     () => resolveProviderModelCheckModel(models, selectedModelId),
@@ -52,10 +51,15 @@ export function useProviderModelCheck({
     [apiKeys, selectedApiKeyId],
   );
   const selectionKey = createProviderModelCheckSelectionKey({ selectedApiKey, selectedModel });
+  const { isRunning: isChecking, run } = useAsyncAction({
+    resetKey: JSON.stringify([providerId, selectionKey]),
+    cancelOnBackground: true,
+  });
   // A result belongs to the model and key it ran with. Changing either means
   // the answer on screen is no longer the current question.
   const modelStatus =
     resultState &&
+    (isChecking || resultState.modelStatus?.status !== 'checking') &&
     resultState.providerId === providerId &&
     resultState.selectionKey === selectionKey
       ? resultState.modelStatus

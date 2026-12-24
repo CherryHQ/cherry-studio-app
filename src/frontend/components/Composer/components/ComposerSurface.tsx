@@ -10,8 +10,8 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import type { ComposerDraft } from '../ComposerDraft';
@@ -136,7 +136,7 @@ export function ComposerSurface({
   streaming,
   testID,
 }: ComposerSurfaceProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const expansion = useComposerExpansion();
   const collapseEditor = expansion?.actions.collapse;

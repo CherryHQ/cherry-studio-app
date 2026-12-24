@@ -1,5 +1,4 @@
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   useComposerActions,
@@ -7,6 +6,7 @@ import {
   useComposerIsSubmitting,
 } from '@/frontend/components/Composer';
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
+import { useI18n } from '@/frontend/i18n';
 import type { CreationAnnotationSnapshot } from '@/shared/data/types/painting';
 
 import {
@@ -62,7 +62,7 @@ function savedSelection(current: AnnotationState, draft: string): AnnotationStat
  * the whole-image request.
  */
 export function usePaintingAnnotationDraft(imageKey: string | null) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isSubmitting = useComposerIsSubmitting();
   const { getState, setDraft } = useComposerActions();
   const [annotationDraft] = useState(() =>

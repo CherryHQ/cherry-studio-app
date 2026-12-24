@@ -3,12 +3,12 @@ import { ContentState, useAlert, useToast, Typography } from '@cherrystudio/ui/c
 import { loggerService } from '@logger';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { RouteHeaderProps } from '@/frontend/appShell/header';
 import { usePermittedItems, withResourcePolicy } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
 import { useSkillApiById, useSkillInstructionsApi } from '@/frontend/hooks/skill';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
@@ -26,7 +26,7 @@ import { SkillPage } from './SkillPage';
 const logger = loggerService.withContext('SkillDetailScreen');
 
 export function SkillDetailScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const params = useLocalSearchParams<{ skillId?: string | string[] }>();
   const skillId = getSingleRouteParam(params.skillId);
   const { error, isLoading, refetch, skill } = useSkillApiById(skillId);
@@ -57,8 +57,7 @@ export function SkillDetailScreen() {
 }
 
 function SkillDetailView({ skill }: { skill: SkillListItem }) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, format } = useI18n();
   const router = useRouter();
   const { alert } = useAlert();
   const { toast } = useToast();
@@ -82,7 +81,7 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
       });
     } catch (error) {
       toast.show({
-        label: formatSkillErrorToast(toSkillErrorSummary(error), t, language),
+        label: formatSkillErrorToast(toSkillErrorSummary(error), t, format),
         variant: 'danger',
       });
     } finally {

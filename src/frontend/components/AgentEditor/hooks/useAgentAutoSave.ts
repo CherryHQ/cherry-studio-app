@@ -2,11 +2,11 @@ import { parseCherryIpAvatarSpec } from '@cherrystudio/cherry-avatar';
 import { useToast } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
 import { useAgentMutations, useAgentToolBindingMutations } from '@/frontend/hooks/agent';
 import { useSkillMutations } from '@/frontend/hooks/skill';
+import { useI18n } from '@/frontend/i18n';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { WriteAgentToolBinding } from '@/shared/data/api/schemas/agentToolBindings';
 import type { AgentSkillUpdate } from '@/shared/data/api/schemas/skills';
 import { parseAgentAvatar } from '@/shared/data/types/agentAvatar';
@@ -21,7 +21,7 @@ type SaveTask = () => Promise<unknown>;
 
 /** Keeps writes ordered and coalesces changes to the same field while a write is in flight. */
 export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { setAgentAvatar, updateAgent } = useAgentMutations();
   const { replaceAgentToolBindings } = useAgentToolBindingMutations();
@@ -214,9 +214,7 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
     if (isFocused) return flush;
   }, [flush, isFocused]);
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') flush();
-    });
+    const subscription = observeAppLifecycle({ onInactive: flush });
     return () => subscription.remove();
   }, [flush]);
 

@@ -1,6 +1,6 @@
 import { Button, Picker } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { CloudState } from '@/shared/contracts/cloud';
 
 export function ModelPickerCherryAiEntry({
@@ -14,7 +14,7 @@ export function ModelPickerCherryAiEntry({
   onSignInAgain: () => void;
   onSubscribe?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const subscribeAction =
     onSubscribe && state.phase === 'signed_out' ? (
       <Button

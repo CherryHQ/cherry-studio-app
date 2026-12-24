@@ -8,4 +8,4 @@ export {
   prepareSharedFile,
   FileSharingError,
 } from './shareFile';
-export { useSaveImageToPhotos, useSaveImagesToPhotos } from './useSaveImageToPhotos';
+export { useSaveImagesToPhotos } from './useSaveImageToPhotos';

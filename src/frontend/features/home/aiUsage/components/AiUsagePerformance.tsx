@@ -1,8 +1,8 @@
 import { Analytics, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n, type LocaleFormat } from '@/frontend/i18n';
 import type {
   AiUsageRecordAnalyticsResponse,
   AiUsageRecordModelPerformance,
@@ -21,15 +21,15 @@ export const PERFORMANCE_LABELS = {
 export function AiUsagePerformance({
   performance,
   models,
-  locale,
+  format,
   onSelect,
 }: {
   performance: NonNullable<AiUsageRecordAnalyticsResponse['performance']>;
   models: AiUsageRecordModelPerformance[];
-  locale: string;
+  format: LocaleFormat;
   onSelect: (model: AiUsageRecordModelPerformance) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [statistic, setStatistic] = useState<'average' | 'median' | 'p95'>('median');
   const statisticLabels = {
     median: t('aiUsage.median'),
@@ -63,14 +63,14 @@ export function AiUsagePerformance({
             label: t(label),
             value: formatUsageNumber(
               value === null ? null : metric === 'tokensPerSecond' ? value : value / 1000,
-              locale,
+              format,
               2,
             ),
             unit:
               metric === 'tokensPerSecond'
                 ? t('aiUsage.tokensPerSecondUnit')
                 : t('aiUsage.secondsUnit'),
-            caption: t('aiUsage.samples', { value: formatUsageNumber(item.sampleCount, locale) }),
+            caption: t('aiUsage.samples', { value: formatUsageNumber(item.sampleCount, format) }),
           };
         })}
       />
@@ -83,7 +83,7 @@ export function AiUsagePerformance({
           }}
         />
         <Analytics.Samples
-          emptyLabel={t('aiUsage.samples', { value: formatUsageNumber(0, locale) })}
+          emptyLabel={t('aiUsage.samples', { value: formatUsageNumber(0, format) })}
           items={models.map((model) => {
             const value = model[statistic];
             const label = model.modelId ?? t('aiUsage.unknownModel');
@@ -92,9 +92,9 @@ export function AiUsagePerformance({
               label,
               accessibilityLabel: `${label}, ${t('aiUsage.viewRecords')}`,
               onPress: () => onSelect(model),
-              value: `${formatUsageNumber(value === null ? null : value / 1000, locale, 2)} ${t('aiUsage.secondsUnit')}`,
+              value: `${formatUsageNumber(value === null ? null : value / 1000, format, 2)} ${t('aiUsage.secondsUnit')}`,
               caption: model.providerName ?? model.providerId ?? t('aiUsage.unknownProvider'),
-              count: t('aiUsage.samples', { value: formatUsageNumber(model.sampleCount, locale) }),
+              count: t('aiUsage.samples', { value: formatUsageNumber(model.sampleCount, format) }),
               ratio: maximum > 0 && value !== null ? value / maximum : 0,
             };
           })}

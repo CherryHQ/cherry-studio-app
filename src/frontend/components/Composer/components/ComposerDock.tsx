@@ -3,15 +3,15 @@ import {
   type ComposerDockProps as CherryComposerDockProps,
 } from '@cherrystudio/ui/components';
 import { useDockInsets } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
+import { useI18n } from '@/frontend/i18n';
 
 import { useComposerPresentationSignals } from '../context/ComposerProvider';
 
 /** Connects CherryUI's dock motion to this composer's input lifecycle. */
 export function ComposerDock(props: CherryComposerDockProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { keyboardTracking } = useComposerPresentationSignals();
   const dockClearance = useNavigationDockClearance();
   const { extraBottomOffset } = useDockInsets(dockClearance);

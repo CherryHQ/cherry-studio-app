@@ -1,6 +1,7 @@
 import { Composer, type ComposerInputProps } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import {
   useComposerPresentationSignals,
@@ -32,7 +33,7 @@ export function ComposerEditor({
   submitOnReturn?: boolean;
   testID: string;
 }>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { isEditing } = useComposerPresentationState();
   const { keyboardVisible } = useComposerPresentationSignals();
   return (
@@ -63,7 +64,7 @@ export function ComposerEditorAccessories({
   children,
   testID,
 }: PropsWithChildren<{ testID: string }>) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <Composer.EditorAccessories
       collapseLabel={t('chat.input.action.collapseEditor')}

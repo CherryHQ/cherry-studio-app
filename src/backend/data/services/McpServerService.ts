@@ -14,6 +14,7 @@ import {
 import { DataApiErrorFactory, ErrorCode } from '@/shared/data/api/errors';
 import {
   type CreateMcpServerDto,
+  type McpUpdateServerResult,
   CreateMcpServerSchema,
   type UpdateMcpServerDto,
   UpdateMcpServerSchema,
@@ -29,6 +30,16 @@ import {
 
 import { denyUnless, guardMethods, managedRowPolicy } from './managedResources';
 import { timestampToISO } from './utils/rowMappers';
+
+export type McpServerMutations = {
+  createServer(input: CreateMcpServerDto): Promise<McpServer>;
+  removeServer(id: string): Promise<void>;
+  updateServer(
+    id: string,
+    input: UpdateMcpServerDto,
+    options?: { expectedUpdatedAt?: string },
+  ): Promise<McpUpdateServerResult>;
+};
 
 export type ListMcpServersQuery = {
   id?: string;
@@ -283,19 +294,20 @@ export class McpServerService {
     return rowToMcpServer(row);
   }
 
-  async delete(id: string): Promise<void> {
+  async delete(id: string): Promise<string[]> {
     const existing = await this.getById(id);
     if (existing.origin === 'builtin') {
       throw DataApiErrorFactory.validation({ origin: ['Disconnect this connection from Plugins'] });
     }
-    await this.dbService.withWriteTx(async (tx) => {
-      await tx
+    return this.dbService.withWriteTx(async (tx) => {
+      const bindings = await tx
         .update(agentToolBindingTable)
         .set({
           enabled: false,
           updatedAt: monotonicUpdateTimestamp(agentToolBindingTable.updatedAt),
         })
-        .where(eq(agentToolBindingTable.mcpServerId, id));
+        .where(eq(agentToolBindingTable.mcpServerId, id))
+        .returning({ agentId: agentToolBindingTable.agentId });
 
       const [deleted] = await tx
         .delete(mcpServerTable)
@@ -304,6 +316,7 @@ export class McpServerService {
       if (!deleted) {
         throw DataApiErrorFactory.notFound('McpServer', id);
       }
+      return [...new Set(bindings.map(({ agentId }) => agentId))];
     });
   }
 

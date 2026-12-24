@@ -1,12 +1,12 @@
 import { Sortable, Spinner, Switch, Section, Badge } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { memo } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type AccessibilityProps, type ViewProps } from 'react-native';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import { withPolicy } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { Provider } from '@/shared/data/types/provider';
 
 const ProviderListRowView = memo(function ProviderListRow({
@@ -29,7 +29,7 @@ const ProviderListRowView = memo(function ProviderListRow({
   onToggle: (provider: Provider, isEnabled: boolean) => void;
   provider: Provider;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const accounts = useBackendModule('providers').accounts;
   const supportsSignIn = canSignIn && accounts.getCapabilities(provider).signIn;
   const statusLabel = t(

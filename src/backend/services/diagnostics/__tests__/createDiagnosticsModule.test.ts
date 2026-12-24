@@ -68,12 +68,8 @@ function fixture() {
     resolveServiceUrl: (baseUrl) => baseUrl,
     language: () => 'en-US',
     oauthSignedIn: async () => false,
-    plugins: async () => ({
-      enabledCount: 0,
-      connectedCount: 0,
-      truncated: false,
-      connections: [],
-    }),
+    listServers: async () => ({ items: [] }),
+    getCachedConnectionStates: () => ({}),
     agent: { timeoutMs: 60000, run: runAgent },
   };
   return { model, provider, context, deps, runAgent };
@@ -284,6 +280,47 @@ test('disposal cancels a diagnostic model lookup without admitting its late resu
   release(analysisModel);
   await Promise.resolve();
   expect(f.runAgent).not.toHaveBeenCalled();
+});
+
+test('plugin facts count enabled servers and disclose only the bounded cached states', async () => {
+  const f = fixture();
+  f.deps.listServers = async (query) => {
+    expect(query).toEqual({ isEnabled: true });
+    return {
+      items: Array.from({ length: 201 }, (_, index) => ({
+        id: String(index),
+        name: 'Private connection',
+        isEnabled: true,
+        disabledTools: [],
+        endpointUrl: 'https://private.example/mcp',
+        createdAt: f.context.capturedAt,
+        updatedAt: f.context.capturedAt,
+      })),
+    };
+  };
+  f.deps.getCachedConnectionStates = (servers) => {
+    expect(servers).toHaveLength(200);
+    return { '0': 'connected', '1': 'connecting', '200': 'connected' };
+  };
+  const owner = createDiagnosticsModule(f.deps);
+  try {
+    const session = owner.module.createSession(f.context);
+    await session.check();
+    await session.diagnose(f.model.id);
+    const plugins = await f.runAgent.mock.calls[0]![0].facts.plugins(new AbortController().signal);
+    expect(plugins).toEqual({
+      enabledCount: 201,
+      connectedCount: 1,
+      truncated: true,
+      connections: [
+        { state: 'connected' },
+        { state: 'connecting' },
+        ...Array.from({ length: 198 }, () => ({ state: 'disabled' })),
+      ],
+    });
+  } finally {
+    await owner.dispose();
+  }
 });
 
 test('AI input and its fixed configuration tool never receive stored credentials', async () => {

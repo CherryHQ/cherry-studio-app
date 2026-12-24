@@ -4,20 +4,21 @@ import { ContentState, Section, Badge, Typography, Glyph } from '@cherrystudio/u
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import {
   useOptionalNavigationShell,
   useRootNavigationDockClearance,
 } from '@/frontend/appShell/navigationShell/state';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
+import { useI18n } from '@/frontend/i18n';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { describeCapabilities } from '../describeCapabilities';
 
 export function DeviceConnectionsScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const shell = useOptionalNavigationShell();
   const isDevicesTab = shell?.activeDestination === 'devices';
@@ -31,7 +32,7 @@ export function DeviceConnectionsScreen() {
         icon: CameraIcon,
         key: 'scan-device',
         nativeIcon: require('@/assets/header-toolbar/camera.png'),
-        onPress: () => router.push(`${baseRoute}/scan`),
+        onPress: () => router.push(destinations.scan({}, baseRoute)),
         type: 'icon',
       },
     ],
@@ -70,7 +71,7 @@ export function DeviceConnectionsScreen() {
             }
             primaryAction={{
               children: t('settings.deviceConnections.scan.action'),
-              onPress: () => router.push(`${baseRoute}/scan`),
+              onPress: () => router.push(destinations.scan({}, baseRoute)),
             }}
             title={t('settings.deviceConnections.empty')}
           />
@@ -99,10 +100,7 @@ export function DeviceConnectionsScreen() {
                   )
                 }
                 onPress={() =>
-                  router.push({
-                    params: { connectionId: connection.id },
-                    pathname: `${baseRoute}/[connectionId]`,
-                  })
+                  router.push(destinations.device({ connectionId: connection.id }, baseRoute))
                 }
               />
             );

@@ -1,10 +1,10 @@
 import { formatMessagePartValue, MessagePart, TaskCard } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { MessageDetailSection, MessageDetailText } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 
 import { SourceLink } from '../SourceLink';
 import {
@@ -133,7 +133,7 @@ function CodeContent({
   copyText?: () => string;
   language?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <MessageDetailText
       copyText={copyText}

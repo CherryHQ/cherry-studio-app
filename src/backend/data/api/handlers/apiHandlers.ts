@@ -12,7 +12,7 @@ import type { DesktopConnectionService } from '../../services/DesktopConnectionS
 import type { EntitySearchService } from '../../services/EntitySearchService';
 import type { FileEntryService } from '../../services/FileEntryService';
 import type { JobService } from '../../services/JobService';
-import type { McpServerService } from '../../services/McpServerService';
+import type { McpServerMutations, McpServerService } from '../../services/McpServerService';
 import type { PaintingService } from '../../services/PaintingService';
 import type { PluginAuthorizationService } from '../../services/PluginAuthorizationService';
 import type { ProviderService } from '../../services/ProviderService';
@@ -20,7 +20,6 @@ import type { SshProfileService } from '../../services/SshProfileService';
 import type { TrashService } from '../../services/TrashService';
 import type { AgentAvatars } from './agents';
 import type { AgentSessionMutations } from './agentSessions';
-import type { McpServerMutations } from './mcpServers';
 import type { SystemModelSupportFilter } from './models';
 import type { PluginCatalogReader } from './pluginCatalog';
 import type { ProviderAccountCleanup } from './providers';

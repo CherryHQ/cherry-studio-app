@@ -1,13 +1,13 @@
 import { OptionPickerBottomSheet, Section, Spinner, Typography } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   filterModelsByType,
   ModelPickerDrawer,
   type ModelPickerModelItem,
 } from '@/frontend/components/ModelPicker';
+import { useI18n } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
@@ -38,7 +38,7 @@ export function ProviderConnectionTestSection({
   models: readonly Model[];
   providerId: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const apiKeys = credentials.kind === 'api-key' ? credentials.keys : NO_API_KEYS;
   const [selectedModelId, setSelectedModelId] = useState<string>();
   const [selectedApiKeyId, setSelectedApiKeyId] = useState<string>();
@@ -63,7 +63,7 @@ export function ProviderConnectionTestSection({
   const selectableApiKey = enabledKeys.length > 1 ? selectedApiKey : undefined;
   const selectedKeyName = selectableApiKey
     ? getProviderApiKeyLabel(selectableApiKey, unnamedLabel)
-    : undefined;
+    : unnamedLabel;
 
   const hasCredentials =
     credentials.kind === 'account' ||

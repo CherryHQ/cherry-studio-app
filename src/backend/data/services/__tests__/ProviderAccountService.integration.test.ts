@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { eq } from 'drizzle-orm';
 
+import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { userProviderTable } from '@/backend/data/db/schemas';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 
@@ -55,12 +56,26 @@ it('removes only unchanged account-owned keys and keeps manual changes and impor
       apiKeys: [owned, edited, imported],
     })
     .returning();
-  await service.replaceKeys(
-    'cherryin',
-    row!.createdAt,
-    [owned, { ...edited, key: 'old-account-key' }],
-    [{ id: 'new-account', key: imported.key, isEnabled: true }],
-  );
+  const changes = jest.fn();
+  const unsubscribe = subscribeDataApiChanges(changes);
+  try {
+    await service.replaceKeys(
+      'cherryin',
+      row!.createdAt,
+      [owned, { ...edited, key: 'old-account-key' }],
+      [{ id: 'new-account', key: imported.key, isEnabled: true }],
+    );
+    expect(changes).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        '/providers/cherryin/api-keys',
+        '/providers/cherryin',
+        '/providers',
+        '/providers/page',
+      ]),
+    );
+  } finally {
+    unsubscribe();
+  }
   const [updated] = await db.database.select().from(userProviderTable);
   expect(updated?.apiKeys).toEqual([edited, imported]);
 });
@@ -77,6 +92,8 @@ it('does not attach a removed provider’s account keys to a replacement row', a
     .returning();
   const identity = await service.get('cherryin');
   await db.database.delete(userProviderTable).where(eq(userProviderTable.providerId, 'cherryin'));
+  const changes = jest.fn();
+  const unsubscribe = subscribeDataApiChanges(changes);
   jest.spyOn(Date, 'now').mockReturnValue(row!.createdAt + 1000);
   try {
     await db.database
@@ -91,7 +108,9 @@ it('does not attach a removed provider’s account keys to a replacement row', a
       ),
     ).toBe(false);
     expect((await db.database.select().from(userProviderTable))[0]?.apiKeys).toEqual([]);
+    expect(changes).not.toHaveBeenCalled();
   } finally {
+    unsubscribe();
     jest.restoreAllMocks();
   }
 });

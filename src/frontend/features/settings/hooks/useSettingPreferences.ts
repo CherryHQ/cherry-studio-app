@@ -2,12 +2,11 @@ import { useToast } from '@cherrystudio/ui/components';
 import { useThemeTransition } from '@cherrystudio/ui/motion';
 import { applyThemeMode } from '@cherrystudio/ui/utils';
 import { useCallback, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useMultiplePreferences } from '@/frontend/data/hooks';
-import { resolveLanguage } from '@/frontend/i18n';
+import { useI18n } from '@/frontend/i18n';
 import { type LanguageVarious, ThemeMode } from '@/shared/data/preference';
-import { APP_LANGUAGES } from '@/shared/utils/languages';
+import { APP_LANGUAGES, resolveAppLanguage } from '@/shared/utils/languages';
 
 const preferenceMapping = {
   language: 'app.language',
@@ -15,13 +14,13 @@ const preferenceMapping = {
 } as const;
 
 export function useSettingPreferences() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [preferences, setPreferences] = useMultiplePreferences(preferenceMapping);
   const persistenceVersionRef = useRef(0);
   const transitionTheme = useThemeTransition();
   const languageValue: LanguageVarious | 'system' =
-    preferences.language == null ? 'system' : resolveLanguage(preferences.language);
+    preferences.language == null ? 'system' : resolveAppLanguage(preferences.language);
 
   const handleThemeModeChange = useCallback(
     (nextThemeMode: ThemeMode) => {

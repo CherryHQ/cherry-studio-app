@@ -6,3 +6,5 @@ export {
   useMiniAppsSubscription,
   useMiniAppUsage,
 } from './useMiniApps';
+
+export { useMiniAppInstaller } from './useMiniAppInstaller';

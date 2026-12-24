@@ -1,7 +1,6 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import { NavigationDock } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
@@ -12,6 +11,7 @@ import {
   selectCloudSubscriptionSummary,
 } from '@/frontend/appShell/cloud';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n } from '@/frontend/i18n';
 
 import { createDockItem } from './dockItem';
 import { WIDE_RAIL_DESTINATIONS } from './dockTabs';
@@ -19,7 +19,7 @@ import { useNavigationShell } from './state';
 
 /** Permanent 60pt left icon rail on wide desktop/tablet windows. */
 export function WideNavRail() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { activeDestination, isOnboardingBlocking, navigateToDestination, shellMode } =
     useNavigationShell();
 
@@ -45,7 +45,7 @@ export function WideNavRail() {
 }
 
 function WideRailSubscriptionButton() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { state: account } = useAccount();
   const { state: cloud } = useCloud();
   const { isSubscribed } = selectCloudSubscriptionSummary(cloud, {

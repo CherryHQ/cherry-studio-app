@@ -1,10 +1,10 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
-import { AppState } from 'react-native';
 
 import { useBackgroundTaskNotifications } from '@/frontend/appShell/backgroundActivity';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { useAgentSessionStatus } from '@/frontend/hooks/agent';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 
 /** Only the visible chat acknowledges completion; an overlaid drawer and background routes do not. */
 export function useSessionReadReceipt(sessionId: string) {
@@ -18,14 +18,10 @@ export function useSessionReadReceipt(sessionId: string) {
       if (!isChatVisible) {
         return;
       }
-      if (AppState.currentState === 'active') {
+      if (getAppState() === 'active') {
         markSeen();
       }
-      const subscription = AppState.addEventListener('change', (state) => {
-        if (state === 'active') {
-          markSeen();
-        }
-      });
+      const subscription = observeAppLifecycle({ onActive: markSeen });
       return () => subscription.remove();
     }, [isChatVisible, markSeen]),
   );

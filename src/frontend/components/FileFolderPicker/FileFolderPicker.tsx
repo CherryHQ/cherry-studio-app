@@ -10,9 +10,9 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useQuery } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 
 import { useCreateFileFolder } from './useCreateFileFolder';
 
@@ -35,7 +35,7 @@ export function FileFolderPicker({
   onClose: () => void;
   onSelect: (folderId: string | null) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [folderId, setFolderId] = useState<string | null>(null);
   const query = useQuery('/files/folders');
   const { requestCreate, isCreating } = useCreateFileFolder(folderId);

@@ -1,11 +1,10 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useFocusEffect } from 'expo-router';
-import type { TFunction } from 'i18next';
 import { useCallback, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule, useQuery } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import { SshError, type SshErrorCode, type SshProfile } from '@/shared/data/types/ssh';
 
 const errorKeys = {
@@ -37,10 +36,10 @@ const errorKeys = {
   'authentication-required': 'ssh.error.authenticationRequired',
 } as const satisfies Record<SshErrorCode, string>;
 
-export function sshErrorLabel(error: unknown, t: TFunction): string {
+export function sshErrorLabel(error: unknown, t: Translate): string {
   return t(errorKeys[error instanceof SshError ? error.code : 'connection']);
 }
-export function formatSshTarget(profile: SshProfile, t: TFunction): string {
+export function formatSshTarget(profile: SshProfile, t: Translate): string {
   const directory =
     profile.remoteDirectory === '.' ? t('ssh.accountDirectory') : profile.remoteDirectory;
   return `${profile.username}@${profile.host}:${profile.port} · ${directory}`;
@@ -72,7 +71,7 @@ export function useSshTargetCleared(contextId: string | undefined) {
 
 /** One owner for an in-place action, its cancellation and user-facing failures. */
 export function useSshAction() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const {
     isRunning: busy,

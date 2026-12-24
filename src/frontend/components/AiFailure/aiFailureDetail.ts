@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import {
   diagnosticProviderCode,
@@ -35,7 +36,7 @@ export function isAiFailureReason(value: unknown): value is AiFailureReason {
 }
 
 /** Translation key naming a classified failure reason; undefined for anything else. */
-export function aiFailureReasonTitleKey(reasonCode: unknown): string | undefined {
+export function aiFailureReasonTitleKey(reasonCode: unknown): TextKey | undefined {
   return isAiFailureReason(reasonCode) ? AI_FAILURE_TITLE_KEYS[reasonCode] : undefined;
 }
 
@@ -53,7 +54,7 @@ export type AiFailureData = {
 
 export type AiFailureFact = {
   /** Translation key for the row label; the renderer owns the copy. */
-  labelKey: string;
+  labelKey: TextKey;
   value: string | number;
 };
 
@@ -101,7 +102,7 @@ export function readAiFailureDetail(data: AiFailureData): AiFailureDetail {
       : sourceCode;
 
   const facts: AiFailureFact[] = [];
-  const addFact = (labelKey: string, value: string | number | undefined) => {
+  const addFact = (labelKey: TextKey, value: string | number | undefined) => {
     if (value !== undefined) facts.push({ labelKey, value });
   };
   addFact('chat.errorPart.detail.reason', readText(data.reasonCode));

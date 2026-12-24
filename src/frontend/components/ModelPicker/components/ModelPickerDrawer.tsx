@@ -10,7 +10,6 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard, Platform } from 'react-native';
 
 import { useCloudModelBrowser, useReturnedCloudModel } from '@/frontend/appShell/cloud';
@@ -20,6 +19,7 @@ import { openSubscriptionSheet } from '@/frontend/appShell/cloud/subscriptionShe
 import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { useModelChoice } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
 import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
 import {
   CLOUD_PROVIDER_ID,
@@ -194,7 +194,7 @@ function ModelPickerDrawerContent({
   selectedBadge: ModelPickerBadge | null;
   setSelectedBadge: (badge: ModelPickerBadge | null) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const {
     cloudState: catalogState,
     error,

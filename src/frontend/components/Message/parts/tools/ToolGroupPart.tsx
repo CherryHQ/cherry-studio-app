@@ -3,8 +3,8 @@ import WrenchIcon from '@cherrystudio/app-icons/icons/wrench';
 import { MessagePart } from '@cherrystudio/ui/components';
 import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
@@ -54,7 +54,7 @@ export const ToolGroupPart = memo(
     onExpandedChange,
     tools,
   }: ToolGroupPartProps) {
-    const { t } = useTranslation();
+    const { t } = useI18n();
     const getTitle = useToolTitle();
     const handleDisclosureToggle = useMessageListDisclosureToggle();
     const summary = deriveToolGroupSummary(tools);

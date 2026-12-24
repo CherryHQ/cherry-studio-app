@@ -10,7 +10,6 @@ import {
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar, ModelAvatar } from '@/frontend/components/Avatar';
 import {
@@ -20,6 +19,7 @@ import {
   UserMessage,
   useMessageListDisclosureToggle,
 } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 import { getScheduledRunReportOnlyPart } from '@/shared/data/types/scheduledRunReport';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
@@ -63,7 +63,7 @@ function AssistantMessageHeader({
   message: MessageListItem;
   presentation: AssistantMessagePresentation;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isSelecting = useIsChatShareSelecting();
   // Several answers name their models on their own cards instead.
   const model = message.branch ? undefined : message.model;
@@ -170,7 +170,7 @@ function AssistantMessageFooter({
   shouldShowDisclaimer: boolean;
   subscriptionPrompt?: ChatSubscriptionPrompt;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { id, status } = message;
   const phase = status === 'pending' ? 'pending' : isSelecting ? 'hidden' : 'settled';
 
@@ -206,8 +206,7 @@ function AssistantMessageFooter({
 
 /** The versions of an edited question, also available during generation. */
 function UserQuestionBranch({ message }: { message: MessageListItem }) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { t, format } = useI18n();
   const { selectBranch } = useAssistantMessageActions();
   const preserveReadingPosition = useMessageListDisclosureToggle();
   const siblings = message.questionBranch?.siblings;
@@ -224,7 +223,7 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
     <PageControls
       previousLabel={t('chat.branch.previousQuestion')}
       nextLabel={t('chat.branch.nextQuestion')}
-      countLabel={`${(index + 1).toLocaleString(locale)}/${siblings.length.toLocaleString(locale)}`}
+      countLabel={`${format.number(index + 1)}/${format.number(siblings.length)}`}
       pageLabel={t('chat.branch.questionPage', { index: index + 1, total: siblings.length })}
       onPrevious={previous ? () => show(previous) : undefined}
       onNext={next ? () => show(next) : undefined}
@@ -285,7 +284,7 @@ export const ChatMessage = memo(function ChatMessage({
   editingContext,
   startsEditingContinuation = false,
 }: ChatMessageProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isSelecting = useIsChatShareSelecting();
   const quotePart = message.data.parts?.find(
     (part) => part.type === 'text' && readCherryMeta(part)?.quotes,

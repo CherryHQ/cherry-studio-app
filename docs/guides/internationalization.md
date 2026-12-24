@@ -44,6 +44,12 @@ converted Simplified Chinese text with terminology adjustments. This describes t
 catalogs' provenance, not an ongoing translation service. Passing checks establishes structural
 coverage, not semantic accuracy.
 
+Business UI imports `useI18n` and `Trans` from `@/frontend/i18n`. Read `{ t, locale, format }` from
+`useI18n()`. Pass `t` as `Translate` to pure presentation helpers. Use `Trans` for embedded
+components. The bootstrap entry `@/frontend/i18n/runtime` is reserved for initialization and
+preference observation. Recovery pages use the hook's `ready` flag for startup fallback copy.
+The language of a voice sample can be selected with `t(key, { locale })` without switching the UI.
+
 Feature owners translate text before passing it to CherryUI. Translate user-visible text,
 accessibility labels, notifications, and user-facing errors. Keep technical identifiers, logs,
 model output, and user-authored content unchanged. Follow
@@ -52,6 +58,12 @@ terms; preserve product and protocol names such as Cherry Studio, MCP, OpenAI, a
 [`scripts/i18nGlossary.json`](../../scripts/i18nGlossary.json) owns protected names and preferred
 terminology. Protected names are checked automatically; preferred terms guide translation and
 review rather than rejecting legitimate grammatical inflections.
+
+The English catalog also defines the public TypeScript key and parameter types in
+[`translation.ts`](../../src/frontend/i18n/translation.ts). Use `TextKey` for a label that needs
+no arguments. `pnpm i18n:sync` generates only the missing interpolation names from English,
+merging plural forms under their public stem. `pnpm i18n:check` rejects stale generated types.
+The declarations are type-only so the English catalog stays lazy at runtime.
 
 Use `{{name}}` interpolation instead of concatenating sentence fragments. Preserve interpolations,
 component tags, and `$t(...)` references in every translation. Finite dynamic states should use
@@ -67,9 +79,12 @@ The runtime loads `intl-pluralrules` before initializing i18next because Hermes 
 `Intl.PluralRules`. Keep this compatibility layer when changing the translation initialization;
 otherwise counted text can silently select English plural categories.
 
-Pass the resolved app language to date and number formatters. Preserve deliberate product formats
-such as the compact chat token count. Device region, currency, and timezone are separate preferences
-and must not be changed merely because the UI language changed.
+Use `format.number(value)`, `format.percent(ratio)` (0.25 means 25%), `format.date(value, options)`
+and `format.dateTime(date)` for display. Pass `format` as `LocaleFormat` to pure helpers. For a
+list or chart, reuse `format.numberFormatter(options)` or `format.dateFormatter(options)`.
+Only the i18n module constructs these formatters. It uses the same resolved language as the text.
+Features still choose precision, compact units, currency and time zone. Changing the UI language
+must preserve those choices and the device region.
 
 Painting template names and prompts have a separate catalog under
 [`assets/paintings/templates`](../../assets/paintings/templates/README.md). Its current explicit
@@ -118,11 +133,11 @@ add an automatic translation workflow or external translation service.
    and plural categories, empty/pending values, damaged placeholders, dropped protected names,
    and unknown literal translation calls (including literal conditional branches).
 
-The source check covers literal `t(...)`, `i18n.t(...)`, and `<Trans i18nKey>` references in app
-production sources importing i18n. It does not prove dynamic key maps or arbitrary helper calls,
-detect all hardcoded strings, determine whether text is actually translated, or delete unused
-keys. Review those cases in the owning feature; never treat a missing literal reference as proof
-that a resource can be deleted.
+The source check enforces the app entry point and covers literal `t(...)`, `i18n.t(...)`, and
+`<Trans i18nKey>` references. TypeScript checks declared keys and interpolation inputs. Dynamic
+paths such as a plugin ID must match an existing catalog pattern. Neither check proves that every
+runtime ID is valid, finds all hardcoded strings or verifies translation quality. Review those
+cases in the owning feature. A missing literal reference alone cannot prove a key is unused.
 
 The PR CI lint job runs the translation check. The editor uses i18n Ally with the current catalog
 path and flat-key mode. Before adding a language, update the shared language list, static resource

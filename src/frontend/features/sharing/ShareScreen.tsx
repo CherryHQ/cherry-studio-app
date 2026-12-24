@@ -1,16 +1,16 @@
 import { Alert, BottomSheet, BottomSheetProvider, ContentState } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { useShareRequest } from '@/frontend/appShell/sharing';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { DocumentShareSheet } from './components/DocumentShareSheet';
 import { FileShareSheet } from './components/FileShareSheet';
 
 export function ShareScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const params = useLocalSearchParams<{ requestId?: string | string[] }>();
   const id = getSingleRouteParam(params.requestId);
   return (
@@ -24,7 +24,7 @@ export function ShareScreen() {
 }
 
 function ShareRoute({ requestId }: { requestId?: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const request = useShareRequest(requestId);
   return (
     <ContentStack size="fill">

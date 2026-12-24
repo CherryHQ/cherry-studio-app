@@ -2,7 +2,6 @@ import { FirstUse, useToast } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   AccountSignInFields,
@@ -12,6 +11,7 @@ import {
 } from '@/frontend/appShell/account';
 import { usePrivacyConsent } from '@/frontend/appShell/privacy';
 import { usePreference } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 
 import { OnboardingPage } from './components/OnboardingPage';
 import { OnboardingPrivacyRow } from './setup/OnboardingPrivacyRow';
@@ -21,7 +21,7 @@ type PendingAction = 'sign-in' | 'sso' | 'inspect' | 'byok' | 'skip' | 'continue
 
 /** Single-screen first-use setup: hero login with inline privacy consent, BYOK provider, private deployment, or skip. */
 export function OnboardingScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const router = useRouter();
   const progress = useOnboardingProgress();

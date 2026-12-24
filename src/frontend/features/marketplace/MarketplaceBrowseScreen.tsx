@@ -8,11 +8,11 @@ import {
 import { PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { MarketplaceList } from './components/MarketplaceList';
@@ -62,7 +62,7 @@ function SkillSourceList({
   initialQuery: string;
   source: SkillDiscoverySource;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [query, setQuery] = useState(initialQuery);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const search = useSettledQuery(query);
@@ -114,8 +114,8 @@ function SkillSourceList({
 }
 
 function TemplateCategoryList({ category }: { category: TemplateCollectionId }) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale } = useI18n();
+  const language = locale;
   const { catalog, error, isLoading, refetch } = useAgentTemplateCatalog(language);
   const toEntry = useTemplateEntries(language);
   const [isSearchFocused, setIsSearchFocused] = useState(false);

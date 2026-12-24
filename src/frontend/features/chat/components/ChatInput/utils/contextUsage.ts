@@ -1,3 +1,4 @@
+import type { LocaleFormat } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 import { DEFAULT_MODEL_CONTEXT_WINDOW } from '@/shared/utils/modelTokenLimits';
 
@@ -37,22 +38,15 @@ export function deriveContextUsage(
 export type ContextUsage = NonNullable<ReturnType<typeof deriveContextUsage>>;
 
 /** The capacity is always shown in thousands, including for million-token models. */
-export function formatContextCapacity(capacity: number, language: string): string {
-  return new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(capacity / 1000);
+export function formatContextCapacity(capacity: number, format: LocaleFormat): string {
+  return format.number(capacity / 1000, { maximumFractionDigits: 1 });
 }
-
-const percentFormatters = new Map<string, Intl.NumberFormat>();
 
 export function formatContextUsagePercent(
   ratio: number,
-  language: string,
+  format: LocaleFormat,
   estimated = false,
 ): string {
-  let formatter = percentFormatters.get(language);
-  if (!formatter) {
-    formatter = new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 0 });
-    percentFormatters.set(language, formatter);
-  }
-  const percent = formatter.format(ratio);
+  const percent = format.percent(ratio, { maximumFractionDigits: 0 });
   return estimated ? `≈${percent}` : percent;
 }

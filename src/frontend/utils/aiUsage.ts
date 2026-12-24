@@ -1,10 +1,11 @@
+import type { LocaleFormat } from '@/frontend/i18n';
 export function formatAiUsageCost(
   amount: number,
   currency: string,
-  locale: string,
+  format: LocaleFormat,
   currencyDisplay: 'symbol' | 'code' | 'narrowSymbol' = 'symbol',
 ): string {
-  const formatter = new Intl.NumberFormat(locale, {
+  const formatter = format.numberFormatter({
     style: 'currency',
     currency,
     currencyDisplay,

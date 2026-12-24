@@ -2,10 +2,10 @@ import { Tabs, Catalog } from '@cherrystudio/ui/components';
 import { ContentStack, PageContainer, useReadingWidthConstrained } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import {
@@ -18,7 +18,7 @@ import { AgentTemplateCatalog } from './templates/AgentTemplateCatalog';
 type MarketTab = 'skills' | 'agents';
 
 export function MarketplaceScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string | string[] }>();
   const requestedTab = getSingleRouteParam(params.tab);

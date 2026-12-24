@@ -1,6 +1,6 @@
 import { FirstUse, Typography, useToast } from '@cherrystudio/ui/components';
-import { Trans, useTranslation } from 'react-i18next';
 
+import { Trans, useI18n } from '@/frontend/i18n';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
@@ -13,13 +13,13 @@ export function OnboardingPrivacyRow({
   disabled: boolean;
   onToggle: () => void;
 }) {
-  const { i18n, t } = useTranslation();
+  const { locale, t } = useI18n();
   const { toast } = useToast();
 
   const openPolicy = () => {
     void openExternalUrl(
       getLegalLinkUrl('privacyPolicy', {
-        language: i18n.resolvedLanguage ?? i18n.language,
+        language: locale,
       }),
     ).catch(() => toast.show({ label: t('onboarding.linkFailed'), variant: 'danger' }));
   };
@@ -45,7 +45,6 @@ export function OnboardingPrivacyRow({
           ),
         }}
         i18nKey="onboarding.privacy.agreementWithLink"
-        t={t}
       />
     </FirstUse.Consent>
   );

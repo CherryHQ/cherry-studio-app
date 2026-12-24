@@ -1,16 +1,13 @@
-import { useToast } from '@cherrystudio/ui/components';
-import * as Clipboard from 'expo-clipboard';
-import { useTranslation } from 'react-i18next';
+import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 
 export function useCopyReportId(reportId: string) {
-  const { t } = useTranslation();
-  const { toast } = useToast();
+  const { t } = useI18n();
+  const copyToClipboard = useClipboard();
   return async () => {
-    try {
-      await Clipboard.setStringAsync(reportId);
-      toast.show({ label: t('settings.about.feedback.copySuccess'), variant: 'success' });
-    } catch {
-      toast.show({ label: t('settings.about.feedback.copyFailed'), variant: 'danger' });
-    }
+    await copyToClipboard(reportId, {
+      success: t('settings.about.feedback.copySuccess'),
+      failure: t('settings.about.feedback.copyFailed'),
+    });
   };
 }

@@ -1,7 +1,8 @@
 import { ContentState, ZoomableImage } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type ComponentProps, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 export function ArtifactImageViewer({
   accessibilityLabel,
@@ -16,7 +17,7 @@ export function ArtifactImageViewer({
   onZoomChange?: (isZoomed: boolean) => void;
   uri: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const [{ height, width }, setSize] = useState({ height: 0, width: 0 });
 

@@ -11,7 +11,6 @@ import {
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   useNavigationShellActions,
@@ -21,6 +20,7 @@ import { formatMiniAppPermissionLabel, MiniAppIcon } from '@/frontend/components
 import { ModelPickerDrawer } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
 import { useMiniAppUsage } from '@/frontend/hooks/miniApps';
+import { useI18n } from '@/frontend/i18n';
 import { formatByteSize } from '@/frontend/utils/skillFeedback';
 import { toMiniAppDockTabId } from '@/shared/data/preference/preferenceSchema';
 import {
@@ -45,8 +45,7 @@ export function MiniAppDetailSheet({
   onOpenApp,
   onUninstalled,
 }: MiniAppDetailSheetProps) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { t, locale, format } = useI18n();
   const { toast } = useToast();
   const miniApps = useBackendModule('miniApps');
   const { pinnedTabs } = useNavigationShellLayout();
@@ -285,11 +284,11 @@ export function MiniAppDetailSheet({
               description={
                 usage
                   ? t('miniApps.detail.storageSummary', {
-                      kvSize: formatByteSize(usage.storageBytes, locale),
+                      kvSize: formatByteSize(usage.storageBytes, format),
                       kvCount: usage.storageCount,
-                      recordSize: formatByteSize(usage.recordBytes, locale),
+                      recordSize: formatByteSize(usage.recordBytes, format),
                       recordCount: usage.recordCount,
-                      fileSize: formatByteSize(usage.fileBytes, locale),
+                      fileSize: formatByteSize(usage.fileBytes, format),
                       fileCount: usage.fileCount,
                     })
                   : t('miniApps.runner.loading')

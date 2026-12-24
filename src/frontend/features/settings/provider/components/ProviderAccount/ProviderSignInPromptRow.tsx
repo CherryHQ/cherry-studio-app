@@ -1,7 +1,7 @@
 import { Button, Input, Typography, Section } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderSignInPrompt } from '@/shared/contracts/providerAccounts';
 
 /** The field draft stays in this leaf and is discarded when its login step ends. */
@@ -12,7 +12,7 @@ export function ProviderSignInPromptRow({
   prompt: ProviderSignInPrompt;
   onAnswer(value: string): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [value, setValue] = useState('');
   const enterprise = prompt.type === 'enterprise-domain';
   return (

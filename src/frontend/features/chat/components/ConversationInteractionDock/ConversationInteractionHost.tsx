@@ -14,7 +14,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   type ConversationInteraction,
@@ -26,6 +25,7 @@ import {
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 import { ComposerDock, useComposerKeyboardInterruption } from '@/frontend/components/Composer';
 import { useQuery } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/interaction';
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
@@ -314,7 +314,7 @@ function ActiveConversationInteractionOverlay({
   snapshot: ConversationInteractionSnapshot;
   sourceLabel?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const retired = snapshot.freshness.state === 'retired';
   const isCurrentFresh = snapshot.freshness.state === 'current';

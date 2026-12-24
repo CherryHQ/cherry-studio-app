@@ -2,10 +2,11 @@ import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, Section, Spinner, Typography } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import { useProviderAccount } from '@/frontend/appShell/account';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationAccount } from '@/frontend/types/providerConfiguration';
+import type { ProviderAccountStatus } from '@/shared/contracts';
 
 import { ProviderSignInPromptRow } from '../../ProviderAccount/ProviderSignInPromptRow';
 
@@ -15,21 +16,18 @@ import { ProviderSignInPromptRow } from '../../ProviderAccount/ProviderSignInPro
  */
 export function ProviderAccountSection({
   account,
+  onStatusChange,
   providerId,
   providerName,
 }: {
   account: ProviderConfigurationAccount;
+  onStatusChange?: (status: ProviderAccountStatus) => void;
   providerId: string;
   providerName: string;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const interactive = account.capabilities.flow === 'interactive';
-  const state = useProviderAccount(
-    providerId,
-    account.onKeysChanged,
-    account.onBusyChange,
-    interactive,
-  );
+  const state = useProviderAccount(providerId, onStatusChange, account.onBusyChange, interactive);
   const status = state.status.data;
   const busyIndicator = state.busy ? (
     <Spinner accessibilityLabel={t('settings.provider.loading')} size="sm" />
@@ -55,10 +53,10 @@ export function ProviderAccountSection({
                   <Typography.Body format="numeric" tone="muted">
                     {status.balance === null
                       ? '—'
-                      : new Intl.NumberFormat(i18n.language, {
+                      : format.number(status.balance.amount, {
                           currency: status.balance.currency,
                           style: 'currency',
-                        }).format(status.balance.amount)}
+                        })}
                   </Typography.Body>
                   <Button
                     accessibilityLabel={t('settings.provider.account.refresh')}

@@ -1,8 +1,8 @@
 import { MessagePart, Citation } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { CitationSource } from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
@@ -20,7 +20,7 @@ export function SourceGroup({
   parts,
   additionalSources,
 }: SourceGroupProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const sources = useMemo(
     () =>

@@ -1,16 +1,16 @@
 import { ContentState, Gallery, type GalleryOrigin } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
+import { useI18n } from '@/frontend/i18n';
 
 import { usePaintingTemplates } from '../hooks/usePaintingTemplates';
 import { setPaintingTemplateOrigin } from '../utils/paintingTemplateOrigin';
 
 /** One compact row of templates; a card or "All" opens the template stage. */
 export function PaintingTemplateStrip() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const windowClass = useWindowClass();
   const fold = useFoldRegion();

@@ -1,8 +1,8 @@
 import { cancelHaptics, setHapticsEnabled } from '@cherrystudio/ui/haptics';
 import { useEffect } from 'react';
-import { AppState } from 'react-native';
 
 import { usePreference } from '@/frontend/data/hooks';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 
 /**
  * Synchronizes the persisted `ui.haptics.enabled` preference into CherryUI's haptics
@@ -16,11 +16,7 @@ export function HapticsPreferenceObserver() {
   }, [enabled]);
 
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState !== 'active') {
-        cancelHaptics();
-      }
-    });
+    const subscription = observeAppLifecycle({ onInactive: cancelHaptics });
     return () => subscription.remove();
   }, []);
 

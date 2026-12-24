@@ -7,7 +7,6 @@ import { useTranscriptInsets, useHeaderInset } from '@cherrystudio/ui/layout';
 import { TranscriptEdges } from '@cherrystudio/ui/materials';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { type ComponentProps, useCallback, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useSpeechPlaybackInset } from '@/frontend/appShell/speechPlayback';
 import { useOptionalComposerPresentationSignals } from '@/frontend/components/Composer';
@@ -16,6 +15,7 @@ import {
   type MessageListHandle,
   type MessageListItem,
 } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 
 import { ChatShareDragSelection } from '../../share/ChatShareDragSelection';
 import { useChatShareFooterHeight, useIsChatShareSelecting } from '../../share/chatShareSelection';
@@ -59,7 +59,7 @@ export function ChatTranscript({
   contentTopInset: topInsetOverride,
   ...list
 }: ChatTranscriptProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const composer = useComposerExpansion();
   const rescanBackdrop = useProgressiveBlurRescan(list.dataKey);
   const composerPresentation = useOptionalComposerPresentationSignals();

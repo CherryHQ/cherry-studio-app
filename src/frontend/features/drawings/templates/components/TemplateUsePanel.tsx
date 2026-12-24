@@ -3,7 +3,6 @@ import { Button, Gallery, ParameterTrigger, useToast } from '@cherrystudio/ui/co
 import { PageContainer, ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { KeyboardController } from 'react-native-keyboard-controller';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -19,6 +18,7 @@ import {
   paintingInputIssueLabel,
   PaintingSettingsBottomSheet,
 } from '@/frontend/components/PaintingInput';
+import { useI18n } from '@/frontend/i18n';
 import { getImageParamFields } from '@/shared/utils/imageGenerationParams';
 import { PaintingGenerationError } from '@/shared/utils/paintingGenerationStrategy';
 
@@ -33,7 +33,7 @@ import { useTemplateGeneration } from '../hooks/useTemplateGeneration';
  * and the model that will draw it. Blank fields fall back to the template.
  */
 export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const attachments = useComposerAttachments();
   const { addAttachments, clearAttachments } = useComposerActions();

@@ -1,10 +1,4 @@
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
-import type {
-  BodyForPath,
-  ConcreteApiPaths,
-  QueryParamsForPath,
-  ResponseForPath,
-} from '@/shared/data/api/paths';
 import type { ApiClient, ApiImplementation, HttpMethod } from '@/shared/data/api/types';
 
 import { subscribeDataApiChanges } from './dataApiChanges';
@@ -88,53 +82,25 @@ export class DataApiService implements ApiClient {
     this.pendingGroups.delete(prefix);
   }
 
-  delete<TPath extends ConcreteApiPaths>(
-    path: TPath,
-    options?: { query?: QueryParamsForPath<TPath, 'DELETE'> },
-  ): Promise<ResponseForPath<TPath, 'DELETE'>> {
-    return this.request('DELETE', path, { query: options?.query }) as Promise<
-      ResponseForPath<TPath, 'DELETE'>
-    >;
-  }
+  readonly delete = this.endpoint('DELETE');
+  readonly get = this.endpoint('GET');
+  readonly patch = this.endpoint('PATCH');
+  readonly post = this.endpoint('POST');
+  readonly put = this.endpoint('PUT');
 
-  get<TPath extends ConcreteApiPaths>(
-    path: TPath,
-    options?: { query?: QueryParamsForPath<TPath, 'GET'>; signal?: AbortSignal },
-  ): Promise<ResponseForPath<TPath, 'GET'>> {
-    return this.request('GET', path, {
-      query: options?.query,
-      ...(options?.signal ? { signal: options.signal } : {}),
-    }) as Promise<ResponseForPath<TPath, 'GET'>>;
-  }
-
-  patch<TPath extends ConcreteApiPaths>(
-    path: TPath,
-    options: {
-      body?: BodyForPath<TPath, 'PATCH'>;
-      query?: QueryParamsForPath<TPath, 'PATCH'>;
-    },
-  ): Promise<ResponseForPath<TPath, 'PATCH'>> {
-    return this.request('PATCH', path, options) as Promise<ResponseForPath<TPath, 'PATCH'>>;
-  }
-
-  post<TPath extends ConcreteApiPaths>(
-    path: TPath,
-    options: {
-      body?: BodyForPath<TPath, 'POST'>;
-      query?: QueryParamsForPath<TPath, 'POST'>;
-    },
-  ): Promise<ResponseForPath<TPath, 'POST'>> {
-    return this.request('POST', path, options) as Promise<ResponseForPath<TPath, 'POST'>>;
-  }
-
-  put<TPath extends ConcreteApiPaths>(
-    path: TPath,
-    options: {
-      body: BodyForPath<TPath, 'PUT'>;
-      query?: QueryParamsForPath<TPath, 'PUT'>;
-    },
-  ): Promise<ResponseForPath<TPath, 'PUT'>> {
-    return this.request('PUT', path, options) as Promise<ResponseForPath<TPath, 'PUT'>>;
+  private endpoint<Method extends HttpMethod>(method: Method): ApiClient[Lowercase<Method>] {
+    // Only the router erases endpoint-specific types to dispatch the selected handler.
+    return ((path: string, options?: { body?: unknown; query?: unknown; signal?: AbortSignal }) =>
+      this.request(
+        method,
+        path,
+        method === 'GET' || method === 'DELETE'
+          ? {
+              query: options?.query,
+              ...(method === 'GET' && options?.signal ? { signal: options.signal } : {}),
+            }
+          : (options ?? {}),
+      )) as ApiClient[Lowercase<Method>];
   }
 
   private async request(

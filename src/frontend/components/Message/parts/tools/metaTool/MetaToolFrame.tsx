@@ -1,6 +1,7 @@
 import { MessagePart } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { DeferredToolOutputBoundary } from '../DeferredToolOutputBoundary';
 import {
@@ -18,7 +19,7 @@ type MetaToolFrameProps = ToolPartDetailProps & {
 
 export function MetaToolFrame({ children, toolName, ...detailProps }: MetaToolFrameProps) {
   const { part } = detailProps;
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <MessagePart.Tool

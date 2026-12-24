@@ -3,6 +3,7 @@ import { ProtocolError, SdkErrorCode, SdkHttpError } from '@modelcontextprotocol
 import { AppState } from 'react-native';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { agentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
 import { mcpServerService } from '@/backend/data/services/McpServerService';
 import { McpOAuthRuntime } from '@/backend/services/mcp';
@@ -321,6 +322,32 @@ describe('getServerInfo', () => {
       await service._doStop();
     }
     expect(client.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes the profile and discovery changes after OAuth save and disconnect', async () => {
+    const oauth = { authorizationId: 'new-grant', clientId: 'client' };
+    const connected = makeServer({ oauth });
+    const { service } = makeService([connected]);
+    jest.spyOn(McpOAuthRuntime.prototype, 'complete').mockResolvedValue({
+      input: { name: connected.name, endpointUrl: connected.endpointUrl },
+      ...oauth,
+      previous: undefined,
+    });
+    jest.spyOn(McpOAuthRuntime.prototype, 'remove').mockResolvedValue();
+    jest.spyOn(service, 'getServerInfo').mockResolvedValue({ name: 'Test', version: '1' });
+    jest.spyOn(mcpServerService, 'saveOAuthConnection').mockResolvedValue(connected);
+    jest.spyOn(mcpServerService, 'disconnectOAuth').mockResolvedValue(makeServer());
+    const changed = jest.fn();
+    const unsubscribe = subscribeDataApiChanges(changed);
+    try {
+      await service.completeOAuth('attempt', 'callback');
+      await service.disconnectOAuth(connected.id);
+      const paths = ['/mcp-servers', '/mcp-servers/server-1', '/mcp-servers/server-1/tools'];
+      expect(changed.mock.calls).toEqual([[paths], [paths]]);
+    } finally {
+      unsubscribe();
+      await service._doStop();
+    }
   });
 
   it('accounts for OAuth completion through inspection and joins cleanup on stop', async () => {

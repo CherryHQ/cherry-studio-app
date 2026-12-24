@@ -1,9 +1,9 @@
 import { Gallery, type GalleryStageHandle } from '@cherrystudio/ui/components';
 import { useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useComposerActions } from '@/frontend/components/Composer';
+import { useI18n } from '@/frontend/i18n';
 
 import type { PaintingTemplateOrigin } from '../../utils/paintingTemplateOrigin';
 import {
@@ -35,7 +35,7 @@ export function TemplateStage({
   origin: PaintingTemplateOrigin | undefined;
   templates: readonly PaintingTemplate[];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const stage = useRef<GalleryStageHandle>(null);
   const { clearAttachments } = useComposerActions();
   // A route pushed from the stage, such as provider setup, keeps back for itself.

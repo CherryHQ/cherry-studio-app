@@ -1,9 +1,8 @@
 import { useToast } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import {
   ModelPullError,
   type ModelPullPreview,
@@ -14,7 +13,7 @@ import {
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
 import { useBackendModule } from '../BackendProvider';
-import { refreshProviderModelQueries } from './refreshProviderModelQueries';
+import { useModelActions } from './useCatalogActions';
 
 export type ProviderModelPullLoadResult =
   | 'empty'
@@ -32,10 +31,10 @@ export function useProviderModelPull({
   providerId: string;
   preload?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const models = useBackendModule('models');
-  const queryClient = useQueryClient();
+  const { reconcile } = useModelActions();
   const [preview, setPreview] = useState<ModelPullPreview | null>(null);
   const [syncLoadResult, setSyncLoadResult] = useState<ProviderModelPullLoadResult>();
   const {
@@ -85,8 +84,7 @@ export function useProviderModelPull({
     async ({ toAdd = [], toRemove = [] }: { toAdd?: Model[]; toRemove?: UniqueModelId[] }) => {
       if (toAdd.length === 0 && toRemove.length === 0) return false;
       try {
-        const result = await models.reconcile(providerId, { toAdd, toRemove });
-        await refreshProviderModelQueries(queryClient);
+        const result = await reconcile(providerId, { toAdd, toRemove });
         const skippedCount = toRemove.length - result.removedIds.length;
         if (skippedCount > 0) {
           toast.show({
@@ -102,7 +100,7 @@ export function useProviderModelPull({
         return false;
       }
     },
-    [models, providerId, queryClient, t, toast],
+    [providerId, reconcile, t, toast],
   );
 
   return {

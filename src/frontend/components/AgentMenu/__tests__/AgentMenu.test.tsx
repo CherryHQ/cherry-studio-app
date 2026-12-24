@@ -53,7 +53,7 @@ describe('AgentMenu', () => {
 
     expect(items.map((item) => item.label)).toEqual(['agent.create.title']);
     act(() => items[0]!.onPress());
-    expect(mockPush).toHaveBeenCalledWith('/agents/new');
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/agents/new', params: {} });
     expect(onSelect).not.toHaveBeenCalled();
   });
 

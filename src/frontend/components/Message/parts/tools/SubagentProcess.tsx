@@ -2,9 +2,9 @@ import ListChecksIcon from '@cherrystudio/app-icons/icons/list-checks';
 import { MessagePart } from '@cherrystudio/ui/components';
 import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { subagentStatus, summarizeSubagents, useSubagents } from '@/frontend/components/Subagent';
+import { useI18n } from '@/frontend/i18n';
 import type { MessageStatus } from '@/shared/data/types/message';
 
 import { ToolGroupPart } from './ToolGroupPart';
@@ -25,7 +25,7 @@ export function SubagentProcess({
   otherActivity?: ToolMessagePart;
   children: () => ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { tasks, waiting } = useSubagents();
   const [userExpanded, setExpanded] = useState<boolean>();
   const preservePosition = useMessageListDisclosureToggle();

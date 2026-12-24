@@ -2,10 +2,10 @@ import { useToast } from '@cherrystudio/ui/components';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import {
   formatSkillErrorToast,
   type SkillErrorSummary,
@@ -24,8 +24,7 @@ export function useCherryinSkillInstall({
   queryKey: readonly ['skills', 'cherryin-detail', string];
   detail: CherryinSkillLibraryDetail | undefined;
 }) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, format } = useI18n();
   const router = useRouter();
   const { toast } = useToast();
   const skills = useBackendModule('skills');
@@ -67,7 +66,7 @@ export function useCherryinSkillInstall({
 
   function reportError(error: SkillErrorSummary) {
     setOperationError(error);
-    toast.show({ label: formatSkillErrorToast(error, t, language), variant: 'danger' });
+    toast.show({ label: formatSkillErrorToast(error, t, format), variant: 'danger' });
   }
 
   function resetMembers() {

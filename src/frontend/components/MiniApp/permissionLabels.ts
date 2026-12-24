@@ -1,8 +1,7 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate } from '@/frontend/i18n';
 import type { MiniAppInstallDisposition, MiniAppPermissionLeaf } from '@/shared/miniApp';
 
-export function formatMiniAppPermissionLabel(leaf: MiniAppPermissionLeaf, t: TFunction): string {
+export function formatMiniAppPermissionLabel(leaf: MiniAppPermissionLeaf, t: Translate): string {
   switch (leaf) {
     case 'db.read':
       return t('miniApps.permissions.dbRead');
@@ -63,7 +62,7 @@ export function formatMiniAppPermissionLabel(leaf: MiniAppPermissionLeaf, t: TFu
 
 export function formatMiniAppDisposition(
   disposition: MiniAppInstallDisposition | undefined,
-  t: TFunction,
+  t: Translate,
 ): string {
   switch (disposition) {
     case 'upgrade':

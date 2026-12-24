@@ -1,7 +1,6 @@
 import { ExportPreview, ContentState } from '@cherrystudio/ui/components';
 import { StateRegion, PageContainer } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { prepareSharedFile, shareFiles } from '@/frontend/appShell/fileExport';
 import { getShareRequest } from '@/frontend/appShell/sharing';
@@ -10,6 +9,7 @@ import {
   useDocumentExportHtmlCapture,
   useDocumentExportPreview,
 } from '@/frontend/appShell/sharing/preview';
+import { useI18n } from '@/frontend/i18n';
 import type { ExportFormat, ExportPresentation } from '@/shared/contracts/documentExport';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 
@@ -21,7 +21,7 @@ import { ShareFormatTabs } from './ShareFormatTabs';
 type Request = Extract<NonNullable<ReturnType<typeof getShareRequest>>, { kind: 'document' }>;
 
 export function DocumentShareSheet({ request, onClose }: { request: Request; onClose(): void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [format, setFormat] = useState(request.initialFormat);
   const [index, setIndex] = useState(0);
   const isMessageCard = request.session.document.sections.some((section) =>

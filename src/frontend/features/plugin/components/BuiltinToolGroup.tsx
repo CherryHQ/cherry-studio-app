@@ -1,16 +1,16 @@
 import { Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 
 import { BUILTIN_TOOL_IDS, BUILTIN_TOOLS, getWebSearchProviderDisplayName } from '../builtinTool';
 import { PluginRow } from './PluginRow';
 
 /** Application-owned tools; each row names the provider currently serving it. */
 export function BuiltinToolGroup() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const [webSearchProviderId] = usePreference('chat.web_search.default_search_keywords_provider');
   const [fetchUrlsProviderId] = usePreference('chat.web_search.default_fetch_urls_provider');
@@ -42,7 +42,7 @@ export function BuiltinToolGroup() {
 }
 
 function FileToolRow({ toolId }: { toolId: 'documentParser' | 'ocr' }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const [selected] = usePreference(
     toolId === 'documentParser' ? 'file.document_parser.mode' : 'file.ocr.engine',
@@ -57,7 +57,7 @@ function FileToolRow({ toolId }: { toolId: 'documentParser' | 'ocr' }) {
         label:
           selected === 'deepseek'
             ? 'DeepSeek'
-            : toolId === 'documentParser'
+            : selected !== 'local'
               ? t(`settings.documentParser.${selected}`)
               : t('plugins.builtinTools.ocr.local'),
         tone: 'default',

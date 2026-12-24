@@ -1,5 +1,4 @@
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import {
   McpAppConversationBridge,
@@ -7,6 +6,7 @@ import {
   useMcpAppConversation,
 } from '@/frontend/components/McpApp';
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import {
   type CherryToolMeta,
   readCherryMeta,
@@ -34,7 +34,7 @@ import { ToolResultContentRenderer } from './ToolResultContentRenderer';
 
 export function McpToolPart(detailProps: ToolPartDetailProps) {
   const { part } = detailProps;
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const conversation = useMcpAppConversation();
   const toolName = getToolName(part);
   const toolMetadata = readCherryToolMetadata(part)?.tool;
@@ -98,7 +98,7 @@ export function McpOutputSection({
   normalized: NormalizedMcpResult;
   source?: ToolMessagePart['mcpSource'];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const visibleContent = normalized.content.flatMap((content) => toToolResultContent(content, t));
 
   if (visibleContent.length === 0) {
@@ -120,10 +120,7 @@ export function McpOutputSection({
   );
 }
 
-function toToolResultContent(
-  content: NormalizedMcpContent,
-  t: ReturnType<typeof useTranslation>['t'],
-): ToolResultContent[] {
+function toToolResultContent(content: NormalizedMcpContent, t: Translate): ToolResultContent[] {
   switch (content.kind) {
     case 'audio':
       return [
@@ -211,11 +208,7 @@ function getMcpToolTitle(
   return title || toolName;
 }
 
-function getMcpToolStatusText(
-  part: ToolMessagePart,
-  isRemoteError: boolean,
-  t: ReturnType<typeof useTranslation>['t'],
-) {
+function getMcpToolStatusText(part: ToolMessagePart, isRemoteError: boolean, t: Translate) {
   if (part.state === 'input-streaming') return t('chat.mcpTool.preparingInput');
   if (part.state === 'input-available') return t('chat.mcpTool.inputReady');
   if (part.state === 'approval-requested') return t('chat.mcpTool.approvalRequested');

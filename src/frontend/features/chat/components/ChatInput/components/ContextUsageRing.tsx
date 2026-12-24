@@ -9,27 +9,16 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type ViewInstance } from 'react-native';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailureDetail';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import { AgentProtocolError, type AgentSessionSnapshot } from '@/shared/contracts/agent';
 
 import { type ContextUsage, formatContextUsagePercent } from '../utils/contextUsage';
 import { ContextUsageProgress } from './ContextUsageProgress';
 
 type CompactContext = () => Promise<'compacted' | 'unchanged' | 'unavailable'>;
-
-const capacityFormatters = new Map<string, Intl.NumberFormat>();
-
-function getCapacityFormatter(language: string): Intl.NumberFormat {
-  let formatter = capacityFormatters.get(language);
-  if (!formatter) {
-    formatter = new Intl.NumberFormat(language);
-    capacityFormatters.set(language, formatter);
-  }
-  return formatter;
-}
 
 export function ContextUsageRing({
   usage,
@@ -45,12 +34,11 @@ export function ContextUsageRing({
   compactDisabled?: boolean;
 }) {
   const { ratio } = usage;
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, format } = useI18n();
   const percent =
     ratio === undefined
       ? t('chat.messageUsage.unavailable')
-      : formatContextUsagePercent(ratio, language, usage.estimated);
+      : formatContextUsagePercent(ratio, format, usage.estimated);
   const usageLabel =
     ratio === undefined
       ? t('chat.contextUsage.accessibilityUnavailable')
@@ -95,7 +83,7 @@ export function ContextUsageRing({
         placement="above"
         text={t('chat.contextUsage.summary', {
           percent,
-          capacity: getCapacityFormatter(language).format(usage.capacity),
+          capacity: format.number(usage.capacity),
         })}
         testID="chat-context-usage-popover"
         width="compact"
@@ -118,7 +106,7 @@ function ContextCompactionButton({
   label: string;
   onDone: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [compacting, setCompacting] = useState(false);
 
@@ -136,7 +124,7 @@ function ContextCompactionButton({
         toast.show({ label: t('chat.compaction.unavailable'), variant: 'danger' });
       }
     } catch (error) {
-      let messageKey = 'chat.compaction.failed';
+      let messageKey: TextKey = 'chat.compaction.failed';
       if (error instanceof AgentProtocolError) {
         if (error.view.code === 'CANCELLED') return;
         if (error.view.code === 'SESSION_BUSY') {
