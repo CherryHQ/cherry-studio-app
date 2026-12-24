@@ -231,7 +231,7 @@ export function createDomesticReturnTracker({
       if (activeCheck && activeCheck.key !== nextKey) abortActiveCheck();
       const token = Symbol();
       const keepingSameOrderCheck = activeCheck?.key === nextKey;
-      // Persist only minimal non-secret order metadata (never app_pay or payment credentials).
+      // Persist only minimal non-secret order metadata (never app_entrust or signing credentials).
       if (driver.persistPendingReturn && method === 'wechat_app') {
         writePersistedRecord(storage, {
           method,

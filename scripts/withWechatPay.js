@@ -12,33 +12,6 @@ function resolveAndroidPackage(config) {
   return packageName;
 }
 
-function buildWxPayEntryActivitySource(packageName) {
-  return [
-    `package ${packageName}.wxapi`,
-    '',
-    'import android.app.Activity',
-    'import android.content.Intent',
-    'import android.os.Bundle',
-    'import expo.modules.wechatpay.WechatPayBridge',
-    '',
-    'class WXPayEntryActivity : Activity() {',
-    '  override fun onCreate(savedInstanceState: Bundle?) {',
-    '    super.onCreate(savedInstanceState)',
-    '    WechatPayBridge.handleEntryIntent(this, intent)',
-    '    finish()',
-    '  }',
-    '',
-    '  override fun onNewIntent(intent: Intent) {',
-    '    super.onNewIntent(intent)',
-    '    setIntent(intent)',
-    '    WechatPayBridge.handleEntryIntent(this, intent)',
-    '    finish()',
-    '  }',
-    '}',
-    '',
-  ].join('\n');
-}
-
 function buildWxEntryActivitySource(packageName) {
   return [
     `package ${packageName}.wxapi`,
@@ -80,7 +53,6 @@ function addWechatCallbackActivity(activities, activityName, packageName) {
 
 module.exports = (config) => {
   const packageName = resolveAndroidPackage(config);
-  const payEntryActivityName = `${packageName}.wxapi.WXPayEntryActivity`;
   const entryActivityName = `${packageName}.wxapi.WXEntryActivity`;
 
   config = withAndroidManifest(config, (mod) => {
@@ -94,7 +66,6 @@ module.exports = (config) => {
 
     const application = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
     const activities = (application.activity ??= []);
-    addWechatCallbackActivity(activities, payEntryActivityName, packageName);
     addWechatCallbackActivity(activities, entryActivityName, packageName);
 
     return mod;
@@ -112,11 +83,6 @@ module.exports = (config) => {
         'wxapi',
       );
       await fs.mkdir(directory, { recursive: true });
-      await fs.writeFile(
-        path.join(directory, 'WXPayEntryActivity.kt'),
-        buildWxPayEntryActivitySource(targetPackage),
-        'utf8',
-      );
       await fs.writeFile(
         path.join(directory, 'WXEntryActivity.kt'),
         buildWxEntryActivitySource(targetPackage),

@@ -944,6 +944,27 @@ export function createDomesticCheckoutController<
     return { status: 'failed' };
   }
 
+  async function classifyCancelPurchase(
+    purchase: TPurchase,
+    signal?: AbortSignal,
+  ): Promise<DomesticCancelResult<TPurchase> | undefined> {
+    if (purchase.status === 'paid') {
+      await refreshAccountState();
+      signal?.throwIfAborted();
+      return { status: 'paid' };
+    }
+    const meta = readOptionalPurchaseMeta(purchase);
+    if (meta.recovery_pending || meta.reason === 'payment_verification_pending') {
+      await refreshAccountState();
+      signal?.throwIfAborted();
+      return { status: 'already_active', reason: 'payment_verification_pending' };
+    }
+    if (driver.isClosedStatus(purchase.status) || meta.ended) {
+      return { status: 'cancelled' };
+    }
+    return undefined;
+  }
+
   async function cancelPendingPurchase({
     purchaseId,
     signal,
@@ -979,14 +1000,8 @@ export function createDomesticCheckoutController<
           try {
             const latest = await reader(purchaseId);
             signal?.throwIfAborted();
-            if (latest.status === 'paid') {
-              await refreshAccountState();
-              signal?.throwIfAborted();
-              return { status: 'paid' };
-            }
-            if (driver.isClosedStatus(latest.status) || readOptionalPurchaseMeta(latest).ended) {
-              return { status: 'cancelled' };
-            }
+            const classified = await classifyCancelPurchase(latest, signal);
+            if (classified) return classified;
             if (driver.isSignedAwaitingDebit(latest) || driver.isInProgressStatus(latest.status)) {
               return { status: 'checking', purchase: latest };
             }
@@ -1001,20 +1016,8 @@ export function createDomesticCheckoutController<
       return http.code ? { status: 'failed', code: http.code } : { status: 'failed' };
     }
 
-    if (cancelled.status === 'paid') {
-      await refreshAccountState();
-      signal?.throwIfAborted();
-      return { status: 'paid' };
-    }
-    const cancelledMeta = readOptionalPurchaseMeta(cancelled);
-    if (cancelledMeta.recovery_pending || cancelledMeta.reason === 'payment_verification_pending') {
-      await refreshAccountState();
-      signal?.throwIfAborted();
-      return { status: 'already_active', reason: 'payment_verification_pending' };
-    }
-    if (driver.isClosedStatus(cancelled.status) || cancelledMeta.ended) {
-      return { status: 'cancelled' };
-    }
+    const initialResult = await classifyCancelPurchase(cancelled, signal);
+    if (initialResult) return initialResult;
     if (!pollOnPending) {
       return { status: 'checking', purchase: cancelled };
     }
@@ -1035,20 +1038,8 @@ export function createDomesticCheckoutController<
         const pollHttp = readDomesticHttpError(pollError);
         return pollHttp.code ? { status: 'failed', code: pollHttp.code } : { status: 'failed' };
       }
-      if (latest.status === 'paid') {
-        await refreshAccountState();
-        signal?.throwIfAborted();
-        return { status: 'paid' };
-      }
-      const latestMeta = readOptionalPurchaseMeta(latest);
-      if (latestMeta.recovery_pending || latestMeta.reason === 'payment_verification_pending') {
-        await refreshAccountState();
-        signal?.throwIfAborted();
-        return { status: 'already_active', reason: 'payment_verification_pending' };
-      }
-      if (driver.isClosedStatus(latest.status) || latestMeta.ended) {
-        return { status: 'cancelled' };
-      }
+      const pollResult = await classifyCancelPurchase(latest, signal);
+      if (pollResult) return pollResult;
     }
     return { status: 'checking', purchase: latest };
   }

@@ -19,49 +19,6 @@ class WechatPayModule : Module() {
       WechatPayBridge.isWechatInstalled(context, normalizedAppId, promise)
     }
 
-    AsyncFunction("pay") { input: Map<String, Any?>, promise: Promise ->
-      val appId = nonBlank(input["appId"])
-      val partnerId = nonBlank(input["partnerId"])
-      val prepayId = nonBlank(input["prepayId"])
-      val packageValue = nonBlank(input["packageValue"])
-      val nonceStr = nonBlank(input["nonceStr"])
-      val timeStamp = nonBlank(input["timeStamp"])
-      val sign = nonBlank(input["sign"])
-
-      if (
-        appId == null ||
-        partnerId == null ||
-        prepayId == null ||
-        packageValue == null ||
-        nonceStr == null ||
-        timeStamp == null ||
-        sign == null
-      ) {
-        promise.reject("ERR_INVALID_WECHAT_PARAMS", "Invalid WeChat Pay parameters", null)
-        return@AsyncFunction
-      }
-
-      val context = appContext.reactContext
-      if (context == null) {
-        promise.reject("ERR_WECHAT_UNAVAILABLE", "WeChat Pay context unavailable", null)
-        return@AsyncFunction
-      }
-
-      WechatPayBridge.startPay(
-        context,
-        WechatPayRequest(
-          appId = appId,
-          partnerId = partnerId,
-          prepayId = prepayId,
-          packageValue = packageValue,
-          nonceStr = nonceStr,
-          timeStamp = timeStamp,
-          sign = sign
-        ),
-        promise
-      )
-    }
-
     AsyncFunction("launchMiniProgram") { input: Map<String, Any?>, promise: Promise ->
       val appId = nonBlank(input["appId"])
       val userName = nonBlank(input["userName"])
@@ -96,17 +53,6 @@ class WechatPayModule : Module() {
       )
     }
 
-    OnActivityEntersForeground {
-      WechatPayBridge.scheduleForegroundRecovery()
-    }
-
-    OnActivityEntersBackground {
-      WechatPayBridge.cancelForegroundRecovery()
-    }
-
-    OnDestroy {
-      WechatPayBridge.destroy()
-    }
   }
 
   private fun nonBlank(value: Any?): String? =

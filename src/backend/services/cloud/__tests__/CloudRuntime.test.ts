@@ -2987,22 +2987,23 @@ const wechatPurchase = {
   id: 'wx-purchase/id',
   plan_id: 'plus',
   plan_name: 'Cherry Plus',
-  status: 'pending',
-  trade_type: 'APP',
+  status: 'awaiting_sign',
+  trade_type: 'APP_ENTRUST',
   amount_fen: 4990,
   first_cycle_amount_fen: 4990,
   recurring_amount_fen: 6900,
   offer_type: 'introductory',
   quote_version: 'wx-quote-1',
   agreement_url: 'https://example.test/legal/wechat-auto-renew',
-  app_pay: {
-    appid: 'wx123',
-    partnerid: 'mch456',
-    prepayid: 'prepay789',
-    package: 'Sign=WXPay',
-    noncestr: 'nonce',
-    timestamp: '1734150000',
-    sign: 'sig',
+  signed: false,
+  can_cancel: true,
+  can_refresh: true,
+  app_entrust: {
+    appid: 'wxb1a6c820ef28b26b',
+    pre_entrustweb_id: 'pre-entrust-1',
+    miniprogram_username: 'gh_1234567890ab',
+    miniprogram_path: 'pages/index/index?pre_entrustweb_id=pre-entrust-1',
+    miniprogram_type: 0,
   },
 };
 const wechatQuote = {
@@ -3051,6 +3052,7 @@ test('signs WeChat quote and purchase routes with redacted diagnostic paths', as
         offer_type: 'introductory',
         quote_version: 'wx-quote-1',
         agreement_url: 'https://example.test/legal/wechat-auto-renew',
+        checkout_mode: 'app_entrust',
       },
       { logPath: `${wechatPath}/purchases` },
     );
@@ -3073,34 +3075,6 @@ test('signs WeChat quote and purchase routes with redacted diagnostic paths', as
       `${wechatPath}/purchases/wx-purchase%2Fid/check`,
       service.apiOrigin,
       { logPath: `${wechatPath}/purchases/[purchase-id]/check` },
-    );
-
-    mockPostJson.mockResolvedValueOnce({
-      ...wechatPurchase,
-      status: 'awaiting_sign',
-      trade_type: 'APP_ENTRUST',
-      app_pay: undefined,
-      app_entrust: {
-        appid: 'wxb1a6c820ef28b26b',
-        pre_entrustweb_id: 'pre-entrust-1',
-        miniprogram_username: 'gh_1234567890ab',
-        miniprogram_path: 'pages/index/index?pre_entrustweb_id=pre-entrust-1',
-        miniprogram_type: 0,
-      },
-    });
-    await runtime.createWechatPurchase({ ...wechatInput, checkoutMode: 'app_entrust' });
-    expect(mockPostJson).toHaveBeenLastCalledWith(
-      `${wechatPath}/purchases`,
-      {
-        plan_id: 'plus',
-        revision: 3,
-        amount_fen: 4990,
-        offer_type: 'introductory',
-        quote_version: 'wx-quote-1',
-        agreement_url: 'https://example.test/legal/wechat-auto-renew',
-        checkout_mode: 'app_entrust',
-      },
-      { logPath: `${wechatPath}/purchases` },
     );
 
     mockPostEmpty.mockResolvedValueOnce(wechatPurchase);

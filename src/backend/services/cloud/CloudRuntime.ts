@@ -161,22 +161,14 @@ const DOMESTIC_BILLING_CHANNELS = {
     planNotPurchasableCode: 'WECHAT_PLAN_NOT_PURCHASABLE',
     parseQuote: (response) => CloudWechatQuoteSchema.parse(response),
     parsePurchase: (response) => CloudWechatPurchaseSchema.parse(response),
-    buildCreateBody: ({
-      planId,
-      revision,
-      amountFen,
-      quoteVersion,
-      offerType,
-      agreementUrl,
-      checkoutMode,
-    }) => ({
+    buildCreateBody: ({ planId, revision, amountFen, quoteVersion, offerType, agreementUrl }) => ({
       plan_id: planId,
       revision,
       amount_fen: amountFen,
       quote_version: quoteVersion,
       offer_type: offerType,
       agreement_url: agreementUrl,
-      ...(checkoutMode && { checkout_mode: checkoutMode }),
+      checkout_mode: 'app_entrust',
     }),
   } satisfies DomesticBillingChannelConfig<
     CloudWechatQuote,

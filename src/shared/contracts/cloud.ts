@@ -443,23 +443,6 @@ export function isWechatActiveConflictReason(
 }
 
 const WechatNonBlankStringSchema = z.string().trim().min(1);
-export const CloudWechatPayParamsSchema = z.object({
-  appid: WechatNonBlankStringSchema,
-  partnerid: WechatNonBlankStringSchema,
-  prepayid: WechatNonBlankStringSchema,
-  package: WechatNonBlankStringSchema.default('Sign=WXPay'),
-  noncestr: WechatNonBlankStringSchema,
-  timestamp: z.union([
-    WechatNonBlankStringSchema,
-    z
-      .number()
-      .int()
-      .positive()
-      .transform((value) => String(value)),
-  ]),
-  sign: WechatNonBlankStringSchema,
-});
-
 export const CloudWechatAppEntrustSchema = z.object({
   appid: WechatNonBlankStringSchema.optional(),
   pre_entrustweb_id: WechatNonBlankStringSchema,
@@ -496,9 +479,6 @@ export const CloudWechatPurchaseSchema = z.object({
   ended: z.boolean().optional(),
   failure_code: AlipayOptionalDetailSchema,
   next_retry_at: AlipayOptionalStringSchema,
-  app_pay: CloudWechatPayParamsSchema.nullish()
-    .catch(undefined)
-    .transform((value) => value ?? undefined),
   app_entrust: CloudWechatAppEntrustSchema.nullish()
     .catch(undefined)
     .transform((value) => value ?? undefined),
@@ -516,7 +496,6 @@ export const CloudWechatQuoteSchema = z.object({
 });
 
 export type CloudWechatOfferType = z.infer<typeof CloudWechatOfferTypeSchema>;
-export type CloudWechatPayParams = z.infer<typeof CloudWechatPayParamsSchema>;
 export type CloudWechatAppEntrust = z.infer<typeof CloudWechatAppEntrustSchema>;
 export type CloudWechatPurchase = z.infer<typeof CloudWechatPurchaseSchema>;
 export type CloudWechatQuote = z.infer<typeof CloudWechatQuoteSchema>;
@@ -527,7 +506,6 @@ export type CloudWechatCreatePurchaseInput = Readonly<{
   quoteVersion: string;
   offerType: CloudWechatOfferType;
   agreementUrl: string;
-  checkoutMode?: 'app_entrust' | 'app_pay';
 }>;
 
 export type CloudBillingMethods = z.infer<typeof CloudBillingMethodsSchema>;
