@@ -1,5 +1,8 @@
 # Development
 
+After installing dependencies, run `pnpm architecture` to find page, service and contract owners
+and check their [module boundaries](../references/code-organization.md).
+
 Cherry Mobile is Cherry Studio's Expo and React Native client. It uses a custom development client
 because it includes native modules; Expo Go cannot run this application.
 

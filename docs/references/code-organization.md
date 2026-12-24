@@ -136,8 +136,20 @@ through `@/frontend/data` and the ModelPicker badge entry independent of its ful
 `piModelResolver.ts` connects runtime-neutral requests to persisted configuration and native transport.
 `PiProviderAccountAdapter.ts` connects Pi account flows to the app's account and OAuth dependencies.
 
-[Cross-file checks](../../scripts/checkCodeOrganization.ts) compare Jest aliases with TypeScript
-and enforce the [universal inventory](./universal-package.md). These run in the static PR checks.
+[Cross-file checks](../../scripts/checks/organization/index.ts) compare Jest aliases with TypeScript
+and enforce the [universal inventory](./universal-package.md). Run `pnpm architecture` to list
+the current owners by directory and check registration. Each backend workflow key has a contract
+directory. Each data resource group has the same name in the schema entry, handler directory and
+lazy loader. A shared URL prefix can still dispatch to more than one group. The registry check
+also matches literal `new Directory(Paths.cache, '…')` paths against storage policies. Reference
+the registered name when adding a backend writer. Generated names have a separate lease policy.
+
+The organization check rejects cycles in static value imports and named re-exports across the
+app, CherryUI and AI runtime source trees. It follows relative imports and the `@/` alias. It
+does not evaluate platform selection, package aliases, type-only edges, `require` or dynamic imports.
+The check runs on source changes, including deletions. Component lint also checks single named
+implementations, directory spelling and duplicate entries. A private platform adapter can select
+its own implementation through its directory entry. Parent components must keep the adapter private.
 [Boundary fixtures](../../scripts/__tests__/architectureBoundaries.test.ts) run in targeted Jest
 and full CI.
 

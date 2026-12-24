@@ -259,7 +259,7 @@ describe('planChangedChecks', () => {
     expect(buildExecutionCommands(plan).lint).toContainEqual({
       label: 'Registry integrity check',
       command: 'node',
-      args: ['scripts/checkRegistries.ts'],
+      args: ['scripts/checks/registries/index.ts'],
     });
   });
 
@@ -354,7 +354,7 @@ describe('planChangedChecks', () => {
     });
     expect(plan.specialized).toEqual({
       actionlint: false,
-      organization: false,
+      organization: true,
       registries: true,
       migrations: false,
       i18n: true,
@@ -443,15 +443,27 @@ describe('planChangedChecks', () => {
     { path: 'jest.config.js', exists: true },
     { path: 'tsconfig.json', exists: true },
     { path: 'packages/ui/jest-adapters.cjs', exists: true },
-    { path: 'scripts/checkCodeOrganization.ts', exists: true },
+    { path: 'scripts/checks/organization/index.ts', exists: true },
+    { path: 'scripts/checks/organization/modules.ts', exists: true },
+    { path: 'src/backend/services/voice/index.ts', exists: false },
+    { path: 'packages/ui/src/components/button/index.ts', exists: true },
+    { path: 'packages/ai-runtime/src/provider/index.ts', exists: true },
     { path: 'packages/universal/src/utils/new.tsx', exists: true },
     { path: 'packages/universal/src/utils/url.ts', exists: false },
   ])('checks repository contracts without Jest for $path (exists: $exists)', (change) => {
     const plan = planChangedChecks([change], { noTests: true });
     expect(plan.outputs.run_node_lint).toBe(true);
     expect(buildExecutionCommands(plan).lint).toContainEqual(
-      expect.objectContaining({ command: 'node', args: ['scripts/checkCodeOrganization.ts'] }),
+      expect.objectContaining({ command: 'node', args: ['scripts/checks/organization/index.ts'] }),
     );
+  });
+
+  it.each([
+    'src/shared/data/api/schemas/probe/index.ts',
+    'src/backend/data/api/handlers/probe/index.ts',
+  ])('checks registration after deleting %s', (path) => {
+    const plan = planChangedChecks([{ path, exists: false }], { noTests: true });
+    expect(plan.specialized.registries).toBe(true);
   });
 
   it('excludes universal tests from the production inventory trigger', () => {
@@ -774,8 +786,8 @@ describe('planChangedChecks', () => {
     expect(lint.map(({ command, args }) => [command, ...args])).toEqual([
       ['pnpm', 'lint'],
       ['pnpm', 'format:check'],
-      ['node', 'scripts/checkCodeOrganization.ts'],
-      ['node', 'scripts/checkRegistries.ts'],
+      ['node', 'scripts/checks/organization/index.ts'],
+      ['node', 'scripts/checks/registries/index.ts'],
       ['node', 'scripts/checkMigrations.ts'],
       ['pnpm', 'i18n:check'],
       ['pnpm', 'ui:check-boundaries'],

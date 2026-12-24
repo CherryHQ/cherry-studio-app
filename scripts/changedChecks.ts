@@ -260,6 +260,11 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   ),
   {
+    description: 'Module ownership and initialization order',
+    matches: (file) => file.startsWith('scripts/checks/organization/'),
+    tests: ['scripts/__tests__/moduleOrganization.test.ts'],
+  },
+  {
     description: 'Check selection and CI wiring',
     matches: (file) =>
       file === 'scripts/changedChecks.ts' || file === '.github/workflows/pr-ci.yml',
@@ -1236,7 +1241,10 @@ export function planChangedChecks(
       forcedFull ||
       paths.some(
         (p) =>
-          p === 'scripts/checkCodeOrganization.ts' ||
+          p.startsWith('scripts/checks/organization/') ||
+          (/^(?:src|packages\/(?:ui|ai-runtime)\/src)\//.test(p) &&
+            TSX_OR_TS_RE.test(p) &&
+            !isTestPath(p)) ||
           p === 'jest.config.js' ||
           p === 'packages/ui/jest-adapters.cjs' ||
           p === 'tsconfig.json' ||
@@ -1246,23 +1254,11 @@ export function planChangedChecks(
       forcedFull ||
       paths.some(
         (p) =>
-          p === 'scripts/checkRegistries.ts' ||
+          p.startsWith('scripts/checks/registries/') ||
           p.startsWith('packages/mobile-skills/') ||
           p === 'src/frontend/i18n/locales/en-us.json' ||
-          p === 'src/shared/data/builtInTools/catalog/index.ts' ||
-          p === 'src/shared/data/builtInTools/names.ts' ||
-          p === 'src/shared/data/builtInTools/titles.ts' ||
-          p === 'src/shared/data/preference/preferenceSchema.ts' ||
-          p === 'src/shared/data/preference/preferenceNormalizers.ts' ||
-          p === 'src/shared/data/types/agentAvatar/index.ts' ||
-          p === 'src/backend/ai/agent/host/builtInSkillOffers.ts' ||
-          p === 'src/backend/ai/agent/tools/registry/index.ts' ||
-          p === 'src/backend/data/storage/manifest/index.ts' ||
+          (p.startsWith('src/') && TSX_OR_TS_RE.test(p) && !isTestPath(p)) ||
           p.startsWith('src/shared/contracts/') ||
-          p === 'src/backend/services/backup/backupResources.ts' ||
-          p === 'src/backend/services/backup/backupFormat.ts' ||
-          p === 'src/frontend/components/Message/parts/tools/builtInTool/definitions.ts' ||
-          p === 'src/frontend/components/FileEntryPreview/utils/fileEntryPresentation.ts' ||
           p.startsWith('src/frontend/appShell/navigationShell/') ||
           p.startsWith('src/frontend/features/'),
       ),
@@ -1540,14 +1536,14 @@ export function buildExecutionCommands(
     lintCommands.push({
       label: 'Code organization check',
       command: 'node',
-      args: ['scripts/checkCodeOrganization.ts'],
+      args: ['scripts/checks/organization/index.ts'],
     });
   }
   if (specialized.registries) {
     lintCommands.push({
       label: 'Registry integrity check',
       command: 'node',
-      args: ['scripts/checkRegistries.ts'],
+      args: ['scripts/checks/registries/index.ts'],
     });
   }
   if (specialized.migrations) {

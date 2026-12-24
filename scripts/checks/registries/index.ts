@@ -2,14 +2,19 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
-import { BUILT_IN_SKILL_NAMES, BUILT_IN_SKILLS } from '../packages/mobile-skills/src/catalog.ts';
+import { parseSync, Visitor } from 'oxc-parser';
+
+import {
+  BUILT_IN_SKILL_NAMES,
+  BUILT_IN_SKILLS,
+} from '../../../packages/mobile-skills/src/catalog.ts';
 import {
   MAIN_TAB_ROUTES,
   NAV_ROUTE_MANIFEST,
   MORE_MODULE_IDS,
   WIDE_RAIL_DESTINATIONS,
-} from '../src/frontend/appShell/navigationShell/manifest/index.ts';
-import { BUILT_IN_TOOL_TITLE_KEYS } from '../src/shared/data/builtInTools/titles.ts';
+} from '../../../src/frontend/appShell/navigationShell/manifest/index.ts';
+import { BUILT_IN_TOOL_TITLE_KEYS } from '../../../src/shared/data/builtInTools/titles.ts';
 
 const ROOT = process.cwd();
 
@@ -38,6 +43,51 @@ function listFilesRecursively(dir: string): string[] {
   });
 }
 
+function moduleNames(root: string): string[] {
+  return readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('__'))
+    .map((entry) => entry.name)
+    .sort();
+}
+
+function checkDataApiGroups(): void {
+  const schemas = 'src/shared/data/api/schemas';
+  const handlers = 'src/backend/data/api/handlers';
+  const groups = moduleNames(schemas);
+  assert.deepEqual(
+    moduleNames(handlers),
+    groups,
+    'Data API schemas and handlers must have matching module names',
+  );
+  const schemaEntry = schemas + '/index.ts';
+  const registry = 'src/backend/data/api/registry/index.ts';
+  const declared = parseSync(schemaEntry, readText(schemaEntry))
+    .module.staticImports.map(({ moduleRequest }) => moduleRequest.value)
+    .filter((path) => path.startsWith('./'))
+    .map((path) => path.slice(2));
+  const loaded: string[] = [];
+  const prefix = '../handlers/';
+  new Visitor({
+    CallExpression({ callee, arguments: [path] }) {
+      if (
+        callee.type === 'Identifier' &&
+        callee.name === 'require' &&
+        path?.type === 'Literal' &&
+        typeof path.value === 'string' &&
+        path.value.startsWith(prefix)
+      ) {
+        loaded.push(path.value.slice(prefix.length));
+      }
+    },
+  }).visit(parseSync(registry, readText(registry)).program);
+  assert.deepEqual(declared.sort(), groups, 'Include each Data API group in the schema entry');
+  assert.deepEqual(
+    loaded.sort(),
+    groups,
+    'Load each Data API handler group exactly once in the registry',
+  );
+}
+
 function checkWorkflowContracts(): void {
   const source = readText('src/shared/contracts/index.ts');
   const body = source.match(/export interface Backend\s*\{([^}]*)\}/)?.[1];
@@ -45,6 +95,11 @@ function checkWorkflowContracts(): void {
   const keys = Array.from(body.matchAll(/readonly\s+(\w+)\s*:/g), (match) => match[1]);
   assert(keys.length > 0, 'Missing Backend workflow keys');
   assertUnique(keys, 'Backend');
+  assert.deepEqual(
+    moduleNames('src/shared/contracts'),
+    keys.sort(),
+    'Backend keys must match contract directories',
+  );
   const docs = readText('src/shared/contracts/README.md').split('## Current Modules')[1];
   const documented = Array.from(docs.matchAll(/^\| \x60(\w+)\x60 \|/gm), (match) => match[1]);
   assert.deepEqual(documented.sort(), keys.sort(), 'Document each Backend workflow exactly once');
@@ -320,6 +375,35 @@ function checkStorageResources(): void {
   });
   assert(cacheNames.length > 0, 'No cache storage resources found');
   assertUnique(cacheNames, 'CACHE_STORAGE_RESOURCES names');
+
+  // Fixed directory names must have a policy. Generated root entries have a separate
+  // pattern/lease contract and are not fixed directories.
+  for (const file of listFilesRecursively('src')) {
+    if (!/\.tsx?$/.test(file) || /[\\/]__(?:tests|mocks|fixtures)__[\\/]|\.test\.tsx?$/.test(file))
+      continue;
+    const code = readText(file);
+    if (!code.includes('Directory') || !code.includes('Paths')) continue;
+    new Visitor({
+      NewExpression({ callee, arguments: [root, name] }) {
+        if (
+          callee.type === 'Identifier' &&
+          callee.name === 'Directory' &&
+          root?.type === 'MemberExpression' &&
+          root.object.type === 'Identifier' &&
+          root.object.name === 'Paths' &&
+          root.property.type === 'Identifier' &&
+          root.property.name === 'cache' &&
+          name?.type === 'Literal' &&
+          typeof name.value === 'string'
+        ) {
+          assert(
+            cacheNames.includes(name.value),
+            file + ' uses an unregistered cache directory: ' + name.value,
+          );
+        }
+      },
+    }).visit(parseSync(file, code).program);
+  }
 }
 
 function parsePreferenceKeys(body: string): string[] {
@@ -361,6 +445,7 @@ function checkPreferenceLifecycle(): void {
 }
 
 checkWorkflowContracts();
+checkDataApiGroups();
 checkBuiltInSkills();
 checkBuiltInTools();
 checkNavigationScreens();
