@@ -417,20 +417,20 @@ function toInsert(input: CreateProviderInput) {
   } satisfies Omit<InsertUserProviderRow, 'orderKey'>;
 }
 
-function publishProviderChange(id: string, input: 'created' | UpdateProviderInput) {
+export function providerChangePaths(id: string, input: 'all' | UpdateProviderInput) {
   const detail = `/providers/${id}`;
   const logoOnly =
-    input !== 'created' &&
+    input !== 'all' &&
     input.logoKey !== undefined &&
     Object.entries(input).every(([key, value]) => key === 'logoKey' || value === undefined);
-  publishDataApiChanges([
+  return [
     '/providers',
     '/providers/page',
     detail,
     ...(logoOnly ? [] : ['/models', `${detail}/auth`]),
     // Creation changes a missing key list into a readable one, even for keyless presets.
-    ...(input === 'created' || input.apiKeys !== undefined ? [`${detail}/api-keys`] : []),
-  ]);
+    ...(input === 'all' || input.apiKeys !== undefined ? [`${detail}/api-keys`] : []),
+  ];
 }
 
 /** Project an unsaved provider using the same defaults as create, without a database write. */
@@ -709,7 +709,7 @@ export class ProviderService {
       });
     })) as UserProviderRow;
 
-    publishProviderChange(row.providerId, 'created');
+    publishDataApiChanges(providerChangePaths(row.providerId, 'all'));
     return rowToProvider(row);
   }
 
@@ -831,7 +831,7 @@ export class ProviderService {
       throw DataApiErrorFactory.notFound('Provider', providerId);
     }
 
-    publishProviderChange(providerId, input);
+    publishDataApiChanges(providerChangePaths(providerId, input));
     return rowToProvider(row);
   }
 
@@ -849,7 +849,7 @@ export class ProviderService {
       throw DataApiErrorFactory.notFound('Provider', providerId);
     }
 
-    publishProviderChange(providerId, { apiKeys });
+    publishDataApiChanges(providerChangePaths(providerId, { apiKeys }));
     return rowToProvider(row);
   }
 

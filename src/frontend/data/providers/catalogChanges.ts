@@ -7,16 +7,29 @@ const pending = new WeakMap<QueryClient, Set<Promise<void>>>();
 // The change bus fires synchronously after commit. Only frontend commands wait
 // for the corresponding cache work. A database writer never waits on a reader.
 export async function afterCatalogWrite<T>(client: QueryClient, write: Promise<T>): Promise<T> {
-  const result = await write;
+  try {
+    return await write;
+  } finally {
+    // A failed desktop command can still have committed a connection status update.
+    await waitForCatalogChanges(client);
+  }
+}
+
+export async function waitForCatalogChanges(client: QueryClient) {
   const active = pending.get(client);
   if (active?.size) await Promise.all(active);
-  return result;
 }
 
 const REFERENCE = /^\/(?:agents|agent-sessions)\/[^/]+$/;
 
 export function refreshCatalogChanges(client: QueryClient, changes: readonly string[]) {
   const paths = new Set(changes);
+  for (const path of paths) {
+    if (/^\/providers\/[^/]+\/api-keys$/.test(path)) {
+      client.removeQueries({ queryKey: [path], type: 'inactive' });
+      void client.cancelQueries({ queryKey: [path] });
+    }
+  }
   const [catalog, kind] = queryKeys.providers.catalog();
   const references = changes.some((path) => REFERENCE.test(path));
   const work = [

@@ -436,7 +436,14 @@ describe('ModelService reordering (#1757)', () => {
     const idOther = createUniqueModelId('p2', 'gpt-4o');
 
     // Single move with slash-containing uniqueModelId.
-    await models.reorder(idSlash, { position: 'first' });
+    const changed = jest.fn();
+    const unsubscribe = subscribeDataApiChanges(changed);
+    try {
+      await models.reorder(idSlash, { position: 'first' });
+      expect(changed.mock.calls).toEqual([[['/models', `/models/${idSlash}`]]]);
+    } finally {
+      unsubscribe();
+    }
     const afterFirstMove = await models.list({ providerId: 'p1' });
     expect(afterFirstMove.map((item) => item.id)).toEqual([idSlash, idA, idC]);
 

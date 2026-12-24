@@ -123,7 +123,6 @@ describe('DesktopConnectionService provider synchronization', () => {
             signal(),
           ),
         () => service.updateStatus(connectionId, { lastFetchedAt: 123 }, signal()),
-        () => importSnapshot(snapshot(provider())),
         () => service.remove(connectionId),
       ];
       for (const operation of operations) {
@@ -139,6 +138,33 @@ describe('DesktopConnectionService provider synchronization', () => {
       changed.mockClear();
       await service.remove(connectionId);
       expect(changed).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('publishes the committed desktop selection once and skips unchanged model details', async () => {
+    const changed = jest.fn((_paths: readonly string[]) => testDb.sqlite.isTransaction);
+    const unsubscribe = subscribeDataApiChanges(changed);
+    const data = snapshot(provider());
+    const paths = [
+      '/desktop-connections',
+      `/desktop-connections/${connectionId}`,
+      '/providers',
+      '/providers/page',
+      '/providers/relay',
+      '/models',
+      '/providers/relay/auth',
+      '/providers/relay/api-keys',
+    ];
+    try {
+      await importSnapshot(data);
+      expect(changed.mock.results[0]?.value).toBe(false);
+      await importSnapshot(data);
+      data.providers[0]!.models[0]!.remark = 'Updated';
+      await importSnapshot(data);
+      const withModel = [...paths, '/models/relay::existing'];
+      expect(changed.mock.calls).toEqual([[withModel], [paths], [withModel]]);
     } finally {
       unsubscribe();
     }

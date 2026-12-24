@@ -41,13 +41,16 @@ export function DataApiProvider({ children, dataApi, skills }: DataApiProviderPr
       // A collection-only model notification can come from a background projection.
       // Leave it in the client-scoped queue. Model writes identify their actual rows.
       const catalog =
+        changedPaths.includes('/desktop-connections') ||
         changedPaths.includes('/providers') ||
         changedPaths.some((path) => path.startsWith('/models/'));
       const catalogPaths: string[] = [];
       for (const path of changedPaths) {
         if (
           catalog &&
-          /^\/(?:(?:models|providers)(?:\/.*)?|(?:agents|agent-sessions)(?:\/[^/]+)?)$/.test(path)
+          /^\/(?:(?:desktop-connections|models|providers)(?:\/.*)?|(?:agents|agent-sessions)(?:\/[^/]+)?)$/.test(
+            path,
+          )
         ) {
           catalogPaths.push(path);
           continue;

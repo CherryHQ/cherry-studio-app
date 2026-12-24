@@ -92,3 +92,31 @@ test('only a committed enable refreshes provider projections and every model lis
   for (const key of affected) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   for (const key of unaffected) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
 });
+
+test('desktop imports refresh only committed rows and discard inactive key snapshots', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  const changed = [
+    '/desktop-connections',
+    '/desktop-connections/one',
+    '/providers',
+    '/providers/page',
+    '/providers/a',
+    '/providers/a/auth',
+    '/models',
+    '/models/a::one',
+  ];
+  const untouched = [
+    '/desktop-connections/two',
+    '/providers/b',
+    '/models/a::other',
+    '/providers/b/api-keys',
+  ];
+  const keys = '/providers/a/api-keys';
+  for (const path of [...changed, ...untouched, keys]) client.setQueryData([path], true);
+  refreshCatalogChanges(client, [...changed, keys]);
+  await afterCatalogWrite(client, Promise.resolve());
+  for (const path of changed) expect(client.getQueryState([path])?.isInvalidated).toBe(true);
+  for (const path of untouched) expect(client.getQueryState([path])?.isInvalidated).toBe(false);
+  expect(client.getQueryData([keys])).toBeUndefined();
+  client.clear();
+});

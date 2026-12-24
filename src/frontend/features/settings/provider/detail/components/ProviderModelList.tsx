@@ -9,7 +9,6 @@ import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useReorder } from '@/frontend/data';
-import { dataApiCollectionFilters } from '@/frontend/data/utils/optimisticQueryUpdate';
 import { applySublistOrderToList } from '@/frontend/data/utils/reorder';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -61,7 +60,6 @@ export function ProviderModelList({
   const { reorder } = useReorder<Model>({
     getId: (model) => model.id,
     onError: () => toast.show({ label: t('common.reorderFailed'), variant: 'danger' }),
-    queryFilters: [dataApiCollectionFilters('/models')],
     resource: '/models',
   });
   const reorderVisibleModels = useCallback(

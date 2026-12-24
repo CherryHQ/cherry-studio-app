@@ -798,6 +798,15 @@ export function createOxlintConfig(options?: {
         },
       },
       {
+        files: [
+          'src/frontend/features/settings/provider/**/*.{ts,tsx}',
+          'src/frontend/features/settings/DeviceConnectionsScreen/**/*.{ts,tsx}',
+          'src/frontend/hooks/useDesktop*.ts',
+        ],
+        excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
+        rules: { 'cherry-boundaries/no-manual-catalog-refresh': 'error' },
+      },
+      {
         files: ['src/backend/data/**/*.{js,jsx,ts,tsx}'],
         excludeFiles: ['**/__tests__/**', '**/*.test.{js,jsx,ts,tsx}'],
         rules: { 'cherry-boundaries/data-service-access': 'error' },

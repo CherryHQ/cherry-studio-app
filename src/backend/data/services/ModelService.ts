@@ -976,7 +976,7 @@ export class ModelService {
       }),
     );
 
-    publishDataApiChanges(['/models']);
+    publishDataApiChanges(['/models', ...moves.map(({ id }) => `/models/${id}`)]);
   }
 
   async createFromRegistry(
