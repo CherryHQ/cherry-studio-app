@@ -615,6 +615,154 @@ PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE
 const dataAccess = "import { application as app } from '@/backend/core/application/Application';";
 const organizationCases = [
   [
+    'src/frontend/features/chat/Actions.tsx',
+    `import * as Clipboard from 'expo-clipboard';
+     import { AppState as state } from 'react-native';
+     import { useBackendModule as backend } from '@/frontend/data';
+     import { prepareSharedFile } from '@/frontend/appShell/fileExport';
+     backend('permissions');
+     api.previewFromHtml(html);
+     api['installFromFile'](file);`,
+    'frontend-capability-owners',
+    6,
+  ],
+  [
+    'src/frontend/features/settings/provider/Setup.tsx',
+    `import { useMutation as write } from '@/frontend/data';
+     import { useProviderAccount as account } from '@/frontend/appShell/account';
+     write('POST', '/providers');
+     write('DELETE', '/models/:id');
+     setup.provisionProvider(id);
+     accounts.begin(id);
+     accounts.signIn(id);`,
+    'frontend-capability-owners',
+    6,
+  ],
+  [
+    'src/frontend/features/settings/provider/AccountActions.ts',
+    `import { useBackendModule as useApi } from '@/frontend/data';
+     const provider = useApi('providers');
+     const auth = provider.accounts;
+     auth.begin(id);
+     const { signIn: start } = auth;
+     start(id);
+     const accounts = useApi('providers').accounts;
+     accounts.signIn(id);
+     auth.getStatus(id);
+     auth.receiveRedirect(url);`,
+    'frontend-capability-owners',
+    3,
+  ],
+  [
+    'src/frontend/features/catalog/DirectWrites.ts',
+    `const providers = useBackendModule('providers');
+     providers.enable(id);
+     const { importPreset: load } = providers;
+     load(id);
+     useOptionalBackendModule('models')?.reconcile(id, changes);
+     useBackendModule('providers').accounts.begin(id);
+     useBackendModule('models').getById(id);`,
+    'frontend-capability-owners',
+    4,
+  ],
+  [
+    'src/frontend/features/chat/Allowed.ts',
+    `const providers = useBackendModule('providers');
+     providers.accounts.getStatus(id);
+     function update(providers) { providers.enable(id); }
+     store.reconcile(messages);
+     useProviderActions().importPreset(id);
+     useModelActions().reconcile(id, changes);
+     session.begin(id);`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/data/providers/useCatalogActions.ts',
+    `useBackendModule('providers').enable(id);
+     useBackendModule('providers').importPreset(id);
+     useBackendModule('models').reconcile(id, changes);`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/appShell/account/useProviderAccount.ts',
+    `const accounts = useBackendModule('providers').accounts;
+     accounts.begin(id);
+     accounts.signIn(id);`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/features/miniApps/Picker.tsx',
+    `import { MODEL_SELECTIONS, cloudUseForModel as route, matchesModelTypeFilter } from '@/shared/utils/modelPurpose';
+     import { ModelPickerDrawer as Drawer } from '@/frontend/components/ModelPicker';
+     const wrong = <Drawer purpose="chat" />;
+     const allowed = <Drawer purpose="miniApp" />;`,
+    'frontend-capability-owners',
+    4,
+  ],
+  [
+    'src/frontend/features/home/Probe.ts',
+    `import { useProviderAccount } from '@/frontend/appShell/account';
+     void import('expo-clipboard');`,
+    'frontend-capability-owners',
+    2,
+  ],
+  [
+    'src/frontend/hooks/devicePermission/useDeviceAccess.ts',
+    "useBackendModule('permissions');",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/features/settings/provider/detail/hooks/useProviderAutoSync.ts',
+    'setup.provisionProvider(id);',
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/hooks/useClipboard.ts',
+    "export { getStringAsync as readClipboard } from 'expo-clipboard';",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/utils/appLifecycle.ts',
+    "import { AppState } from 'react-native';",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/hooks/miniApps/useMiniAppInstaller.ts',
+    'api.previewFromFile(file); api.installFromUrl(url);',
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/features/settings/provider/Read.ts',
+    `import { useBackendModule } from '@/frontend/data';
+     const accounts = useBackendModule('providers').accounts;
+     accounts.getStatus(id);
+     useMutation('POST', '/sessions');
+     previewFromFile(file);
+     const label = "api.installFromUrl(url)";`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/data/providers/useCatalogMutations.ts',
+    "useMutation('PATCH', '/providers/:id');",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/features/sharing/components/FileShareSheet.tsx',
+    "import { prepareSharedFile } from '@/frontend/appShell/fileExport';",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
     'src/backend/data/services/probe.ts',
     `${dataAccess} app.get('ProviderCatalogRuntime'); app.get('ProviderRegistryUpdaterService'); app['get']('CloudRuntime');`,
     'data-service-access',

@@ -153,6 +153,160 @@ function httpGuidance(file) {
   return 'Use createHttpClient for finite requests or createFetchBridge for a fetch-based SDK from @/backend/services/http. See src/backend/services/http/README.md for stream owners.';
 }
 
+function frontendCapabilityVisitors(context) {
+  const file = toPosix(path.relative(context.options[0].basePath, context.filename));
+  const provider = 'src/frontend/features/settings/provider/';
+  const picker = file.startsWith('src/frontend/components/ModelPicker/');
+  const miniApps = file.startsWith('src/frontend/features/miniApps/');
+  const names = new Map();
+  const localName = (node) => names.get(node.name) ?? node.name;
+  const report = (node, message) => context.report({ node, message });
+  const reportedSignIns = new Set();
+  const reportSignIn = (node) => {
+    if (reportedSignIns.has(node)) return;
+    reportedSignIns.add(node);
+    report(node, 'Use ProviderAccountSection to start and confirm provider sign-in.');
+  };
+  const reportWrite = (node) =>
+    report(node, 'Use useProviderActions or useModelActions so writes refresh the catalog.');
+  function checkBackendModule(node, key) {
+    if (key === 'providers' && file !== 'src/frontend/appShell/account/useProviderAccount.ts') {
+      for (const method of ['begin', 'signIn']) {
+        memberPathTracker(context, reportSignIn).followValue(node, ['accounts', method]);
+      }
+    }
+    if (file === 'src/frontend/data/providers/useCatalogActions.ts') return;
+    if (key === 'providers') {
+      memberPathTracker(context, reportWrite).followValue(node, ['enable']);
+      memberPathTracker(context, reportWrite).followValue(node, ['importPreset']);
+    } else if (key === 'models') {
+      memberPathTracker(context, reportWrite).followValue(node, ['reconcile']);
+    }
+  }
+  const modules = createModuleLoadVisitors((node, source) => {
+    if (source === 'expo-clipboard' && file !== 'src/frontend/hooks/useClipboard.ts') {
+      report(node, 'Use useClipboard for writes and readClipboard for reads.');
+    }
+    for (const specifier of node.specifiers ?? []) {
+      const name = (specifier.imported ?? specifier.local)?.name;
+      if (specifier.imported) names.set(specifier.local.name, name);
+      if (
+        source === 'react-native' &&
+        name === 'AppState' &&
+        file !== 'src/frontend/utils/appLifecycle.ts'
+      ) {
+        report(
+          specifier,
+          'Use usePageVisibility for pages or observeAppLifecycle for application events.',
+        );
+      }
+      if (
+        name === 'useProviderAccount' &&
+        file !== 'src/frontend/appShell/account/index.ts' &&
+        file !== provider + 'components/ProviderConfiguration/components/ProviderAccountSection.tsx'
+      ) {
+        report(
+          specifier,
+          'Render ProviderAccountSection so first sign-in keeps its setup intent during credential refresh.',
+        );
+      }
+      if (
+        !picker &&
+        (name === 'MODEL_SELECTIONS' ||
+          name === 'getAvailableCloudSubscriptionModelIds' ||
+          name === 'matchesModelTypeFilter' ||
+          (name === 'cloudUseForModel' &&
+            file !== 'src/frontend/appShell/cloud/cloudModelOffers.ts'))
+      ) {
+        report(
+          specifier,
+          'Pass purpose to ModelPickerDrawer, useSelectedModelItem, useModelPickerData or getSubscriptionModelIds.',
+        );
+      }
+      if (
+        (name === 'prepareSharedFile' || name === 'useSaveImagesToPhotos') &&
+        source.endsWith('/fileExport') &&
+        !file.startsWith('src/frontend/appShell/fileExport/') &&
+        !file.startsWith('src/frontend/appShell/sharing/') &&
+        !file.startsWith('src/frontend/features/sharing/')
+      ) {
+        report(
+          specifier,
+          'Use useFileActions from @/frontend/appShell/sharing to export or save files.',
+        );
+      }
+    }
+  });
+
+  return {
+    ...modules,
+    CallExpression(node) {
+      modules.CallExpression(node);
+      const { callee } = node;
+      const name = callee.type === 'MemberExpression' ? propertyName(callee) : localName(callee);
+      if (name === 'useBackendModule' || name === 'useOptionalBackendModule') {
+        const key = staticString(node.arguments[0]);
+        checkBackendModule(node, key);
+        if (
+          key === 'permissions' &&
+          file !== 'src/frontend/hooks/devicePermission/useDeviceAccess.ts' &&
+          file !== 'src/frontend/hooks/useDevicePermissionStatuses.ts'
+        ) {
+          report(
+            node,
+            'Use useDeviceAccess for actions or useDevicePermissionStatuses for status lists.',
+          );
+        }
+      }
+      if (
+        name === 'useMutation' &&
+        /^\/(providers|models)(\/|$)/.test(staticString(node.arguments[1])) &&
+        !file.startsWith('src/frontend/data/providers/')
+      ) {
+        report(
+          node,
+          'Use the typed catalog hooks in @/frontend/data/providers/useCatalogMutations or useDeleteProvider.',
+        );
+      }
+    },
+    MemberExpression(node) {
+      const name = propertyName(node);
+      if (
+        /^(preview|install)From(Url|Html|File)$/.test(name) &&
+        file !== 'src/frontend/hooks/miniApps/useMiniAppInstaller.ts'
+      ) {
+        report(node, 'Use useMiniAppInstaller to preview and install the same reviewed input.');
+      }
+      if (
+        name === 'provisionProvider' &&
+        file !== provider + 'detail/hooks/useProviderAutoSync.ts'
+      ) {
+        report(node, 'Use useProviderAutoSync for initial provider setup.');
+      }
+      if (
+        file.startsWith(provider) &&
+        (name === 'signIn' || name === 'begin') &&
+        (node.object.name === 'accounts' ||
+          (node.object.type === 'MemberExpression' && propertyName(node.object) === 'accounts'))
+      ) {
+        reportSignIn(node);
+      }
+    },
+    JSXOpeningElement(node) {
+      if (!miniApps || localName(node.name.property ?? node.name) !== 'ModelPickerDrawer') return;
+      const purpose = node.attributes.find(
+        (attribute) => attribute.name?.name === 'purpose',
+      )?.value;
+      if (staticString(purpose?.expression ?? purpose) !== 'miniApp') {
+        report(
+          node,
+          'Use purpose="miniApp" for MiniApp slots so selection matches save and execution.',
+        );
+      }
+    },
+  };
+}
+
 function directHttpVisitors(context) {
   const { basePath, expoFetchOwners, globalFetchOwner } = context.options[0];
   const file = toPosix(path.relative(basePath, context.filename));
@@ -249,21 +403,11 @@ function dataServiceAccess(context) {
   });
 }
 
-// Follow only the two native exports. Speech and media permissions use the same method name.
-function systemPromptVisitors(context) {
+// Follow a known module member through local aliases, destructuring and lazy loaders.
+// A binding can expose several guarded members, so each path has its own visited set.
+function memberPathTracker(context, report, recordField) {
   const { sourceCode } = context;
   const visited = new Set();
-  const fields = new Map();
-  const fieldReads = [];
-  const fieldOwner = (node) =>
-    sourceCode.getAncestors(node).findLast((parent) => parent.type === 'ClassBody');
-  const report = (node) =>
-    context.report({
-      node,
-      message:
-        'Request system permissions through DevicePermissions or Backend.permissions to serialize prompts.',
-    });
-
   function followBinding(target, path) {
     if (path.length === 0) return report(target);
     if (target.type === 'ObjectPattern') {
@@ -275,11 +419,7 @@ function systemPromptVisitors(context) {
       target.type === 'PropertyDefinition' ||
       (target.type === 'MemberExpression' && target.object.type === 'ThisExpression')
     ) {
-      const owner = fieldOwner(target);
-      const name = propertyName(target);
-      if (!owner || !name) return;
-      if (!fields.has(owner)) fields.set(owner, new Map());
-      fields.get(owner).set(name, path);
+      recordField?.(target, path);
     } else if (target.type === 'Identifier') {
       for (let scope = sourceCode.getScope(target); scope; scope = scope.upper) {
         const binding = scope.set.get(target.name);
@@ -329,6 +469,31 @@ function systemPromptVisitors(context) {
       followValue(parent, path.slice(1));
     }
   }
+
+  return { followBinding, followValue };
+}
+
+// Follow only the two native exports. Speech and media permissions use the same method name.
+function systemPromptVisitors(context) {
+  const { sourceCode } = context;
+  const fields = new Map();
+  const fieldReads = [];
+  const fieldOwner = (node) =>
+    sourceCode.getAncestors(node).findLast((parent) => parent.type === 'ClassBody');
+  const report = (node) =>
+    context.report({
+      node,
+      message:
+        'Request system permissions through DevicePermissions or Backend.permissions to serialize prompts.',
+    });
+
+  const { followBinding, followValue } = memberPathTracker(context, report, (target, path) => {
+    const owner = fieldOwner(target);
+    const name = propertyName(target);
+    if (!owner || !name) return;
+    if (!fields.has(owner)) fields.set(owner, new Map());
+    fields.get(owner).set(name, path);
+  });
 
   return {
     ...createModuleLoadVisitors((node, source) => {
@@ -546,6 +711,20 @@ module.exports = {
         ],
       },
       create: directHttpVisitors,
+    },
+    'frontend-capability-owners': {
+      meta: {
+        type: 'problem',
+        schema: [
+          {
+            type: 'object',
+            properties: { basePath: { type: 'string' } },
+            required: ['basePath'],
+            additionalProperties: false,
+          },
+        ],
+      },
+      create: frontendCapabilityVisitors,
     },
     'no-manual-catalog-refresh': {
       meta: { type: 'problem', schema: [] },
