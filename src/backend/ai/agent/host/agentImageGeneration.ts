@@ -5,7 +5,7 @@ import type {
 } from '@/backend/ai/AiService';
 import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { ModelService } from '@/backend/data/services/model';
-import type { CreateInternalEntryInput } from '@/backend/services/file/fileStorage';
+import type { CreateInternalEntryInput } from '@/backend/services/file/storage';
 import {
   AgentProtocolError,
   type AgentImageGeneration,

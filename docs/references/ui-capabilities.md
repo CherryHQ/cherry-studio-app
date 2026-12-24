@@ -162,7 +162,7 @@ rotor motors automatically; see [Hardware-Tiered Interaction Haptics System](./h
 - Use [spacing and radius scales](../../DESIGN.md#shape-and-spacing) for fixed lengths. Percentage
   and viewport bounds can use brackets. Numeric radii allow square (`0`) and pill (`9999`) ends.
   Resolve native styles from classes when a host needs numbers.
-- Use CherryUI for image display. [Preview storage](../../src/backend/services/file/filePreviewStorage.ts)
+- Use CherryUI for image display. [Preview storage](../../src/backend/services/file/preview/index.ts)
   uses Expo's `Image.loadAsync` for bounded decoding. Canvas loaders can use `useImage` and `ImageRef`.
 - [`pnpm ui:check-boundaries`](../../packages/ui/src/scripts/check-platform-boundaries.ts) checks
   platform adapters, package import paths, entry links and the exports recommended in each table.

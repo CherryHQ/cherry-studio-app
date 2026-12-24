@@ -170,7 +170,7 @@ export function createBackend(
     }: typeof import('@/backend/data/services/materializeRemoteModels') = require('@/backend/data/services/materializeRemoteModels');
     const {
       createModelsModule,
-    }: typeof import('@/backend/services/models/createModelsModule') = require('@/backend/services/models/createModelsModule');
+    }: typeof import('@/backend/services/models') = require('@/backend/services/models');
     return createModelsModule({
       ai: {
         listModels: async (input) => {
@@ -214,7 +214,7 @@ export function createBackend(
   const getModelSetup = deferModule(() => {
     const {
       createModelSetupModule,
-    }: typeof import('@/backend/services/models/createModelSetupModule') = require('@/backend/services/models/createModelSetupModule');
+    }: typeof import('@/backend/services/modelSetup') = require('@/backend/services/modelSetup');
     return createModelSetupModule({
       agents: services.agentData,
       store: services.model,
@@ -283,7 +283,7 @@ export function createBackend(
   const getPaintings = deferModule(() => {
     const {
       createPaintingsModule,
-    }: typeof import('@/backend/services/paintings/createPaintingsModule') = require('@/backend/services/paintings/createPaintingsModule');
+    }: typeof import('@/backend/services/paintings') = require('@/backend/services/paintings');
     return createPaintingsModule({
       get scopes() {
         return infrastructure.resourceScopes;
@@ -324,7 +324,7 @@ export function createBackend(
     }: typeof import('@/backend/data/services/providerRegistry') = require('@/backend/data/services/providerRegistry');
     const {
       createProvidersModule,
-    }: typeof import('@/backend/services/providers/createProvidersModule') = require('@/backend/services/providers/createProvidersModule');
+    }: typeof import('@/backend/services/providers') = require('@/backend/services/providers');
     const {
       deleteProviderAvatar,
       getProviderAvatarUri,
@@ -385,7 +385,7 @@ export function createBackend(
     const {
       createUserContentImageStorage,
       STORED_NAME_UUID_FRAGMENT,
-    }: typeof import('@/backend/services/file/userContentImageStorage') = require('@/backend/services/file/userContentImageStorage');
+    }: typeof import('@/backend/services/file/storage/userImages') = require('@/backend/services/file/storage/userImages');
     const {
       USER_AVATAR_IMAGE_CONFIG,
       replaceUserAvatar,
@@ -393,7 +393,7 @@ export function createBackend(
     }: typeof import('@/backend/services/profile/userAvatarStorage') = require('@/backend/services/profile/userAvatarStorage');
     const {
       createProfileModule,
-    }: typeof import('@/backend/services/profile/createProfileModule') = require('@/backend/services/profile/createProfileModule');
+    }: typeof import('@/backend/services/profile') = require('@/backend/services/profile');
     const userContentImages = createUserContentImageStorage(USER_AVATAR_IMAGE_CONFIG);
     return createProfileModule({
       backgrounds: createUserContentImageStorage({
@@ -438,7 +438,7 @@ export function createBackend(
       createCherryinSkillSource,
       createSkillsModule,
       skillStorage,
-    }: typeof import('@/backend/services/skill') = require('@/backend/services/skill');
+    }: typeof import('@/backend/services/skills') = require('@/backend/services/skills');
     const getGithubSkills = deferModule(() => createGithubSkillSource(createGithubSkillClients()));
     const getCherryinClient = deferModule(createCherryinSkillClient);
     const getCherryinSkills = deferModule(() => createCherryinSkillSource(getCherryinClient()));
@@ -599,7 +599,7 @@ export function createBackend(
     const {
       createMiniAppModule,
       MiniAppHostCapabilityRunner,
-    }: typeof import('@/backend/services/miniApp') = require('@/backend/services/miniApp');
+    }: typeof import('@/backend/services/miniApps') = require('@/backend/services/miniApps');
     const {
       createMiniAppHostCapabilityExecutor,
     }: typeof import('@/bootstrap/composition/createMiniAppHostCapabilities') = require('@/bootstrap/composition/createMiniAppHostCapabilities');
@@ -611,7 +611,7 @@ export function createBackend(
     }: typeof import('@/backend/services/paintings/paintingFileStorage') = require('@/backend/services/paintings/paintingFileStorage');
     const {
       fileContent,
-    }: typeof import('@/backend/services/file/fileContent') = require('@/backend/services/file/fileContent');
+    }: typeof import('@/backend/services/file') = require('@/backend/services/file');
     const locale = () => appLanguage(services.preference.readCached('app.language'));
     const hostCapabilities = new MiniAppHostCapabilityRunner(
       createMiniAppHostCapabilityExecutor({

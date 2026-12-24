@@ -13,7 +13,7 @@ import {
   describeManagedTextFailure,
   ManagedTextError,
   takeCodePoints,
-} from '@/backend/services/file/utf8Text';
+} from '@/backend/services/file/text';
 import type { FileEntry, FileEntryId, FileEntryProvenance } from '@/shared/data/types/file';
 import { FileEntryIdSchema, filenameExtension } from '@/shared/data/types/file';
 import type { FilePlacement } from '@/shared/data/types/fileLibrary';

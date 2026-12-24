@@ -8,9 +8,9 @@ import type { PreferenceService } from '@/backend/data/preference';
 import {
   configureFileOcrEngine,
   configureFileOcrLanguage,
-} from '@/backend/services/file/fileTextExtraction';
-import type { JobRuntime } from '@/backend/services/jobs/JobRuntime';
-import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+} from '@/backend/services/file/textExtraction';
+import type { JobRuntime } from '@/backend/services/jobs/runtime';
+import type { WebSearchService } from '@/backend/services/webSearch';
 import { resolveAppLanguage } from '@/shared/utils/languages';
 
 import { createDataServices } from './createDataServices';
@@ -56,7 +56,7 @@ export function createBackendServices(infrastructure: BackendInfrastructure) {
     },
     get fileContent() {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- only file consumers need these modules
-      const files: typeof import('@/backend/services/file/fileContent') = require('@/backend/services/file/fileContent');
+      const files: typeof import('@/backend/services/file') = require('@/backend/services/file');
       return files.fileContent;
     },
     get jobRuntime() {

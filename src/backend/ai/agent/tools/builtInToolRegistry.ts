@@ -1,5 +1,5 @@
 import type { AiUsageAttributionResolver } from '@/backend/ai/AiService';
-import { fileContent } from '@/backend/services/file/fileContent';
+import { fileContent } from '@/backend/services/file';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { VoiceEngineId } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';

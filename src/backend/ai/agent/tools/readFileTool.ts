@@ -10,13 +10,16 @@
 
 import * as z from 'zod';
 
-import type { ParsedAnydocDocument, ParsedDocument } from '@/backend/services/file/documentParser';
-import { getFileOcrEngine, linkFileOcr } from '@/backend/services/file/fileTextExtraction';
 import {
   readAttachmentContent,
   type ReadAttachmentContent,
-} from '@/backend/services/file/readAttachmentContent';
-import { countCodePoints } from '@/backend/services/file/utf8Text';
+} from '@/backend/services/file/attachments/content';
+import { countCodePoints } from '@/backend/services/file/text';
+import { getFileOcrEngine, linkFileOcr } from '@/backend/services/file/textExtraction';
+import type {
+  ParsedAnydocDocument,
+  ParsedDocument,
+} from '@/backend/services/file/textExtraction/parser';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   DEFAULT_DOCUMENT_PARSER_MODE,

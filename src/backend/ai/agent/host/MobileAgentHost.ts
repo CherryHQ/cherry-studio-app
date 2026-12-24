@@ -7,7 +7,7 @@ import {
   ServicePhase,
 } from '@/backend/core/lifecycle';
 import type { BackgroundReplyLifecycle } from '@/backend/services/backgroundReply';
-import type { AgentSkillWorkflow } from '@/backend/services/skill';
+import type { AgentSkillWorkflow } from '@/backend/services/skills';
 import type { AgentEvent, AgentProtocol } from '@/shared/contracts/agent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 

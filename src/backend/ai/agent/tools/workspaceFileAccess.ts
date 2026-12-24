@@ -1,12 +1,12 @@
 import type { File } from 'expo-file-system';
 
 import { fileLibraryService, type FileLibraryService } from '@/backend/data/services/fileLibrary';
-import { fileContent } from '@/backend/services/file/fileContent';
+import { fileContent } from '@/backend/services/file';
 import {
   decodeManagedUtf8,
   describeManagedTextFailure,
   ManagedTextError,
-} from '@/backend/services/file/utf8Text';
+} from '@/backend/services/file/text';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { FileEntryIdSchema, type FileEntry, type FileEntryId } from '@/shared/data/types/file';
 import { fileNameKey } from '@/shared/data/types/fileLibrary';

@@ -12,6 +12,18 @@ suffix.
 
 ## Ownership
 
+Each service has one directory entry. Use the root for its primary workflow and a named
+sub-entry for an independently consumed capability. A registry belongs to the capability that
+dispatches it. In particular:
+
+- `webSearch/providers/registry` binds every provider ID to a driver, including local fetch and
+  the Jina mirror strategy. Protocol modules stay in the web search package.
+- `jobs/definitions` describes payloads. `jobs/registry` binds each declared type to one
+  handler. `jobs/runtime` schedules and recovers persisted work.
+- `modelSetup` coordinates initial model selection using `models` and `providers`.
+- `file` exposes the managed file workflow. Storage, readers, text extraction, metadata,
+  attachments, imports, preview and editing each own separate operations.
+
 - `diagnostics` owns metadata-only bundle inspection, archive creation, system saving and upload.
   It receives request snapshots through a constructor interface; process logging persists only
   warning/error summaries. See [Diagnostics](diagnostics/README.md).

@@ -4,12 +4,12 @@ import {
   MAX_TEXT_ATTACHMENT_CHARACTERS,
 } from '@/shared/utils/fileAttachmentPolicy';
 
-import { parseAnydocDocument } from '../anydocParser';
-import { DocumentTextError } from '../documentText';
-import { ImageTextError } from '../imageText';
-import { prepareFileAttachments } from '../prepareFileAttachments';
+import { prepareFileAttachments } from '../attachments';
+import { DocumentTextError } from '../readers/document';
+import { parseAnydocDocument } from '../readers/document/anydocParser';
+import { ImageTextError } from '../readers/image';
 
-jest.mock('../anydocParser', () => ({
+jest.mock('../readers/document/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));

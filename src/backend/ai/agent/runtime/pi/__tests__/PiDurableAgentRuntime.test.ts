@@ -49,9 +49,9 @@ import {
 } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { HttpError } from '@/backend/services/http';
 import { mapAxiosError } from '@/backend/services/http/mapAxiosError';
+import { WebSearchService } from '@/backend/services/webSearch';
 import { downloadWebPage } from '@/backend/services/webSearch/http/downloadWebPage';
 import { mobileWebSearchTransport } from '@/backend/services/webSearch/transport';
-import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import {
   AgentProtocolError,
   AgentUserAnswersSchema,

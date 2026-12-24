@@ -7,12 +7,8 @@ import {
   writeAiContentText,
 } from '@/shared/utils/aiContentText';
 
-import {
-  completeFileAiContent,
-  readFileAiContent,
-  readSourceAiContent,
-} from '../aiContentMetadata';
-import { imageMetadata } from '../imageMetadata';
+import { completeFileAiContent, readFileAiContent, readSourceAiContent } from '../metadata';
+import { imageMetadata } from '../metadata/imageMetadata';
 
 const mockFiles = new Map<string, Uint8Array>();
 let mockId = 0;

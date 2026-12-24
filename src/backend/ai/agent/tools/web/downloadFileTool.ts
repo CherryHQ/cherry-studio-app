@@ -1,12 +1,12 @@
 import * as z from 'zod';
 
 import { fileEntryService } from '@/backend/data/services/fileEntry';
-import { createInternalEntryWithPreview } from '@/backend/services/file/filePreviewStorage';
 import {
   detectOfficeDownloadFormat,
   OFFICE_DOWNLOAD_MEDIA_TYPES,
-} from '@/backend/services/file/officeDownloadFormat';
-import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/svgDownloadFormat';
+} from '@/backend/services/file/formats/office';
+import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/formats/svg';
+import { createInternalEntryWithPreview } from '@/backend/services/file/preview';
 import { createHttpClient, HttpError, isHttpError, isPublicWebUrl } from '@/backend/services/http';
 import { isDataApiError } from '@/shared/data/api/errors';
 import { filenameExtension, readableFilename } from '@/shared/data/types/file';

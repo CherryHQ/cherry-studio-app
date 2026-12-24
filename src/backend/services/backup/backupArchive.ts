@@ -1,7 +1,7 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { strFromU8 } from 'fflate';
 
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import { extractZipEntries, readZipDirectory } from '@/backend/utils/zipReader';
 import { writeZipFile, type ZipWriteEntry } from '@/backend/utils/zipWriter';
 import { BackupError } from '@/shared/contracts/backup';

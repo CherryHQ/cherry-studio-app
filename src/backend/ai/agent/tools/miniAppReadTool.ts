@@ -5,7 +5,7 @@
 
 import * as z from 'zod';
 
-import { getDefaultMiniAppStore, type MiniAppStore } from '@/backend/services/miniApp';
+import { getDefaultMiniAppStore, type MiniAppStore } from '@/backend/services/miniApps';
 import { mediaTypeForMiniAppAsset, resolveLocalizedText } from '@/shared/miniApp';
 
 import type { RuntimeJsonValue, RuntimeTool, RuntimeToolResult } from '../runtime';

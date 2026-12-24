@@ -1,19 +1,19 @@
 import { fileEntryService } from '@/backend/data/services/fileEntry';
 import {
+  discardNormalizedImage,
+  IMPORTED_IMAGE_MAX_BYTES,
+  normalizeImportedImage,
+} from '@/backend/services/file/importFile/normalization';
+import {
   type ExtractedDocumentText,
   readDocumentUriText,
-} from '@/backend/services/file/documentText';
+} from '@/backend/services/file/readers/document';
+import { readImageUriText } from '@/backend/services/file/readers/image';
 import {
   getInternalFileUri,
   imageUriToDataUrl,
   readFileUriBytes,
-} from '@/backend/services/file/fileStorage';
-import { readImageUriText } from '@/backend/services/file/imageText';
-import {
-  discardNormalizedImage,
-  IMPORTED_IMAGE_MAX_BYTES,
-  normalizeImportedImage,
-} from '@/backend/services/file/importedImageNormalization';
+} from '@/backend/services/file/storage';
 import type {
   DocumentParserMode,
   FileAttachmentFact,

@@ -33,8 +33,8 @@ import {
   providerRegistryService,
   type ProviderRegistryService,
 } from '@/backend/data/services/providerRegistry';
-import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/svgDownloadFormat';
-import { decodeManagedUtf8 } from '@/backend/services/file/utf8Text';
+import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/formats/svg';
+import { decodeManagedUtf8 } from '@/backend/services/file/text';
 import { modelService } from '@/backend/services/providers/modelData';
 import { providerService } from '@/backend/services/providers/providerData';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';

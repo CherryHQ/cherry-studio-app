@@ -36,12 +36,12 @@ import {
   projectRuntimeReasoning,
   providerRegistryService,
 } from '@/backend/data/services/providerRegistry';
+import { fileContent } from '@/backend/services/file';
+import { createDeepseekConnection } from '@/backend/services/providers/deepseekConnection';
 import {
   DeepseekDocumentUnavailableError,
   uploadDeepseekDocument,
-} from '@/backend/services/file/deepseekFiles';
-import { fileContent } from '@/backend/services/file/fileContent';
-import { createDeepseekConnection } from '@/backend/services/providers/deepseekConnection';
+} from '@/backend/services/providers/deepseekFiles';
 import { modelService } from '@/backend/services/providers/modelData';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
 import { providerService } from '@/backend/services/providers/providerData';

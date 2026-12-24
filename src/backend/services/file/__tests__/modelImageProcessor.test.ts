@@ -1,7 +1,7 @@
 import { fromByteArray } from 'base64-js';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
-import { createNativeModelImageProcessor } from '../modelImageProcessor';
+import { createNativeModelImageProcessor } from '../modelImages';
 
 const mockFiles = new Map<string, Uint8Array>();
 const mockCreatedDirs = new Set<string>();

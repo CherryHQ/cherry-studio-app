@@ -5,7 +5,7 @@ import type { AgentService } from '@/backend/data/services/agent';
 import type { AgentToolBindingService } from '@/backend/data/services/agentToolBinding';
 import type { McpServerService } from '@/backend/data/services/mcpServer';
 import type { AgentAvatars } from '@/backend/services/agents/createAgentAvatars';
-import type { fileContent } from '@/backend/services/file/fileContent';
+import type { fileContent } from '@/backend/services/file';
 import { DataApiError, DataApiErrorFactory } from '@/shared/data/api/errors';
 import { agentToolBindingsPath } from '@/shared/data/api/paths';
 import {

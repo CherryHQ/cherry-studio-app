@@ -35,7 +35,7 @@ it already exists. For a user action that crosses layers, start with
 | Built-in authorization attempt and renewal cancellation | `createPluginAuthorizationLifetime` in `src/backend/services/builtInMcp/authorization/pluginAuthorization.ts`; each provider owns its pending state and grant cleanup |
 | Official cloud sign-in, its region and the region's product addresses | Accounts Portal SDK `createCherryAccount`, composed in `bootstrap/profile/installationAccount` and exposed through `AccountRuntime` |
 | Remote MCP edits from settings and Agent tools | `createMcpServerMutations` in `src/backend/services/mcp/mcpServerMutations.ts` coordinates persistence and connection cleanup. OAuth and edits use `publishMcpServerChange` with `mcpServerPaths` from `src/shared/data/api/mcpServerPaths.ts`. |
-| OAuth discovery, registration, code exchange, refresh | MCP SDK functions over `createFetchBridge`, as in `src/backend/services/mcp/McpOAuthRuntime.ts` |
+| OAuth discovery, registration, code exchange, refresh | MCP SDK functions over `createFetchBridge`, as in `src/backend/services/mcp/index.ts` |
 | Google Cloud service-account signing and token exchange | `VertexAuthClient` in `src/backend/services/providers/vertex`, shared by model discovery and the pi-durable model resolver |
 | Vertex service-account field validation | `VertexAuthFieldsSchema` in `src/shared/utils/vertexAuth.ts`, shared by provider settings and backend configuration checks |
 | Non-cryptographic identifiers, journal versions and cache keys | [`fnv1a32` and `fnv1a32HexOfJson`](../../src/shared/utils/fnv1a.ts) preserve existing UTF-16 and JSON fingerprints, including [watermark settings for file exports](../../src/frontend/appShell/fileExport/shareFile.ts) |
@@ -49,7 +49,7 @@ it already exists. For a user action that crosses layers, start with
 | Whether an Agent binding enables a whole MCP server | `enablesMcpServer` in `src/shared/utils/agentMcpBinding.ts` |
 | Audio media-type classification, import-time type inference, and transcription source limits | `src/shared/utils/audioFileTypes.ts` |
 | Image media types, extensions and bounded-header identification | `src/shared/utils/imageFileTypes.ts` |
-| Importing a file into managed storage, including one-time image normalization | `importManagedFile` in `src/backend/services/file/importManagedFile.ts`, used by `fileContent.createInternalEntry` and system share import |
+| Importing a file into managed storage, including one-time image normalization | `importManagedFile` in `src/backend/services/file/importFile/index.ts`, used by `fileContent.createInternalEntry` and system share import |
 | AI file implicit metadata | `src/backend/services/file` metadata capability for actual AI producers; shared fields in `shared/data/types/aiContent.ts`, Markdown/HTML carriers and reading projection in `shared/utils/aiContentText.ts`; programmatic sharing/rendering does not add declarations |
 | Reading and writing ZIP archives | `readZipDirectory`, `extractZipEntries` in `src/backend/utils/zipReader.ts`; `writeZipFile` in `src/backend/utils/zipWriter.ts` |
 | Built-in tool display titles | `BUILT_IN_TOOL_TITLE_KEYS`, `getBuiltInToolTitleKey` in `src/shared/data/types/builtInToolTitles.ts`, read by the transcript and background activity |
@@ -63,10 +63,10 @@ it already exists. For a user action that crosses layers, start with
 | Whether a Provider may send requests without a key | `resolveAuthOptional` in `src/shared/utils/providerAuth.ts` |
 | Provider API key selection and rotation | `ProviderService.resolveApiKey` and `getRotatedApiKey` in `src/backend/data/services/provider/index.ts` |
 | DeepSeek application service connections and finite requests | `src/backend/services/providers/deepseekConnection.ts` and `deepseekHttp.ts`; file/voice/search owners reuse the DeepSeek model Provider's current credentials and address; feature settings belong to their existing pages; see [DeepSeek Services](./deepseek-services.md) |
-| PDF text extraction and on-device PDF/image OCR | `modules/pdf-text-extractor`; `src/backend/services/file/fileTextExtraction.ts` shares extraction and derived disk results across `documentText.ts` and `imageText.ts` readers; `FileModule.observeFileOcr` reports one file's recognition progress |
+| PDF text extraction and on-device PDF/image OCR | `modules/pdf-text-extractor`; `src/backend/services/file/textExtraction/index.ts` shares extraction and derived disk results across `documentText.ts` and `imageText.ts` readers; `FileModule.observeFileOcr` reports one file's recognition progress |
 | App language and its fallback | `APP_LANGUAGES`, `resolveAppLanguage` in `src/shared/utils/languages.ts` |
 | Remote Agent template catalogs and saved content | `useAgentTemplateCatalog` in `src/frontend/data/agentTemplates`; `Backend.agentTemplates` owns region routing, tolerant field reads and disk snapshots; [source policy](../../src/backend/services/agentTemplates/README.md) |
-| Bundled Skill names and offline files | [Cherry Mobile Skills](../../packages/mobile-skills/README.md) owns the catalog and package contents. `src/backend/services/skill` validates and installs them in the active library. |
+| Bundled Skill names and offline files | [Cherry Mobile Skills](../../packages/mobile-skills/README.md) owns the catalog and package contents. `src/backend/services/skills` validates and installs them in the active library. |
 | Text translation | The translation module in `src/backend/services/translation` |
 | Dictation, reading aloud, offline audio-file transcription, and voice engine choice | `Backend.voice`, implemented in `src/backend/services/voice`; see [Voice Input And Speech](./voice.md) |
 | Task-owned iOS continued processing, finite execution and audio fallback | `DurableAgentHost` and `JobRuntime` own execution leases; `KeepAliveCoordinator` carries real progress to `IosBackgroundExecutionSource`, which stops shared protection when the final lease releases; SystemIntegration owns `ContinuedProcessing` and consented `BackgroundAudio`; voice declares speech/capture uses through its existing `audioSession` adapter |

@@ -1,7 +1,7 @@
 import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import { callableCloudModels } from '@/backend/services/cloud/__tests__/_cloudFixtures';
-import { parseAnydocDocument } from '@/backend/services/file/anydocParser';
+import { parseAnydocDocument } from '@/backend/services/file/readers/document/anydocParser';
 import type {
   AgentMessageView,
   AgentSessionView,
@@ -92,7 +92,7 @@ const ACTIVE_CONFIGURATION: RuntimeConversationConfiguration = {
   tools: [],
 };
 
-jest.mock('@/backend/services/file/anydocParser', () => ({
+jest.mock('@/backend/services/file/readers/document/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));

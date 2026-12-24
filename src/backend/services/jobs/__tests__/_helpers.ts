@@ -10,7 +10,7 @@ import type { Database } from '@/backend/data/db/DbService';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
 import { JobService } from '@/backend/data/services/job';
 
-import { JobRuntime, type JobRuntimeOptions } from '../JobRuntime';
+import { JobRuntime, type JobRuntimeOptions } from '../runtime';
 import type { EnqueueOptions, JobHandle, JobHandler } from '../types';
 
 export {
@@ -56,11 +56,7 @@ export async function createTestRuntime(
   return { db, jobService, runtime, scopes };
 }
 
-/**
- * Production `JobRegistry` is empty in this PR (`JobType = never`), so tests
- * enqueue through this cast helper instead of polluting the registry with
- * declaration merging (desktop smoke tests use the same `as never` approach).
- */
+/** Keep synthetic test jobs outside the production handler registry. */
 export function enqueueTest(
   runtime: JobRuntime,
   type: string,

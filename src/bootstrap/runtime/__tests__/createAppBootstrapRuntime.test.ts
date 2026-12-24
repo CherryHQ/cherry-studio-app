@@ -192,10 +192,10 @@ jest.mock('@/backend/data/storage/storagePaths', () => ({
 jest.mock('@/backend/services/backup/restoreStartup', () => ({
   validateRestoringStorage: () => mockValidateRestoringStorage(),
 }));
-jest.mock('@/backend/services/file/filePreviewStorage', () => ({
+jest.mock('@/backend/services/file/preview', () => ({
   resetFilePreviewsForRestore: jest.fn(),
 }));
-jest.mock('@/backend/services/file/fileTextCache', () => ({
+jest.mock('@/backend/services/file/textExtraction/cache', () => ({
   resetFileTextCacheForRestore: jest.fn(),
 }));
 jest.mock('@/backend/data/api/registry', () => ({

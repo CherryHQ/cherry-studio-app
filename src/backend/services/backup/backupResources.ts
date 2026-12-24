@@ -71,7 +71,7 @@ function packagePath(app: BackupInstallation) {
 
 async function validatePackage(app: BackupInstallation, file: File, signal?: AbortSignal) {
   if (file.size !== app.packageSizeBytes) throw new BackupError('invalid');
-  const { inspectMiniAppFileUri, miniAppContentHash } = await import('@/backend/services/miniApp');
+  const { inspectMiniAppFileUri, miniAppContentHash } = await import('@/backend/services/miniApps');
   try {
     const archive = await inspectMiniAppFileUri(file.uri, signal);
     if (

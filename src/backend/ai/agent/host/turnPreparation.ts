@@ -18,7 +18,7 @@ import {
 import type { AutoModelRoutingInput } from '@/backend/ai/agent/autoModel';
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
-import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
+import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skills';
 import {
   AgentProtocolError,
   type AgentErrorView,

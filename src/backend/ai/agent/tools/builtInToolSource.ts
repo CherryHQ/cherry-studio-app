@@ -25,11 +25,11 @@ import {
 } from '@/backend/data/services/agentGlobalSkill';
 import type { ModelService } from '@/backend/data/services/model';
 import { agentService } from '@/backend/services/agents/agentData';
-import { fileContent } from '@/backend/services/file/fileContent';
+import { fileContent } from '@/backend/services/file';
 import { createJsSandbox, type JsSandbox } from '@/backend/services/jsSandbox';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';
 import { devicePermissions } from '@/backend/services/permissions';
-import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import type { WebSearchService } from '@/backend/services/webSearch';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import {
   canRequestDevicePermission,

@@ -18,7 +18,7 @@ authoring tools. Each running document can only use the grants held by its insta
   - `bridgeProtocol.ts`: Frozen `window.cherry` injection script (`app`, `ai`, `storage`, `db`, `voice`, `media`, `host`, `file`,
     `network`, `clipboard`, `notification`, `on`), package-relative `fetch('./...')` bridge shim,
     reload generation guards, and runtime error forwarding.
-- **Backend workflow** (`src/backend/services/miniApp/`):
+- **Backend workflow** (`src/backend/services/miniApps/`):
   - `miniAppArchive.ts`: Reuses shared `zipReader`, `zipWriter`, `sha256`, and
     `isStaticDownloadedSvg` to enforce Desktop archive limits, single wrapper-folder descent, icon
     SHA-256 verification, and static SVG icon safety (`xmlns="http://www.w3.org/2000/svg"`, no

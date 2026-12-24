@@ -67,7 +67,7 @@ text-only models. Painting reference images still require native image input.
 
 ## Reuse and cancellation
 
-`src/backend/services/file/fileTextExtraction.ts` shares PDF/image extraction between concurrent consumers and
+`src/backend/services/file/textExtraction/index.ts` shares PDF/image extraction between concurrent consumers and
 reuses the same derived disk result for attachments, later turns and file tools. Cache keys include
 the managed filename (immutable entry ID), byte size, modification time, extraction-policy version,
 source kind, page ceiling and app language. Availability/authorization and source byte limits are checked before cache access.

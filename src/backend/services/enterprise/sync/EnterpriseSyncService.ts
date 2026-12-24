@@ -26,7 +26,7 @@ import {
   type SkillPackageFiles,
   skillStorage,
   validateSkillPackage,
-} from '@/backend/services/skill';
+} from '@/backend/services/skills';
 import { getActiveProfile } from '@/shared/data/activeProfile';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 

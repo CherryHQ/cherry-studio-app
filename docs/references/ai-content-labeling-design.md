@@ -328,13 +328,13 @@ coverage without becoming a reason to disable existing features.
 ## Related Owners
 
 - [File Model](./data/file-model.md)
-- [File storage and draft rewriting](../../src/backend/services/file/fileStorage.ts)
-- [Source inheritance and upload snapshots](../../src/backend/services/file/fileContent.ts)
+- [File storage and draft rewriting](../../src/backend/services/file/storage/index.ts)
+- [Source inheritance and upload snapshots](../../src/backend/services/file/index.ts)
 - [Workspace file writes](../../src/backend/ai/agent/tools/workspaceFileAccess.ts)
 - [Exact text editing and result snippets](../../src/backend/ai/agent/tools/editFileTool.ts)
 - [Agent image generation](../../src/backend/ai/agent/host/agentImageGeneration.ts)
 - [Image generation tool](../../src/backend/ai/agent/tools/painting/generateImage.ts)
-- [Painting jobs](../../src/backend/services/paintings/tasks/paintingGenerateJobHandler.ts)
+- [Painting jobs](../../src/backend/services/paintings/tasks/generate/index.ts)
 - [Office service](../../src/backend/services/office/README.md)
 - [Document export](../../src/backend/services/documentExport/README.md)
 - [File export and brand composition](../../src/frontend/appShell/fileExport/README.md)

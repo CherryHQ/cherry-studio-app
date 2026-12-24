@@ -1,7 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import type { NetworkRegion } from '@/backend/services/region';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import { VoiceError, type VoiceModelModule, type VoiceModelState } from '@/shared/contracts/voice';

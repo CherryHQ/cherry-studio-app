@@ -20,7 +20,7 @@ const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
   ['src/frontend/utils/probe.ts', "export * from '../../backend/data/services/model';"],
   ['src/frontend/utils/probe.ts', "void import('../../backend/data/services/model');"],
   ['src/frontend/utils/probe.ts', "require('../../backend/data/services/model');"],
-  ['src/backend/data/probe.ts', "import '../services/models/createModelsModule';"],
+  ['src/backend/data/probe.ts', "import '../services/models';"],
   [
     'src/bootstrap/composition/probe.ts',
     "import '@/backend/ai/agent/diagnostics/createDiagnosticAgent';",
@@ -803,12 +803,7 @@ const organizationCases = [
     'no-direct-system-prompt',
     2,
   ],
-  [
-    'src/backend/services/permissions/DevicePermissions.ts',
-    directPrompts,
-    'no-direct-system-prompt',
-    0,
-  ],
+  ['src/backend/services/permissions/index.ts', directPrompts, 'no-direct-system-prompt', 0],
   ['src/frontend/utils/__tests__/fixture.ts', directPrompts, 'no-direct-system-prompt', 0],
   ['src/frontend/utils/probe.test.tsx', directPrompts, 'no-direct-system-prompt', 0],
   ['modules/backup-storage/probe.ts', directPrompts, 'no-direct-system-prompt', 2],

@@ -1,10 +1,10 @@
 import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 
-import { fileContent } from '@/backend/services/file/fileContent';
-import { hashLocalFile } from '@/backend/services/file/fileHash';
-import { getInternalFileUri } from '@/backend/services/file/fileStorage';
-import { prepareEmbeddedImage } from '@/backend/services/file/importedImageNormalization';
+import { fileContent } from '@/backend/services/file';
+import { hashLocalFile } from '@/backend/services/file/hash';
+import { prepareEmbeddedImage } from '@/backend/services/file/importFile/normalization';
+import { getInternalFileUri } from '@/backend/services/file/storage';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { managedFileResolver } from '../resources/managedFileResolver';

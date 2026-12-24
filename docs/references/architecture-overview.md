@@ -89,7 +89,7 @@ that knows when the operation succeeded and whether repeating it is safe.
 | Pair a desktop, sync configuration or open remote chat | [Remote access](./remote-access/README.md) | The desktop owns its conversations. The connection manager shares authenticated sessions after pairing. |
 | Show local, desktop or Team conversations together | [Conversation sources](../../src/frontend/appShell/conversation/README.md) | Each source retains its own commands and persistence. The shared projection supplies display values and available actions. |
 
-For example, [pulling models](../../src/backend/services/models/createModelsModule.ts) produces
+For example, [pulling models](../../src/backend/services/models/index.ts) produces
 a preview. A registry update can arrive while it is visible. On confirmation, `reconcile` resolves
 defaults again before writing and the [frontend](../../src/frontend/data/providers/useProviderModelPull.ts)
 refreshes affected queries. A transport retry cannot perform that reconciliation.

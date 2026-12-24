@@ -2,7 +2,7 @@ import { ImageFormat, Skia } from '@shopify/react-native-skia';
 
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
 
-import { renderEditedImage } from '../renderEditedImage';
+import { renderEditedImage } from '../imageEditing/renderEditedImage';
 
 jest.mock('@shopify/react-native-skia', () => ({
   FilterMode: { Linear: 'linear' },

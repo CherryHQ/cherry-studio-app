@@ -8,7 +8,7 @@ import type { Model } from '@/shared/data/types/model';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { Painting } from '@/shared/data/types/painting';
 
-import { createPaintingsModule, type PaintingsModuleDependencies } from '../createPaintingsModule';
+import { createPaintingsModule, type PaintingsModuleDependencies } from '..';
 
 const modelId = createUniqueModelId('openai', 'image-1');
 const inputFileId = '00000000-0000-4000-8000-000000000001' as FileEntryId;

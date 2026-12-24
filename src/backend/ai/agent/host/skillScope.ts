@@ -14,7 +14,7 @@ import {
   evaluateSkillLimitations,
   formatSkillInstructions,
   type SkillStorage,
-} from '@/backend/services/skill';
+} from '@/backend/services/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { SkillInvocation, SkillLimitations } from '@/shared/data/types/skill';
 

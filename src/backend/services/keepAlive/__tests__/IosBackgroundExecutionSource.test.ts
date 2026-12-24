@@ -4,8 +4,8 @@ import { AppState, type AppStateStatus, Platform } from 'react-native';
 
 import { LoggerService } from '@/shared/core/logger/LoggerService';
 
+import type { KeepAliveTask } from '..';
 import { IosBackgroundExecutionSource } from '../IosBackgroundExecutionSource';
-import type { KeepAliveTask } from '../KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '../KeepAliveInterruptionError';
 
 const mockBegin = jest.fn<Promise<boolean>, [string]>();
