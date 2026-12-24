@@ -28,7 +28,7 @@ HTTP client and ordered multipart fields. Domain services own their own results 
 | Capability | Mobile owner | Selection |
 | --- | --- | --- |
 | External Search/Fetch | `services/webSearch`, existing `@cherrystudio/web-search` | Select DeepSeek on the built-in web tool pages; credentials and address automatically follow the model Provider |
-| OCR | `services/file/deepseekOcr.ts`, existing controlled readers | Select DeepSeek on Plugins → Built-in tools → OCR |
+| OCR | [`src/backend/services/file/textExtraction/deepseekOcr.ts`](../../src/backend/services/file/textExtraction/deepseekOcr.ts), existing controlled readers | Select DeepSeek on Plugins → Built-in tools → OCR |
 | Model document input | Host attachment admission, Pi wire adapter, `services/providers/deepseekFiles/index.ts` | Select DeepSeek on Document parsing and use the DeepSeek Provider's exact `deepseek-flash` model |
 | Dictation/audio transcription | `services/voice/deepseekRecognition.ts` | Select DeepSeek separately for each capability in Voice settings |
 | Read aloud | `services/voice/deepseekSpeech.ts` | Select the DeepSeek speech engine and Stella or Tide |

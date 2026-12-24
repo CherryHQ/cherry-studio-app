@@ -7,7 +7,7 @@ server row edits. A created server returns to that list. External OAuth callback
 
 ## Organization
 
-- `McpServerScreen.tsx` owns the page, laid out like a plugin's: identity and status, directly
+- [`index.tsx`](./index.tsx) owns the page, laid out like a plugin's: identity and status, directly
   editable connection fields with a save footer, and the server's tool switches. Enabling,
   disabling, and deleting live in the header's more menu.
 - `components/` contains the tools section, which keeps each tool to one compact row.

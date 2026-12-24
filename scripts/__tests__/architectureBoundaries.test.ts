@@ -699,6 +699,20 @@ const organizationCases = [
     6,
   ],
   [
+    'src/frontend/components/ProviderConfiguration/hooks/useSignIn.ts',
+    `function start(accounts, id, interaction) {
+       accounts.begin(id);
+       accounts.signIn(id, interaction);
+       accounts.getStatus(id);
+     }
+     function startFromProps(props, id) {
+       props.accounts.begin(id);
+       props.session.begin(id);
+     }`,
+    'frontend-capability-owners',
+    3,
+  ],
+  [
     'src/frontend/features/settings/provider/AccountActions.ts',
     `import { useBackendModule as useApi } from '@/frontend/data';
      const provider = useApi('providers');
@@ -967,6 +981,18 @@ function unrelated(notifications, PermissionsAndroid) {
     "import '..'; import Self = require('..'); export { Foo } from '@/frontend/components/ModelPicker'; void import('../index'); type T = typeof import('..'); require(`..`);",
     'no-self-index',
     6,
+  ],
+  [
+    'packages/ui/src/components/loading/spinner/spinner-control/probe.ts',
+    "import type { SpinnerProps } from '..';",
+    'no-self-index',
+    1,
+  ],
+  [
+    'modules/agent-browser/view/probe.ts',
+    "import { getBrowserDriver } from '..';",
+    'no-self-index',
+    1,
   ],
   [
     'src/frontend/components/ModelPicker/probe.ts',

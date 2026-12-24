@@ -125,8 +125,11 @@ When choosing between `Module`, `Runtime`, `Session`, `Client`, `Adapter`, or `M
 
 ## Automated dependency boundaries
 
-[Oxlint](../../oxlint.config.mts) checks resolved dependencies, imports through a module's own
-index and [inferred table types](./naming-conventions.md). The
+[Oxlint](../../oxlint.config.mts) checks resolved dependencies and [inferred table types](./naming-conventions.md).
+In application code, package sources, native bindings and scripts it also rejects conflicting
+TypeScript entries and imports through the current or an ancestor entry. For example, the
+[file collection](../../packages/ui/src/components/file-browser/file-collection/index.tsx) uses
+its sibling [row](../../packages/ui/src/components/file-browser/row/index.tsx) directly. The
 [boundary plugin](../../scripts/oxlint/plugins/cherry-boundaries.cjs) also checks that deferred
 backend loads use the same module for their type and runtime value. Layer rules still apply.
 

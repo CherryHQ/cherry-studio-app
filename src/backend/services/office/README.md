@@ -1,7 +1,7 @@
 # Office Files
 
 This module generates, inspects, reads and patches Office files in the native QuickJS compute pool.
-The Agent adapters in `ai/agent/tools/officeTools.ts`, `officeEditTools.ts` and `officeScriptTool.ts` own file authorization,
+The Agent adapters in [`office/index.ts`](../../ai/agent/tools/office/index.ts), [`office/edit/index.ts`](../../ai/agent/tools/office/edit/index.ts) and [`office/script/index.ts`](../../ai/agent/tools/office/script/index.ts) own file authorization,
 source hashes, image preparation and managed-file publication. Computations receive validated data
 and read host-chosen input files and write one output file through the sandbox's `__files` port;
 they cannot name paths and have no network port. The existing preview WebView supplies selections.

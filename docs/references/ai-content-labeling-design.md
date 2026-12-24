@@ -79,7 +79,7 @@ credentials after content changes. Preserving an AIGC declaration during managed
 that a C2PA credential remains valid or that a content watermark survives. Record those mechanisms
 separately in output evidence instead of counting them as AIGC metadata coverage.
 
-Implementation owners are `file/aiContentMetadata.ts`, `file/imageMetadata.ts`,
+Implementation owners are [`file/metadata/index.ts`](../../src/backend/services/file/metadata/index.ts), [`file/metadata/imageMetadata.ts`](../../src/backend/services/file/metadata/imageMetadata.ts),
 `shared/utils/aiContentText.ts`, and `office/officeMetadata.ts`. AI operations are explicit in
 Agent and painting producers. Managed-file normalization inspects source metadata before encoding,
 without backfilling records or rewriting historical blobs. XMP, legacy PNG AIGC text, and EXIF

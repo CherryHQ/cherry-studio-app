@@ -3,7 +3,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { useCSSVariable } from 'uniwind';
 
 import { useAmbientMotion } from '../../../../motion-preferences';
-import type { SpinnerControlProps } from './spinner-control.types';
+import type { SpinnerProps } from '../spinner.types';
 
 const dimensions = { default: 24, lg: 32, sm: 16 } as const;
 
@@ -12,7 +12,7 @@ export function SpinnerControl({
   size = 'default',
   style,
   ...props
-}: SpinnerControlProps) {
+}: SpinnerProps) {
   const isAnimating = useAmbientMotion(true);
   const [primary, success, warning, error] = useCSSVariable([
     '--color-primary',

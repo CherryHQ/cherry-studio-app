@@ -1,9 +1,9 @@
 import { useWindowDimensions } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
-import { Typography } from '..';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { Image } from '../../image';
+import { useThemeColor } from '../../utils/use-theme-color';
+import { Image } from '../image';
+import { Typography } from '../typography';
 
 export type MentionIcon = { base64: string; tint: boolean };
 

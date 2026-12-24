@@ -155,7 +155,8 @@ function httpGuidance(file) {
 
 function frontendCapabilityVisitors(context) {
   const file = toPosix(path.relative(context.options[0].basePath, context.filename));
-  const provider = 'src/frontend/features/settings/provider/';
+  const providerSettings = 'src/frontend/features/settings/provider/';
+  const providerConfiguration = 'src/frontend/components/ProviderConfiguration/';
   const picker = file.startsWith('src/frontend/components/ModelPicker/');
   const miniApps = file.startsWith('src/frontend/features/miniApps/');
   const names = new Map();
@@ -203,8 +204,7 @@ function frontendCapabilityVisitors(context) {
       if (
         name === 'useProviderAccount' &&
         file !== 'src/frontend/appShell/account/index.ts' &&
-        file !==
-          'src/frontend/components/ProviderConfiguration/components/ProviderAccountSection/index.tsx'
+        file !== providerConfiguration + 'components/ProviderAccountSection/index.tsx'
       ) {
         report(
           specifier,
@@ -280,12 +280,12 @@ function frontendCapabilityVisitors(context) {
       }
       if (
         name === 'provisionProvider' &&
-        file !== provider + 'detail/hooks/useProviderAutoSync.ts'
+        file !== providerSettings + 'detail/hooks/useProviderAutoSync.ts'
       ) {
         report(node, 'Use useProviderAutoSync for initial provider setup.');
       }
       if (
-        file.startsWith(provider) &&
+        (file.startsWith(providerSettings) || file.startsWith(providerConfiguration)) &&
         (name === 'signIn' || name === 'begin') &&
         (node.object.name === 'accounts' ||
           (node.object.type === 'MemberExpression' && propertyName(node.object) === 'accounts'))
@@ -898,7 +898,7 @@ module.exports = {
             context.report({
               node,
               message:
-                'Import the owning file directly inside this module instead of using its own index.ts or index.tsx.',
+                'Import a sibling or shared implementation directly. Do not import the current or parent module entry.',
             });
           }
         });

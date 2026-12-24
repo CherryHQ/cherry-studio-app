@@ -171,13 +171,13 @@ export type {
   SpotlightCutoutRect,
   SpotlightOverlayProps,
 } from './feature-guide';
-export { FileBrowserRow } from './file-browser-row';
+export { ArchiveList, FileBrowserRow, FileCollection, FileTree } from './file-browser';
 export type {
   FileBrowserRowProps,
   FileChoiceProps,
   FileCollectionEntryProps,
   FileListProps,
-} from './file-browser-row';
+} from './file-browser';
 export { DisclosureChevron, DisclosureContent } from './disclosure';
 export type { DisclosureContentProps } from './disclosure';
 export {
@@ -544,8 +544,6 @@ export { RecordingControl } from './composer/components/recording-control';
 export { useRecordingLevel } from './composer/hooks/use-recording-level';
 export { AttachmentTray } from './composer/components/attachment-tray';
 export { InputQueue } from './composer/components/input-queue';
-export { FileTree } from './file-browser-row/file-tree';
-export { FileCollection } from './file-browser-row/file-collection';
 export { TurnDirectory } from './turn-directory';
 export type { TurnDirectoryProps } from './turn-directory';
 export { useTurnDirectory } from './turn-directory/use-turn-directory';
@@ -586,7 +584,7 @@ export type { TranscriptSelectionControls } from './transcript-list/drag-selecti
 export { ExportPreview } from './export-preview';
 export { SelectionActions } from './selection-actions';
 export type { SelectionActionsProps } from './selection-actions';
-export { ImageSelectionGrid } from './selection-actions/image-selection-grid';
+export { ImageSelectionGrid } from './image-selection-grid';
 export { Gallery } from './gallery';
 export type {
   GalleryCardProps,
@@ -630,8 +628,8 @@ export { ImagePages } from './image-viewport/image-pages';
 export type { ImagePage } from './image-viewport/image-pages';
 export { Citation } from './message-part/components/citation';
 export type { CitationProps } from './message-part/components/citation';
-export { InlineMention } from './typography/inline-mention';
-export type { MentionIcon } from './typography/inline-mention';
+export { InlineMention } from './inline-mention';
+export type { MentionIcon } from './inline-mention';
 export { TranscriptMarker } from './message-part/components/transcript-marker';
 export type { TranscriptMarkerProps } from './message-part/components/transcript-marker';
 export { TaskCard } from './message-part/components/task-card';
@@ -644,7 +642,6 @@ export { DocumentReader } from './document-reader';
 export type { DocumentReaderProps } from './document-reader';
 export { ComposerNotice } from './composer/components/composer-notice';
 export { SessionHistory } from './session-history';
-export { ArchiveList } from './file-browser-row/archive-list';
 export { AvatarTrigger } from './avatar/avatar-trigger';
 export type { AvatarTriggerProps } from './avatar/avatar-trigger';
 export { DisclosurePanel } from './disclosure/disclosure-panel';

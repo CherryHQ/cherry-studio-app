@@ -10,10 +10,10 @@ existing deep module over a new registry or pass-through wrapper. Read
 
 1. Put entities and DTO schemas in `src/shared/data` (`@/shared/data`) when both sides need them;
    the data layer is mobile-owned, so add only what mobile code reads.
-2. Define the endpoint under `src/shared/data/api/schemas` and add it to `apiSchemas.ts`.
+2. Define the endpoint under `src/shared/data/api/schemas` and add it to [`schemas/index.ts`](../../src/shared/data/api/schemas/index.ts).
 3. Implement simple persistence directly in `src/backend/data/services`.
 4. Add an endpoint-family handler under `src/backend/data/api/handlers` and register it in
-   `apiHandlers.ts`.
+   [`registry/index.ts`](../../src/backend/data/api/registry/index.ts).
 5. Call it from the owning frontend hook or page through `useQuery`, `useMutation`, or
    `useInfiniteQuery`.
 6. Add its key factory under `src/frontend/data/queryKeys` when frontend invalidation or direct

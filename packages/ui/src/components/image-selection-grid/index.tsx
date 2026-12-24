@@ -2,12 +2,12 @@ import { FlashList } from '@shopify/flash-list';
 import { memo, type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
-import { SelectionActions, type SelectionActionsProps } from '..';
-import { SideSafeFrame } from '../../../layout/overlay-layer';
-import { layoutSpacing } from '../../../layout/spacing';
-import { useLayoutWidth } from '../../../layout/use-layout-width';
-import { SelectionIndicator } from '../../selection-indicator';
-import { TactilePressable } from '../../tactile-pressable';
+import { SideSafeFrame } from '../../layout/overlay-layer';
+import { layoutSpacing } from '../../layout/spacing';
+import { useLayoutWidth } from '../../layout/use-layout-width';
+import { SelectionActions, type SelectionActionsProps } from '../selection-actions';
+import { SelectionIndicator } from '../selection-indicator';
+import { TactilePressable } from '../tactile-pressable';
 
 type ImageRenderer = (id: string, size: number) => ReactNode;
 

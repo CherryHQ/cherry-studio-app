@@ -12,9 +12,9 @@ Built-in tools. It does not register additional Agent tools.
 
 ## Organization
 
-- `BuiltinToolScreen.tsx` renders either tool: identity, its provider and credentials, and for web
-  search the result count and compression settings.
-- `FileToolScreens.tsx` owns document parsing and OCR settings. AnyDoc remains the document default;
+- [`web/index.tsx`](./web/index.tsx) renders provider identity and credentials for search and URL fetching.
+  Web search also exposes result count and compression settings.
+- [`files/index.tsx`](./files/index.tsx) owns document parsing and OCR settings. AnyDoc remains the document default.
   DeepSeek selects native document input for the DeepSeek Provider's `deepseek-flash`, and cloud
   PDF/Word/PowerPoint text for other models. Other formats retain AnyDoc. The chosen parser travels
   through the managed reader boundary with the operation. OCR independently chooses on-device or

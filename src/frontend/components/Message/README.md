@@ -431,7 +431,7 @@ device acceptance; mocked gesture callbacks cannot establish their timing or nat
 
 ## Organization
 
-- `MessageList.tsx` supplies typed rows, the shared cache adapter, content providers and identity
+- [`MessageList/index.tsx`](./MessageList/index.tsx) supplies typed rows, the shared cache adapter, content providers and identity
   rules to `TranscriptList`. The application chooses the row key, checks revisions and isolates
   render failures. CherryUI measures the viewport, restores a message ID and offset, coordinates
   keyboard and drag interaction, and keeps live content in view while following.

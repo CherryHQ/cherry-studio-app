@@ -65,8 +65,8 @@ frontend and backend cache adapters stay with their respective data owners.
 
 `src/backend/data` is the mobile counterpart of Cherry Desktop's `src/main/data`:
 
-- `CacheService.ts` owns backend memory and loseable persisted cache state.
-- `PreferenceService.ts` owns cached access to SQLite-backed preferences.
+- [`CacheService`](../../../src/backend/data/cache/index.ts) owns backend memory and disposable persisted cache state.
+- [`PreferenceService`](../../../src/backend/data/preference/index.ts) owns cached access to SQLite-backed preferences.
 - `db` owns the connection, schemas, migrations, custom SQL, and seeders.
 - `services` owns entity persistence and data-specific transformations.
 - `fixtures` owns development data consumed by seeders and tests.
