@@ -190,6 +190,12 @@ export class CacheService {
     if (bounded) this.evictTemplateEntries(bounded.keys, bounded.limit);
   }
 
+  memoryKeysWithPrefix<T extends string>(prefix: T) {
+    return Array.from(this.memoryCache.keys()).filter((key): key is `${T}${string}` =>
+      key.startsWith(prefix),
+    );
+  }
+
   private boundedTemplateEntriesFor(key: string) {
     return this.boundedTemplateEntries.find(({ prefix }) => key.startsWith(prefix));
   }
@@ -290,6 +296,10 @@ export class CacheService {
   hasTTLCasual(key: Exclude<string, UseCacheKey>): boolean {
     const entry = this.memoryCache.get(key);
     return entry?.expireAt !== undefined;
+  }
+
+  hasPersistFailure(key: PersistCacheKey) {
+    return this.failedPersistKeys.has(key);
   }
 
   // ============ Persist Cache (KV-store backed, default-relative) ============

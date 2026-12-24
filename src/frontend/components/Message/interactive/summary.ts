@@ -1,18 +1,21 @@
 import { createStore, dataSources, evaluateRoot, isElementNode } from '@openuidev/lang-core';
 
+import { openCardDraft, type CardIdentity } from '@/frontend/data/cardDrafts';
 import { cardComponents, cardDefinitions } from '@/shared/data/types/generativeUI';
-
-import { acceptedEdits, cachedCard, type CardSource } from './inputState';
-import { formatMeasurement, measurementFormatter } from './measurement';
 import {
   canShareValues,
   type Field,
   isTextDraft,
   MAX_PROGRAM_SOURCE_LENGTH,
   readProgram,
-} from './program';
+} from '@/shared/utils/interactive/program';
+import { revisionForBlock } from '@/shared/utils/interactive/revision';
+import { catalog, readValidatedStatic, schema } from '@/shared/utils/interactive/validation';
+import { sha256HexOfText } from '@/shared/utils/sha256';
+
+import { acceptedEdits, cachedCard, type CardSource } from './inputState';
+import { formatMeasurement, measurementFormatter } from './measurement';
 import type { AnswerLabels } from './text';
-import { catalog, readValidatedStatic, schema } from './validation';
 
 export { observeCardInputs } from './inputState';
 
@@ -42,20 +45,46 @@ const join = (...values: unknown[]) => values.map(text).filter(Boolean).join(' Â
 function fieldDisplay(field: Field, value: unknown, labels: AnswerLabels) {
   if (!field.accepts(value)) return '';
   if (typeof value === 'boolean') return value ? labels.on : labels.off;
-  if (Array.isArray(value)) return value.map((i) => field.options?.[i]).join(', ');
+  if (Array.isArray(value))
+    return value
+      .map((i) =>
+        typeof i === 'number' ? field.options?.[i] : String(i.id) + ' = ' + String(i.amount),
+      )
+      .join(', ');
   if (typeof value === 'number') return field.options?.[value] ?? String(value);
-  return field.inspection ? value : '';
+  return isTextDraft(field) ? '' : value;
 }
 
-// Copy, share and a deliberate quote use the same accepted inputs as the
-// renderer. Evaluation is read-only. It has neither tools nor an action host.
-export function summarizeCard(card: CardSource, labels: AnswerLabels) {
+// External exports use only the confirmed definition. Reading a local summary
+// never needs the protected text store, tools or an action host.
+export function summarizeCard(
+  card: CardSource,
+  labels: AnswerLabels,
+  identity?: CardIdentity,
+  publicOnly = false,
+) {
   try {
-    const cached = cachedCard(card);
-    const validated = readValidatedStatic(cached?.content ?? card.source);
+    const snapshot = publicOnly ? undefined : cachedCard(card);
+    const cached =
+      identity && snapshot?.owner && snapshot.owner.partId !== identity.partId
+        ? undefined
+        : snapshot;
+    const version =
+      identity?.revision &&
+      revisionForBlock(identity.revision, { ...identity, digest: sha256HexOfText(card.source) });
+    const content =
+      version?.content ??
+      (identity?.revision === undefined ? cached?.content : undefined) ??
+      card.source;
+    const validated = readValidatedStatic(content);
     if (!validated) return;
     const { program, result } = validated;
-    const initialState = acceptedEdits(program.fields, result.stateDeclarations, cached?.state);
+    const local =
+      cached?.state ??
+      (!publicOnly && identity
+        ? openCardDraft(identity, content, program.fields, undefined, false).values
+        : undefined);
+    const initialState = acceptedEdits(program.fields, result.stateDeclarations, local);
     const fields = new Map(program.fields.map((f) => [f.label, f]));
     const privateKeys = new Set(program.fields.filter(isTextDraft).map((f) => f.key));
     const store = createStore();

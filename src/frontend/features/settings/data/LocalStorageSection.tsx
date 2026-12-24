@@ -18,6 +18,8 @@ import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { removeCardDrafts } from '@/frontend/data/cardDrafts';
+import { usePersistCache } from '@/frontend/data/hooks/useCache';
 import {
   STORAGE_CATEGORY_IDS,
   type StorageCategoryBreakdown,
@@ -85,6 +87,8 @@ export function LocalStorageSection({
   const storage = useBackendModule('storage');
   const queryClient = useQueryClient();
   const [clearingCache, setClearingCache] = useState(false);
+  const [cardDrafts] = usePersistCache('chat.card_drafts_v1');
+  const hasDrafts = Object.keys(cardDrafts).length > 0;
 
   const {
     data: breakdown,
@@ -156,10 +160,11 @@ export function LocalStorageSection({
     try {
       await queryClient.cancelQueries({ queryKey: LOCAL_STORAGE_BREAKDOWN_KEY });
       const result = await storage.clearTempCache();
+      const cleared = !hasDrafts || removeCardDrafts();
       await queryClient.invalidateQueries({ queryKey: LOCAL_STORAGE_BREAKDOWN_KEY });
       const size = formatBytes(result.reclaimedBytes);
       const skippedBusy = result.skippedBusyEntries > 0;
-      if (result.failedEntries > 0 || result.skippedBoundaryViolations > 0) {
+      if (!cleared || result.failedEntries > 0 || result.skippedBoundaryViolations > 0) {
         toast.show({
           label: t(
             skippedBusy
@@ -174,7 +179,7 @@ export function LocalStorageSection({
           label: t('settings.data.localStorage.clearCachePartial', { size }),
           variant: 'default',
         });
-      } else if (result.removedEntries > 0) {
+      } else if (result.removedEntries > 0 || hasDrafts) {
         triggerHaptic('success');
         toast.show({
           label: t('settings.data.localStorage.clearCacheReclaimed', { size }),
@@ -205,7 +210,12 @@ export function LocalStorageSection({
   const confirmClearCache = () => {
     alert.confirm({
       confirmLabel: t('settings.data.localStorage.clearCacheConfirm'),
-      description: t('settings.data.localStorage.clearCacheConfirmDescription'),
+      description: [
+        t('settings.data.localStorage.clearCacheConfirmDescription'),
+        hasDrafts ? t('settings.data.localStorage.clearCacheConfirmDrafts') : undefined,
+      ]
+        .filter(Boolean)
+        .join('\n'),
       role: 'destructive',
       title: t('settings.data.localStorage.clearCacheConfirmTitle'),
       onConfirm: () => void handleClearCache(),
@@ -243,7 +253,7 @@ export function LocalStorageSection({
       ))}
 
       <Section.Item
-        disabled={disabled || clearingCache || isLoading || tempCacheBytes <= 0}
+        disabled={disabled || clearingCache || isLoading || (tempCacheBytes <= 0 && !hasDrafts)}
         label={t('settings.data.localStorage.clearCache')}
         leading={
           <Badge.Slot>

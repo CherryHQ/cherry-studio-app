@@ -1,6 +1,7 @@
+import { readProgram } from '@/shared/utils/interactive/program';
+
 import { inputState } from '../inputState';
 import { formatMeasurement } from '../measurement';
-import { readProgram } from '../program';
 import { summarizeCard } from '../summary';
 import { cardScope, hasInteractiveAnswer, projectAnswer, projectTranscriptParts } from '../text';
 
@@ -26,7 +27,7 @@ test('prose, nested examples and stray mentions do not offer an interactive acti
   expect(hasInteractiveAnswer([textPart(fence)])).toBe(true);
 });
 
-test('copy, quotation and export read the same scoped values across two inline regions', () => {
+test('copy and quotation use scoped choices while export uses public defaults', () => {
   const prose =
     'Start\n\n' + fence + '\nMiddle\n\n' + fence + '\nSee [notes][1].\n\n[1]: https://example.org';
   const parts = [{ type: 'reasoning', text: 'Internal' } as const, textPart(prose)];
@@ -48,7 +49,8 @@ test('copy, quotation and export read the same scoped values across two inline r
   const saved = { id: 'final-id', type: 'text', state: 'done', text: prose } as const;
   const result = projectTranscriptParts([thought, saved], 'answer', context);
   expect(result[0]).toBe(thought);
-  expect(result[1].text).toContain('630');
+  expect(result[1].text).not.toContain('630');
+  expect(result[1].text).toContain('270');
   expect(result[1].text).not.toContain('openui-lang');
   expect(saved.text).toBe(prose);
   inputs.save({ $days: 5 });

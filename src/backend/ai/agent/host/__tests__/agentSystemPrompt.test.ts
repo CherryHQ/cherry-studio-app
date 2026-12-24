@@ -552,7 +552,9 @@ test('interactive guidance stays within the native catalog and makes follow-ups 
     const parameters = Object.entries(props.shape).map(([key, param]) =>
       param.isOptional() ? key + '?' : key,
     );
-    expect(generativeUIPrompt).toContain(`\n${name}(${parameters.join(',')}) — ${description}`);
+    const line = generativeUIPrompt.split('\n').find((row) => row.startsWith(name + '('));
+    expect(line).toContain(') — ' + description);
+    for (const argument of parameters) expect(line).toContain(argument);
   }
   for (const source of [
     cardExamples.comparisonTrend,
@@ -564,6 +566,9 @@ test('interactive guidance stays within the native catalog and makes follow-ups 
   }
   expect(generativeUIPrompt).not.toContain(cardExamples.trend);
   expect(generativeUIPrompt).toContain('No automatic submit');
+  expect(generativeUIPrompt).toContain('DateRange(label: string, value: $binding<string>)');
+  expect(generativeUIPrompt).toContain('Only visible fields');
+  expect(generativeUIPrompt).toContain('explicitly quoted card');
   expect(generativeUIPrompt).not.toMatch(
     /FormControl\(|SelectItem\(|Confirm and continue|create_tool/,
   );

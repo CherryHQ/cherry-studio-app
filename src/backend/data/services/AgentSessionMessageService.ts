@@ -115,6 +115,25 @@ function toSessionRow(row: TranscriptSqlRow): AgentSessionViewRow {
   };
 }
 
+async function recoverCards(
+  sqlite: SQLiteDatabase,
+  items: AgentMessageView[],
+  signal?: AbortSignal,
+) {
+  if (
+    !items.some(
+      (item) =>
+        item.cardRevision === undefined &&
+        item.parts.some((part) => part.type === 'text' && /openui-lang/i.test(part.text)),
+    )
+  )
+    return;
+  const { recoverCardRevisions } =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- avoid loading the OpenUI parser on ordinary reads
+    require('./utils/cardRevisions') as typeof import('./utils/cardRevisions');
+  await recoverCardRevisions(sqlite, items, signal);
+}
+
 /** Durable transcript reads and message-owned reading aids. */
 export class AgentSessionMessageService {
   // Drizzle's expo-sqlite driver runs reads synchronously on the JS thread; all
@@ -553,6 +572,7 @@ export class AgentSessionMessageService {
       FULL_MESSAGE_PARTS,
       signal,
     );
+    await recoverCards(sqlite, messages, signal);
     const byId = new Map(messages.map((message) => [message.id, message]));
     return rows.map((row) => ({
       session: toSessionRow(row),
@@ -748,6 +768,7 @@ export class AgentSessionMessageService {
     signal?: AbortSignal,
   ): Promise<AgentMessageView[]> {
     if (!items.length) return items;
+    await recoverCards(sqlite, items, signal);
     const parents = [...new Set(items.flatMap((item) => (item.parentId ? [item.parentId] : [])))];
     const hasRoot = items.some((item) => item.parentId === null);
     // Parent ids already belong to this Session; a Session filter beside them lets SQLite pick

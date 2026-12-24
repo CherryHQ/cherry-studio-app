@@ -9,7 +9,16 @@ import {
   useIsStreaming,
   useTriggerAction,
 } from '@openuidev/react-lang';
-import { createContext, type ReactNode, use, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -32,6 +41,9 @@ function plainLabel(value: string) {
 }
 
 export type CardHost = {
+  confirmed?: boolean;
+  identity?: import('@/frontend/data/cardDrafts').CardIdentity;
+  edit?: (source: string, title: string) => void;
   photo?: (index: number, caption: string, marks: PhotoMarker[]) => ReactNode;
   source?: (id: string, note: string) => ReactNode;
   previous?: () => CardSource | undefined;
@@ -45,6 +57,8 @@ export type CardHost = {
 type Submission = { text: string; status: 'sending' | 'sent' | 'failed' };
 type Actions = {
   fields: Field[];
+  active?: ReadonlySet<string>;
+  mount?: (label: string) => () => void;
   enabled: boolean;
   media?: Pick<CardHost, 'photo' | 'source'>;
   result?: Submission;
@@ -52,6 +66,11 @@ type Actions = {
 };
 
 export const CardActions = createContext<Actions>({ fields: [], enabled: false });
+
+export function useActiveField(label: string) {
+  const { mount } = use(CardActions);
+  useLayoutEffect(() => mount?.(label), [mount, label]);
+}
 
 function contextText(value: unknown) {
   if (value == null) return '';
@@ -71,7 +90,12 @@ function useSubmissionText() {
         if (typeof value === 'boolean')
           display = t(value ? 'chat.interactive.on' : 'chat.interactive.off');
         else if (Array.isArray(value))
-          display = value.map((i) => choices?.[i]).join(', ') || t('chat.interactive.empty');
+          display =
+            value
+              .map((i) =>
+                typeof i === 'number' ? choices?.[i] : String(i.id) + ' = ' + String(i.amount),
+              )
+              .join(', ') || t('chat.interactive.empty');
         else if (typeof value === 'string') display = plainLabel(value);
         else display = choices?.[value] ?? String(value);
         return `• ${plainLabel(label)} = ${display}`;
@@ -85,7 +109,16 @@ export function useCardActions(fields: Field[], host: CardHost | undefined, enab
   const continuation = use(ChatContinuationContext);
   const inFlight = useRef(false);
   const [result, setResult] = useState<Submission>();
-  const submissionText = useSubmissionText();
+  const [active, setActive] = useState<ReadonlySet<string>>(new Set());
+  const mount = useCallback((label: string) => {
+    setActive((previous) => new Set(previous).add(label));
+    return () =>
+      setActive((previous) => {
+        const next = new Set(previous);
+        next.delete(label);
+        return next;
+      });
+  }, []);
   const available = enabled && !!continuation && !continuation.busy;
   const submit = useCommittedCallback((text: string) => {
     if (!available || !continuation || inFlight.current) return;
@@ -110,18 +143,19 @@ export function useCardActions(fields: Field[], host: CardHost | undefined, enab
       if (typeof url === 'string' && /^https:\/\//i.test(url)) host?.open(url);
       return;
     }
-    if (event.type !== 'continue_conversation') return;
-    const text = submissionText(
-      fields,
-      (key) => event.formState?.[key],
-      event.humanFriendlyMessage,
-      event.params.context,
-    );
-    if (text) submit(text);
+    // Continuations use the exact displayed preview, never a later form snapshot.
   });
   const value = useMemo(
-    () => ({ fields, enabled: available, result, submit, media: enabled ? host : undefined }),
-    [available, enabled, fields, host, result, submit],
+    () => ({
+      fields,
+      active,
+      mount,
+      enabled: available,
+      result,
+      submit,
+      media: enabled ? host : undefined,
+    }),
+    [available, enabled, fields, host, result, submit, active, mount],
   );
   return { onAction, value };
 }
@@ -182,7 +216,7 @@ function ActionButton({
   const streaming = useIsStreaming();
   const trigger = useTriggerAction();
   const getValue = useGetFieldValue();
-  const { fields, enabled, result } = use(CardActions);
+  const { fields, active, enabled, result, submit } = use(CardActions);
   const locked = useRef(false);
   const [running, setRunning] = useState(false);
   const submissionText = useSubmissionText();
@@ -197,9 +231,14 @@ function ActionButton({
   const intent = outbound[0];
   const continuation = intent?.type === 'continue_conversation' ? intent : undefined;
   const request = continuation?.message ?? (plan ? undefined : label);
-  const context = continuation?.context;
+  const visible = fields.filter((field) => !field.inspection && active?.has(field.label));
+  // A context expression can refer to a now-hidden field. Omit the whole
+  // expression in that case rather than attempting to redact derived strings.
+  const context = fields.some((field) => field.inspection || !active?.has(field.label))
+    ? undefined
+    : continuation?.context;
   const text =
-    request && submissionText(fields, (key) => getValue(undefined, key), request, context);
+    request && submissionText(visible, (key) => getValue(undefined, key), request, context);
   const sent = !!text && text === result?.text && result.status === 'sent';
   const failed = !!text && text === result?.text && result.status === 'failed';
   const submitting = !!request || intent?.type === 'run';
@@ -226,7 +265,13 @@ function ActionButton({
     locked.current = true;
     setRunning(true);
     try {
-      await trigger(request ?? label, undefined, plan);
+      if (text) {
+        if (plan) {
+          const steps = plan.steps.filter((step) => step.type !== 'continue_conversation');
+          if (steps.length) await trigger(label, undefined, { ...plan, steps });
+        }
+        submit?.(text);
+      } else await trigger(label, undefined, plan);
     } finally {
       locked.current = false;
       setRunning(false);
@@ -234,7 +279,11 @@ function ActionButton({
   }
   return (
     <>
-      {detail ? <Typography.Description>{detail}</Typography.Description> : null}
+      {text && text !== caption ? (
+        <Typography.Description>{text}</Typography.Description>
+      ) : detail ? (
+        <Typography.Description>{detail}</Typography.Description>
+      ) : null}
       {failed ? (
         <Typography.Description>{t('chat.input.sendFailed')}</Typography.Description>
       ) : null}

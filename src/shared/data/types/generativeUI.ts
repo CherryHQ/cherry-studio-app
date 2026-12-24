@@ -61,7 +61,19 @@ const title = z.string();
 const label = z.string();
 const numeric = () =>
   z.object({ label, value: reactive(z.number()), min: z.number(), max: z.number() });
-const choice = () => z.object({ label, value: reactive(z.number()), options: z.array(z.string()) });
+const choices = { options: z.array(z.string()), keys: z.array(z.string()).optional() };
+const choice = () => z.object({ label, value: reactive(z.number()), ...choices });
+export const budgetRows = z
+  .array(
+    z.strictObject({
+      id: z.int().min(1).max(1_000_000),
+      amount: z.int().min(0).max(1_000_000),
+    }),
+  )
+  .max(8)
+  .refine((rows) => new Set(rows.map((row) => row.id)).size === rows.length);
+export type BudgetRow = z.infer<typeof budgetRows>[number];
+export type CardInputValue = number | boolean | string | number[] | BudgetRow[];
 const chart = () => z.object({ title, labels: z.array(value), values: z.array(z.number()) });
 
 // Sharing is an explicit property of every component. A new view must opt in
@@ -230,7 +242,18 @@ export const cardComponents = {
           maxLength: z.int().min(1).max(512).optional(),
         })
         .optional(),
+      multiline: z.boolean().optional(),
     }),
+  },
+  DateRange: {
+    summary: 'field',
+    description: 'Local calendar dates, YYYY-MM-DD/YYYY-MM-DD or empty',
+    props: z.object({ label, value: reactive(z.string()) }),
+  },
+  BudgetRows: {
+    summary: 'field',
+    description: 'Editable budget with stable numeric IDs and whole amounts, up to eight rows',
+    props: z.object({ label, value: reactive(budgetRows) }),
   },
   Switch: {
     summary: 'field',
@@ -247,11 +270,11 @@ export const cardComponents = {
   CheckboxGroup: {
     summary: 'field',
     description: 'Array of zero-based option indices',
-    props: z.object({ label, value: reactive(z.array(z.number())), options: z.array(z.string()) }),
+    props: z.object({ label, value: reactive(z.array(z.number())), ...choices }),
   },
   Button: {
     summary: 'omit',
-    description: 'A tap without an action sends the label and all inputs to the assistant.',
+    description: 'A tap without an action sends the label and visible inputs to the assistant.',
     props: z.object({
       label,
       action: action().optional(),

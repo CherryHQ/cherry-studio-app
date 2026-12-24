@@ -155,8 +155,22 @@ const AnswerCard = memo(function AnswerCard({
     if (!sessionId || !messageId || !parts) return;
     const labels = answerLabels(t, i18n.resolvedLanguage ?? i18n.language);
     if (isRunning) labels.incomplete = t('chat.interactive.loading');
-    return observeAnswerPreview(parts, messageId, { sessionId, labels });
-  }, [i18n, isRunning, messageId, parts, sessionId, t]);
+    return observeAnswerPreview(parts, messageId, {
+      sessionId,
+      labels,
+      partKeys: answer?.data.partKeys,
+      cardRevision: answer?.data.cardRevision,
+    });
+  }, [
+    i18n,
+    isRunning,
+    messageId,
+    parts,
+    sessionId,
+    t,
+    answer?.data.partKeys,
+    answer?.data.cardRevision,
+  ]);
   const projected = useSyncExternalStore<typeof parts>(
     store?.subscribe ?? noSubscription,
     store?.getSnapshot ?? noPreview,

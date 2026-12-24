@@ -1,5 +1,6 @@
 import { v7 as uuidv7 } from 'uuid';
 
+import { removeCardDrafts } from '@/frontend/data/cardDrafts';
 import type { AgentProtocol } from '@/shared/contracts/agent';
 import type {
   AgentSessionEntity,
@@ -219,7 +220,10 @@ export function createLocalConversationSource(input: {
           assertSource,
           onChanged: (id, action) => {
             const meta = sessionMeta.get(id);
-            if (action === 'remove') sessionMeta.delete(id);
+            if (action === 'remove') {
+              sessionMeta.delete(id);
+              removeCardDrafts(id);
+            }
             const scopedAgent =
               meta && (action === 'rename' || !meta.hasChildren)
                 ? refs.issue<AgentRef>('agent', meta.agentId)

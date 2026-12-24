@@ -61,7 +61,8 @@ export type UseCacheSchema = {
   // Only a partial answer needs its merged content while the original is offscreen.
   'chat.interactive_inputs.${cardId}': {
     content?: string;
-    state: Record<string, number | boolean | number[] | string>;
+    owner?: { sessionId: string; messageId: string; partId: string };
+    state: Record<string, import('../types/generativeUI').CardInputValue>;
   } | null;
   // Completion acknowledged by opening the Session, scoped to this app process.
   'chat.last_seen_turn.${sessionId}': string | null;
@@ -108,7 +109,18 @@ export type ChatArtifactsHandleDock = Readonly<{ side: 'left' | 'right'; yRatio:
  * JSON-serializable (no Date/Map/Set/undefined) and defaults must not be
  * `undefined` — the backing store round-trips every value through JSON.
  */
+export type CardDraftRecord = {
+  sessionId: string;
+  messageId: string;
+  digest: string;
+  values: Record<string, import('../types/generativeUI').CardInputValue>;
+  optionKeys?: Record<string, string[]>;
+  privateRef?: string;
+  memoryOnly?: boolean;
+  dropped?: boolean;
+};
 export type PersistCacheSchema = {
+  'chat.card_drafts_v1': Record<string, CardDraftRecord>;
   'chat.artifacts_handle_dock': ChatArtifactsHandleDock;
   /** Origin of the last sign-in attempt, retained for cold and duplicate callback delivery. */
   'account.sign_in.return_to': string | null;
@@ -137,6 +149,7 @@ export type PersistCacheSchema = {
 };
 
 export const DefaultPersistCache: PersistCacheSchema = {
+  'chat.card_drafts_v1': {},
   'chat.artifacts_handle_dock': null,
   'account.sign_in.return_to': null,
   'cloud.model_login_return': null,

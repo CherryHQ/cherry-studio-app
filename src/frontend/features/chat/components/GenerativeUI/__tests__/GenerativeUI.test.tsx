@@ -25,6 +25,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
     Trigger: 'Trigger',
     Content: 'Content',
   }),
+  DateRangePicker: 'DateRangePicker',
   Drawing: 'Drawing',
   Analytics: { Columns: 'Columns', Value: 'Value', Table: 'Table' },
   CapacityMeter: { Arc: 'Arc' },
@@ -692,8 +693,9 @@ done = $page == 1 ? Button("Recommend", @ToAssistant("Recommend", {days: $days})
   await press('Next');
   await press('Recommend');
   expect(send).toHaveBeenCalledTimes(1);
-  expect(send).toHaveBeenCalledWith(expect.stringContaining('Days = 4'));
-  expect(send).toHaveBeenCalledWith(expect.stringContaining('{"days":4}'));
+  // The last page displays a derived metric. The previous field and its
+  // context expression are both outside the submitted branch.
+  expect(send).toHaveBeenCalledWith('Recommend');
 });
 
 test('uses OpenUI validation on text before a continuation', async () => {
@@ -1480,4 +1482,33 @@ test.each([
   'Diagram("Order",$x,["Mon","Tue"],["a"])',
 ])('rejects ambiguous or mismatched records before rendering %s', (element) => {
   expect(readProgram('root = Card("",[entry])\n$x = "Mon"\nentry = ' + element)).toBeNull();
+});
+
+test('the preview and continuation both exclude a hidden multiline draft', async () => {
+  const { root, press } = await interactive(`root = Card("",[toggle,note,go])
+$show = true
+$note = ""
+toggle = Switch("Include note",$show)
+note = $show ? TextField("Note",$note,{},true) : null
+go = Button("Send",@ToAssistant("Send",{note:$note}))`);
+  expect(root.findByType('Input').props.multiline).toBe(true);
+  act(() => root.findByType('Input').props.onChangeText('Private draft'));
+  act(() => root.findByType('Switch').props.onValueChange(false));
+  const preview = 'Send\n• Include note = chat.interactive.off';
+  expect(root.findAllByType('Description').some((item) => item.props.children === preview)).toBe(
+    true,
+  );
+  await press('Send');
+  expect(send).toHaveBeenCalledWith(preview);
+});
+
+test('choice search retains the original option index', async () => {
+  const { root, press } = await interactive(`root = Card("",[options,Button("Choose")])
+$items = []
+options = CheckboxGroup("Extras",$items,["Tea","Water","Lunch","Coffee"],["t","w","l","c"])`);
+  act(() => root.findByType('Input').props.onChangeText('cof'));
+  expect(root.findByType('Option').props.index).toBe(3);
+  act(() => root.findByType('Option').props.onPress());
+  await press('Choose');
+  expect(send).toHaveBeenCalledWith('Choose\n• Extras = Coffee');
 });

@@ -16,7 +16,13 @@ export type AnswerLabels = {
   off: string;
   incomplete: string;
 };
-export type AnswerContext = { sessionId: string; labels: AnswerLabels };
+export type AnswerContext = {
+  sessionId: string;
+  labels: AnswerLabels;
+  partKeys?: readonly string[];
+  cardRevision?: import('@/shared/data/types/cardRevision').SavedCardRevision | null;
+  publicOnly?: boolean;
+};
 
 export function answerLabels(t: TFunction, locale: string): AnswerLabels {
   return {
@@ -126,9 +132,23 @@ function projectBlocks(
       .map((block) => {
         if (block.kind === 'markdown') return block.markdown;
         const scope = cardScope(context.sessionId, messageId, partKey, block.key);
+        const partId = context.partKeys?.[index];
         const answer = block.pending
           ? undefined
-          : summaries().summarizeCard({ scope, source: block.source }, context.labels);
+          : summaries().summarizeCard(
+              { scope, source: block.source },
+              context.labels,
+              partId
+                ? {
+                    sessionId: context.sessionId,
+                    messageId,
+                    partId,
+                    blockKey: block.key,
+                    revision: context.cardRevision,
+                  }
+                : undefined,
+              context.publicOnly,
+            );
         if (answer) results.push(answer);
         const summary = answer ?? interruptedSummary(block.source, context.labels.incomplete);
         const content =
@@ -158,7 +178,12 @@ export function projectTranscriptParts<T extends TranscriptPart>(
   const display = toAgentMessageDisplayParts(
     records.filter((part) => part.type !== 'tool-summary' && part.type !== 'prepared-file'),
   );
-  const { replacements } = projectAnswer(display.parts ?? [], messageId, context, 'markdown');
+  const { replacements } = projectAnswer(
+    display.parts ?? [],
+    messageId,
+    { ...context, partKeys: display.partKeys, publicOnly: true },
+    'markdown',
+  );
   return parts.map((part) => {
     if (part.type !== 'text') return part;
     const text = replacements.get(display.partKeys?.indexOf(part.id) ?? -1);

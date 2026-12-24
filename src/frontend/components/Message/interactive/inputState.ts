@@ -1,7 +1,7 @@
 import { cacheService, type CacheService } from '@/frontend/data/CacheService';
+import { openCardDraft, trackCardWrite, type CardIdentity } from '@/frontend/data/cardDrafts';
+import type { Field, FieldValue } from '@/shared/utils/interactive/program';
 import { sha256HexOfText } from '@/shared/utils/sha256';
-
-import type { Field, FieldValue } from './program';
 
 type Cache = Pick<CacheService, 'get' | 'set' | 'delete'>;
 export type CardSource = { scope: string; source: string };
@@ -69,30 +69,112 @@ export function inputState(
   fields: Field[],
   {
     cache = cacheService,
+    identity,
     revision,
     defaults = {},
   }: {
-    cache?: Cache;
+    cache?: CacheService;
+    identity?: CardIdentity;
     revision?: CardRevision;
     defaults?: Record<string, unknown>;
   } = {},
 ) {
   const id = key({ scope, source: revision?.patch ?? source });
   const cached = cache.get(id);
-  const initialState = acceptedEdits(fields, defaults, cached?.state ?? revision?.inherited);
-  function save(snapshot: Record<string, unknown>) {
-    const state = acceptedEdits(fields, defaults, snapshot);
-    if (revision) cache.set(id, { content: source, state });
-    else if (Object.keys(state).length) cache.set(id, { state });
+  const device = identity ? openCardDraft(identity, source, fields, cache) : undefined;
+  const samePart = !identity || !cached?.owner || cached.owner.partId === identity.partId;
+  const hot =
+    cached && samePart && (!revision || cached.content === source) ? cached.state : undefined;
+  const initialState = acceptedEdits(
+    fields,
+    defaults,
+    hot ?? device?.values ?? revision?.inherited,
+  );
+  let last = initialState;
+  const pending = new Set<string>();
+  const owner = identity
+    ? { sessionId: identity.sessionId, messageId: identity.messageId, partId: identity.partId }
+    : undefined;
+  let textChanged: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let notify: ((ok: boolean) => void) | undefined;
+  let untrack: (() => void) | undefined;
+  function unschedule() {
+    clearTimeout(timer);
+    untrack?.();
+    untrack = undefined;
+  }
+  function cancel() {
+    unschedule();
+    pending.clear();
+  }
+  function flush() {
+    unschedule();
+    if (!device || !pending.size) return;
+    const ok = device.write(last, 'auto', pending);
+    if (ok) pending.clear();
+    notify?.(ok);
+  }
+  function remember(state: Record<string, FieldValue>) {
+    if (revision) cache.set(id, { content: source, state, owner });
+    else if (Object.keys(state).length) cache.set(id, { state, owner });
     else cache.delete(id);
   }
+  function save(snapshot: Record<string, unknown>) {
+    const state = acceptedEdits(fields, defaults, snapshot);
+    remember(state);
+    if (device) {
+      let immediate = false;
+      for (const field of fields) {
+        if (
+          field.inspection ||
+          JSON.stringify(state[field.key]) === JSON.stringify(last[field.key])
+        )
+          continue;
+        if (field.control === 'TextField') {
+          textChanged?.();
+          continue;
+        }
+        pending.add(field.key);
+        if (field.control !== 'Slider') immediate = true;
+      }
+      last = state;
+      if (immediate) flush();
+      else if (pending.size) {
+        clearTimeout(timer);
+        if (identity && !untrack) untrack = trackCardWrite({ identity, cache, flush, cancel });
+        timer = setTimeout(flush, 180);
+      }
+    }
+  }
+  let initialized = false;
   return {
     initialState,
     save,
+    flush,
+    device,
+    listen(callback?: (ok: boolean) => void, changed?: () => void) {
+      notify = callback;
+      textChanged = changed;
+    },
+    change(mode: 'memory' | 'device' | 'text' | 'reset') {
+      cancel();
+      if (mode === 'reset') {
+        last = {};
+        remember(last);
+      }
+      return device?.write(last, mode) ?? true;
+    },
     rememberRevision:
-      revision && !cached
+      revision || device
         ? () => {
-            if (!cache.get(id)) save(initialState);
+            if (initialized) return;
+            initialized = true;
+            if (!samePart || !cache.get(id) || (identity && !cached?.owner)) remember(initialState);
+            if (device && (device.initialize || (hot && !cached?.owner))) {
+              const ok = device.write(last);
+              notify?.(ok);
+            }
           }
         : undefined,
   };

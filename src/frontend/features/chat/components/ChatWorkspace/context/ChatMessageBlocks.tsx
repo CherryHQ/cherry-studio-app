@@ -1,4 +1,4 @@
-import { Typography, type MarkdownBlockRenderer } from '@cherrystudio/ui/components';
+import { Button, Typography, type MarkdownBlockRenderer } from '@cherrystudio/ui/components';
 import {
   createContext,
   lazy,
@@ -7,12 +7,14 @@ import {
   useLayoutEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type PropsWithChildren,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
   MessageBlockContext,
+  useMessageSelectionAction,
   type MessageBlockFactory,
   type MessageListItem,
 } from '@/frontend/components/Message';
@@ -22,7 +24,9 @@ import {
   interruptedSummary,
 } from '@/frontend/components/Message/interactive/text';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
+import { sha256HexOfText } from '@/shared/utils/sha256';
 
+import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
 import type { CardHost } from '../../GenerativeUI';
 import { CardLoading } from '../../GenerativeUI/CardLoading';
 import { getMessageTokenUsage } from '../utils/messageUsage';
@@ -84,12 +88,36 @@ export function previousCard(
   return cards.length === 1 ? cards[0] : undefined;
 }
 
-function IncompleteAnswer({ source }: { source: string }) {
+function IncompleteAnswer({ source, messageId }: { source: string; messageId?: string }) {
+  const continuation = use(ChatContinuationContext);
+  const [state, setState] = useState<'sending' | 'sent' | 'failed'>();
   const { t } = useTranslation();
   return (
-    <Typography.Description>
-      {interruptedSummary(source, t('chat.interactive.incomplete'))}
-    </Typography.Description>
+    <>
+      <Typography.Description>
+        {interruptedSummary(source, t('chat.interactive.incomplete'))}
+      </Typography.Description>
+      {state === 'failed' ? (
+        <Typography.Description>{t('chat.input.sendFailed')}</Typography.Description>
+      ) : null}
+      {continuation && messageId ? (
+        <Button
+          variant="secondary"
+          disabled={continuation.busy || state === 'sending' || state === 'sent'}
+          loading={state === 'sending'}
+          onPress={() => {
+            if (continuation.busy || state === 'sending' || state === 'sent') return;
+            setState('sending');
+            void continuation.send(t('chat.interactive.regenerate')).then(
+              () => setState('sent'),
+              () => setState('failed'),
+            );
+          }}
+        >
+          {state === 'sent' ? t('chat.interactive.submitted') : t('chat.interactive.regenerate')}
+        </Button>
+      ) : null}
+    </>
   );
 }
 
@@ -105,10 +133,56 @@ function NativeCard({
   partKey: string;
 }) {
   const history = use(History);
+  const selection = useMessageSelectionAction();
+  const item = useSyncExternalStore(history.subscribe, () =>
+    history.read().find((m) => m.id === messageId),
+  );
+  const identity = useMemo(() => {
+    if (
+      item?.role !== 'assistant' ||
+      item.status !== 'success' ||
+      item.agentSessionId !== sessionId
+    )
+      return;
+    const group = answerBlocks(item.data.parts ?? []).find((answer) => answer.partKey === partKey);
+    if (!group) return;
+    const partId = item.data.partKeys?.[group.index];
+    if (
+      !partId ||
+      !group.blocks.some(
+        (b) =>
+          b.kind === 'block' && !b.pending && b.key === block.blockKey && b.source === block.source,
+      )
+    )
+      return;
+    return {
+      sessionId,
+      messageId,
+      partId,
+      blockKey: block.blockKey,
+      revision: item.data.cardRevision,
+    };
+  }, [item, sessionId, messageId, partKey, block.blockKey, block.source]);
   const { copyAssistantMessage, shareAssistantMessage } = useAssistantMessageActions();
   const host = useMemo<CardHost>(
     () => ({
       ...cardMedia(history, messageId),
+      confirmed: !!identity,
+      identity,
+      edit:
+        identity && selection
+          ? (content, title) =>
+              selection.onPress({
+                messageId,
+                cardTitle: title,
+                cardTarget: {
+                  partId: identity.partId,
+                  blockKey: identity.blockKey,
+                  digest: sha256HexOfText(content),
+                },
+                text: '```openui-lang\n' + content.trimEnd() + '\n```',
+              })
+          : undefined,
       open: (url) => void openExternalUrl(url),
       share: () => shareAssistantMessage({ messageId }),
       copy: async (text) => {
@@ -132,12 +206,20 @@ function NativeCard({
       previous: () => previousCard(history.read(), sessionId, messageId),
       subscribeHistory: history.subscribe,
     }),
-    [copyAssistantMessage, history, messageId, sessionId, shareAssistantMessage],
+    [
+      copyAssistantMessage,
+      identity,
+      selection,
+      history,
+      messageId,
+      sessionId,
+      shareAssistantMessage,
+    ],
   );
   return (
     <Card
       {...block}
-      fallback={<IncompleteAnswer source={block.source} />}
+      fallback={<IncompleteAnswer source={block.source} messageId={messageId} />}
       host={host}
       scope={cardScope(sessionId, messageId, partKey, block.blockKey)}
     />

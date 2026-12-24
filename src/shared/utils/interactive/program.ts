@@ -10,16 +10,35 @@ import {
 } from '@openuidev/lang-core';
 
 import {
+  budgetRows,
+  type BudgetRow,
+  type CardInputValue,
   cardComponents,
   cardExtensions,
   cardDefinitions,
   cardRoot,
 } from '@/shared/data/types/generativeUI';
 
-export type FieldValue = number | boolean | number[] | string;
+export type FieldValue = CardInputValue;
+export function validDateRange(value: unknown): value is string {
+  if (value === '') return true;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const [start, end] = value.split('/');
+  return (
+    start <= end &&
+    [start, end].every((date) => {
+      const instant = new Date(date + 'T00:00:00Z');
+      return Number.isFinite(instant.valueOf()) && instant.toISOString().slice(0, 10) === date;
+    })
+  );
+}
 export type Field = {
   label: string;
   key: string;
+  control: string;
+  bounds?: [number, number];
+  optionKeys?: string[];
   initial: FieldValue;
   options?: string[];
   // These keys are for browsing. Only an explicit selection action may submit them.
@@ -28,7 +47,7 @@ export type Field = {
 };
 
 export function isTextDraft(field: Field) {
-  return !field.inspection && typeof field.initial === 'string';
+  return field.control === 'TextField';
 }
 
 // A selected record must never smuggle an unrelated text draft or query value
@@ -86,7 +105,7 @@ function field(
   const key = binding.n;
   const node = declarations.get(key);
   check(node);
-  const base = { key, label: label(title, resolve, depth) };
+  const base = { key, control: name, label: label(title, resolve, depth) };
   if (name === 'Pages' || name === 'Trend' || name === 'Diagram') {
     const keys = resolve(lower, depth);
     check(
@@ -103,7 +122,22 @@ function field(
       accepts: (v): v is string => typeof v === 'string' && ids.includes(v),
     };
   }
+  if (name === 'DateRange') {
+    check(node.k === 'Str');
+    return { ...base, initial: node.v, accepts: validDateRange };
+  }
+  if (name === 'BudgetRows') {
+    check(node.k === 'Arr');
+    const initial = budgetRows.parse(
+      node.els.map((item) => {
+        check(item.k === 'Obj' && item.entries.length === 2);
+        return Object.fromEntries(item.entries.map(([id, value]) => [id, number(value)]));
+      }),
+    );
+    return { ...base, initial, accepts: (v): v is BudgetRow[] => budgetRows.safeParse(v).success };
+  }
   if (name === 'TextField') {
+    if (upper) check(resolve(upper, depth).node.k === 'Bool');
     check(node.k === 'Str' && node.v.length <= 512);
     if (lower) {
       const resolved = resolve(lower, depth);
@@ -133,6 +167,7 @@ function field(
     check(min < max);
     return {
       ...base,
+      bounds: [min, max],
       initial: number(node),
       accepts: (v): v is number =>
         typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max,
@@ -148,6 +183,13 @@ function field(
     label(option, resolve, resolvedOptions.depth + 1),
   );
   check(new Set(options).size === options.length);
+  let optionKeys: string[] | undefined;
+  if (upper) {
+    const keys = resolve(upper, depth);
+    check(keys.node.k === 'Arr' && keys.node.els.length === options.length);
+    optionKeys = keys.node.els.map((item) => label(item, resolve, keys.depth + 1));
+    check(new Set(optionKeys).size === options.length);
+  }
   const index = (v: unknown): v is number =>
     typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < options.length;
   if (name === 'CheckboxGroup') {
@@ -155,6 +197,7 @@ function field(
     return {
       ...base,
       options,
+      optionKeys,
       initial: node.els.map((item) => number(item)),
       accepts: (v): v is number[] =>
         Array.isArray(v) &&
@@ -163,7 +206,7 @@ function field(
         new Set(v).size === v.length,
     };
   }
-  return { ...base, options, initial: number(node), accepts: index };
+  return { ...base, options, optionKeys, initial: number(node), accepts: index };
 }
 
 const functions = new Set([
@@ -411,6 +454,8 @@ export function readProgram(source: string, streaming = false) {
           return maxDepth;
         }
         if (name === 'Button') {
+          // A button's outbound message must not interpolate a hidden text binding.
+          if (!args[1]) label(args[0], resolve, depth + 1);
           let maxDepth = data(args[0]);
           if (args[1]) {
             check(args[1].k === 'Comp' || args[1].k === 'Ref');
@@ -556,6 +601,7 @@ export function readProgram(source: string, streaming = false) {
           case 'BinOp':
             return check(child.left.k !== 'Null' && child.right.k !== 'Null');
           case 'Comp':
+            if (child.name === 'ToAssistant') label(child.args[0], resolve, depth + 1);
             if (child.name === 'At') {
               check(child.args.length === 3);
               const [keys, values] = child.args;

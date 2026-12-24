@@ -3,6 +3,7 @@ import * as z from 'zod';
 
 import { McpAppReferenceSchema } from '@/shared/contracts/mcpApp';
 import { McpModelContentSchema, McpResultSourceSchema } from '@/shared/contracts/mcpContent';
+import { SavedCardRevisionSchema } from '@/shared/data/types/cardRevision';
 /**
  * Agent Protocol values: views of Agents, Sessions, turns, messages, approvals,
  * and failures. Every shape is JSON-safe and validated at the boundary; see
@@ -532,6 +533,7 @@ export const AgentMessageViewSchema = z
     parts: z.array(AgentMessagePartSchema),
     // Local reading aids; execution and replay consume only parts.
     translations: MessageTranslationsSchema.optional(),
+    cardRevision: SavedCardRevisionSchema.nullish(),
     stats: MessageStatsSchema.nullable(),
     modelId: UniqueModelIdSchema.nullable(),
     inferenceSnapshot: AgentInferenceSnapshotViewSchema.nullable(),

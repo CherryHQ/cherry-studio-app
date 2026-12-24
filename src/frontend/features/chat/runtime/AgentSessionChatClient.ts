@@ -1,3 +1,4 @@
+import { captureCardRevision, removeCardDrafts } from '@/frontend/data/cardDrafts';
 import type {
   AgentApprovalView,
   AgentEditUserMessageInput,
@@ -898,6 +899,10 @@ export class AgentSessionChatClient {
       }
       case 'message.edited':
       case 'message.finalized': {
+        if (event.type === 'message.edited')
+          removeCardDrafts(entry.state.sessionId, [event.message.id]);
+        if (event.message.cardRevision && event.message.status === 'success')
+          captureCardRevision(entry.state.sessionId, event.message.id, event.message.cardRevision);
         this.replaceLiveMessage(entry, event.message);
         this.toolInputPreviews.clearMessage(event.message.id);
         // Settled history omits a turn while any of its answers runs; only the last answer to
@@ -924,6 +929,7 @@ export class AgentSessionChatClient {
       }
       case 'turn.deleted':
       case 'messages.deleted': {
+        removeCardDrafts(entry.state.sessionId, event.messageIds);
         for (const messageId of event.messageIds) {
           entry.liveMessages.delete(messageId);
           this.toolInputPreviews.clearMessage(messageId);

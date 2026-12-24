@@ -143,7 +143,10 @@ export type ConversationInteraction = {
   respond?: ConversationAction<ConversationInteractionResponse, void>;
 };
 /** Pure export values, never a deferred remote resource or an executable tool. */
-export type TranscriptMessage = Pick<AgentMessageView, 'id' | 'role' | 'status' | 'stats'> & {
+export type TranscriptMessage = Pick<
+  AgentMessageView,
+  'id' | 'role' | 'status' | 'stats' | 'cardRevision'
+> & {
   parts: (
     | AgentMessageView['parts'][number]
     | { type: 'tool-summary'; id: string; displayName: string }

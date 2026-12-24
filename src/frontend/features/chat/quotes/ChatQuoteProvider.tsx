@@ -66,11 +66,26 @@ export function ChatQuoteProvider({
     [quoteState, update],
   );
   const quoteSelection = useCallback(
-    ({ messageId, text }: { messageId: string; text: string }) => {
+    ({
+      messageId,
+      text,
+      cardTarget,
+      cardTitle,
+    }: {
+      messageId: string;
+      text: string;
+      cardTarget?: MessageQuote['cardTarget'];
+      cardTitle?: string;
+    }) => {
       if (quoteState.get().isBusy) return;
-      const cleanedText = stripInternalCitationTokens(text);
+      const cleanedText = cardTarget ? text : stripInternalCitationTokens(text);
       if (!cleanedText.trim()) return;
-      const quote: MessageQuote = { id: uuidv7(), sourceMessageId: messageId, text: cleanedText };
+      const quote: MessageQuote = {
+        id: uuidv7(),
+        sourceMessageId: messageId,
+        text: cleanedText,
+        ...(cardTarget ? { cardTarget } : {}),
+      };
       update({
         fields: {
           quotes: [...(quoteState.get().fields.quotes ?? []), quote],
@@ -82,7 +97,10 @@ export function ChatQuoteProvider({
       scheduleFocusFrame(() => {
         if (!quoteState.get().isBusy) {
           inputRef.current?.focus();
-          inputRef.current?.insertLink(createQuoteMentionLabel(quote.text), `quote://${quote.id}`);
+          inputRef.current?.insertLink(
+            createQuoteMentionLabel(cardTitle || quote.text),
+            `quote://${quote.id}`,
+          );
           inputRef.current?.insertText(' ');
         }
       });

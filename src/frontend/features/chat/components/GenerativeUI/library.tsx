@@ -148,6 +148,15 @@ const renderers = {
             <Button variant="secondary" loading={query.isRetrying} onPress={query.retry}>
               {t('common.retry')}
             </Button>
+          ) : query.refresh ? (
+            <Button
+              variant="secondary"
+              disabled={streaming || query.isLoading}
+              loading={query.isLoading}
+              onPress={query.refresh}
+            >
+              {t('chat.interactive.refresh')}
+            </Button>
           ) : null
         }
       >
