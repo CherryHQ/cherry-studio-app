@@ -13,7 +13,7 @@ that service directly; it does not run these Agents through the local Host or th
 | `backend/services/enterprise/teamAgent` | Enterprise authorization, `/ai-employees` protocol, capability derivation and submission recovery |
 | `frontend/appShell/conversation/team` | Catalog source, opaque session references, foreground observation and resource hooks, shared read-only details and message projection |
 | `frontend/features/chat/team` | `/team` workspace and composer |
-| `bootstrap/runtime/createAppBootstrapRuntime` | Inject adapters and dispose the team runtime with the app owner |
+| [`bootstrap/runtime`](../../src/bootstrap/runtime/index.ts) | `createAppBootstrapRuntime` injects adapters and disposes the team runtime with the app owner |
 
 The common runtime receives `TeamAgentAdapter` implementations. Each connection represents one
 immutable authenticated context. Agent IDs and session IDs are opaque outside that adapter;
