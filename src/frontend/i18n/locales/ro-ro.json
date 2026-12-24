@@ -2661,7 +2661,7 @@
   "settings.data.conversationImport.step.import": "Importă conversațiile",
   "settings.data.conversationImport.step.read": "Citește fișierele",
   "settings.data.conversationImport.success": "Importul din {{source}} s-a încheiat",
-  "settings.data.conversationImport.successDetail": "{{sessions}} conversații · {{messages}} mesaje",
+  "settings.data.conversationImport.successDetail": "Conversații ({{sessions}}) · Mesaje ({{messages}})",
   "settings.data.conversationImport.switch": "Treci la {{source}}",
   "settings.data.conversationImport.title": "Importă date din {{source}}",
   "settings.data.conversationImport.unreadable": "Fișiere care nu pot fi citite · {{number}}",

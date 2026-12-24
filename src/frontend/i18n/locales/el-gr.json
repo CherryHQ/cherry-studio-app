@@ -2634,7 +2634,7 @@
   "settings.data.conversationImport.step.import": "Εισαγωγή συνομιλιών",
   "settings.data.conversationImport.step.read": "Ανάγνωση αρχείων",
   "settings.data.conversationImport.success": "Η εισαγωγή από το {{source}} ολοκληρώθηκε",
-  "settings.data.conversationImport.successDetail": "{{sessions}} συνομιλίες · {{messages}} μηνύματα",
+  "settings.data.conversationImport.successDetail": "Συνομιλίες ({{sessions}}) · Μηνύματα ({{messages}})",
   "settings.data.conversationImport.switch": "Μετάβαση στο {{source}}",
   "settings.data.conversationImport.title": "Εισαγωγή δεδομένων {{source}}",
   "settings.data.conversationImport.unreadable": "Μη αναγνώσιμα αρχεία · {{number}}",

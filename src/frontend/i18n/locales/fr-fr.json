@@ -2661,7 +2661,7 @@
   "settings.data.conversationImport.step.import": "Importer les conversations",
   "settings.data.conversationImport.step.read": "Lire les fichiers",
   "settings.data.conversationImport.success": "Importation depuis {{source}} terminée",
-  "settings.data.conversationImport.successDetail": "{{sessions}} conversations · {{messages}} messages",
+  "settings.data.conversationImport.successDetail": "Conversations ({{sessions}}) · Messages ({{messages}})",
   "settings.data.conversationImport.switch": "Passer à {{source}}",
   "settings.data.conversationImport.title": "Importer les données {{source}}",
   "settings.data.conversationImport.unreadable": "Fichiers illisibles · {{number}}",

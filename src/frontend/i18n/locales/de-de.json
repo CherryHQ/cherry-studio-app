@@ -2634,7 +2634,7 @@
   "settings.data.conversationImport.step.import": "Unterhaltungen importieren",
   "settings.data.conversationImport.step.read": "Dateien lesen",
   "settings.data.conversationImport.success": "Aus {{source}} importiert",
-  "settings.data.conversationImport.successDetail": "{{sessions}} Unterhaltungen · {{messages}} Nachrichten",
+  "settings.data.conversationImport.successDetail": "Unterhaltungen ({{sessions}}) · Nachrichten ({{messages}})",
   "settings.data.conversationImport.switch": "Zu {{source}} wechseln",
   "settings.data.conversationImport.title": "{{source}}-Daten importieren",
   "settings.data.conversationImport.unreadable": "Nicht lesbare Dateien · {{number}}",

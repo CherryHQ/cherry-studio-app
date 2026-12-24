@@ -2688,7 +2688,7 @@
   "settings.data.conversationImport.step.import": "Импорт диалогов",
   "settings.data.conversationImport.step.read": "Чтение файлов",
   "settings.data.conversationImport.success": "Импорт из {{source}} завершён",
-  "settings.data.conversationImport.successDetail": "{{sessions}} диалогов · {{messages}} сообщений",
+  "settings.data.conversationImport.successDetail": "Диалоги ({{sessions}}) · Сообщения ({{messages}})",
   "settings.data.conversationImport.switch": "Перейти к {{source}}",
   "settings.data.conversationImport.title": "Импорт данных {{source}}",
   "settings.data.conversationImport.unreadable": "Не удалось прочитать файлов · {{number}}",
