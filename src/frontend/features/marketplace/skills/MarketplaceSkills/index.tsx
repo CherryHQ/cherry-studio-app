@@ -9,7 +9,7 @@ import { formatSkillError, type SkillFeedbackMessage } from '@/frontend/utils/sk
 import { isSkillsError } from '@/shared/contracts/skills';
 
 import { MarketplaceList } from '../../components/MarketplaceList';
-import { renderMarketplaceEntry } from '../../components/MarketplaceRow';
+import { renderMarketplaceEntry } from '../../renderMarketplaceEntry';
 import {
   isSkillLink,
   type SkillDiscoverySource,

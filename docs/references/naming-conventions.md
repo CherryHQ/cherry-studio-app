@@ -19,7 +19,7 @@ official product and SDK spellings, and follow established tool or library filen
 | Service or registry | `camelCase/index.ts` | `webSearch/index.ts`, `providers/registry/index.ts` |
 | Private class | `PascalCase.ts` matching the class | `MobileAgentHost.ts`, `MinimaxImageModel.ts` |
 | Function, constants, or function group | `camelCase.ts` | `messageQueryOptions.ts` |
-| File under `packages/ui/**` | `kebab-case` regardless of primary export | `button.tsx`, `use-dnd-reorder.ts` |
+| File under `packages/ui/**` | `kebab-case` regardless of primary export | `button/index.tsx`, `use-dnd-reorder.ts` |
 | Re-export barrel | `index.ts` | named re-exports only |
 | Test | matching base name plus `*.test.ts(x)` | `rowMappers.test.ts` |
 | Config | `*.config.ts`, or JS/MJS when TypeScript is unsupported | `drizzle.config.ts` |
@@ -44,6 +44,7 @@ shared stem instead of placing platform siblings alongside unrelated files:
 
 ```text
 Name/
+├── index.ts
 ├── Name.tsx
 ├── Name.ios.tsx
 └── Name.android.tsx
@@ -51,7 +52,8 @@ Name/
 
 Under `packages/ui/**`, apply the UI package naming rule to both directory and file stems, for example
 `icon-glyph/icon-glyph.ios.tsx`. Keep shared types, APIs, and implementation in the same family
-directory when both platform variants need them; Metro selects the platform file at build time.
+directory. Export the shared stem from the directory entry so Metro selects the platform file.
+A platform-only adapter stays behind its platform-specific caller.
 
 ## Directories
 

@@ -1,6 +1,6 @@
 import type { SharedValue } from 'react-native-reanimated';
 
-import type { BlurBackdropTint } from '../../materials';
+import type { BlurBackdropTint } from '../../../materials';
 
 export type EffortBackdropProps = {
   /** Focus bounds in this backdrop window's coordinates, including the fade edges. Android only. */

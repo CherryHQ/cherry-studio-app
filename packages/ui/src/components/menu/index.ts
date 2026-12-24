@@ -1,5 +1,5 @@
-export { ActionMenu } from './action-menu/action-menu';
-export { ContextMenu } from './context-menu/context-menu';
+export { ActionMenu } from './action-menu';
+export { ContextMenu } from './context-menu';
 export { ContextMenuExclusion } from './context-menu/context-menu-exclusion';
 export {
   type AndroidLongPressConfig,

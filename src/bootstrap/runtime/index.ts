@@ -157,7 +157,7 @@ export function createAppBootstrapRuntime(
           ? () => {
               const widget: typeof import('@/frontend/appShell/backgroundActivity/AssistantActivity/AssistantActivity.ios') =
                 // eslint-disable-next-line @typescript-eslint/no-require-imports -- defer native widget registration until the presenter is used
-                require('@/frontend/appShell/backgroundActivity/AssistantActivity/AssistantActivity');
+                require('@/frontend/appShell/backgroundActivity/AssistantActivity');
               return widget.default;
             }
           : undefined,
@@ -179,7 +179,7 @@ export function createAppBootstrapRuntime(
           ? () => {
               const widget: typeof import('@/frontend/appShell/backgroundActivity/PaintingActivity/PaintingActivity.ios') =
                 // eslint-disable-next-line @typescript-eslint/no-require-imports -- defer native widget registration until the presenter is used
-                require('@/frontend/appShell/backgroundActivity/PaintingActivity/PaintingActivity');
+                require('@/frontend/appShell/backgroundActivity/PaintingActivity');
               return widget.default;
             }
           : undefined,

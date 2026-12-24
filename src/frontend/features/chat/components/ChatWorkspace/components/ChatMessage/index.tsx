@@ -29,7 +29,7 @@ import { ChatShareSelectionRow } from '../../../../share/ChatShareControls';
 import { useIsChatShareSelecting } from '../../../../share/chatShareSelection';
 import { useAssistantMessageActions } from '../../context/AssistantMessageActionsProvider';
 import type { ChatSubscriptionPrompt } from '../../context/ChatMessageRowContext';
-import { MessageTranslationContent } from '../../translation/MessageTranslation';
+import { MessageTranslationContent } from '../../translation/MessageTranslationContent';
 import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
 import { MessageAnswerGroup } from '../MessageAnswerGroup';
 import { UserMessageToolbar } from '../UserMessageToolbar';

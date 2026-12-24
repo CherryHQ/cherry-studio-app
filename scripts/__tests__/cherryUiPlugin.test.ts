@@ -704,7 +704,7 @@ const arbitrarySpacingCases = [
     rejected: [],
   },
   {
-    filename: 'packages/ui/src/layout/fixture.tsx',
+    filename: 'packages/ui/src/layout/fixture/index.tsx',
     code: '<View className="p-[9px] rounded-[18px]" />;',
     rejected: [],
   },
@@ -722,8 +722,8 @@ const fixedColorScopeCode = '<View className="bg-black" style={{ gap: 4 }} />;';
 const visualRuleScopeCases = [
   ['src/backend/services/fixture.ts', 0],
   ['src/shared/data/fixture.ts', 0],
-  ['src/frontend/components/fixture.tsx', 3],
-  ['packages/ui/src/components/fixture.tsx', 3],
+  ['src/frontend/components/fixture/index.tsx', 3],
+  ['packages/ui/src/components/fixture/index.tsx', 3],
 ] as const;
 const visualRuleScopeCode =
   "const style = { fontWeight: 300, borderRadius: 8, color: active ? 'red' : 'red' };";
@@ -744,7 +744,10 @@ const tokenEnforcementCode =
 
 const animatedLayoutOwnershipCases = [
   ['src/frontend/appShell/sidebar/components/SidebarSessionBranch.tsx', 1],
-  ['src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer/index.tsx', 1],
+  [
+    'src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswerProvider/index.tsx',
+    1,
+  ],
   ['packages/ui/src/layout/keyboard-spacer/index.tsx', 0],
   ['packages/ui/src/layout/page-container.tsx', 1],
   ['packages/ui/src/components/composer/components/composer-editor/index.tsx', 0],
@@ -755,7 +758,7 @@ const gestureHandler = 'react-native-gesture-handler';
 const textInputReplacement =
   "Use Input (with variant='bare' or multilineMode='autoGrow'|'fill' when needed) or SearchField from '@cherrystudio/ui/components'.";
 const productFiles = [
-  'src/frontend/appShell/cloud/AlipayCheckoutPanel.tsx',
+  'src/frontend/appShell/cloud/AlipayCheckoutPanel/index.tsx',
   'src/shared/data/types/probe.ts',
   'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
   'src/frontend/utils/openExternalUrl.ts',
@@ -802,18 +805,15 @@ const listFiles = [
 ];
 const touchables = ['TouchableOpacity', 'TouchableHighlight', 'TouchableWithoutFeedback'];
 const uiPackageAllowedAdapters = [
-  ['components/image/image.tsx', 'react-native', 'Image'],
-  ['components/image/image.tsx', 'expo-image', 'Image'],
-  ['materials/blur-backdrop/blur-backdrop.tsx', 'expo-blur', 'BlurView'],
-  ['materials/edge-scrim/edge-scrim.tsx', 'expo-linear-gradient', 'LinearGradient'],
+  ['components/image/index.tsx', 'react-native', 'Image'],
+  ['components/image/index.tsx', 'expo-image', 'Image'],
+  ['materials/blur-backdrop/index.tsx', 'expo-blur', 'BlurView'],
+  ['materials/edge-scrim/index.tsx', 'expo-linear-gradient', 'LinearGradient'],
 ] as const;
 const nativeAdapterAllowCases = [
   ['packages/ui/src/components/input/control/index.tsx', 'TextInput'],
   ['packages/ui/src/components/menu/menu-overlay/index.tsx', 'Modal'],
-  [
-    'packages/ui/src/components/loading/spinner/spinner-control/spinner-control.android.tsx',
-    'ActivityIndicator',
-  ],
+  ['packages/ui/src/components/loading/spinner/spinner-control/index.tsx', 'ActivityIndicator'],
 ] as const;
 const cherryUiOwnedValues = [
   ['react-native', 'View'],
@@ -887,7 +887,7 @@ beforeAll(() => {
     importSnippet(['useSafeAreaInsets'], 'react-native-safe-area-context'),
   );
   registerConfigCase(
-    'packages/ui/src/layout/fixture.tsx',
+    'packages/ui/src/layout/fixture/index.tsx',
     importSnippet(['SafeAreaView'], 'react-native-safe-area-context'),
   );
   registerConfigCase(
@@ -952,7 +952,7 @@ beforeAll(() => {
   }
   for (const source of ['react-native', gestureHandler]) {
     registerConfigCase(
-      'packages/ui/src/components/list.tsx',
+      'packages/ui/src/components/list/index.tsx',
       importSnippet(['FlatList', 'SectionList'], source),
     );
   }
@@ -967,12 +967,12 @@ beforeAll(() => {
   }
   for (const [source, name] of cherryUiOwnedValues) {
     const code = `import { ${name} as NativeValue } from '${source}'; export {NativeValue};`;
-    registerConfigCase('src/frontend/components/fixture.tsx', code);
-    registerConfigCase('packages/ui/src/components/fixture.tsx', code);
+    registerConfigCase('src/frontend/components/fixture/index.tsx', code);
+    registerConfigCase('packages/ui/src/components/fixture/index.tsx', code);
   }
   for (const [source, name] of allowedHostTypes) {
     registerConfigCase(
-      'src/frontend/components/fixture.tsx',
+      'src/frontend/components/fixture/index.tsx',
       `import type { ${name} } from '${source}'; export type { ${name} };`,
     );
   }
@@ -1106,7 +1106,9 @@ describe('React Native UI imports', () => {
   it('allows safe-area measurements and keeps native safe-area adapters available in CherryUI', () => {
     const source = 'react-native-safe-area-context';
     expect(lintImports(productFiles[0], ['useSafeAreaInsets'], source)).toEqual([]);
-    expect(lintImports('packages/ui/src/layout/fixture.tsx', ['SafeAreaView'], source)).toEqual([]);
+    expect(
+      lintImports('packages/ui/src/layout/fixture/index.tsx', ['SafeAreaView'], source),
+    ).toEqual([]);
   });
 
   it('allows live product preferences and the native read inside CherryUI', () => {
@@ -1225,7 +1227,7 @@ describe('React Native UI imports', () => {
 
   it.each(['react-native', gestureHandler])('allows lists from %s inside CherryUI', (source) => {
     expect(
-      lintImports('packages/ui/src/components/list.tsx', ['FlatList', 'SectionList'], source),
+      lintImports('packages/ui/src/components/list/index.tsx', ['FlatList', 'SectionList'], source),
     ).toEqual([]);
   });
 
@@ -1267,15 +1269,15 @@ describe('React Native UI imports', () => {
 
   it.each(cherryUiOwnedValues)('keeps %s value %s in CherryUI', (source, name) => {
     const code = `import { ${name} as NativeValue } from '${source}'; export {NativeValue};`;
-    const product = lintWithConfig('src/frontend/components/fixture.tsx', code);
+    const product = lintWithConfig('src/frontend/components/fixture/index.tsx', code);
     expect(product).toMatchObject([{ ruleId: 'no-restricted-imports' }]);
-    const component = lintWithConfig('packages/ui/src/components/fixture.tsx', code);
+    const component = lintWithConfig('packages/ui/src/components/fixture/index.tsx', code);
     expect(component).toEqual([]);
   });
 
   it.each(allowedHostTypes)('allows native host types from %s', (source, name) => {
     const messages = lintWithConfig(
-      'src/frontend/components/fixture.tsx',
+      'src/frontend/components/fixture/index.tsx',
       `import type { ${name} } from '${source}'; export type { ${name} };`,
     );
     expect(messages).toEqual([]);

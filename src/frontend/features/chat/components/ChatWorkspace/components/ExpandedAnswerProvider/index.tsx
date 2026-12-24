@@ -33,7 +33,7 @@ import { useAssistantMessageActions } from '../../context/AssistantMessageAction
 import { useChatMessageRow } from '../../context/ChatMessageRowContext';
 import { useChatSessionId } from '../../context/ChatSessionContext';
 import { ExpandAnswerContextProvider } from '../../context/ExpandAnswerContext';
-import { MessageTranslationContent } from '../../translation/MessageTranslation';
+import { MessageTranslationContent } from '../../translation/MessageTranslationContent';
 import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
 import { useAnswerGroup } from '../MessageAnswerCards';
 

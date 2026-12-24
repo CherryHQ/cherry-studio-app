@@ -12,7 +12,7 @@ import {
 import { StyleSheet, View } from 'react-native';
 
 import { PortalAccessibilityBoundary } from './portal-accessibility';
-import { PortalBackdropFrame } from './portal-backdrop-frame/portal-backdrop-frame';
+import { PortalBackdropFrame } from './portal-backdrop-frame';
 
 export type PortalProps = {
   children: ReactNode;

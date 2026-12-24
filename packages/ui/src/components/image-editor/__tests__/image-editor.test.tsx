@@ -98,7 +98,7 @@ jest.mock('../../menu', () => ({
   ActionMenu: ({ children }: { children: ReactNode }) => children,
 }));
 let mockPreviewReady = true;
-jest.mock('../image-crop-preview/image-crop-preview', () => {
+jest.mock('../image-crop-preview', () => {
   const React = jest.requireActual('react');
   return {
     ImageCropPreview: ({ onReadyChange }: { onReadyChange?: (ready: boolean) => void }) => {

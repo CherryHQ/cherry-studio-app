@@ -17,7 +17,7 @@ import { RecordingControl } from '../components/recording-control';
 import type { ComposerInputHandle, ComposerProps } from '../composer.types';
 import { ComposerMorphContext } from '../hooks/use-composer-context';
 
-jest.mock('../../background-press/background-press-adapter/background-press-adapter', () => ({
+jest.mock('../../background-press/background-press-adapter', () => ({
   BackgroundPressAdapter: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('NativeBackgroundPress', props, children),
 }));

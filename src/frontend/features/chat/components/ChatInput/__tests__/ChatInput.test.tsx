@@ -18,7 +18,7 @@ import type { UniqueModelId } from '@/shared/data/types/model';
 import { ChatInput } from '..';
 import type { ChatSubscriptionModelChoice } from '../../../chatSubscriptionRecovery';
 import { createQuoteMention, readQuoteMentions } from '../../../quotes/quoteMentions';
-import { ChatInputSshSheet } from '../components/ChatInputSsh';
+import { ChatInputSshSheet } from '../components/ChatInputSshSheet';
 import { createPluginMentionUrl } from '../utils/pluginMentions';
 import { createSelectionMention } from '../utils/selectionMentions';
 import { createSkillMentionUrl } from '../utils/skillMentions';

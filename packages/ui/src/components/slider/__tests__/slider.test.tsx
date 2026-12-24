@@ -11,7 +11,7 @@ jest.mock('../../../haptics', () => ({
   haptics: { selection: jest.fn() },
 }));
 
-jest.mock('../slider-control/slider-control', () => {
+jest.mock('../slider-control', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
 
@@ -83,7 +83,7 @@ jest.mock('react-native-gesture-handler', () => {
 const { SliderControl: FallbackSliderControl } = jest.requireActual(
   '../slider-control/slider-control.tsx',
 ) as {
-  SliderControl: (typeof import('../slider-control/slider-control'))['SliderControl'];
+  SliderControl: (typeof import('../slider-control'))['SliderControl'];
 };
 
 function getSliderParts(renderer: ReactTestRenderer) {

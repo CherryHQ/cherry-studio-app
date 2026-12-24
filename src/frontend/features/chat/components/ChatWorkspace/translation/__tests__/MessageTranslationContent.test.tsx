@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
-import { MessageTranslationContent } from '../MessageTranslation';
+import { MessageTranslationContent } from '../MessageTranslationContent';
 import type { MessageTranslationState } from '../MessageTranslationStore';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };

@@ -3,7 +3,7 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { EdgeScrim } from '../../../materials';
 import { useThemeColor } from '../../../utils/use-theme-color';
-import type { EffortBackdropProps } from '../effort-backdrop.types';
+import type { EffortBackdropProps } from '../effort-backdrop/effort-backdrop.types';
 
 const FADE_LOCATIONS = [0, 0.32, 0.68, 1] as const;
 const SURFACE_OPACITY = 0.72;

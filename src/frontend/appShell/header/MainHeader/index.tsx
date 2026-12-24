@@ -13,7 +13,7 @@ import { AgentEditor } from '@/frontend/components/AgentEditor';
 
 import type { HeaderToolbarAction } from '../components/HeaderAction';
 import { useMainHeaderAgent } from './MainHeaderAgentLabel';
-import { MainHeaderView } from './MainHeaderView/MainHeaderView';
+import { MainHeaderView } from './MainHeaderView';
 import { UnifiedAgentPicker } from './UnifiedAgentPicker';
 
 export function MainHeader({

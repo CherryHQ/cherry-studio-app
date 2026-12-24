@@ -782,6 +782,77 @@ module.exports = {
         return { Program: (program) => checkRowTypes(context, program) };
       },
     },
+    'component-entry': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        const { dir, name } = path.parse(context.filename);
+        const owner = path.basename(dir);
+        const ui = toPosix(context.filename).includes('/packages/ui/src/');
+        const entry = name === 'index';
+        const stem = name.replace(/\.(?:ios|android|native|web)$/, '');
+        if (
+          !entry &&
+          stem === owner &&
+          ['ios', 'android', 'native', 'web'].some((platform) =>
+            fs.existsSync(path.join(dir, stem + '.' + platform + '.tsx')),
+          ) &&
+          ['index.ts', 'index.tsx'].some((file) => fs.existsSync(path.join(dir, file)))
+        )
+          return {};
+
+        return {
+          Program(node) {
+            if (entry && ui) {
+              if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(owner)) {
+                context.report({
+                  node,
+                  message: 'Use a kebab-case directory name for a CherryUI component.',
+                });
+              }
+              return;
+            }
+
+            // Compound surfaces and page modules may export peers under different names.
+            const values = [];
+            for (const statement of node.body) {
+              if (
+                statement.type !== 'ExportNamedDeclaration' &&
+                statement.type !== 'ExportDefaultDeclaration'
+              )
+                continue;
+              const decl = statement.declaration;
+              if (decl?.type === 'FunctionDeclaration' || decl?.type === 'ClassDeclaration') {
+                if (decl.id) values.push(decl.id);
+              } else if (decl?.type === 'VariableDeclaration') {
+                for (const { id } of decl.declarations)
+                  if (id.type === 'Identifier') values.push(id);
+              }
+            }
+            const primary = values.length === 1 && /^[A-Z]/.test(values[0].name) ? values[0] : null;
+            if (!entry) {
+              if (ui ? name.startsWith('use-') : !primary && !/^[A-Z]/.test(stem)) return;
+              context.report({
+                node,
+                message:
+                  'Give the component its own ' +
+                  (ui ? stem : (primary?.name ?? stem)) +
+                  '/index.tsx. Keep platform variants beside a single directory entry.',
+              });
+            } else if (
+              primary &&
+              primary.name !== owner &&
+              (/^[A-Z]/.test(owner) || path.basename(path.dirname(dir)) === 'components')
+            ) {
+              context.report({
+                node: primary,
+                message:
+                  'Name this component directory ' + primary.name + ' to match its primary export.',
+              });
+            }
+          },
+        };
+      },
+    },
     'unique-module-entry': {
       meta: { type: 'problem', schema: [] },
       create(context) {

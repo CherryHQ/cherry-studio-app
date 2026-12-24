@@ -25,7 +25,7 @@ import {
   type TextAnnotation,
 } from '../annotations';
 import { ImageAnnotationOverlay } from '../image-annotation-overlay';
-import { ImageCropPreview } from '../image-crop-preview/image-crop-preview';
+import { ImageCropPreview } from '../image-crop-preview';
 import type { ImageEdit, ImageEditGeometry } from '../image-editor.types';
 
 type ActiveStrokeState =

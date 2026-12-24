@@ -66,7 +66,7 @@ The implementation name may use repository `camelCase` conventions even when the
 - `agents/`: Agent list plus the shared create/edit child page.
 - `drawings/`: paintings home (templates and boards) and the template stage.
 - `files/`: shared managed-file viewer reached from chat, attachments, and the file library.
-- `home/`: home page and its `aiUsage/` child page.
+- `aiUsage/`: usage overview and records, reached from the home routes.
 - `library/`: file library page.
 - `onboarding/`: onboarding page.
 - `paintings/`: painting composer plus `viewer/` and `viewer/conversation/` child pages.

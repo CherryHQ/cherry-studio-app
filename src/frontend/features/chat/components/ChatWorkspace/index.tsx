@@ -39,7 +39,7 @@ import { type ChatDraftModelSetup, ChatDraftState } from './components/ChatDraft
 import { ChatForkOriginDivider } from './components/ChatForkOriginDivider';
 import { ChatMessageRow } from './components/ChatMessageRow';
 import { ChatTranscript } from './components/ChatTranscript';
-import { ExpandedAnswerProvider } from './components/ExpandedAnswer';
+import { ExpandedAnswerProvider } from './components/ExpandedAnswerProvider';
 import { AssistantMessageActionsProvider } from './context/AssistantMessageActionsProvider';
 import { ChatMessageBlocks } from './context/ChatMessageBlocks';
 import { ChatMessageRowProvider } from './context/ChatMessageRowContext';

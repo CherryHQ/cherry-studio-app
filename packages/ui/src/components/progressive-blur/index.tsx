@@ -6,10 +6,10 @@ import {
   useLiquidBackdropId,
   useLiquidScopeBackdropId,
 } from '../../utils/liquid-backdrop-context';
-import { ProgressiveBlurEdgeContainerFrame } from './progressive-blur-edge-container-frame/progressive-blur-edge-container-frame';
-import { ProgressiveBlurFrame } from './progressive-blur-frame/progressive-blur-frame';
+import { ProgressiveBlurEdgeContainerFrame } from './progressive-blur-edge-container-frame';
+import { ProgressiveBlurFrame } from './progressive-blur-frame';
 import type { ProgressiveBlurGradientStops } from './progressive-blur-frame/progressive-blur-frame.types';
-import { ProgressiveBlurTargetFrame } from './progressive-blur-target-frame/progressive-blur-target-frame';
+import { ProgressiveBlurTargetFrame } from './progressive-blur-target-frame';
 import type {
   ProgressiveBlurEdge,
   ProgressiveBlurEdgeContainerProps,

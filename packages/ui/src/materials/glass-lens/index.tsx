@@ -1,4 +1,4 @@
-import { GlassLensFrame } from './glass-lens-frame/glass-lens-frame';
+import { GlassLensFrame } from './glass-lens-frame';
 import type { GlassLensProps } from './glass-lens.types';
 
 /**

@@ -170,7 +170,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
   }),
 }));
 
-jest.mock('../MainHeaderView/MainHeaderView', () => ({
+jest.mock('../MainHeaderView', () => ({
   MainHeaderView: ({
     agent,
     onAgentPress,

@@ -4,7 +4,7 @@ import { useResolveClassNames } from 'uniwind';
 
 import { Surface } from '..';
 
-jest.mock('../surface-frame/surface-frame', () => {
+jest.mock('../surface-frame', () => {
   const React = jest.requireActual('react');
 
   return {
