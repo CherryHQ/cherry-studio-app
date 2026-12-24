@@ -44,7 +44,7 @@ import {
   useComposerExpansion,
 } from './composer-expansion';
 import { ComposerInput } from './composer-input';
-import { ComposerPill } from './composer-pill';
+import { ComposerPill, ComposerPillGroup } from './composer-pill';
 import { ComposerSend } from './composer-send';
 import { ComposerToolbar } from './composer-toolbar';
 import { MorphMenu } from './morph-menu';
@@ -336,6 +336,7 @@ export const Composer = Object.assign(ComposerRoot, {
   Input: ComposerInput,
   Menu: MorphMenu,
   Pill: ComposerPill,
+  PillGroup: ComposerPillGroup,
   Send: ComposerSend,
   Toolbar: ComposerToolbar,
 });

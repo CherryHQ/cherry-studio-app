@@ -377,24 +377,10 @@ and stable render identity.
 
 ## Message Interaction Ownership
 
-The chat's whole-message menu uses the platform's default long-press timing and covers the message
-header and whitespace outside text and other child-owned regions, including user-bubble padding.
-Android places the menu near the long-press pointer with screen-edge adjustment; iOS delegates
-placement to UIKit. Child-owned regions use CherryUI's `ContextMenuExclusion`; this disables the
-Android ancestor recognizer or withholds iOS native menu items for that touch without changing the
-child's tap, native selection, or scrolling behavior.
-
-| Region | Interaction owner |
-| --- | --- |
-| User text and main answer | Excluded text region; native text selection and selection menus retain ownership, independently of message actions |
-| Message header and whitespace outside excluded regions | Whole-message copy/share menu |
-| Process, reasoning, tool summaries and inline file-output panes | Excluded process region; disclosures, detail sheets, selection and inner scrolling retain ownership |
-| User attachments and generated artifacts | Excluded attachment region; file/image preview controls retain ownership |
-| Sources and error feedback | Excluded region; source list, external links, error details and local selection retain ownership |
-| Assistant copy/fork/share toolbar and usage details | Excluded toolbar region |
-| Markdown links, checkboxes and spoilers | Native renderer handles the inline target; native cancellation must prevent a second action on release |
-| Fenced code and Markdown tables | Native renderer owns block copy menus and nested scrolling inside the excluded text or process region |
-| Video/source-document/step-start parts | No rendered touch target |
+In an interactive transcript, a long press on a question or answer opens a vertical message menu.
+The recognizer yields to a committed scroll. Process details, source groups and translations have
+their own gesture regions. Question version controls and answer navigation stay outside the trigger.
+A full-screen reader or a read-only surface keeps its own selection and action controls.
 
 Plugin, Skill and Office selection references stay inline as an icon and name in the input's link
 color, using their recorded UTF-16 text ranges. A selection chip shows only its file and location
@@ -407,23 +393,12 @@ loading appears as a dedicated **Read Skill** activity with its icon and name. I
 the Skill's name and description. Instruction bodies, revision hashes and library navigation belong
 to the Skills library, not the transcript.
 
-Text selection uses React Native `Text` for user messages and the existing Markdown renderer for
-assistant messages. Message text is always selectable; there is no per-message selection toggle,
-because a message whose text cannot be selected has no remaining way to copy part of an answer. The
-system owns the long-press threshold, selection handles, and selection-menu timing; the app adds no
-second hold timer or movement threshold. The text exclusion remains mounted
-during streaming and after completion, so settling does not remount the native text. Streamdown
-retains its upstream selection policy while processing streamed content. Selection is local to each
-native text segment and cannot span independent Markdown blocks or message parts; whole-message
-copy remains available through message actions.
-
-Android code menus explicitly cancel ancestor gesture recognizers before presenting. This also
-covers short, non-scrolling code blocks; moving focus to the native popup alone does not cancel
-the message hold.
-
-The chat keeps message containers non-accessible so native text, attachment controls, and toolbars
-remain separate screen-reader targets. With a screen reader enabled, settled user messages expose
-copy/share buttons through an excluded footer; assistant messages retain their existing toolbar.
+**Select text** hands the original window coordinates to the closest native text view in the
+message body. The renderer supplies its existing system actions, including Quote when provided
+by the conversation. iOS uses a read-only text view over a plain question's measured text box
+while selecting. Markdown keeps its renderer and holds the displayed string until selection ends,
+then catches up with incoming text. Selection is local to a native text segment. Whole-message
+copy remains available from the menu, including across independent Markdown blocks and parts.
 
 This inventory is based on source inspection. Native code-menu versus message-menu precedence,
 inline-link long presses, code/table pans, and excluded-control holds still require iOS/Android

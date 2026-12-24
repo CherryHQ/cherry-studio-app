@@ -1,6 +1,8 @@
-import { MessageFooter } from '@cherrystudio/ui/components';
-import { type ReactNode, useState } from 'react';
+import { MessageFooter, MessageMenu } from '@cherrystudio/ui/components';
+import { avatarMetrics } from '@cherrystudio/ui/layout';
+import { createContext, type ReactNode, use, useState } from 'react';
 
+import { ModelAvatar } from '@/frontend/components/Avatar';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useI18n } from '@/frontend/i18n';
 
@@ -11,12 +13,18 @@ import {
 } from '../utils/messageUsage';
 import { LocalMessageUsageDetail, MessageUsageDetail } from './MessageUsageDetail';
 
+export type RenderUsageDetail = (onClose: () => void) => ReactNode;
+// The detail sheet must outlive the transient menu which opened it.
+export const MessageUsageMenuContext = createContext<((detail: RenderUsageDetail) => void) | null>(
+  null,
+);
+
 export function AssistantMessageUsage({ message }: { message: MessageListItem }) {
   if (message.status === 'pending') return null;
   const { totalTokens } = getMessageTokenUsage(message.stats);
   return (
     <MessageUsageButton
-      messageId={message.id}
+      message={message}
       totalTokens={totalTokens}
       durationMs={getMessageDurationMs(message.stats)}
       renderDetail={(onClose) => <LocalMessageUsageDetail message={message} onClose={onClose} />}
@@ -36,7 +44,7 @@ export function RemoteAssistantMessageUsage({ message }: { message: MessageListI
   };
   return (
     <MessageUsageButton
-      messageId={message.id}
+      message={message}
       totalTokens={usage.totalTokens}
       durationMs={usage.durationMs}
       renderDetail={(onClose) => (
@@ -52,16 +60,18 @@ export function RemoteAssistantMessageUsage({ message }: { message: MessageListI
 }
 
 function MessageUsageButton({
-  messageId,
+  message,
   totalTokens,
   durationMs,
   renderDetail,
 }: {
-  messageId: string;
+  message: MessageListItem;
   totalTokens?: number;
   durationMs?: number;
-  renderDetail: (onClose: () => void) => ReactNode;
+  renderDetail: RenderUsageDetail;
 }) {
+  const messageId = message.id;
+  const showDetail = use(MessageUsageMenuContext);
   const { t, format } = useI18n();
   const [openMessageId, setOpenMessageId] = useState<string | null>(null);
   if (openMessageId && openMessageId !== messageId) setOpenMessageId(null);
@@ -71,7 +81,25 @@ function MessageUsageButton({
     durationMs,
     format,
     t,
+    secondsOnly: !!showDetail,
   });
+
+  if (showDetail) {
+    return (
+      <MessageMenu.Info
+        accessibilityHint={t('chat.messageUsage.openHint')}
+        accessibilityLabel={[message.model?.name, accessibilityLabel].filter(Boolean).join(', ')}
+        icon={
+          message.model ? (
+            <ModelAvatar model={message.model} size={avatarMetrics.author} />
+          ) : undefined
+        }
+        label={accessibilityLabel}
+        onPress={() => showDetail(renderDetail)}
+        testID="assistant-message-usage"
+      />
+    );
+  }
 
   return (
     <>

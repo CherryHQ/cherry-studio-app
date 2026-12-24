@@ -49,6 +49,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           shouldShowDisclaimer={row.showsDisclaimer}
           subscriptionPrompt={row.subscriptionPrompt}
           shouldShowTimestamp={row.showsTimestamp}
+          showsModelChange={row.showsModelChange}
         />
       </ConversationMessageContent>
     </AiFailureModelSwitchContext>

@@ -60,6 +60,7 @@ jest.mock('@test/cherry-ui/motion-presets', () => ({
   fadeFastEnter: jest.requireMock('react-native-reanimated').FadeIn.duration(200),
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  MessageMenu: jest.requireActual('@test/cherry-ui').messageMenu(),
   MessageAuthor: jest.requireActual('@cherrystudio/ui/components').MessageAuthor,
   MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
   MessageBubble: jest.requireActual('@cherrystudio/ui/components').MessageBubble,
@@ -135,7 +136,8 @@ jest.mock('../../translation/MessageTranslation', () => ({
 }));
 
 jest.mock('../AssistantMessageToolbar', () => ({
-  AssistantMessageToolbar: () => null,
+  AssistantMessageMenu: ({ children, ...props }: { children: ReactNode }) =>
+    jest.requireActual('react').createElement('AssistantMessageMenu', props, children),
 }));
 
 jest.mock('../UserMessageToolbar', () => {
@@ -178,7 +180,7 @@ describe('ChatMessage', () => {
     renderer = undefined;
   });
 
-  test('fades in the toolbar and disclaimer when this streaming message settles', () => {
+  test('fades in only the disclaimer without scheduling a toolbar frame on settlement', () => {
     const frames: FrameRequestCallback[] = [];
     const rafSpy = jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
       frames.push(cb);
@@ -194,15 +196,10 @@ describe('ChatMessage', () => {
       expect(mockEntrance).not.toHaveBeenCalled();
 
       act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
-      // Disclaimer mounts on frame 0; toolbar/usage defer by one frame and enter with FadeIn.
       expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)]]);
-      expect(frames).toHaveLength(1);
-
-      act(() => frames.shift()!(16));
-      expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [expect.any(FadeIn)]]);
-
+      expect(frames).toHaveLength(0);
       act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
-      expect(mockEntrance).toHaveBeenCalledTimes(2);
+      expect(mockEntrance).toHaveBeenCalledTimes(1);
     } finally {
       rafSpy.mockRestore();
       cancelRafSpy.mockRestore();
@@ -213,32 +210,17 @@ describe('ChatMessage', () => {
     act(() => {
       renderer = create(renderMessage(createMessage('success'), true, true));
     });
-    expect(mockEntrance.mock.calls).toEqual([[undefined], [undefined]]);
+    expect(mockEntrance.mock.calls).toEqual([[undefined]]);
   });
 
   test('does not fade in a disclaimer enabled after the message has settled', () => {
-    const frames: FrameRequestCallback[] = [];
-    const rafSpy = jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
-      frames.push(cb);
-      return frames.length;
+    act(() => {
+      renderer = create(renderMessage(createMessage('pending')));
     });
-    const cancelRafSpy = jest
-      .spyOn(globalThis, 'cancelAnimationFrame')
-      .mockImplementation(() => {});
-    try {
-      act(() => {
-        renderer = create(renderMessage(createMessage('pending')));
-      });
-      act(() => renderer!.update(renderMessage(createMessage('success'))));
-      act(() => frames.shift()!(16));
-      expect(mockEntrance).toHaveBeenCalledWith(expect.any(FadeIn));
-
-      act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
-      expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [undefined]]);
-    } finally {
-      rafSpy.mockRestore();
-      cancelRafSpy.mockRestore();
-    }
+    act(() => renderer!.update(renderMessage(createMessage('success'))));
+    expect(mockEntrance).not.toHaveBeenCalled();
+    act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
+    expect(mockEntrance.mock.calls).toEqual([[undefined]]);
   });
 
   test('does not fade a settled message that replaces a pending one in a recycled row', () => {
@@ -250,7 +232,7 @@ describe('ChatMessage', () => {
         renderMessage({ ...createMessage('success'), id: 'assistant-2' }, true, true),
       ),
     );
-    expect(mockEntrance.mock.calls).toEqual([[undefined], [undefined]]);
+    expect(mockEntrance.mock.calls).toEqual([[undefined]]);
   });
 
   test('only displays usage supplied by the conversation owner, without reading the local ledger by default', () => {
@@ -269,11 +251,13 @@ describe('ChatMessage', () => {
         />,
       );
     });
-    expect(JSON.stringify(renderer!.toJSON())).toContain('42 Tokens');
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain('42 Tokens');
+    const menu = renderer!.root.findByType('AssistantMessageMenu' as never);
+    expect(menu.props.renderUsage(menu.props.message)).toBe('42 Tokens');
     expect(mockLocalUsage).not.toHaveBeenCalled();
   });
 
-  test('renders UserMessageToolbar beside question branch controls for settled user messages', () => {
+  test('reveals actions on long press and keeps question versions on the row', () => {
     mockCanSelectBranch = true;
     const message: MessageListItem = {
       ...createMessage('success'),
@@ -286,6 +270,8 @@ describe('ChatMessage', () => {
       renderer = create(renderMessage(message));
     });
 
+    expect(renderer!.root.findAllByType('UserMessageToolbar' as never)).toHaveLength(0);
+    act(() => renderer!.root.findByType('MessageMenu' as never).props.onLongPress());
     const toolbar = renderer!.root.findByType('UserMessageToolbar' as never);
     expect(toolbar.props.message).toBe(message);
     expect(renderer!.root.findByProps({ testID: 'question-version-previous' })).toBeTruthy();
@@ -404,19 +390,25 @@ describe('ChatMessage', () => {
     },
   );
 
-  test('shows the local creation time separately from the model identity', () => {
+  test('shows the local creation time separately from a model change', () => {
     act(() => {
       renderer = create(
-        renderMessage({
-          ...createMessage('success'),
-          createdAt: '2026-08-28T15:02:00',
-          model: {
-            id: 'qwen::qwen3.8-max-preview',
-            modelId: 'qwen3.8-max-preview',
-            name: 'Qwen3.8 Max Preview',
-            providerId: 'qwen',
+        renderMessage(
+          {
+            ...createMessage('success'),
+            createdAt: '2026-08-28T15:02:00',
+            model: {
+              id: 'qwen::qwen3.8-max-preview',
+              modelId: 'qwen3.8-max-preview',
+              name: 'Qwen3.8 Max Preview',
+              providerId: 'qwen',
+            },
           },
-        }),
+          true,
+          false,
+          undefined,
+          true,
+        ),
       );
     });
 
@@ -432,7 +424,7 @@ describe('ChatMessage', () => {
     });
   });
 
-  test('keeps the agent name whole and drops the model name once the name wraps', () => {
+  test('keeps the full author layout in preview and drops a wrapped secondary name', () => {
     const model = {
       id: 'qwen::qwen3-max' as const,
       modelId: 'qwen3-max',
@@ -440,7 +432,7 @@ describe('ChatMessage', () => {
       providerId: 'qwen',
     };
     act(() => {
-      renderer = create(renderMessage({ ...createMessage('success'), model }));
+      renderer = create(renderMessage({ ...createMessage('success'), model }, false));
     });
     const texts = () => renderer!.root.findAllByType('Text' as never);
     const name = texts().find((text) => text.props.onTextLayout)!;
@@ -552,40 +544,19 @@ describe('ChatMessage', () => {
     expect(renderer!.root.findAllByProps({ testID: 'chat-subscription-prompt' })).toHaveLength(0);
   });
 
-  test('keeps the assistant toolbar and usage summary on a single non-wrapping row', () => {
+  test('ordinary replies keep actions, usage and repeated model labels out of the reading area', () => {
     act(() => {
       renderer = create(
-        <ChatMessage
-          assistantPresentation={{ name: 'Assistant' }}
-          isMessageActionsEnabled
-          shouldShowTimestamp
-          message={createMessage('success')}
-          renderUsage={() => '42 Tokens'}
-        />,
+        renderMessage({
+          ...createMessage('success'),
+          model: { id: 'qwen::qwen', modelId: 'qwen', name: 'Qwen', providerId: 'qwen' },
+        }),
       );
     });
-
-    const usageSlots = renderer!.root.findAll(
-      (node) =>
-        typeof node.type === 'string' &&
-        typeof node.props.className === 'string' &&
-        node.props.className.includes('min-w-0') &&
-        node.props.className.includes('flex-1') &&
-        node.props.className.includes('items-end') &&
-        Array.isArray(node.children) &&
-        node.children.includes('42 Tokens'),
-    );
-    expect(usageSlots).toHaveLength(1);
-
-    const footerRows = renderer!.root.findAll(
-      (node) =>
-        typeof node.type === 'string' &&
-        typeof node.props.className === 'string' &&
-        node.props.className.includes('min-h-7') &&
-        node.props.className.includes('flex-row'),
-    );
-    expect(footerRows).toHaveLength(1);
-    expect(footerRows[0]!.props.className).not.toContain('flex-wrap');
+    expect(renderer!.root.findAllByProps({ testID: 'assistant-message-model' })).toHaveLength(0);
+    expect(renderer!.root.findAllByProps({ testID: 'assistant-message-toolbar' })).toHaveLength(0);
+    expect(renderer!.root.findAllByType('AssistantMessageMenu' as never)).toHaveLength(1);
+    expect(mockEntrance).not.toHaveBeenCalled();
   });
 });
 
@@ -594,6 +565,7 @@ function renderMessage(
   isMessageActionsEnabled = true,
   shouldShowDisclaimer = false,
   subscriptionPrompt?: ChatSubscriptionPrompt,
+  showsModelChange = false,
 ) {
   return (
     <ChatMessage
@@ -602,6 +574,7 @@ function renderMessage(
       message={message}
       shouldShowDisclaimer={shouldShowDisclaimer}
       subscriptionPrompt={subscriptionPrompt}
+      showsModelChange={showsModelChange}
       shouldShowTimestamp
     />
   );

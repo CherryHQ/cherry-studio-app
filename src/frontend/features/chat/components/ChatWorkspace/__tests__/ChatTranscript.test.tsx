@@ -24,6 +24,7 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  MessageMenu: jest.requireActual('@test/cherry-ui').messageMenu(),
   Transcript: jest.requireActual('@cherrystudio/ui/components').Transcript,
   useComposerExpansion: () =>
     mockComposerPresented ? { meta: {}, state: { isPresented: true } } : null,

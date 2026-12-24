@@ -14,9 +14,11 @@ Import it from `@/frontend/components/AgentEditor`.
   mounted while its loading, error and form content changes.
 - Existing records auto-save through `hooks/useAgentAutoSave`. The form keeps the same field,
   avatar, model, Skill, MCP and managed-resource policy behavior in both presentations.
-- Both presentations show a five-line, non-selectable instruction summary without internal
-  scrolling. The summary stays plain text; Edit is the only entry and opens the complete instructions
-  directly in the input. There is no separate reading mode or View full text action.
+- Existing Agents open their full instructions by pressing the five-line plain-text preview.
+  Creation keeps its Edit action. Both use the same draft and instruction sheet.
+- In standard mode the existing Agent editor groups the default workspace folder and SSH
+  connection behind a disclosure. The folded row summarizes configured values. Its open state
+  belongs to the form and never clears a field or triggers an auto-save.
 - Instructions use an independent `BottomSheet` with `size="full"` and `presentation="default"`.
   Its shared header stays outside the body, with only Done on the right. There is no visible Back
   button or repeated Agent name. System Back and accessibility escape close through `onBack`.

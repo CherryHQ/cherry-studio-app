@@ -1,4 +1,4 @@
-import { MessagePart, Typography } from '@cherrystudio/ui/components';
+import { ContextMenuExclusion, MessagePart, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 
@@ -111,14 +111,16 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
             />
           ))}
           {process.length > 0 ? (
-            <ProcessGroupPart
-              key={message.id}
-              citationText={citations.textByPartIndex}
-              items={processItems}
-              message={message}
-              messageParts={parts}
-              renderMode={renderMode}
-            />
+            <ContextMenuExclusion>
+              <ProcessGroupPart
+                key={message.id}
+                citationText={citations.textByPartIndex}
+                items={processItems}
+                message={message}
+                messageParts={parts}
+                renderMode={renderMode}
+              />
+            </ContextMenuExclusion>
           ) : null}
           {body.map((item, bodyIndex) => {
             const partId = getMessagePartKey(message, item.part, item.index);
@@ -155,17 +157,14 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
               />
             );
           })}
-          {sourceGroup && searchSuggestionViews.length > 0 ? (
-            <ContentStack gap="tight">
-              {sourceGroup}
-              {searchSuggestionViews}
-            </ContentStack>
-          ) : (
-            <>
-              {sourceGroup}
-              {searchSuggestionViews}
-            </>
-          )}
+          {sourceGroup || searchSuggestionViews.length > 0 ? (
+            <ContextMenuExclusion>
+              <ContentStack gap="tight">
+                {sourceGroup}
+                {searchSuggestionViews}
+              </ContentStack>
+            </ContextMenuExclusion>
+          ) : null}
           {/* Downloadable files and completed desktop task dispatches collect in the message footer.
         Images stay in the body as soon as their file part arrives. */}
           {(isSettled && files.length > 0) || dispatches.length > 0 ? (

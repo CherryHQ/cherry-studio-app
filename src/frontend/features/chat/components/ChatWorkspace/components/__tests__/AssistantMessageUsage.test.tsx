@@ -2,11 +2,16 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
-import { AssistantMessageUsage, RemoteAssistantMessageUsage } from '../AssistantMessageUsage';
+import {
+  AssistantMessageUsage,
+  MessageUsageMenuContext,
+  RemoteAssistantMessageUsage,
+} from '../AssistantMessageUsage';
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    MessageMenu: jest.requireActual('@test/cherry-ui').messageMenu(),
     MessageFooter: {
       Usage: (props: object) => createElement('MessageFooterUsage', props),
     },
@@ -47,6 +52,29 @@ describe('AssistantMessageUsage', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  test('menu metadata keeps elapsed seconds and hands detail ownership to the row', () => {
+    const show = jest.fn();
+    act(() => {
+      renderer = create(
+        <MessageUsageMenuContext value={show}>
+          <AssistantMessageUsage
+            message={createMessage({
+              stats: {
+                totalTokens: 27300,
+                runtimeTiming: { startedAt: 1000, completedAt: 93000, spans: [] },
+              },
+            })}
+          />
+        </MessageUsageMenuContext>,
+      );
+    });
+    const info = renderer!.root.findByType('MessageMenuInfo' as never);
+    expect(info.props.label).toBe('27.3k Tokens · 92秒');
+    act(() => info.props.onPress());
+    expect(show).toHaveBeenCalledWith(expect.any(Function));
+    expect(renderer!.root.findAllByType('LocalMessageUsageDetail' as never)).toHaveLength(0);
   });
 
   test('omits usage while pending and supplies progressive candidates once settled', () => {

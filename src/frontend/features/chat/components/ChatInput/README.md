@@ -79,7 +79,10 @@ exported through `index.ts` and receives the current Agent/Session and the conte
 - The Host reads the confirmed conversation model for ordinary submissions. A pending pick for an
   existing Session, a parallel answer, and an image request each capture an explicit model. Session
   model writes run in selection order across composer mounts.
-- The reasoning gauge derives its stops from the selected model's `selectableEfforts`, retaining
+- On a single supported model, the model selector and reasoning gauge share a pill with two
+  independent targets. Only the model target follows the model lock. The context ring stays
+  in the trailing toolbar and parallel replies retain their clear action.
+  The reasoning gauge derives its stops from the selected model's `selectableEfforts`, retaining
   `xhigh` and `max` as distinct values. CherryUI `EffortPicker` owns the gauge, keyboard backdrop,
   gesture preview and snap. The route handles back only while focused.
   The frontend's persistent `chat.reasoning_efforts` cache
