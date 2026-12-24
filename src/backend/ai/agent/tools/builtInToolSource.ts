@@ -69,6 +69,7 @@ import {
 } from './painting';
 import { createReadFileContentReader } from './readFileTool';
 import type { SshToolAccess } from './sshTool';
+import type { SwarmToolAccess } from './swarm';
 import { createWebTools, type WebSearchToolDependencies } from './web';
 import { WorkspaceFileAccess } from './workspaceFileAccess';
 
@@ -149,6 +150,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
  */
 export type SystemCapabilityServices = {
   mcpManagement?: McpManagementAccess;
+  swarm?: SwarmToolAccess;
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
   ssh?: SshToolAccess;
   desktopDispatch?: DesktopDispatchAccess;

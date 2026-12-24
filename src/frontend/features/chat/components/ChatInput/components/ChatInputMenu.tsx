@@ -1,5 +1,6 @@
 import BoxesIcon from '@cherrystudio/app-icons/icons/boxes';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
+import NetworkIcon from '@cherrystudio/app-icons/icons/network';
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
 import { ActionList, Glyph, Picker } from '@cherrystudio/ui/components';
@@ -40,6 +41,7 @@ export function ChatInputMenu({
   media,
   mediaDisabled = false,
   mode = 'standard',
+  onOpenSwarm,
   onPickSsh,
   promptAgentId,
   showPlugins = false,
@@ -53,6 +55,7 @@ export function ChatInputMenu({
   media: 'all' | 'images';
   mediaDisabled?: boolean;
   mode?: AgentMode;
+  onOpenSwarm?: () => void;
   onPickSsh?: () => void;
   promptAgentId?: string;
   showPlugins?: boolean;
@@ -147,6 +150,14 @@ export function ChatInputMenu({
               onPress={() => menu.openPanel('prompts')}
               promptAgentId={promptAgentId}
               rowRef={promptRef}
+            />
+          ) : null}
+          {onOpenSwarm ? (
+            <ActionList.Row
+              icon={<Glyph icon={NetworkIcon} size="control" tone="muted" />}
+              label={t('chat.swarm.title')}
+              onPress={() => menu.closeMenu(onOpenSwarm)}
+              testID="chat-composer-swarm"
             />
           ) : null}
           {onPickSsh ? (

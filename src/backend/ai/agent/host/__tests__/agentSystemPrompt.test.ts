@@ -604,3 +604,39 @@ test('delegated subagents omit generative UI instructions and get dedicated task
   expect(readOnly).toContain('Use Office tools for Office packages');
   expect(readOnly).not.toContain('Write only when the user explicitly asks');
 });
+
+test('injects Active Conversation Swarm guidance only on non-delegated turns with a conversation swarm', () => {
+  const withoutSwarm = buildAgentSystemPrompt({
+    agentInstructions: '',
+    appLanguage: 'en-US',
+    tools: [tool('swarm_create'), tool('swarm_post')],
+  });
+  expect(withoutSwarm).toContain('## Agent Swarm');
+  expect(withoutSwarm).not.toContain('## Active Conversation Swarm');
+
+  const conversationSwarm = {
+    swarmId: 'swarm-conv-1',
+    title: 'Architecture Review',
+  };
+
+  const withSwarm = buildAgentSystemPrompt({
+    agentInstructions: '',
+    appLanguage: 'en-US',
+    conversationSwarm,
+    tools: [tool('swarm_create'), tool('swarm_post')],
+  });
+  expect(withSwarm).toContain('## Active Conversation Swarm');
+  expect(withSwarm).toContain('swarm-conv-1');
+  expect(withSwarm).toContain('Architecture Review');
+  expect(withSwarm).toContain('Call `swarm_status` once');
+  expect(withSwarm).toContain('default to continuing work inside this Swarm');
+
+  const delegatedWithSwarm = buildAgentSystemPrompt({
+    agentInstructions: '',
+    appLanguage: 'en-US',
+    delegated: true,
+    conversationSwarm,
+    tools: [tool('swarm_post')],
+  });
+  expect(delegatedWithSwarm).not.toContain('## Active Conversation Swarm');
+});

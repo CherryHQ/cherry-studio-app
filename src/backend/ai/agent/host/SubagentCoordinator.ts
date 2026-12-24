@@ -10,11 +10,21 @@ import {
   type SubagentTask,
 } from '@/shared/contracts/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
+import type { SwarmDelegation } from '@/shared/swarm';
 
 import type { RuntimeSubagentCall } from '../runtime';
 import type { AgentSessionStore, SubagentStore } from '../sessionStore/AgentSessionStore';
 
-type Context = RuntimeSubagentCall & {
+type Context = Omit<RuntimeSubagentCall, 'taskId'> & {
+  taskId?: number;
+  swarm?: {
+    id: string;
+    memberName: string;
+    fork: boolean;
+    previousAnswerId?: string;
+    delegation?: SwarmDelegation;
+    bind(delegation: SwarmDelegation): Promise<void>;
+  };
   parentId: string;
   originId: string;
   workspaceFolderId?: string | null;
@@ -81,7 +91,7 @@ export class SubagentCoordinator implements SubagentProtocol {
   private readonly tasks = new Map<string, SubagentTask>();
   private readonly admissions = new Map<
     string,
-    { taskId: number; answerId: string; controller: AbortController; done: Promise<void> }
+    { taskId?: number; answerId: string; controller: AbortController; done: Promise<void> }
   >();
   private readonly waiters = new Map<string, Set<() => void>>();
   private readonly listeners = new Set<(parentId: string) => void>();
@@ -216,16 +226,32 @@ export class SubagentCoordinator implements SubagentProtocol {
     signal.throwIfAborted();
     if (await this.deps.tasks.parentId(parentId))
       throw new Error('Recursive delegation is disabled.');
+    if (context.swarm && command.action !== 'start' && command.action !== 'message')
+      throw new Error('Invalid Swarm delegation.');
     if (command.action === 'list') {
       const tasks = await this.onBranch(parentId, originId);
       return Promise.all(tasks.map((task) => this.summary(task)));
+    }
+    if (context.swarm) {
+      if (!this.deps.enabled()) throw new Error('Delegation is disabled.');
+      if (command.action === 'message') {
+        if (command.id !== sessionId) throw new Error('Unknown task in this conversation.');
+        await this.verifySwarmStart(context);
+      }
     }
     let task: SubagentTask | undefined;
     if (command.action === 'start') task = await this.start(context, command, signal);
     else if (command.action !== 'stop' && !this.get(command.id))
       task = await this.continueTask(context, command, signal);
     else task = (await this.onBranch(parentId, originId)).find((item) => item.id === command.id);
-    if (!task || task.id !== sessionId) throw new Error('Unknown task in this conversation.');
+    if (
+      !task ||
+      task.id !== sessionId ||
+      task.parentId !== parentId ||
+      (context.swarm && task.callId !== (context.swarm.delegation?.callId ?? context.callId)) ||
+      (!context.swarm && task.callId.startsWith('swarm:'))
+    )
+      throw new Error('Unknown task in this conversation.');
     signal.throwIfAborted();
     if (command.action === 'stop') {
       await Promise.all(
@@ -247,9 +273,20 @@ export class SubagentCoordinator implements SubagentProtocol {
       run = newRun(context, command.action === 'message' ? command.message : last.prompt);
       task.runs.push(run);
     }
-    this.changed(parentId);
     try {
+      if (context.swarm) {
+        await context.swarm.bind({
+          callId: task.callId,
+          originId: task.originId,
+          lastOriginId: originId,
+        });
+        signal.throwIfAborted();
+      }
+      this.changed(parentId);
       await this.execute(context, task, run, signal);
+    } catch (error) {
+      if (context.swarm && run.state === 'queued') finish(run, 'failed');
+      throw error;
     } finally {
       if (signal.aborted && isActiveSubagentRun(run)) finish(run, 'stopped');
       this.changed(task.parentId);
@@ -264,6 +301,42 @@ export class SubagentCoordinator implements SubagentProtocol {
     );
   }
 
+  // A Swarm start has no meta/subagent tool receipt. The immutable child owner
+  // and spawn call bind the file record to this exact delegation. Each accepted
+  // follow-up extends the previous branch, including across process restarts.
+  private async verifySwarmStart(context: Context) {
+    const { parentId, originId, sessionId, swarm } = context;
+    const record = swarm?.delegation;
+    if (
+      !swarm ||
+      !record ||
+      !swarm.previousAnswerId ||
+      !record.callId.startsWith(
+        `swarm:${swarm.id}:${swarm.memberName}:${record.originId}:${swarm.fork ? 'fork' : 'fresh'}:`,
+      )
+    ) {
+      throw new Error('Unknown task in this conversation.');
+    }
+    const children = await this.deps.tasks.list(parentId);
+    const path = await this.deps.tasks.path(parentId, originId);
+    const child = await this.deps.store.getSession(sessionId);
+    if (
+      !children.some((item) => item.id === sessionId && item.callId === record.callId) ||
+      !path.has(record.originId) ||
+      !path.has(record.lastOriginId) ||
+      child?.activeNodeId !== swarm.previousAnswerId
+    )
+      throw new Error('Unknown task in this conversation.');
+    const answer = await this.deps.store.getMessage(sessionId, swarm.previousAnswerId);
+    if (
+      answer?.role !== 'assistant' ||
+      answer.status === 'pending' ||
+      answer.status === 'streaming'
+    )
+      throw new Error('Worker answer is not settled.');
+    if (answer.status === 'cancelled') throw new Error('The user stopped this task.');
+  }
+
   // Pi can replay a follow-up without replaying its already completed start call.
   // Reattach just that attempt. No previous task list or parent tool result is needed.
   private async continueTask(
@@ -272,7 +345,20 @@ export class SubagentCoordinator implements SubagentProtocol {
     signal: AbortSignal,
   ) {
     const { parentId, originId, sessionId } = context;
-    const start = await this.deps.tasks.findStart(parentId, sessionId, originId);
+    // Swarm grants are fixed by the host. A snapshot cannot confer additional
+    // files, skills, workflows or primed tools.
+    const start = context.swarm?.delegation
+      ? {
+          ...context.swarm.delegation,
+          fork: context.swarm.fork,
+          readOnly: false,
+          fileEntryIds: [],
+          primedTools: [],
+          inheritedFileEntryIds: [],
+          inheritedSkillIds: [],
+          inheritedWorkflowIds: [],
+        }
+      : await this.deps.tasks.findStart(parentId, sessionId, originId);
     if (!start) return;
     const child = await this.deps.store.getSession(sessionId);
     if (!child?.model || !child.activeNodeId) return;
@@ -331,7 +417,7 @@ export class SubagentCoordinator implements SubagentProtocol {
     const parent = await this.deps.store.getSession(parentId);
     if (!parent) throw new Error('Missing parent session.');
     const existing = await this.deps.store.getSession(sessionId);
-    if (existing && (await this.deps.tasks.parentId(sessionId)) !== parentId)
+    if (existing && (context.swarm || (await this.deps.tasks.parentId(sessionId)) !== parentId))
       throw new Error('Unknown task in this conversation.');
     if (!existing && !this.deps.enabled()) throw new Error('Delegation is disabled.');
     const task: SubagentTask = {
@@ -376,7 +462,11 @@ export class SubagentCoordinator implements SubagentProtocol {
     if (!answer && run.state === 'queued') {
       const parent = await this.deps.store.getMessage(task.parentId, run.originId);
       signal.throwIfAborted();
-      if (parent?.status !== 'pending' && parent?.status !== 'streaming') {
+      const parentAllowsAdmit =
+        parent?.status === 'pending' ||
+        parent?.status === 'streaming' ||
+        (Boolean(context.swarm) && parent?.status === 'success');
+      if (!parentAllowsAdmit) {
         finish(run, 'stopped');
       } else if (run.state === 'queued') {
         await this.admit(context, task, run, signal);

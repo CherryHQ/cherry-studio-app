@@ -49,6 +49,7 @@ import { createRunJsTool } from './runJsTool';
 import { createSkillInventoryTool } from './skill/skillInventoryTool';
 import { createSshFileTools } from './sshFileTools';
 import { createSshListConnectionsTool, createSshTool } from './sshTool';
+import { createSwarmTools } from './swarm';
 import { createTranscribeAudioTool } from './transcribeAudioTool';
 import { createDownloadFileTool, createWebTools } from './web';
 import type { WorkspaceFileAccess } from './workspaceFileAccess';
@@ -408,6 +409,34 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         createSshTool(ctx.services.ssh, ctx.sessionId, target),
         ...createSshFileTools(ctx.services.ssh, ctx.sessionId, target, ctx.fileAccess),
       ];
+    },
+  },
+  {
+    id: 'swarm',
+    capabilities: [
+      'swarm_create',
+      'swarm_spawn',
+      'swarm_post',
+      'swarm_status',
+      'swarm_complete',
+      'swarm_stop',
+    ],
+    create: async (ctx) => {
+      if (!ctx.sessionId || !ctx.services.swarm) return [];
+      const workerContext = await ctx.services.swarm
+        .resolveWorkerContext(ctx.sessionId)
+        .catch(() => null);
+      if (ctx.delegated && !workerContext) return [];
+      return createSwarmTools(ctx.services.swarm, {
+        sessionId: ctx.sessionId,
+        // The host binds the reserved assistant ID after preparing the tool catalog.
+        get originMessageId() {
+          const messageRef = ctx.resolveUsageAttribution?.().messageRef;
+          return messageRef?.kind === 'agent-session' ? messageRef.id : undefined;
+        },
+        workspaceFolderId: ctx.fileAccess.folderId,
+        workerContext,
+      });
     },
   },
 ];

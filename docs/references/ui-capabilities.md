@@ -33,6 +33,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Animated multi-stage Agent creation wizard hero, entry, working, and result views | `AgentCreation` |
 | Conversation history, answer branches and selection | `TranscriptList`, `AnswerCarousel`, `TranscriptSelection` |
 | Message content and live task status | `MessageBubble`, `MessagePart`, `MarkdownText`, `TaskCard` |
+| Multi-agent Swarm progress capsule, stacked avatars, swappable Stage/Board/Audit workbench views, launch confirmation, and decision banner | `Swarm` |
 | Draft, attachments, queued sends and failed runs | `Composer`, `AttachmentTray`, `InputQueue`, `ComposerNotice` |
 | Dictation, voice feedback and playback | `RecordingControl`, `VoiceVisualizer`, `PlaybackBar` |
 | Browse files, select folders or read documents | `FileCollection`, `FileTree`, `DocumentReader`, `FilePreview` |

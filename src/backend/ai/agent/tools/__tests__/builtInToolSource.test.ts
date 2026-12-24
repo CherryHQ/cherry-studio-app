@@ -1577,6 +1577,16 @@ describe('createSystemCapabilitySource', () => {
           preference: { get: jest.fn(), set: jest.fn() },
           createTextArtifact: jest.fn(),
         },
+        swarm: {
+          createSwarm: jest.fn(),
+          spawnWorkers: jest.fn(),
+          postBoardMessage: jest.fn(),
+          getStatus: jest.fn(),
+          completeSwarm: jest.fn(),
+          stopMember: jest.fn(),
+          stopSwarm: jest.fn(),
+          resolveWorkerContext: jest.fn().mockResolvedValue(null),
+        },
       },
       {
         ...dependencies({

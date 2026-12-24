@@ -81,7 +81,7 @@ function trackStorageWrite<T>(writes: Set<Promise<unknown>>, pending: Promise<T>
 export function createBackend(
   services: BackendServices,
   infrastructure: {
-    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice'>;
+    agentHostDependencies: Pick<AgentHostDependencies, 'configureSwarm' | 'configureVoice'>;
     backgroundExecution: BackgroundExecutionModule;
     dbService: DbService;
     resourceScopes: ResourceScopeCoordinator;
@@ -511,6 +511,14 @@ export function createBackend(
     });
   });
 
+  const getSwarm = deferModule(() => {
+    const {
+      FileSwarmStore,
+      SwarmService,
+    }: typeof import('@/backend/services/swarm') = require('@/backend/services/swarm');
+    return new SwarmService(new FileSwarmStore());
+  });
+
   let configuredAgent: MobileAgentHost | undefined;
   const acceptingListeners = new Set<() => void>();
   const notifyAccepting = () => {
@@ -520,8 +528,11 @@ export function createBackend(
     if (configuredAgent) return configuredAgent;
     getLanguageServing();
     const agent = services.agent;
+    const swarm = getSwarm();
     agent.configureSkills(getSkills());
+    agent.configureSwarm(swarm);
     infrastructure.agentHostDependencies.configureVoice(voice);
+    infrastructure.agentHostDependencies.configureSwarm(swarm);
     configuredAgent = agent;
     agent.subscribeAccepting(notifyAccepting);
     if (agent.isAccepting()) notifyAccepting();
@@ -809,6 +820,14 @@ export function createBackend(
         run: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
       },
     },
+    {
+      id: 'swarm',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getSwarm.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
   ];
 
   return {
@@ -905,6 +924,7 @@ export function createBackend(
         return getSkills();
       },
       storage: createLazyServicePort<Backend['storage']>(getStorage),
+      swarm: createLazyServicePort<Backend['swarm']>(getSwarm),
       translation: createLazyServicePort<Backend['translation']>(getTranslation),
       get webSearch() {
         return services.webSearch;

@@ -105,6 +105,7 @@ See [Remote Access](../remote-access/README.md#ownership) for connection and rec
 | [Built-In MCP Roadmap](./built-in-mcp-roadmap.md) | Future multi-account, HTTP reuse, direct-API transport and instruction resources. See [Built-In MCP Integrations](./built-in-mcp-design.md) and the [module contract](../../../src/backend/services/builtInMcp/README.md) for current behavior. |
 | [Plugin Expansion Research](./plugin-expansion-research.md) | Official hosted-service availability, Feishu personal authorization, and CLI-to-JavaScript feasibility |
 | [Agent Skills](./agent-skills.md) | Skill packages, bindings, progressive loading and execution limitations |
+| [Agent Swarm](./agent-swarm.md) | Multi-agent Swarm state machine, shared message board, tool contracts, and `SubagentCoordinator` integration |
 
 ## Related
 

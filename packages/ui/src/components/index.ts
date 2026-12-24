@@ -634,6 +634,38 @@ export { InlineMention } from './typography/inline-mention';
 export type { MentionIcon } from './typography/inline-mention';
 export { TranscriptMarker } from './message-part/components/transcript-marker';
 export type { TranscriptMarkerProps } from './message-part/components/transcript-marker';
+export { Swarm } from './swarm';
+export type {
+  SwarmAuditDecisionItem,
+  SwarmAuditDeliverableItem,
+  SwarmAuditMemberItem,
+  SwarmAuditViewProps,
+  SwarmAvatarStackItem,
+  SwarmAvatarStackProps,
+  SwarmBoardArtifactChip,
+  SwarmBoardDockProps,
+  SwarmBoardFilterOption,
+  SwarmBoardMarkerBadge,
+  SwarmBoardMentionTarget,
+  SwarmBoardMetaLine,
+  SwarmBoardPostItem,
+  SwarmBoardSegment,
+  SwarmBoardViewProps,
+  SwarmCapsuleProps,
+  SwarmDecisionBannerProps,
+  SwarmLaunchCardProps,
+  SwarmLaunchTemplateOption,
+  SwarmLaunchWorkerPreview,
+  SwarmMemberVisualStatus,
+  SwarmStageDecisionItem,
+  SwarmStageDelivery,
+  SwarmStageHandoffItem,
+  SwarmStageMemberItem,
+  SwarmStagePlaybackProps,
+  SwarmStageViewLabels,
+  SwarmStageViewProps,
+  SwarmVisualStatus,
+} from './swarm';
 export { TaskCard } from './message-part/components/task-card';
 export type { TaskCardProps } from './message-part/components/task-card';
 export type {

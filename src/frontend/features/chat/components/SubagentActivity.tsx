@@ -19,16 +19,18 @@ import { useI18n } from '@/frontend/i18n';
 
 import { useAgentAnswers, useAgentChatClient, useAgentSessionState } from '../runtime';
 import { createLocalConversationProjector } from '../runtime/localConversationView';
+import { SwarmDecisionBannerOverlay } from '../swarm';
 import { ConversationInteractionHost } from './ConversationInteractionDock';
 
 // Keep the parent composer mounted. Only the decision card switches session and responder.
 export function LocalInteractionHost(props: ComponentProps<typeof ConversationInteractionHost>) {
-  const { waiting, otherPendingApprovalCount = 0 } = useSubagents();
+  const { waiting, focusedDecision, otherPendingApprovalCount = 0 } = useSubagents();
   const { client, onSessionChanged } = useAgentChatClient();
   const [presentedAnswerId, setPresentedAnswerId] = useState<string>();
   const { freshness, interactions } = props.snapshot;
   const canShowChild =
-    (presentedAnswerId === waiting?.answerId && freshness.state !== 'retired') ||
+    ((presentedAnswerId === waiting?.answerId || focusedDecision) &&
+      freshness.state !== 'retired') ||
     (freshness.state === 'current' && !interactions.some((item) => item.state === 'pending'));
   const sessionId = canShowChild ? waiting?.id : undefined;
   const state = useAgentSessionState(sessionId);
@@ -48,8 +50,18 @@ export function LocalInteractionHost(props: ComponentProps<typeof ConversationIn
   if (owner && decision) {
     // Keep this keyed form mounted but read-only until both observations are current.
     const source = freshness.state === 'current' ? decision.freshness : freshness;
+    const target =
+      focusedDecision &&
+      decision.interactions.find(
+        (item) =>
+          item.state === 'pending' &&
+          item.id === focusedDecision.requestId &&
+          item.kind === (focusedDecision.kind === 'question' ? 'question' : 'decision'),
+      );
     snapshot = {
-      interactions: decision.interactions,
+      interactions: target
+        ? [target, ...decision.interactions.filter((item) => item !== target)]
+        : decision.interactions,
       freshness: source.state === 'loading' ? { state: 'cached', reason: 'refreshing' } : source,
     };
   }
@@ -57,6 +69,14 @@ export function LocalInteractionHost(props: ComponentProps<typeof ConversationIn
     <ConversationInteractionHost
       {...props}
       extraPendingCount={owner ? otherPendingApprovalCount : 0}
+      overlayHeader={
+        owner?.id ? (
+          <SwarmDecisionBannerOverlay
+            workerSessionId={owner.id}
+            requestId={snapshot.interactions.find((item) => item.state === 'pending')?.id}
+          />
+        ) : undefined
+      }
       sessionId={owner?.id ?? props.sessionId}
       snapshot={snapshot}
       sourceLabel={owner?.description}

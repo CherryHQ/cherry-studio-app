@@ -99,6 +99,12 @@ export const builtInToolIconNames = {
   codemode: 'code',
   web_fetch: 'web',
   http_request: 'web',
+  swarm_create: 'code',
+  swarm_spawn: 'code',
+  swarm_post: 'fileText',
+  swarm_status: 'fileText',
+  swarm_complete: 'fileText',
+  swarm_stop: 'code',
 } as const satisfies Record<BuiltInToolTitleName, BuiltInToolIconName>;
 
 export type BuiltInToolRendererKind =

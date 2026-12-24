@@ -247,6 +247,12 @@ export const BUILT_IN_TOOL_CATALOG = {
   mcp_get_server: spec('auto', { effect: 'read', delegatable: false }),
   mcp_create_server: spec('ask', { autoApprovalEligible: false, delegatable: false }),
   mcp_update_server: spec('ask', { autoApprovalEligible: false, delegatable: false }),
+  swarm_create: spec('auto', { delegatable: false }),
+  swarm_spawn: spec('auto'),
+  swarm_post: spec('auto'),
+  swarm_status: spec('auto', { effect: 'read' }),
+  swarm_complete: spec('auto', { delegatable: false }),
+  swarm_stop: spec('auto'),
 } as const satisfies Record<string, BuiltInToolSpec>;
 
 export type BuiltInToolCapabilityId = keyof typeof BUILT_IN_TOOL_CATALOG;

@@ -101,6 +101,12 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   run_js: 'chat.builtinTool.code.runJs',
   // Pi's Code Mode executes the JavaScript capability.
   codemode: 'chat.builtinTool.code.runJs',
+  swarm_create: 'chat.swarm.tool.create',
+  swarm_spawn: 'chat.swarm.tool.spawn',
+  swarm_post: 'chat.swarm.tool.post',
+  swarm_status: 'chat.swarm.tool.status',
+  swarm_complete: 'chat.swarm.tool.complete',
+  swarm_stop: 'chat.swarm.tool.stop',
 } as const satisfies Record<BuiltInToolTitleName, string>;
 
 export function isBuiltInToolTitleName(name: string): name is BuiltInToolTitleName {

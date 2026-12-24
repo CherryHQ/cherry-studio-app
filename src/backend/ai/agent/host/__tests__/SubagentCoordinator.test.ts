@@ -1,6 +1,7 @@
 import { v7 as uuid } from 'uuid';
 
 import type { AgentMessagePart, SubagentRun, SubagentTask } from '@/shared/contracts/agent';
+import type { SwarmDelegation } from '@/shared/swarm';
 
 import {
   createSqliteStoreHarness,
@@ -282,6 +283,69 @@ test('a restarted coordinator checks the requested branch without reading tool r
   await settle(current.answerId);
   await drain();
   await expect(followUp).resolves.toMatchObject({ report: 'Found' });
+});
+
+test('Swarm reattaches after suspend only on the owning branch with the original spawn receipt', async () => {
+  const { parentId, originId, create, drain, settle, signal, store, submit } = await fixture();
+  let delegation!: SwarmDelegation;
+  const swarm = {
+    id: 'team',
+    memberName: 'lead',
+    fork: false,
+    bind: async (record: SwarmDelegation) => {
+      delegation = record;
+    },
+  };
+  const first = call(`swarm:team:lead:${originId}:fresh:${uuid()}`);
+  const start = coordinator.invoke(
+    { parentId, originId, ...first, swarm },
+    { action: 'start', description: '@lead', prompt: 'Research', fork: false, read_only: false },
+    signal,
+  );
+  await drain();
+  await settle(first.answerId);
+  await drain();
+  await start;
+  await settle(originId);
+  coordinator.suspend();
+  coordinator = create();
+  const next = call('follow-up', first.sessionId);
+  const context = {
+    parentId,
+    originId,
+    ...next,
+    swarm: { ...swarm, delegation, previousAnswerId: first.answerId },
+  };
+  const command = { action: 'message', id: first.sessionId, message: 'Continue' } as const;
+  const origin = await store.getMessage(parentId, originId);
+  await expect(
+    coordinator.invoke({ ...context, originId: origin!.parentId! }, command, signal),
+  ).rejects.toThrow('Unknown task');
+  await expect(
+    coordinator.invoke({ ...context, parentId: uuid() }, command, signal),
+  ).rejects.toThrow('Unknown task');
+  await expect(
+    coordinator.invoke(
+      {
+        ...context,
+        swarm: { ...context.swarm, delegation: { ...delegation, callId: delegation.callId + 'x' } },
+      },
+      command,
+      signal,
+    ),
+  ).rejects.toThrow('Unknown task');
+  expect(submit).toHaveBeenCalledTimes(1);
+  const pending = coordinator.invoke(context, command, signal);
+  await drain();
+  expect(submit).toHaveBeenCalledTimes(2);
+  await settle(next.answerId);
+  await drain();
+  await expect(pending).resolves.toMatchObject({
+    id: first.sessionId,
+    report: 'Found',
+    fileEntryIds: [],
+    primedTools: [],
+  });
 });
 
 test('all independent calls start before any sibling finishes', async () => {

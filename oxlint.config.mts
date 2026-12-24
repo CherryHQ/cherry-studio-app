@@ -1028,9 +1028,21 @@ export function createOxlintConfig(options?: {
       restrictedImports(['src/shared/**/*.{ts,tsx}'], [sharedLayer]),
       restrictedImports(
         [
-          'src/shared/{backgroundActivity,contracts,core,data,featureGuide,notifications,utils}/**/*.{ts,tsx}',
+          'src/shared/{backgroundActivity,contracts,core,data,featureGuide,notifications,swarm,utils}/**/*.{ts,tsx}',
         ],
         [sharedLayer, sharedPlatformIndependence],
+      ),
+      restrictedImports(
+        ['src/shared/swarm/**/*.{ts,tsx}'],
+        [
+          sharedLayer,
+          sharedPlatformIndependence,
+          {
+            regex: '^(?:@earendil-works/|drizzle-orm(?:/|$)|expo-sqlite(?:/|$))',
+            message:
+              'src/shared/swarm must remain pure TypeScript independent of persistence and LLM runtime adapters; adapters live in src/backend.',
+          },
+        ],
       ),
       restrictedImports(
         ['packages/universal/src/**/*.{ts,tsx}'],

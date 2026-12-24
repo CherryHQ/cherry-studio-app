@@ -21,7 +21,7 @@ jest.mock('@/backend/services/appUpdate/runningUpdate', () => ({
 }));
 
 const mockBackend = { kind: 'backend' };
-const mockAgentHostDependencies = { configureVoice: jest.fn() };
+const mockAgentHostDependencies = { configureSwarm: jest.fn(), configureVoice: jest.fn() };
 const mockDataApiDependencies = { kind: 'data-api-dependencies' };
 const mockDataApi = { kind: 'data-api' };
 const mockDataApiHandlers = { kind: 'handlers' };
@@ -38,6 +38,7 @@ const mockAgent = {
   interrupt: jest.fn(async (_reason: Error) => {}),
   hasPendingStorageWork: () => false,
   configureSkills: jest.fn(),
+  configureSwarm: jest.fn(),
   getSessionStatusIds: jest.fn(() => ['session']),
 };
 const mockAgentRuntime = { kind: 'agent-runtime' };
@@ -182,6 +183,7 @@ jest.mock('@/backend/data/profile', () => ({
   resetStorageGenerationCaches: () => mockResetStorageGenerationCaches(),
 }));
 jest.mock('@/backend/data/storage/storagePaths', () => ({
+  ...jest.requireActual('@/backend/data/storage/storagePaths'),
   getStorageBoot: () => mockStorageBoot(),
   commitStorageBoot: () => mockCommitStorageBoot(),
   failStorageBoot: () => mockFailStorageBoot(),
@@ -399,6 +401,7 @@ describe('createAppBootstrapRuntime', () => {
         { id: 'uuRemote', backup: 'none', dispose: 'beforeHost' },
         { id: 'diagnostics', backup: 'none', dispose: 'beforeHost' },
         { id: 'deepseekImport', backup: 'tracked', dispose: 'beforeHost' },
+        { id: 'swarm', backup: 'none', dispose: 'beforeHost' },
       ]);
       expect(composition.hasPendingStorageWork()).toBe(false);
       expect(mockDeepseekImportConstructor).not.toHaveBeenCalled();
