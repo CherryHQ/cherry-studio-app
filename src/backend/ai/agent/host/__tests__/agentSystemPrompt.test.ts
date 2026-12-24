@@ -58,12 +58,15 @@ describe('buildAgentSystemPrompt', () => {
       ],
       deferredMetaTools: ['subagent'],
     });
-    expect(instructions).toContain('Available on demand: read_file write_file subagent');
+    const catalog = initialInstructions.find(({ key }) => key === 'browser:guidance');
+    expect(catalog?.text).toContain('Available on demand: read_file write_file subagent');
+    expect(catalog?.text).toContain(generativeUITriggerPrompt);
+    expect(instructions).not.toContain('Available on demand:');
+    expect(instructions).toContain('Never transfer browser state');
     expect(instructions).not.toContain('## Reading Attachments');
     expect(instructions).toContain('Load needed file or Office tools');
     expect(initialInstructions).toEqual(
       expect.arrayContaining([
-        { key: 'browser:guidance', text: generativeUITriggerPrompt },
         expect.objectContaining({ key: 'attachment:guidance', whenOffered: ['read_file'] }),
       ]),
     );

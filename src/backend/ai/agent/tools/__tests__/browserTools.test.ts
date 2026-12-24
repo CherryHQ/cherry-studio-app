@@ -70,10 +70,35 @@ test.each([
   },
 );
 
+test('an open that already returned from user control keeps extra commands discoverable', async () => {
+  const page = { kind: 'page', text: 'Before', elements: [] };
+  const [open] = createBrowserTools(
+    {
+      ...browser,
+      open: jest.fn().mockResolvedValue(page),
+      use: jest.fn().mockResolvedValue({ ...page, text: 'After', handover: 'completed' }),
+    },
+    'chat',
+    false,
+  );
+  const result = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect', remember: false, next: 'handover' },
+  });
+  expect(result.addTools).toBeUndefined();
+  expect(result.instructions?.text).toContain('browser_use');
+  expect(result.instructions?.text).toContain('tool_search');
+  expect(result.modelValue).toMatchObject({ control: 'agent', text: 'After' });
+});
+
 test('a manual interstitial cancels all preplanned viewport changes', async () => {
   const use = jest.fn();
   const [open] = createBrowserTools(
-    { ...browser, open: jest.fn().mockResolvedValue({ kind: 'page', handover: 'completed' }), use },
+    {
+      ...browser,
+      open: jest.fn().mockResolvedValue({ kind: 'page', handover: 'completed', elements: [] }),
+      use,
+    },
     'chat',
     false,
   );
@@ -88,7 +113,9 @@ test('a manual interstitial cancels all preplanned viewport changes', async () =
     },
   });
   expect(use).not.toHaveBeenCalled();
-  expect(result.modelValue).toMatchObject({ handover: 'completed' });
+  expect(result.modelValue).toMatchObject({ handover: 'completed', control: 'agent' });
+  expect(result.addTools).toBeUndefined();
+  expect(result.instructions?.text).toContain('load via tool_search');
 });
 
 test('separates chat receipt from page content and binds operations to the active turn', async () => {
@@ -154,7 +181,12 @@ test('an action and requested handover return only the new viewport in one call'
   const use = jest
     .fn()
     .mockResolvedValueOnce(page)
-    .mockResolvedValueOnce({ ...page, text: 'After', handover: 'completed' });
+    .mockResolvedValueOnce({
+      ...page,
+      text: 'After',
+      handover: 'completed',
+      elements: [{ ref: 3, role: 'a', label: 'Source', href: 'https://example.org/article' }],
+    });
   const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
   const result = await tool.execute({
     ...call,
@@ -162,11 +194,17 @@ test('an action and requested handover return only the new viewport in one call'
   });
   expect(use.mock.calls.map(([, command]) => command.action)).toEqual(['scroll', 'handover']);
   expect(result.instructions?.text).toContain('Control returned');
-  expect(result.modelValue).toMatchObject({ text: 'After', handover: 'completed', action: 'read' });
+  expect(result.modelValue).toMatchObject({
+    text: 'After',
+    handover: 'completed',
+    event: expect.stringContaining('returned control'),
+    control: 'agent',
+    elements: [[3, 'a', 'Source', 'https://example.org/article']],
+  });
   expect(result.value).not.toHaveProperty('text');
 });
 
-test.each([{ kind: 'stale' }, { kind: 'page', handover: 'completed' }])(
+test.each([{ kind: 'stale' }, { kind: 'page', handover: 'completed', elements: [] }])(
   'never requests a second handover after %j',
   async (outcome) => {
     const use = jest.fn().mockResolvedValueOnce(outcome);
