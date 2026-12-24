@@ -1,0 +1,176 @@
+import * as FileSystem from 'expo-file-system/legacy';
+
+import {
+  downloadFile,
+  FileDownloadError,
+  type FileDownloadProgress,
+} from '@/backend/services/download';
+import { hashLocalFile } from '@/backend/services/file/hash';
+import {
+  repositorySourceOrder,
+  type NetworkRegion,
+  type RepositorySource,
+} from '@/backend/services/region';
+import { raceAbort } from '@/backend/utils/raceAbort';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
+import { sha256HexOfText } from '@/shared/utils/sha256';
+
+import { RuntimeAssetSchema, RuntimeCatalogSchema, type RuntimeAsset } from '../catalog';
+
+export type RuntimeDownloadProgress = FileDownloadProgress & { source: RepositorySource };
+type Observer = (progress: RuntimeDownloadProgress) => void;
+type Transfer = {
+  bytes: number;
+  controller: AbortController;
+  observers: Set<Observer>;
+  promise: Promise<string>;
+};
+
+export type RuntimeDownloadOptions = {
+  /** Profile generation directory supplied by the app, private and excluded from backup. */
+  directory: string;
+  getRegion(): Promise<NetworkRegion | null>;
+};
+
+function releaseUrl(source: RepositorySource, asset: RuntimeAsset) {
+  const origin = source === 'github' ? 'https://github.com' : 'https://gitcode.com';
+  return `${origin}/CherryHQ/cherry-studio-app/releases/download/${encodeURIComponent(asset.tag)}/${encodeURIComponent(asset.name)}`;
+}
+
+/** Owns transfers for one storage generation. Only a content digest is used as a local file name. */
+export function createRuntimeDownloads({ directory, getRegion }: RuntimeDownloadOptions) {
+  const root = directory.replace(/\/+$/, '');
+  if (!root.startsWith('file:///')) throw new FileDownloadError('invalid-request');
+  const active = new Map<string, Transfer>();
+  let disposed = false;
+
+  function checkActive(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (disposed) throw new Error('Runtime downloads have stopped');
+  }
+
+  function destination(asset: RuntimeAsset) {
+    return `${root}/objects/${asset.sha256}`;
+  }
+
+  // Offline inspection must never trigger region lookup, even when the file needs repair.
+  async function inspect(input: RuntimeAsset, signal: AbortSignal) {
+    checkActive(signal);
+    const asset = RuntimeAssetSchema.parse(input);
+    const uri = destination(asset);
+    const info = await FileSystem.getInfoAsync(uri);
+    const valid =
+      info.exists &&
+      !info.isDirectory &&
+      info.size === asset.bytes &&
+      (await hashLocalFile(uri, signal)) === asset.sha256;
+    checkActive(signal);
+    return valid ? uri : null;
+  }
+
+  async function transfer(asset: RuntimeAsset, signal: AbortSignal, observers: Set<Observer>) {
+    const local = await inspect(asset, signal);
+    if (local) return local;
+    const region = await raceAbort(getRegion(), signal);
+    const sources = repositorySourceOrder(region);
+    for (const source of sources) {
+      checkActive(signal);
+      try {
+        return await downloadFile({
+          url: releaseUrl(source, asset),
+          destination: destination(asset),
+          reuseCached: false,
+          bytes: asset.bytes,
+          maxBytes: asset.bytes,
+          sha256: asset.sha256,
+          timeoutMs: 30 * 60_000,
+          signal,
+          onProgress(progress) {
+            for (const observer of observers) observer({ ...progress, source });
+          },
+        });
+      } catch (error) {
+        checkActive(signal);
+        if (
+          !(error instanceof FileDownloadError) ||
+          error.reason === 'disk-space' ||
+          (error.code !== 'download' && error.code !== 'verification') ||
+          source === sources.at(-1)
+        )
+          throw error;
+      }
+    }
+    throw new FileDownloadError('download');
+  }
+
+  async function acquire(
+    asset: RuntimeAsset,
+    signal: AbortSignal,
+    onProgress?: Observer,
+  ): Promise<string> {
+    checkActive(signal);
+    const pin = RuntimeAssetSchema.parse(asset);
+    const key = pin.sha256;
+    let job = active.get(key);
+    if (job?.controller.signal.aborted) {
+      // The native downloader still owns the destination until cleanup finishes.
+      await raceAbort(
+        job.promise.catch(() => {}),
+        signal,
+      );
+      return acquire(pin, signal, onProgress);
+    }
+    if (job && job.bytes !== pin.bytes) throw new FileDownloadError('invalid-request');
+    if (!job) {
+      const controller = new AbortController();
+      const observers = new Set<Observer>();
+      const promise = transfer(pin, controller.signal, observers).finally(() => {
+        active.delete(key);
+      });
+      job = { controller, observers, promise, bytes: pin.bytes };
+      active.set(key, job);
+    }
+    // Each caller holds one independent interest, even when callbacks are identical.
+    const observer: Observer = (progress) => onProgress?.(progress);
+    job.observers.add(observer);
+    try {
+      const uri = await raceAbort(job.promise, signal);
+      checkActive(signal);
+      return uri;
+    } finally {
+      job.observers.delete(observer);
+      if (!job.observers.size && active.get(key) === job) {
+        job.controller.abort();
+        await job.promise.catch(() => {});
+      }
+    }
+  }
+
+  /** The catalog pin comes from the trusted channel. Its digest is never read from the mirror. */
+  async function readCatalog(
+    input: RuntimeAsset,
+    mode: 'offline' | 'download',
+    signal: AbortSignal,
+  ) {
+    const pin = RuntimeAssetSchema.parse(input);
+    const uri = mode === 'offline' ? await inspect(pin, signal) : await acquire(pin, signal);
+    if (!uri) return null;
+    const raw = await FileSystem.readAsStringAsync(uri);
+    checkActive(signal);
+    // Authenticate the exact text being parsed even if the object changed after native verification.
+    if (sha256HexOfText(raw) !== pin.sha256) throw new FileDownloadError('verification');
+    const result = safeParseJson(raw);
+    const parsed = result.ok && RuntimeCatalogSchema.safeParse(result.value);
+    if (!parsed || !parsed.success) throw new FileDownloadError('verification');
+    return parsed.data;
+  }
+
+  async function dispose() {
+    disposed = true;
+    const jobs = [...active.values()];
+    for (const job of jobs) job.controller.abort();
+    await Promise.allSettled(jobs.map((job) => job.promise));
+  }
+
+  return { acquire, inspect, readCatalog, dispose };
+}
