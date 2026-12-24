@@ -21,26 +21,33 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
 private const val PICK_DOCUMENT = 47152
-private const val TEMPORARY = "cherry-task-"
-private const val SAVED = "cherry-site-"
+private const val PROFILE_PREFIX = "cherry-browser-"
 
 class BrowserSurface(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  private val onHostChange by EventDispatcher()
+
+  fun reportHost(url: String?) {
+    url?.let { Uri.parse(it).host }?.let { onHostChange(mapOf("host" to it)) }
+  }
+
   fun present(page: WebView?) {
     removeAllViews()
     if (page == null) return
     (page.parent as? ViewGroup)?.removeView(page)
     addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    reportHost(page.url)
   }
 }
 
 private class Tab(val page: WebView, val profile: String, val site: Uri) : WebViewClient() {
   var failed = false
-  var manual = false
+  @Volatile var manual = false
     set(value) {
       field = value
       page.isFocusable = value
@@ -53,12 +60,19 @@ private class Tab(val page: WebView, val profile: String, val site: Uri) : WebVi
   fun allows(url: Uri) = url.scheme == "https" && url.userInfo == null && url.host == site.host &&
     url.port == site.port
 
+  private fun canNavigate(url: Uri) = allows(url) || (manual && url.scheme == "https" &&
+    url.host != null && url.userInfo == null && (url.port == -1 || url.port == 443))
+
+  override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+    (view.parent as? BrowserSurface)?.reportHost(url)
+  }
+
   override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
-    request.url.scheme != "https" || (request.isForMainFrame && !allows(request.url))
+    request.url.scheme != "https" || (request.isForMainFrame && !canNavigate(request.url))
 
   // shouldOverrideUrlLoading is not invoked for form POSTs.
   override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-    if (!request.isForMainFrame || allows(request.url)) return null
+    if (!request.isForMainFrame || canNavigate(request.url)) return null
     return WebResourceResponse("text/plain", "UTF-8", null)
   }
 
@@ -77,10 +91,6 @@ class AgentBrowserModule : Module() {
   private val tabs = mutableMapOf<String, Tab>()
   private val encoder = Executors.newSingleThreadExecutor()
   private var picker: Pair<Tab, ValueCallback<Array<Uri>>>? = null
-  private val retired by lazy {
-    checkNotNull(appContext.reactContext).getSharedPreferences("cherry-browser-retired", Context.MODE_PRIVATE)
-  }
-  private var swept = false
   private var backgrounded = false
 
   override fun definition() = ModuleDefinition {
@@ -90,30 +100,16 @@ class AgentBrowserModule : Module() {
     OnActivityEntersBackground { backgrounded = true }
 
     View(BrowserSurface::class) {
+      Events("onHostChange")
       Prop("tabId") { view: BrowserSurface, id: String -> view.present(tabs[id]?.page) }
     }
 
-    AsyncFunction("open") { id: String, address: String, profile: String, remember: Boolean ->
+    AsyncFunction("open") { id: String, address: String, profile: String ->
       check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
         WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) { "Isolated browsing unavailable" }
-      val manager = ProfileStore.getInstance()
-      if (!swept) {
-        // A killed process can leave an unreferenced profile on disk.
-        val names = manager.allProfileNames.filter { it.startsWith(TEMPORARY) } + retired.all.keys
-        for (old in names) {
-          try {
-            manager.deleteProfile(old)
-            retired.edit().remove(old).apply()
-          } catch (_: IllegalStateException) {
-            // A JS reload may still share this process with a retiring profile.
-          }
-        }
-        swept = true
-      }
       val uri = Uri.parse(address)
       require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && id !in tabs)
-      val name = (if (remember) SAVED else TEMPORARY) + profile
-      check(!retired.contains(name))
+      val name = PROFILE_PREFIX + profile
       val activity = checkNotNull(appContext.currentActivity)
       val page = WebView(activity)
       WebViewCompat.setProfile(page, name)
@@ -169,7 +165,11 @@ class AgentBrowserModule : Module() {
     }
 
     AsyncFunction("manual") { id: String, enabled: Boolean ->
-      tabs[id]?.manual = enabled
+      val tab = checkNotNull(tabs[id])
+      if (!enabled && tab.manual) {
+        check(tab.page.progress == 100 && tab.page.url?.let { tab.allows(Uri.parse(it)) } == true)
+      }
+      tab.manual = enabled
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("evaluate") { id: String, script: String, promise: Promise ->
@@ -202,16 +202,17 @@ class AgentBrowserModule : Module() {
       }
     }.runOnQueue(Queues.MAIN)
 
-    AsyncFunction("close") { id: String, promise: Promise -> close(id) { promise.resolve(null) } }.runOnQueue(Queues.MAIN)
-    AsyncFunction("forget") { profile: String, promise: Promise ->
-      val name = SAVED + profile
+    AsyncFunction("close") { id: String -> close(id) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("clearData") { profile: String, promise: Promise ->
+      val name = PROFILE_PREFIX + profile
       check(tabs.values.none { it.profile == name })
-      purge(name) { promise.resolve(null) }
+      val store = ProfileStore.getInstance().getOrCreateProfile(name).webStorage
+      WebStorageCompat.deleteBrowsingData(store) { promise.resolve(null) }
     }.runOnQueue(Queues.MAIN)
 
     OnDestroy {
       Handler(Looper.getMainLooper()).post {
-        tabs.keys.toList().forEach { close(it) {} }
+        tabs.keys.toList().forEach { close(it) }
         encoder.shutdown()
       }
     }
@@ -224,34 +225,13 @@ class AgentBrowserModule : Module() {
     return tab
   }
 
-  private fun close(id: String, done: () -> Unit) {
-    val tab = tabs.remove(id) ?: return done()
+  private fun close(id: String) {
+    val tab = tabs.remove(id) ?: return
     if (picker?.first === tab) {
       picker?.second?.onReceiveValue(null)
       picker = null
     }
     (tab.page.parent as? ViewGroup)?.removeView(tab.page)
     tab.page.destroy()
-    if (tab.profile.startsWith(TEMPORARY) && tabs.values.none { it.profile == tab.profile }) {
-      purge(tab.profile, done)
-    } else {
-      done()
-    }
-  }
-
-  // Some WebView releases pin a profile until process exit even after destroy().
-  // Erase the isolated store now. Reclaim its name next launch without ever reusing it.
-  private fun purge(name: String, done: () -> Unit) {
-    val manager = ProfileStore.getInstance()
-    if (name.startsWith(SAVED)) retired.edit().putBoolean(name, true).apply()
-    try {
-      manager.deleteProfile(name)
-      retired.edit().remove(name).apply()
-    } catch (_: IllegalStateException) {
-      val store = checkNotNull(manager.getProfile(name)).webStorage
-      WebStorageCompat.deleteBrowsingData(store) { done() }
-      return
-    }
-    done()
   }
 }

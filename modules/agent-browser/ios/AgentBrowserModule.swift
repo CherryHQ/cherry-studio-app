@@ -4,6 +4,12 @@ import WebKit
 // The module retains the page across presentation changes. Mounting a view
 // must never reload a form or transfer input ownership to the website.
 private final class BrowserSurface: ExpoView {
+  private let onHostChange = EventDispatcher()
+
+  func reportHost(_ url: URL?) {
+    if let host = url?.host { onHostChange(["host": host]) }
+  }
+
   func present(_ page: WKWebView?) {
     subviews.forEach { $0.removeFromSuperview() }
     guard let page else { return }
@@ -11,6 +17,7 @@ private final class BrowserSurface: ExpoView {
     page.frame = bounds
     page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     addSubview(page)
+    reportHost(page.url)
   }
 }
 
@@ -50,15 +57,26 @@ private final class BrowserTab: NSObject, WKNavigationDelegate, WKUIDelegate {
       && url.user == nil && url.password == nil
   }
 
+  // Manual sign-in may navigate through an identity provider. Reads always require the approved origin.
+  func canNavigate(_ url: URL?) -> Bool {
+    guard let url else { return false }
+    return allows(url) || (manual && url.scheme == "https" && url.host != nil &&
+      (url.port ?? 443) == 443 && url.user == nil && url.password == nil)
+  }
+
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    (webView.superview as? BrowserSurface)?.reportHost(webView.url)
+  }
+
   func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-    let allowed = action.targetFrame != nil && (action.targetFrame?.isMainFrame == false || allows(action.request.url))
+    let allowed = action.targetFrame != nil && (action.targetFrame?.isMainFrame == false || canNavigate(action.request.url))
     decisionHandler(allowed && !action.shouldPerformDownload ? .allow : .cancel)
   }
 
   func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-    decisionHandler(response.canShowMIMEType && (!response.isForMainFrame || allows(response.response.url)) ? .allow : .cancel)
+    decisionHandler(response.canShowMIMEType && (!response.isForMainFrame || canNavigate(response.response.url)) ? .allow : .cancel)
   }
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -89,22 +107,27 @@ public final class AgentBrowserModule: Module {
     Name("AgentBrowser")
 
     View(BrowserSurface.self) {
+      Events("onHostChange")
       Prop("tabId") { (view: BrowserSurface, id: String) in
         view.present(self.tabs[id]?.page)
       }
     }
 
-    AsyncFunction("open") { (id: String, address: String, profile: String, remember: Bool) in
+    AsyncFunction("open") { (id: String, address: String, profile: String) in
       guard let url = URL(string: address), url.scheme == "https", url.host != nil,
             url.user == nil, url.password == nil, let uuid = UUID(uuidString: profile),
             self.tabs[id] == nil else { throw BrowserError.invalid }
       let store = self.tabs.values.first { $0.profile == profile }?.page.configuration.websiteDataStore
-        ?? (remember ? WKWebsiteDataStore(forIdentifier: uuid) : .nonPersistent())
+        ?? WKWebsiteDataStore(forIdentifier: uuid)
       self.tabs[id] = BrowserTab(url, profile: profile, store: store)
     }.runOnQueue(.main)
 
     AsyncFunction("manual") { (id: String, enabled: Bool) in
-      self.tabs[id]?.manual = enabled
+      guard let tab = self.tabs[id] else { throw BrowserError.invalid }
+      if !enabled && tab.manual && (tab.page.isLoading || !tab.allows(tab.page.url)) {
+        throw BrowserError.invalid
+      }
+      tab.manual = enabled
     }.runOnQueue(.main)
 
     AsyncFunction("evaluate") { (id: String, script: String, promise: Promise) in
@@ -144,13 +167,13 @@ public final class AgentBrowserModule: Module {
       self.tabs.removeValue(forKey: id)?.close()
     }.runOnQueue(.main)
 
-    AsyncFunction("forget") { (profile: String, promise: Promise) in
+    AsyncFunction("clearData") { (profile: String, promise: Promise) in
       guard let uuid = UUID(uuidString: profile), !self.tabs.values.contains(where: { $0.profile == profile }) else {
         return promise.reject("BUSY", "Close the browser first")
       }
-      WKWebsiteDataStore.remove(forIdentifier: uuid) { error in
-        if let error { promise.reject(error) } else { promise.resolve() }
-      }
+      WKWebsiteDataStore(forIdentifier: uuid).removeData(
+        ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast
+      ) { promise.resolve() }
     }.runOnQueue(.main)
 
     OnDestroy {
