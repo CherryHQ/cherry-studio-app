@@ -4275,6 +4275,7 @@ export class DurableAgentHost implements AgentProtocol {
     recovery?: { signal?: AbortSignal },
   ) {
     const { sessionId, requestId } = turn.identity;
+    this.ports.onTurnFinished?.(sessionId, turn.identity.turnId);
     const key = executionKey(turn.identity, requestId);
     const completedParts = this.completedPartWrites.get(key);
     if (completedParts) completedParts.settling = true;

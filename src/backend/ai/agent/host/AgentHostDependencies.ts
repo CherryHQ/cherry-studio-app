@@ -38,6 +38,7 @@ import { agentAvatarImages } from '@/backend/services/agents/agentAvatarStorage'
 import { agentService } from '@/backend/services/agents/agentData';
 import { createAgentAvatars } from '@/backend/services/agents/createAgentAvatars';
 import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
+import type { BrowserRuntime } from '@/backend/services/browser';
 import { fileContent } from '@/backend/services/file/fileContent';
 import { createInternalEntryWithPreview } from '@/backend/services/file/filePreviewStorage';
 import { createInternalEntry, discardInternalEntries } from '@/backend/services/file/fileStorage';
@@ -98,6 +99,7 @@ const logger = loggerService.withContext('AgentHostDependencies');
   'SshRuntime',
   'ScreenAwakeRuntime',
   'RemoteAgentRuntime',
+  'BrowserRuntime',
 ])
 export class AgentHostDependencies extends BaseService implements MobileAgentHostPorts {
   readonly imageProcessor: RuntimeImageProcessor = createNativeModelImageProcessor();
@@ -188,8 +190,13 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     };
   };
   readonly generationLease = (tag: string) => this.screenAwake.acquire(tag);
-  readonly onSessionDeleted: NonNullable<MobileAgentHostPorts['onSessionDeleted']> = (sessionId) =>
-    this.ssh?.forgetSession(sessionId);
+  readonly onSessionDeleted: NonNullable<MobileAgentHostPorts['onSessionDeleted']> = async (
+    sessionId,
+  ) => {
+    await Promise.all([this.ssh?.forgetSession(sessionId), this.browser?.closeSession(sessionId)]);
+  };
+  readonly onTurnFinished = (sessionId: string, turnId: string) =>
+    this.browser?.finish(sessionId, turnId);
   readonly durableStorage = {
     open: () => AgentSqlDatabase.open(),
     size: () => agentDatabaseSize(),
@@ -239,6 +246,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
       acquire: () => ({ release() {} }),
     },
     private readonly remoteAgent?: RemoteAgentRuntime,
+    private readonly browser?: BrowserRuntime,
   ) {
     super();
     this.imageGeneration = createAgentImageGeneration({

@@ -102,6 +102,10 @@ const loadAnalyticsService = () =>
   (require('@/backend/services/analytics') as typeof import('@/backend/services/analytics'))
     .AnalyticsService;
 
+const loadBrowserRuntime = () =>
+  (require('@/backend/services/browser') as typeof import('@/backend/services/browser'))
+    .BrowserRuntime;
+
 const loadSshRuntime = () =>
   (require('@/backend/services/ssh') as typeof import('@/backend/services/ssh')).SshRuntime;
 
@@ -220,6 +224,7 @@ const SERVICE_DEFINITIONS = {
   AndroidBackgroundActivityRuntime: gateService(AndroidBackgroundActivityRuntime),
   IosBackgroundExecutionSource: gateService(IosBackgroundExecutionSource),
   KeepAliveCoordinator: gateService(KeepAliveCoordinator),
+  BrowserRuntime: postReadyService(loadBrowserRuntime),
   SshRuntime: postReadyService(loadSshRuntime),
   RemoteConnectionNotificationRuntime: gateService(RemoteConnectionNotificationRuntime),
   BackgroundActivityManager: gateService(BackgroundActivityManager),
