@@ -17,13 +17,14 @@ import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getCurrentAccountRoute } from '@/frontend/appShell/account/accountNavigation';
 import { ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { usePreference } from '@/frontend/data/hooks';
 import { useCloud, useCloudForegroundRefresh } from '@/frontend/hooks/useCloud';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { type CloudState, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
 
 import { canShowCloudUpgradeEntries } from './billingChannel';
@@ -351,9 +352,7 @@ function scheduleSubscriptionExpiry(expiresAt: number, onExpiry: (at: number) =>
     }
   };
   checkExpiry();
-  const subscription = AppState.addEventListener('change', (status) => {
-    if (status === 'active') checkExpiry();
-  });
+  const subscription = observeAppLifecycle({ onActive: checkExpiry });
   return () => {
     subscription.remove();
     clearTimeout(timer);

@@ -4,7 +4,7 @@ import { Button, ContentState, Usage, Section, Glyph, Badge } from '@cherrystudi
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import {
@@ -18,6 +18,7 @@ import {
 } from '@/frontend/appShell/cloud';
 import { CloudModelLock, getCloudModelLockLabelKey } from '@/frontend/components/CloudModelLock';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
@@ -53,9 +54,7 @@ export function CloudProviderDetail() {
         }
       };
       refreshIfStale();
-      const subscription = AppState.addEventListener('change', (appState) => {
-        if (appState === 'active') refreshIfStale();
-      });
+      const subscription = observeAppLifecycle({ onActive: refreshIfStale });
       return () => subscription.remove();
     }, [account.isEnterprise, account.isRestoringSession, cloud, isEnterprise]),
   );

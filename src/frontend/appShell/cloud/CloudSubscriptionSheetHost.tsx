@@ -15,7 +15,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import {
   isAccountRoute,
@@ -25,6 +25,7 @@ import {
 } from '@/frontend/appShell/account';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
   type CloudDefaultModelSwitch,
@@ -346,50 +347,52 @@ function CloudSubscriptionBillingBridgeHost({
   ]);
 
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (appState) => {
-      if (appState !== 'active') {
-        if (pendingExternalReturnRef.current)
-          pendingExternalReturnRef.current.leftForeground = true;
-        domesticReturnTracker.markLeftForeground();
-        return;
-      }
-      const current = foregroundContext.current;
-      if (current.isEnterprise) return;
-      const { open } = getSubscriptionSheetState();
-      if (!current.isSignedIn) {
+    const subscription = observeAppLifecycle({
+      onChange: (appState) => {
+        if (appState !== 'active') {
+          if (pendingExternalReturnRef.current)
+            pendingExternalReturnRef.current.leftForeground = true;
+          domesticReturnTracker.markLeftForeground();
+          return;
+        }
+        const current = foregroundContext.current;
+        if (current.isEnterprise) return;
+        const { open } = getSubscriptionSheetState();
+        if (!current.isSignedIn) {
+          if (open) retryStoreProductsRef.current?.();
+          return;
+        }
+        const tracked = domesticReturnTracker.getSnapshot();
+        const checkedDomesticReturn = Boolean(
+          tracked?.leftForeground && tracked.accountId === current.accountId,
+        );
+        if (checkedDomesticReturn) {
+          domesticReturnTracker.checkNow({
+            cloud: current.cloud,
+            onOutcome: (outcome) => {
+              const latest = foregroundContext.current;
+              showDomesticReturnOutcomeFeedback(outcome, {
+                cloud: latest.cloud,
+                t: latest.t,
+                toast: latest.toast,
+              });
+            },
+          });
+        }
+        const hadExternalReturn = Boolean(pendingExternalReturnRef.current?.leftForeground);
+        if (hadExternalReturn) {
+          pendingExternalReturnRef.current = null;
+          void refreshCloudBillingAccount(current.cloud).catch(() => {});
+        }
+        if (
+          !checkedDomesticReturn &&
+          !hadExternalReturn &&
+          (open || current.distributionChannel === 'production-google-play')
+        ) {
+          void current.cloud.refreshBillingMethods?.('if-stale').catch(() => {});
+        }
         if (open) retryStoreProductsRef.current?.();
-        return;
-      }
-      const tracked = domesticReturnTracker.getSnapshot();
-      const checkedDomesticReturn = Boolean(
-        tracked?.leftForeground && tracked.accountId === current.accountId,
-      );
-      if (checkedDomesticReturn) {
-        domesticReturnTracker.checkNow({
-          cloud: current.cloud,
-          onOutcome: (outcome) => {
-            const latest = foregroundContext.current;
-            showDomesticReturnOutcomeFeedback(outcome, {
-              cloud: latest.cloud,
-              t: latest.t,
-              toast: latest.toast,
-            });
-          },
-        });
-      }
-      const hadExternalReturn = Boolean(pendingExternalReturnRef.current?.leftForeground);
-      if (hadExternalReturn) {
-        pendingExternalReturnRef.current = null;
-        void refreshCloudBillingAccount(current.cloud).catch(() => {});
-      }
-      if (
-        !checkedDomesticReturn &&
-        !hadExternalReturn &&
-        (open || current.distributionChannel === 'production-google-play')
-      ) {
-        void current.cloud.refreshBillingMethods?.('if-stale').catch(() => {});
-      }
-      if (open) retryStoreProductsRef.current?.();
+      },
     });
     return () => {
       subscription.remove();

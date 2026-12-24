@@ -3,10 +3,10 @@ import { useToast } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
 import { useAgentMutations, useAgentToolBindingMutations } from '@/frontend/hooks/agent';
 import { useSkillMutations } from '@/frontend/hooks/skill';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { WriteAgentToolBinding } from '@/shared/data/api/schemas/agentToolBindings';
 import type { AgentSkillUpdate } from '@/shared/data/api/schemas/skills';
 import { parseAgentAvatar } from '@/shared/data/types/agentAvatar';
@@ -214,9 +214,7 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
     if (isFocused) return flush;
   }, [flush, isFocused]);
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') flush();
-    });
+    const subscription = observeAppLifecycle({ onInactive: flush });
     return () => subscription.remove();
   }, [flush]);
 

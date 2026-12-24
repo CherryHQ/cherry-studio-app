@@ -13,7 +13,6 @@ import {
   type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
 import { isAccountRoute, useAccount } from '@/frontend/appShell/account';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
@@ -22,6 +21,7 @@ import {
   isComposerImageMediaType,
 } from '@/frontend/components/Composer/utils/composerAttachments';
 import { useBackendModule } from '@/frontend/data';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { PendingSystemShare, SystemEntryModule, SystemSharedFile } from '@/shared/contracts';
 
 import { useSystemEntryClaims } from './useSystemEntryClaims';
@@ -67,9 +67,7 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
     if (!reclaimPaused) return;
     const clearPause = () => setReclaimPaused(false);
     const stopPending = module.subscribePending(clearPause);
-    const foreground = AppState.addEventListener('change', (state) => {
-      if (state === 'active') clearPause();
-    });
+    const foreground = observeAppLifecycle({ onActive: clearPause });
     return () => {
       stopPending();
       foreground.remove();

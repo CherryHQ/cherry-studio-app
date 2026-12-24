@@ -3,9 +3,9 @@ import { loggerService } from '@logger';
 import * as MediaLibrary from 'expo-media-library';
 import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
+import { waitForAppActive } from '@/frontend/utils/appLifecycle';
 import { canRequestDevicePermission, canUseDevicePermission } from '@/shared/contracts';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
@@ -50,19 +50,7 @@ export function useSaveImagesToPhotos() {
       let phase: 'prepare' | 'create_asset' = 'prepare';
       try {
         // A system permission promise can settle before the foreground event arrives.
-        if (AppState.currentState !== 'active') {
-          await new Promise<void>((resolve) => {
-            const finish = () => {
-              subscription.remove();
-              signal.removeEventListener('abort', finish);
-              resolve();
-            };
-            const subscription = AppState.addEventListener('change', (state) => {
-              if (state === 'active') finish();
-            });
-            signal.addEventListener('abort', finish, { once: true });
-          });
-        }
+        await waitForAppActive(signal);
         if (signal.aborted) return;
         const images = await read(signal);
         if (images === null || signal.aborted) return;

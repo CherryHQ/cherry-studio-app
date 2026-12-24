@@ -1,8 +1,8 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { AppState } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { canRequestDevicePermission, type DevicePermissionStatus } from '@/shared/contracts';
 
 const CAMERA_PERMISSION_SCOPES = ['camera.read'] as const;
@@ -61,17 +61,11 @@ export function useScannerPermissions() {
   useFocusEffect(
     useCallback(() => {
       focused.current = true;
-      let hasBackgrounded = AppState.currentState === 'background';
-      setIsActive(AppState.currentState === 'active');
+      setIsActive(getAppState() === 'active');
       void prepare();
-      const subscription = AppState.addEventListener('change', (state) => {
-        setIsActive(state === 'active');
-        // System sheets use `inactive`; returning from Settings uses `background`.
-        if (state === 'background') hasBackgrounded = true;
-        if (state === 'active' && hasBackgrounded) {
-          hasBackgrounded = false;
-          void prepare();
-        }
+      const subscription = observeAppLifecycle({
+        onChange: (state) => setIsActive(state === 'active'),
+        onResume: () => void prepare(),
       });
       return () => {
         focused.current = false;
@@ -84,7 +78,7 @@ export function useScannerPermissions() {
     }, [prepare]),
   );
 
-  const canSubmit = () => focused.current && AppState.currentState === 'active' && ready.current;
+  const canSubmit = () => focused.current && getAppState() === 'active' && ready.current;
 
   return { ...statuses, canSubmit, isActive, prepare };
 }

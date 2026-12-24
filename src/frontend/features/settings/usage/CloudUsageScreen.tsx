@@ -3,7 +3,7 @@ import { Button, ContentState, Usage, Section, Typography } from '@cherrystudio/
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import { accountSignInHref, useAccount } from '@/frontend/appShell/account';
 import { getAppLogo } from '@/frontend/appShell/branding';
@@ -20,6 +20,7 @@ import {
 import { formatMediumDate } from '@/frontend/appShell/cloud/cloudQuotaFormatting';
 import { CloudModelLock } from '@/frontend/components/CloudModelLock';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
@@ -46,9 +47,7 @@ export function CloudUsageScreen() {
         void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
       };
       refreshIfStale();
-      const subscription = AppState.addEventListener('change', (appState) => {
-        if (appState === 'active') refreshIfStale();
-      });
+      const subscription = observeAppLifecycle({ onActive: refreshIfStale });
       return () => subscription.remove();
     }, [cloud, isEnterprise, isRestoring]),
   );

@@ -10,9 +10,9 @@ import {
   useRef,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
 import { usePrivacyConsentPending } from '@/frontend/appShell/privacy';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 
 import { supportsDiagnosticMotion } from '../../../../modules/diagnostics';
 import { useShakeFeedbackPreference } from './useShakeFeedbackPreference';
@@ -42,9 +42,7 @@ export function FeedbackHintProvider({ children }: PropsWithChildren) {
     const stop = overlays.subscribe(() => {
       if (overlays.hasOverlays()) hide();
     });
-    const appState = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') hide();
-    });
+    const appState = observeAppLifecycle({ onInactive: hide });
     return () => {
       stop();
       appState.remove();
@@ -75,7 +73,7 @@ export function FeedbackHintProvider({ children }: PropsWithChildren) {
         enabled ||
         decision !== 'unseen' ||
         consentPending ||
-        AppState.currentState !== 'active' ||
+        getAppState() !== 'active' ||
         overlays.hasOverlays() ||
         !supportsDiagnosticMotion()
       )

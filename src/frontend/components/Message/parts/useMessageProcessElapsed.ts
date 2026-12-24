@@ -1,7 +1,8 @@
 import { useMessageListLiveTailVisible } from '@cherrystudio/ui/layout';
 import { useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
+
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 
 const ELAPSED_STEP_MS = 1_000;
 
@@ -31,7 +32,7 @@ export function useMessageProcessElapsed(startedAt: number | undefined, isRunnin
       clearTimeout(timer);
       timer = undefined;
     };
-    const syncAndSchedule = (appState: typeof AppState.currentState = AppState.currentState) => {
+    const syncAndSchedule = (appState: ReturnType<typeof getAppState> = getAppState()) => {
       clearTimer();
       if (cancelled || appState !== 'active') return;
       const currentNow = Date.now();
@@ -42,8 +43,8 @@ export function useMessageProcessElapsed(startedAt: number | undefined, isRunnin
       );
       timer = setTimeout(syncAndSchedule, computeNextTickDelayMs(startedAt, currentNow));
     };
-    syncAndSchedule(AppState.currentState);
-    const listener = AppState.addEventListener('change', syncAndSchedule);
+    syncAndSchedule(getAppState());
+    const listener = observeAppLifecycle({ onChange: syncAndSchedule });
     return () => {
       cancelled = true;
       clearTimer();

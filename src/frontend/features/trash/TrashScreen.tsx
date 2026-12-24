@@ -11,10 +11,10 @@ import { useFocusEffect, useIsFocused } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { useInfiniteQuery, useQuery } from '@/frontend/data/hooks';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { TRASH_RETENTION_MS, type TrashFilter } from '@/shared/data/api/schemas/trash';
 
 import { TrashEntryRow } from './components/TrashEntryRow';
@@ -49,9 +49,7 @@ export function TrashScreen({
   useFocusEffect(
     useCallback(() => {
       setNow(Date.now());
-      const subscription = AppState.addEventListener('change', (state) => {
-        if (state === 'active') setNow(Date.now());
-      });
+      const subscription = observeAppLifecycle({ onActive: () => setNow(Date.now()) });
       return () => subscription.remove();
     }, []),
   );
