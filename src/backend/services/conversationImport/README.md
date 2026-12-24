@@ -76,10 +76,16 @@ import creates a new Agent named after its source using ordinary model inheritan
 never provisions accounts, replays tool calls or fabricates model snapshots or signatures.
 It prepares images before a single database transaction, then converts and inserts up to 40
 messages at a time. Other writes can wait for the whole transaction. At least one message must
-survive. Cancellation before commit or a database failure rolls back the entire batch. Success
-publishes the Agent and session changes. Unreferenced images and staging are cleaned up on a
+survive. Cancellation before commit or a database failure rolls back the entire batch.
+After commit or rollback, the database service asks SQLite to truncate the write-ahead log
+before releasing the write queue. If another connection holds the log open, the service retries
+once after the next write. Cleanup cannot change the transaction result. The full transaction
+still needs disk space while it runs. Success publishes the Agent and session changes.
+Unreferenced images and staging are cleaned up on a
 best-effort basis. Process death has no resume mechanism. Committed data is independent of the
 original exports. Cache cleanup recognizes current and legacy staging directories.
 
-Diagnostics use fixed messages, source, phase, reason, HTTP status and counts. Signed links,
-filenames, paths, titles, conversation content and raw exception text are excluded.
+Each import records one summary with its source, outcome and elapsed milliseconds. File imports
+include preparation and writing time, excluding the wait for confirmation. Preparing a preview
+alone records no success. Skip counts stay in the preview and result. Links, filenames, paths,
+titles, conversation content and raw exception text are excluded.

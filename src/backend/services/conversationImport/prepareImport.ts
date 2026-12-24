@@ -22,9 +22,6 @@ import {
 import { indexJsonRecords, type JsonRange, readJsonRecord } from './jsonRecords';
 
 export type ImportContext = ConversationImportOptions & {
-  phase: 'link' | 'download' | 'archive' | 'conversation' | 'write';
-  candidateConversations: number;
-  extractedConversations: number;
   skippedConversations: number;
   reasons: Map<NonNullable<ConversationImportError['reasonCode']>, number>;
   source?: ConversationSource;
@@ -148,7 +145,6 @@ async function collectCandidates(
     lastPercent = completed;
     ctx.onProgress({ phase: 'reading', completed, total: 100 });
   };
-  ctx.phase = 'archive';
   reading(0);
   for (const [i, uri] of uris.entries()) {
     await slice();
@@ -211,8 +207,6 @@ async function collectCandidates(
   }
   reading(1);
   if (!candidates.length) throw firstError ?? new ConversationImportError('unsupported');
-  ctx.candidateConversations = candidates.length;
-  ctx.extractedConversations = candidates.filter((item) => item.uri !== undefined).length;
   return { candidates, unreadableFiles, metadataChars };
 }
 
@@ -266,7 +260,6 @@ export async function prepareImport(
     metadataChars += key.length;
     if (metadataChars > IMPORT_LIMITS.metadataChars) throw new ConversationImportError('too-large');
   };
-  ctx.phase = 'conversation';
   const slice = timeSlice(ctx.signal);
   const included = new Set<PreparedItem>();
   const identities = new Map<string, PreparedItem | null>();

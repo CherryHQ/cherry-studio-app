@@ -274,9 +274,6 @@ function prepare(uris: string[]) {
   return prepareImport(uris, new Directory('file:///preview'), {
     signal: new AbortController().signal,
     onProgress: () => {},
-    phase: 'archive',
-    candidateConversations: 0,
-    extractedConversations: 0,
     skippedConversations: 0,
     reasons: new Map(),
   });

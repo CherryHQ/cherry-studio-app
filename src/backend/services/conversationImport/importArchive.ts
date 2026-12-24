@@ -3,7 +3,6 @@ import { strFromU8 } from 'fflate';
 
 import { extractZipEntries, readZipDirectory } from '@/backend/utils/zipReader';
 import { ConversationImportError } from '@/shared/contracts/conversationImport';
-import { loggerService } from '@/shared/core/logger/LoggerService';
 import { filenameExtension } from '@/shared/data/types/file';
 import {
   imageMediaTypeFromExtension,
@@ -21,8 +20,6 @@ export const IMPORT_LIMITS = {
   metadataChars: 8 * 1024 * 1024,
   jsonBytes: 32 * 1024 * 1024,
 } as const;
-
-const logger = loggerService.withContext('ConversationImport');
 
 function isArchivePath(path: string): boolean {
   return (
@@ -120,7 +117,6 @@ async function extractArchive(
   };
   const files = new Map<string, string>();
   const candidatesByPrefix = new Map<string, Set<string>>();
-  let skippedEntries = 0;
   let unreadableFiles = 0;
   const addCandidate = (name: string) => {
     const match = CONVERSATION_FILE.exec(name);
@@ -151,7 +147,6 @@ async function extractArchive(
       allowDirectories: true,
       checkRecord: () => {},
       onInvalidEntry: (name) => {
-        skippedEntries += 1;
         if (name !== undefined) {
           addCandidate(name);
           if (HISTORY_FILE.test(name)) unreadableFiles++;
@@ -165,7 +160,6 @@ async function extractArchive(
       if (imagePaths ? !imagePaths.has(name) : !hasSessions && !HISTORY_FILE.test(name))
         return false;
       if (isArchivePath(name)) return true;
-      skippedEntries += 1;
       if (HISTORY_FILE.test(name)) unreadableFiles++;
       return false;
     });
@@ -180,7 +174,6 @@ async function extractArchive(
         verifyCrc: true,
         onRead: (position) => onProgress(Math.min(position, size), size),
         onInvalidEntry: (name) => {
-          skippedEntries += 1;
           if (HISTORY_FILE.test(name)) unreadableFiles++;
           const uri = files.get(name);
           files.delete(name);
@@ -213,7 +206,7 @@ async function extractArchive(
     handle.close();
   }
   signal.throwIfAborted();
-  return { files, candidatesByPrefix, skippedEntries, unreadableFiles };
+  return { files, candidatesByPrefix, unreadableFiles };
 }
 
 /** Unique staging paths prevent collisions across identically named files and archives. */
@@ -224,9 +217,12 @@ export async function unpackArchive(
   onProgress: (completed: number, total: number) => void,
   checkpoint: () => Promise<void> = async () => {},
 ): Promise<ImportArchive> {
-  const extracted = await extractArchive(input, root, signal, onProgress);
-  const { files, candidatesByPrefix, unreadableFiles } = extracted;
-  let { skippedEntries } = extracted;
+  const { files, candidatesByPrefix, unreadableFiles } = await extractArchive(
+    input,
+    root,
+    signal,
+    onProgress,
+  );
   let archivePrefix = '';
   let candidateIds = new Set<string>();
   if (candidatesByPrefix.has('')) {
@@ -262,7 +258,6 @@ export async function unpackArchive(
     } catch (error) {
       if (!(error instanceof ConversationImportError)) throw error;
       // An unreadable index only loses its timestamps; the conversation files remain.
-      skippedEntries += 1;
     }
   }
   for (const id of candidateIds) if (!conversations.has(id)) conversations.set(id, { id });
@@ -273,11 +268,6 @@ export async function unpackArchive(
     const name = files.keys().next().value!;
     archivePrefix = name.slice(0, name.lastIndexOf('/') + 1);
   }
-  if (skippedEntries > 0)
-    logger.warn('Conversation import skipped archive entries', {
-      phase: 'archive',
-      skippedEntries,
-    });
   if (conversations.size === 0 && jsonFiles.length === 0) {
     throw new ConversationImportError('unsupported');
   }

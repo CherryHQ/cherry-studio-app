@@ -312,19 +312,99 @@ describe('DbService connection lifecycle', () => {
     expect(readFn).not.toHaveBeenCalled();
   });
 
+  test('truncates the WAL after a bulk commit before admitting the next read or write', async () => {
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const events: string[] = [];
+    const getFirstAsync = jest.fn(async (sql: string) => {
+      events.push(sql);
+      entered.resolve();
+      await resume.promise;
+      return { busy: 0 };
+    });
+    const execAsync = async (sql: string) => {
+      events.push(sql);
+    };
+    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), execAsync, getFirstAsync });
+    const service = new DbService();
+    await service._doInit();
+
+    const write = service.withWriteTx(async () => 'saved', { truncateWal: true });
+    await entered.promise;
+    const read = service.withRead(async () => events.push('read'));
+    const next = service.withWriteTx(async () => events.push('write'));
+    await Promise.resolve();
+    expect(events).toEqual(['BEGIN IMMEDIATE', 'COMMIT', 'PRAGMA wal_checkpoint(TRUNCATE)']);
+    resume.resolve();
+    await expect(write).resolves.toBe('saved');
+    await Promise.all([read, next]);
+    expect(events.slice(3)).toEqual(['BEGIN IMMEDIATE', 'write', 'COMMIT', 'read']);
+    expect(getFirstAsync).toHaveBeenCalledTimes(1);
+  });
+
+  test('retries a busy checkpoint once after the next transaction without changing normal writes', async () => {
+    const getFirstAsync = jest.fn().mockResolvedValue({ busy: 1 });
+    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), getFirstAsync });
+    const service = new DbService();
+    await service._doInit();
+    await service.withWriteTx(async () => {});
+    expect(getFirstAsync).not.toHaveBeenCalled();
+    await service.withWriteTx(async () => {}, { truncateWal: true });
+    expect(getFirstAsync).toHaveBeenCalledTimes(1);
+    await service.withWriteTx(async () => {});
+    await service.withWriteTx(async () => {});
+    expect(getFirstAsync).toHaveBeenCalledTimes(2);
+  });
+
+  test('checkpoint failures preserve both committed results and the original rollback error', async () => {
+    const events: string[] = [];
+    const getFirstAsync = async (sql: string) => {
+      events.push(sql);
+      throw new Error('checkpoint failed');
+    };
+    const execAsync = async (sql: string) => {
+      events.push(sql);
+    };
+    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), execAsync, getFirstAsync });
+    const service = new DbService();
+    await service._doInit();
+    await expect(service.withWriteTx(async () => 42, { truncateWal: true })).resolves.toBe(42);
+    const failure = new Error('cancelled');
+    await expect(
+      service.withWriteTx(
+        async () => {
+          throw failure;
+        },
+        { truncateWal: true },
+      ),
+    ).rejects.toBe(failure);
+    expect(events).toEqual([
+      'BEGIN IMMEDIATE',
+      'COMMIT',
+      'PRAGMA wal_checkpoint(TRUNCATE)',
+      'BEGIN IMMEDIATE',
+      'ROLLBACK',
+      'PRAGMA wal_checkpoint(TRUNCATE)',
+    ]);
+  });
+
   test('poisons the connection when ROLLBACK fails so subsequent operations cannot corrupt transactions', async () => {
     const rollbackError = new Error('disk I/O error during rollback');
     const execAsync = jest.fn(async (sql: string) => {
       if (sql === 'ROLLBACK') throw rollbackError;
     });
-    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), execAsync });
+    const getFirstAsync = jest.fn();
+    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), execAsync, getFirstAsync });
     const service = new DbService();
     await service._doInit();
 
     const txFailure = new Error('constraint failed');
-    const firstWrite = service.withWriteTx(async () => {
-      throw txFailure;
-    });
+    const firstWrite = service.withWriteTx(
+      async () => {
+        throw txFailure;
+      },
+      { truncateWal: true },
+    );
     const queuedWrite = service.withWriteTx(async () => 'never-runs');
 
     await expect(firstWrite).rejects.toThrow(
@@ -347,6 +427,7 @@ describe('DbService connection lifecycle', () => {
     );
     // BEGIN IMMEDIATE was called only once — never retried on the poisoned connection.
     expect(execAsync.mock.calls.filter(([sql]) => sql === 'BEGIN IMMEDIATE')).toHaveLength(1);
+    expect(getFirstAsync).not.toHaveBeenCalled();
 
     // Stopping a poisoned service still closes the underlying connection cleanly.
     await expect(service._doStop()).resolves.toBeUndefined();

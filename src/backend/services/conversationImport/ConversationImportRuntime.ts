@@ -3,7 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
-import type { DbService } from '@/backend/data/db/DbService';
+import type { Database, DbService } from '@/backend/data/db/DbService';
 import {
   agentSessionMessageTable,
   agentSessionTable,
@@ -26,6 +26,7 @@ import {
   type ConversationImportSession,
   type ConversationImportModule,
   type ConversationImportResult,
+  type ConversationSource,
 } from '@/shared/contracts/conversationImport';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { DEEPSEEK_AGENT_AVATAR } from '@/shared/data/types/agent';
@@ -75,46 +76,43 @@ export class ConversationImportRuntime implements ConversationImportModule {
   hasPendingStorageWork = () => !!this.pending || !!this.preview;
 
   importFromUrl: ConversationImportModule['importFromUrl'] = (input, options) =>
-    this.run(options, async (ctx) => {
-      const url = parseDeepseekExportUrl(input);
-      ctx.source = 'deepseek';
-      ctx.phase = 'download';
-      const root = createRoot();
-      try {
-        const file = new File(root, 'export.zip');
-        ctx.onProgress({ phase: 'downloading', completed: 0, total: null });
-        await downloadArchive(url, file.uri, ctx.signal, ctx.onProgress, this.retryDelayMs);
-        const plan = await prepareImport([file.uri], root, ctx, true);
-        return await this.publish(plan, ctx);
-      } finally {
-        removeRoot(root);
-      }
-    });
+    this.run(
+      options,
+      async (ctx) => {
+        const url = parseDeepseekExportUrl(input);
+        const root = createRoot();
+        try {
+          const file = new File(root, 'export.zip');
+          ctx.onProgress({ phase: 'downloading', completed: 0, total: null });
+          await downloadArchive(url, file.uri, ctx.signal, ctx.onProgress, this.retryDelayMs);
+          const plan = await prepareImport([file.uri], root, ctx, true);
+          return await this.publish(plan, ctx);
+        } finally {
+          removeRoot(root);
+        }
+      },
+      { source: 'deepseek' },
+    );
 
   prepareFiles: ConversationImportModule['prepareFiles'] = (uris, options) =>
-    this.run(options, async (ctx) => {
+    this.run(options, async (ctx, startedAt) => {
       if (!uris.length) throw new ConversationImportError('empty');
       const root = createRoot();
       try {
         const plan = await prepareImport(uris, root, ctx);
         ctx.signal.throwIfAborted();
+        const preparationMs = performance.now() - startedAt;
         const session: ConversationImportSession = {
           preview: Object.freeze({ ...plan.preview }),
           commit: async (next) => {
             if (this.preview !== session)
               throw new ConversationImportError('invalid', { reasonCode: 'missing-file' });
             this.preview = undefined;
-            return this.run(
-              next,
-              (write) => {
-                write.source = plan.preview.source;
-                write.candidateConversations = ctx.candidateConversations;
-                write.extractedConversations = ctx.extractedConversations;
-                write.skippedConversations = plan.preview.skippedConversations;
-                return this.publish(plan, write, true);
-              },
-              () => removeRoot(root),
-            );
+            return this.run(next, (write) => this.publish(plan, write, true), {
+              source: plan.preview.source,
+              preparationMs,
+              cleanup: () => removeRoot(root),
+            });
           },
           dispose: async () => {
             if (this.preview !== session) return;
@@ -139,19 +137,18 @@ export class ConversationImportRuntime implements ConversationImportModule {
 
   private async run<T>(
     options: ConversationImportOptions,
-    work: (ctx: ImportContext) => Promise<T>,
-    cleanup?: () => void,
+    work: (ctx: ImportContext, startedAt: number) => Promise<T>,
+    publication?: { source: ConversationSource; preparationMs?: number; cleanup?: () => void },
   ): Promise<T> {
     if (this.hasPendingStorageWork() || this.stopped || storageMutationGate.isFrozen) {
-      cleanup?.();
+      publication?.cleanup?.();
       throw new ConversationImportError('busy');
     }
+    const startedAt = performance.now();
     this.controller = new AbortController();
     const linked = linkAbortSignals([this.controller.signal, options.signal]);
     const ctx: ImportContext = {
-      phase: 'link',
-      candidateConversations: 0,
-      extractedConversations: 0,
+      source: publication?.source,
       skippedConversations: 0,
       reasons: new Map(),
       signal: linked.signal,
@@ -166,39 +163,39 @@ export class ConversationImportRuntime implements ConversationImportModule {
     const pending = Promise.resolve()
       .then(() => {
         ctx.signal.throwIfAborted();
-        return work(ctx);
+        return work(ctx, startedAt);
       })
-      .finally(() => cleanup?.());
+      .finally(() => publication?.cleanup?.());
     this.pending = pending;
+    let outcome: 'completed' | 'failed' | 'cancelled' = 'completed';
     try {
       return await pending;
     } catch (cause) {
+      outcome = ctx.signal.aborted ? 'cancelled' : 'failed';
       if (ctx.signal.aborted) throw ctx.signal.reason;
-      const error =
-        cause instanceof ConversationImportError
-          ? cause
-          : cause instanceof FileDownloadError
-            ? cause.reason === 'oversized'
-              ? new ConversationImportError('too-large', { cause })
-              : cause.reason === 'disk-space'
-                ? new ConversationImportError('disk-space', { cause })
-                : new ConversationImportError('download', {
-                    cause,
-                    reasonCode: cause.statusCode === 429 ? 'rate-limited' : undefined,
-                  })
-            : new ConversationImportError('failed', { cause });
-      logger.warn('Conversation import failed', {
-        phase: ctx.phase,
-        operation: ctx.source,
-        code: error.code,
-        reasonCode: error.reasonCode,
-        statusCode: cause instanceof FileDownloadError ? cause.statusCode : undefined,
-        skippedConversations: ctx.skippedConversations || undefined,
-        candidateConversations: ctx.candidateConversations || undefined,
-        extractedConversations: ctx.extractedConversations || undefined,
-      });
-      throw error;
+      throw cause instanceof ConversationImportError
+        ? cause
+        : cause instanceof FileDownloadError
+          ? cause.reason === 'oversized'
+            ? new ConversationImportError('too-large', { cause })
+            : cause.reason === 'disk-space'
+              ? new ConversationImportError('disk-space', { cause })
+              : new ConversationImportError('download', {
+                  cause,
+                  reasonCode: cause.statusCode === 429 ? 'rate-limited' : undefined,
+                })
+          : new ConversationImportError('failed', { cause });
     } finally {
+      // A preview can sit open indefinitely. Only count time spent preparing and publishing.
+      if (publication || outcome !== 'completed') {
+        const summary = {
+          operation: ctx.source ?? 'file',
+          outcome,
+          durationMs: Math.round((publication?.preparationMs ?? 0) + performance.now() - startedAt),
+        };
+        if (outcome === 'failed') logger.warn('Conversation import', summary);
+        else logger.info('Conversation import', summary);
+      }
       linked.dispose();
       this.pending = undefined;
       this.controller = undefined;
@@ -259,7 +256,6 @@ export class ConversationImportRuntime implements ConversationImportModule {
     const usedFileIds = new Set<string>();
     let committed = false;
     try {
-      ctx.phase = 'write';
       signal.throwIfAborted();
       storageMutationGate.assertWritable();
       ctx.onProgress({ phase: 'importing', completed: 0, total: items.length });
@@ -267,7 +263,7 @@ export class ConversationImportRuntime implements ConversationImportModule {
       const now = Date.now();
       const slice = timeSlice(signal);
       // One transaction publishes the selected batch. Never leave a partially written Agent.
-      const result = await this.dbService.withWriteTx(async (tx) => {
+      const writeConversations = async (tx: Database) => {
         signal.throwIfAborted();
         storageMutationGate.assertWritable();
         const agent = await this.agents.createTx(tx, {
@@ -345,25 +341,10 @@ export class ConversationImportRuntime implements ConversationImportModule {
           omittedParts,
           skippedConversations: preview.skippedConversations + items.length - sessions,
         };
-      });
+      };
+      const result = await this.dbService.withWriteTx(writeConversations, { truncateWal: true });
       committed = true;
       publishDataApiChanges(['/agents', `/agents/${result.agentId}`, '/agent-sessions']);
-      if (
-        result.skippedConversations ||
-        result.missingAttachments ||
-        result.unreadableFiles ||
-        result.omittedParts ||
-        result.conflictingConversations
-      )
-        logger.warn('Conversation import completed with skips', {
-          operation: preview.source,
-          importedConversations: result.sessions,
-          skippedConversations: result.skippedConversations,
-          missingAttachments: result.missingAttachments,
-          unreadableFiles: result.unreadableFiles,
-          omittedParts: result.omittedParts,
-          conflictingConversations: result.conflictingConversations,
-        });
       return result;
     } finally {
       const unused = [...images.values()].filter(
@@ -384,6 +365,6 @@ function removeRoot(root: Directory) {
   try {
     if (root.exists) root.delete();
   } catch {
-    logger.warn('Failed to remove import staging');
+    // Cache cleanup can reclaim an abandoned staging directory later.
   }
 }

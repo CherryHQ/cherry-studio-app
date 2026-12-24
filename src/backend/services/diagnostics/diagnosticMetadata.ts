@@ -46,9 +46,7 @@ const LOG_MESSAGES = new Set([
   'DeepSeek import failed',
   'DeepSeek import skipped archive entries',
   'DeepSeek import completed with skips',
-  'Conversation import failed',
-  'Conversation import skipped archive entries',
-  'Conversation import completed with skips',
+  'Conversation import',
   'MCP tools() failed, reconnecting once',
   'Trace storage operation failed',
   'Device tool failed',
@@ -105,9 +103,6 @@ const LOG_NUMBER_FIELDS = new Set([
   'candidateConversations',
   'extractedConversations',
   'missingAttachments',
-  'omittedParts',
-  'unreadableFiles',
-  'conflictingConversations',
   'durationMs',
   'totalTokens',
   'byteLength',
@@ -300,6 +295,7 @@ function projectRepetition(value: unknown, timestamp: string) {
 export function projectDiagnosticLog(record: Record<string, unknown>) {
   const isLifecycle =
     (record.module === 'Startup' && record.message === 'Startup stage') ||
+    (record.module === 'ConversationImport' && record.message === 'Conversation import') ||
     (record.module === 'Office' && record.message === 'Office stage') ||
     (record.module === 'PiDurableObserver' && record.message === 'Pi durable context compaction') ||
     (record.module === 'DurableAgentHost' && record.message === 'Agent cancellation requested');
