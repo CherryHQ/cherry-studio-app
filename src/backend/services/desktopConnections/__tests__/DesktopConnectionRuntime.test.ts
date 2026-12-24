@@ -8,9 +8,9 @@ import { HttpError } from '@/backend/services/http';
 import { DataApiErrorFactory, ErrorCode } from '@/shared/data/api/errors';
 import type { DesktopConnectionFailure } from '@/shared/data/api/schemas/desktopConnections';
 
+import type { DiscoveryEvent } from '../../../../../modules/remote-discovery';
 import { DesktopConnectionManager } from '../DesktopConnectionManager';
 import { DesktopConnectionRuntime } from '../DesktopConnectionRuntime';
-import type { DiscoveryEvent } from '../DesktopEndpointResolver';
 import {
   DesktopSession,
   DesktopUnreachableError,

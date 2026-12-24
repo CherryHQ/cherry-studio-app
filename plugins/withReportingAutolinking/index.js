@@ -1,5 +1,5 @@
 const { withPodfile, withSettingsGradle } = require('expo/config-plugins');
-const services = require('../src/frontend/appShell/observability/reportingServices.json');
+const services = require('../../src/frontend/appShell/observability/reportingServices.json');
 
 // Exclude automatic native senders before app startup, using Expo's autolinking options.
 // Only rewrite the managed template call (or our own previous output); reject custom calls.

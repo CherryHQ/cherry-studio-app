@@ -166,7 +166,7 @@ describe('planChangedChecks', () => {
     ['modules/crash-reporting/android/build.gradle', 'sdkVersions.test.ts'],
     ['modules/system-integration/ios/ContinuedProcessing.swift', 'continuedProcessing.test.ts'],
     ['modules/health-access/ios/HealthAccessModule.swift', 'authorizationPresenter.test.ts'],
-    ['scripts/withSystemIntegration.js', 'shareExtensionSources.test.ts'],
+    ['plugins/withSystemIntegration/index.js', 'shareExtensionSources.test.ts'],
     [
       'modules/voice-input/android/src/main/java/expo/modules/voiceinput/VoiceInputModule.kt',
       'androidNativeWork.test.ts',

@@ -9,7 +9,7 @@ before screens mount. Insights starts natively. Business code keeps its existing
 startup markers; the privacy switch still controls Sentry alone.
 
 Sentry's app-owned native module enforces its embedded enable flag and rejects debug binaries.
-[withReportingAutolinking.js](../../../../scripts/withReportingAutolinking.js) excludes disabled
+[withReportingAutolinking.js](../../../../plugins/withReportingAutolinking/index.js) excludes disabled
 Observe and Insights modules through Expo's iOS/Android autolinking options. This removes their
 native launch and background senders without dependency patches. Sentry build uploads follow
 its registry flag too.

@@ -12,7 +12,7 @@ import type {
   BrowserViewport,
 } from '@/shared/contracts/browser';
 
-import { BrowserSurface } from '../../../../../../modules/agent-browser';
+import { BrowserSurface } from '../../../../../../modules/agent-browser/view';
 
 const steps = {
   login: 'browser.login',

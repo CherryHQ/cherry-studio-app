@@ -170,10 +170,10 @@
           "icon": "./assets/notification-icon.png"
         }
       ],
-      "./scripts/withAndroidBackgroundGeneration.js",
-      "./scripts/withWebRtcDataChannel.js",
-      "./scripts/withSystemIntegration.js",
-      "./scripts/withTabletOrientation.js",
+      "./plugins/withAndroidBackgroundGeneration",
+      "./plugins/withWebRtcDataChannel",
+      "./plugins/withSystemIntegration",
+      "./plugins/withTabletOrientation",
       [
         "@sentry/react-native/expo",
         {
@@ -220,7 +220,7 @@
           "barcodeScannerEnabled": true
         }
       ],
-      "./scripts/withEmbeddedBarcodeScanner.js",
+      "./plugins/withEmbeddedBarcodeScanner",
       [
         "expo-calendar",
         {
@@ -287,9 +287,9 @@
         }
       ],
       "expo-web-browser",
-      "./scripts/withUuRemote.js",
-      "./scripts/withAlipayQueries.js",
-      "./scripts/withWechatPay.js",
+      "./plugins/withUuRemote",
+      "./plugins/withAlipayQueries",
+      "./plugins/withWechatPay",
       [
         "expo-build-properties",
         {

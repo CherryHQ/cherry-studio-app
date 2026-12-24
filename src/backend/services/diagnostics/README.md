@@ -319,7 +319,7 @@ The local Expo module, including the upload-configuration capability, requires r
 development client; an OTA JS update alone cannot add it. The module is discovered from Expo's
 default `modules/` directory.
 
-`plugins/withDiagnostics.js` provisions the same Cherry client credential from the build
+`plugins/withDiagnostics/index.js` provisions the same Cherry client credential from the build
 environment variable `CHERRYAI_CLIENT_SECRET`, with `MAIN_VITE_CHERRYAI_CLIENT_SECRET` accepted
 for Desktop build-environment parity. It places the value in native application resources, not
 Expo's public `extra` configuration. The client ID, secret suffix, and signature field ordering

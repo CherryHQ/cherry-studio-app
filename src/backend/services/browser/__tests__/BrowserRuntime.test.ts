@@ -4,11 +4,11 @@ import { AppState } from 'react-native';
 
 import { getActiveProfile, LOCAL_PROFILE } from '@/shared/data/activeProfile';
 
+import { getBrowserDriver } from '../../../../../modules/agent-browser';
 import { BrowserRuntime } from '../BrowserRuntime';
-import { getBrowserDriver } from '../native';
 import { browserAction, pageScript } from '../page';
 
-jest.mock('../native', () => ({ getBrowserDriver: jest.fn() }));
+jest.mock('../../../../../modules/agent-browser', () => ({ getBrowserDriver: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => require('node:crypto').randomUUID() }));
 jest.mock('@/shared/data/activeProfile', () => ({
   ...jest.requireActual('@/shared/data/activeProfile'),
