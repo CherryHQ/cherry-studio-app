@@ -1,10 +1,10 @@
 import { Analytics } from '@cherrystudio/ui/components';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
+import { useI18n } from '@/frontend/i18n';
 
 import { AiUsageRecords } from './components/AiUsageRecords';
 import {
@@ -15,8 +15,7 @@ import {
 const AI_USAGE_SEARCH_MAX_LENGTH = 200;
 
 export function AiUsageRecordsScreen() {
-  const { i18n, t } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { format, t } = useI18n();
   const {
     costCurrency: rawCostCurrency,
     filters: rawFilters,
@@ -78,7 +77,7 @@ export function AiUsageRecordsScreen() {
         <AiUsageRecords
           costCurrency={costCurrency}
           filters={activeFilters}
-          locale={locale}
+          format={format}
           range={range}
           scopeLabel={scopeLabel}
         />

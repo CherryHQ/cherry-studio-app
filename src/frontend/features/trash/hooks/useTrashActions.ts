@@ -1,14 +1,14 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { useMutation } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import type { TrashItem } from '@/shared/data/api/schemas/trash';
 
 const refresh = ['/trash', '/trash/summary'];
 
 /** Trash restore/delete/empty decisions with confirmation and feedback. */
 export function useTrashActions() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const restoreMutation = useMutation('POST', '/trash/:kind/:id/restore', { refresh });

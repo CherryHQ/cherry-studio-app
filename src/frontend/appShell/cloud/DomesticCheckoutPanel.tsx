@@ -1,9 +1,9 @@
 import { Button, Offer, Order, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
+import { Trans, useI18n } from '@/frontend/i18n';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
@@ -37,7 +37,7 @@ function DomesticOrderForm({
   planTitle: string;
   intervalLabel?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const driver = getDomesticCheckoutDriver(method);
   const firstCycle =
     firstCycleAmountFen !== undefined ? formatCnyFen(firstCycleAmountFen) : undefined;
@@ -72,11 +72,11 @@ function DomesticFooterActions({
   onConfirm: () => void;
   children: ReactNode;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const driver = getDomesticCheckoutDriver(method);
   const privacyUrl = getLegalLinkUrl('privacyPolicy', {
     region: 'cn',
-    language: i18n.resolvedLanguage ?? i18n.language,
+    language: locale,
   });
 
   return (
@@ -116,14 +116,11 @@ export function DomesticQuoteFooter({
   canConfirm: boolean;
   onConfirm: (accepted: boolean) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const driver = getDomesticCheckoutDriver(method);
   const [acceptedQuote, setAcceptedQuote] = useState<DomesticCheckoutQuote>();
   const accepted = acceptedQuote === quote;
-  const { serviceTermsUrl, renewalTermsUrl } = driver.getQuoteAgreementLinks(
-    quote,
-    i18n.resolvedLanguage ?? i18n.language,
-  );
+  const { serviceTermsUrl, renewalTermsUrl } = driver.getQuoteAgreementLinks(quote, locale);
   const hasAgreements = driver.hasValidAgreements(quote);
   const canPay = accepted && hasAgreements && canConfirm && !busy;
 
@@ -160,7 +157,6 @@ export function DomesticQuoteFooter({
               ),
             }}
             i18nKey={driver.i18n.consentWithLinks}
-            t={t}
           />
         </Offer.Consent>
       ) : (
@@ -183,7 +179,7 @@ export function DomesticResumeFooter({
   canConfirm: boolean;
   onConfirm: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const driver = getDomesticCheckoutDriver(method);
 
   return (
@@ -213,7 +209,7 @@ export function DomesticAwaitingReturnFooter({
   onCheckStatus: () => void;
   onReopenApp?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const driver = getDomesticCheckoutDriver(method);
   const actionDisabled = !canConfirm || busy;
 
@@ -251,7 +247,7 @@ export function DomesticCheckoutPanel({
   view: DomesticCheckoutView | DomesticAwaitingReturnView;
   intervalLabel?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const driver = getDomesticCheckoutDriver(view.method);
   const awaitingCopy =
     view.type === 'awaiting_return'

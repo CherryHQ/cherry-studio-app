@@ -16,9 +16,9 @@ import { parseStructuredRules, validate } from '@openuidev/lang-core';
 import { useFormValidation, useIsStreaming, useStateField } from '@openuidev/react-lang';
 import dayjs from 'dayjs';
 import { useLayoutEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { useI18n } from '@/frontend/i18n';
 import type { BudgetRow } from '@/shared/data/types/generativeUI';
 
 import { useActiveField } from './cardActions';
@@ -149,7 +149,7 @@ const toggle: CardRenderer<'Switch'> = function Toggle({ props: { label, value }
 };
 
 const stepper: CardRenderer<'Stepper'> = function Count({ props: { label, value, min, max } }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   useActiveField(label);
   const field = useStateField(label, value);
   if (field.value === undefined) return null;
@@ -191,18 +191,18 @@ const tabs: CardRenderer<'Tabs'> = function Views({ props: { label, value, optio
 
 function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<typeof name> {
   return function Choice({ props: { label, value, options, keys } }) {
-    const { t } = useTranslation();
+    const { t, locale } = useI18n();
     const [filter, setFilter] = useState('');
     useActiveField(label);
     const field = useStateField(label, value);
     const [expanded, setExpanded] = useState(false);
     const preserveReadingPosition = useMessageListDisclosureToggle();
     if (field.value === undefined || !Array.isArray(options) || !options.length) return null;
-    const query = options.length > 3 ? filter.trim().toLocaleLowerCase() : '';
+    const query = options.length > 3 ? filter.trim().toLocaleLowerCase(locale) : '';
     const show = name !== 'Select' || expanded;
     const matches = options
       .map((option, index) => ({ option, index }))
-      .filter(({ option }) => option.toLocaleLowerCase().includes(query));
+      .filter(({ option }) => option.toLocaleLowerCase(locale).includes(query));
     const selected = Array.isArray(field.value) ? field.value : [field.value];
     return (
       <ContentStack gap="tight">
@@ -267,7 +267,7 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<t
 }
 
 const dateRange: CardRenderer<'DateRange'> = function Dates({ props: { label, value } }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   useActiveField(label);
   const field = useStateField(label, value);
   const [pending, setPending] = useState<DateRangeValue>();
@@ -283,7 +283,7 @@ const dateRange: CardRenderer<'DateRange'> = function Dates({ props: { label, va
     <ContentStack gap="compact">
       <Typography.Body>{label}</Typography.Body>
       <DateRangePicker
-        locale={i18n.resolvedLanguage ?? i18n.language}
+        locale={locale}
         value={pending ?? selected}
         onValueChange={(next) => {
           if (streaming) return;
@@ -353,7 +353,7 @@ function Amount({
 
 const budget: CardRenderer<'BudgetRows'> = function Budget({ props: { label, value } }) {
   useActiveField(label);
-  const { t } = useTranslation();
+  const { t, format } = useI18n();
   const streaming = useIsStreaming();
   const field = useStateField(label, value);
   const [undo, setUndo] = useState<BudgetRow[]>();
@@ -427,7 +427,7 @@ const budget: CardRenderer<'BudgetRows'> = function Budget({ props: { label, val
       <Typography.Body emphasis="strong" format="numeric">
         {t('chat.messageUsage.total') +
           ' · ' +
-          String(rows.reduce((sum, row) => sum + row.amount, 0))}
+          format.number(rows.reduce((sum, row) => sum + row.amount, 0))}
       </Typography.Body>
     </ContentStack>
   );

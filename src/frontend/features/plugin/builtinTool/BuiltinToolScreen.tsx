@@ -1,6 +1,7 @@
 import { OptionPickerBottomSheet, Section } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { BUILTIN_TOOLS, type BuiltinToolId } from './builtinTools';
 import { BuiltinToolPage } from './components/BuiltinToolPage';
@@ -29,7 +30,7 @@ function BuiltinToolScreen({
 }: {
   toolId: Extract<BuiltinToolId, 'fetchUrls' | 'webSearch'>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const tool = BUILTIN_TOOLS[toolId];
   const [isProviderPickerOpen, setIsProviderPickerOpen] = useState(false);
   const webSearchProviders = useWebSearchProviderPreferences();

@@ -1,12 +1,12 @@
 import { ContentState, Analytics } from '@cherrystudio/ui/components';
 import { Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ModelAvatar, ProviderAvatar } from '@/frontend/components/Avatar';
 import { ModelPickerDrawer } from '@/frontend/components/ModelPicker';
 import { ProviderPickerDrawer } from '@/frontend/components/ProviderPicker';
 import { useQuery } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { AiUsageRecordStatsGroupIdentity } from '@/shared/data/api/schemas/aiUsageRecords';
 
 import { usageGroupKey, type UsageRange } from '../utils/aiUsageAnalytics';
@@ -26,7 +26,7 @@ export function AiUsageFilters({
   scopes: UsageFilterScopes;
   onChange: (scopes: UsageFilterScopes) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [field, setField] = useState<UsageFilterGroup>();
   const closePicker = () => setField(undefined);
   const selectScope = (group: UsageFilterGroup, scope: UsageFilterScope) => {
@@ -129,7 +129,7 @@ function AiUsageProviderOptions({
   onClose: () => void;
   onSelect: (scope: UsageFilterScope) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [search, setSearch] = useState('');
   const query = useQuery('/ai-usage-records/analytics', {
     query: {

@@ -16,14 +16,15 @@ import {
 import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getCurrentAccountRoute } from '@/frontend/appShell/account/accountNavigation';
 import { ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { usePreference } from '@/frontend/data/hooks';
 import { useCloud, useCloudForegroundRefresh } from '@/frontend/hooks/useCloud';
+import { useI18n } from '@/frontend/i18n';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { type CloudState, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
 
 import { canShowCloudUpgradeEntries } from './billingChannel';
@@ -68,7 +69,7 @@ export function AccountAvatarMenu({
   usageTestID = `${testID}-usage`,
   triggerVariant = 'avatar',
 }: AccountAvatarMenuProps) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const router = useRouter();
   const [userName] = usePreference('app.user.name');
   const {
@@ -127,15 +128,13 @@ export function AccountAvatarMenu({
     ? summary.activePlan?.display_name?.trim() || t('cloud.subscribed')
     : t('cloud.subscription');
   const primaryQuota = isSubscribed ? summary.primaryQuotaWindow : undefined;
-  const remaining = primaryQuota
-    ? formatQuotaPercent(primaryQuota.ratio, i18n.language)
-    : undefined;
+  const remaining = primaryQuota ? formatQuotaPercent(primaryQuota.ratio, format) : undefined;
   const remainingLabel = remaining
     ? t('cloud.remainingPercentShort', { percent: remaining })
     : undefined;
   const subscriptionA11yLabel =
     primaryQuota && remaining
-      ? `${subscriptionLabel} · ${formatQuotaWindow(primaryQuota.window, i18n.language, t)} ${t('cloud.remainingPercent', { percent: remaining })}`
+      ? `${subscriptionLabel} · ${formatQuotaWindow(primaryQuota.window, format, t)} ${t('cloud.remainingPercent', { percent: remaining })}`
       : subscriptionLabel;
 
   const navigateToSettingsSubpage = (
@@ -293,8 +292,8 @@ export function AccountAvatarMenu({
     summary.activePlan?.display_name,
     ...quotas.map(
       (entry) =>
-        `${formatQuotaWindow(entry.window, i18n.language, t)} ${t('cloud.remainingPercent', {
-          percent: formatQuotaPercent(entry.ratio, i18n.language),
+        `${formatQuotaWindow(entry.window, format, t)} ${t('cloud.remainingPercent', {
+          percent: formatQuotaPercent(entry.ratio, format),
         })}`,
     ),
   ]
@@ -351,9 +350,7 @@ function scheduleSubscriptionExpiry(expiresAt: number, onExpiry: (at: number) =>
     }
   };
   checkExpiry();
-  const subscription = AppState.addEventListener('change', (status) => {
-    if (status === 'active') checkExpiry();
-  });
+  const subscription = observeAppLifecycle({ onActive: checkExpiry });
   return () => {
     subscription.remove();
     clearTimeout(timer);

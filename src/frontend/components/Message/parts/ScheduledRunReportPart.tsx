@@ -1,10 +1,10 @@
 import { TranscriptMarker } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { ScheduledRunReportData } from '@/shared/data/types/uiParts';
 
 export function ScheduledRunReportPart({ data }: { data: ScheduledRunReportData }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const label = data.taskName
     ? t('chat.scheduledTaskMarker.named', { task: data.taskName })
     : t('chat.scheduledTaskMarker.unnamed');

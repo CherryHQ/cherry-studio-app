@@ -1,7 +1,6 @@
 import { ContentState, ExportPreview } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { prepareSharedFile, shareFiles, useExportWatermark } from '@/frontend/appShell/fileExport';
 import { getShareRequest } from '@/frontend/appShell/sharing';
@@ -10,6 +9,7 @@ import {
   fileEntryPreviewKind,
   LoadedFileEntryPreview,
 } from '@/frontend/components/FileEntryPreview';
+import { useI18n } from '@/frontend/i18n';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 import type { ResolvedFile } from '@/shared/contracts/file';
 
@@ -20,7 +20,7 @@ type Request = Extract<NonNullable<ReturnType<typeof getShareRequest>>, { kind: 
 type Preview = { uri: string; name: string; original?: ResolvedFile };
 
 export function FileShareSheet({ request, onClose }: { request: Request; onClose(): void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [format, setFormat] = useState<ShareFormat>('original');
   const watermark = request.watermark;
   const [index, setIndex] = useState(0);

@@ -10,9 +10,9 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { KeyboardController } from 'react-native-keyboard-controller';
 
+import { useI18n } from '@/frontend/i18n';
 import type {
   InteractionAction,
   InteractionField,
@@ -215,7 +215,7 @@ function ApprovalDockView({
   state,
   submitting,
 }: SharedDockProps & { inlineReason: boolean }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { dismissAction, stackActions } = partitionApprovalActions(form, inlineReason);
   const reasonDraft = state.drafts.get('reason');
   const reasonText = typeof reasonDraft === 'string' ? reasonDraft : '';
@@ -327,7 +327,7 @@ function QuestionDockView({
   state,
   submitting,
 }: SharedDockProps & { field: Extract<InteractionField, { kind: 'select' }> }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const draft = state.drafts.get(field.id);
   const selected = typeof draft === 'object' ? draft.selected : [];
   const customText = typeof draft === 'object' ? draft.text : '';
@@ -580,7 +580,7 @@ function StructuredFormDockView({
   state,
   submitting,
 }: SharedDockProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const actions = form.actions.map((action) => ({
     action,
     label: remoteInteractionActionLabel(action, t),
@@ -723,7 +723,7 @@ function StructuredFieldRow({
   field: InteractionField;
   state: ReturnType<typeof useRemoteInteractionForm>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const draft = state.drafts.get(field.id);
   const error = state.errors.get(field.id);
   const errorLabel = error

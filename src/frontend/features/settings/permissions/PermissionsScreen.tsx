@@ -1,7 +1,7 @@
 import { Section } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { isPermissionSupported } from '@/frontend/hooks/devicePermission/permissionConfig';
+import { useI18n } from '@/frontend/i18n';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { visiblePermissionKinds } from './components/PermissionListPresentation/PermissionListPresentation';
@@ -9,7 +9,7 @@ import { PermissionSettingsItem } from './components/PermissionSettingsItem';
 import { usePermissionSystemStatuses } from './hooks/usePermissionSystemStatuses';
 
 export default function PermissionsSettingsScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { statuses, refresh } = usePermissionSystemStatuses();
 
   return (

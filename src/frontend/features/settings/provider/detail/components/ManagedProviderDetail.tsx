@@ -2,12 +2,12 @@ import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { withResourcePolicy } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { Model } from '@/shared/data/types/model';
 
@@ -40,7 +40,7 @@ function ManagedProviderDetailView({
   providerId: string;
   providerName?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { tab } = useLocalSearchParams<{ tab?: string }>();
   const activeTab: ProviderDetailTab = tab === 'models' ? 'models' : 'configuration';

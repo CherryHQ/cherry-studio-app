@@ -1,5 +1,5 @@
 import { useStartupReadyAfterFrames } from '@/frontend/appShell/startup';
-import i18n from '@/frontend/i18n';
+import { useI18n } from '@/frontend/i18n';
 
 import { RecoveryScreen } from './RecoveryScreen';
 
@@ -18,10 +18,6 @@ const FALLBACK_COPY = {
   'enterprise.startupFailed.title': "Couldn't reach your organization",
   'account.signOut': 'Sign out',
 } as const;
-
-function translate(key: keyof typeof FALLBACK_COPY) {
-  return i18n.isInitialized ? i18n.t(key) : FALLBACK_COPY[key];
-}
 
 function isDiskFullError(error: Error | undefined): boolean {
   const seen = new Set<unknown>();
@@ -59,6 +55,8 @@ export function StartupFailureScreen({
 }) {
   // The startup cover waits for content to lay out; this screen is that content.
   const reportReady = useStartupReadyAfterFrames();
+  const { t, ready } = useI18n();
+  const translate = (key: keyof typeof FALLBACK_COPY) => (ready ? t(key) : FALLBACK_COPY[key]);
   const diskFull = isDiskFullError(error);
   const titleKey = diskFull
     ? 'recovery.storageFull.title'

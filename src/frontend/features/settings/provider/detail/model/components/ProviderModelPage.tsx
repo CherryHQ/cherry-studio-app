@@ -2,11 +2,11 @@ import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { useQuery } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import {
   isUniqueModelId,
   parseUniqueModelId,
@@ -24,7 +24,7 @@ export function ProviderModelPage({
   title: string;
 }) {
   const { modelId, providerId } = useLocalSearchParams<{ modelId?: string; providerId?: string }>();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (
     !providerId ||
     !modelId ||
@@ -60,7 +60,7 @@ function LoadedProviderModel({
   children: (model: Model, provider: Provider) => ReactNode;
   title: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const modelQuery = useQuery('/models/:uniqueModelId*', {
     params: { uniqueModelId: modelId },
     retry: false,

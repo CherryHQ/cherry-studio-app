@@ -8,11 +8,11 @@ import {
 } from '@cherrystudio/ui/components';
 import { useLoadingFeedback } from '@cherrystudio/ui/utils';
 import { memo, type ReactNode, useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import { TeamCatalogOverlayProvider } from '@/frontend/appShell/conversation/team';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
+import { useI18n } from '@/frontend/i18n';
 
 import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
@@ -80,7 +80,7 @@ export const SidebarRecents = memo(function SidebarRecents({
   registerEndReachedHandler,
   renderViewport,
 }: SidebarRecentsProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { source, remoteTarget, viewMode: mode, setViewMode: setMode } = useChatSource();
   const { toast } = useToast();
   const isSelecting = useSidebarSelectionSnapshot((state) => state.isSelecting);
@@ -201,7 +201,7 @@ export const SidebarRecents = memo(function SidebarRecents({
 });
 
 function SidebarSelectionHeader() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const selection = useSidebarSelection();
   const selectedCount = useSidebarSelectionSnapshot((state) => state.selectedIds.size);
   const isDeleting = useSidebarSelectionSnapshot((state) => state.isDeleting);

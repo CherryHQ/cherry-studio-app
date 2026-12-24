@@ -1,5 +1,6 @@
 import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import type { HeaderToolbarAction } from '../components/HeaderAction';
 import { useRouteHeaderLeadingAction } from '../RouteHeader/useRouteHeaderLeadingAction';
@@ -9,7 +10,7 @@ export function useMainHeaderActions(
   openNewSession?: () => void,
   actions: readonly HeaderToolbarAction[] = [],
 ) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const leadingAction = useRouteHeaderLeadingAction();
   // Readers have no creation action; interactive chats retain it at every width.
   const rightActions: HeaderToolbarAction[] = [

@@ -11,8 +11,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   buildActiveGuideSession,
@@ -64,7 +64,7 @@ export function FeatureGuideProvider({
   children,
   storage: providedStorage,
 }: FeatureGuideProviderProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const overlayNavigation = useOverlayNavigation();
   const { schedule: scheduleNextFrame } = useNextFrame();
 

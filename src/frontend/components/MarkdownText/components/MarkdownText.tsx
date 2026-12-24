@@ -5,10 +5,10 @@ import {
 } from '@cherrystudio/ui/components';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
 import { createContext, memo, type PropsWithChildren, use, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { MermaidBlock } from '@/frontend/components/MermaidDiagram';
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { FontSizeStep } from '@/shared/data/preference';
 
@@ -28,7 +28,7 @@ const MarkdownTextConfigContext = createContext<MarkdownTextConfig | null>(null)
 
 function useMarkdownTextConfig() {
   const [fontSizeStep] = usePreference('ui.font_size_step');
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const accessibilityLabels = useMemo(
     () => ({
       codeBlock: {

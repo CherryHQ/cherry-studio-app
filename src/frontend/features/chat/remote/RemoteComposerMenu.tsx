@@ -9,10 +9,10 @@ import {
 } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { type RefObject, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type ViewInstance } from 'react-native';
 
 import type { useConversationWorkspaces, WorkspaceSummary } from '@/frontend/appShell/conversation';
+import { useI18n } from '@/frontend/i18n';
 
 import { ChatToolsMenu } from '../components/ChatInput';
 
@@ -53,7 +53,7 @@ export function RemoteComposerMenu({
   workspaceValue,
   workspaces,
 }: RemoteComposerMenuProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const workspaceRef = useRef<ViewInstance>(null);
 
   return (
@@ -119,7 +119,7 @@ export function RemoteWorkspaceSheet({
   selectedWorkspace?: WorkspaceSummary;
   workspaces: RemoteWorkspaceCatalog;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <BottomSheet

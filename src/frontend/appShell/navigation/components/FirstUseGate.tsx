@@ -2,10 +2,10 @@ import { PageContainer, StateRegion } from '@cherrystudio/ui/layout';
 import { ContentState } from '@cherrystudio/ui/shell';
 import { Redirect, type Href } from 'expo-router';
 import { type PropsWithChildren, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useStartupReadyAfterFrames } from '@/frontend/appShell/startup/useStartupReadyAfterFrames';
 import { usePreference } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 
 import { useFirstUseAdmission } from '../FirstUseAdmission';
 
@@ -15,7 +15,7 @@ function Loading() {
 
 /** Commit before leaving, including before the SDK can switch to a new profile. */
 function OnboardingRedirect({ href, status }: { href: Href; status: 'welcome' }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [, setStatus] = usePreference('app.onboarding.status');
   const [saved, setSaved] = useState(false);
   const [failed, setFailed] = useState(false);

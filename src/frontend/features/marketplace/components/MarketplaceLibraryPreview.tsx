@@ -3,17 +3,18 @@ import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/compo
 import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { ReactElement } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { useAgentsApi } from '@/frontend/hooks/agent';
 import { useSkillsApi } from '@/frontend/hooks/skill';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 const PREVIEW_SIZE = 4;
 
 export function MarketplaceSkillLibraryPreview() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { agentId, sessionId } = useLocalSearchParams<{
     agentId?: string | string[];
@@ -57,7 +58,7 @@ export function MarketplaceSkillLibraryPreview() {
 }
 
 export function MarketplaceAgentLibraryPreview() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const library = useAgentsApi();
 
@@ -72,9 +73,7 @@ export function MarketplaceAgentLibraryPreview() {
         <Catalog.LibraryItem
           key={agent.id}
           name={agent.name}
-          onPress={() =>
-            router.push({ pathname: '/agents/[agentId]/edit', params: { agentId: agent.id } })
-          }
+          onPress={() => router.push(destinations.agentEditor({ agentId: agent.id }))}
           testID={`marketplace-owned-agent-${agent.id}`}
         >
           <AgentAvatar
@@ -108,7 +107,7 @@ function LibraryPreview({
   testID: string;
   title: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <Catalog.Library

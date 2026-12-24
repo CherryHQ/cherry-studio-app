@@ -10,7 +10,6 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { SharedValue } from 'react-native-reanimated';
 
 import {
@@ -21,6 +20,7 @@ import {
 } from '@/frontend/appShell/conversation';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { areAllSelected, toggleSelection } from '@/frontend/components/Selection';
+import { useI18n } from '@/frontend/i18n';
 
 import { useSidebarPresence } from './hooks/useSidebarPresence';
 
@@ -66,7 +66,7 @@ export function SidebarSelectionProvider({
   scope,
 }: PropsWithChildren<{ scope: string }>) {
   const [store] = useState(createSelectionStore);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const isSelecting = useSelectionSnapshot(store, (state) => state.isSelecting);

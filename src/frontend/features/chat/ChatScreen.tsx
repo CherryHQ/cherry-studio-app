@@ -7,8 +7,6 @@ import {
 } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { v7 as uuidv7 } from 'uuid';
 
 import { useGuideScope } from '@/frontend/appShell/featureGuide';
 import {
@@ -30,17 +28,14 @@ import {
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
-import { toAgentMessageDisplayParts } from '@/frontend/components/Message/agentParts';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { SubagentProvider } from '@/frontend/components/Subagent';
-import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
+import { useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
-import { citationIds, collectCitationSources } from '@/frontend/utils/messageCitations';
-import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import { agentPolicy } from '@/shared/data/managedPolicy';
-import { isManagedAgentAvatar } from '@/shared/data/types/agentAvatar';
 
 import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
 import { ChatHeader } from './components/ChatHeader';
@@ -50,12 +45,7 @@ import { createSkillActionMention } from './components/ChatInput/utils/skillMent
 import { createSshMention } from './components/ChatInput/utils/sshMentions';
 import { ChatRouteResolver } from './components/ChatRouteResolver';
 import { ChatScreenFrame } from './components/ChatScreenFrame';
-import {
-  AssistantMessageUsage,
-  ChatEmptyState,
-  type ChatTurnNavigator,
-  ChatWorkspace,
-} from './components/ChatWorkspace';
+import { AssistantMessageUsage, ChatEmptyState, ChatWorkspace } from './components/ChatWorkspace';
 import { DesktopTaskQuickBar } from './components/DesktopTaskQuickBar';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
 import { LocalInteractionHost, SubagentDetail } from './components/SubagentActivity';
@@ -66,6 +56,7 @@ import { useInterruptedSessionTracker } from './hooks/useInterruptedSessionTrack
 import { SessionDesktopTasksProvider } from './hooks/useSessionDesktopTasks';
 import { useSessionReadReceipt } from './hooks/useSessionReadReceipt';
 import { ChatQuoteProvider } from './quotes/ChatQuoteProvider';
+import { localChatTurnNavigator } from './quotes/localChatTurnNavigator';
 import { useChatQuoteNavigation } from './quotes/useChatQuoteNavigation';
 import {
   type ContextUsageSource,
@@ -75,12 +66,10 @@ import {
   useAgentChatDraftHandoff,
   useLocalConversation,
 } from './runtime';
-import { resolveMessageModel } from './runtime/agentMessageProjection';
 import { ChatShareComposerGuard, ChatShareSelectionControls } from './share/ChatShareControls';
 import { useIsChatShareSelecting } from './share/chatShareSelection';
 import { ChatShareSelectionProvider } from './share/ChatShareSelectionProvider';
-import type { ChatShareTarget } from './share/chatShareTarget';
-import { prepareExportAgentAvatar } from './share/prepareExportAgentAvatar';
+import { localChatShareTarget } from './share/localChatShareTarget';
 
 const renderLocalUsage = (message: MessageListItem) => <AssistantMessageUsage message={message} />;
 
@@ -172,7 +161,7 @@ function ResolvedChatContent({
   session: ReturnType<typeof useRestoreChatRoute>['session'];
   isRouteCommitted: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const api = useApiClient();
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
@@ -262,116 +251,13 @@ function ResolvedChatContent({
     !messageWindow.hasNewerMessages &&
     Boolean(messages.findLast((message) => message.display.role === 'assistant')?.display.branch);
   const { openTurn } = quoteNavigation;
-  const turnNavigator = useMemo<ChatTurnNavigator | undefined>(
-    () =>
-      sessionId && !isPreview
-        ? {
-            scope: `local:${sessionId}`,
-            queryKey: [...queryKeys.agentSessions.messages(sessionId), 'turns'],
-            async read(_, signal) {
-              const turns = await api.get(`/agent-sessions/${sessionId}/messages/turns`, {
-                signal,
-              });
-              return {
-                items: turns.items.map((turn) => ({ ...turn, activeNodeId: turns.activeNodeId })),
-              };
-            },
-            async jump({ id: sourceMessageId, activeNodeId }, scrollToMessage) {
-              const result = await openTurn(
-                { sourceMessageId, requestId: uuidv7() },
-                activeNodeId ? { activeNodeId, scrollToMessage } : undefined,
-              );
-              return result.state;
-            },
-          }
-        : undefined,
+  const turnNavigator = useMemo(
+    () => (sessionId && !isPreview ? localChatTurnNavigator(api, sessionId, openTurn) : undefined),
     [api, isPreview, openTurn, sessionId],
   );
-  const readCitations = messageWindow.readCitations;
-  const shareTarget = useMemo<ChatShareTarget | undefined>(
-    () =>
-      sessionId
-        ? {
-            ref: { source: { kind: 'local' }, sessionId },
-            readSelectableIds: async (signal) => {
-              const ids: string[] = [];
-              let cursor: string | undefined;
-              do {
-                const page = await api.get(`/agent-sessions/${sessionId}/messages`, {
-                  query: { cursor, limit: DOCUMENT_EXPORT_MAX_SECTIONS + 1 },
-                  signal,
-                });
-                ids.push(
-                  ...page.items
-                    .filter(
-                      (message) =>
-                        message.role !== 'system' &&
-                        !['pending', 'streaming'].includes(message.status),
-                    )
-                    .map((message) => message.id),
-                );
-                cursor = page.nextCursor;
-              } while (cursor && ids.length <= DOCUMENT_EXPORT_MAX_SECTIONS);
-              return ids.toReversed();
-            },
-            prepareSelection: async (ids, signal) => {
-              const snapshot = await api.get(`/agent-sessions/${sessionId}/messages/selection`, {
-                query: { ids: [...ids] },
-                signal,
-              });
-              const prepareAvatar = async () => {
-                const prepared = await prepareExportAgentAvatar(
-                  {
-                    avatar: snapshot.assistantAvatar,
-                    avatarUri: snapshot.assistantAvatarUri,
-                  },
-                  signal,
-                );
-                // If a managed avatar file rotated during preparation, refresh once from the Agent record.
-                if (
-                  prepared.kind !== 'image' &&
-                  isManagedAgentAvatar(snapshot.assistantAvatar) &&
-                  snapshot.session.agentId
-                ) {
-                  try {
-                    const latest = await api.get(`/agents/${snapshot.session.agentId}`, { signal });
-                    signal.throwIfAborted();
-                    return await prepareExportAgentAvatar(
-                      { avatar: latest.avatar, avatarUri: latest.avatarUri },
-                      signal,
-                    );
-                  } catch {
-                    signal.throwIfAborted();
-                  }
-                }
-                return prepared;
-              };
-              const [messages, assistantAvatar] = await Promise.all([
-                Promise.all(
-                  snapshot.messages.map(async (message) => {
-                    const parts = toAgentMessageDisplayParts(message.parts).parts ?? [];
-                    const known = collectCitationSources(parts);
-                    const missing = citationIds(parts).filter((id) => !known.has(id));
-                    return {
-                      ...message,
-                      modelName: resolveMessageModel(message)?.name,
-                      citationSources: missing.length
-                        ? await readCitations?.(message.id, missing, signal)
-                        : undefined,
-                    };
-                  }),
-                ),
-                prepareAvatar(),
-              ]);
-              return {
-                title: snapshot.session.name,
-                assistantName: snapshot.assistantName,
-                assistantAvatar,
-                messages,
-              };
-            },
-          }
-        : undefined,
+  const { readCitations } = messageWindow;
+  const shareTarget = useMemo(
+    () => (sessionId ? localChatShareTarget(api, sessionId, readCitations) : undefined),
     [api, readCitations, sessionId],
   );
   const isSessionAvailable =
@@ -661,7 +547,7 @@ function ComposerHandoffAppend({
   token: string;
   onApplied: (token: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const handoff = getChatComposerHandoff(token);
   useComposerHandoffAppend(
     token,
@@ -677,10 +563,7 @@ function ComposerHandoffAppend({
   return null;
 }
 
-function getHandoffDraft(
-  handoff: ChatComposerHandoff | undefined,
-  t: ReturnType<typeof useTranslation>['t'],
-) {
+function getHandoffDraft(handoff: ChatComposerHandoff | undefined, t: Translate) {
   return handoff?.skillAction
     ? `${createSkillActionMention(handoff.skillAction, t(handoff.skillAction === 'create' ? 'skills.create.name' : 'skills.find.name'))} ${handoff.draft}`
     : handoff?.selection

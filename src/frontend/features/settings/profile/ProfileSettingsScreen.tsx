@@ -12,7 +12,6 @@ import {
 import { Inline } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import { useCallback, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard, type TextInputInstance } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
@@ -21,6 +20,7 @@ import { AvatarImagePicker, ProfileAvatarImage } from '@/frontend/components/Ava
 import { useBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks';
 import { useTextCommitDraft } from '@/frontend/hooks/useTextCommitDraft';
+import { useI18n } from '@/frontend/i18n';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { CloudAccountClosureRow } from './CloudAccountClosureRow';
@@ -34,7 +34,7 @@ function AccountTile() {
 
 /** Profile identity editor and account management controls. */
 export default function ProfileSettingsScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const inputRef = useRef<TextInputInstance>(null);
   const [userName, setUserName] = usePreference('app.user.name');

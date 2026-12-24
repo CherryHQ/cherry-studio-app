@@ -1,8 +1,8 @@
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import { countWebSources, enrichWebSources, parseWebSources } from '../webSource';
@@ -25,7 +25,7 @@ export function WebSearchToolPart({
   part,
   store,
 }: WebSearchSource & { part: ToolMessagePart }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const output = part.state === 'output-available' ? part.output : undefined;
   const resultCount = useMemo(() => countWebSources(output), [output]);
   const outputError =
@@ -103,7 +103,7 @@ export function WebSearchToolContent({
   error?: string;
   emptyText: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return error !== undefined ? (
     <MessageDetailText tone="danger" title={t('chat.tool.error')} value={error} />
   ) : results.length === 0 ? (
@@ -113,11 +113,7 @@ export function WebSearchToolContent({
   );
 }
 
-function getWebSearchStatusText(
-  part: ToolMessagePart,
-  resultCount: number,
-  t: ReturnType<typeof useTranslation>['t'],
-) {
+function getWebSearchStatusText(part: ToolMessagePart, resultCount: number, t: Translate) {
   if (part.state === 'output-available') {
     return resultCount === 0
       ? t('chat.webSearch.noResults')

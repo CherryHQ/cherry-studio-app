@@ -2,9 +2,9 @@ import { MessagePart, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { Button, Dialog, Input, TextField } from '@cherrystudio/ui/shell';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import {
   validateMcpElicitationResponse,
@@ -41,7 +41,7 @@ function McpInteraction({
   pending: McpPendingElicitation;
   respond: (response: McpElicitationResponse) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const request = pending.request;
   const [values, setValues] = useState<Record<string, string>>(() =>
     request.mode === 'form'

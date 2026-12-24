@@ -1,9 +1,9 @@
 import { BottomSheet, Section, useToast, Picker } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { isDeepseekSpeechVoiceId, type VoiceEngineId } from '@/shared/contracts/voice';
 
 import { useSpeechVoicePreview } from '../hooks/useSpeechVoicePreview';
@@ -11,7 +11,7 @@ import { speechVoiceOptions } from './speechVoiceOptions';
 
 /** Lists installed system voices for the app language. */
 export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const voice = useBackendModule('voice');
   const [systemVoice, setSystemVoice] = usePreference('feature.voice.system_voice');
@@ -29,7 +29,7 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
   });
   const unavailable = status.data === 'unsupported' || status.data === 'needs-service';
   const voices = useQuery({
-    queryKey: queryKeys.voice.voices(engine, i18n.resolvedLanguage),
+    queryKey: queryKeys.voice.voices(engine, locale),
     queryFn: ({ signal }) => voice.listVoices(engine, { signal }),
     enabled: status.data === 'ready',
   });

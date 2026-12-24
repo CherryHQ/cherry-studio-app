@@ -3,10 +3,10 @@ import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import { Button, Section, Typography, InteractionCard } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { MessageDetailValue } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 import {
   DESKTOP_DISPATCH_MAX_TEXT_LENGTH,
   type DesktopDispatchApprovalInput,
@@ -30,7 +30,7 @@ export type ToolApprovalRespondInput = {
 };
 
 export function ToolApprovalContent({ approval }: { approval: PendingToolApproval }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const presentation = parseLocalApprovalPresentation(approval);
   switch (presentation.kind) {
     case 'desktopDispatch':
@@ -74,7 +74,7 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
 }
 
 function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInput }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [expandedBrief, setExpandedBrief] = useState(false);
   const {
     connectionId,
@@ -185,7 +185,7 @@ function ToolApprovalArguments({
   showLabel?: string;
   hideLabel?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <InteractionCard.Details
       showLabel={showLabel ?? t('skills.approval.showDetails')}

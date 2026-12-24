@@ -9,10 +9,10 @@ import {
 } from '@cherrystudio/ui/components';
 import { fileBrowserMetrics } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { ReplacePreviewImage } from '@/frontend/appShell/imagePreview';
 import type { ResolvedFileEntry } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
@@ -96,7 +96,7 @@ export function FileEntryAttachment({
   initialAspectRatio?: number;
   entryId: FileEntryId;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { data, entry, isLoading } = useResolvedFile(entryId);
 
   if (isLoading) {
@@ -236,7 +236,7 @@ function EntryAttachment({ entry, uri }: ResolvedFile) {
 }
 
 function useFileEntryPreviewError(entryId: FileEntryId) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const handleError = useCallback(
     (error: Error, operation: FilePreviewOperation) => {
       logger.warn('File preview operation failed', error, { entryId, operation });

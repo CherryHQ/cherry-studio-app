@@ -1,5 +1,6 @@
 import { Tabs } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { PROVIDER_MODEL_PURPOSES, type ProviderModelPurpose } from '../utils/providerModelPurpose';
 
@@ -16,7 +17,7 @@ export function ProviderModelPurposeTabs({
   onChange: (purpose: ProviderModelPurpose) => void;
   value: ProviderModelPurpose;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const items = PROVIDER_MODEL_PURPOSES.map((purpose) => ({
     label: t(purposeLabelKeys[purpose]),
     testID: `provider-model-purpose-${purpose}`,

@@ -19,7 +19,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   canShareValues,
@@ -27,6 +26,7 @@ import {
   type Field,
 } from '@/frontend/components/Message/interactive';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { useI18n } from '@/frontend/i18n';
 import type { PhotoMarker } from '@/shared/data/types/generativeUI';
 
 import { ChatContinuationContext } from '../../context/ChatContinuationContext';
@@ -78,7 +78,7 @@ function contextText(value: unknown) {
 }
 
 function useSubmissionText() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (fields: Field[], get: (key: string) => unknown, message: string, context?: unknown) => {
     const rows = fields
       .filter((field) => !field.inspection)
@@ -172,7 +172,7 @@ export function SelectionAction({
   missing: boolean;
   componentId?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { enabled, result, submit, fields } = use(CardActions);
   const sources = useDataSources();
   if (!componentId || !canShareValues(sources?.components[componentId], fields)) return null;
@@ -211,7 +211,7 @@ function ActionButton({
   plan?: ActionPlan;
   variant?: 'primary' | 'secondary';
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const form = useFormValidation();
   const streaming = useIsStreaming();
   const trigger = useTriggerAction();

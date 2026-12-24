@@ -2,7 +2,6 @@ import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { useLocalSearchParams } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
@@ -10,11 +9,12 @@ import {
   readMermaidViewerHandoff,
   useMermaidRender,
 } from '@/frontend/components/MermaidDiagram';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 /** Full-screen, pinch-zoomable view of one Mermaid diagram opened from Markdown. */
 export function MermaidDiagramScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const params = useLocalSearchParams<{ handoff?: string | string[] }>();
   const source = readMermaidViewerHandoff(getSingleRouteParam(params.handoff));
 
@@ -33,7 +33,7 @@ export function MermaidDiagramScreen() {
 }
 
 function MermaidDiagramBody({ source }: { source: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const theme = useProductColorScheme();
   const result = useMermaidRender(source, theme === 'dark');
 

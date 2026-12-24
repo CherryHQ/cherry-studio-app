@@ -7,6 +7,7 @@ import type { McpServerService } from '@/backend/data/services/McpServerService'
 import type { AgentAvatars } from '@/backend/services/agents/createAgentAvatars';
 import type { fileContent } from '@/backend/services/file/fileContent';
 import { DataApiError, DataApiErrorFactory } from '@/shared/data/api/errors';
+import { agentToolBindingsPath } from '@/shared/data/api/paths';
 import {
   AgentToolSummarySchema,
   AgentToolTargetSchema,
@@ -218,7 +219,7 @@ export function createAgentConfigurationTools(
             { expectedUpdatedAt: expected_binding_updated_at },
           );
         }
-        publishDataApiChanges([`/agents/${agentId}/tool-bindings`]);
+        publishDataApiChanges([agentToolBindingsPath(agentId)]);
         return {
           value: {
             status: state === 'removed' ? 'removed' : 'updated',

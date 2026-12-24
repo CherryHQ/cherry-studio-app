@@ -1,11 +1,11 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useQuery as useQueryResource } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useBackendModule, useQuery } from '@/frontend/data';
 import { useProviderEndpointRepair } from '@/frontend/data/providers/useProviderEndpointRepair';
 import { useProviderAvatar, useProviderAvatarActions } from '@/frontend/hooks/useProviderAvatar';
+import { useI18n } from '@/frontend/i18n';
 import type {
   ProviderAddress,
   ProviderConfigurationValue,
@@ -44,7 +44,7 @@ import {
 import { isVertexAuthConfigured } from '../utils/providerVertexAuth';
 
 export function useSavedProviderConfiguration(providerId: string) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const accounts = useBackendModule('providers').accounts;
@@ -289,9 +289,6 @@ export function useSavedProviderConfiguration(providerId: string) {
               capabilities,
               signedIn: oauthSignedIn,
               onBusyChange: setIsAccountBusy,
-              onKeysChanged: async () => {
-                await apiKeysQuery.refetch({ throwOnError: true });
-              },
             }
           : undefined,
         actions: {

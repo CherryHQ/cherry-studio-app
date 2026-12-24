@@ -1,7 +1,7 @@
 import { I18nextProvider } from 'react-i18next';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
-import i18n, { initI18n } from '@/frontend/i18n';
+import i18n, { initI18n } from '@/frontend/i18n/runtime';
 
 import { ChatForkOriginDivider } from '../ChatForkOriginDivider';
 

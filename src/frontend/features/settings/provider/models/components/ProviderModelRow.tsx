@@ -1,10 +1,10 @@
 import { CompactList } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type AccessibilityProps, type ViewProps } from 'react-native';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import type { ModelBadgeSource } from '@/frontend/components/ModelPicker/badges';
+import { useI18n } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -69,7 +69,7 @@ export function ProviderModelRow({
   /** Synchronization keeps the free marker visible while omitting other model traits. */
   variant: ProviderModelRowVariant;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const badges = getProviderModelBadges(model, isCloudFree).filter(
     (badge) => variant === 'management' || badge === 'free',
   );

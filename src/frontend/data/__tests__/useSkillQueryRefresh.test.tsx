@@ -143,6 +143,16 @@ it('refreshes immediately after a skills change and cancels the queued refresh',
   expect(client.invalidateQueries).toHaveBeenCalledTimes(1);
 });
 
+it('refreshes a concrete model write immediately without flushing queued skills', async () => {
+  await mount();
+  mockDataChanged(['/skills']);
+  mockDataChanged(['/models', '/models/local::chat']);
+  expect(client.getQueryState(modelsKey)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(skillsKey)?.isInvalidated).toBe(false);
+  await jest.advanceTimersByTimeAsync(300);
+  expect(client.getQueryState(skillsKey)?.isInvalidated).toBe(true);
+});
+
 it('drops queued changes from a replaced data client', async () => {
   await mount();
   mockDataChanged(['/models', '/skills']);

@@ -2,9 +2,9 @@ import { Button, ContentState } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePluginCatalog } from '@/frontend/hooks/plugin';
+import { useI18n } from '@/frontend/i18n';
 import { PluginIdSchema, type PluginCatalogEntry } from '@/shared/data/types/plugin';
 
 import { CredentialConnect } from './CredentialConnect';
@@ -13,7 +13,7 @@ import { InteractiveConnect } from './InteractiveConnect';
 export function PluginConnectScreen() {
   const { pluginId } = useLocalSearchParams<{ pluginId: string }>();
   const parsed = PluginIdSchema.safeParse(pluginId);
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const catalog = usePluginCatalog();
   if (!parsed.success) return <ContentState.Empty title={t('plugins.notFound')} />;
   if (catalog.isLoading) return <ContentState.Loading title={t('plugins.loading')} />;
@@ -30,7 +30,7 @@ export function PluginConnectScreen() {
 }
 
 function PluginConnect({ entry }: { entry: PluginCatalogEntry }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [methodId, setMethodId] = useState(entry.authMethods[0]?.id);
   const method = entry.authMethods.find((candidate) => candidate.id === methodId);
   if (!method) return <ContentState.Empty title={t('plugins.unavailable')} />;

@@ -80,7 +80,7 @@ import {
 } from '@/frontend/appShell/backgroundActivity';
 import { cacheService as frontendCache } from '@/frontend/data/CacheService';
 import { removeCardDrafts } from '@/frontend/data/cardDrafts';
-import i18n, { initI18n } from '@/frontend/i18n';
+import i18n, { initI18n } from '@/frontend/i18n/runtime';
 import type { Backend } from '@/shared/contracts';
 import { AccountError } from '@/shared/contracts/account';
 import { BackupError } from '@/shared/contracts/backup';

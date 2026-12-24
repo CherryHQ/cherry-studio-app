@@ -1,11 +1,11 @@
 import { Section, useToast, type SectionItemPressProps } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 
 export function BackgroundReadingSetting({ ...pressProps }: SectionItemPressProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [enabled, setBackgroundReading] = usePreference('feature.voice.background_reading');
   const [isSaving, setIsSaving] = useState(false);

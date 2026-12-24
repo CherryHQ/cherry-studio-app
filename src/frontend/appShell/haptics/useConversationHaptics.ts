@@ -1,10 +1,10 @@
 import { cancelHaptics, haptics } from '@cherrystudio/ui/haptics';
 import { useIsFocused } from 'expo-router';
 import { useEffect, useRef } from 'react';
-import { AppState } from 'react-native';
 
 import type { ConversationExecution, ConversationSnapshot } from '@/frontend/appShell/conversation';
 import type { SidebarPresence } from '@/frontend/appShell/sidebar';
+import { getAppState } from '@/frontend/utils/appLifecycle';
 
 type ExecutionState = ConversationExecution['state'];
 
@@ -75,7 +75,7 @@ export function useConversationHaptics(
     const next = captureBaseline(scope, executions, interactions);
     previousRef.current = next;
 
-    if (!last || last.scope !== scope || AppState.currentState !== 'active') {
+    if (!last || last.scope !== scope || getAppState() !== 'active') {
       return;
     }
 

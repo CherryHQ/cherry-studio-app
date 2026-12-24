@@ -1,10 +1,11 @@
+import type { LocaleFormat } from '@/frontend/i18n';
 import type { Measurement } from '@/shared/data/types/generativeUI';
 
 type Units = Omit<Extract<Measurement, object>, 'amount'>;
 
 // Construct a formatter once per series. Neither the currency nor the period
 // comes from the device region.
-export function measurementFormatter(locale: string, units: Units = {}, missing = '—') {
+export function measurementFormatter(format: LocaleFormat, units: Units = {}, missing = '—') {
   const { unit, precision, period, currency } = units;
   const digits =
     precision === undefined
@@ -12,7 +13,7 @@ export function measurementFormatter(locale: string, units: Units = {}, missing 
         ? {}
         : { maximumSignificantDigits: 15 }
       : { minimumFractionDigits: precision, maximumFractionDigits: precision };
-  const formatter = new Intl.NumberFormat(locale, {
+  const formatter = format.numberFormatter({
     ...digits,
     ...(currency ? ({ style: 'currency', currency } as const) : {}),
   });
@@ -24,8 +25,8 @@ export function measurementFormatter(locale: string, units: Units = {}, missing 
 }
 
 // Legacy values are already display text.
-export function formatMeasurement(value: Measurement, locale: string) {
+export function formatMeasurement(value: Measurement, format: LocaleFormat) {
   return typeof value === 'object'
-    ? measurementFormatter(locale, value)(value.amount)
+    ? measurementFormatter(format, value)(value.amount)
     : String(value);
 }

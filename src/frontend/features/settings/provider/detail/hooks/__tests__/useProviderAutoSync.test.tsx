@@ -52,7 +52,7 @@ describe('useProviderAutoSync', () => {
   let renderer: ReactTestRenderer;
   const mockPull = jest.fn();
   const mockReconcile = jest.fn();
-  const mockEnable = jest.fn();
+  const mockProvision = jest.fn();
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -62,7 +62,10 @@ describe('useProviderAutoSync', () => {
       status: 'changes',
     });
     mockReconcile.mockResolvedValue({ added: [remoteModel], removedIds: [] });
-    mockEnable.mockResolvedValue({ ...provider, isEnabled: true });
+    mockProvision.mockResolvedValue({
+      preview: { added: [remoteModel], missing: [] },
+      status: 'changes',
+    });
   });
 
   afterEach(() => {
@@ -82,7 +85,7 @@ describe('useProviderAutoSync', () => {
           backend={
             {
               models: { pull: mockPull, reconcile: mockReconcile },
-              providers: { enable: mockEnable },
+              modelSetup: { provisionProvider: mockProvision },
             } as unknown as Backend
           }
         >
@@ -109,7 +112,7 @@ describe('useProviderAutoSync', () => {
 
     expect(mockPull).toHaveBeenCalledWith('minimax', expect.any(AbortSignal));
     expect(mockReconcile).not.toHaveBeenCalled();
-    expect(mockEnable).not.toHaveBeenCalled();
+    expect(mockProvision).not.toHaveBeenCalled();
   });
 
   test('starts fresh post-configuration provisioning even after a passive check', async () => {
@@ -125,17 +128,13 @@ describe('useProviderAutoSync', () => {
 
     await act(async () => triggerSync());
 
-    expect(mockPull).toHaveBeenCalledTimes(2);
-    expect(mockReconcile).toHaveBeenCalledWith('minimax', {
-      toAdd: [remoteModel],
-      toRemove: [],
-    });
-    expect(mockEnable).toHaveBeenCalledWith('minimax');
+    expect(mockPull).toHaveBeenCalledTimes(1);
+    expect(mockProvision).toHaveBeenCalledWith('minimax', expect.any(AbortSignal));
   });
 
   test('ignores a provisioning response that arrives after the activation intent is cleared', async () => {
     let finishPull!: (result: unknown) => void;
-    mockPull.mockReturnValueOnce(
+    mockProvision.mockReturnValueOnce(
       new Promise((resolve) => {
         finishPull = resolve;
       }),
@@ -147,7 +146,7 @@ describe('useProviderAutoSync', () => {
     await act(async () => {
       renderer.update(wrap(<Harness {...configuredProps} />));
     });
-    expect(mockPull.mock.calls[0][1].aborted).toBe(true);
+    expect(mockProvision.mock.calls[0][1].aborted).toBe(true);
     await act(async () =>
       finishPull({
         preview: { added: [remoteModel], missing: [] },
@@ -156,7 +155,7 @@ describe('useProviderAutoSync', () => {
     );
 
     expect(mockReconcile).not.toHaveBeenCalled();
-    expect(mockEnable).not.toHaveBeenCalled();
+    expect(mockProvision).toHaveBeenCalledTimes(1);
   });
 
   test('waits until isModelsLoaded is true before pulling and auto-provisioning initial models', async () => {
@@ -176,11 +175,6 @@ describe('useProviderAutoSync', () => {
       renderer.update(wrap(<Harness {...baseProps} isModelsLoaded />));
     });
 
-    expect(mockPull).toHaveBeenCalledWith('minimax', expect.any(AbortSignal));
-    expect(mockReconcile).toHaveBeenCalledWith('minimax', {
-      toAdd: [remoteModel],
-      toRemove: [],
-    });
-    expect(mockEnable).toHaveBeenCalledWith('minimax');
+    expect(mockProvision).toHaveBeenCalledWith('minimax', expect.any(AbortSignal));
   });
 });

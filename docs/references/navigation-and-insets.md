@@ -6,6 +6,10 @@ edge-to-edge layout, and safe-area/inset strategy. Terms follow
 
 ## Principles
 
+- The [route manifest](../../src/frontend/appShell/navigationShell/navRouteManifest.ts) declares static
+  screen order for both platforms and the wide rail. Settings belongs to the drawer. Chat and Agents
+  stay outside the More grid. Keep saved pin IDs and their migrations in preferences. Dynamic MiniApp
+  pins resolve to the existing MiniApps route through `dockTabs.ts`.
 - Android edge back is a platform-native capability. Cherry Mobile does not simulate edge-swipe back in JavaScript.
 - Expo Router `Stack` / React Navigation native-stack bridges native screen stacks and back animations through `react-native-screens`.
 - Edge-to-edge is a platform window layout capability. The app is responsible for fitting headers, chat input, message lists, sheets, and keyboard areas against insets.

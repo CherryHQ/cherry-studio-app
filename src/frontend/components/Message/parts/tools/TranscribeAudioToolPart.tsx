@@ -1,7 +1,7 @@
 import { MessagePart } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 import { voiceErrorCodeLabelKey } from '@/frontend/utils/voiceErrorLabel';
 
 import { GenericToolPart } from './GenericToolPart';
@@ -10,7 +10,7 @@ import { useAudioTranscriptionStatus } from './useAudioTranscriptionStatus';
 
 /** The generated TXT already has its own artifact card; this receipt describes the outcome. */
 export function TranscribeAudioToolPart({ part }: { part: ToolMessagePart }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const status = useAudioTranscriptionStatus(part);
   const output =
     part.state === 'output-available' && isRecord(part.output) ? part.output : undefined;

@@ -16,7 +16,6 @@ import { Button, Section, Typography, Glyph, AvatarTrigger } from '@cherrystudio
 import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { accountSignInHref, organizationLabel, useAccount } from '@/frontend/appShell/account';
@@ -31,12 +30,13 @@ import { ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { CapabilityLabel } from '@/frontend/components/Policy';
 import { usePreference } from '@/frontend/data/hooks';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n } from '@/frontend/i18n';
 
 import { SettingsScrollPage } from './components/SettingsScrollPage';
 import { useProviderListNavigation } from './provider';
 
 export default function SettingsScreen() {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const router = useRouter();
   const [userName] = usePreference('app.user.name');
   const { state: account } = useAccount();
@@ -93,10 +93,10 @@ export default function SettingsScreen() {
     const planLabel = planName?.trim() || t('cloud.subscribed');
     if (quotaRatio === undefined) return planLabel;
     const remaining = t('cloud.remainingPercent', {
-      percent: formatQuotaPercent(quotaRatio, i18n.language),
+      percent: formatQuotaPercent(quotaRatio, format),
     });
     return `${planLabel} · ${remaining}`;
-  }, [isSubscribed, planName, quotaRatio, i18n.language, t]);
+  }, [isSubscribed, planName, quotaRatio, format, t]);
 
   return (
     <ContentStack size="fill">

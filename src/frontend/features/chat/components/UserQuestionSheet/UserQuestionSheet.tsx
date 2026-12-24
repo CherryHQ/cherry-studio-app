@@ -6,11 +6,11 @@ import {
   PageControls,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 import { KeyboardController } from 'react-native-keyboard-controller';
 
 import { useComposerKeyboardInterruption } from '@/frontend/components/Composer';
 import { TextChangePreview } from '@/frontend/components/TextChangePreview';
+import { useI18n } from '@/frontend/i18n';
 
 import { type UserQuestionFormProps, useUserQuestionForm } from './useUserQuestionForm';
 
@@ -32,7 +32,7 @@ export function UserQuestionSheet({
   presentation = 'default',
   ...props
 }: UserQuestionSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const form = useUserQuestionForm(props);
   useComposerKeyboardInterruption(open);
   const total = form.questions.length;

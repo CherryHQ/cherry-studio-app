@@ -1,11 +1,11 @@
 import ClockIcon from '@cherrystudio/app-icons/icons/clock';
 import { Drawer, type RenderDrawerViewport } from '@cherrystudio/ui/components';
 import { type ComponentProps, memo, useCallback, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useChatHeaderHeight } from '@/frontend/appShell/layout';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
 import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
+import { useI18n } from '@/frontend/i18n';
 
 import { useSidebarActions } from '../context';
 import { useSidebarDestination } from '../hooks/useSidebarDestination';
@@ -66,7 +66,7 @@ function SidebarRemoteTasksNavigationRow({
   onPress: () => void;
   progress: ReturnType<typeof useSidebarSelection>['progress'];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isSelected = useSidebarDestination() === 'scheduled-tasks';
   return (
     <Drawer.Navigation

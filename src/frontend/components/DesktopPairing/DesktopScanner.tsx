@@ -1,7 +1,7 @@
 import { ContentState, FirstUse, Verification } from '@cherrystudio/ui/components';
 import { CameraView } from 'expo-camera';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { canRequestDevicePermission, type DevicePermissionStatus } from '@/shared/contracts';
 
 type DesktopScannerProps = {
@@ -29,7 +29,7 @@ export function DesktopScanner({
   onSettings,
   onRetry,
 }: DesktopScannerProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (!isPreparing && !scanInvalid && camera?.state === 'granted') {
     return (
       <Verification.Scanner

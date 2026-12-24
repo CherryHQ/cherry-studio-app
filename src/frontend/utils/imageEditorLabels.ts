@@ -1,7 +1,8 @@
 import type { ImageEditorLabels } from '@cherrystudio/ui/components';
-import type { TFunction } from 'i18next';
 
-export function imageEditorLabels(t: TFunction, mode: 'edit' | 'crop' = 'edit'): ImageEditorLabels {
+import type { Translate } from '@/frontend/i18n';
+
+export function imageEditorLabels(t: Translate, mode: 'edit' | 'crop' = 'edit'): ImageEditorLabels {
   return {
     cancel: t('common.cancel'),
     done: t('common.done'),

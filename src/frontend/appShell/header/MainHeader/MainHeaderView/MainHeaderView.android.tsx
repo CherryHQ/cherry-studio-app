@@ -1,7 +1,8 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { Toolbar } from '@cherrystudio/ui/components';
 import { routeOptions } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { HeaderActionGroup } from '../../components/HeaderActionGroup/HeaderActionGroup';
 import { MainHeaderAgentLabel, MainHeaderAgentSwitch } from '../MainHeaderAgentLabel';
@@ -21,7 +22,7 @@ export function MainHeaderView({
   actions,
   selection,
 }: MainHeaderViewProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { leadingAction, rightActions } = useMainHeaderActions(onNewChat, actions);
 
   if (hidden) return null;

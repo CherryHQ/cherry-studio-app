@@ -1,7 +1,7 @@
 import { FilePreview, type FilePreviewTransfer, AttachmentTray } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { FileEntryPreview } from '@/frontend/components/FileEntryPreview';
+import { useI18n } from '@/frontend/i18n';
 
 import type { ComposerAttachmentStore } from '../context/ComposerProvider';
 import {
@@ -27,7 +27,7 @@ export function ComposerAttachmentStrip({
   onAttachmentRemove,
   onAttachmentReplace,
 }: ComposerAttachmentStripProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <AttachmentTray>
       {attachments.map((attachment) => (
@@ -57,7 +57,7 @@ function AttachmentPreview({
   transfer?: FilePreviewTransfer;
   onReplace?: ComposerAttachmentStore['replaceAttachment'];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (attachment.status === 'ready')
     return (
       <FileEntryPreview

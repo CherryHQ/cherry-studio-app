@@ -1,6 +1,5 @@
 import { Section, useToast } from '@cherrystudio/ui/components';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { ModelAvatar } from '@/frontend/components/Avatar';
@@ -16,6 +15,7 @@ import {
 } from '@/frontend/components/ModelPicker';
 import { PolicyGroup, PolicySelectItem, withResourcePolicy } from '@/frontend/components/Policy';
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
@@ -52,7 +52,7 @@ export function useModelSettingsSelectedModels(
 }
 
 function ModelSettingsView() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { saveSelections, selections } = useModelSettingSelections();
   const [isNamingEnabled, setIsNamingEnabled] = usePreference('agent.session_naming.enabled');

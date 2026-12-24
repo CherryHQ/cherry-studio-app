@@ -10,7 +10,6 @@ import {
   useSyncExternalStore,
   type PropsWithChildren,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   MessageBlockContext,
@@ -23,6 +22,7 @@ import {
   cardScope,
   interruptedSummary,
 } from '@/frontend/components/Message/interactive/text';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
@@ -91,7 +91,7 @@ export function previousCard(
 function IncompleteAnswer({ source, messageId }: { source: string; messageId?: string }) {
   const continuation = use(ChatContinuationContext);
   const [state, setState] = useState<'sending' | 'sent' | 'failed'>();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <>
       <Typography.Description>

@@ -2,13 +2,11 @@ import { ContentState, PageAction } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
-import {
-  readProviderSetupReturnTo,
-  type ProviderSetupRouteParamsInput,
-} from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
+import { parseProviderRoute } from '@/frontend/appShell/navigation/providerSetupRoute';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationIssue } from '@/shared/contracts';
 
 import { useProviderApiServiceSheetClose } from '../apiService';
@@ -26,20 +24,12 @@ export default function ProviderCreationScreen() {
     providerName,
     intent,
     issue,
-    returnTo: rawReturnTo,
-  } = useLocalSearchParams<
-    ProviderSetupRouteParamsInput & {
-      providerId?: string;
-      providerName?: string;
-      intent?: string;
-      issue?: ProviderConfigurationIssue;
-    }
-  >();
-  const returnTo = readProviderSetupReturnTo(rawReturnTo) ?? '/settings/provider';
+    returnTo = '/settings/provider',
+  } = parseProviderRoute(useLocalSearchParams());
 
   return providerId ? (
     <SavedProviderSetupScreen
-      intent={intent === 'sync' ? 'sync' : 'enable'}
+      intent={intent}
       issue={issue}
       providerId={providerId}
       providerName={providerName}
@@ -51,7 +41,7 @@ export default function ProviderCreationScreen() {
 }
 
 function NewProviderScreen({ returnTo }: { returnTo: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const configuration = useNewProviderConfiguration();
   const create = configuration.create;
@@ -63,16 +53,15 @@ function NewProviderScreen({ returnTo }: { returnTo: string }) {
     void create().then((created) => {
       if (!created) return;
       allowNavigation();
-      router.replace({
-        params: {
-          enableProvider: 'true',
+      router.replace(
+        destinations.provider.addModels({
+          enableProvider: true,
           mode: 'sync',
           providerId: created.providerId,
           providerName: created.providerName,
           returnTo,
-        },
-        pathname: '/settings/provider/[providerId]/model-add',
-      });
+        }),
+      );
     });
   }, [allowNavigation, create, returnTo, router]);
 
@@ -110,7 +99,7 @@ function SavedProviderSetupScreen({
   providerName?: string;
   returnTo: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { isPreparing, openSetup } = useProviderSetup();
   const configuration = useSavedProviderConfiguration(providerId);
   const displayedProviderName = configuration.provider?.name ?? providerName ?? '';

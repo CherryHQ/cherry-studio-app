@@ -1,7 +1,7 @@
 import { MessagePart } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { AiFailureMessage } from '@/frontend/components/AiFailure';
+import { useI18n } from '@/frontend/i18n';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import { useMessageFailureReport } from './MessageFailureReportContext';
@@ -13,7 +13,7 @@ export function ErrorPart({
   messageId?: string;
   part: Extract<CherryMessagePart, { type: 'data-error' }>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const report = useMessageFailureReport();
   if (part.data.code === 'MESSAGE_UNREADABLE') {
     return (

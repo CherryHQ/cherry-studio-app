@@ -1,5 +1,4 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate, TextKey } from '@/frontend/i18n';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { isAiProviderRequestRejected, isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
@@ -10,7 +9,7 @@ import {
   readProviderFailureSummary,
 } from './aiFailureDetail';
 
-const AI_FAILURE_MESSAGE_KEYS: Readonly<Partial<Record<AiFailureReason, string>>> = {
+const AI_FAILURE_MESSAGE_KEYS: Readonly<Partial<Record<AiFailureReason, TextKey>>> = {
   auth: 'chat.errorPart.message.auth',
   context_length: 'chat.errorPart.message.contextLength',
   model_not_found: 'chat.errorPart.message.modelNotFound',
@@ -19,12 +18,12 @@ const AI_FAILURE_MESSAGE_KEYS: Readonly<Partial<Record<AiFailureReason, string>>
   quota: 'chat.errorPart.message.quota',
 };
 
-const ATTACHMENT_MESSAGE_KEYS: Readonly<Record<string, string>> = {
+const ATTACHMENT_MESSAGE_KEYS: Readonly<Record<string, TextKey>> = {
   attachment_model_unsupported: 'attachments.issue.model-unsupported',
   attachment_unavailable: 'attachments.issue.unavailable',
 };
 
-const CLOUD_MESSAGE_KEYS: Readonly<Record<string, string>> = {
+const CLOUD_MESSAGE_KEYS: Readonly<Record<string, TextKey>> = {
   account_disabled: 'cloud.accountDisabled',
   cloud_account_disabled: 'cloud.accountDisabled',
   entitlement_inactive: 'cloud.planRequired',
@@ -32,7 +31,7 @@ const CLOUD_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   cloud_activation_required: 'cloud.activationRequired',
 };
 
-const AMD_MESSAGE_KEYS: Readonly<Record<string, string>> = {
+const AMD_MESSAGE_KEYS: Readonly<Record<string, TextKey>> = {
   amd_activation_required: 'cloud.amd.activationRequired',
   cloud_amd_activation_required: 'cloud.amd.activationRequired',
   amd_credential_invalid: 'cloud.amd.checkStatus',
@@ -77,7 +76,7 @@ export function resolveAiFailureTitle({
   sourceLayer: string | undefined;
   code: string | undefined;
   fallbackTitle?: string;
-  t: TFunction;
+  t: Translate;
 }): string {
   const flags = getFailureFlags(data, sourceLayer, code);
   if (flags.streamingRequired) return t('chat.errorPart.reason.streamingRequired');
@@ -95,20 +94,21 @@ export function resolveAiFailureTitle({
 function resolveParameterMessage(
   data: AiFailureData,
   hasFailureMessageKey: boolean,
-  t: TFunction,
+  t: Translate,
 ): string | undefined {
   if (data.reasonCode !== 'invalid_input' || hasFailureMessageKey) return undefined;
   const summary = readProviderFailureSummary(data);
-  if (summary?.parameter) {
-    if (summary.status && summary.code) {
-      return t('chat.errorPart.message.rejectedParameter', summary);
+  const { parameter, status, code } = summary ?? {};
+  if (parameter) {
+    if (status && code) {
+      return t('chat.errorPart.message.rejectedParameter', { parameter, status, code });
     }
-    if (summary.status) return t('chat.errorPart.message.rejectedParameterStatus', summary);
-    if (summary.code) return t('chat.errorPart.message.rejectedParameterCode', summary);
+    if (status) return t('chat.errorPart.message.rejectedParameterStatus', { parameter, status });
+    if (code) return t('chat.errorPart.message.rejectedParameterCode', { parameter, code });
     return undefined;
   }
-  if (summary?.status === 400 && summary.code) {
-    return t('chat.errorPart.message.invalidRequest', summary);
+  if (status === 400 && code) {
+    return t('chat.errorPart.message.invalidRequest', { status, code });
   }
   return undefined;
 }
@@ -126,7 +126,7 @@ export function resolveAiFailureMessage({
   code: string | undefined;
   fallbackMessage?: string;
   providerName?: string;
-  t: TFunction;
+  t: Translate;
 }): string {
   const flags = getFailureFlags(data, sourceLayer, code);
   if (flags.streamingRequired) return t('chat.errorPart.message.streamingRequired');
@@ -156,13 +156,13 @@ export function resolveAiFailureMessage({
   if (fallbackMessage !== undefined) return fallbackMessage;
 
   if (code && Object.hasOwn(AMD_MESSAGE_KEYS, code)) {
-    return t(AMD_MESSAGE_KEYS[code], { provider: providerName });
+    return t(AMD_MESSAGE_KEYS[code]);
   }
   if (flags.rejectedRequest) {
-    return t('chat.errorPart.message.requestRejected', { provider: providerName });
+    return t('chat.errorPart.message.requestRejected');
   }
   if (flags.streamDisconnected) {
-    return t('chat.errorPart.message.streamInterrupted', { provider: providerName });
+    return t('chat.errorPart.message.streamInterrupted');
   }
   if (providerName) {
     return t('chat.errorPart.message.providerQuota', { provider: providerName });
@@ -170,7 +170,7 @@ export function resolveAiFailureMessage({
   const fallbackKey =
     failureMessageKey ??
     (data.retryable === true ? 'chat.errorPart.retryable' : 'chat.errorPart.message');
-  return t(fallbackKey, { provider: providerName });
+  return t(fallbackKey);
 }
 
 export function resolveAiFailurePresentation(params: {
@@ -180,7 +180,7 @@ export function resolveAiFailurePresentation(params: {
   fallbackTitle?: string;
   fallbackMessage?: string;
   providerName?: string;
-  t: TFunction;
+  t: Translate;
 }): { title: string; message: string } {
   const attachmentMessageKey =
     params.code && Object.hasOwn(ATTACHMENT_MESSAGE_KEYS, params.code)

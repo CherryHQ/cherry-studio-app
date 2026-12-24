@@ -110,8 +110,10 @@ clients may use their concrete SDK dependencies when those dependencies are part
 Painting and Provider Data API handlers call the desktop-aligned `PaintingService` and
 `ProviderService` directly; their workflow modules do not repeat CRUD. Model CRUD and the
 `models:resolve` endpoint remain Data API concerns. Provider model reconciliation is exposed only
-through `Backend.models.reconcile()`, which refreshes registry defaults before persistence. MCP mutations use the same module object through
-a private mutation interface so persistence changes still warm or invalidate runtime state.
+through `Backend.models.reconcile()`, which refreshes registry defaults before persistence. The MCP handlers and Agent tools use
+`createMcpServerMutations` from the MCP service. Version checks stay in the database transaction.
+After commit, the operation releases affected runtime connections and publishes changed resources.
+OAuth owns token exchange and reuses the same change publisher.
 
 ## Database
 

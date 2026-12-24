@@ -21,12 +21,12 @@ import {
   useStateField,
 } from '@openuidev/react-lang';
 import { use } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   cardLibraryDefinition,
   formatMeasurement,
 } from '@/frontend/components/Message/interactive';
+import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
 
 import { CardActions, CardButton } from './cardActions';
@@ -55,7 +55,7 @@ const renderers = {
       </Inline>
     ),
   Metric: function Result({ props }) {
-    const { i18n } = useTranslation();
+    const { format } = useI18n();
     const result = cardComponents.Metric.props.safeParse(props);
     if (!result.success) return null;
     const { label, value } = result.data;
@@ -63,9 +63,7 @@ const renderers = {
       <ContentStack gap="tight">
         <Typography.Description>{label}</Typography.Description>
         <Typography.SectionTitle format="numeric">
-          {typeof value === 'object'
-            ? formatMeasurement(value, i18n.resolvedLanguage ?? i18n.language)
-            : value}
+          {typeof value === 'object' ? formatMeasurement(value, format) : value}
         </Typography.SectionTitle>
       </ContentStack>
     );
@@ -77,7 +75,7 @@ const renderers = {
     <AdaptiveGrid layout={props.layout}>{renderNode(props.children)}</AdaptiveGrid>
   ),
   Pages: function Pages({ props, renderNode }) {
-    const { t } = useTranslation();
+    const { t } = useI18n();
     const preserve = useMessageListDisclosureToggle();
     const page = useStateField(props.label, props.value);
     const { keys, children } = props;
@@ -129,7 +127,7 @@ const renderers = {
     </Inline>
   ),
   Card: function Answer({ props, renderNode }) {
-    const { t } = useTranslation();
+    const { t } = useI18n();
     const query = useRendererQuery();
     const streaming = useIsStreaming();
     const sources = useDataSources();

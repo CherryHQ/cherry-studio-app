@@ -3,6 +3,7 @@ import { useRootNavigationState, useRouter } from 'expo-router';
 import { useEffect, useEffectEvent, useRef } from 'react';
 
 import { remoteChatHref } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useStartupCoverVisible } from '@/frontend/appShell/startup';
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { UuRemoteError, type UuRemoteResult } from '@/shared/contracts/uuRemote';
@@ -37,10 +38,7 @@ export function UuRemoteCallbackBridge() {
           !target
             ? '/'
             : target.page === 'device'
-              ? {
-                  pathname: '/settings/device-connections/[connectionId]',
-                  params: { connectionId: target.connectionId },
-                }
+              ? destinations.device({ connectionId: target.connectionId })
               : remoteChatHref({
                   connectionId: target.connectionId,
                   agentId: target.agentId,

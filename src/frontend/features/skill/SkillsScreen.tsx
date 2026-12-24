@@ -1,9 +1,9 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import SearchIcon from '@cherrystudio/app-icons/icons/search';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import type { RouteHeaderProps } from '@/frontend/appShell/header';
+import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { SkillLibraryTab, useSkillLibrarySearch } from './SkillLibraryTab';
@@ -12,7 +12,7 @@ import { useStartSkillChat } from './useStartSkillChat';
 
 /** Installed Skills are managed separately from marketplace discovery. */
 export function SkillsScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const params = useLocalSearchParams<{
     agentId?: string | string[];

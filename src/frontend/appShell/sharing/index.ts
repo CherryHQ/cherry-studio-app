@@ -7,7 +7,7 @@ export {
   retainShareOperation,
   registerShareCleanup,
 } from './shareRequest';
-export { useShareFile, useShareFiles } from './useShareFile';
+export { useFileActions } from './useFileActions';
 export { useExportConversation } from './useExportConversation';
 export { useShareRequest } from './useShareRequest';
 export { useShareSelectionTasks } from './useShareSelectionTasks';

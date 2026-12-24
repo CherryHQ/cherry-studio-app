@@ -1,6 +1,5 @@
-import { useTranslation } from 'react-i18next';
-
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 import {
   citableToolName,
   isCherryCitationOutput,
@@ -30,7 +29,7 @@ type ReadOnlyToolContentProps = {
 
 /** Detached tool details without Apps linkage, local resource sources, or execution adapters. */
 export function ReadOnlyToolContent({ name, input, output, failed }: ReadOnlyToolContentProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const value = unwrapCitationOutput(output);
   if (isCommandToolName(name)) {
     const parsed = parseCommandOutput(value, failed);

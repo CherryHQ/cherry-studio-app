@@ -10,8 +10,6 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 import {
@@ -22,6 +20,8 @@ import {
   readValidatedStatic,
   readProgram,
 } from '@/frontend/components/Message/interactive';
+import { useI18n } from '@/frontend/i18n';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { mergeCard, revisionForBlock } from '@/shared/utils/interactive/revision';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
@@ -167,7 +167,7 @@ function CardOptions({
   content: string;
   reset: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const preserve = useMessageListDisclosureToggle();
   const [memory, setMemory] = useState(!!inputs?.device?.memoryOnly);
   const [failed, setFailed] = useState(!!inputs?.device?.failed);
@@ -349,9 +349,7 @@ const Program = memo(function Program({
   useLayoutEffect(() => {
     settled?.rememberRevision?.();
     if (!settled?.device || !program.fields.some((field) => field.control === 'Slider')) return;
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') settled.flush();
-    });
+    const listener = observeAppLifecycle({ onInactive: settled.flush });
     return () => {
       listener.remove();
       settled.flush();
@@ -387,7 +385,7 @@ const Program = memo(function Program({
 });
 
 function CardStream({ host, scope, source, isStreaming = false, fallback }: Props) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   // One assignment per line. A chunk can cut through a number or an expression.
   const complete = isStreaming ? source.slice(0, source.lastIndexOf('\n') + 1) : source;
   const [frame, setFrame] = useState(() => nextFrame(complete, isStreaming, scope, host));

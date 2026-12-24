@@ -1,9 +1,9 @@
 import { OptionPickerBottomSheet } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { PolicySelectItem } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
 
 import type { ProviderModelPrimaryType } from '../utils/providerModelAdd';
 
@@ -16,7 +16,7 @@ export function ProviderModelTypeField({
   disabled: boolean;
   onChange: (type: ProviderModelPrimaryType) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const title = t('settings.provider.models.classification.type');
   const valueLabel = value

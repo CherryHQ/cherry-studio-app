@@ -1,6 +1,7 @@
 import { MessageBubble } from '@cherrystudio/ui/components';
 import { memo, type ReactNode, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { FilePart } from '../parts/FilePart';
 import { MessageParts } from '../parts/MessageParts';
@@ -23,7 +24,7 @@ export const UserMessage = memo(function UserMessage({
   variant = 'default',
   editingContext,
 }: UserMessageProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { attachments: fileParts, bodyMessage } = useMemo(
     () => partitionUserMessageParts(message),
     [message],

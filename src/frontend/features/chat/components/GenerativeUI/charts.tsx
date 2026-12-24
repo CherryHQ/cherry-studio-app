@@ -9,9 +9,9 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { useStateField } from '@openuidev/react-lang';
-import { useTranslation } from 'react-i18next';
 
 import { measurementFormatter } from '@/frontend/components/Message/interactive';
+import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
 
 import { SelectionAction } from './cardActions';
@@ -19,8 +19,7 @@ import type { CardRenderer, CardRenderers } from './renderers';
 
 function chart(name: 'LineChart' | 'BarChart'): CardRenderer<typeof name> {
   return function Chart({ props: { title, labels, values } }) {
-    const { i18n } = useTranslation();
-    const locale = i18n.resolvedLanguage ?? i18n.language;
+    const { format } = useI18n();
     if (
       !labels?.length ||
       !values?.length ||
@@ -50,9 +49,9 @@ function chart(name: 'LineChart' | 'BarChart'): CardRenderer<typeof name> {
         </ContentStack>
       );
     }
-    const formatTick = (n: number) => n.toLocaleString(locale, { maximumSignificantDigits: 4 });
+    const formatTick = (n: number) => format.number(n, { maximumSignificantDigits: 4 });
     const formatValue = (n: number | null) =>
-      n?.toLocaleString(locale, { maximumSignificantDigits: 15 }) ?? '—';
+      n == null ? '—' : format.number(n, { maximumSignificantDigits: 15 });
     if (name === 'LineChart') {
       return (
         <ContentStack gap="compact">
@@ -84,7 +83,7 @@ function chart(name: 'LineChart' | 'BarChart'): CardRenderer<typeof name> {
 const trendData = cardComponents.Trend.props.omit({ value: true });
 
 const trend: CardRenderer<'Trend'> = function Trend({ props, bindSource, statementId }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const preserve = useMessageListDisclosureToggle();
   const selected = useStateField(props.label, props.value);
   const parsed = trendData.safeParse(props);
@@ -93,10 +92,9 @@ const trend: CardRenderer<'Trend'> = function Trend({ props, bindSource, stateme
   const { keys, names, series, options, label } = parsed.data;
   if (names.length !== series.length || series.some((row) => row.length !== keys.length))
     return null;
-  const locale = i18n.resolvedLanguage ?? i18n.language;
   const date =
     options?.axis === 'time'
-      ? new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric', timeZone: 'UTC' })
+      ? format.dateFormatter({ month: 'numeric', day: 'numeric', timeZone: 'UTC' })
       : undefined;
   const points = keys.map((key, index) => {
     const isDateKey = !!date && /^\d{4}-\d{2}-\d{2}$/.test(key);
@@ -122,8 +120,8 @@ const trend: CardRenderer<'Trend'> = function Trend({ props, bindSource, stateme
       values: series.map((row) => row[index]),
     };
   });
-  const formatValue = measurementFormatter(locale, options, t('chat.interactive.missing'));
-  const formatTick = new Intl.NumberFormat(locale, { maximumSignificantDigits: 4 }).format;
+  const formatValue = measurementFormatter(format, options, t('chat.interactive.missing'));
+  const formatTick = format.numberFormatter({ maximumSignificantDigits: 4 }).format;
   const rows = points.map(({ values }) =>
     values.map((amount, i) => names[i] + ' ' + formatValue(amount)).join(' · '),
   );
