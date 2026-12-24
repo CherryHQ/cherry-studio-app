@@ -7,6 +7,7 @@ import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
   ActionMenu,
   BackgroundPressExclusion,
+  ContextMenuExclusion,
   Button,
   DisclosureContent,
   MessagePart,
@@ -125,7 +126,7 @@ function VisibleMessageTranslation({
     }
     reportCopy(copyText, success);
   };
-  return (
+  const content = (
     <BackgroundPressExclusion>
       <ContentStack size="fullWidth" testID="message-translation">
         <MessagePart.Translation>
@@ -217,4 +218,5 @@ function VisibleMessageTranslation({
       </ContentStack>
     </BackgroundPressExclusion>
   );
+  return <ContextMenuExclusion>{content}</ContextMenuExclusion>;
 }

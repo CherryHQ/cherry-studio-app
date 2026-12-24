@@ -578,6 +578,7 @@ export { MessageBubble } from './message-row/bubble';
 export { MessageAuthor } from './message-row/author';
 export { MessageFooter } from './message-row/footer';
 export { MessageActions } from './message-row/actions';
+export { MessageMenu, type MessageMenuItem } from './message-row/message-menu';
 export { MessageQuote } from './message-row/quote';
 export { PageControls } from './page-controls';
 export type { PageControlsProps } from './page-controls';

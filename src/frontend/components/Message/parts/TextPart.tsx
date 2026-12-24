@@ -1,6 +1,7 @@
 import {
   AnchoredInfoPopover,
   type InfoPopoverAnchor,
+  MessageMenu,
   Typography,
   InlineMention,
 } from '@cherrystudio/ui/components';
@@ -70,35 +71,45 @@ function PlainTextWithMentions({
   const [preview, setPreview] = useState<{ anchor: InfoPopoverAnchor; text: string }>();
 
   const theme = useProductColorScheme();
+  const visibleText = () =>
+    text.includes('](tool://')
+      ? splitToolMentions(text)
+          .map((mention) => mention.text)
+          .join('')
+      : text;
 
   return (
     <>
-      <Typography.Body accessibilityLabel={text} selectable>
-        {segments.map((segment) => {
-          if (!segment.reference) return renderMentionSegments(splitToolMentions(segment.text));
-          if (segment.reference.type === 'quote')
-            return (
-              <InlineQuoteReference
-                key={segment.reference.offset}
-                quote={segment.reference.quote}
-                onOpen={(anchor, quoteText) => setPreview({ anchor, text: quoteText })}
-              />
-            );
-          if (segment.reference.type === 'ssh')
-            return <InlineMention key={segment.reference.offset}>{segment.text}</InlineMention>;
-          const icon =
-            segment.reference.type === 'plugin'
-              ? getPluginInlineIcon(segment.reference.pluginId, theme)
-              : segment.reference.type === 'selection'
-                ? { base64: pluginInlineIcons['file-text'], tint: true }
-                : { base64: skillInlineIcon['tool-case'], tint: true };
-          return (
-            <InlineMention icon={icon} key={segment.reference.offset}>
-              {segment.text}
-            </InlineMention>
-          );
-        })}
-      </Typography.Body>
+      <MessageMenu.Text plainText={visibleText}>
+        {(selectable) => (
+          <Typography.Body accessibilityLabel={text} selectable={selectable}>
+            {segments.map((segment) => {
+              if (!segment.reference) return renderMentionSegments(splitToolMentions(segment.text));
+              if (segment.reference.type === 'quote')
+                return (
+                  <InlineQuoteReference
+                    key={segment.reference.offset}
+                    quote={segment.reference.quote}
+                    onOpen={(anchor, quoteText) => setPreview({ anchor, text: quoteText })}
+                  />
+                );
+              if (segment.reference.type === 'ssh')
+                return <InlineMention key={segment.reference.offset}>{segment.text}</InlineMention>;
+              const icon =
+                segment.reference.type === 'plugin'
+                  ? getPluginInlineIcon(segment.reference.pluginId, theme)
+                  : segment.reference.type === 'selection'
+                    ? { base64: pluginInlineIcons['file-text'], tint: true }
+                    : { base64: skillInlineIcon['tool-case'], tint: true };
+              return (
+                <InlineMention icon={icon} key={segment.reference.offset}>
+                  {segment.text}
+                </InlineMention>
+              );
+            })}
+          </Typography.Body>
+        )}
+      </MessageMenu.Text>
       <AnchoredInfoPopover
         anchor={preview?.anchor}
         text={preview?.text ?? ''}
@@ -150,9 +161,13 @@ export function TextPart({
     // Every legacy tool mention contains this delimiter, even when its label is empty.
     if (!meta?.references?.length && !meta?.quotes?.length && !text.includes('](tool://')) {
       return (
-        <Typography.Body accessibilityLabel={text} selectable>
-          {text}
-        </Typography.Body>
+        <MessageMenu.Text plainText={text}>
+          {(selectable) => (
+            <Typography.Body accessibilityLabel={text} selectable={selectable}>
+              {text}
+            </Typography.Body>
+          )}
+        </MessageMenu.Text>
       );
     }
 
@@ -167,11 +182,17 @@ export function TextPart({
   }
 
   return (
-    <PartMarkdown
-      blocks={blocks}
-      isStreaming={isStreaming}
-      markdown={resolvedText?.markdown ?? part.text}
-      messageId={messageId}
-    />
+    <MessageMenu.Text>
+      {(selectable, selecting) => (
+        <PartMarkdown
+          blocks={blocks}
+          selecting={selecting}
+          isStreaming={isStreaming}
+          markdown={resolvedText?.markdown ?? part.text}
+          messageId={messageId}
+          selectable={selectable}
+        />
+      )}
+    </MessageMenu.Text>
   );
 }

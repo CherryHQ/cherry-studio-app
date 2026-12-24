@@ -21,12 +21,13 @@ export function formatReplyDuration(
   durationMs: number | undefined,
   locale: string | undefined,
   t: TFunction,
+  secondsOnly = false,
 ): string | undefined {
   const validMs = knownCount(durationMs);
   if (validMs === undefined) return undefined;
 
   const roundedTenths = Math.round(validMs / 100);
-  if (roundedTenths < 600) {
+  if (secondsOnly || roundedTenths < 600) {
     const seconds = roundedTenths / 10;
     const formattedSeconds = new Intl.NumberFormat(locale, {
       maximumFractionDigits: 1,
@@ -70,9 +71,11 @@ export function buildMessageUsageSummaryDisplay({
   durationMs,
   locale,
   t,
+  secondsOnly,
 }: {
   totalTokens?: number;
   durationMs?: number;
+  secondsOnly?: boolean;
   locale: string | undefined;
   t: TFunction;
 }): MessageUsageSummaryDisplay {
@@ -83,7 +86,7 @@ export function buildMessageUsageSummaryDisplay({
     compactTokens === undefined
       ? undefined
       : t('chat.messageUsage.tokensValue', { value: compactTokens });
-  const duration = formatReplyDuration(durationMs, locale, t);
+  const duration = formatReplyDuration(durationMs, locale, t, secondsOnly);
   const accessibilityLabel =
     [tokensWithUnit, duration].filter(Boolean).join(' · ') || t('chat.messageUsage.title');
 

@@ -14,6 +14,7 @@ jest.mock('../../translation/MessageTranslationProvider', () => ({
   useMessageTranslationStore: () => null,
 }));
 
+const mockToast = jest.fn();
 const mockSetStringAsync = jest.fn(async (_text: string) => undefined);
 const mockBeginEdit = jest.fn();
 const mockShare = jest.fn();
@@ -38,6 +39,7 @@ jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    MessageMenu: jest.requireActual('@test/cherry-ui').messageMenu(),
     MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
 
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
@@ -45,7 +47,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: (props: object) => createElement('Button', props),
     useAlert: () => ({ alert: { confirm: jest.fn() } }),
-    useToast: () => ({ toast: { show: jest.fn() } }),
+    useToast: () => ({ toast: { show: mockToast } }),
   };
 });
 
@@ -90,35 +92,32 @@ describe('UserMessageToolbar', () => {
   test('renders copy, edit, and share in order for a settled editable user message', () => {
     renderToolbar(createUserMessage('success', 'Question'));
 
-    const buttons = renderer!.root.findAllByType('Button');
+    const buttons = renderer!.root.findAllByType('MessageMenuRow' as never);
     expect(buttons.map((button) => button.props.testID)).toEqual([
       'user-message-copy',
       'user-message-edit',
       'user-message-share',
     ]);
-    for (const button of buttons) {
-      expect(button.props.size).toBe('xs');
-      expect(button.props.variant).toBe('ghost');
-    }
-    expect(buttons[1].props.accessibilityLabel).toBe('chat.messageActions.editQuestionAction');
+    expect(renderer!.root.findByType('MessageMenuPanel' as never).props.selectTextLabel).toBe(
+      'chat.messageActions.selectText',
+    );
+    expect(buttons[1].props.label).toBe('chat.messageActions.editQuestionAction');
   });
 
   test('copies projected text and shows copied feedback', async () => {
     renderToolbar(createUserMessage('success', ' Question '));
 
     const copyButton = renderer!.root.findByProps({ testID: 'user-message-copy' });
-    expect(copyButton.props.accessibilityLabel).toBe('common.copy');
+    expect(copyButton.props.label).toBe('common.copy');
     await act(async () => {
       copyButton.props.onPress();
       await Promise.resolve();
     });
 
     expect(mockSetStringAsync).toHaveBeenCalledWith('Question');
-    const updatedCopy = renderer!.root.findByProps({ testID: 'user-message-copy' });
-    expect(updatedCopy.props.accessibilityLabel).toBe('chat.messageActions.copied');
-    expect(updatedCopy.props.icon.props).toMatchObject({
-      slotKey: 'copied',
-      children: { props: { tone: 'success', size: 'message' } },
+    expect(mockToast).toHaveBeenCalledWith({
+      label: 'chat.messageActions.copied',
+      variant: 'success',
     });
   });
 
@@ -157,10 +156,9 @@ describe('UserMessageToolbar', () => {
     mockHasEditAction = false;
     renderToolbar(createUserMessage('success', 'Question'));
 
-    expect(renderer!.root.findAllByType('Button').map((button) => button.props.testID)).toEqual([
-      'user-message-copy',
-      'user-message-share',
-    ]);
+    expect(
+      renderer!.root.findAllByType('MessageMenuRow' as never).map((button) => button.props.testID),
+    ).toEqual(['user-message-copy', 'user-message-share']);
   });
 
   test('keeps share on attachment-only messages while omitting copy and edit', () => {
@@ -172,6 +170,9 @@ describe('UserMessageToolbar', () => {
     });
 
     expect(renderer!.root.findAllByProps({ testID: 'user-message-copy' })).toHaveLength(0);
+    expect(
+      renderer!.root.findByType('MessageMenuPanel' as never).props.selectTextLabel,
+    ).toBeUndefined();
     expect(renderer!.root.findAllByProps({ testID: 'user-message-edit' })).toHaveLength(0);
     act(() => {
       renderer!.root.findByProps({ testID: 'user-message-share' }).props.onPress();
@@ -188,7 +189,7 @@ describe('UserMessageToolbar', () => {
     });
 
     expect(renderer!.toJSON()).toBeNull();
-    expect(renderer!.root.findAllByType('Button')).toHaveLength(0);
+    expect(renderer!.root.findAllByType('MessageMenuRow' as never)).toHaveLength(0);
   });
 
   test('invokes share with the message id', () => {
@@ -208,7 +209,7 @@ describe('UserMessageToolbar', () => {
     ({ isToolbarEnabled, status }) => {
       renderToolbar(createUserMessage(status, 'Question'), isToolbarEnabled);
 
-      expect(renderer!.root.findAllByType('Button')).toHaveLength(0);
+      expect(renderer!.root.findAllByType('MessageMenuRow' as never)).toHaveLength(0);
       expect(mockCopyAssistantMessageText).not.toHaveBeenCalled();
     },
   );

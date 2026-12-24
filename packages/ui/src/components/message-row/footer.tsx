@@ -10,7 +10,7 @@ import { MessageUsage } from './usage';
 type FooterProps = PropsWithChildren<{
   id: string;
   phase: 'pending' | 'hidden' | 'settled';
-  actions: ReactNode;
+  actions?: ReactNode;
   usage?: ReactNode;
   notice?: ReactNode;
   disclaimer?: string;
@@ -27,6 +27,7 @@ function Footer({
   disclaimerTestID,
 }: FooterProps) {
   const showDisclaimer = Boolean(disclaimer) && phase === 'settled';
+  const hasControls = actions !== undefined || usage !== undefined;
   const [footer, setFooter] = useState({
     id,
     phase,
@@ -51,7 +52,7 @@ function Footer({
     });
   }
   useEffect(() => {
-    if (phase !== 'settled' || footer.controlsReady) return;
+    if (!hasControls || phase !== 'settled' || footer.controlsReady) return;
     const frame = requestAnimationFrame(() => {
       setFooter((current) =>
         current.id === id && current.phase === 'settled' && !current.controlsReady
@@ -60,13 +61,13 @@ function Footer({
       );
     });
     return () => cancelAnimationFrame(frame);
-  }, [footer.controlsReady, id, phase]);
+  }, [footer.controlsReady, hasControls, id, phase]);
   const entering = footer.entering ? fadeFastEnter : undefined;
   const showControls = phase === 'settled' && footer.controlsReady;
 
   return (
     <>
-      {phase === 'settled' ? (
+      {hasControls && phase === 'settled' ? (
         showControls ? (
           <BackgroundPressExclusion>
             <Animated.View

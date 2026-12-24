@@ -1,6 +1,6 @@
 import { AnswerCarousel, ContentState, Typography } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
-import { memo, useCallback, useMemo, useSyncExternalStore } from 'react';
+import { memo, type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
@@ -81,7 +81,9 @@ export function useAnswerGroup(
 
 export const MessageAnswerCards = memo(function MessageAnswerCards({
   message,
+  wrapAnswer,
 }: {
+  wrapAnswer?: (body: ReactNode, preview: boolean) => ReactNode;
   message: MessageListItem;
 }) {
   const { t } = useTranslation();
@@ -117,15 +119,18 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
           />
         ) : null
       }
-      renderCard={(id, index) => (
-        <AnswerCard
-          answer={id === message.id ? message : answers.get(id)}
-          model={group.models[index]}
-          name={group.names[index]!}
-          status={siblings[index]!.status}
-          testID={`message-answer-${id}`}
-        />
-      )}
+      renderCard={(id, index) => {
+        const card = (
+          <AnswerCard
+            answer={id === message.id ? message : answers.get(id)}
+            model={group.models[index]}
+            name={group.names[index]!}
+            status={siblings[index]!.status}
+            testID={`message-answer-${id}`}
+          />
+        );
+        return wrapAnswer && id === message.id ? wrapAnswer(card, true) : card;
+      }}
     />
   );
 });

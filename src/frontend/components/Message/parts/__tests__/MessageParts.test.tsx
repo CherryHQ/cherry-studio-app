@@ -12,6 +12,7 @@ jest.mock('../ReasoningPart', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
   AttachmentImage: () => null,
   FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
 

@@ -36,6 +36,7 @@ export type ChatMessageRowState = Readonly<
     isEditAnswerUnavailable?: boolean;
     isEditQuestionUnavailable?: boolean;
     showsTimestamp: boolean;
+    showsModelChange?: boolean;
     showsDisclaimer: boolean;
     subscriptionPrompt?: ChatSubscriptionPrompt;
     failureModelSwitch?: () => void;
@@ -95,6 +96,7 @@ function isSameRow(left: ChatMessageRowState, right: ChatMessageRowState) {
     left.subscriptionPrompt?.open === right.subscriptionPrompt?.open &&
     left.failureModelSwitch === right.failureModelSwitch &&
     left.showsTimestamp === right.showsTimestamp &&
+    left.showsModelChange === right.showsModelChange &&
     left.previousMessageId === right.previousMessageId &&
     left.nextMessageId === right.nextMessageId &&
     left.nextShowsTimestamp === right.nextShowsTimestamp &&
@@ -119,8 +121,18 @@ function reconcileRows(
   const editingIndex = editingMessageId
     ? visibleMessages.findIndex((message) => message.key === editingMessageId)
     : -1;
+  let previousModel: ConversationMessage['display']['model'];
   for (const [index, message] of visibleMessages.entries()) {
     const { actions } = message;
+    const { model, role, branch } = message.display;
+    const showsModelChange = Boolean(
+      role === 'assistant' &&
+      !branch &&
+      model &&
+      previousModel &&
+      (model.id !== previousModel.id || model.providerId !== previousModel.providerId),
+    );
+    if (role === 'assistant') previousModel = model;
     const editAnswer = actions.editAnswer?.availability;
     const editQuestion = actions.editQuestion?.availability;
     const candidate: ChatMessageRowState = {
@@ -158,6 +170,7 @@ function reconcileRows(
       failureModelSwitch:
         message.key === failureModelSwitch?.messageId ? failureModelSwitch.open : undefined,
       showsTimestamp: timestampMessageIds.has(message.key),
+      showsModelChange,
       tools: message.tools,
       previousMessageId:
         visibleMessages[index - 1]?.key === breakAfterMessageId

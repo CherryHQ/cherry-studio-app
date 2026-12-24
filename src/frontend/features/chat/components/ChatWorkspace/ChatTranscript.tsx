@@ -1,4 +1,5 @@
 import {
+  MessageMenu,
   Transcript,
   useComposerExpansion,
   useProgressiveBlurRescan,
@@ -120,23 +121,25 @@ export function ChatTranscript({
         topInset={contentTopInset}
         bottomInset={isSelecting ? selectionFooterHeight : 0}
       >
-        <MessageList
-          {...list}
-          ref={listRef}
-          bottomAccessoryHeight={bottomAccessoryHeight}
-          contentTopInset={contentTopInset}
-          isKeyboardDismissPending={composerPresentation?.keyboardDismissPending}
-          visualBottomAccessoryHeight={
-            composer && !isSelecting ? visualBottomAccessoryHeight : undefined
-          }
-          selection={isSelecting}
-          scrollProgress={scrollProgress}
-          onReady={() => {
-            markListLoaded();
-            rescanBackdrop();
-            onReady?.();
-          }}
-        />
+        <MessageMenu.Provider topInset={contentTopInset} bottomInset={visualBottomAccessoryHeight}>
+          <MessageList
+            {...list}
+            ref={listRef}
+            bottomAccessoryHeight={bottomAccessoryHeight}
+            contentTopInset={contentTopInset}
+            isKeyboardDismissPending={composerPresentation?.keyboardDismissPending}
+            visualBottomAccessoryHeight={
+              composer && !isSelecting ? visualBottomAccessoryHeight : undefined
+            }
+            selection={isSelecting}
+            scrollProgress={scrollProgress}
+            onReady={() => {
+              markListLoaded();
+              rescanBackdrop();
+              onReady?.();
+            }}
+          />
+        </MessageMenu.Provider>
       </ChatShareDragSelection>
       {surface === 'default' && !composer?.state.isPresented ? (
         <TranscriptEdges

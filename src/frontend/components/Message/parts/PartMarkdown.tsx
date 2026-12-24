@@ -12,6 +12,7 @@ type PartMarkdownProps = {
   markdown: string;
   messageId?: string;
   selectable?: boolean;
+  selecting?: boolean;
 };
 
 const subscribeToNothing = () => () => {};
@@ -46,6 +47,7 @@ export function PartMarkdown({
   markdown,
   messageId,
   selectable = true,
+  selecting = false,
 }: PartMarkdownProps) {
   const isLiveTailVisible = useMessageListLiveTailVisible(isStreaming);
   const action = useMessageSelectionAction();
@@ -57,7 +59,9 @@ export function PartMarkdown({
     [action, messageId],
   );
   const [snapshot] = useState(() => createMarkdownSnapshot(markdown));
-  const isHeld = isStreaming && !isLiveTailVisible;
+  // Native handles refer to the displayed string. Keep its offsets stable until
+  // the user ends selection, including a final chunk arriving in the meantime.
+  const isHeld = selecting || (isStreaming && !isLiveTailVisible);
   const heldMarkdown = useSyncExternalStore(
     isHeld ? snapshot.subscribe : subscribeToNothing,
     isHeld ? snapshot.get : getEmptySnapshot,

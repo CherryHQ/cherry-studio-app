@@ -16,6 +16,8 @@ import { useMenuInteraction } from './menu-interaction';
 
 const ROW_CLASS_NAMES = {
   compact: `min-h-11 flex-row items-center gap-2.5 px-3 py-2 ${pressSurface.menu.itemRadiusClassName}`,
+  metadata: `min-h-11 flex-row items-center gap-2 px-2.5 py-2 ${pressSurface.menu.itemRadiusClassName}`,
+  message: `min-h-11 flex-row items-center gap-3 px-3 py-2 ${pressSurface.menu.itemRadiusClassName}`,
   default: `min-h-14 flex-row items-center gap-3 px-3 py-2 ${pressSurface.menu.itemRadiusClassName}`,
 } as const;
 
@@ -23,6 +25,8 @@ export type MenuRowVariant = keyof typeof ROW_CLASS_NAMES;
 
 /** Every action and toggle has one press target and one accessible node; default rows wrap while compact rows stay single-line. */
 export function MenuRow({
+  accessibilityHint,
+  accessibilityLabel,
   accessibilityRole = 'menuitem',
   accessibilityState,
   accessibilityValue,
@@ -36,6 +40,8 @@ export function MenuRow({
   trailing,
   variant = 'default',
 }: {
+  accessibilityHint?: string;
+  accessibilityLabel?: string;
   accessibilityRole?: AccessibilityRole;
   accessibilityState?: AccessibilityState;
   accessibilityValue?: AccessibilityValue;
@@ -57,7 +63,8 @@ export function MenuRow({
   const rowClassName = ROW_CLASS_NAMES[variant];
 
   const pressableProps = {
-    accessibilityLabel: label,
+    accessibilityHint,
+    accessibilityLabel: accessibilityLabel ?? label,
     accessibilityRole,
     accessibilityState: { ...accessibilityState, disabled },
     accessibilityValue,
@@ -74,7 +81,7 @@ export function MenuRow({
     <>
       {icon ? (
         <MenuRowDecoration>
-          {variant === 'compact' ? (
+          {variant !== 'default' ? (
             icon
           ) : (
             <View className="size-10 items-center justify-center rounded-full bg-secondary">
@@ -86,7 +93,11 @@ export function MenuRow({
       <Text
         className={cn(
           'min-w-0 flex-1',
-          variant === 'compact' ? 'font-medium text-sm' : 'text-base',
+          variant === 'metadata'
+            ? 'text-[13px] font-medium tabular-nums'
+            : variant === 'compact'
+              ? 'font-medium text-sm'
+              : 'text-base',
           destructive
             ? 'text-destructive'
             : muted
