@@ -4,6 +4,8 @@ import {
   CloudPlansSchema,
   CloudPublicPlansSchema,
   type CloudState,
+  CloudWechatPurchaseSchema,
+  CloudWechatQuoteSchema,
   getActiveCloudEntitlements,
   parseCloudAutoModelPolicy,
   resolveCloudDefaultModelId,
@@ -377,5 +379,69 @@ describe('auto model policy contracts', () => {
         now,
       ),
     ).toBeNull();
+  });
+});
+
+describe('WeChat Pay schemas', () => {
+  test('parses valid WeChat quote and top-level purchase payloads with numeric timestamps and default package', () => {
+    const quote = CloudWechatQuoteSchema.parse({
+      revision: 3,
+      plan_id: 'plus',
+      plan_name: 'Cherry Plus',
+      amount_fen: 4990,
+      first_cycle_amount_fen: 4990,
+      recurring_amount_fen: 7900,
+      quote_version: 'v1',
+      offer_type: 'introductory',
+      agreement_url: 'https://example.test/legal/wechat-auto-renew',
+    });
+    expect(quote.revision).toBe(3);
+    expect(quote.amount_fen).toBe(4990);
+    expect(quote.agreement_url).toBe('https://example.test/legal/wechat-auto-renew');
+
+    const purchase = CloudWechatPurchaseSchema.parse({
+      id: 'wx-order-1',
+      plan_id: 'plus',
+      plan_name: 'Cherry Plus',
+      status: 'pending',
+      trade_type: 'APP',
+      amount_fen: 7900,
+      offer_type: 'regular',
+      first_cycle_amount_fen: 7900,
+      recurring_amount_fen: 7900,
+      quote_version: 'v1',
+      agreement_url: 'https://example.test/legal/wechat-auto-renew',
+      app_pay: {
+        appid: 'wx123',
+        partnerid: 'mch456',
+        prepayid: 'prepay789',
+        noncestr: 'nonce',
+        timestamp: 1734150000,
+        sign: 'sig',
+      },
+    });
+    expect(purchase.id).toBe('wx-order-1');
+    expect(purchase.app_pay).toEqual({
+      appid: 'wx123',
+      partnerid: 'mch456',
+      prepayid: 'prepay789',
+      package: 'Sign=WXPay',
+      noncestr: 'nonce',
+      timestamp: '1734150000',
+      sign: 'sig',
+    });
+  });
+
+  test('catches malformed app_pay to undefined without discarding purchase status', () => {
+    const purchase = CloudWechatPurchaseSchema.parse({
+      id: 'wx-order-2',
+      status: 'pending',
+      app_pay: {
+        appid: '',
+        partnerid: 'mch',
+      },
+    });
+    expect(purchase.id).toBe('wx-order-2');
+    expect(purchase.app_pay).toBeUndefined();
   });
 });

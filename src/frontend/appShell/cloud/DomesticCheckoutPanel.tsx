@@ -6,37 +6,46 @@ import { Trans, useTranslation } from 'react-i18next';
 import { getAppLogo } from '@/frontend/appShell/branding';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
-import type { CloudAlipayPurchase, CloudAlipayQuote } from '@/shared/contracts/cloud';
 
-import { formatCnyFen, hasValidAlipayAgreements } from './alipayCheckoutController';
-import type { AlipayCheckoutView, AlipayQuoteSelection } from './useAlipayCheckout';
+import { formatCnyFen } from './domesticCheckoutController';
+import {
+  type DomesticCheckoutMethod,
+  type DomesticCheckoutPurchase,
+  type DomesticCheckoutQuote,
+  getDomesticCheckoutDriver,
+} from './domesticCheckoutRegistry';
+import type { DomesticCheckoutView, DomesticQuoteSelection } from './useDomesticCheckout';
 
-export type AlipayAwaitingReturnView = Readonly<{
+export type DomesticAwaitingReturnView = Readonly<{
   type: 'awaiting_return';
-  purchase: CloudAlipayPurchase;
-  selection: AlipayQuoteSelection;
+  method: DomesticCheckoutMethod;
+  purchase: DomesticCheckoutPurchase;
+  selection: DomesticQuoteSelection;
   phase: 'waiting' | 'checking' | 'pending';
 }>;
 
-function AlipayOrderForm({
+function DomesticOrderForm({
+  method,
   firstCycleAmountFen,
   recurringAmountFen,
   planTitle,
   intervalLabel,
 }: {
+  method: DomesticCheckoutMethod;
   firstCycleAmountFen?: number;
   recurringAmountFen?: number;
   planTitle: string;
   intervalLabel?: string;
 }) {
   const { t } = useTranslation();
+  const driver = getDomesticCheckoutDriver(method);
   const firstCycle =
     firstCycleAmountFen !== undefined ? formatCnyFen(firstCycleAmountFen) : undefined;
   const renewal = recurringAmountFen !== undefined ? formatCnyFen(recurringAmountFen) : undefined;
   const details = [
-    ...(firstCycle ? [{ label: t('cloud.alipay.firstCycleLabel'), value: firstCycle }] : []),
-    ...(renewal ? [{ label: t('cloud.alipay.renewalLabel'), value: renewal }] : []),
-    { label: t('cloud.alipay.paymentMethodLabel'), value: t('cloud.billing.channelAlipayApp') },
+    ...(firstCycle ? [{ label: t(driver.i18n.firstCycleLabel), value: firstCycle }] : []),
+    ...(renewal ? [{ label: t(driver.i18n.renewalLabel), value: renewal }] : []),
+    { label: t(driver.i18n.paymentMethodLabel), value: t(driver.channelLabelKey) },
   ];
 
   return (
@@ -50,18 +59,21 @@ function AlipayOrderForm({
   );
 }
 
-function AlipayFooterActions({
+function DomesticFooterActions({
+  method,
   busy,
   canPay,
   onConfirm,
   children,
 }: {
+  method: DomesticCheckoutMethod;
   busy: boolean;
   canPay: boolean;
   onConfirm: () => void;
   children: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
+  const driver = getDomesticCheckoutDriver(method);
   const privacyUrl = getLegalLinkUrl('privacyPolicy', {
     region: 'cn',
     language: i18n.resolvedLanguage ?? i18n.language,
@@ -78,10 +90,10 @@ function AlipayFooterActions({
         }}
         shape="pill"
         size="lg"
-        testID="alipay-checkout-confirm"
+        testID={`${driver.testIdPrefix}-confirm`}
         variant="default"
       >
-        {t('cloud.alipay.confirmAndPay')}
+        {t(driver.i18n.confirmAndPay)}
       </Button>
 
       <Order.PolicyLink onPress={() => void openExternalUrl(privacyUrl)}>
@@ -91,33 +103,44 @@ function AlipayFooterActions({
   );
 }
 
-export function AlipayQuoteFooter({
+export function DomesticQuoteFooter({
+  method,
   quote,
   busy,
   canConfirm,
   onConfirm,
 }: {
-  quote: CloudAlipayQuote;
+  method: DomesticCheckoutMethod;
+  quote: DomesticCheckoutQuote;
   busy: boolean;
   canConfirm: boolean;
   onConfirm: (accepted: boolean) => void;
 }) {
-  const { t } = useTranslation();
-  const [acceptedQuote, setAcceptedQuote] = useState<CloudAlipayQuote>();
+  const { t, i18n } = useTranslation();
+  const driver = getDomesticCheckoutDriver(method);
+  const [acceptedQuote, setAcceptedQuote] = useState<DomesticCheckoutQuote>();
   const accepted = acceptedQuote === quote;
-  const { service_terms_url, renewal_terms_url } = quote.agreement_documents ?? {};
-  const hasAgreements = hasValidAlipayAgreements(quote);
+  const { serviceTermsUrl, renewalTermsUrl } = driver.getQuoteAgreementLinks(
+    quote,
+    i18n.resolvedLanguage ?? i18n.language,
+  );
+  const hasAgreements = driver.hasValidAgreements(quote);
   const canPay = accepted && hasAgreements && canConfirm && !busy;
 
   return (
-    <AlipayFooterActions busy={busy} canPay={canPay} onConfirm={() => onConfirm(accepted)}>
-      {hasAgreements && service_terms_url && renewal_terms_url ? (
+    <DomesticFooterActions
+      busy={busy}
+      canPay={canPay}
+      method={method}
+      onConfirm={() => onConfirm(accepted)}
+    >
+      {hasAgreements && serviceTermsUrl && renewalTermsUrl ? (
         <Offer.Consent
-          accessibilityLabel={t('cloud.alipay.consent')}
+          accessibilityLabel={t(driver.i18n.consent)}
           checked={accepted}
           disabled={busy}
           onPress={() => setAcceptedQuote(accepted ? undefined : quote)}
-          controlTestID="alipay-checkout-consent"
+          controlTestID={`${driver.testIdPrefix}-consent`}
         >
           <Trans
             components={{
@@ -125,62 +148,73 @@ export function AlipayQuoteFooter({
                 <Typography.Span
                   accessibilityRole="link"
                   underline
-                  onPress={() => void openExternalUrl(service_terms_url)}
+                  onPress={() => void openExternalUrl(serviceTermsUrl)}
                 />
               ),
               renewal: (
                 <Typography.Span
                   accessibilityRole="link"
                   underline
-                  onPress={() => void openExternalUrl(renewal_terms_url)}
+                  onPress={() => void openExternalUrl(renewalTermsUrl)}
                 />
               ),
             }}
-            i18nKey="cloud.alipay.consentWithLinks"
+            i18nKey={driver.i18n.consentWithLinks}
             t={t}
           />
         </Offer.Consent>
       ) : (
         <Typography.Description accessibilityLiveRegion="polite">
-          {t('cloud.alipay.agreementsUnavailable')}
+          {t(driver.i18n.agreementsUnavailable)}
         </Typography.Description>
       )}
-    </AlipayFooterActions>
+    </DomesticFooterActions>
   );
 }
 
-export function AlipayResumeFooter({
+export function DomesticResumeFooter({
+  method,
   busy,
   canConfirm,
   onConfirm,
 }: {
+  method: DomesticCheckoutMethod;
   busy: boolean;
   canConfirm: boolean;
   onConfirm: () => void;
 }) {
   const { t } = useTranslation();
+  const driver = getDomesticCheckoutDriver(method);
 
   return (
-    <AlipayFooterActions busy={busy} canPay={canConfirm && !busy} onConfirm={onConfirm}>
+    <DomesticFooterActions
+      busy={busy}
+      canPay={canConfirm && !busy}
+      method={method}
+      onConfirm={onConfirm}
+    >
       <Typography.Description accessibilityLiveRegion="polite">
-        {t('cloud.alipay.resumeNotice')}
+        {t(driver.i18n.resumeNotice)}
       </Typography.Description>
-    </AlipayFooterActions>
+    </DomesticFooterActions>
   );
 }
 
-export function AlipayAwaitingReturnFooter({
+export function DomesticAwaitingReturnFooter({
+  method,
   busy,
   canConfirm,
   onCheckStatus,
-  onReopenAlipay,
+  onReopenApp,
 }: {
+  method: DomesticCheckoutMethod;
   busy: boolean;
   canConfirm: boolean;
   onCheckStatus: () => void;
-  onReopenAlipay?: () => void;
+  onReopenApp?: () => void;
 }) {
   const { t } = useTranslation();
+  const driver = getDomesticCheckoutDriver(method);
   const actionDisabled = !canConfirm || busy;
 
   return (
@@ -191,62 +225,55 @@ export function AlipayAwaitingReturnFooter({
         onPress={onCheckStatus}
         shape="pill"
         size="lg"
-        testID="alipay-checkout-check-status"
+        testID={`${driver.testIdPrefix}-check-status`}
         variant="default"
       >
-        {t('cloud.alipay.checkPaymentNow')}
+        {t(driver.i18n.checkPaymentNow)}
       </Button>
-      {onReopenAlipay ? (
+      {onReopenApp ? (
         <Offer.TextAction
           standalone
           disabled={actionDisabled}
-          onPress={onReopenAlipay}
-          controlTestID="alipay-checkout-reopen"
+          onPress={onReopenApp}
+          controlTestID={`${driver.testIdPrefix}-reopen`}
         >
-          {t('cloud.alipay.reopenAlipay')}
+          {t(driver.i18n.reopenApp)}
         </Offer.TextAction>
       ) : null}
     </ContentStack>
   );
 }
 
-const AWAITING_STATUS_KEYS = {
-  checking: {
-    hint: 'cloud.alipay.checkingPaymentHint',
-    title: 'cloud.alipay.checkingPayment',
-  },
-  pending: {
-    hint: 'cloud.alipay.paymentNotConfirmedHint',
-    title: 'cloud.alipay.paymentNotConfirmed',
-  },
-  waiting: {
-    hint: 'cloud.alipay.waitingForPaymentHint',
-    title: 'cloud.alipay.waitingForPayment',
-  },
-} as const;
-
-export function AlipayCheckoutPanel({
+export function DomesticCheckoutPanel({
   view,
   intervalLabel,
 }: {
-  view: AlipayCheckoutView | AlipayAwaitingReturnView;
+  view: DomesticCheckoutView | DomesticAwaitingReturnView;
   intervalLabel?: string;
 }) {
   const { t } = useTranslation();
+  const driver = getDomesticCheckoutDriver(view.method);
   const awaitingCopy =
-    view.type === 'awaiting_return' ? AWAITING_STATUS_KEYS[view.phase] : undefined;
+    view.type === 'awaiting_return'
+      ? view.phase === 'checking'
+        ? { title: driver.i18n.checkingPayment, hint: driver.i18n.checkingPaymentHint }
+        : view.phase === 'pending'
+          ? { title: driver.i18n.paymentNotConfirmed, hint: driver.i18n.paymentNotConfirmedHint }
+          : { title: driver.i18n.waitingForPayment, hint: driver.i18n.waitingForPaymentHint }
+      : undefined;
 
   return view.type === 'loading' ? (
-    <Order.Loading>{t('cloud.alipay.loadingQuote')}</Order.Loading>
+    <Order.Loading>{t(driver.i18n.loadingQuote)}</Order.Loading>
   ) : (
     <>
-      <AlipayOrderForm
+      <DomesticOrderForm
         firstCycleAmountFen={
           view.type === 'quote'
             ? view.quote.first_cycle_amount_fen
             : view.purchase.first_cycle_amount_fen
         }
         intervalLabel={intervalLabel}
+        method={view.method}
         planTitle={view.selection.planTitle}
         recurringAmountFen={
           view.type === 'quote'
@@ -259,7 +286,7 @@ export function AlipayCheckoutPanel({
           title={t(awaitingCopy.title)}
           hint={t(awaitingCopy.hint)}
           busy={view.type === 'awaiting_return' && view.phase === 'checking'}
-          testID="alipay-checkout-awaiting-status"
+          testID={`${driver.testIdPrefix}-awaiting-status`}
         />
       ) : null}
     </>

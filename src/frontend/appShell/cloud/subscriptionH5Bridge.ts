@@ -5,7 +5,11 @@ import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { formatSubscriptionPrice } from './cloudQuotaFormatting';
 import type { CloudPlanSummary, CloudSubscriptionSummary } from './cloudSubscriptionSummary';
-import type { SubscriptionSheetActionProps } from './SubscriptionSheet';
+import type {
+  SubscriptionPaymentMethodId,
+  SubscriptionPaymentMethodOption,
+  SubscriptionSheetActionProps,
+} from './SubscriptionSheet';
 import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 export const SUBSCRIPTION_H5_BRIDGE_VERSION = 1 as const;
@@ -56,6 +60,8 @@ export type SubscriptionH5State = Readonly<{
   activeExpiresAt?: string;
   plans: readonly SubscriptionH5PlanSnapshot[];
   selectedPlanId?: string;
+  paymentMethods?: readonly SubscriptionPaymentMethodOption[];
+  selectedPaymentMethod?: SubscriptionPaymentMethodId;
   contextualModelName?: string;
   primaryActionMode: SubscriptionH5PrimaryActionMode;
   primaryCtaLabel?: string;
@@ -71,14 +77,20 @@ export type SubscriptionH5State = Readonly<{
 }>;
 
 const PlanIdSchema = z.string().trim().min(1).max(128);
+const PaymentMethodSchema = z.enum(['alipay_app', 'wechat_app']);
 
 export const SubscriptionH5CommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready') }),
   z.object({ type: z.literal('select_plan'), planId: PlanIdSchema }),
+  z.object({
+    type: z.literal('select_payment_method'),
+    paymentMethod: PaymentMethodSchema,
+  }),
   z.object({ type: z.literal('sign_in'), planId: PlanIdSchema.optional() }),
   z.object({
     type: z.literal('subscribe'),
     planId: PlanIdSchema.optional(),
+    paymentMethod: PaymentMethodSchema.optional(),
     agreed: z.boolean(),
   }),
   z.object({ type: z.literal('retry_store') }),
@@ -208,6 +220,13 @@ export function buildSubscriptionH5State({
     ...(summary.activeExpiresAt ? { activeExpiresAt: summary.activeExpiresAt } : {}),
     plans,
     ...(selectedPlan?.id ? { selectedPlanId: selectedPlan.id } : {}),
+    ...(actionProps?.paymentMethods && actionProps.paymentMethods.length > 0
+      ? {
+          paymentMethods: actionProps.paymentMethods,
+          selectedPaymentMethod:
+            actionProps.selectedPaymentMethod ?? actionProps.paymentMethods[0].id,
+        }
+      : {}),
     ...(request?.modelName ? { contextualModelName: request.modelName } : {}),
     primaryActionMode,
     ...(actionProps?.primaryCtaLabel ? { primaryCtaLabel: actionProps.primaryCtaLabel } : {}),

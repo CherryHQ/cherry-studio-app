@@ -40,6 +40,7 @@ const LOG_MESSAGES = new Set([
   'Provider account HTTP request failed',
   'Failed to save image to Photos',
   'Alipay checkout failed',
+  'WeChat Pay checkout failed',
   'APK update transfer failed',
   'APK installation package validation failed',
   'DeepSeek import failed',

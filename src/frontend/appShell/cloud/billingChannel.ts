@@ -22,7 +22,12 @@ export type CloudPublicAppStorePlanProducts = Readonly<{
 }>;
 
 export type CloudBillingSurface = 'native' | 'web';
-export type CloudBillingMethod = CloudStoreProvider | 'alipay_web' | 'alipay_app' | 'stripe_web';
+export type CloudBillingMethod =
+  | CloudStoreProvider
+  | 'alipay_web'
+  | 'alipay_app'
+  | 'wechat_app'
+  | 'stripe_web';
 export type CloudBillingUnavailableReason =
   | 'loading'
   | 'unsupported'
@@ -49,7 +54,12 @@ export type CloudBillingResolution = Readonly<{
   storeChannel?: CloudStoreProvider;
 }>;
 
-const APK_METHODS: readonly CloudBillingMethod[] = ['alipay_app', 'alipay_web', 'stripe_web'];
+const APK_METHODS: readonly CloudBillingMethod[] = [
+  'alipay_app',
+  'wechat_app',
+  'alipay_web',
+  'stripe_web',
+];
 const PACKAGE_METHODS: Record<CloudDistributionChannel, readonly CloudBillingMethod[]> = {
   'production-ios': ['app_store'],
   'production-google-play': ['google_play'],
@@ -143,18 +153,16 @@ export function resolveCloudBillingResolution({
   let reportedMethod: CloudBillingMethod | undefined;
   for (const payment of data?.payment_methods ?? []) {
     const method = allowedMethods.find((allowed) => allowed === payment.method);
-    if (!method || (method === 'alipay_app' && data?.region !== 'cn')) continue;
+    if (!method || ((method === 'alipay_app' || method === 'wechat_app') && data?.region !== 'cn'))
+      continue;
     reportedMethod ??= method;
     if (payment.available_for_session) availableMethods.add(method);
   }
-  const eligibleMethods = [...availableMethods].filter((method) =>
-    implementedMethods.includes(method),
-  );
-  const alipayAppIndex = eligibleMethods.indexOf('alipay_app');
-  if (alipayAppIndex > 0) {
-    eligibleMethods.splice(alipayAppIndex, 1);
-    eligibleMethods.unshift('alipay_app');
-  }
+  const implemented = [...availableMethods].filter((method) => implementedMethods.includes(method));
+  const eligibleMethods = [
+    ...implemented.filter((method) => cloudBillingMethodSurface(method) === 'native'),
+    ...implemented.filter((method) => cloudBillingMethodSurface(method) === 'web'),
+  ];
 
   let unavailableReason: CloudBillingUnavailableReason | undefined;
   if (

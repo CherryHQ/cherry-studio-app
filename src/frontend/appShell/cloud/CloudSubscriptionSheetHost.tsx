@@ -33,20 +33,9 @@ import {
 } from '@/shared/contracts/cloud';
 
 import { getNativeStoreBilling, type StoreProductInfo } from '../../../../modules/store-billing';
-import { type AlipayLaunchResult } from './alipayCheckoutController';
-import {
-  AlipayAwaitingReturnFooter,
-  AlipayCheckoutPanel,
-  AlipayQuoteFooter,
-  AlipayResumeFooter,
-} from './AlipayCheckoutPanel';
-import {
-  type AlipayReturnOutcome,
-  type AlipayReturnTracker,
-  createAlipayReturnTracker,
-} from './alipayReturnTracker';
 import {
   canShowCloudUpgradeEntries,
+  cloudBillingMethodSurface,
   type CloudBillingUnavailableReason,
   getPublicAppStorePlanProducts,
   getStoreProductMappings,
@@ -67,6 +56,24 @@ import {
 import { CloudStoreBillingBridge } from './CloudStoreBillingBridge';
 import { publishSubscriptionPage } from './CloudSubscriptionRoute';
 import { type CloudPlanSummary, selectCloudSubscriptionSummary } from './cloudSubscriptionSummary';
+import {
+  DomesticAwaitingReturnFooter,
+  DomesticCheckoutPanel,
+  DomesticQuoteFooter,
+  DomesticResumeFooter,
+} from './DomesticCheckoutPanel';
+import {
+  type DomesticCheckoutMethod,
+  type DomesticLaunchResult,
+  getDomesticCheckoutDriver,
+  isDomesticCheckoutMethod,
+  resolveDomesticBillingErrorKey,
+} from './domesticCheckoutRegistry';
+import {
+  createDomesticReturnTracker,
+  type DomesticReturnOutcome,
+  type DomesticReturnTracker,
+} from './domesticReturnTracker';
 import { isNativeStoreBillingAvailable } from './storeBillingClient';
 import type { SubscriptionH5StorePrice } from './subscriptionH5Bridge';
 import { resolveSubscriptionH5Url } from './subscriptionH5Config';
@@ -84,7 +91,7 @@ import {
   type SubscriptionSheetState,
   useSubscriptionSheetState,
 } from './subscriptionSheetStore';
-import { useAlipayCheckout } from './useAlipayCheckout';
+import { useDomesticCheckout } from './useDomesticCheckout';
 
 const UNAVAILABLE_NOTICE_KEYS = {
   loading: 'cloud.billing.verifyingMethods',
@@ -114,8 +121,8 @@ type AdoptedModelState = Readonly<{
   name: string;
 }>;
 
-function showAlipayReturnOutcomeFeedback(
-  outcome: AlipayReturnOutcome,
+function showDomesticReturnOutcomeFeedback(
+  outcome: DomesticReturnOutcome,
   {
     cloud,
     t,
@@ -140,7 +147,19 @@ function showAlipayReturnOutcomeFeedback(
       }
       break;
     case 'verification_pending':
-      toast.show({ label: t('cloud.alipay.confirmingTimeout') });
+      toast.show({ label: t(getDomesticCheckoutDriver(outcome.method).i18n.confirmingTimeout) });
+      break;
+    case 'closed':
+      toast.show({
+        label: t(billingErrorKey(outcome.code) ?? 'cloud.wechat.orderFailed'),
+        variant: 'danger',
+      });
+      break;
+    case 'review':
+      toast.show({ label: t('cloud.wechat.orderUnderReview') });
+      break;
+    case 'revoked':
+      toast.show({ label: t('cloud.wechat.orderRevoked') });
       break;
     case 'failed':
       toast.show({
@@ -152,33 +171,11 @@ function showAlipayReturnOutcomeFeedback(
 }
 
 function billingErrorKey(code: string | undefined) {
-  switch (code) {
-    case 'ALIPAY_LAUNCH_FAILED':
-      return 'cloud.billing.checkoutFailed';
-    case 'ALIPAY_QUOTE_EXPIRED':
-      return 'cloud.alipay.quoteExpired';
-    case 'ALIPAY_CONTACT_REQUIRED':
-      return 'cloud.alipay.contactRequired';
-    case 'ALIPAY_AGREEMENT_UNAVAILABLE':
-      return 'cloud.alipay.agreementsUnavailable';
-    case 'ALIPAY_PLAN_NOT_PURCHASABLE':
-      return 'cloud.alipay.planUnavailable';
-    case 'ALIPAY_PURCHASE_CONFLICT':
-    case 'ALIPAY_PURCHASE_NOT_CANCELLABLE':
-    case 'ALIPAY_PURCHASE_NOT_REFRESHABLE':
-    case 'ALIPAY_PURCHASE_CHANNEL_MISMATCH':
-      return 'cloud.alipay.pendingOrderConflict';
-    case 'ALIPAY_ACQUISITION_PAUSED':
-    case 'ALIPAY_CHANNEL_NOT_READY':
-    case 'ALIPAY_CHECKOUT_UNAVAILABLE':
-      return 'cloud.alipay.checkoutUnavailable';
-    default:
-      return storeBillingErrorKey(code);
-  }
+  return resolveDomesticBillingErrorKey(code) ?? storeBillingErrorKey(code);
 }
 
 export function CloudSubscriptionSheetHost() {
-  const [alipayReturnTracker] = useState(() => createAlipayReturnTracker());
+  const [domesticReturnTracker] = useState(() => createDomesticReturnTracker());
   const [adoptedModelState, setAdoptedModelState] = useState<AdoptedModelState>();
   const pendingExternalReturnRef = useRef<PendingExternalReturn | null>(null);
   const retryStoreProductsRef = useRef<() => void>(null);
@@ -187,14 +184,14 @@ export function CloudSubscriptionSheetHost() {
     <>
       <CloudSubscriptionLoginReturnObserver loginReturnRequestRef={loginReturnRequestRef} />
       <CloudSubscriptionBillingBridgeHost
-        alipayReturnTracker={alipayReturnTracker}
+        domesticReturnTracker={domesticReturnTracker}
         onDefaultModelAdopted={setAdoptedModelState}
         pendingExternalReturnRef={pendingExternalReturnRef}
         retryStoreProductsRef={retryStoreProductsRef}
       />
       <CloudSubscriptionSheetPresentation
         adoptedModelState={adoptedModelState}
-        alipayReturnTracker={alipayReturnTracker}
+        domesticReturnTracker={domesticReturnTracker}
         loginReturnRequestRef={loginReturnRequestRef}
         pendingExternalReturnRef={pendingExternalReturnRef}
         retryStoreProductsRef={retryStoreProductsRef}
@@ -276,12 +273,12 @@ function CloudSubscriptionLoginReturnObserver({
 }
 
 function CloudSubscriptionBillingBridgeHost({
-  alipayReturnTracker,
+  domesticReturnTracker,
   onDefaultModelAdopted,
   pendingExternalReturnRef,
   retryStoreProductsRef,
 }: {
-  alipayReturnTracker: AlipayReturnTracker;
+  domesticReturnTracker: DomesticReturnTracker;
   onDefaultModelAdopted: Dispatch<SetStateAction<AdoptedModelState | undefined>>;
   pendingExternalReturnRef: RefObject<PendingExternalReturn | null>;
   retryStoreProductsRef: RefObject<(() => void) | null>;
@@ -307,6 +304,9 @@ function CloudSubscriptionBillingBridgeHost({
     [cloud],
   );
   const { isEnterprise, isSignedIn } = account;
+  const isRestoring = account.isRestoringSession || account.isRestoringCommunitySession;
+  const isSubscribed = getActiveCloudEntitlements(state).length > 0;
+  const apiOrigin = state.apiOrigin;
   const { distributionChannel, storeChannel } = resolveCloudBillingResolution({
     platform: Platform.OS,
     distributionChannel: state.distributionChannel ?? null,
@@ -332,30 +332,57 @@ function CloudSubscriptionBillingBridgeHost({
       toast,
     };
     if (isEnterprise || !isSignedIn) pendingExternalReturnRef.current = null;
-    alipayReturnTracker.clearForScopeChange(
-      state.apiOrigin,
-      accountId,
-      isSignedIn && !isEnterprise,
-    );
+    domesticReturnTracker.clearForScopeChange(apiOrigin, accountId, isSignedIn && !isEnterprise, {
+      restoring: isRestoring,
+    });
   }, [
     accountId,
-    alipayReturnTracker,
+    apiOrigin,
     cloud,
     distributionChannel,
+    domesticReturnTracker,
     isEnterprise,
+    isRestoring,
     isSignedIn,
     pendingExternalReturnRef,
-    state.apiOrigin,
     t,
     toast,
   ]);
+
+  const checkRestoredReturn = useEffectEvent(() => {
+    if (!isSignedIn || isEnterprise || isRestoring || !apiOrigin || !accountId || isSubscribed) {
+      return;
+    }
+    const restored = domesticReturnTracker.restoreForScope({
+      apiOrigin,
+      accountId,
+      showPanel: getSubscriptionSheetState().open,
+    });
+    if (restored?.leftForeground) {
+      domesticReturnTracker.checkNow({
+        cloud,
+        onOutcome: (outcome) => {
+          const latest = foregroundContext.current;
+          showDomesticReturnOutcomeFeedback(outcome, {
+            cloud: latest.cloud,
+            t: latest.t,
+            toast: latest.toast,
+          });
+        },
+      });
+    }
+  });
+
+  useEffect(() => {
+    checkRestoredReturn();
+  }, [accountId, apiOrigin, isEnterprise, isRestoring, isSignedIn, isSubscribed]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (appState) => {
       if (appState !== 'active') {
         if (pendingExternalReturnRef.current)
           pendingExternalReturnRef.current.leftForeground = true;
-        alipayReturnTracker.markLeftForeground();
+        domesticReturnTracker.markLeftForeground();
         return;
       }
       const current = foregroundContext.current;
@@ -365,16 +392,16 @@ function CloudSubscriptionBillingBridgeHost({
         if (open) retryStoreProductsRef.current?.();
         return;
       }
-      const tracked = alipayReturnTracker.getSnapshot();
-      const checkedAlipayReturn = Boolean(
+      const tracked = domesticReturnTracker.getSnapshot();
+      const checkedDomesticReturn = Boolean(
         tracked?.leftForeground && tracked.accountId === current.accountId,
       );
-      if (checkedAlipayReturn) {
-        alipayReturnTracker.checkNow({
+      if (checkedDomesticReturn) {
+        domesticReturnTracker.checkNow({
           cloud: current.cloud,
           onOutcome: (outcome) => {
             const latest = foregroundContext.current;
-            showAlipayReturnOutcomeFeedback(outcome, {
+            showDomesticReturnOutcomeFeedback(outcome, {
               cloud: latest.cloud,
               t: latest.t,
               toast: latest.toast,
@@ -388,7 +415,7 @@ function CloudSubscriptionBillingBridgeHost({
         void refreshCloudBillingAccount(current.cloud).catch(() => {});
       }
       if (
-        !checkedAlipayReturn &&
+        !checkedDomesticReturn &&
         !hadExternalReturn &&
         (open || current.distributionChannel === 'production-google-play')
       ) {
@@ -398,9 +425,9 @@ function CloudSubscriptionBillingBridgeHost({
     });
     return () => {
       subscription.remove();
-      alipayReturnTracker.cancelActiveCheck();
+      domesticReturnTracker.cancelActiveCheck();
     };
-  }, [alipayReturnTracker, pendingExternalReturnRef, retryStoreProductsRef]);
+  }, [domesticReturnTracker, pendingExternalReturnRef, retryStoreProductsRef]);
 
   return (
     <CloudStoreBillingBridge
@@ -414,39 +441,39 @@ function CloudSubscriptionBillingBridgeHost({
 
 function CloudSubscriptionSheetPresentation({
   adoptedModelState,
-  alipayReturnTracker,
+  domesticReturnTracker,
   loginReturnRequestRef,
   pendingExternalReturnRef,
   retryStoreProductsRef,
 }: {
   adoptedModelState: AdoptedModelState | undefined;
-  alipayReturnTracker: AlipayReturnTracker;
+  domesticReturnTracker: DomesticReturnTracker;
   loginReturnRequestRef: RefObject<SubscriptionSheetRequest | null>;
   pendingExternalReturnRef: RefObject<PendingExternalReturn | null>;
   retryStoreProductsRef: RefObject<(() => void) | null>;
 }) {
   const sheet = useSubscriptionSheetState();
   const [cachedStoreProducts, setCachedStoreProducts] = useState<StoreProducts>();
-  const [inFlightAlipayLaunch, setInFlightAlipayLaunch] = useState<{
+  const [inFlightDomesticLaunch, setInFlightDomesticLaunch] = useState<{
     token: unknown;
     planId: string;
   }>();
   // Store actions can finish and report feedback after the sheet is dismissed.
   const billingAction = useAsyncAction<BillingAction>({ mode: 'drop' });
 
-  if (!sheet.open && !inFlightAlipayLaunch) return null;
+  if (!sheet.open && !inFlightDomesticLaunch) return null;
   return (
     <CloudSubscriptionSheetContent
       adoptedModelState={adoptedModelState}
-      alipayReturnTracker={alipayReturnTracker}
       billingAction={billingAction}
       cachedStoreProducts={cachedStoreProducts}
-      inFlightAlipayLaunch={inFlightAlipayLaunch}
+      domesticReturnTracker={domesticReturnTracker}
+      inFlightDomesticLaunch={inFlightDomesticLaunch}
       loginReturnRequestRef={loginReturnRequestRef}
       pendingExternalReturnRef={pendingExternalReturnRef}
       retryStoreProductsRef={retryStoreProductsRef}
       setCachedStoreProducts={setCachedStoreProducts}
-      setInFlightAlipayLaunch={setInFlightAlipayLaunch}
+      setInFlightDomesticLaunch={setInFlightDomesticLaunch}
       sheet={sheet}
     />
   );
@@ -454,27 +481,29 @@ function CloudSubscriptionSheetPresentation({
 
 function CloudSubscriptionSheetContent({
   adoptedModelState,
-  alipayReturnTracker,
-  inFlightAlipayLaunch,
+  domesticReturnTracker,
+  inFlightDomesticLaunch,
   loginReturnRequestRef,
   billingAction: { kind, run },
   cachedStoreProducts,
   pendingExternalReturnRef,
   retryStoreProductsRef,
   setCachedStoreProducts,
-  setInFlightAlipayLaunch,
+  setInFlightDomesticLaunch,
   sheet,
 }: {
   adoptedModelState: AdoptedModelState | undefined;
-  alipayReturnTracker: AlipayReturnTracker;
   billingAction: ReturnType<typeof useAsyncAction<BillingAction>>;
   cachedStoreProducts: StoreProducts | undefined;
-  inFlightAlipayLaunch: { token: unknown; planId: string } | undefined;
+  domesticReturnTracker: DomesticReturnTracker;
+  inFlightDomesticLaunch: { token: unknown; planId: string } | undefined;
   loginReturnRequestRef: RefObject<SubscriptionSheetRequest | null>;
   pendingExternalReturnRef: RefObject<PendingExternalReturn | null>;
   retryStoreProductsRef: RefObject<(() => void) | null>;
   setCachedStoreProducts: Dispatch<SetStateAction<StoreProducts | undefined>>;
-  setInFlightAlipayLaunch: Dispatch<SetStateAction<{ token: unknown; planId: string } | undefined>>;
+  setInFlightDomesticLaunch: Dispatch<
+    SetStateAction<{ token: unknown; planId: string } | undefined>
+  >;
   sheet: SubscriptionSheetState;
 }) {
   const { cloud, state: cloudState } = useCloud();
@@ -492,6 +521,10 @@ function CloudSubscriptionSheetContent({
   const [selectedPlanState, setSelectedPlanState] = useState<{
     request: typeof sheet.request;
     id: string;
+  }>();
+  const [selectedDomesticMethodState, setSelectedDomesticMethodState] = useState<{
+    request: typeof sheet.request;
+    method: DomesticCheckoutMethod;
   }>();
   const [sessionState, setSessionState] = useState<{
     request: typeof sheet.request;
@@ -558,37 +591,58 @@ function CloudSubscriptionSheetContent({
       : undefined;
 
   const { distributionChannel, primaryMethod, secondaryMethods, storeChannel } = resolution;
-  const supportsAlipay =
+  const supportsDomesticNativePay =
     distributionChannel === 'production-apk' ||
     distributionChannel === 'production-domestic-stores';
-  const alipayOrigin =
-    supportsAlipay && isSignedIn && !isEnterprise ? cloudState.apiOrigin : undefined;
-  const hasAlipayAction = primaryMethod === 'alipay_app' || secondaryMethods.includes('alipay_app');
-  const canStartAlipay = Boolean(
-    alipayOrigin &&
-    accountId &&
-    hasAlipayAction &&
-    !cloudState.accountIssue &&
-    cloud.getAlipayQuote &&
-    cloud.createAlipayPurchase,
+  const supportsAlipay = supportsDomesticNativePay;
+  const domesticOrigin =
+    supportsDomesticNativePay && isSignedIn && !isEnterprise ? cloudState.apiOrigin : undefined;
+  const availableBillingMethods = new Set([primaryMethod, ...secondaryMethods]);
+  const canStartDomesticMethod = (method: DomesticCheckoutMethod) => {
+    const driver = getDomesticCheckoutDriver(method);
+    return Boolean(
+      domesticOrigin &&
+      accountId &&
+      availableBillingMethods.has(method) &&
+      driver.isAvailable(Platform.OS) &&
+      !cloudState.accountIssue &&
+      driver.canStart(cloud),
+    );
+  };
+  const availableDomesticMethods = [primaryMethod, ...secondaryMethods].filter(
+    (method): method is DomesticCheckoutMethod =>
+      isDomesticCheckoutMethod(method) && canStartDomesticMethod(method),
   );
+  const requestedDomesticMethod =
+    selectedDomesticMethodState?.request === sheet.request
+      ? selectedDomesticMethodState.method
+      : undefined;
+  const selectedDomesticMethod =
+    requestedDomesticMethod && availableDomesticMethods.includes(requestedDomesticMethod)
+      ? requestedDomesticMethod
+      : availableDomesticMethods[0];
+  const effectivePrimaryMethod =
+    availableDomesticMethods.length > 0 && selectedDomesticMethod
+      ? selectedDomesticMethod
+      : primaryMethod;
 
-  const canCheckAlipayReturn = Boolean(
-    alipayOrigin &&
-    accountId &&
-    !cloudState.accountIssue &&
-    (cloud.checkAlipayPurchase || cloud.getAlipayPurchase),
-  );
+  const canCheckDomesticReturn = (method: DomesticCheckoutMethod) =>
+    Boolean(
+      domesticOrigin &&
+      accountId &&
+      !cloudState.accountIssue &&
+      getDomesticCheckoutDriver(method).canCheckReturn(cloud),
+    );
   const trackedReturn = useSyncExternalStore(
-    alipayReturnTracker.subscribe,
-    alipayReturnTracker.getSnapshot,
-    alipayReturnTracker.getSnapshot,
+    domesticReturnTracker.subscribe,
+    domesticReturnTracker.getSnapshot,
+    domesticReturnTracker.getSnapshot,
   );
   const activeTrackedReturn =
     !summary.isSubscribed &&
     trackedReturn &&
     trackedReturn.panelVisible &&
-    trackedReturn.apiOrigin === alipayOrigin &&
+    trackedReturn.apiOrigin === domesticOrigin &&
     trackedReturn.accountId === accountId
       ? trackedReturn
       : undefined;
@@ -601,11 +655,15 @@ function CloudSubscriptionSheetContent({
   const dismissedLaunchTokenRef = useRef<unknown>(undefined);
   const [dismissedLaunchToken, setDismissedLaunchToken] = useState<unknown>(undefined);
 
-  function handleAlipayResult(result: AlipayLaunchResult) {
-    if (dismissedLaunchTokenRef.current !== undefined || !getSubscriptionSheetState().open) {
+  function handleDomesticResult(method: DomesticCheckoutMethod, result: DomesticLaunchResult) {
+    const driver = getDomesticCheckoutDriver(method);
+    if (
+      driver.keepPendingOnPanelHide &&
+      (dismissedLaunchTokenRef.current !== undefined || !getSubscriptionSheetState().open)
+    ) {
       dismissedLaunchTokenRef.current = undefined;
       setDismissedLaunchToken(undefined);
-      alipay.dismiss();
+      domesticCheckout.dismiss();
     }
     switch (result.status) {
       case 'paid':
@@ -617,16 +675,22 @@ function CloudSubscriptionSheetContent({
           haptics.success();
           toast.show({ label: t('cloud.billing.restoredActive'), variant: 'success' });
         } else if (result.reason === 'payment_verification_pending') {
-          toast.show({ label: t('cloud.alipay.confirmingTimeout') });
+          toast.show({ label: t(driver.i18n.confirmingTimeout) });
         } else {
           toast.show({ label: t('cloud.billing.restoreFailed'), variant: 'danger' });
         }
         break;
       case 'quote_expired':
-        toast.show({ label: t('cloud.alipay.quoteExpired') });
+        toast.show({ label: t(driver.i18n.quoteExpired) });
         break;
       case 'alipay_not_installed':
-        toast.show({ label: t('cloud.alipay.appUnavailable'), variant: 'danger' });
+      case 'wechat_not_installed':
+        toast.show({ label: t(driver.i18n.appUnavailable), variant: 'danger' });
+        break;
+      case 'cancelled':
+        if (driver.i18n.paymentCancelled) {
+          toast.show({ label: t(driver.i18n.paymentCancelled) });
+        }
         break;
       case 'failed':
         toast.show({
@@ -637,60 +701,69 @@ function CloudSubscriptionSheetContent({
     }
   }
 
-  const alipay = useAlipayCheckout({
+  const domesticCheckout = useDomesticCheckout({
     cloud,
-    apiOrigin: alipayOrigin,
+    apiOrigin: domesticOrigin,
     accountId,
-    planId: inFlightAlipayLaunch?.planId ?? selectedPlan?.id,
-    sheetOpen: sheet.open || Boolean(inFlightAlipayLaunch),
-    canStart: canStartAlipay,
-    markReturnPending: (purchase, selection) => {
-      if (!alipayOrigin || !accountId) return undefined;
-      const token = alipayReturnTracker.markLaunched({
-        apiOrigin: alipayOrigin,
+    planId: inFlightDomesticLaunch?.planId ?? selectedPlan?.id,
+    sheetOpen: sheet.open || Boolean(inFlightDomesticLaunch),
+    canStartMethod: canStartDomesticMethod,
+    markReturnPending: (method, purchase, selection) => {
+      if (!domesticOrigin || !accountId) return undefined;
+      const token = domesticReturnTracker.markLaunched({
+        method,
+        apiOrigin: domesticOrigin,
         accountId,
         planId: selection.planId,
         planTitle: selection.planTitle,
         purchase,
       });
-      activeLaunchTokenRef.current = token;
-      setInFlightAlipayLaunch({ token, planId: selection.planId });
+      if (getDomesticCheckoutDriver(method).keepPendingOnPanelHide) {
+        activeLaunchTokenRef.current = token;
+        setInFlightDomesticLaunch({ token, planId: selection.planId });
+      }
       return token;
     },
     clearReturnPending: (token) => {
       if (token === undefined || activeLaunchTokenRef.current === token) {
         activeLaunchTokenRef.current = undefined;
-        setInFlightAlipayLaunch((current) =>
+        setInFlightDomesticLaunch((current) =>
           token === undefined || current?.token === token ? undefined : current,
         );
       }
-      alipayReturnTracker.clearLaunch(token);
+      domesticReturnTracker.clearLaunch(token);
     },
-    onResult: handleAlipayResult,
+    onSdkReturned: () => {
+      domesticReturnTracker.checkNow({
+        cloud,
+        onOutcome: (outcome) => showDomesticReturnOutcomeFeedback(outcome, { cloud, t, toast }),
+      });
+    },
+    onResult: handleDomesticResult,
   });
-  if (!alipay.busy && dismissedLaunchToken !== undefined) {
+  if (!domesticCheckout.busy && dismissedLaunchToken !== undefined) {
     setDismissedLaunchToken(undefined);
   }
   useLayoutEffect(() => {
-    if (!alipay.busy) {
+    if (!domesticCheckout.busy) {
       activeLaunchTokenRef.current = undefined;
       dismissedLaunchTokenRef.current = undefined;
     }
   });
   useEffect(() => {
-    if (alipay.busy || !inFlightAlipayLaunch) return;
+    if (domesticCheckout.busy || !inFlightDomesticLaunch) return;
     let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) {
-        setInFlightAlipayLaunch((current) =>
-          current?.token === inFlightAlipayLaunch.token ? undefined : current,
+        setInFlightDomesticLaunch((current) =>
+          current?.token === inFlightDomesticLaunch.token ? undefined : current,
         );
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [alipay.busy, inFlightAlipayLaunch, setInFlightAlipayLaunch]);
+  }, [domesticCheckout.busy, inFlightDomesticLaunch, setInFlightDomesticLaunch]);
   const mappings = storeChannel ? getStoreProductMappings(billingState, storeChannel) : [];
   const guestAppStorePlans =
     !isSignedIn && storeChannel === 'app_store'
@@ -700,9 +773,9 @@ function CloudSubscriptionSheetContent({
   const webManageUrl =
     supportsAlipay &&
     !storeChannel &&
-    alipayOrigin &&
+    domesticOrigin &&
     resolution.unavailableReason !== 'invalid_channel'
-      ? `${alipayOrigin}/account`
+      ? `${domesticOrigin}/account`
       : undefined;
   const effectiveManageUrl = resolution.manageUrl ?? webManageUrl;
   const requiresSignIn =
@@ -712,6 +785,7 @@ function CloudSubscriptionSheetContent({
   const awaitingReturnView = activeTrackedReturn
     ? {
         type: 'awaiting_return' as const,
+        method: activeTrackedReturn.method,
         purchase: activeTrackedReturn.purchase,
         selection: {
           planId: activeTrackedReturn.planId,
@@ -720,27 +794,27 @@ function CloudSubscriptionSheetContent({
         phase: activeTrackedReturn.phase,
       }
     : undefined;
-  const isLaunchDismissed = Boolean(dismissedLaunchToken !== undefined && alipay.busy);
-  const isBackgroundCheckingAlipay = Boolean(
+  const isLaunchDismissed = Boolean(dismissedLaunchToken !== undefined && domesticCheckout.busy);
+  const isBackgroundCheckingDomestic = Boolean(
     trackedReturn &&
     !trackedReturn.panelVisible &&
-    trackedReturn.apiOrigin === alipayOrigin &&
+    trackedReturn.apiOrigin === domesticOrigin &&
     trackedReturn.accountId === accountId &&
     trackedReturn.phase === 'checking',
   );
-  const alipayView =
+  const domesticView =
     isSignedIn && !requiresSignIn && !summary.isSubscribed
       ? activeTrackedReturn?.phase === 'checking'
         ? awaitingReturnView
         : isLaunchDismissed
           ? undefined
-          : (alipay.view ?? awaitingReturnView)
+          : (domesticCheckout.view ?? awaitingReturnView)
       : undefined;
-  const hasAlipayView = Boolean(alipayView);
+  const hasDomesticView = Boolean(domesticView);
   const isCheckoutActiveRef = useRef(false);
   useLayoutEffect(() => {
-    isCheckoutActiveRef.current = hasAlipayView;
-  }, [hasAlipayView]);
+    isCheckoutActiveRef.current = hasDomesticView;
+  }, [hasDomesticView]);
   const billingWaiting =
     isSignedIn && (billingState?.phase === 'idle' || billingState?.phase === 'loading');
   const billingSettled =
@@ -785,6 +859,27 @@ function CloudSubscriptionSheetContent({
       if (isSignedIn) void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
     }
   }, [cloud, hideUpgradeSheet, isEnterprise, isSignedIn, sheet.open]);
+
+  const checkRestoredSheetReturn = useEffectEvent(() => {
+    if (!sheet.open || !domesticOrigin || !accountId || isEnterprise || summary.isSubscribed) {
+      return;
+    }
+    const restored = domesticReturnTracker.restoreForScope({
+      apiOrigin: domesticOrigin,
+      accountId,
+      showPanel: true,
+    });
+    if (restored?.leftForeground) {
+      domesticReturnTracker.checkNow({
+        cloud,
+        onOutcome: (outcome) => showDomesticReturnOutcomeFeedback(outcome, { cloud, t, toast }),
+      });
+    }
+  });
+
+  useEffect(() => {
+    checkRestoredSheetReturn();
+  }, [accountId, domesticOrigin, isEnterprise, sheet.open, summary.isSubscribed]);
 
   const finishSyncing = useEffectEvent(
     (outcome: 'enterprise' | 'signed_out' | 'error' | 'ready') => {
@@ -1033,35 +1128,47 @@ function CloudSubscriptionSheetContent({
     }
   }
 
-  function beginAlipay(plan?: CloudPlanSummary) {
-    if (!plan || kind || isCheckoutActiveRef.current || alipay.busy || isBackgroundCheckingAlipay) {
+  function beginDomesticCheckout(method: DomesticCheckoutMethod, plan?: CloudPlanSummary) {
+    if (
+      !plan ||
+      kind ||
+      isCheckoutActiveRef.current ||
+      domesticCheckout.busy ||
+      isBackgroundCheckingDomestic
+    ) {
       return;
     }
-    activeLaunchTokenRef.current = undefined;
-    dismissedLaunchTokenRef.current = undefined;
-    setDismissedLaunchToken(undefined);
-    alipayReturnTracker.clearIdlePanel();
-    alipay.begin({ planId: plan.id, planTitle: plan.display_name });
+    if (getDomesticCheckoutDriver(method).keepPendingOnPanelHide) {
+      activeLaunchTokenRef.current = undefined;
+      dismissedLaunchTokenRef.current = undefined;
+      setDismissedLaunchToken(undefined);
+    }
+    domesticReturnTracker.clearIdlePanel();
+    domesticCheckout.begin(method, { planId: plan.id, planTitle: plan.display_name });
   }
 
-  function dismissAlipayPanel() {
+  function dismissDomesticPanel() {
     isCheckoutActiveRef.current = false;
-    const tracked = alipayReturnTracker.getSnapshot();
-    const hasTrackedReturn = Boolean(
-      tracked &&
-      tracked.apiOrigin === alipayOrigin &&
-      tracked.accountId === accountId &&
-      (tracked.phase === 'waiting' || tracked.phase === 'checking'),
-    );
+    const tracked = domesticReturnTracker.getSnapshot();
     const inFlightLaunchToken = activeLaunchTokenRef.current;
     if (inFlightLaunchToken !== undefined) {
       dismissedLaunchTokenRef.current = inFlightLaunchToken;
       setDismissedLaunchToken(inFlightLaunchToken);
-      alipayReturnTracker.hidePanel({ keepPending: true });
+      domesticReturnTracker.hidePanel({ keepPending: true });
       return;
     }
-    alipay.dismiss();
-    alipayReturnTracker.hidePanel({ keepPending: hasTrackedReturn });
+    const keepPending = Boolean(
+      tracked &&
+      tracked.apiOrigin === domesticOrigin &&
+      tracked.accountId === accountId &&
+      getDomesticCheckoutDriver(tracked.method).keepPendingOnPanelHide &&
+      (tracked.phase === 'waiting' ||
+        tracked.phase === 'checking' ||
+        (getDomesticCheckoutDriver(tracked.method).persistPendingReturn &&
+          tracked.phase === 'pending')),
+    );
+    domesticCheckout.dismiss();
+    domesticReturnTracker.hidePanel({ keepPending });
   }
 
   function runIfCheckoutActive(action: () => void) {
@@ -1069,10 +1176,10 @@ function CloudSubscriptionSheetContent({
     action();
   }
 
-  function checkTrackedAlipayReturn() {
-    alipayReturnTracker.checkNow({
+  function checkTrackedDomesticReturn() {
+    domesticReturnTracker.checkNow({
       cloud,
-      onOutcome: (outcome) => showAlipayReturnOutcomeFeedback(outcome, { cloud, t, toast }),
+      onOutcome: (outcome) => showDomesticReturnOutcomeFeedback(outcome, { cloud, t, toast }),
     });
   }
 
@@ -1123,8 +1230,8 @@ function CloudSubscriptionSheetContent({
       ? formatStoreBillingPeriod(storeProduct.billingPeriod, storeProduct.displayPrice, t)
       : undefined;
     const checkoutScopeKey =
-      isSignedIn && !requiresSignIn && alipayOrigin && accountId
-        ? JSON.stringify([alipayOrigin, accountId])
+      isSignedIn && !requiresSignIn && domesticOrigin && accountId
+        ? JSON.stringify([domesticOrigin, accountId])
         : undefined;
     const sharedActions = {
       checkoutScopeKey,
@@ -1132,7 +1239,7 @@ function CloudSubscriptionSheetContent({
       storeChannel,
       isPrimaryBusy:
         kind === 'submitting' ||
-        isBackgroundCheckingAlipay ||
+        isBackgroundCheckingDomestic ||
         isLaunchDismissed ||
         effectiveAuthFlow === 'signing_in',
       isRestoreBusy: kind === 'restoring',
@@ -1187,56 +1294,68 @@ function CloudSubscriptionSheetContent({
     }
 
     let checkoutPanel: SubscriptionSheetActionProps['checkoutPanel'];
-    if (alipayView) {
+    if (domesticView) {
+      const driver = getDomesticCheckoutDriver(domesticView.method);
+      const canStartMethod = canStartDomesticMethod(domesticView.method);
+      const canCheckMethod = canCheckDomesticReturn(domesticView.method);
       const price =
-        alipayView.type !== 'loading'
-          ? summary.availablePaidPlans.find((item) => item.id === alipayView.selection.planId)
+        domesticView.type !== 'loading'
+          ? summary.availablePaidPlans.find((item) => item.id === domesticView.selection.planId)
               ?.subscription_price
           : undefined;
       const intervalLabel = price
         ? formatSubscriptionPrice(price, i18n.resolvedLanguage ?? i18n.language, t).intervalLabel
         : undefined;
+      const clearPendingLaunch = () => {
+        if (driver.keepPendingOnPanelHide) {
+          activeLaunchTokenRef.current = undefined;
+          dismissedLaunchTokenRef.current = undefined;
+          setDismissedLaunchToken(undefined);
+        }
+      };
       const footer =
-        alipayView.type === 'quote' ? (
-          <AlipayQuoteFooter
-            busy={alipay.busy}
-            canConfirm={canStartAlipay && !summary.isSubscribed}
+        domesticView.type === 'quote' ? (
+          <DomesticQuoteFooter
+            busy={domesticCheckout.busy}
+            canConfirm={canStartMethod && !summary.isSubscribed}
+            method={domesticView.method}
             onConfirm={(accepted) =>
               runIfCheckoutActive(() => {
-                activeLaunchTokenRef.current = undefined;
-                alipay.submit(accepted);
+                if (driver.keepPendingOnPanelHide) activeLaunchTokenRef.current = undefined;
+                domesticCheckout.submit(accepted);
               })
             }
-            quote={alipayView.quote}
+            quote={domesticView.quote}
           />
-        ) : alipayView.type === 'resume' ? (
-          <AlipayResumeFooter
-            busy={alipay.busy}
-            canConfirm={canStartAlipay && !summary.isSubscribed}
+        ) : domesticView.type === 'resume' ? (
+          <DomesticResumeFooter
+            busy={domesticCheckout.busy}
+            canConfirm={canStartMethod && !summary.isSubscribed}
+            method={domesticView.method}
             onConfirm={() =>
               runIfCheckoutActive(() => {
-                activeLaunchTokenRef.current = undefined;
-                alipay.submit(true);
+                if (driver.keepPendingOnPanelHide) activeLaunchTokenRef.current = undefined;
+                domesticCheckout.submit(true);
               })
             }
           />
-        ) : alipayView.type === 'awaiting_return' && activeTrackedReturn ? (
-          <AlipayAwaitingReturnFooter
-            busy={activeTrackedReturn.phase === 'checking' || alipay.busy}
-            canConfirm={canCheckAlipayReturn && !summary.isSubscribed}
-            onCheckStatus={() => runIfCheckoutActive(checkTrackedAlipayReturn)}
-            onReopenAlipay={
-              canStartAlipay &&
+        ) : domesticView.type === 'awaiting_return' && activeTrackedReturn ? (
+          <DomesticAwaitingReturnFooter
+            busy={activeTrackedReturn.phase === 'checking' || domesticCheckout.busy}
+            canConfirm={canCheckMethod && !summary.isSubscribed}
+            method={domesticView.method}
+            onCheckStatus={() => runIfCheckoutActive(checkTrackedDomesticReturn)}
+            onReopenApp={
+              canStartMethod &&
               !activeTrackedReturn.verificationPending &&
-              activeTrackedReturn.purchase.status === 'awaiting_payment'
+              driver.isAwaitingPayment(activeTrackedReturn.purchase)
                 ? () =>
                     runIfCheckoutActive(() => {
-                      activeLaunchTokenRef.current = undefined;
-                      dismissedLaunchTokenRef.current = undefined;
-                      setDismissedLaunchToken(undefined);
-                      alipay.reopen({
+                      clearPendingLaunch();
+                      domesticCheckout.reopen({
+                        method: domesticView.method,
                         purchase: activeTrackedReturn.purchase,
-                        selection: alipayView.selection,
+                        selection: domesticView.selection,
                       });
                     })
                 : undefined
@@ -1244,9 +1363,9 @@ function CloudSubscriptionSheetContent({
           />
         ) : undefined;
       checkoutPanel = {
-        title: t('cloud.billing.channelAlipayApp'),
-        onDismiss: dismissAlipayPanel,
-        body: <AlipayCheckoutPanel intervalLabel={intervalLabel} view={alipayView} />,
+        title: t(driver.channelLabelKey),
+        onDismiss: dismissDomesticPanel,
+        body: <DomesticCheckoutPanel intervalLabel={intervalLabel} view={domesticView} />,
         footer,
       };
     }
@@ -1274,19 +1393,32 @@ function CloudSubscriptionSheetContent({
       };
     }
 
-    const isAndroidCnAlipayCheckout =
+    const pendingAlipayResumeMethod: 'alipay_app' | 'alipay_web' | undefined =
       Platform.OS === 'android' &&
-      supportsAlipay &&
+      supportsDomesticNativePay &&
       !storeChannel &&
       resolution.region === 'cn' &&
-      (primaryMethod === 'alipay_app' || primaryMethod === 'alipay_web');
-    const hasPendingPurchase = Boolean(
-      isAndroidCnAlipayCheckout && !cloudState.accountIssue && plan?.pending_purchase_id,
-    );
+      !cloudState.accountIssue &&
+      plan?.pending_purchase_id
+        ? canStartDomesticMethod('alipay_app')
+          ? 'alipay_app'
+          : availableBillingMethods.has('alipay_web')
+            ? 'alipay_web'
+            : undefined
+        : undefined;
+    const planMethod = pendingAlipayResumeMethod ?? effectivePrimaryMethod;
+    const planSurface = planMethod ? cloudBillingMethodSurface(planMethod) : primarySurface;
+    const hasPendingPurchase = Boolean(pendingAlipayResumeMethod);
     const planUnavailable =
-      primarySurface === 'web' && plan?.purchase_available === false && !hasPendingPurchase;
+      planSurface === 'web' && plan?.purchase_available === false && !hasPendingPurchase;
+    const supportsPlanIntroOffer =
+      Platform.OS === 'android' &&
+      supportsDomesticNativePay &&
+      !storeChannel &&
+      resolution.region === 'cn' &&
+      (planMethod === 'alipay_app' || planMethod === 'alipay_web');
     const introOffer =
-      isAndroidCnAlipayCheckout &&
+      supportsPlanIntroOffer &&
       !cloudState.accountIssue &&
       !hasPendingPurchase &&
       plan?.purchase_available !== false
@@ -1308,7 +1440,7 @@ function CloudSubscriptionSheetContent({
       Boolean(cloudState.accountIssue) ||
       planUnavailable ||
       !plan ||
-      (primaryMethod === 'alipay_app' && !canStartAlipay) ||
+      (isDomesticCheckoutMethod(planMethod) && !canStartDomesticMethod(planMethod)) ||
       (isStorePurchase && !storeProduct);
     let unavailableNotice: string | undefined;
     if (cloudState.accountIssue === 'account_disabled') {
@@ -1333,13 +1465,20 @@ function CloudSubscriptionSheetContent({
       supportsAlipay &&
       !isBillingLoading &&
       !hasPendingPurchase &&
-      primarySurface === 'native' &&
+      planSurface === 'native' &&
       hasSecondaryWebCheckoutMethod &&
       !cloudState.accountIssue &&
       cloud.createWebCheckout &&
       plan &&
       plan.purchase_available !== false
         ? plan.id
+        : undefined;
+    const domesticPaymentOptions =
+      !hasPendingPurchase && availableDomesticMethods.length > 0
+        ? availableDomesticMethods.map((method) => ({
+            id: method,
+            label: t(getDomesticCheckoutDriver(method).channelLabelKey),
+          }))
         : undefined;
     const canResumePendingOrder = hasPendingPurchase && !isPrimaryDisabled;
     const primaryCtaLabel = canRetryStoreProducts
@@ -1352,8 +1491,8 @@ function CloudSubscriptionSheetContent({
     const legalFootnote = storeChannel
       ? t('cloud.billing.managePlatformNote')
       : canResumePendingOrder
-        ? primaryMethod === 'alipay_app'
-          ? t('cloud.alipay.resumeNotice')
+        ? planMethod === 'alipay_app'
+          ? t(getDomesticCheckoutDriver(planMethod).i18n.resumeNotice)
           : undefined
         : !isBillingLoading && formattedIntroOffer
           ? formattedIntroOffer.renewalFootnote
@@ -1361,6 +1500,12 @@ function CloudSubscriptionSheetContent({
     return {
       ...sharedActions,
       ...(checkoutPanel && { checkoutPanel }),
+      ...(domesticPaymentOptions && {
+        paymentMethods: domesticPaymentOptions,
+        selectedPaymentMethod: selectedDomesticMethod,
+        onSelectPaymentMethod: (method) =>
+          setSelectedDomesticMethodState({ request: sheet.request, method }),
+      }),
       canRetryStoreProducts,
       canResumePendingOrder,
       offerBadge: !isBillingLoading ? formattedIntroOffer?.badgeLabel : undefined,
@@ -1388,18 +1533,24 @@ function CloudSubscriptionSheetContent({
         ? retryStoreProducts
         : isPrimaryDisabled
           ? undefined
-          : primaryMethod === 'alipay_app'
-            ? () => beginAlipay(plan)
-            : () => {
+          : planMethod === 'alipay_web'
+            ? () => {
                 void runBillingAction('submitting', () =>
-                  createCheckoutAdapter().startPurchase({
-                    planId: plan?.id,
-                    resolution,
-                    billingState,
-                    storeProduct,
-                  }),
+                  createCheckoutAdapter().startWebCheckout({ planId: plan.id }),
                 );
-              },
+              }
+            : isDomesticCheckoutMethod(planMethod)
+              ? () => beginDomesticCheckout(planMethod, plan)
+              : () => {
+                  void runBillingAction('submitting', () =>
+                    createCheckoutAdapter().startPurchase({
+                      planId: plan?.id,
+                      resolution,
+                      billingState,
+                      storeProduct,
+                    }),
+                  );
+                },
     };
   }
 
@@ -1441,8 +1592,14 @@ function CloudSubscriptionSheetContent({
   });
   useLayoutEffect(() => () => publishSubscriptionPage(undefined), []);
   useLayoutEffect(
-    () => () => alipayReturnTracker.hidePanel({ keepPending: true }),
-    [alipayReturnTracker, sheet.request],
+    () => () => {
+      const tracked = domesticReturnTracker.getSnapshot();
+      const keepPending = Boolean(
+        tracked && getDomesticCheckoutDriver(tracked.method).keepPendingOnPanelHide,
+      );
+      domesticReturnTracker.hidePanel({ keepPending });
+    },
+    [domesticReturnTracker, sheet.request],
   );
 
   return null;

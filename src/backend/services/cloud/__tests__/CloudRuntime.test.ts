@@ -2982,6 +2982,197 @@ test('emits redacted schema diagnostics when Alipay quote or purchase payloads f
   }
 });
 
+const wechatPath = '/api/v1/account/billing/wechat';
+const wechatPurchase = {
+  id: 'wx-purchase/id',
+  plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  status: 'pending',
+  trade_type: 'APP',
+  amount_fen: 4990,
+  first_cycle_amount_fen: 4990,
+  recurring_amount_fen: 6900,
+  offer_type: 'introductory',
+  quote_version: 'wx-quote-1',
+  agreement_url: 'https://example.test/legal/wechat-auto-renew',
+  app_pay: {
+    appid: 'wx123',
+    partnerid: 'mch456',
+    prepayid: 'prepay789',
+    package: 'Sign=WXPay',
+    noncestr: 'nonce',
+    timestamp: '1734150000',
+    sign: 'sig',
+  },
+};
+const wechatQuote = {
+  revision: 3,
+  plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  amount_fen: 4990,
+  first_cycle_amount_fen: 4990,
+  recurring_amount_fen: 6900,
+  quote_version: 'wx-quote-1',
+  offer_type: 'introductory',
+  agreement_url: 'https://example.test/legal/wechat-auto-renew',
+};
+const wechatInput = {
+  planId: 'plus',
+  revision: 3,
+  amountFen: 4990,
+  quoteVersion: 'wx-quote-1',
+  offerType: 'introductory',
+  agreementUrl: 'https://example.test/legal/wechat-auto-renew',
+} as const;
+
+test('signs WeChat quote and purchase routes with redacted diagnostic paths', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+    mockGet.mockResolvedValueOnce(wechatQuote);
+    await expect(
+      runtime.getWechatQuote('plan a/+', 'C087CBBC-6D64-422B-9CF3-52089D3C1D0B'),
+    ).resolves.toMatchObject(wechatQuote);
+    expect(mockGet).toHaveBeenLastCalledWith(
+      'account-a',
+      `${wechatPath}/quote?plan_id=plan+a%2F%2B`,
+      service.apiOrigin,
+      { logPath: `${wechatPath}/quote` },
+    );
+
+    mockPostJson.mockResolvedValueOnce(wechatPurchase);
+    await expect(runtime.createWechatPurchase(wechatInput)).resolves.toMatchObject(wechatPurchase);
+    expect(mockPostJson).toHaveBeenCalledWith(
+      `${wechatPath}/purchases`,
+      {
+        plan_id: 'plus',
+        revision: 3,
+        amount_fen: 4990,
+        offer_type: 'introductory',
+        quote_version: 'wx-quote-1',
+        agreement_url: 'https://example.test/legal/wechat-auto-renew',
+      },
+      { logPath: `${wechatPath}/purchases` },
+    );
+
+    mockGet.mockResolvedValueOnce(wechatPurchase);
+    await expect(runtime.getWechatPurchase(wechatPurchase.id)).resolves.toMatchObject(
+      wechatPurchase,
+    );
+    expect(mockGet).toHaveBeenLastCalledWith(
+      'account-a',
+      `${wechatPath}/purchases/wx-purchase%2Fid`,
+      service.apiOrigin,
+      { logPath: `${wechatPath}/purchases/[purchase-id]` },
+    );
+
+    mockPostEmpty.mockResolvedValueOnce(wechatPurchase);
+    await runtime.checkWechatPurchase(wechatPurchase.id);
+    expect(mockPostEmpty).toHaveBeenCalledWith(
+      'account-a',
+      `${wechatPath}/purchases/wx-purchase%2Fid/check`,
+      service.apiOrigin,
+      { logPath: `${wechatPath}/purchases/[purchase-id]/check` },
+    );
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('refreshes Cloud on paid WeChat purchase results and handles WeChat 401/404 side effects', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+    await runtime.refreshBillingMethods();
+    const paid = { ...wechatPurchase, status: 'paid' };
+    const refreshProvider = jest.spyOn(runtime, 'refreshProvider').mockResolvedValue(undefined);
+    mockPostJson.mockResolvedValueOnce(paid);
+    mockPostEmpty.mockResolvedValueOnce(paid);
+    await runtime.createWechatPurchase(wechatInput);
+    await runtime.checkWechatPurchase('wx-purchase');
+    expect(refreshProvider).toHaveBeenCalledTimes(2);
+
+    const refreshMethods = jest
+      .spyOn(runtime, 'refreshBillingMethods')
+      .mockResolvedValue(undefined);
+    const refresh = jest.spyOn(runtime, 'refresh').mockResolvedValue(undefined);
+
+    for (const [status, code] of [
+      [404, 'WECHAT_CHECKOUT_UNAVAILABLE'],
+      [404, 'WECHAT_PLAN_NOT_PURCHASABLE'],
+      [401, 'REAUTH_REQUIRED'],
+    ] as const) {
+      const decoded = decodeCloudControlPlaneError({
+        data: { error: { code } },
+        headers: {},
+        status,
+      });
+      const error = new HttpError(decoded?.message ?? 'Cloud request failed', {
+        status,
+        ...decoded,
+        kind: 'http',
+      });
+      mockGet.mockRejectedValueOnce(error);
+      await expect(runtime.getWechatQuote('plus')).rejects.toBe(error);
+    }
+
+    expect(refreshMethods).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(runtime.getState()).toMatchObject({
+      accountIssue: 'reauth_required',
+      billing: { phase: 'error', code: 'REAUTH_REQUIRED' },
+    });
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('emits redacted schema diagnostics when WeChat quote or purchase payloads fail validation', async () => {
+  const logs: LogRecord[] = [];
+  const uninstall = installLogWriter((record) => logs.push(record));
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+
+    mockGet.mockResolvedValueOnce({ unexpected: 'secret-wechat-quote' });
+    await expect(runtime.getWechatQuote('plus')).rejects.toThrow();
+    const quoteLog = logs.at(-1);
+    expect(quoteLog).toBeDefined();
+    expect(projectDiagnosticLog(quoteLog!)).toMatchObject({
+      message: 'WeChat Pay checkout failed',
+      module: 'CloudRuntime',
+      facts: {
+        serviceName: 'CloudRuntime',
+        operation: 'wechat.quote',
+        phase: 'parse_response',
+        reasonCode: 'invalid_response_schema',
+      },
+    });
+    expect(JSON.stringify(projectDiagnosticLog(quoteLog!))).not.toContain('secret-wechat-quote');
+
+    mockPostJson.mockResolvedValueOnce({ id: 'secret-wechat-purchase' });
+    await expect(runtime.createWechatPurchase(wechatInput)).rejects.toThrow();
+    const purchaseLog = logs.at(-1);
+    expect(purchaseLog).toBeDefined();
+    expect(projectDiagnosticLog(purchaseLog!)).toMatchObject({
+      message: 'WeChat Pay checkout failed',
+      module: 'CloudRuntime',
+      facts: {
+        serviceName: 'CloudRuntime',
+        operation: 'wechat.purchase',
+        phase: 'parse_response',
+        reasonCode: 'invalid_response_schema',
+      },
+    });
+    expect(JSON.stringify(projectDiagnosticLog(purchaseLog!))).not.toContain(
+      'secret-wechat-purchase',
+    );
+  } finally {
+    uninstall();
+    await runtime._doStop();
+  }
+});
+
 describe('auto model policy', () => {
   function enabledAutoPolicy(overrides: Record<string, unknown> = {}) {
     return {

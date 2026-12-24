@@ -46,6 +46,7 @@
           "@cherrystudio/ui",
           "@cherrystudio/universal",
           "@cherrystudio/voice-input",
+          "@cherrystudio/wechat-pay",
           "app-update",
           "backup-storage",
           "relay-socket",

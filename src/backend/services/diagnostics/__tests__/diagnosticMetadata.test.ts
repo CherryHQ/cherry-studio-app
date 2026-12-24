@@ -905,6 +905,44 @@ test('retains Alipay checkout diagnostic facts through persistence and export wh
   );
 });
 
+test('retains WeChat Pay checkout diagnostic facts through persistence and export while dropping payment secrets', () => {
+  const persisted = projectDiagnosticLog(
+    createLogRecord('warn', 'WeChat Pay checkout failed', 'WechatCheckout', {}, [
+      {
+        serviceName: 'WechatCheckout',
+        operation: 'wechat.launch',
+        phase: 'invoke_sdk',
+        reasonCode: 'sdk_failed',
+        code: 'WECHAT_LAUNCH_FAILED',
+        outcome: 'err_neg_1',
+        status: 200,
+        requestId: 'req-wechat-1',
+        app_pay: { prepayid: 'secret-prepay', sign: 'secret-sign' },
+        prepayid: 'secret-prepay',
+        sign: 'secret-sign',
+        id: 'secret-wechat-purchase',
+      },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    serviceName: 'WechatCheckout',
+    operation: 'wechat.launch',
+    phase: 'invoke_sdk',
+    reasonCode: 'sdk_failed',
+    code: 'WECHAT_LAUNCH_FAILED',
+    'error.code': 'WECHAT_LAUNCH_FAILED',
+    outcome: 'err_neg_1',
+    status: 200,
+    'http.status_code': 200,
+    requestId: 'req-wechat-1',
+  });
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toEqual(persisted);
+  expect(JSON.stringify(exported)).not.toMatch(
+    /secret-prepay|secret-sign|secret-wechat-purchase|app_pay|prepayid|"id"/,
+  );
+});
+
 test.each([
   ['APK installation package validation failed', 'apk.install', 'incompatiblePackage'],
   ['APK update transfer failed', 'apk.download', 'verification'],
