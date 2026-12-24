@@ -10,8 +10,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
-type AgentInstructionsSectionProps = {
-  entry: 'preview' | 'button';
+type AgentInstructionsFieldProps = {
   onBlur: () => void;
   onChangeText: (value: string) => void;
   value: string;
@@ -23,7 +22,9 @@ export function AgentInstructionsSection({
   onBlur,
   onChangeText,
   value,
-}: AgentInstructionsSectionProps) {
+}: AgentInstructionsFieldProps & {
+  entry: 'preview' | 'button';
+}) {
   const { t } = useTranslation();
   const [isPresented, setIsPresented] = useState(false);
   const open = () => {
@@ -87,7 +88,7 @@ function AgentInstructionsSheet({
   onChangeText,
   onClosed,
   value,
-}: AgentInstructionsSectionProps & {
+}: AgentInstructionsFieldProps & {
   onClosed: () => void;
 }) {
   const { t } = useTranslation();
