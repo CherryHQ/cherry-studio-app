@@ -3937,7 +3937,7 @@ test('suppresses WeChat Pay on Google Play even if the server lists wechat_app',
   jest.mocked(getNativeWechatPay).mockReturnValue({
     apiVersion: 1,
     isWechatInstalled: jest.fn(),
-    pay: jest.fn(),
+    launchMiniProgram: jest.fn(),
   });
   mockSnapshot = {
     ...mockSnapshot,

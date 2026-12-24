@@ -496,7 +496,11 @@ test('extracts public App Store product candidates and matches the first store p
 });
 
 test('allows WeChat Pay only on Android non-Play cn channels when native WechatPay is present', () => {
-  const nativeWechat = { apiVersion: 1, isWechatInstalled: jest.fn(), pay: jest.fn() };
+  const nativeWechat = {
+    apiVersion: 1,
+    isWechatInstalled: jest.fn(),
+    launchMiniProgram: jest.fn(),
+  };
   jest.mocked(getNativeWechatPay).mockReturnValue(nativeWechat);
 
   for (const distributionChannel of ['production-apk', 'production-domestic-stores'] as const) {

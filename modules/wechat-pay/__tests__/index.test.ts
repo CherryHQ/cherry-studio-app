@@ -7,7 +7,7 @@ jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 const native = {
   apiVersion: 1,
   isWechatInstalled: jest.fn(),
-  pay: jest.fn(),
+  launchMiniProgram: jest.fn(),
 };
 
 test('uses the complete versioned WechatPay contract', () => {
