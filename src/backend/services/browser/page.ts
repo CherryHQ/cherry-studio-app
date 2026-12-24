@@ -53,7 +53,7 @@ export const pageResult = z.discriminatedUnion('kind', [
       )
       .max(64),
   }),
-  z.object({ kind: z.enum(['changed', 'manual', 'stale', 'busy']) }),
+  z.object({ kind: z.enum(['changed', 'login', 'manual', 'stale', 'busy']) }),
 ]);
 
 /**
@@ -77,11 +77,17 @@ export function pageScript(
       return box.height>0 && box.width>0 && box.bottom>0 && box.top<innerHeight &&
         box.left<innerWidth && box.right>0 && getComputedStyle(el).visibility==='visible';
     };
-    const privateFieldsVisible = () => [...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[autocomplete^=cc-]')].some(visible);
-    if (privateFieldsVisible()) return {kind:'manual'};
+    const actionRequired = () => {
+      const has = selector => [...document.querySelectorAll(selector)].some(visible);
+      if (has('input[type=password],input[autocomplete~=username i],input[autocomplete~=one-time-code i]')) return {kind:'login'};
+      if (has('input[autocomplete^=cc- i]')) return {kind:'manual'};
+    };
+    const blocked = actionRequired();
+    if (blocked) return blocked;
     if(command.action==='scroll'){
       window.scrollBy({top:innerHeight*(command.direction==='up'?-0.8:0.8),behavior:'instant'});
-      if(privateFieldsVisible())return {kind:'manual'};
+      const afterScroll = actionRequired();
+      if (afterScroll) return afterScroll;
     }
     const label = el => (el.getAttribute('aria-label')||el.placeholder||el.innerText||el.title||'').trim().slice(0,120);
     const nodes=[];

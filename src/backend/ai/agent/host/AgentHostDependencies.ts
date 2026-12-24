@@ -193,7 +193,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   readonly onSessionDeleted: NonNullable<MobileAgentHostPorts['onSessionDeleted']> = async (
     sessionId,
   ) => {
-    await Promise.all([this.ssh?.forgetSession(sessionId), this.browser?.forgetSession(sessionId)]);
+    await Promise.all([this.ssh?.forgetSession(sessionId), this.browser?.closeSession(sessionId)]);
   };
   readonly onTurnFinished = (sessionId: string, turnId: string) =>
     this.browser?.finish(sessionId, turnId);

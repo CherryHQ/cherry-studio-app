@@ -1,8 +1,6 @@
 import { loggerService } from '@logger';
 import { randomUUID } from 'expo-crypto';
-import * as SecureStore from 'expo-secure-store';
 import { AppState } from 'react-native';
-import * as z from 'zod';
 
 import {
   AppStatePolicy,
@@ -18,18 +16,22 @@ import type {
   BrowserStep,
   BrowserViewport,
 } from '@/shared/contracts/browser';
-import { profileScopedName } from '@/shared/data/activeProfile';
+import { getActiveProfile } from '@/shared/data/activeProfile';
 
 import { getBrowserDriver, type BrowserDriver } from './native';
 import { browserUrl, pageResult, pageScript, type BrowserAction } from './page';
 
 const logger = loggerService.withContext('BrowserRuntime');
-const profiles = z.record(z.string(), z.uuid());
-const storageKey = (session: string) => profileScopedName('web-profiles.' + session);
+// Native stores require a UUID. Enterprise profiles already have one. Reserve a stable
+// identifier for the local profile without creating a second registry.
+function browserProfile() {
+  const { id } = getActiveProfile();
+  return id === 'local' ? 'f902a89b-9727-42d0-9fb7-16cedb00b1fe' : id;
+}
+
 type Scope = { sessionId: string; turnId: string; signal: AbortSignal };
 type Task = {
   state: BrowserActivity;
-  profile: string;
   epoch: number;
   revision?: string;
   handbackViewport?: BrowserViewport;
@@ -38,15 +40,12 @@ type Task = {
   lifetime: AbortController;
 };
 
-async function savedProfiles(session: string) {
-  return profiles.parse(JSON.parse((await SecureStore.getItemAsync(storageKey(session))) ?? '{}'));
-}
-
 /** Task identity is the live turn. A durable transcript never owns a live tab or permission. */
 @Injectable('BrowserRuntime')
 @ServicePhase(Phase.PostReady)
 @AppStatePolicy('foreground-only')
 export class BrowserRuntime extends BaseService implements BrowserModule {
+  private clearing = false;
   private readonly tasks = new Map<string, Task>();
   private readonly stopped = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
@@ -106,15 +105,9 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
   ) {
     const task = this.tasks.get(session);
     if (!task || task.state.turnId !== turn) return;
-    if (action === 'stop' || action === 'forget') {
+    if (action === 'stop') {
       this.stopped.set(session, turn);
       await this.close(session);
-      if (action === 'forget' && task.state.remembered) {
-        await task.driver.forget(task.profile);
-        const saved = await savedProfiles(session);
-        delete saved[task.state.site];
-        await SecureStore.setItemAsync(storageKey(session), JSON.stringify(saved));
-      }
       return;
     }
     const epoch = ++task.epoch;
@@ -134,14 +127,22 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     if (this.tasks.get(session)?.state.turnId === turn) void this.close(session);
   }
 
-  async forgetSession(session: string) {
+  async closeSession(session: string) {
     this.stopped.delete(session);
     await this.close(session);
+  }
+
+  async clearData() {
+    if (this.tasks.size || this.clearing) return 'busy' as const;
     const driver = getBrowserDriver();
-    if (!driver) return;
-    const saved = await savedProfiles(session);
-    for (const profile of Object.values(saved)) await driver.forget(profile);
-    if (Object.keys(saved).length) await SecureStore.deleteItemAsync(storageKey(session));
+    if (!driver) throw new Error('Browser not installed.');
+    this.clearing = true;
+    try {
+      await driver.clearData(browserProfile());
+      return 'cleared' as const;
+    } finally {
+      this.clearing = false;
+    }
   }
 
   private async close(session: string) {
@@ -225,7 +226,8 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     }
   }
 
-  async open(scope: Scope, address: string, remember: boolean) {
+  async open(scope: Scope, address: string) {
+    if (this.clearing) throw new Error('Clearing browser data.');
     this.validate(scope);
     const url = browserUrl(address);
     const { sessionId, turnId } = scope;
@@ -236,7 +238,6 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
       task = {
         driver,
         lifetime: new AbortController(),
-        profile: randomUUID(),
         epoch: 0,
         busy: false,
         state: {
@@ -246,31 +247,20 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
           site: url.origin,
           tabId: '',
           tabIds: [],
-          remembered: remember,
           history: [],
         },
       };
       this.tasks.set(sessionId, task);
     }
-    if (task.state.site !== url.origin || task.state.remembered !== remember)
-      throw new Error('Keep the approved site and storage mode for this turn.');
+    if (task.state.site !== url.origin) throw new Error('Keep the approved site for this turn.');
     if (task.state.tabIds.length >= 4)
       throw new Error('Four tabs are already open. Switch to an existing tab.');
     return this.run(scope, 'open', async (current, check) => {
       const first = !current.state.tabIds.length;
       const id = randomUUID();
       try {
-        if (first && remember) {
-          const saved = await savedProfiles(sessionId);
-          check();
-          current.profile = saved[url.origin] ?? current.profile;
-          await SecureStore.setItemAsync(
-            storageKey(sessionId),
-            JSON.stringify({ ...saved, [url.origin]: current.profile }),
-          );
-        }
         check();
-        await current.driver.open(id, url.href, current.profile, remember);
+        await current.driver.open(id, url.href, browserProfile());
         check();
       } catch (error) {
         await current.driver.close(id).catch(() => {});
@@ -295,22 +285,36 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
   }
 
   private async interact(scope: Scope, task: Task, command: BrowserAction, check: () => void) {
+    let login = false;
     if (command.action !== 'handover') {
       const result = await this.inspect(task, command, check);
       check();
-      if (result.kind !== 'manual') return result;
+      login = result.kind === 'login';
+      if (!login && result.kind !== 'manual') return result;
     }
-    this.interrupt(task, 'waiting');
-    // The old guard was revoked at takeover. Read under the new grant only, and
-    // never reuse pre-handoff content or start a second handover for a private page.
-    const afterHandback = await this.ready(scope, task);
-    afterHandback();
-    this.recordStep(task, 'read');
-    const page = await this.inspect(task, { action: 'read' }, afterHandback, task.handbackViewport);
-    afterHandback();
-    if (page.kind !== 'page') throw new Error('No shareable page after handback.');
-    this.recordStep(task, 'answering');
-    return { ...page, handover: 'completed' as const };
+    // A sign-in can have multiple steps. Every additional read requires another explicit
+    // handback. Never reuse the previous page or infer that authentication succeeded.
+    for (;;) {
+      if (login) this.recordStep(task, 'login');
+      this.interrupt(task, 'waiting');
+      const afterHandback = await this.ready(scope, task);
+      afterHandback();
+      this.recordStep(task, 'read');
+      const page = await this.inspect(
+        task,
+        { action: 'read' },
+        afterHandback,
+        task.handbackViewport,
+      );
+      afterHandback();
+      if (page.kind === 'login') {
+        login = true;
+        continue;
+      }
+      if (page.kind !== 'page') throw new Error('No shareable page after handback.');
+      this.recordStep(task, 'answering');
+      return { ...page, handover: login ? ('login' as const) : ('completed' as const) };
+    }
   }
 
   private async inspect(

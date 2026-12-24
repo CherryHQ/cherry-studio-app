@@ -2,16 +2,17 @@ import { runInNewContext } from 'node:vm';
 
 import { AppState } from 'react-native';
 
+import { getActiveProfile, LOCAL_PROFILE } from '@/shared/data/activeProfile';
+
 import { BrowserRuntime } from '../BrowserRuntime';
 import { getBrowserDriver } from '../native';
 import { browserAction, pageScript } from '../page';
 
 jest.mock('../native', () => ({ getBrowserDriver: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => require('node:crypto').randomUUID() }));
-jest.mock('expo-secure-store', () => ({
-  getItemAsync: jest.fn(),
-  setItemAsync: jest.fn(),
-  deleteItemAsync: jest.fn(),
+jest.mock('@/shared/data/activeProfile', () => ({
+  ...jest.requireActual('@/shared/data/activeProfile'),
+  getActiveProfile: jest.fn(),
 }));
 
 const site = 'https://example.org';
@@ -25,12 +26,13 @@ const page = JSON.stringify({
   revision: 'wrong',
 });
 function fixture() {
+  jest.mocked(getActiveProfile).mockReturnValue(LOCAL_PROFILE);
   Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
   const driver = {
     open: jest.fn().mockResolvedValue(undefined),
     manual: jest.fn().mockResolvedValue(undefined),
     close: jest.fn().mockResolvedValue(undefined),
-    forget: jest.fn(),
+    clearData: jest.fn().mockResolvedValue(undefined),
     evaluate: jest.fn().mockResolvedValue(page),
     capture: jest.fn(),
   };
@@ -39,7 +41,7 @@ function fixture() {
   return {
     runtime,
     driver,
-    open: () => runtime.open(scope, site, false),
+    open: () => runtime.open(scope, site),
     use: (action: 'read' | 'handover') => runtime.use(scope, { action }),
     control: (action: 'take' | 'stop' | 'resume' | 'pause') =>
       runtime.control('session', 'turn', action),
@@ -54,8 +56,80 @@ test.each([
   'file:///tmp/x',
 ])('rejects %s before mounting', async (address) => {
   const { runtime, driver } = fixture();
-  await expect(runtime.open(scope, address, false)).rejects.toThrow();
+  await expect(runtime.open(scope, address)).rejects.toThrow();
   expect(driver.open).not.toHaveBeenCalled();
+});
+
+test('a new chat and a new runtime reuse the app store without inheriting a live tab or grant', async () => {
+  const { runtime, driver, open } = fixture();
+  await open();
+  const [tab, , store] = driver.open.mock.calls[0];
+  await runtime.closeSession(scope.sessionId);
+  expect(driver.close).toHaveBeenCalledWith(tab);
+  expect(driver.clearData).not.toHaveBeenCalled();
+  const next = new BrowserRuntime();
+  await next.open({ ...scope, sessionId: 'next' }, site);
+  expect(driver.open.mock.calls[1][0]).not.toBe(tab);
+  expect(driver.open.mock.calls[1][2]).toBe(store);
+  expect(next.activity(scope.sessionId)).toBeNull();
+  await expect(next.open({ ...scope, sessionId: 'next' }, 'https://example.net')).rejects.toThrow(
+    'approved site',
+  );
+  const id = 'abdcf191-e304-4fcd-b9d2-a5d88c6b1bc4';
+  jest.mocked(getActiveProfile).mockReturnValue({
+    id,
+    address: 'https://example.org',
+    identity: { deployment: 'company', subject: 'me', authentication: 'password' },
+  });
+  await new BrowserRuntime().open(scope, site);
+  expect(driver.open.mock.calls[2][2]).toBe(id);
+  expect(id).not.toBe(store);
+});
+
+test('only explicit clearing of an idle profile removes data and blocks concurrent opens', async () => {
+  const { runtime, driver, open, control } = fixture();
+  await open();
+  await expect(runtime.clearData()).resolves.toBe('busy');
+  await control('stop');
+  expect(driver.clearData).not.toHaveBeenCalled();
+  let finish!: () => void;
+  driver.clearData.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const pending = runtime.clearData();
+  expect(driver.clearData).toHaveBeenCalledWith(driver.open.mock.calls[0][2]);
+  await expect(runtime.clearData()).resolves.toBe('busy');
+  await expect(runtime.open({ ...scope, turnId: 'later' }, site)).rejects.toThrow('Clearing');
+  finish();
+  await expect(pending).resolves.toBe('cleared');
+  driver.clearData.mockRejectedValueOnce(new Error('failed'));
+  await expect(runtime.clearData()).rejects.toThrow('failed');
+  await runtime.open({ ...scope, turnId: 'later' }, site);
+});
+
+test('sign-in never reads the other origin and waits for an explicit return at each private step', async () => {
+  const { runtime, driver, open, control } = fixture();
+  driver.evaluate
+    .mockResolvedValueOnce('{"kind":"login"}')
+    .mockResolvedValueOnce('{"kind":"login"}');
+  const pending = open();
+  await flush();
+  expect(runtime.activity('session')).toMatchObject({ control: 'waiting', step: 'login' });
+  await control('take');
+  driver.manual.mockRejectedValueOnce(new Error('identity provider'));
+  await expect(control('resume')).rejects.toThrow('identity provider');
+  expect(runtime.activity('session')?.control).toBe('user');
+  expect(driver.evaluate).toHaveBeenCalledTimes(1);
+  await control('resume');
+  await flush();
+  expect(runtime.activity('session')).toMatchObject({ control: 'waiting', step: 'login' });
+  expect(driver.evaluate).toHaveBeenCalledTimes(2);
+  await control('take');
+  await control('resume');
+  await expect(pending).resolves.toMatchObject({ handover: 'login', text: 'Example' });
+  expect(driver.evaluate).toHaveBeenCalledTimes(3);
 });
 
 test('a stopped turn cannot reopen the page, and stale settlement cannot close a later turn', async () => {
@@ -63,7 +137,7 @@ test('a stopped turn cannot reopen the page, and stale settlement cannot close a
   await open();
   await control('stop');
   await expect(open()).rejects.toThrow('stopped');
-  await runtime.open({ ...scope, turnId: 'another' }, site, false);
+  await runtime.open({ ...scope, turnId: 'another' }, site);
   runtime.finish('session', 'turn');
   expect(runtime.activity('session')?.turnId).toBe('another');
   expect(driver.close).toHaveBeenCalledTimes(1);
@@ -101,7 +175,7 @@ test('handover waits without polling or page access and stop releases the waiter
   expect(runtime.activity('session')).toBeNull();
 });
 
-test('shares only the task profile, switches back without reloading, and refuses stale actions', async () => {
+test('shares the browser store across tabs, switches back without reloading, and refuses stale actions', async () => {
   const { runtime, driver, open } = fixture();
   await open();
   await open();
@@ -194,6 +268,38 @@ test('a still-private page cannot send content or loop back to another handover'
   expect(driver.evaluate).toHaveBeenCalledTimes(3);
 });
 
+test.each([
+  ['password', 'login'],
+  ['one-time-code', 'login'],
+  ['cc-', 'manual'],
+])('protects visible %s fields before reading any page text', (field, kind) => {
+  const result = runInNewContext(pageScript(site, { action: 'read' }, 'rev'), {
+    document: {
+      body: {},
+      querySelectorAll: (selector: string) =>
+        selector.includes(field)
+          ? [
+              {
+                getBoundingClientRect: () => ({
+                  height: 20,
+                  width: 30,
+                  top: 5,
+                  bottom: 25,
+                  left: 5,
+                  right: 35,
+                }),
+              },
+            ]
+          : [],
+    },
+    location: { origin: site },
+    innerHeight: 300,
+    innerWidth: 300,
+    getComputedStyle: () => ({ visibility: 'visible' }),
+  });
+  expect(result).toEqual({ kind });
+});
+
 test.each([false, true])(
   'scroll reads the new viewport in one script and guards sensitive content (%s)',
   (sensitive) => {
@@ -243,7 +349,7 @@ test.each([false, true])(
     expect(scrollBy).toHaveBeenCalledTimes(1);
     expect(scrollBy).toHaveBeenCalledWith({ top: 480, behavior: 'instant' });
     if (sensitive) {
-      expect(result).toEqual({ kind: 'manual' });
+      expect(result).toEqual({ kind: 'login' });
       expect(nextNode).not.toHaveBeenCalled();
     } else {
       expect(result).toMatchObject({ kind: 'page', text: 'New', revision: 'after' });
@@ -277,7 +383,7 @@ test('handback clips overflowing text and covered links without renumbering visi
       document: {
         body: {},
         title: 'Article',
-        querySelectorAll: (selector: string) => (selector.includes('password') ? [] : buttons),
+        querySelectorAll: (selector: string) => (selector.startsWith('input[') ? [] : buttons),
         createTreeWalker: () => ({ nextNode: jest.fn().mockReturnValueOnce(node) }),
         createRange: () => ({
           setStart: (_: unknown, i: number) => {
