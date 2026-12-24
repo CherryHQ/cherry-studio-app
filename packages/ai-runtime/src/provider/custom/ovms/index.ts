@@ -7,7 +7,7 @@ import type { FetchFunction } from '@ai-sdk/provider-utils';
 import { withoutTrailingSlash } from '@ai-sdk/provider-utils';
 
 import { createImageGenerationModel } from '../imageGenerationModel';
-import { createOvmsTransport, DEFAULT_OVMS_BASE_URL } from './ovmsTransport';
+import { createOvmsTransport, DEFAULT_OVMS_BASE_URL } from './transport';
 
 export const OVMS_PROVIDER_NAME = 'ovms' as const;
 
@@ -33,7 +33,7 @@ export interface OvmsProvider extends ProviderV3 {
 
 /**
  * Unified OVMS provider — chat, embedding, and image off one `ProviderV3`,
- * mirroring `newapi-provider.ts`. OVMS is a local OpenVINO Model Server with
+ * mirroring `newapi/index.ts`. OVMS is a local OpenVINO Model Server with
  * NO auth, so headers carry only what the caller passes (no `Authorization`).
  * Chat/embedding hit `settings.baseURL`; the image model keeps its bespoke
  * single-shot behavior via `createImageGenerationModel + createOvmsTransport`

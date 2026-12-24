@@ -1,7 +1,7 @@
 import type { ImageModelV3, ImageModelV3CallOptions } from '@ai-sdk/provider';
 import type { ImageGenerationMode } from '@cherrystudio/universal/data/types/model';
 
-import { createAbortError } from './transportUtils';
+import { createAbortError } from '../transportUtils';
 
 /**
  * Per-model transport routing — which endpoint to POST, whether to poll, and

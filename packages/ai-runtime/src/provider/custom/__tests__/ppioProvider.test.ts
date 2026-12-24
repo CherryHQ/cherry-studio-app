@@ -27,7 +27,7 @@ vi.mock('@ai-sdk/openai-compatible', () => ({
   },
 }));
 
-vi.mock('../ppio/ppioTransport', () => ({
+vi.mock('../ppio/transport', () => ({
   createPpioTransport: (settings: { apiKey: string; baseURL?: string }) => {
     TransportCtor(settings);
     return { submit: vi.fn(), poll: vi.fn() };
@@ -35,7 +35,7 @@ vi.mock('../ppio/ppioTransport', () => ({
   DEFAULT_PPIO_BASE_URL: 'https://api.ppio.com',
 }));
 
-import { createPpioProvider } from '../ppio/ppioProvider';
+import { createPpioProvider } from '../ppio';
 
 describe('createPpioProvider', () => {
   afterEach(() => {

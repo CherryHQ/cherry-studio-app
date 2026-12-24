@@ -27,40 +27,25 @@ import {
 import type { OllamaProviderSettings } from 'ollama-ai-provider-v2';
 import { createVoyage, type VoyageProviderSettings } from 'voyage-ai-provider';
 
-import { type AihubmixProviderSettings, createAihubmix } from './custom/aihubmix/aihubmixProvider';
-import {
-  createDashScopeProvider,
-  type DashScopeProviderSettings,
-} from './custom/dashscope/dashscopeProvider';
-import { createDmxapiProvider, type DmxapiProviderSettings } from './custom/dmxapi/dmxapiProvider';
-import { createGatewayWithImageModel } from './custom/gateway/gatewayProvider';
-import {
-  createMinimaxProvider,
-  type MinimaxProviderSettings,
-} from './custom/minimax/minimaxProvider';
-import {
-  createModelscopeProvider,
-  type ModelscopeProviderSettings,
-} from './custom/modelscope/modelscopeProvider';
+import { type AihubmixProviderSettings, createAihubmix } from '../custom/aihubmix';
+import { createDashScopeProvider, type DashScopeProviderSettings } from '../custom/dashscope';
+import { createDmxapiProvider, type DmxapiProviderSettings } from '../custom/dmxapi';
+import { createGatewayWithImageModel } from '../custom/gateway';
+import { createMinimaxProvider, type MinimaxProviderSettings } from '../custom/minimax';
+import { createModelscopeProvider, type ModelscopeProviderSettings } from '../custom/modelscope';
 import {
   createMoonshotProvider,
   type MoonshotProvider,
   type MoonshotProviderSettings,
-} from './custom/moonshotProvider';
-import { createNewApi, type NewApiProviderSettings } from './custom/newapiProvider';
-import { createOllamaWithImageModel } from './custom/ollama/ollamaProvider';
-import { createOvmsProvider, type OvmsProviderSettings } from './custom/ovms/ovmsProvider';
-import { createPpioProvider, type PpioProviderSettings } from './custom/ppio/ppioProvider';
-import {
-  createSiliconProvider,
-  type SiliconProviderSettings,
-} from './custom/silicon/siliconProvider';
-import {
-  createTokenhubProvider,
-  type TokenhubProviderSettings,
-} from './custom/tokenhub/tokenhub-provider';
-import { createZhipuProvider, type ZhipuProviderSettings } from './custom/zhipuProvider';
-import { resolveVertexImageModel } from './vertex';
+} from '../custom/moonshot';
+import { createNewApi, type NewApiProviderSettings } from '../custom/newapi';
+import { createOllamaWithImageModel } from '../custom/ollama';
+import { createOvmsProvider, type OvmsProviderSettings } from '../custom/ovms';
+import { createPpioProvider, type PpioProviderSettings } from '../custom/ppio';
+import { createSiliconProvider, type SiliconProviderSettings } from '../custom/silicon';
+import { createTokenhubProvider, type TokenhubProviderSettings } from '../custom/tokenhub';
+import { createZhipuProvider, type ZhipuProviderSettings } from '../custom/zhipu';
+import { resolveVertexImageModel } from '../vertex';
 
 type GoogleVertexSettings = GoogleVertexProviderSettings & { accessToken?: string };
 

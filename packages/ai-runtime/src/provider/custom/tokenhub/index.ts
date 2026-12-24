@@ -4,7 +4,7 @@ import type { FetchFunction } from '@ai-sdk/provider-utils';
 import { withoutTrailingApiVersion } from '../../../utils/provider';
 import { createCompatibleTextModels } from '../createCompatibleProvider';
 import { createImageGenerationModel, type ImageGenerationTransport } from '../imageGenerationModel';
-import { createTokenhubTransport } from './tokenhub-transport';
+import { createTokenhubTransport } from './transport';
 
 export const TOKENHUB_PROVIDER_NAME = 'tokenhub' as const;
 

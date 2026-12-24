@@ -17,11 +17,7 @@ import { OpenAICompatibleImageModel } from '@ai-sdk/openai-compatible';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { type FetchFunction, loadApiKey } from '@ai-sdk/provider-utils';
 
-import {
-  createGatewayModels,
-  gatewayEndpointUrl,
-  type GatewayProvider,
-} from './gateway/gatewayModels';
+import { createGatewayModels, gatewayEndpointUrl, type GatewayProvider } from '../gateway/models';
 
 export const NEWAPI_PROVIDER_NAME = 'newapi' as const;
 

@@ -7,7 +7,7 @@ import {
 } from 'ollama-ai-provider-v2';
 
 import { createImageGenerationModel } from '../imageGenerationModel';
-import { createOllamaTransport } from './ollamaTransport';
+import { createOllamaTransport } from './transport';
 
 export const OLLAMA_PROVIDER_NAME = 'ollama' as const;
 
@@ -19,7 +19,7 @@ const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434/api';
  * Ollama's own image models (`x/z-image-turbo`, `x/flux2-klein`, …) generate
  * through the same `/api/generate` endpoint as text completion, wired here via
  * the single-shot `createImageGenerationModel + createOllamaTransport` pair
- * (mirrors `ovmsProvider.ts`, the other local-runtime image model).
+ * (mirrors `ovms/index.ts`, the other local-runtime image model).
  */
 export function createOllamaWithImageModel(settings: OllamaProviderSettings = {}): OllamaProvider {
   const provider = createOllama(settings);

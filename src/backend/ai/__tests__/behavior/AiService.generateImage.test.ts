@@ -2,6 +2,10 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { APICallError, type ImageModelV3CallOptions, type ProviderV3 } from '@ai-sdk/provider';
 import { ProviderExtension, extensionRegistry } from '@cherrystudio/ai-core/provider';
+import {
+  createImageGenerationModel,
+  createModelscopeTransport,
+} from '@cherrystudio/ai-runtime/provider';
 import { createCherryIn } from '@cherrystudio/ai-sdk-provider';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import { MockImageModelV3, MockProviderV3 } from 'ai/test';
@@ -13,8 +17,6 @@ import * as providerConfig from '@/backend/ai/generation/providerConfig';
 import type { RecordAiInvocationInput } from '@/backend/data/services/aiUsageRecord';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 
-import { createImageGenerationModel } from '../../../../../packages/ai-runtime/src/provider/custom/imageGenerationModel';
-import { createModelscopeTransport } from '../../../../../packages/ai-runtime/src/provider/custom/modelscope/modelscopeTransport';
 import { projectContractValue, projectImageCall } from '../_harness/contracts';
 import { installMockProvider } from '../_harness/mockProvider';
 import { createContractFixture } from '../_harness/services';

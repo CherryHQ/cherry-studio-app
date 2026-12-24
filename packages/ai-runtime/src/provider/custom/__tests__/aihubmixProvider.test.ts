@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createAihubmix } from '../aihubmix/aihubmixProvider';
+import { createAihubmix } from '../aihubmix';
 
 describe('createAihubmix', () => {
   const provider = createAihubmix({ apiKey: 'sk-test' });

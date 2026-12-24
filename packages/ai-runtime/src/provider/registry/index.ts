@@ -1,6 +1,6 @@
 import { extensionRegistry } from '@cherrystudio/ai-core/provider';
 
-import { extensions } from './extensions';
+import { extensions } from './definitions';
 
 export function registerProviderExtensions(): void {
   for (const extension of extensions) {

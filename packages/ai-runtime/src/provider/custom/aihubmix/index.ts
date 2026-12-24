@@ -13,16 +13,9 @@ import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { type FetchFunction, loadApiKey, withoutTrailingSlash } from '@ai-sdk/provider-utils';
 import { ENDPOINT_TYPE, type EndpointType } from '@cherrystudio/universal/data/types/model';
 
-import {
-  createGatewayModels,
-  gatewayEndpointUrl,
-  type GatewayProvider,
-} from '../gateway/gatewayModels';
-import {
-  createAihubmixImageModel,
-  type CreateAihubmixImageModelOptions,
-} from './aihubmixImageModel';
-import { resolveAihubmixChatFamily } from './aihubmixRouting';
+import { createGatewayModels, gatewayEndpointUrl, type GatewayProvider } from '../gateway/models';
+import { createAihubmixImageModel, type CreateAihubmixImageModelOptions } from './imageModel';
+import { resolveAihubmixChatFamily } from './routing';
 
 export const AIHUBMIX_PROVIDER_NAME = 'aihubmix' as const;
 const APP_CODE_HEADER = { 'APP-Code': 'MLTG2087' };

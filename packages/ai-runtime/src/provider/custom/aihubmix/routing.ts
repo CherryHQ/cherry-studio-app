@@ -4,7 +4,7 @@
  * AiHubMix is a multi-backend gateway: one registered provider that dispatches a chat model to one
  * of four AI SDK model classes by its raw API id prefix. This module owns that dispatch rule so both
  * consumers derive from the same function and can never drift:
- *   - the runtime factory (`createChatModel` in `aihubmixProvider.ts`) picks the model class, and
+ *   - the runtime factory (`createChatModel` in `aihubmix/index.ts`) picks the model class, and
  *   - request-time endpoint resolution (`resolveGatewayEndpointType` → `resolveEffectiveEndpoint`)
  *     picks the wire endpoint, which drives the reasoning-options namespace/dialect + feature gates.
  *

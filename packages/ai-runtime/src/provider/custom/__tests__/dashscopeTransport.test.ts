@@ -1,8 +1,8 @@
 import { generateImage } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { buildDashScopeTransport, createDashScopeProvider } from '../dashscope/dashscopeProvider';
-import { isDashScopeImageDescriptorSupported } from '../dashscope/dashscopeTransport';
+import { buildDashScopeTransport, createDashScopeProvider } from '../dashscope';
+import { isDashScopeImageDescriptorSupported } from '../dashscope/transport';
 
 afterEach(() => {
   vi.useRealTimers();

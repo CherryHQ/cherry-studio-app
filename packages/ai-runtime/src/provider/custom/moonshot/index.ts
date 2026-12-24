@@ -2,7 +2,7 @@ import {
   type CompatibleProvider,
   type CompatibleProviderSettings,
   createCompatibleProvider,
-} from './createCompatibleProvider';
+} from '../createCompatibleProvider';
 
 export const MOONSHOT_PROVIDER_NAME = 'moonshot' as const;
 

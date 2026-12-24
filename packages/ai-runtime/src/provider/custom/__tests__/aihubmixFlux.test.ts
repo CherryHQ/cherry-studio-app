@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createAihubmixFluxTransport } from '../aihubmix/aihubmixFlux';
+import { createAihubmixFluxTransport } from '../aihubmix/flux';
 
 vi.mock('@main/i18n', () => ({ t: (key: string) => key }));
 

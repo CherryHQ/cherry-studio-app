@@ -5,14 +5,14 @@ import type { Provider } from '@cherrystudio/universal/data/types/provider';
 import { generateImage } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createAihubmix } from '../../provider/custom/aihubmix/aihubmixProvider';
-import { createDashScopeProvider } from '../../provider/custom/dashscope/dashscopeProvider';
-import { createDmxapiProvider } from '../../provider/custom/dmxapi/dmxapiProvider';
+import { createAihubmix } from '../../provider/custom/aihubmix';
+import { createDashScopeProvider } from '../../provider/custom/dashscope';
+import { createDmxapiProvider } from '../../provider/custom/dmxapi';
 import type { ImageTransportDescriptor } from '../../provider/custom/imageGenerationModel';
-import { createModelscopeProvider } from '../../provider/custom/modelscope/modelscopeProvider';
-import { createNewApi } from '../../provider/custom/newapiProvider';
-import { createPpioProvider } from '../../provider/custom/ppio/ppioProvider';
-import { createTokenhubProvider } from '../../provider/custom/tokenhub/tokenhub-provider';
+import { createModelscopeProvider } from '../../provider/custom/modelscope';
+import { createNewApi } from '../../provider/custom/newapi';
+import { createPpioProvider } from '../../provider/custom/ppio';
+import { createTokenhubProvider } from '../../provider/custom/tokenhub';
 import { splitImageParamValues } from '../imageOptions';
 import { buildImageProviderOptions } from '../imageProviderOptions';
 

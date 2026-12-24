@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_IMAGE_REQUEST_TIMEOUT_MS } from '../../../constants';
 import type { ImageGenerationSubmitInput } from '../imageGenerationModel';
-import { createPpioTransport, PpioApiError, PpioTaskFailedError } from '../ppio/ppioTransport';
+import { createPpioTransport, PpioApiError, PpioTaskFailedError } from '../ppio/transport';
 
 /**
  * Ported from the legacy `providers/ppio/__tests__/PpioService.test.ts` plus

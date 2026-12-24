@@ -15,8 +15,8 @@ import { ENDPOINT_TYPE, type EndpointType } from '@cherrystudio/universal/data/t
 
 import { formatApiHost, withoutTrailingApiVersion } from '../../../utils/provider';
 import { createImageGenerationModel, type ImageGenerationTransport } from '../imageGenerationModel';
-import { resolveDmxapiChatFamily } from './dmxapiRouting';
-import { createDmxapiTransport, resolveDmxapiFamily } from './dmxapiTransport';
+import { resolveDmxapiChatFamily } from './routing';
+import { createDmxapiTransport, resolveDmxapiFamily } from './transport';
 
 export const DMXAPI_PROVIDER_NAME = 'dmxapi' as const;
 

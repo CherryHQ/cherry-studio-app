@@ -1,7 +1,7 @@
 import type { LanguageModelV3CallOptions } from '@ai-sdk/provider';
 import { describe, expect, it } from 'vitest';
 
-import { createDmxapiProvider } from '../../dmxapi/dmxapiProvider';
+import { createDmxapiProvider } from '../../dmxapi';
 import { captureWithFetch } from './captureRequest';
 
 const PROMPT: LanguageModelV3CallOptions['prompt'] = [

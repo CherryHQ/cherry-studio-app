@@ -3,7 +3,7 @@ import type { FetchFunction } from '@ai-sdk/provider-utils';
 
 import { createCompatibleTextModels } from '../createCompatibleProvider';
 import { createImageGenerationModel, type ImageGenerationTransport } from '../imageGenerationModel';
-import { createPpioTransport, DEFAULT_PPIO_BASE_URL } from './ppioTransport';
+import { createPpioTransport, DEFAULT_PPIO_BASE_URL } from './transport';
 
 export const PPIO_PROVIDER_NAME = 'ppio' as const;
 
@@ -41,7 +41,7 @@ export function buildPpioTransport(settings: PpioProviderSettings): ImageGenerat
 
 /**
  * Unified PPIO provider — chat, embedding, and image off one `ProviderV3`,
- * mirroring `newapi-provider.ts`. Chat/embedding go through the OpenAI-
+ * mirroring `newapi/index.ts`. Chat/embedding go through the OpenAI-
  * compatible SDK aimed at `settings.baseURL`; the image model keeps its
  * bespoke submit/poll behavior via `createImageGenerationModel + createPpioTransport`
  * aimed at `settings.imageBaseURL` (defaults to `DEFAULT_PPIO_BASE_URL`).
