@@ -32,7 +32,7 @@ export function useProviderModelAdd({ provider }: { provider: Provider }) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const modelsQuery = useQuery('/models', { query: { providerId: provider.id } });
-  const addModelsMutation = useMutation('POST', '/models', { refresh: ['/models'] });
+  const addModelsMutation = useMutation('POST', '/models');
   const [formState, setFormState] = useState(createInitialProviderModelAddFormState);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);

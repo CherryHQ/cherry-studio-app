@@ -24,6 +24,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useAlert: () => ({ alert: { show: mockAlertShow } }),
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));
+jest.mock('@/frontend/data/BackendProvider', () => ({ useBackendModule: () => mockProviders }));
 jest.mock('@/frontend/data', () => ({
   useBackendModule: () => mockProviders,
 }));
@@ -117,9 +118,7 @@ describe('provider setup navigation', () => {
   it('enables an already configured provider without requiring another synchronization', async () => {
     await act(async () => setup.openSetup(provider.id, '/agents/new'));
     expect(mockEnable).toHaveBeenCalledWith(provider.id);
-    expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
-      queryKey: ['providers', 'catalog'],
-    });
+    expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
     expect(mockDismissTo).toHaveBeenCalledWith('/agents/new');
   });

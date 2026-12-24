@@ -1,10 +1,8 @@
 import { useToast } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useMutation } from '@/frontend/data';
-import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
 import type { Model } from '@/shared/data/types/model';
 
 import {
@@ -15,7 +13,6 @@ import {
 export function useProviderModelEndpointUpdate() {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const queryClient = useQueryClient();
   const updateMutation = useMutation('PATCH', '/models/:uniqueModelId*');
   const updateModel = updateMutation.trigger;
   const [updatingModelId, setUpdatingModelId] = useState<string>();
@@ -34,7 +31,6 @@ export function useProviderModelEndpointUpdate() {
           },
           params: { uniqueModelId: model.id },
         });
-        await refreshProviderModelQueries(queryClient);
         return true;
       } catch {
         toast.show({
@@ -46,7 +42,7 @@ export function useProviderModelEndpointUpdate() {
         setUpdatingModelId(undefined);
       }
     },
-    [queryClient, t, toast, updateModel, updatingModelId],
+    [t, toast, updateModel, updatingModelId],
   );
 
   return { updateEndpoint, updatingModelId };

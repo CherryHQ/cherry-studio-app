@@ -18,7 +18,6 @@ import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/heade
 import { InlineSearch } from '@/frontend/components/InlineSearch';
 import { withPolicy, withResourcePolicy } from '@/frontend/components/Policy';
 import { queryKeys, useBackendModule, useMutation, useQuery, useReorder } from '@/frontend/data';
-import { dataApiCollectionFilters } from '@/frontend/data/utils/optimisticQueryUpdate';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
 import { toSearchKeywords } from '@/frontend/utils/search';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
@@ -141,19 +140,10 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
   const { reorder: reorderProviders } = useReorder<Provider>({
     getId: (provider) => provider.id,
     onError: () => toast.show({ label: t('common.reorderFailed'), variant: 'danger' }),
-    queryFilters: [
-      dataApiCollectionFilters('/providers'),
-      dataApiCollectionFilters('/providers/page'),
-    ],
     resource: '/providers',
   });
 
-  const updateProviderEnabledMutation = useMutation('PATCH', '/providers/:id', {
-    refresh: ({ args }) =>
-      args
-        ? ['/providers', '/providers/page', `/providers/${args.params.id}`]
-        : ['/providers', '/providers/page'],
-  });
+  const updateProviderEnabledMutation = useMutation('PATCH', '/providers/:id');
   const updateProviderEnabled = updateProviderEnabledMutation.trigger;
   const toggleProviderEnabled = useCallback(
     (provider: Provider, isEnabled: boolean) => {

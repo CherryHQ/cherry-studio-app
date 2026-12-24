@@ -1,5 +1,4 @@
 import { useToast } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,16 +24,13 @@ export function useCompleteOnboarding() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const router = useRouter();
-  const queryClient = useQueryClient();
   const models = useBackendModule('models');
   const agents = useAgentsApi();
   const { createAgent, updateAgent } = useAgentMutations();
   const [, savePreferences] = useMultiplePreferences(ONBOARDING_PREFERENCES);
-  const createModels = useMutation('POST', '/models', { refresh: ['/models'] });
-  const enableModel = useMutation('PATCH', '/models/:uniqueModelId*', { refresh: ['/models'] });
-  const enableProvider = useMutation('PATCH', '/providers/:id', {
-    refresh: ['/providers', '/providers/page'],
-  });
+  const createModels = useMutation('POST', '/models');
+  const enableModel = useMutation('PATCH', '/models/:uniqueModelId*');
+  const enableProvider = useMutation('PATCH', '/providers/:id');
   const createdAgentRef = useRef<Agent | undefined>(undefined);
   const preparedModelsRef = useRef(new Map<string, Model>());
   const requestRef = useRef<AbortController | null>(null);
@@ -114,8 +110,7 @@ export function useCompleteOnboarding() {
         { optimistic: false },
       );
       signal.throwIfAborted();
-      await queryClient.invalidateQueries({ queryKey: ['/models'] });
-      signal.throwIfAborted();
+
       router.replace(chatHref({ agentId: agent.id, kind: 'draft' }));
       return true;
     } catch {

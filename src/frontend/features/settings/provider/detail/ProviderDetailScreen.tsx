@@ -2,7 +2,6 @@ import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, ContentState, Typography, CompactList } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
-import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,8 +12,8 @@ import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearc
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { withCapability } from '@/frontend/components/Policy';
 import { SelectionToolbar } from '@/frontend/components/Selection';
-import { useBackendModule, useQuery } from '@/frontend/data';
-import { enableProvider } from '@/frontend/data/providers/enableProvider';
+import { useQuery } from '@/frontend/data';
+import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { Model } from '@/shared/data/types/model';
 
@@ -100,8 +99,7 @@ function ProviderDetailSettings({
 }: ProviderDetailProps) {
   const { t } = useTranslation();
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const providersModule = useBackendModule('providers');
+  const { enableProvider } = useProviderActions();
   const [autoEnable, setAutoEnable] = useState(initialAutoEnable);
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const [isConfigPanelOpen, setIsConfigPanelOpen] = useState(false);
@@ -160,11 +158,11 @@ function ProviderDetailSettings({
   const handleInlineSyncApplied = useCallback(async () => {
     if (!autoEnable || provider?.isEnabled) return;
     try {
-      await enableProvider(providersModule, queryClient, providerId);
+      await enableProvider(providerId);
     } catch {
       // Leave provider disabled silently if preconditions remain unmet.
     }
-  }, [autoEnable, provider?.isEnabled, providerId, providersModule, queryClient]);
+  }, [autoEnable, provider?.isEnabled, providerId, enableProvider]);
   const sync = useProviderInlineModelSync({
     initialOpen: openSync,
     onApplied: handleInlineSyncApplied,

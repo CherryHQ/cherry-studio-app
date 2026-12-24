@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
@@ -22,7 +21,6 @@ function isSameInvitation(
 
 export function useDesktopPairing(input: PairDesktopConnectionDto | null) {
   const connections = useBackendModule('desktopConnections');
-  const queryClient = useQueryClient();
   const [progress, setProgress] = useState<DesktopPairingProgress[]>([]);
   const [connection, setConnection] = useState<DesktopConnection>();
   const [error, setError] = useState<unknown>();
@@ -46,17 +44,10 @@ export function useDesktopPairing(input: PairDesktopConnectionDto | null) {
           }
         } catch (failure) {
           if (!controller.signal.aborted) setError(failure);
-        } finally {
-          await queryClient.invalidateQueries({
-            predicate: ({ queryKey }) =>
-              typeof queryKey[0] === 'string' &&
-              (queryKey[0] === '/desktop-connections' ||
-                queryKey[0].startsWith('/desktop-connections/')),
-          });
         }
       })();
       return () => controller.abort();
-    }, [connections, input, queryClient]),
+    }, [connections, input]),
   );
 
   const repairConnectionId = isMissingPairingConnection(error) ? undefined : input?.connectionId;
