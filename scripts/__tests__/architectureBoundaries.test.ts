@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { type LintDiagnostic, lintFilesInWaves, lintSingleFile } from '../oxlint/testHarness';
+import {
+  type LintDiagnostic,
+  lintFilesInWaves,
+  lintSingleFile,
+  runOxlintBatch,
+} from '../oxlint/testHarness';
 
 const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
   [
@@ -62,6 +67,7 @@ const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
     "import '@/frontend/appShell/navigationShell/navRouteManifest';",
   ],
   ['src/shared/utils/probe.ts', "import '../../frontend/data';"],
+  ['src/shared/miniApp/probe.ts', "import 'react-native';"],
   ['src/shared/featureGuide/probe.ts', "import 'react';"],
   ['src/shared/featureGuide/probe.ts', "import 'react-native';"],
   [
@@ -1270,6 +1276,21 @@ describe('resolved architecture boundaries', () => {
         [`${runner}/no-focused-tests`, 'error'],
         [`${runner}/no-identical-title`, 'error'],
       ]);
+    });
+
+    it('detects shadowing from either side and duplicate entries in one directory', () => {
+      const files = {
+        'src/frontend/features/probe/View.tsx': 'export const View = 1;',
+        'src/frontend/features/probe/View/index.tsx': 'export const View = 2;',
+        'src/backend/services/probe/index.ts': 'export const value = 1;',
+        'src/backend/services/probe/index.tsx': 'export const value = 2;',
+      };
+      const results = runOxlintBatch(files);
+      for (const file of Object.keys(files)) {
+        expect(results.get(file)).toContainEqual(
+          expect.objectContaining({ ruleId: 'cherry-boundaries/unique-module-entry' }),
+        );
+      }
     });
 
     it('blocks import = require() bypassing Pi isolation', () => {

@@ -780,6 +780,27 @@ module.exports = {
         return { Program: (program) => checkRowTypes(context, program) };
       },
     },
+    'unique-module-entry': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        // Check both sides so incremental lint also catches a new sibling beside an old entry.
+        const { dir, name, ext } = path.parse(context.filename);
+        const candidates =
+          name === 'index'
+            ? [path.join(dir, ext === '.ts' ? 'index.tsx' : 'index.ts'), dir + '.ts', dir + '.tsx']
+            : ['index.ts', 'index.tsx'].map((entry) => path.join(dir, name, entry));
+        const conflict = candidates.find((file) => fs.existsSync(file));
+        if (!conflict) return {};
+        return {
+          Program(node) {
+            context.report({
+              node,
+              message: `Conflicting module entry ${toPosix(path.relative(dir, conflict))}. Keep one index.ts or index.tsx and remove the shadowing file.`,
+            });
+          },
+        };
+      },
+    },
     'no-self-index': {
       meta: {
         type: 'problem',
@@ -798,13 +819,13 @@ module.exports = {
         return createModuleLoadVisitors((node, specifier) => {
           if (!/^(?:\.{1,2}(?:\/|$)|@\/)/.test(specifier)) return;
           const match = resolve(specifier);
-          if (!match || path.basename(match.resolvedPath) !== 'index.ts') return;
+          if (!match || !/^index\.tsx?$/.test(path.basename(match.resolvedPath))) return;
           const target = resolveRelativeToRoot(match.resolvedPath, basePath, resolveRoot);
           if (target && isInsideOrEqual(relative, path.posix.dirname(target))) {
             context.report({
               node,
               message:
-                'Import the owning file directly inside this module instead of using its own index.ts.',
+                'Import the owning file directly inside this module instead of using its own index.ts or index.tsx.',
             });
           }
         });
