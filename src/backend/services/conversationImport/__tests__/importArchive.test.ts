@@ -1,10 +1,17 @@
-import { Directory, File } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
+import { copyAsync } from 'expo-file-system/legacy';
 import { strToU8, zipSync } from 'fflate';
 
 import { readDeepseekImageMediaType, readDeepseekJson, unpackArchive } from '../importArchive';
 import { prepareImport } from '../prepareImport';
 
 const mockFiles = new Map<string, Uint8Array>();
+jest.mock('expo-file-system/legacy', () => ({
+  copyAsync: jest.fn(async ({ from, to }: { from: string; to: string }) => {
+    mockFiles.set(to, mockFiles.get(from)!.slice());
+  }),
+}));
+
 jest.mock('expo-file-system', () => {
   class Entry {
     uri: string;
@@ -18,6 +25,7 @@ jest.mock('expo-file-system', () => {
       return mockFiles.has(this.uri);
     }
     get size() {
+      if (this.uri.startsWith('content://')) throw new Error('Provider has no random access');
       return mockFiles.get(this.uri)?.length ?? 0;
     }
     override create() {
@@ -271,13 +279,82 @@ test('legacy image pass stages only referenced files under app-owned paths', asy
 });
 
 function prepare(uris: string[]) {
-  return prepareImport(uris, new Directory('file:///preview'), {
-    signal: new AbortController().signal,
-    onProgress: () => {},
-    skippedConversations: 0,
-    reasons: new Map(),
-  });
+  return prepareImport(
+    uris.map((uri) => ({ uri })),
+    new Directory('file:///preview'),
+    {
+      signal: new AbortController().signal,
+      onProgress: () => {},
+      skippedConversations: 0,
+      reasons: new Map(),
+    },
+  );
 }
+
+const deepseek = {
+  messages: [{ id: 1, role: 'USER', fragments: [{ type: 'REQUEST', content: 'Hi' }] }],
+};
+const chatgpt = {
+  mapping: { q: { message: { author: { role: 'user' }, content: { parts: ['Hello'] } } } },
+};
+
+test.each(['conversations.json', 'nested/conversations-000.json'])(
+  'checks %s for other sources even when a DeepSeek session exists',
+  async (name) => {
+    mockFiles.clear();
+    mockFiles.set(
+      'file:///mixed.zip',
+      zipSync({
+        'chat_sessions/a.json': json(deepseek),
+        [name]: json([chatgpt]),
+      }),
+    );
+    await expect(prepare(['file:///mixed.zip'])).rejects.toMatchObject({ code: 'mixed-sources' });
+  },
+);
+
+test('does not mistake a DeepSeek attachment for another export', async () => {
+  const archive = await unpack({
+    'export/chat_sessions/a.json': json(deepseek),
+    'export/chat_sessions/a_files/conversations.json': json([chatgpt]),
+  });
+  expect(archive.jsonFiles).toEqual([]);
+  expect(archive.files.has('export/chat_sessions/a_files/conversations.json')).toBe(true);
+});
+
+test('stages non-seekable provider inputs once and reads only the private copies', async () => {
+  mockFiles.clear();
+  jest.mocked(copyAsync).mockClear();
+  const raw = 'content://provider/json';
+  const archive = 'content://provider/archive';
+  mockFiles.set(raw, json([chatgpt]));
+  mockFiles.set(archive, zipSync({ 'conversations.json': json([chatgpt]) }));
+  const { preview, items } = await prepare([raw, archive]);
+  expect(preview).toMatchObject({ source: 'chatgpt', sessions: 2, files: 2 });
+  expect(copyAsync).toHaveBeenCalledTimes(2);
+  expect(items[0].candidate.uri).toBe(jest.mocked(copyAsync).mock.calls[0][0].to);
+  expect(items[1].candidate.uri).toMatch(/^file:\/\/\/preview\/archive-1\//);
+  expect(mockFiles.has(jest.mocked(copyAsync).mock.calls[1][0].to)).toBe(false);
+  expect(mockFiles.has(raw)).toBe(true);
+  expect(mockFiles.has(archive)).toBe(true);
+});
+
+test('checks the picker size before copying and does not read the provider to measure it', async () => {
+  jest.mocked(copyAsync).mockClear();
+  await expect(
+    prepareImport(
+      [{ uri: 'content://provider/large', size: Paths.availableDiskSpace }],
+      new Directory('file:///preview'),
+      {
+        signal: new AbortController().signal,
+        onProgress: jest.fn(),
+        skippedConversations: 0,
+        reasons: new Map(),
+      },
+    ),
+  ).rejects.toMatchObject({ code: 'disk-space' });
+  expect(copyAsync).not.toHaveBeenCalled();
+});
 
 test('two local Claude archives keep their own conversations.json and report a truncated shard separately', async () => {
   mockFiles.clear();

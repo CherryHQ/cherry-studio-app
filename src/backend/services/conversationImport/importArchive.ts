@@ -19,6 +19,7 @@ export const IMPORT_LIMITS = {
   // Bound the strings retained in ZIP directories and the cross-file identity index.
   metadataChars: 8 * 1024 * 1024,
   jsonBytes: 32 * 1024 * 1024,
+  diskReserveBytes: 32 * 1024 * 1024,
 } as const;
 
 function isArchivePath(path: string): boolean {
@@ -192,7 +193,7 @@ async function extractArchive(
           files.set(entry.name, file.uri);
           return {
             write: (chunk) => {
-              if (Paths.availableDiskSpace < chunk.length + 32 * 1024 * 1024) {
+              if (Paths.availableDiskSpace < chunk.length + IMPORT_LIMITS.diskReserveBytes) {
                 throw new ConversationImportError('disk-space');
               }
               output.writeBytesSync(chunk);
@@ -261,15 +262,19 @@ export async function unpackArchive(
     }
   }
   for (const id of candidateIds) if (!conversations.has(id)) conversations.set(id, { id });
-  const jsonFiles = conversations.size
-    ? []
-    : [...files].filter(([name]) => HISTORY_FILE.test(name)).map(([, uri]) => uri);
-  if (jsonFiles.length > 0) {
+  // A repacked archive can contain both session files and another provider's history.
+  // Let source validation see all history shards, excluding DeepSeek's session assets.
+  const hasSessions = conversations.size > 0;
+  const sessionDirectory = `${archivePrefix}chat_sessions/`;
+  const jsonFiles = [...files]
+    .filter(
+      ([name]) => HISTORY_FILE.test(name) && (!hasSessions || !name.startsWith(sessionDirectory)),
+    )
+    .map(([, uri]) => uri);
+  if (!hasSessions) {
+    if (!jsonFiles.length) throw new ConversationImportError('unsupported');
     const name = files.keys().next().value!;
     archivePrefix = name.slice(0, name.lastIndexOf('/') + 1);
-  }
-  if (conversations.size === 0 && jsonFiles.length === 0) {
-    throw new ConversationImportError('unsupported');
   }
   return {
     conversations: [...conversations.values()],
@@ -279,7 +284,7 @@ export async function unpackArchive(
     unreadableFiles,
     // Legacy DeepSeek uses the same history filename as ChatGPT and Claude. Only
     // revisit its ZIP after seeing actual image references in the conversation.
-    extractImages: jsonFiles.length
+    extractImages: !hasSessions
       ? async (paths) => {
           const staged = await extractArchive(
             input,

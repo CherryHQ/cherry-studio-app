@@ -3,7 +3,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Keyboard } from 'react-native';
+import { Keyboard, Platform } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data/BackendProvider';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
@@ -79,7 +79,9 @@ export function useConversationImport(initialSource: ConversationSource) {
     if (disabled) return;
     Keyboard.dismiss();
     void run(async ({ signal, isCurrent }) => {
-      let uris: string[] = [];
+      // On Android the picker copies every stream in the UI thread's activity-result callback.
+      const copyToCacheDirectory = Platform.OS !== 'android';
+      let copies: string[] = [];
       let manifest = false;
       try {
         const result = await DocumentPicker.getDocumentAsync({
@@ -92,17 +94,17 @@ export function useConversationImport(initialSource: ConversationSource) {
             'text/plain',
           ],
           multiple: true,
-          copyToCacheDirectory: true,
+          copyToCacheDirectory,
         });
         if (result.canceled) return;
-        uris = result.assets.map((asset) => asset.uri);
+        if (copyToCacheDirectory) copies = result.assets.map((asset) => asset.uri);
         if (!isCurrent()) return;
         clear();
         setFromFiles(true);
         setProgress({ phase: 'reading', completed: 0, total: 100 });
         manifest =
           result.assets.length === 1 && result.assets[0].name.toLowerCase() === 'manifest.json';
-        const prepared = await importer.prepareFiles(uris, {
+        const prepared = await importer.prepareFiles(result.assets, {
           signal,
           onProgress: (value) => {
             if (isCurrent()) setProgress(value);
@@ -117,7 +119,7 @@ export function useConversationImport(initialSource: ConversationSource) {
         setProgress(undefined);
       } catch (error) {
         if (!isCurrent()) return;
-        if (!uris.length) clear();
+        clear();
         setFromFiles(true);
         const failure =
           error instanceof ConversationImportError ? error : new ConversationImportError('failed');
@@ -130,7 +132,7 @@ export function useConversationImport(initialSource: ConversationSource) {
         });
         haptics.error();
       } finally {
-        removeCopies(uris);
+        removeCopies(copies);
       }
     });
   }

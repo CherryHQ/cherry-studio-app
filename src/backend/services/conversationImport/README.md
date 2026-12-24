@@ -1,16 +1,20 @@
 # Conversation import
 
 `Backend.conversationImport` imports local DeepSeek, ChatGPT and Claude exports. The DeepSeek page
-also accepts an export download link. Settings owns picker copies, input, progress and navigation.
+also accepts an export download link. Settings owns the picker, input, progress and navigation.
 `ConversationImportRuntime` owns staged files, image preparation and database publication.
 Only one operation or pending preview can hold the import lease. Composition checks that lease
 before backup and cache cleanup, and drains accepted work before closing the database.
 
 ## Entry points
 
-- `prepareFiles` borrows local URIs. Raw JSON is copied to private storage. Each ZIP is read into
-  a separate directory with generated filenames. After preparation the caller can remove picker
-  copies. The session exposes a read-only summary, a single-use `commit` and an idempotent
+- `prepareFiles` borrows file URIs with optional sizes. Android returns provider URIs without
+  copying the selection on the UI thread. The runtime streams each provider file once into
+  private storage on a native worker. Cancellation waits for the current transfer to settle,
+  then stops before parsing or copying the next file. Raw JSON stays in private storage for
+  confirmation. Each ZIP extracts into a separate directory with generated filenames. The
+  runtime releases its ZIP copy after any image pass. Settings removes any picker-owned copies
+  after preparation. The session exposes a read-only summary, a single-use `commit` and an idempotent
   `dispose`. An idle preview keeps its staged files without a write transaction or managed images.
   Losing a confirmed conversation before commit aborts the write. The caller never sends editable
   rows back to the runtime.
@@ -24,8 +28,9 @@ before backup and cache cleanup, and drains accepted work before closing the dat
 
 ## Formats and ownership
 
-The ZIP directory locates candidates. JSON fields decide the source. Mixing recognized sources
-is rejected. Multiple files from one source can be selected together, including archives with
+The ZIP directory locates candidates. JSON fields decide the source. A ZIP with DeepSeek sessions
+still goes through source validation for aggregate histories outside its session directory.
+Mixing recognized sources is rejected. Multiple files from one source can be selected together, including archives with
 the same internal filenames. Within a batch the first occurrence of a stable conversation ID
 is compared byte for byte with later copies, in chunks. Identical copies count as duplicates.
 A different payload excludes the conflicting copies. Entries without stable IDs stay separate.

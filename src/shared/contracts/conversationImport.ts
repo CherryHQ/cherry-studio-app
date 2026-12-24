@@ -84,11 +84,14 @@ export interface ConversationImportSession {
   dispose(): Promise<void>;
 }
 
+/** A borrowed picker URI and an optional size hint. The provider may only support streaming. */
+export type ConversationImportFile = { uri: string; size?: number };
+
 export interface ConversationImportModule {
   importFromUrl(url: string, options: ConversationImportOptions): Promise<ConversationImportResult>;
   /** Files are borrowed for the duration of preparation. The caller owns picker cleanup. */
   prepareFiles(
-    uris: readonly string[],
+    files: readonly ConversationImportFile[],
     options: ConversationImportOptions,
   ): Promise<ConversationImportSession>;
 }

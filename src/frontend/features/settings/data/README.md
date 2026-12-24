@@ -19,6 +19,7 @@ All three routes can select local ZIP or JSON files together. The page displays 
 selected file count, available conversations and messages, and separate warnings before confirmation.
 A mismatch requires switching to the detected source or selecting different files. A successful
 import opens a new Agent on request. Picking a replacement or leaving the page releases the old
-preview. Leaving also aborts pending work. The page removes picker cache copies after preparation.
+preview. Leaving also aborts pending work. On Android the page passes the original document URI
+and optional size to the backend. On iOS it removes the picker's cache copies after preparation.
 See [Conversation import](../../../../backend/services/conversationImport/README.md) for format
 support, limits and transaction ownership.

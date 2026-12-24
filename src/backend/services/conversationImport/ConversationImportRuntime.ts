@@ -85,7 +85,7 @@ export class ConversationImportRuntime implements ConversationImportModule {
           const file = new File(root, 'export.zip');
           ctx.onProgress({ phase: 'downloading', completed: 0, total: null });
           await downloadArchive(url, file.uri, ctx.signal, ctx.onProgress, this.retryDelayMs);
-          const plan = await prepareImport([file.uri], root, ctx, true);
+          const plan = await prepareImport([file], root, ctx, true);
           return await this.publish(plan, ctx);
         } finally {
           removeRoot(root);
@@ -94,12 +94,12 @@ export class ConversationImportRuntime implements ConversationImportModule {
       { source: 'deepseek' },
     );
 
-  prepareFiles: ConversationImportModule['prepareFiles'] = (uris, options) =>
+  prepareFiles: ConversationImportModule['prepareFiles'] = (files, options) =>
     this.run(options, async (ctx, startedAt) => {
-      if (!uris.length) throw new ConversationImportError('empty');
+      if (!files.length) throw new ConversationImportError('empty');
       const root = createRoot();
       try {
-        const plan = await prepareImport(uris, root, ctx);
+        const plan = await prepareImport(files, root, ctx);
         ctx.signal.throwIfAborted();
         const preparationMs = performance.now() - startedAt;
         const session: ConversationImportSession = {

@@ -1,5 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 
+import { copyAsync } from 'expo-file-system/legacy';
+
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
@@ -23,6 +25,7 @@ let mockUnpackResult:
     }
   | undefined;
 const mockDeleteStaging = jest.fn();
+jest.mock('expo-file-system/legacy', () => ({ copyAsync: jest.fn() }));
 jest.mock('expo-file-system', () => {
   class Entry {
     uri: string;
@@ -784,7 +787,7 @@ test('logs preparation and commit time once, excluding the wait for confirmation
   const now = jest.spyOn(performance, 'now').mockReturnValue(10);
   try {
     mockConversations.set('history.json', claudeHistory);
-    const session = await importer.prepareFiles(['history.json'], {
+    const session = await importer.prepareFiles([{ uri: 'history.json' }], {
       ...fileOptions(),
       onProgress: () => {
         now.mockReturnValue(50);
@@ -829,7 +832,7 @@ test('preserves errors, file previews and DeepSeek link results on Hermes', asyn
   try {
     await expect(importer.prepareFiles([], fileOptions())).rejects.toMatchObject({ code: 'empty' });
     mockConversations.set('history.json', claudeHistory);
-    const session = await importer.prepareFiles(['history.json'], fileOptions());
+    const session = await importer.prepareFiles([{ uri: 'history.json' }], fileOptions());
     expect(session.preview).toMatchObject({ source: 'claude', sessions: 1, messages: 2 });
     await session.dispose();
     expect(importer.hasPendingStorageWork()).toBe(false);
@@ -843,6 +846,40 @@ test('preserves errors, file previews and DeepSeek link results on Hermes', asyn
   }
 });
 
+test('a provider running out of disk space discards its partial copy and stops the batch', async () => {
+  jest.mocked(copyAsync).mockRejectedValueOnce(new Error('ENOSPC'));
+  await expect(
+    importer.prepareFiles(
+      [{ uri: 'content://documents/first' }, { uri: 'content://documents/second' }],
+      fileOptions(),
+    ),
+  ).rejects.toMatchObject({ code: 'disk-space' });
+  expect(copyAsync).toHaveBeenCalledTimes(1);
+  expect(mockDeleteStaging).toHaveBeenCalledTimes(1);
+  expect(importer.hasPendingStorageWork()).toBe(false);
+});
+
+test('cancellation during a provider copy releases staging before a fresh attempt', async () => {
+  const controller = new AbortController();
+  const provider = { uri: 'content://documents/export' };
+  jest
+    .mocked(copyAsync)
+    .mockImplementationOnce(async () => controller.abort(new Error('cancelled')));
+  await expect(
+    importer.prepareFiles([provider, provider], { ...fileOptions(), signal: controller.signal }),
+  ).rejects.toThrow('cancelled');
+  expect(copyAsync).toHaveBeenCalledTimes(1);
+  expect(mockDeleteStaging).toHaveBeenCalledTimes(1);
+  expect(importer.hasPendingStorageWork()).toBe(false);
+  expect(sqlite.prepare('SELECT count(*) AS count FROM agent').get()).toEqual({ count: 1 });
+  jest.mocked(copyAsync).mockImplementationOnce(async ({ to }) => {
+    mockConversations.set(to, [chatgptHistory('retry', 'Retry')]);
+  });
+  const session = await importer.prepareFiles([provider], fileOptions());
+  expect(session.preview).toMatchObject({ sessions: 1, source: 'chatgpt' });
+  await session.dispose();
+});
+
 test('previews multiple ChatGPT files without writes, then consumes the staged history exactly once', async () => {
   const first = chatgptHistory('one', 'First');
   mockConversations.set('a.json', [first, chatgptHistory('conflict', 'before')]);
@@ -852,7 +889,10 @@ test('previews multiple ChatGPT files without writes, then consumes the staged h
     chatgptHistory('two', 'Second'),
     null,
   ]);
-  const session = await importer.prepareFiles(['a.json', 'b.json'], fileOptions());
+  const session = await importer.prepareFiles(
+    [{ uri: 'a.json' }, { uri: 'b.json' }],
+    fileOptions(),
+  );
   expect(session.preview).toMatchObject({
     source: 'chatgpt',
     files: 2,
@@ -890,7 +930,7 @@ test('previews multiple ChatGPT files without writes, then consumes the staged h
 
 test('Claude preview can be discarded or imported, with unavailable files kept as text', async () => {
   mockConversations.set('history.json', claudeHistory);
-  const discarded = await importer.prepareFiles(['history.json'], fileOptions());
+  const discarded = await importer.prepareFiles([{ uri: 'history.json' }], fileOptions());
   expect(discarded.preview).toMatchObject({
     source: 'claude',
     sessions: 1,
@@ -899,7 +939,7 @@ test('Claude preview can be discarded or imported, with unavailable files kept a
   });
   await discarded.dispose();
   expect(importer.hasPendingStorageWork()).toBe(false);
-  const next = await importer.prepareFiles(['history.json'], fileOptions());
+  const next = await importer.prepareFiles([{ uri: 'history.json' }], fileOptions());
   await expect(discarded.commit(fileOptions())).rejects.toMatchObject({ code: 'invalid' });
   const result = await next.commit(fileOptions());
   expect(sqlite.prepare('SELECT name FROM agent WHERE id=?').get(result.agentId)).toEqual({
@@ -919,10 +959,10 @@ test('rejects mixed sources and conflicts with no remaining usable conversations
   mockConversations.set('another.json', [chatgptHistory('id', 'two')]);
   mockConversations.set('claude.json', [claudeHistory]);
   await expect(
-    importer.prepareFiles(['chat.json', 'claude.json'], fileOptions()),
+    importer.prepareFiles([{ uri: 'chat.json' }, { uri: 'claude.json' }], fileOptions()),
   ).rejects.toMatchObject({ code: 'mixed-sources' });
   await expect(
-    importer.prepareFiles(['chat.json', 'another.json'], fileOptions()),
+    importer.prepareFiles([{ uri: 'chat.json' }, { uri: 'another.json' }], fileOptions()),
   ).rejects.toMatchObject({ code: 'conflict' });
   expect(importer.hasPendingStorageWork()).toBe(false);
   expect(sqlite.prepare('SELECT count(*) AS count FROM agent').get()).toEqual({ count: 1 });
@@ -931,7 +971,7 @@ test('rejects mixed sources and conflicts with no remaining usable conversations
 test('cancelling a confirmed batch or losing a staged file leaves existing data intact', async () => {
   mockConversations.set('chats.json', [chatgptHistory('one', 'One'), chatgptHistory('two', 'Two')]);
   const controller = new AbortController();
-  const session = await importer.prepareFiles(['chats.json'], fileOptions());
+  const session = await importer.prepareFiles([{ uri: 'chats.json' }], fileOptions());
   await expect(
     session.commit({
       signal: controller.signal,
@@ -940,7 +980,7 @@ test('cancelling a confirmed batch or losing a staged file leaves existing data 
       },
     }),
   ).rejects.toMatchObject({ name: 'AbortError' });
-  const missing = await importer.prepareFiles(['chats.json'], fileOptions());
+  const missing = await importer.prepareFiles([{ uri: 'chats.json' }], fileOptions());
   mockConversations.clear();
   await expect(missing.commit(fileOptions())).rejects.toMatchObject({ code: 'invalid' });
   expect(importer.hasPendingStorageWork()).toBe(false);
@@ -952,7 +992,7 @@ test('cancelling a confirmed batch or losing a staged file leaves existing data 
 
 test('runtime disposal releases a pending preview and prevents a stale commit', async () => {
   mockConversations.set('history.json', [claudeHistory]);
-  const session = await importer.prepareFiles(['history.json'], fileOptions());
+  const session = await importer.prepareFiles([{ uri: 'history.json' }], fileOptions());
   await importer.dispose();
   await expect(session.commit(fileOptions())).rejects.toMatchObject({ code: 'invalid' });
   expect(mockDeleteStaging).toHaveBeenCalledTimes(1);

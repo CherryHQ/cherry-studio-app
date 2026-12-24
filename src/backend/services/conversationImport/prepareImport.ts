@@ -1,7 +1,9 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
+import { copyAsync } from 'expo-file-system/legacy';
 
 import {
   ConversationImportError,
+  type ConversationImportFile,
   type ConversationImportOptions,
   type ConversationImportSummary,
   type ConversationSource,
@@ -114,13 +116,32 @@ function isZip(file: File) {
   }
 }
 
+async function stageProviderFile(input: ConversationImportFile, target: File, signal: AbortSignal) {
+  // A provider may only expose a pipe. Opening a random-access handle or querying its
+  // size can fail or consume the stream. The native copier reads it off the UI thread.
+  const reserve = IMPORT_LIMITS.diskReserveBytes;
+  if (Paths.availableDiskSpace < (input.size ?? 0) + reserve)
+    throw new ConversationImportError('disk-space');
+  try {
+    await copyAsync({ from: input.uri, to: target.uri });
+  } catch (cause) {
+    signal.throwIfAborted();
+    if (Paths.availableDiskSpace < reserve || /ENOSPC|no space left/i.test(String(cause)))
+      throw new ConversationImportError('disk-space', { cause });
+    throw new ConversationImportError('invalid', { cause, reasonCode: 'read-failed' });
+  }
+  signal.throwIfAborted();
+  if (Paths.availableDiskSpace < reserve) throw new ConversationImportError('disk-space');
+}
+
 async function collectCandidates(
-  uris: readonly string[],
+  files: readonly ConversationImportFile[],
   root: Directory,
   ctx: ImportContext,
   link: boolean,
 ) {
   const candidates: Candidate[] = [];
+  const stagedArchives: File[] = [];
   const jsonFiles: { uri: string; archive?: ImportArchive }[] = [];
   let retainedEntries = 0;
   let metadataChars = 0;
@@ -146,18 +167,21 @@ async function collectCandidates(
     ctx.onProgress({ phase: 'reading', completed, total: 100 });
   };
   reading(0);
-  for (const [i, uri] of uris.entries()) {
+  for (const [i, input] of files.entries()) {
     await slice();
-    const file = new File(uri);
+    const provider = input.uri.startsWith('content://');
+    const file = provider ? new File(root, `input-${i}`) : new File(input.uri);
     try {
+      if (provider) await stageProviderFile(input, file, ctx.signal);
       if (!file.exists || file.size <= 0)
         throw new ConversationImportError('invalid', { reasonCode: 'missing-file' });
       if (link || isZip(file)) {
+        if (provider) stagedArchives.push(file);
         const archive = await unpackArchive(
           file,
           new Directory(root, `archive-${i}`),
           ctx.signal,
-          (done, total) => reading((0.5 * (i + done / total)) / uris.length),
+          (done, total) => reading((0.5 * (i + done / total)) / files.length),
           slice,
         );
         retainedEntries += archive.files.size;
@@ -170,9 +194,11 @@ async function collectCandidates(
           candidates.push({ uri: archive.files.get(archive.archivePrefix + path), index, archive });
         }
         for (const json of archive.jsonFiles) jsonFiles.push({ uri: json, archive });
+      } else if (provider) {
+        jsonFiles.push({ uri: file.uri });
       } else {
         // The picker owns its copy. Freeze our own file before scanning offsets for confirmation.
-        if (Paths.availableDiskSpace < file.size + 32 * 1024 * 1024)
+        if (Paths.availableDiskSpace < file.size + IMPORT_LIMITS.diskReserveBytes)
           throw new ConversationImportError('disk-space');
         const snapshot = new File(root, `input-${i}.json`);
         await file.copy(snapshot);
@@ -183,7 +209,7 @@ async function collectCandidates(
     }
     if (candidates.length + jsonFiles.length > IMPORT_LIMITS.entries)
       throw new ConversationImportError('too-large');
-    reading((0.5 * (i + 1)) / uris.length);
+    reading((0.5 * (i + 1)) / files.length);
   }
   for (const [i, { uri, archive }] of jsonFiles.entries()) {
     const file = new File(uri);
@@ -207,7 +233,7 @@ async function collectCandidates(
   }
   reading(1);
   if (!candidates.length) throw firstError ?? new ConversationImportError('unsupported');
-  return { candidates, unreadableFiles, metadataChars };
+  return { candidates, unreadableFiles, metadataChars, stagedArchives };
 }
 
 /** Only compare matching source identities, and never retain a conversation body for deduplication. */
@@ -246,12 +272,12 @@ async function sameRecord(left: Candidate, right: Candidate, slice: () => Promis
 }
 
 export async function prepareImport(
-  uris: readonly string[],
+  files: readonly ConversationImportFile[],
   root: Directory,
   ctx: ImportContext,
   link = false,
 ): Promise<PreparedImport> {
-  const collected = await collectCandidates(uris, root, ctx, link);
+  const collected = await collectCandidates(files, root, ctx, link);
   const { candidates, unreadableFiles } = collected;
   let { metadataChars } = collected;
   const pendingImages = new Map<ImportArchive, Set<string>>();
@@ -360,6 +386,14 @@ export async function prepareImport(
     await slice();
     await archive.extractImages?.(paths);
   }
+  // Only extracted entries are needed from this point through confirmation.
+  for (const file of collected.stagedArchives) {
+    try {
+      file.delete();
+    } catch {
+      // The session finalizer also removes the entire private directory.
+    }
+  }
   for (const item of items) {
     const { candidate } = item;
     if (!item.hasImages || !candidate.archive?.extractImages) continue;
@@ -380,7 +414,7 @@ export async function prepareImport(
     items,
     preview: {
       source: ctx.source,
-      files: uris.length,
+      files: files.length,
       sessions: items.length,
       messages,
       omittedParts: items.reduce((sum, item) => sum + item.omittedParts, 0),
