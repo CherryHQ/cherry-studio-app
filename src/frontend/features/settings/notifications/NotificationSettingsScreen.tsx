@@ -11,6 +11,8 @@ import {
   useNotificationSystemSettings,
   usePreference,
 } from '@/frontend/data/hooks';
+import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
+import { useActionFeedback } from '@/frontend/hooks/useActionFeedback';
 import { isNotificationBlocked } from '@/shared/notifications/notificationPermission';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -27,7 +29,8 @@ export default function NotificationSettingsScreen() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const execution = useBackendModule('backgroundExecution');
-  const permissions = useBackendModule('permissions');
+  const permissions = useDeviceAccess();
+  const feedback = useActionFeedback();
   const status = useBackgroundExecutionStatus();
   const {
     settings: systemSettings,
@@ -64,23 +67,17 @@ export default function NotificationSettingsScreen() {
       () => {
         if (!isEnabled) return;
         // The preference is already saved; a request failure is not a save failure.
-        void permissions.requestNotificationPermission().then(
-          (permission) => {
-            recordPermission(permission);
-            if (isNotificationBlocked(permission)) {
-              toast.show({
-                label: t('settings.notifications.completion.permissionDenied'),
-                variant: 'warning',
-              });
-            }
-          },
-          () => {
+        void feedback(permissions.requestNotifications, {
+          failure: t('settings.notifications.completion.permissionFailed'),
+        }).then((result) => {
+          if (result.status !== 'completed') return;
+          recordPermission(result.value);
+          if (isNotificationBlocked(result.value))
             toast.show({
-              label: t('settings.notifications.completion.permissionFailed'),
-              variant: 'danger',
+              label: t('settings.notifications.completion.permissionDenied'),
+              variant: 'warning',
             });
-          },
-        );
+        });
       },
       () => {
         toast.show({ label: t('settings.notifications.completion.saveFailed'), variant: 'danger' });

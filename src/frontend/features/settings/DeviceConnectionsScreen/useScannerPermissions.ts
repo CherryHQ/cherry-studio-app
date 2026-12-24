@@ -1,19 +1,18 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
-import { useBackendModule } from '@/frontend/data';
+import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
-import { canRequestDevicePermission, type DevicePermissionStatus } from '@/shared/contracts';
+import type { DevicePermissionStatus } from '@/shared/contracts';
 
-const CAMERA_PERMISSION_SCOPES = ['camera.read'] as const;
 type ScannerPermissions = {
   camera?: DevicePermissionStatus;
   isPreparing: boolean;
 };
 
 export function useScannerPermissions() {
-  const permissions = useBackendModule('permissions');
+  const permissions = useDeviceAccess();
   const [statuses, setStatuses] = useState<ScannerPermissions>({ isPreparing: true });
   const [isActive, setIsActive] = useState(false);
   const ready = useRef(false);
@@ -29,18 +28,7 @@ export function useScannerPermissions() {
       const outcome = await run(async (controller) => {
         ready.current = false;
         setStatuses({ isPreparing: true });
-        await permissions.requestLocalNetworkAccess(controller.signal);
-        controller.signal.throwIfAborted();
-        let camera = (await permissions.getStatuses(CAMERA_PERMISSION_SCOPES))['camera.read'];
-        controller.signal.throwIfAborted();
-        if (
-          canRequestDevicePermission(camera) &&
-          (requestCamera || camera?.state === 'undetermined')
-        ) {
-          camera = (await permissions.request(CAMERA_PERMISSION_SCOPES, controller.signal))[
-            'camera.read'
-          ];
-        }
+        const camera = await permissions.scanner(requestCamera, controller.signal);
         controller.signal.throwIfAborted();
         return camera;
       });

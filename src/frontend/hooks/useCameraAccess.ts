@@ -2,34 +2,29 @@ import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBackendModule } from '@/frontend/data';
-import { canRequestDevicePermission, canUseDevicePermission } from '@/shared/contracts';
+import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
+import { useOpenPermissionSettings } from '@/frontend/hooks/devicePermission/useOpenPermissionSettings';
 
 /** Shared recovery for camera entry points in chat and avatars. */
 export function useCameraAccess() {
-  const permissions = useBackendModule('permissions');
+  const permissions = useDeviceAccess();
   const { alert } = useAlert();
   const { toast } = useToast();
   const { t } = useTranslation();
+  const openSettings = useOpenPermissionSettings(t('settings.permissions.actionFailed'));
 
   return useCallback(async () => {
     try {
-      let statuses = await permissions.getStatuses(['camera.read']);
-      if (canRequestDevicePermission(statuses['camera.read'])) {
-        statuses = await permissions.request(['camera.read']);
-      }
-      if (canUseDevicePermission('camera.read', statuses['camera.read'])) return true;
-      if (statuses['camera.read']?.state === 'denied' && !statuses['camera.read']?.canAskAgain) {
+      const { action, status } = await permissions.access('camera.read', 'explicit');
+      if (action === 'granted') return true;
+      if (action === 'settings') {
         alert.confirm({
           title: t('settings.permissions.accessRequired'),
           description: t('settings.permissions.camera.denied'),
           confirmLabel: t('settings.permissions.openSystemSettings'),
-          onConfirm: () =>
-            permissions.openSystemSettings('camera').catch(() => {
-              toast.show({ label: t('settings.permissions.actionFailed'), variant: 'danger' });
-            }),
+          onConfirm: () => openSettings('camera'),
         });
-      } else if (statuses['camera.read']?.state === 'denied') {
+      } else if (status?.state === 'denied') {
         toast.show({ label: t('settings.permissions.camera.notAllowed'), variant: 'danger' });
       } else {
         toast.show({ label: t('settings.permissions.actionFailed'), variant: 'danger' });
@@ -38,5 +33,5 @@ export function useCameraAccess() {
       toast.show({ label: t('settings.permissions.actionFailed'), variant: 'danger' });
     }
     return false;
-  }, [alert, permissions, t, toast]);
+  }, [alert, openSettings, permissions, t, toast]);
 }

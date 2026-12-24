@@ -4,9 +4,8 @@ import * as MediaLibrary from 'expo-media-library';
 import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBackendModule } from '@/frontend/data';
+import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
 import { waitForAppActive } from '@/frontend/utils/appLifecycle';
-import { canRequestDevicePermission, canUseDevicePermission } from '@/shared/contracts';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
 const logger = loggerService.withContext('SaveImageToPhotos', { operation: 'saveToPhotos' });
@@ -28,7 +27,7 @@ export function useSaveImageToPhotos({ uri }: { uri: string }) {
 
 export function useSaveImagesToPhotos() {
   const { t } = useTranslation();
-  const permissions = useBackendModule('permissions');
+  const permissions = useDeviceAccess();
   const { toast } = useToast();
   const { alert } = useAlert();
   const saving = useRef<AbortController | undefined>(undefined);
@@ -82,7 +81,7 @@ export function useSaveImagesToPhotos() {
       confirmLabel: t('settings.permissions.openSystemSettings'),
       description: t('imageActions.savePermissionDenied'),
       onConfirm: () =>
-        permissions.openSystemSettings('photos').catch((error) => {
+        permissions.openSettings('photos').catch((error) => {
           logger.warn(SAVE_FAILED, { phase: 'open_settings', ...photoSaveErrorMetadata(error) });
           if (mounted.current) {
             toast.show({ label: t('imageActions.openSettingsFailed'), variant: 'danger' });
@@ -96,12 +95,11 @@ export function useSaveImagesToPhotos() {
     async (read: ReadImages) => {
       if (!mounted.current) return;
       try {
-        const statuses = await permissions.request(['photos.write']);
+        const { action } = await permissions.access('photos.write', 'explicit');
         if (!mounted.current) return;
-        const permission = statuses['photos.write'];
-        if (canUseDevicePermission('photos.write', permission)) {
+        if (action === 'granted') {
           await saveToPhotos(read);
-        } else if (permission?.state === 'denied' && !permission.canAskAgain) {
+        } else if (action === 'settings') {
           showOpenSettingsAlert();
         } else {
           toast.show({ label: t('imageActions.saveAccessDenied'), variant: 'danger' });
@@ -125,19 +123,18 @@ export function useSaveImagesToPhotos() {
       try {
         // Write-only (add-only) access is enough to save; the legacy
         // saveToLibraryAsync throws in SDK 57, so use the class-based Asset.create.
-        const statuses = await permissions.getStatuses(['photos.write']);
+        const { action, status: permission } = await permissions.access('photos.write', 'inspect');
         if (!mounted.current) return;
-        const permission = statuses['photos.write'];
-        if (canUseDevicePermission('photos.write', permission)) {
+        if (action === 'granted') {
           await saveToPhotos(read);
-        } else if (canRequestDevicePermission(permission)) {
+        } else if (action === 'request') {
           alert.confirm({
             confirmLabel: t('settings.permissions.action.request'),
             description: t('imageActions.savePermissionDenied'),
             onConfirm: () => requestPhotoAccessAndSave(read),
             title: t('settings.permissions.accessRequired'),
           });
-        } else if (permission?.state === 'denied') {
+        } else if (action === 'settings') {
           showOpenSettingsAlert();
         } else {
           logger.warn(SAVE_FAILED, { phase: 'download', code: permission?.state });
