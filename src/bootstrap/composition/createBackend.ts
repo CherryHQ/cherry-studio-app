@@ -340,7 +340,7 @@ export function createBackend(
   const getMcpServerMutations = deferModule(() => {
     const {
       createMcpServerMutations,
-    }: typeof import('@/backend/data/api/handlers/mcpServers') = require('@/backend/data/api/handlers/mcpServers');
+    }: typeof import('@/backend/services/mcp/mcpServerMutations') = require('@/backend/services/mcp/mcpServerMutations');
     return createMcpServerMutations({
       runtime: {
         invalidateServer: (...args) => services.mcpRuntime.invalidateServer(...args),

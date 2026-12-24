@@ -1,8 +1,9 @@
 import * as z from 'zod';
 
-import type { McpServerMutations } from '@/backend/data/api/handlers/mcpServers';
-import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
-import type { McpServerService } from '@/backend/data/services/McpServerService';
+import type {
+  McpServerMutations,
+  McpServerService,
+} from '@/backend/data/services/McpServerService';
 import { DataApiError } from '@/shared/data/api/errors';
 import { CreateMcpServerSchema, UpdateMcpServerSchema } from '@/shared/data/api/schemas/mcpServers';
 import type { BuiltInToolCapabilityId } from '@/shared/data/types/builtInTool';
@@ -127,7 +128,6 @@ export function createMcpManagementTools(access: McpManagementAccess): RuntimeTo
       createSchema,
       async (input) => {
         const server = await access.mutations.createServer(input);
-        publishDataApiChanges(['/mcp-servers', `/mcp-servers/${server.id}`]);
         return {
           value: { status: 'created', server: serverRecord(server), connectionVerified: false },
           artifacts: [],
@@ -147,7 +147,6 @@ export function createMcpManagementTools(access: McpManagementAccess): RuntimeTo
         const { server } = await access.mutations.updateServer(server_id, changes, {
           expectedUpdatedAt: expected_updated_at,
         });
-        publishDataApiChanges(['/mcp-servers', `/mcp-servers/${server.id}`]);
         return {
           value: { status: 'updated', server: serverRecord(server), connectionVerified: false },
           artifacts: [],

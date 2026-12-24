@@ -26,6 +26,19 @@ function TestProviders({ children }: { children: React.ReactNode }) {
   );
 }
 
+// Exercise the public signatures without running hooks with invalid input.
+function useInvalidRequests() {
+  // @ts-expect-error history is read-only
+  useMutation('PATCH', '/files/history');
+  // @ts-expect-error required query
+  useQuery('/files/history');
+  // @ts-expect-error required template parameters
+  useQuery('/mcp-servers/:id');
+  // @ts-expect-error required parameters also apply to paged reads
+  useInfiniteQuery('/agent-sessions/:sessionId/messages');
+}
+void useInvalidRequests;
+
 describe('Data API hooks', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -682,6 +695,15 @@ describe('Data API hooks', () => {
             void context.missing;
           },
         });
+        const invalidCalls = () => {
+          // @ts-expect-error a template requires the resource ID
+          void mutation.trigger({ body: { name: 'Renamed' } });
+          // @ts-expect-error a PATCH requires the update body
+          void mutation.trigger({ params: { id: 'agent-1' } });
+          // @ts-expect-error required variables cannot be omitted
+          void mutation.trigger();
+        };
+        void invalidCalls;
         const invalidBody = () =>
           // @ts-expect-error the body must match the PATCH /agents/:id schema
           mutation.trigger({ body: { bogus: true }, params: { id: 'agent-1' } });
