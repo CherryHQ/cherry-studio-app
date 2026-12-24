@@ -12,6 +12,7 @@ import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { DbService } from '@/backend/data/db/DbService';
 import { createTestDb, replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import { readAgentSessionToolOutputAsync } from '@/backend/data/services/utils/agentSessionMessageParts';
+import { clearAutoModelChoicesForIdentity } from '@/backend/services/cloud/clearAutoModelChoices';
 import type {
   AgentErrorView,
   AgentInferenceSnapshotV1,
@@ -4050,6 +4051,108 @@ describe('SqliteAgentSessionStore message tree', () => {
         signal: aborted.signal,
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  test('persists and clears session autoModelChoice and updates resolved model on finalizeAssistantMessage', async () => {
+    const resolvedModelId = 'mock-provider::resolved-model' as const;
+    harness.seedModel(resolvedModelId);
+
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+
+    const choice = { identityKey: 'account-a', modelId: 'resolved-model', version: 'plan/p1/4' };
+
+    const reserved = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId,
+      userParts: [{ id: 'input-auto', type: 'text', text: 'Auto question', state: 'done' }],
+    });
+
+    const updatedSnapshot: AgentInferenceSnapshotV1 = {
+      ...INFERENCE_SNAPSHOT,
+      model: {
+        uniqueModelId: resolvedModelId,
+        providerId: 'mock-provider',
+        modelId: 'resolved-model',
+        name: 'Resolved Model',
+      },
+    };
+    const completion: FinalizeAssistantMessageInput = {
+      assistantMessageId: reserved.assistantMessage.id,
+      turnId: reserved.turnId,
+      status: 'success',
+      parts: [{ id: 'reply-auto', type: 'text', text: 'Resolved answer', state: 'done' }],
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+      modelId: resolvedModelId,
+      inferenceSnapshot: updatedSnapshot,
+    };
+    harness.raw
+      .exec(`CREATE TRIGGER reject_choice BEFORE UPDATE OF auto_model_choice ON agent_session
+      BEGIN SELECT RAISE(ABORT, 'cannot set choice'); END;`);
+    await expect(
+      store.finalizeAssistantMessage({ ...completion, autoModelChoice: choice }),
+    ).rejects.toThrow();
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+    expect(await store.getMessage(sessionId, reserved.assistantMessage.id)).not.toMatchObject({
+      status: 'success',
+    });
+    harness.raw.exec('DROP TRIGGER reject_choice');
+    const finalized = await store.finalizeAssistantMessage({
+      ...completion,
+      autoModelChoice: choice,
+    });
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toEqual(choice);
+    expect(finalized.modelId).toBe(resolvedModelId);
+    expect(finalized.inferenceSnapshot).toEqual({
+      status: 'supported',
+      snapshot: updatedSnapshot,
+    });
+
+    await store.finalizeAssistantMessage(completion);
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toEqual(choice);
+    await store.finalizeAssistantMessage({ ...completion, autoModelChoice: null });
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+  });
+
+  test('clears only the withdrawn identity without changing session activity', async () => {
+    // Verify shared clearAutoModelChoicesForIdentity helper directly against a migrated database.
+    const helperSqlite = new DatabaseSync(':memory:');
+    try {
+      const { dbService } = createTestDb(helperSqlite);
+      const now = Date.now();
+      helperSqlite.exec(`
+        INSERT INTO user_provider (provider_id, name, order_key, created_at, updated_at)
+        VALUES ('mock-provider', 'Mock', 'a0', ${now}, ${now});
+        INSERT INTO user_model (id, provider_id, model_id, name, preset_model_id, order_key, created_at, updated_at)
+        VALUES ('mock-provider::resolved-model', 'mock-provider', 'resolved-model', 'Resolved', 'resolved-model', 'a0', ${now}, ${now});
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+        VALUES ('a1', 'Agent', 'a0', ${now}, ${now});
+        INSERT INTO agent_session (id, agent_id, name, auto_model_choice, last_activity_at, created_at, updated_at)
+        VALUES ('s1', 'a1', 'Session', '${JSON.stringify({ identityKey: 'account-a', modelId: 'resolved-model', version: 'plan/p1/4' })}', ${now}, ${now}, ${now});
+      `);
+      await dbService.withWriteTx((tx) => clearAutoModelChoicesForIdentity(tx, 'account-b'));
+
+      const preservedRow = helperSqlite
+        .prepare(
+          'SELECT auto_model_choice AS choice, updated_at AS updatedAt FROM agent_session WHERE id = ?',
+        )
+        .get('s1') as { choice: string | null; updatedAt: number };
+      expect(preservedRow.choice).not.toBeNull();
+      expect(preservedRow.updatedAt).toBe(now);
+
+      await dbService.withWriteTx((tx) => clearAutoModelChoicesForIdentity(tx, 'account-a'));
+      const row = helperSqlite
+        .prepare(
+          'SELECT auto_model_choice AS choice, updated_at AS updatedAt FROM agent_session WHERE id = ?',
+        )
+        .get('s1') as { choice: string | null; updatedAt: number };
+      expect(row).toEqual({ choice: null, updatedAt: now });
+    } finally {
+      helperSqlite.close();
+    }
   });
 
   test('subagents.findStart restores normalized delegation policy from settled receipt and fails closed without it', async () => {

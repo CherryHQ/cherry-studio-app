@@ -101,7 +101,7 @@ export function ConversationDestinationList({ onSelect }: { onSelect: SelectDest
 }
 
 /** One catalog presentation for every conversation source. */
-export function SidebarConversationList({
+export const SidebarConversationList = memo(function SidebarConversationList({
   mode,
   showLoading,
   registerEndReachedHandler,
@@ -161,7 +161,7 @@ export function SidebarConversationList({
     </>
   );
   return renderViewport ? renderViewport(content) : content;
-}
+});
 
 function SidebarDesktopConversationStatus({
   availability,
@@ -283,7 +283,7 @@ function SidebarAgentGroups({
 }
 
 /** Every group starts collapsed; only the user's toggle expands one. */
-function SidebarAgentGroup({
+const SidebarAgentGroup = memo(function SidebarAgentGroup({
   agent,
   onSelect,
   showLoading,
@@ -311,7 +311,7 @@ function SidebarAgentGroup({
     ),
     [agent.avatar, agent.avatarUri, agent.emoji, agent.name, agent.remoteAvatar],
   );
-  const disclosure = <DisclosureChevron expanded={expanded} />;
+  const disclosure = useMemo(() => <DisclosureChevron expanded={expanded} />, [expanded]);
   return (
     <ContentStack testID={`sidebar-agent-group-${agent.id}`}>
       <Drawer.Inset>
@@ -405,7 +405,7 @@ function SidebarAgentGroup({
       </SidebarDisclosureExpanded>
     </ContentStack>
   );
-}
+});
 
 const SidebarAgentLeadingAvatar = memo(function SidebarAgentLeadingAvatar({
   avatar,

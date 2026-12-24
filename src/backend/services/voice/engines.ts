@@ -67,6 +67,10 @@ export interface SpeechEngine {
 }
 
 export interface TranscriptionEngine {
+  transcribePrivate?(
+    uri: string,
+    options: AudioTranscriptionOptions & { signal: AbortSignal },
+  ): Promise<{ text: string; durationSeconds: number }>;
   status(signal: AbortSignal): Promise<VoiceEngineStatus>;
   run(
     input: AudioTranscriptionInput,

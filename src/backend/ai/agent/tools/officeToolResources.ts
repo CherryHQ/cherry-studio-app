@@ -13,6 +13,10 @@ import type { FilePlacement } from '@/shared/data/types/fileLibrary';
 import type { ManagedFileFact, ManagedFileResolver } from '../resources/managedFileResolver';
 import type { RuntimeToolResult } from '../runtime';
 
+/** Carried on deferred Office authoring tools so delivery checks stay intact without eager prompt prose. */
+export const OFFICE_DELIVERY_VERIFICATION_NOTE =
+  'Before delivery, inspect_office_file kind "structure" and kind "check" (pass against_file_entry_id for edits; package checks do not prove visual fidelity and XLSX formulas expose cached values), and read back changed content with read_office_content.';
+
 /** Office jobs read and write local files natively; bytes never pass through this runtime. */
 export type OfficeFiles = Pick<ManagedFileResolver, 'resolveAvailable'> & {
   /** Host-only device URI of an available managed file. */

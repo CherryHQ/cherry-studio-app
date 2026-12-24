@@ -169,6 +169,7 @@ function BackgroundEditor({
             dark: t('settings.options.theme.dark'),
             brand: t('common.cherryStudio'),
             sessions: t('navigation.sessions'),
+            newChat: t('navigation.newChatShort'),
             rows: [
               t('settings.sidebarBackground.walk'),
               t('settings.sidebarBackground.trip'),

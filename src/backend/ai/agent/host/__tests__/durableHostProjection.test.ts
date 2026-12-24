@@ -321,3 +321,32 @@ test('summarizes Zod schema paths on RuntimeCorruptLaneError while masking opaqu
   });
   expect(corrupt.schemaIssue).toBe('toolRef.name:too_small|input._:invalid_type');
 });
+
+test('projects Auto switchingModelName onto turn view and resolvedAutoModel onto assistant view', () => {
+  const projected = projectDurableHostTurn(
+    turn({
+      status: 'running',
+      switchingModelName: 'GPT-5 Mini',
+      resolvedAutoModel: {
+        uniqueModelId: 'cherryai-subscription::gpt-5-mini',
+        providerId: 'cherryai-subscription',
+        modelId: 'gpt-5-mini',
+        name: 'GPT-5 Mini',
+      },
+    }),
+  );
+
+  expect(projected.turn.switchingModelName).toBe('GPT-5 Mini');
+  expect(projected.assistant?.modelId).toBe('cherryai-subscription::gpt-5-mini');
+  expect(projected.assistant?.inferenceSnapshot).toEqual({
+    status: 'supported',
+    snapshot: expect.objectContaining({
+      model: {
+        uniqueModelId: 'cherryai-subscription::gpt-5-mini',
+        providerId: 'cherryai-subscription',
+        modelId: 'gpt-5-mini',
+        name: 'GPT-5 Mini',
+      },
+    }),
+  });
+});

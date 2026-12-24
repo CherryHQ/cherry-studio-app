@@ -1,8 +1,14 @@
 import {
+  CLOUD_AUTO_MODEL_ID,
+  cloudModelUnavailable,
   CloudPlansSchema,
   CloudPublicPlansSchema,
   type CloudState,
+  CloudWechatPurchaseSchema,
+  CloudWechatQuoteSchema,
   getActiveCloudEntitlements,
+  parseCloudAutoModelPolicy,
+  resolveCloudDefaultModelId,
   resolveOriginBoundHttpsUrl,
 } from '../cloud';
 
@@ -200,38 +206,21 @@ describe('active cloud subscriptions', () => {
     expect(parsed.available_plans[0]).not.toHaveProperty('pending_purchase_id');
   });
 
-  test('parses valid https subscription_page_url and drops malformed or credentialed values', () => {
+  test('ignores server subscription_page_url in account and public plan payloads', () => {
     const valid = CloudPlansSchema.parse({
       measured_at: '2026-12-21T00:00:00Z',
       available_plans: [],
       entitlements: [],
       subscription_page_url: 'https://cloud.example/app/subscription',
     });
-    expect(valid.subscription_page_url).toBe('https://cloud.example/app/subscription');
+    expect(valid).not.toHaveProperty('subscription_page_url');
 
     const validPublic = CloudPublicPlansSchema.parse({
       measured_at: '2026-12-21T00:00:00Z',
       plans: [],
       subscription_page_url: 'https://cloud.example/app/subscription',
     });
-    expect(validPublic.subscription_page_url).toBe('https://cloud.example/app/subscription');
-
-    expect(
-      CloudPlansSchema.parse({
-        measured_at: '2026-12-21T00:00:00Z',
-        available_plans: [],
-        entitlements: [],
-        subscription_page_url: 'http://insecure.example/sub',
-      }).subscription_page_url,
-    ).toBeUndefined();
-    expect(
-      CloudPlansSchema.parse({
-        measured_at: '2026-12-21T00:00:00Z',
-        available_plans: [],
-        entitlements: [],
-        subscription_page_url: 'https://user:pass@cloud.example/app/subscription',
-      }).subscription_page_url,
-    ).toBeUndefined();
+    expect(validPublic).not.toHaveProperty('subscription_page_url');
   });
 
   test('resolveOriginBoundHttpsUrl allows only same-origin HTTPS URLs without credentials', () => {
@@ -253,5 +242,206 @@ describe('active cloud subscriptions', () => {
     expect(
       resolveOriginBoundHttpsUrl('https://cloud.example/app/subscription', undefined),
     ).toBeUndefined();
+  });
+});
+
+describe('auto model policy contracts', () => {
+  const validPolicyPayload = {
+    schema_version: 1,
+    enabled: true,
+    scope: 'plan',
+    plan_id: '11111111-1111-4111-8111-111111111111',
+    revision: 4,
+    policy_hash: '36e4fbf5f848abe2',
+    generated_at: '2026-12-15T12:00:00Z',
+    refresh_interval_seconds: 300,
+    router_mode: 'policy',
+    future_top_level_field: 'ignored',
+    auto_model: {
+      id: 'auto',
+      display_name: '默认',
+      description: '按当前任务自动选择模型',
+      is_default: true,
+      is_free: false,
+      context_window: 128000,
+      max_output_tokens: 8192,
+      capabilities: ['function-call', 'reasoning', 'file-input', 'unknown-cap'],
+      available_features: ['chat', 'agent'],
+    },
+    default_profile: 'chat',
+    session_stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+    fallback: {
+      max_attempts: 3,
+      retry_on_errors: ['timeout', 'upstream_unavailable', 'future_error'],
+      only_before_first_token: true,
+    },
+    profiles: {
+      chat: {
+        candidates: [
+          {
+            model_id: 'flash-chat',
+            display_name: 'Flash Chat',
+            endpoint_type: 'openai-chat-completions',
+            health: 'healthy',
+            is_free: false,
+            capabilities: ['function-call', 'file-input'],
+            context_window: 64000,
+            max_output_tokens: 4096,
+            extra_candidate_field: 42,
+          },
+        ],
+        fallback_model_ids: ['flash-chat'],
+      },
+    },
+  };
+
+  test('parses valid schema_version 1 policy and preserves file-input and unknown fields cleanly', () => {
+    const parsed = parseCloudAutoModelPolicy(validPolicyPayload);
+    expect(parsed.enabled).toBe(true);
+    if (!parsed.enabled) throw new Error('Expected enabled policy');
+    expect(parsed.auto_model.display_name).toBe('默认');
+    expect(parsed.auto_model.capabilities).toContain('file-input');
+    expect(parsed.profiles.chat?.candidates[0]?.capabilities).toContain('file-input');
+  });
+
+  test.each([
+    { ...validPolicyPayload, enabled: false },
+    { ...validPolicyPayload, schema_version: undefined },
+    { ...validPolicyPayload, schema_version: 2 },
+    { ...validPolicyPayload, router_mode: 'hybrid_classifier' },
+    { ...validPolicyPayload, profiles: { chat: { candidates: [], fallback_model_ids: [] } } },
+  ])(
+    'normalizes disabled, missing/unsupported version/router_mode, or empty profiles to disabled: %p',
+    (payload) => {
+      expect(parseCloudAutoModelPolicy(payload).enabled).toBe(false);
+    },
+  );
+
+  test('filters out malformed candidates per-item without dropping valid siblings', () => {
+    const parsed = parseCloudAutoModelPolicy({
+      ...validPolicyPayload,
+      profiles: {
+        chat: {
+          candidates: [{ model_id: '' }, validPolicyPayload.profiles.chat.candidates[0]],
+          fallback_model_ids: [],
+        },
+      },
+    });
+    expect(parsed.enabled).toBe(true);
+    if (!parsed.enabled) throw new Error('Expected enabled policy');
+    expect(parsed.profiles.chat?.candidates.map((c) => c.model_id)).toEqual(['flash-chat']);
+  });
+
+  test('evaluates cloudModelUnavailable and resolveCloudDefaultModelId for virtual auto model', () => {
+    const policy = parseCloudAutoModelPolicy(validPolicyPayload);
+    expect(
+      cloudModelUnavailable({ ...active, autoPolicy: policy }, CLOUD_AUTO_MODEL_ID, 'agent', now),
+    ).toBeUndefined();
+    expect(
+      cloudModelUnavailable({ ...active, autoPolicy: policy }, CLOUD_AUTO_MODEL_ID, 'general', now),
+    ).toBe('not_entitled');
+    expect(resolveCloudDefaultModelId({ ...active, autoPolicy: policy }, now)).toBe(
+      CLOUD_AUTO_MODEL_ID,
+    );
+
+    const guestPolicy = parseCloudAutoModelPolicy({
+      ...validPolicyPayload,
+      scope: 'global',
+      auto_model: { ...validPolicyPayload.auto_model, is_free: true, is_default: true },
+    });
+    expect(
+      cloudModelUnavailable(
+        {
+          phase: 'signed_out',
+          isRefreshing: false,
+          account: null,
+          plans: null,
+          models: [],
+          guestCatalog: 'ready',
+          autoPolicy: guestPolicy,
+        },
+        CLOUD_AUTO_MODEL_ID,
+        'agent',
+        now,
+      ),
+    ).toBeUndefined();
+    expect(
+      resolveCloudDefaultModelId(
+        {
+          phase: 'signed_out',
+          isRefreshing: false,
+          account: null,
+          plans: null,
+          models: [],
+          guestCatalog: 'ready',
+          autoPolicy: guestPolicy,
+        },
+        now,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('WeChat Pay schemas', () => {
+  test('parses valid WeChat quote and top-level purchase payloads with numeric timestamps and default package', () => {
+    const quote = CloudWechatQuoteSchema.parse({
+      revision: 3,
+      plan_id: 'plus',
+      plan_name: 'Cherry Plus',
+      amount_fen: 4990,
+      first_cycle_amount_fen: 4990,
+      recurring_amount_fen: 7900,
+      quote_version: 'v1',
+      offer_type: 'introductory',
+      agreement_url: 'https://example.test/legal/wechat-auto-renew',
+    });
+    expect(quote.revision).toBe(3);
+    expect(quote.amount_fen).toBe(4990);
+    expect(quote.agreement_url).toBe('https://example.test/legal/wechat-auto-renew');
+
+    const purchase = CloudWechatPurchaseSchema.parse({
+      id: 'wx-order-1',
+      plan_id: 'plus',
+      plan_name: 'Cherry Plus',
+      status: 'pending',
+      trade_type: 'APP',
+      amount_fen: 7900,
+      offer_type: 'regular',
+      first_cycle_amount_fen: 7900,
+      recurring_amount_fen: 7900,
+      quote_version: 'v1',
+      agreement_url: 'https://example.test/legal/wechat-auto-renew',
+      app_pay: {
+        appid: 'wx123',
+        partnerid: 'mch456',
+        prepayid: 'prepay789',
+        noncestr: 'nonce',
+        timestamp: 1734150000,
+        sign: 'sig',
+      },
+    });
+    expect(purchase.id).toBe('wx-order-1');
+    expect(purchase.app_pay).toEqual({
+      appid: 'wx123',
+      partnerid: 'mch456',
+      prepayid: 'prepay789',
+      package: 'Sign=WXPay',
+      noncestr: 'nonce',
+      timestamp: '1734150000',
+      sign: 'sig',
+    });
+  });
+
+  test('catches malformed app_pay to undefined without discarding purchase status', () => {
+    const purchase = CloudWechatPurchaseSchema.parse({
+      id: 'wx-order-2',
+      status: 'pending',
+      app_pay: {
+        appid: '',
+        partnerid: 'mch',
+      },
+    });
+    expect(purchase.id).toBe('wx-order-2');
+    expect(purchase.app_pay).toBeUndefined();
   });
 });

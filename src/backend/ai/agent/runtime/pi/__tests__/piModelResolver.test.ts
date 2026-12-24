@@ -2327,6 +2327,24 @@ describe('Pi model resolver', () => {
     expect(mockBindPiStream).not.toHaveBeenCalled();
   });
 
+  test('infers image preflight from inputModalities without widening inline PDF support', () => {
+    const modalityOnly = makeModel(ENDPOINT_TYPE.OPENAI_RESPONSES, {
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+      inputModalities: ['text', 'image'],
+    });
+    const preflight = toPiModelPreflight(modalityOnly, 'openai-responses');
+    expect(preflight.inputModalities).toEqual(['text', 'image']);
+    expect(preflight.supportsInlinePdf).toBeUndefined();
+
+    const explicitlyDisabled = makeModel(ENDPOINT_TYPE.OPENAI_RESPONSES, {
+      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: ['text'],
+    });
+    expect(toPiModelPreflight(explicitlyDisabled, 'openai-responses').inputModalities).toEqual([
+      'text',
+    ]);
+  });
+
   test.each([
     ['openai', ENDPOINT_TYPE.OPENAI_RESPONSES, true],
     [null, ENDPOINT_TYPE.OPENAI_RESPONSES, false],

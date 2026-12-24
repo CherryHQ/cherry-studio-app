@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
@@ -6,6 +6,7 @@ import {
   LiquidBackdropScope,
   LiquidBackdropTargetBoundary,
 } from '../../../../utils/liquid-backdrop-context';
+import { MenuOverlay } from '../../../menu/menu-overlay';
 import { SurfaceFrame } from '../surface-frame.android';
 
 let mockSupportsAndroidGpuMaterial = true;
@@ -42,6 +43,7 @@ describe('SurfaceFrame.android', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     mockSupportsAndroidGpuMaterial = true;
+    jest.restoreAllMocks();
     jest.clearAllMocks();
   });
 
@@ -118,6 +120,42 @@ describe('SurfaceFrame.android', () => {
     expect(renderer!.root.findByType(View).props.testID).toBe('surface-frame');
   });
 
+  it('lets a message menu sample its own transcript only after crossing the window boundary', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const menu = (backdropId: string) => (
+      <LiquidBackdropScope backdropId={backdropId}>
+        <LiquidBackdropTargetBoundary>
+          <SurfaceFrame
+            backdropSampling="active"
+            className="bg-card"
+            cornerRadius={16}
+            testID="row"
+          />
+          <MenuOverlay isOpen isVisible onClose={jest.fn()} onClosed={jest.fn()}>
+            <SurfaceFrame
+              backdropSampling="active"
+              className="bg-popover"
+              cornerRadius={32}
+              testID="more"
+            />
+          </MenuOverlay>
+        </LiquidBackdropTargetBoundary>
+      </LiquidBackdropScope>
+    );
+    act(() => {
+      renderer = create(menu('chat'));
+    });
+
+    const glass = () => renderer!.root.findByType('LiquidGlassSurfaceView' as never);
+    expect(glass().props).toMatchObject({ backdropId: 'chat', testID: 'more' });
+    expect(renderer!.root.findByProps({ testID: 'row' }).findByType(View).props.className).toBe(
+      'bg-card',
+    );
+
+    act(() => renderer!.update(menu('other-chat')));
+    expect(glass().props.backdropId).toBe('other-chat');
+  });
+
   it('renders a non-interactive fallback overlay before the surface content', () => {
     act(() => {
       renderer = create(
@@ -173,6 +211,8 @@ describe('SurfaceFrame.android', () => {
       interactive: true,
       materialVariant: 'clear',
     });
+    // The active host can be absent, even on a device with full GPU support.
+    expect(StyleSheet.flatten(glass.props.style).backgroundColor).toBe('resolved:bg-card');
 
     act(() => {
       renderer!.update(
@@ -188,5 +228,34 @@ describe('SurfaceFrame.android', () => {
     });
 
     expect(renderer!.root.findAllByType('LiquidGlassSurfaceView' as never)).toHaveLength(0);
+  });
+
+  it('uses the high-legibility tinted preset and defaults untinted menus to bg-popover', () => {
+    act(() => {
+      renderer = create(
+        <SurfaceFrame
+          backdropSampling="active"
+          className="bg-popover rounded-4xl"
+          cornerRadius={20.8}
+          material="tinted"
+          testID="menu-overlay"
+        />,
+      );
+    });
+
+    const glass = renderer!.root.findByType('LiquidGlassSurfaceView' as never);
+    expect(glass.props).toMatchObject({
+      backdropId: '__active__',
+      blurRadius: 20,
+      cornerRadius: 20.8,
+      isDark: true,
+      materialVariant: 'tinted',
+      refractionStrength: 0.16,
+      specularOpacity: 0.24,
+      testID: 'menu-overlay',
+      tintColor: 'resolved:bg-popover',
+      tintOpacity: 0.68,
+    });
+    expect(StyleSheet.flatten(glass.props.style).backgroundColor).toBe('resolved:bg-popover');
   });
 });

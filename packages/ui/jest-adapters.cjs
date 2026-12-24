@@ -31,6 +31,7 @@ const adapters = {
   input: 'components/input',
   'input-root': 'components/input/input',
   menu: 'components/menu',
+  'menu-overlay': 'components/menu/menu-overlay',
   'message-part-value': 'components/message-part/utils/message-part-value',
   'morph-slot': 'components/morph-slot',
   'motion-presets': 'motion/presets',

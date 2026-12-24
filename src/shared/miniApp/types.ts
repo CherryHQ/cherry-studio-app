@@ -17,6 +17,20 @@ export type MiniAppBridgeError = {
 
 export const MINI_APP_PERMISSION_LEAVES = [
   'ai.chat',
+  'db.read',
+  'db.write',
+  'media.pickImage',
+  'media.takePhoto',
+  'media.pickFile',
+  'voice.speak',
+  'voice.dictate',
+  'voice.transcribe',
+  'host.webSearch',
+  'host.webFetch',
+  'host.translate',
+  'host.generateImage',
+  'host.mcp',
+
   'storage.get',
   'storage.set',
   'storage.delete',
@@ -36,6 +50,9 @@ export type MiniAppPermissionLeaf = (typeof MINI_APP_PERMISSION_LEAVES)[number];
 
 export const MINI_APP_PERMISSION_WILDCARDS = [
   'ai.*',
+  'db.*',
+  'voice.*',
+  'media.*',
   'storage.*',
   'file.*',
   'notification.*',
@@ -98,6 +115,8 @@ export type MiniAppSource =
   | { kind: 'agent'; fileEntryId?: string };
 
 export type MiniAppRecord = {
+  /** Changes when either the program or its private data is replaced. */
+  runtimeKey: string;
   id: string;
   manifest: MiniAppManifest;
   requiredPermissions: readonly MiniAppPermissionLeaf[];
@@ -118,6 +137,8 @@ export type MiniAppRecord = {
 export type MiniAppInstallDisposition = 'install' | 'upgrade' | 'reinstall' | 'downgrade';
 
 export type MiniAppPreview = {
+  /** The reviewed archive digest for a distribution, or tree digest for local content. */
+  digest: string;
   manifest: MiniAppManifest;
   requiredPermissions: readonly MiniAppPermissionLeaf[];
   optionalPermissions: readonly MiniAppPermissionLeaf[];
@@ -134,6 +155,8 @@ export type MiniAppPreview = {
 };
 
 export type MiniAppUsageSnapshot = {
+  recordBytes: number;
+  recordCount: number;
   storageBytes: number;
   storageCount: number;
   storageBytesLimit: number;
@@ -147,6 +170,7 @@ export type MiniAppUsageSnapshot = {
 export type MiniAppAiChatMessage = {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  images?: readonly string[];
 };
 
 export type MiniAppAiChatRequest = {
@@ -162,7 +186,12 @@ export type MiniAppAiChatChunk = {
 
 export type MiniAppAiCapabilities =
   | { available: false }
-  | { available: true; reasoning: boolean; contextWindow: number | null };
+  | {
+      available: true;
+      inputModalities: ('text' | 'image')[];
+      reasoning: boolean;
+      contextWindow: number | null;
+    };
 
 export type MiniAppNetworkFetchRequest = {
   url: string;
@@ -199,6 +228,23 @@ export type MiniAppHostMcpToolSummary = {
 export type MiniAppCapabilityMethod =
   | 'app.getInfo'
   | 'app.getPermissions'
+  | 'db.insert'
+  | 'db.update'
+  | 'db.delete'
+  | 'db.batch'
+  | 'db.query'
+  | 'db.count'
+  | 'db.aggregate'
+  | 'media.pickImage'
+  | 'media.takePhoto'
+  | 'media.pickFile'
+  | 'voice.getCapabilities'
+  | 'voice.speak'
+  | 'voice.stopSpeaking'
+  | 'voice.listVoices'
+  | 'voice.dictate'
+  | 'voice.stopDictation'
+  | 'voice.transcribe'
   | 'ai.chat'
   | 'ai.cancel'
   | 'ai.getCapabilities'
@@ -277,6 +323,8 @@ export type MiniAppBridgeOutgoingMessage =
     };
 
 export type MiniAppRuntimeDocument = {
+  runtimeKey: string;
+  readAsset(relativePath: string): Promise<MiniAppPackageAsset>;
   appId: string;
   version: string;
   html: string;
@@ -303,6 +351,8 @@ export const MINI_APP_LIMITS = {
   maxNameLength: 64,
   maxDescriptionLength: 200,
   maxVersionLength: 32,
+  recordCountLimit: 50000,
+  recordBytesLimit: 50 * 1024 * 1024,
   storageBytesLimit: 5 * 1024 * 1024,
   storageCountLimit: 500,
   storageKeyMaxLength: 256,

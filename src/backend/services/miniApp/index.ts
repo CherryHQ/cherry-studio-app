@@ -1,16 +1,9 @@
 export { createMiniAppModule, type MiniAppModuleDependencies } from './createMiniAppModule';
-export {
-  assertSafeAppDataFilename,
-  expoMiniAppFileSystem,
-  expoMiniAppStorageRoots,
-  FileMiniAppStore,
-  getDefaultMiniAppStore,
-  type MiniAppFileSystem,
-  type MiniAppStorageRoots,
-} from './FileMiniAppStore';
+export { MiniAppStore, getDefaultMiniAppStore } from './MiniAppStore';
 export {
   createFileZipSource,
   createMemoryZipSource,
+  miniAppContentHash,
   inspectMiniAppBytes,
   inspectMiniAppFileUri,
   inspectMiniAppZipSource,

@@ -43,6 +43,7 @@ type GlassLensUniformCache = {
   magnify: number;
   refract: number;
   dispersion: number;
+  idle: boolean;
   cx: number;
   cy: number;
   hw: number;
@@ -53,6 +54,13 @@ type GlassLensUniformCache = {
   ty: number;
   vx: number;
   uniforms: GlassLensUniforms;
+};
+
+type GlassLensRect = {
+  height: number;
+  width: number;
+  x: number;
+  y: number;
 };
 
 type GlassLensCanvasProps = GlassLensProps & {
@@ -118,20 +126,12 @@ function GlassLensCanvasInner({
   const [uniformCache] = useState(() =>
     createShareable<GlassLensUniformCache | null>(UIRuntimeId, null),
   );
+  const [rectCache] = useState(() => createShareable<GlassLensRect | null>(UIRuntimeId, null));
 
   const uniforms = useDerivedValue(() => {
-    const cx = centerX.get();
-    const cy = centerY.get();
-    const hw = halfWidth.get();
-    const hh = halfHeight.get();
     const lp = lensProgress.get();
-    const tg = touchGlow ? touchGlow.get() : 0;
-    const tx = touchOffsetX ? touchOffsetX.get() : 0;
-    const ty = touchOffsetY ? touchOffsetY.get() : 0;
-    const vx = velocityX ? velocityX.get() : 0;
-
     const previous = uniformCache.isHost ? uniformCache.value : null;
-    if (
+    const sameStatic = Boolean(
       previous &&
       previous.colors === colors &&
       previous.bleedX === bleedX &&
@@ -139,18 +139,73 @@ function GlassLensCanvasInner({
       previous.cornerRadius === cornerRadius &&
       previous.magnify === magnify &&
       previous.refract === refract &&
-      previous.dispersion === dispersion &&
-      previous.cx === cx &&
-      previous.cy === cy &&
-      previous.hw === hw &&
-      previous.hh === hh &&
-      previous.lp === lp &&
-      previous.tg === tg &&
-      previous.tx === tx &&
-      previous.ty === ty &&
-      previous.vx === vx
+      previous.dispersion === dispersion,
+    );
+
+    if (lp <= GLASS_LENS_DRAW_THRESHOLD) {
+      if (sameStatic && previous!.idle) {
+        return previous!.uniforms;
+      }
+      const idleUniforms: GlassLensUniforms = {
+        ...colors,
+        uCenter: [bleedX, bleedY],
+        uCornerRadius: cornerRadius,
+        uDispersion: dispersion,
+        uHalfSize: [0, 0],
+        uLensProgress: 0,
+        uMagnify: magnify,
+        uRefract: refract,
+        uTouch: [0, 0, 0],
+        uVelocity: 0,
+      };
+      if (uniformCache.isHost) {
+        uniformCache.value = {
+          bleedX,
+          bleedY,
+          colors,
+          cornerRadius,
+          cx: 0,
+          cy: 0,
+          dispersion,
+          hh: 0,
+          hw: 0,
+          idle: true,
+          lp: 0,
+          magnify,
+          refract,
+          tg: 0,
+          tx: 0,
+          ty: 0,
+          uniforms: idleUniforms,
+          vx: 0,
+        };
+      }
+      return idleUniforms;
+    }
+
+    const cx = centerX.get();
+    const cy = centerY.get();
+    const hw = halfWidth.get();
+    const hh = halfHeight.get();
+    const tg = touchGlow ? touchGlow.get() : 0;
+    const tx = touchOffsetX ? touchOffsetX.get() : 0;
+    const ty = touchOffsetY ? touchOffsetY.get() : 0;
+    const vx = velocityX ? velocityX.get() : 0;
+
+    if (
+      sameStatic &&
+      !previous!.idle &&
+      previous!.cx === cx &&
+      previous!.cy === cy &&
+      previous!.hw === hw &&
+      previous!.hh === hh &&
+      previous!.lp === lp &&
+      previous!.tg === tg &&
+      previous!.tx === tx &&
+      previous!.ty === ty &&
+      previous!.vx === vx
     ) {
-      return previous.uniforms;
+      return previous!.uniforms;
     }
 
     const next: GlassLensUniforms = {
@@ -176,6 +231,7 @@ function GlassLensCanvasInner({
         dispersion,
         hh,
         hw,
+        idle: false,
         lp,
         magnify,
         refract,
@@ -191,14 +247,30 @@ function GlassLensCanvasInner({
 
   const rect = useDerivedValue(() => {
     const lp = lensProgress.get();
-    if (lp <= GLASS_LENS_DRAW_THRESHOLD) {
-      return { height: canvasHeight, width: 0, x: 0, y: 0 };
+    const previous = rectCache.isHost ? rectCache.value : null;
+    let nextX = 0;
+    let nextWidth = 0;
+    if (lp > GLASS_LENS_DRAW_THRESHOLD) {
+      const cx = bleedX + centerX.get();
+      const hw = halfWidth.get();
+      nextX = Math.max(0, Math.min(canvasWidth, cx - hw - bleedX));
+      const right = Math.max(0, Math.min(canvasWidth, cx + hw + bleedX));
+      nextWidth = Math.max(0, right - nextX);
     }
-    const cx = bleedX + centerX.get();
-    const hw = halfWidth.get();
-    const rectX = Math.max(0, Math.min(canvasWidth, cx - hw - bleedX));
-    const right = Math.max(0, Math.min(canvasWidth, cx + hw + bleedX));
-    return { height: canvasHeight, width: Math.max(0, right - rectX), x: rectX, y: 0 };
+    if (
+      previous &&
+      previous.x === nextX &&
+      previous.y === 0 &&
+      previous.width === nextWidth &&
+      previous.height === canvasHeight
+    ) {
+      return previous;
+    }
+    const nextRect: GlassLensRect = { height: canvasHeight, width: nextWidth, x: nextX, y: 0 };
+    if (rectCache.isHost) {
+      rectCache.value = nextRect;
+    }
+    return nextRect;
   });
 
   return (

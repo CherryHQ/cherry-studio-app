@@ -23,12 +23,14 @@ export function FilePreview({
 }: FilePreviewProps) {
   const resolvedSize = resolvePreviewSize(size);
   const { resolve } = useFilePreviewPlugins();
-  const handlePress = () => {
-    if (disabled || (!file && !metadata)) {
-      return;
-    }
-    onPress();
-  };
+  const handlePress = onPress
+    ? () => {
+        if (disabled || (!file && !metadata)) {
+          return;
+        }
+        onPress();
+      }
+    : undefined;
   const Preview = file ? resolve(file.kind) : undefined;
 
   return (

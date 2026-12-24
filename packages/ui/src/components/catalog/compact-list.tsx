@@ -7,7 +7,7 @@ import { Actions, Empty, Filters, GroupLabel, Locked, Pane, Warning } from './co
 import { CompactRow } from './compact-row';
 import { OrderedRows, type Ordering } from './ordered-rows';
 
-const estimatedHeight = 44;
+const estimatedHeight = 60;
 const styles = StyleSheet.create({
   list: { flex: 1 },
   contentContainer: { flexGrow: 1 },

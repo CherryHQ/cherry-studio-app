@@ -1,5 +1,12 @@
-import { useToast } from '@cherrystudio/ui/components';
+import { useToast, useAlert } from '@cherrystudio/ui/components';
 import * as Clipboard from 'expo-clipboard';
+import { getDocumentAsync } from 'expo-document-picker';
+import { File } from 'expo-file-system';
+import {
+  launchCameraAsync,
+  launchImageLibraryAsync,
+  UIImagePickerPreferredAssetRepresentationMode,
+} from 'expo-image-picker';
 import { useIsFocused } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,15 +14,24 @@ import { useTranslation } from 'react-i18next';
 import { AppState } from 'react-native';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 
+import { formatMiniAppPermissionLabel } from '@/frontend/components/MiniApp/permissionLabels';
 import { useBackendModule } from '@/frontend/data';
+import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApp';
+import { filenameExtension } from '@/shared/data/types/file';
 import {
+  MINI_APP_LIMITS,
+  MiniAppError,
   buildMiniAppBridgeScript,
   buildMiniAppReceiveScript,
+  getMiniAppBaseUrl,
+  isMiniAppOrigin,
   toMiniAppBridgeError,
+  type MiniAppRuntimeDocument,
   type MiniAppBridgeIncomingMessage,
   type MiniAppBridgeOutgoingMessage,
 } from '@/shared/miniApp';
+import { imageMediaTypeFromHeader } from '@/shared/utils/imageFileTypes';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 export type MiniAppRuntimeError = {
@@ -38,6 +54,10 @@ export function useMiniAppBridge({
 }) {
   const miniApps = useBackendModule('miniApps');
   const { toast } = useToast();
+  const { alert } = useAlert();
+  const cameraAccess = useCameraAccess();
+  const picker = useRef<AbortController | null>(null);
+  const routeController = useRef(new AbortController());
   const { t } = useTranslation();
 
   const webViewRef = useRef<WebView>(null);
@@ -58,6 +78,52 @@ export function useMiniAppBridge({
     sessionControllerRef.current.abort();
     sessionControllerRef.current = new AbortController();
   }, []);
+
+  const abortRouteCalls = useCallback(() => {
+    routeController.current.abort();
+    routeController.current = new AbortController();
+    picker.current = null;
+  }, []);
+
+  const pickMedia = useCallback<NonNullable<MiniAppHostCallbacks['pickMedia']>>(
+    async (method) => {
+      if (picker.current) throw new MiniAppError('RateLimited', 'Picker already open.');
+      const controller = routeController.current;
+      picker.current = controller;
+      try {
+        if (method === 'media.takePhoto' && !(await cameraAccess()))
+          throw new MiniAppError('PermissionDenied', 'Camera access denied.');
+        controller.signal.throwIfAborted();
+        const result =
+          method === 'media.pickFile'
+            ? await getDocumentAsync({ multiple: false, copyToCacheDirectory: true })
+            : await (method === 'media.takePhoto' ? launchCameraAsync : launchImageLibraryAsync)({
+                mediaTypes: ['images'],
+                quality: 1,
+                preferredAssetRepresentationMode:
+                  UIImagePickerPreferredAssetRepresentationMode.Compatible,
+              });
+        if (result.canceled) return null;
+        const asset = result.assets[0]!;
+        controller.signal.throwIfAborted();
+        const file = new File(asset.uri);
+        if (file.size > MINI_APP_LIMITS.fileMaxSingleBytes)
+          throw new MiniAppError('QuotaExceeded', 'Selection exceeds 10 MiB.');
+        const bytes = await file.bytes();
+        controller.signal.throwIfAborted();
+        const imageType = imageMediaTypeFromHeader(bytes.subarray(0, 128));
+        const extension = filenameExtension(file.name) ?? 'bin';
+        return {
+          bytes,
+          extension,
+          mediaType: imageType ?? asset.mimeType ?? 'application/octet-stream',
+        };
+      } finally {
+        if (picker.current === controller) picker.current = null;
+      }
+    },
+    [cameraAccess],
+  );
 
   const sendToWebView = useCallback((message: MiniAppBridgeOutgoingMessage) => {
     if (message.generation !== generationRef.current) return;
@@ -116,6 +182,7 @@ export function useMiniAppBridge({
 
   // Session visibility lifecycle: losing focus or backgrounding aborts only this session's in-flight calls.
   useEffect(() => {
+    if (!isFocused) abortRouteCalls();
     const previous = visibleRef.current;
     visibleRef.current = isVisible;
     if (previous !== isVisible) {
@@ -129,33 +196,40 @@ export function useMiniAppBridge({
         abortSessionCalls();
       }
     }
-  }, [abortSessionCalls, isVisible, sendToWebView]);
+  }, [abortSessionCalls, isVisible, sendToWebView, isFocused, abortRouteCalls]);
 
   useEffect(() => {
     return () => {
+      abortRouteCalls();
       visibleRef.current = false;
       abortSessionCalls();
     };
-  }, [abortSessionCalls, appId]);
+  }, [abortSessionCalls, appId, abortRouteCalls]);
 
   const reload = useCallback(() => {
     abortSessionCalls();
+    abortRouteCalls();
     setRuntimeError(null);
     setReloadInsets({ top: topInset, dock: dockInset });
     setGeneration((current) => current + 1);
-  }, [abortSessionCalls, dockInset, topInset]);
+  }, [abortSessionCalls, dockInset, topInset, abortRouteCalls]);
 
   const clearRuntimeError = useCallback(() => {
     setRuntimeError(null);
   }, []);
 
   const handleMessage = useCallback(
-    (event: WebViewMessageEvent) => {
+    (event: WebViewMessageEvent, document: MiniAppRuntimeDocument) => {
+      if (!isMiniAppOrigin(event.nativeEvent.url, getMiniAppBaseUrl(document.runtimeKey))) return;
       const parsed = safeParseJson(event.nativeEvent.data);
       if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object') return;
       const message = parsed.value as MiniAppBridgeIncomingMessage;
       if (message.generation !== generationRef.current) return;
       const activeGeneration = message.generation;
+      const sender = webViewRef.current;
+      const reply = (response: MiniAppBridgeOutgoingMessage) => {
+        if (sender === webViewRef.current) sendToWebView(response);
+      };
 
       if (message.type === 'cherry:runtime-error') {
         setRuntimeError({
@@ -166,10 +240,10 @@ export function useMiniAppBridge({
       }
 
       if (message.type === 'cherry:asset') {
-        void miniApps
-          .readPackageAsset(appId, message.path)
+        void document
+          .readAsset(message.path)
           .then((asset) => {
-            sendToWebView({
+            reply({
               type: 'cherry:res',
               generation: activeGeneration,
               id: message.id,
@@ -178,7 +252,7 @@ export function useMiniAppBridge({
             });
           })
           .catch((error: unknown) => {
-            sendToWebView({
+            reply({
               type: 'cherry:res',
               generation: activeGeneration,
               id: message.id,
@@ -192,9 +266,33 @@ export function useMiniAppBridge({
       if (message.type !== 'cherry:req') return;
 
       const host: MiniAppHostCallbacks = {
-        isForegroundVisible: () => visibleRef.current && generationRef.current === activeGeneration,
+        runtimeKey: document.runtimeKey,
+        pickMedia,
+        confirm: (permission, detail) =>
+          new Promise<boolean>((resolve) => {
+            alert.confirm({
+              title: formatMiniAppPermissionLabel(permission, t),
+              description: [
+                appId,
+                permission.startsWith('voice.')
+                  ? detail === 'DeepSeek'
+                    ? t('settings.voice.engine.deepseek')
+                    : detail === 'system'
+                      ? t('settings.voice.engine.system')
+                      : t('settings.voice.engine.sensevoice')
+                  : detail,
+              ].join('\n'),
+              confirmLabel: t('mcp.apps.allow'),
+              onConfirm: () => resolve(true),
+              onCancel: () => resolve(false),
+            });
+          }),
+        isForegroundVisible: () =>
+          sender === webViewRef.current &&
+          visibleRef.current &&
+          generationRef.current === activeGeneration,
         onAiChunk: (callId, chunk) => {
-          sendToWebView({
+          reply({
             type: 'cherry:chunk',
             generation: activeGeneration,
             callId,
@@ -225,10 +323,16 @@ export function useMiniAppBridge({
           message.method,
           message.params ?? {},
           host,
-          sessionControllerRef.current.signal,
+          // Android pickers and mic prompts cover the activity. VoiceRuntime
+          // distinguishes an actual background transition from its own prompt.
+          message.method === 'voice.dictate' ||
+            message.method === 'voice.transcribe' ||
+            (typeof message.method === 'string' && message.method.startsWith('media.'))
+            ? routeController.current.signal
+            : sessionControllerRef.current.signal,
         )
         .then((result) => {
-          sendToWebView({
+          reply({
             type: 'cherry:res',
             generation: activeGeneration,
             id: message.id,
@@ -237,7 +341,7 @@ export function useMiniAppBridge({
           });
         })
         .catch((error: unknown) => {
-          sendToWebView({
+          reply({
             type: 'cherry:res',
             generation: activeGeneration,
             id: message.id,
@@ -246,7 +350,7 @@ export function useMiniAppBridge({
           });
         });
     },
-    [appId, miniApps, sendToWebView, t, toast],
+    [appId, miniApps, sendToWebView, t, toast, alert, pickMedia],
   );
 
   const [reloadInsets, setReloadInsets] = useState(() => ({ top: topInset, dock: dockInset }));

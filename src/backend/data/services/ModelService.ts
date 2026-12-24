@@ -39,6 +39,7 @@ import { assertUserOwnedProvider, guardMethods, providerSettingsChecks } from '.
 import { assertCustomProviderModelEndpointTypes } from './providerModelEndpointIntegrity';
 import {
   createCustomModel,
+  enforceDisallowedChatImageInput,
   type ModelRegistryLookup,
   mergePresetModel,
   providerRegistryService,
@@ -366,26 +367,27 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
     providerConfig,
   );
 
-  if (!row.presetModelId && registryBaseline) {
-    return {
-      ...model,
-      ...(registryBaseline.capabilities.length > 0 &&
-      !row.capabilitiesExplicit &&
-      !model.capabilities.length
-        ? { capabilities: registryBaseline.capabilities }
-        : {}),
-      ...(registryBaseline.imageGeneration
-        ? { imageGeneration: registryBaseline.imageGeneration }
-        : {}),
-      ...(registryBaseline.ownedBy ? { ownedBy: registryBaseline.ownedBy } : {}),
-      ...(registryBaseline.reasoning && !row.reasoning
-        ? { reasoning: registryBaseline.reasoning }
-        : {}),
-      ...(registryBaseline.supportsFastMode ? { supportsFastMode: true } : {}),
-    };
-  }
+  const resolved =
+    !row.presetModelId && registryBaseline
+      ? {
+          ...model,
+          ...(registryBaseline.capabilities.length > 0 &&
+          !row.capabilitiesExplicit &&
+          !model.capabilities.length
+            ? { capabilities: registryBaseline.capabilities }
+            : {}),
+          ...(registryBaseline.imageGeneration
+            ? { imageGeneration: registryBaseline.imageGeneration }
+            : {}),
+          ...(registryBaseline.ownedBy ? { ownedBy: registryBaseline.ownedBy } : {}),
+          ...(registryBaseline.reasoning && !row.reasoning
+            ? { reasoning: registryBaseline.reasoning }
+            : {}),
+          ...(registryBaseline.supportsFastMode ? { supportsFastMode: true } : {}),
+        }
+      : model;
 
-  return model;
+  return enforceDisallowedChatImageInput(resolved, registryData.registryOverride);
 }
 
 function customInputToInsert(input: CreateModelInput): ModelInputWithoutOrderKey {

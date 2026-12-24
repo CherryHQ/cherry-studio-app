@@ -192,6 +192,7 @@ export function FileTextViewer({
             .installFromHtml(
               { html: content.text, title, id: miniAppPreview?.manifest.id },
               {
+                reviewed: options.reviewed,
                 grantedOptionalPermissions: options.grantedOptionalPermissions,
                 clearExistingData: options.clearExistingData,
               },

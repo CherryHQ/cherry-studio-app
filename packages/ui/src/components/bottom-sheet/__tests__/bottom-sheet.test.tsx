@@ -15,6 +15,7 @@ import { useResolveClassNames } from 'uniwind';
 import { BottomSheet, BottomSheetBoundsProvider } from '..';
 import { haptics } from '../../../haptics';
 import { OverlayNavigationProvider, useOverlayNavigation } from '../../portal/overlay-navigation';
+import { useIsInsideBottomSheet } from '../sheet-presentation-context';
 
 jest.mock('../../../haptics', () => ({
   haptics: { selection: jest.fn(), threshold: jest.fn() },
@@ -1254,5 +1255,23 @@ describe('BottomSheet', () => {
     });
     act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(0));
     expect(haptics.threshold).not.toHaveBeenCalled();
+  });
+
+  test('reports inside-bottom-sheet context for default presentation sheets', () => {
+    let observed = false;
+    function Probe() {
+      observed = useIsInsideBottomSheet();
+      return null;
+    }
+
+    act(() => {
+      renderer = create(
+        <BottomSheet onClose={jest.fn()} open presentation="default" size="medium" title="Models">
+          <Probe />
+        </BottomSheet>,
+      );
+    });
+
+    expect(observed).toBe(true);
   });
 });

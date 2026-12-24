@@ -2204,4 +2204,68 @@ describe('MessageList scroll-controller ownership', () => {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
     }
   });
+
+  test('deduplicates follow spring writes and clamps over-estimated content length to measured bounds', async () => {
+    const messages = [createMessage('user-1', 'user'), createMessage('assistant-1', 'assistant')];
+    act(() => {
+      renderer = create(<MessageList {...listProps(messages)} />);
+    });
+    await loadList();
+    mockScrollTo.mockClear();
+
+    // Establish measured viewport (400) and measured native content height (1_100 -> max 700),
+    // while LegendList's getState().contentLength transiently over-estimates 1_350 (rawTarget 950).
+    mockListState = { ...mockListState, contentLength: 1_350, scroll: 500, scrollLength: 400 };
+    act(() => {
+      mockLatestListProps?.sharedValues?.scrollOffset.set(500);
+      mockLatestListProps?.onLayout?.(layoutEvent(400));
+      mockLatestListProps?.onContentSizeChange?.(390, 1_100);
+    });
+    act(flushAnimationFrames);
+    act(flushAnimatedReactions);
+
+    // Clamped to 700 (not 950) and written once without a redundant start/finish duplicate.
+    expect(mockScrollTo).toHaveBeenCalledTimes(1);
+    expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 700, false);
+
+    // When content genuinely shrinks (600 < current 700), the follow path still corrects downward.
+    mockScrollTo.mockClear();
+    mockListState = { ...mockListState, contentLength: 1_000, scroll: 700, scrollLength: 400 };
+    act(() => {
+      mockLatestListProps?.sharedValues?.scrollOffset.set(700);
+      mockLatestListProps?.onContentSizeChange?.(390, 1_000);
+    });
+    act(flushAnimationFrames);
+    act(flushAnimatedReactions);
+
+    expect(mockScrollTo).toHaveBeenCalledTimes(1);
+    expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 600, false);
+
+    // Growing the bottom accessory while a follow spring is active cancels the stale spring
+    // and schedules a re-stick against the updated accessory inset.
+    const bottomAccessoryHeight = mockCreateSharedValue(60);
+    act(() => {
+      renderer?.update(<MessageList {...listProps(messages, { bottomAccessoryHeight })} />);
+    });
+    mockScrollTo.mockClear();
+    mockListState = { ...mockListState, contentLength: 1_200, scroll: 600, scrollLength: 400 };
+    act(() => {
+      mockLatestListProps?.sharedValues?.scrollOffset.set(600);
+      mockLatestListProps?.onLayout?.(layoutEvent(400));
+      mockLatestListProps?.onContentSizeChange?.(390, 1_140);
+    });
+    act(flushAnimationFrames);
+    act(flushAnimatedReactions);
+    expect(mockScrollTo).toHaveBeenLastCalledWith(expect.anything(), 0, 800, false);
+
+    mockScrollTo.mockClear();
+    mockListState = { ...mockListState, contentLength: 1_260, scroll: 800, scrollLength: 400 };
+    act(() => {
+      bottomAccessoryHeight.set(120);
+      flushAnimatedReactions();
+    });
+    act(flushAnimationFrames);
+    act(flushAnimatedReactions);
+    expect(mockScrollTo).toHaveBeenLastCalledWith(expect.anything(), 0, 860, false);
+  });
 });

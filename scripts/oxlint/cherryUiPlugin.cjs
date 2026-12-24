@@ -123,7 +123,124 @@ const layoutProperties = new Set([
   'gap',
   'rowGap',
   'columnGap',
+  'display',
+  'position',
+  'flex',
+  'flexGrow',
+  'flexShrink',
 ]);
+const keyboardLayoutSignals = new Set([
+  'keyboardHeight',
+  'keyboardProgress',
+  'dockLift',
+  'bottomClearance',
+  'bottomY',
+  'maxY',
+  'drawerProgress',
+  'liveDockHeight',
+  'sheetOffset',
+]);
+function staticLiteralValue(node) {
+  if (node?.type === 'Literal') return node.value;
+  if (node?.type === 'UnaryExpression' && node.argument?.type === 'Literal') {
+    if (node.operator === '-') return -node.argument.value;
+    if (node.operator === '+') return +node.argument.value;
+    if (node.operator === '!') return !node.argument.value;
+  }
+}
+function staticLayoutMap(sourceCode, objectNode) {
+  const map = new Map();
+  if (objectNode?.type !== 'ObjectExpression') return map;
+  for (const property of objectNode.properties) {
+    if (property.type !== 'Property') continue;
+    const prop = propertyName(property);
+    const val = localValue(sourceCode, property.value);
+    if (layoutProperties.has(prop) && isStaticLiteral(val)) {
+      map.set(prop, staticLiteralValue(val));
+    }
+  }
+  return map;
+}
+function visitAnimatedStyleLayoutProperties(sourceCode, node, seen, onMatch, getContext) {
+  const imported = importedBinding(sourceCode, node.callee);
+  if (imported && imported.source !== 'react-native-reanimated') return;
+  if ((imported?.name ?? node.callee.name) !== 'useAnimatedStyle') return;
+  const callback = localValue(sourceCode, node.arguments[0]);
+  if (!functionTypes.has(callback?.type)) return;
+  const ctx = getContext ? getContext(callback.body) : true;
+  if (!ctx) return;
+  function inspectObject(style, sameStaticKeys, forceDynamic, reportedProps) {
+    for (const property of style.properties) {
+      if (property.type === 'SpreadElement') {
+        inspectStyle(property.argument, sameStaticKeys, forceDynamic, reportedProps);
+        continue;
+      }
+      const prop = propertyName(property);
+      if (!layoutProperties.has(prop)) continue;
+      const val = localValue(sourceCode, property.value);
+      const isSameAcrossBranches = sameStaticKeys?.has(prop) && isStaticLiteral(val);
+      if ((forceDynamic && !isSameAcrossBranches) || !isStaticLiteral(val)) {
+        if (reportedProps?.has(prop)) continue;
+        reportedProps?.add(prop);
+        onMatch(property, prop, ctx);
+      }
+    }
+  }
+  function inspectStyle(
+    expression,
+    sameStaticKeys = null,
+    forceDynamic = false,
+    reportedProps = null,
+  ) {
+    const style = localValue(sourceCode, expression);
+    if (!style) return;
+    const visitKey = forceDynamic ? `${style.start}:${style.end}:d` : style;
+    if (seen.has(visitKey)) return;
+    seen.add(visitKey);
+    if (style.type === 'ConditionalExpression') {
+      const dynamicTest = !isStaticLiteral(localValue(sourceCode, style.test));
+      if (dynamicTest) {
+        const leftObj = localValue(sourceCode, style.consequent);
+        const rightObj = localValue(sourceCode, style.alternate);
+        const shared = new Set();
+        if (leftObj?.type === 'ObjectExpression' && rightObj?.type === 'ObjectExpression') {
+          const leftMap = staticLayoutMap(sourceCode, leftObj);
+          const rightMap = staticLayoutMap(sourceCode, rightObj);
+          for (const [prop, val] of leftMap) {
+            if (rightMap.has(prop) && Object.is(rightMap.get(prop), val)) {
+              shared.add(prop);
+            }
+          }
+        }
+        const branchReported = reportedProps ?? new Set();
+        inspectStyle(style.consequent, shared, true, branchReported);
+        inspectStyle(style.alternate, shared, true, branchReported);
+      } else {
+        inspectStyle(style.consequent, sameStaticKeys, forceDynamic, reportedProps);
+        inspectStyle(style.alternate, sameStaticKeys, forceDynamic, reportedProps);
+      }
+    } else if (style.type === 'LogicalExpression') {
+      const dynamicBranch = !isStaticLiteral(localValue(sourceCode, style.left));
+      inspectStyle(style.left, sameStaticKeys, forceDynamic, reportedProps);
+      inspectStyle(
+        style.right,
+        dynamicBranch ? new Set() : sameStaticKeys,
+        forceDynamic || dynamicBranch,
+        reportedProps,
+      );
+    } else if (style.type === 'ObjectExpression') {
+      inspectObject(style, sameStaticKeys, forceDynamic, reportedProps);
+    }
+  }
+  if (callback.body.type !== 'BlockStatement') {
+    inspectStyle(callback.body);
+    return;
+  }
+  someInBody(sourceCode, callback.body, (child) => {
+    if (child.type === 'ReturnStatement') inspectStyle(child.argument);
+    return false;
+  });
+}
 const functionTypes = new Set([
   'ArrowFunctionExpression',
   'FunctionExpression',
@@ -1709,44 +1826,86 @@ module.exports = {
       create(context) {
         const { sourceCode } = context;
         const seen = new Set();
-        function inspectStyle(expression) {
-          const style = localValue(sourceCode, expression);
-          if (!style || seen.has(style)) return;
-          seen.add(style);
-          if (style.type === 'ConditionalExpression') {
-            inspectStyle(style.consequent);
-            inspectStyle(style.alternate);
-          } else if (style.type === 'LogicalExpression') {
-            inspectStyle(style.left);
-            inspectStyle(style.right);
-          } else if (style.type === 'ObjectExpression') {
-            for (const property of style.properties) {
-              if (property.type === 'SpreadElement') inspectStyle(property.argument);
-              const prop = propertyName(property);
-              if (
-                layoutProperties.has(prop) &&
-                !isStaticLiteral(localValue(sourceCode, property.value))
-              ) {
-                context.report({ node: property, messageId: 'layout', data: { prop } });
+        return {
+          CallExpression(node) {
+            visitAnimatedStyleLayoutProperties(sourceCode, node, seen, (property, prop) => {
+              context.report({ node: property, messageId: 'layout', data: { prop } });
+            });
+          },
+        };
+      },
+    },
+    'no-keyboard-layout-animated-style': {
+      meta: {
+        schema: [],
+        messages: {
+          keyboardLayout:
+            '[cherry-motion] Animating layout property "{{prop}}" with high-frequency signal "{{signal}}" in useAnimatedStyle triggers synchronous Fabric Yoga commits every frame -> Split static layout from GPU-only transform/opacity -> See docs/references/performance-guardrails.md.',
+        },
+      },
+      create(context) {
+        const { sourceCode } = context;
+        const seen = new Set();
+        function findSignalInNode(body, visited, depth) {
+          let found;
+          someInBody(sourceCode, body, (child) => {
+            if (child.type !== 'Identifier') return false;
+            if (
+              child.parent?.type === 'Property' &&
+              !child.parent.computed &&
+              child.parent.key === child
+            ) {
+              return false;
+            }
+            if (keyboardLayoutSignals.has(child.name)) {
+              found = child.name;
+              return true;
+            }
+            if (
+              depth < 2 &&
+              !(
+                child.parent?.type === 'MemberExpression' &&
+                !child.parent.computed &&
+                child.parent.property === child
+              ) &&
+              !visited.has(child.name)
+            ) {
+              visited.add(child.name);
+              const init = localValue(sourceCode, child);
+              if (init && init !== child) {
+                if (init.type === 'CallExpression') {
+                  const innerFn = localValue(sourceCode, init.arguments[0]);
+                  if (functionTypes.has(innerFn?.type)) {
+                    found = findSignalInNode(innerFn.body, visited, depth + 1);
+                    if (found) return true;
+                  }
+                }
+                found = findSignalInNode(init, visited, depth + 1);
+                if (found) return true;
               }
             }
-          }
+            return false;
+          });
+          return found;
+        }
+        function findSignal(body) {
+          return findSignalInNode(body, new Set(), 0);
         }
         return {
           CallExpression(node) {
-            const imported = importedBinding(sourceCode, node.callee);
-            if (imported && imported.source !== 'react-native-reanimated') return;
-            if ((imported?.name ?? node.callee.name) !== 'useAnimatedStyle') return;
-            const callback = localValue(sourceCode, node.arguments[0]);
-            if (!functionTypes.has(callback?.type)) return;
-            if (callback.body.type !== 'BlockStatement') {
-              inspectStyle(callback.body);
-              return;
-            }
-            someInBody(sourceCode, callback.body, (child) => {
-              if (child.type === 'ReturnStatement') inspectStyle(child.argument);
-              return false;
-            });
+            visitAnimatedStyleLayoutProperties(
+              sourceCode,
+              node,
+              seen,
+              (property, prop, signal) => {
+                context.report({
+                  node: property,
+                  messageId: 'keyboardLayout',
+                  data: { prop, signal },
+                });
+              },
+              findSignal,
+            );
           },
         };
       },

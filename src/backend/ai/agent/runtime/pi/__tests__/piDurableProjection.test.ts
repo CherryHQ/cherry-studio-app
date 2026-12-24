@@ -189,6 +189,49 @@ describe('Pi turn projection', () => {
     });
   }
 
+  test('recovers a committed tool call from a legacy #2517 autoModelPlan during live observation', () => {
+    const stored = readPiSubmission({
+      ...metadata,
+      metadata: {
+        autoModelPlan: {
+          version: 'plan/p1/1',
+          stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+          attempts: [
+            { modelId: 'a', displayName: 'A' },
+            { modelId: 'b', displayName: 'B' },
+          ],
+        },
+        autoModelIdentityKey: 'account:u1',
+      },
+    });
+    const message = { ...call('notes', 2_000), model: 'b' };
+    const active = { active: true, stored };
+    expect(projectTerminal(message, active).resolvedAutoModel).toMatchObject({
+      modelId: 'b',
+      name: 'B',
+    });
+  });
+
+  test('recovers a committed tool call from the nested Auto execution decision during live observation', () => {
+    const stored = readPiSubmission({
+      ...metadata,
+      metadata: {
+        autoDecision: {
+          version: 'plan/p1/1',
+          stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+          modelNames: { a: 'A', b: 'B' },
+        },
+      },
+    });
+    const message = { ...call('notes', 2_000), model: 'b' };
+    const active = { active: true, stored };
+    expect(projectTerminal(message, active).resolvedAutoModel).toMatchObject({
+      modelId: 'b',
+      name: 'B',
+    });
+    expect(projectTerminal({ ...message, content: [] }, active).resolvedAutoModel).toBeUndefined();
+  });
+
   test.each<{ content: AssistantMessage['content'] }>([
     { content: [] },
     { content: [{ type: 'text', text: ' \n\t' }] },

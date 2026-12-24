@@ -1,33 +1,44 @@
 import { getNativeStoreBilling } from '../../../../../modules/store-billing';
+import { getNativeWechatPay } from '../../../../../modules/wechat-pay';
 import { storeMocks, storeState } from '../__fixtures__/storeBillingFixtures';
 import {
   getImplementedBillingMethods,
   isNativeStoreBillingAvailable,
+  isNativeWechatPayAvailable,
   resetStoreBillingForOtherAccounts,
   resetStoreBillingRuntimeState,
   verifyAndFinishStoreTransaction,
 } from '../storeBillingClient';
 
 jest.mock('../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
+jest.mock('../../../../../modules/wechat-pay', () => ({ getNativeWechatPay: jest.fn() }));
 
 beforeEach(() => {
   resetStoreBillingRuntimeState();
   jest.mocked(getNativeStoreBilling).mockReturnValue(null);
+  jest.mocked(getNativeWechatPay).mockReturnValue(null);
 });
 
 test('only enables the corresponding store on a supported native binary', () => {
   expect(isNativeStoreBillingAvailable('ios')).toBe(false);
+  expect(isNativeWechatPayAvailable('android')).toBe(false);
   expect(getImplementedBillingMethods('android')).toEqual([
     'alipay_web',
     'stripe_web',
     'alipay_app',
   ]);
   jest.mocked(getNativeStoreBilling).mockReturnValue(storeMocks().native);
+  jest
+    .mocked(getNativeWechatPay)
+    .mockReturnValue({ apiVersion: 1, isWechatInstalled: jest.fn(), pay: jest.fn() });
+  expect(isNativeWechatPayAvailable('android')).toBe(true);
+  expect(isNativeWechatPayAvailable('ios')).toBe(false);
   expect(getImplementedBillingMethods('ios')).toEqual(['alipay_web', 'stripe_web', 'app_store']);
   expect(getImplementedBillingMethods('android')).toEqual([
     'alipay_web',
     'stripe_web',
     'alipay_app',
+    'wechat_app',
     'google_play',
   ]);
   expect(getImplementedBillingMethods('web')).toEqual(['alipay_web', 'stripe_web']);

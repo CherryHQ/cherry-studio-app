@@ -144,7 +144,7 @@ const MODEL_FACING_READ_ERRORS: Partial<Record<FileAttachmentIssue['code'], stri
 };
 
 const ANYDOC_READ_INSTRUCTIONS =
-  'AnyDoc documents return original IR JSON as explicit json-fragment windows. Use offset and max_characters, never line parameters. Concatenate text windows in order to recover JSON.stringify(original IR); continue with nextOffset until complete. Unknown fields and styles are retained. Embedded assets are references only.';
+  'AnyDoc returns IR JSON as json-fragment windows: use offset/max_characters, never line parameters. Concatenate text windows in order and continue with nextOffset until complete. Embedded assets are references only.';
 
 /** Each deferred reader must describe its media rules without loading another tool. */
 export function buildFileReadInstructions(
@@ -154,20 +154,20 @@ export function buildFileReadInstructions(
 ): string {
   const documents =
     documentParserMode === 'deepseek'
-      ? `PDF, DOC, DOCX, PPT, and PPTX are sent to DeepSeek OCR and return extracted text. Other supported documents use AnyDoc. ${ANYDOC_READ_INSTRUCTIONS}`
+      ? `PDF/DOC/DOCX/PPT/PPTX are sent to DeepSeek OCR; other documents use AnyDoc. ${ANYDOC_READ_INSTRUCTIONS}`
       : documentParserMode === 'anydoc'
-        ? `Office, ODF, RTF, and EPUB use AnyDoc. ${ANYDOC_READ_INSTRUCTIONS}`
-        : 'DOCX, PPTX, and XLSX return built-in extracted text. Legacy Office, ODF, RTF, and EPUB are unsupported by this parser.';
+        ? `Office/ODF/RTF/EPUB use AnyDoc. ${ANYDOC_READ_INSTRUCTIONS}`
+        : 'DOCX/PPTX/XLSX return built-in extracted text; legacy Office/ODF/RTF/EPUB are unsupported by this parser.';
   const pdf =
     documentParserMode !== 'deepseek' && isCloudOcrEngine(ocrEngine)
       ? ' PDF text reads send the file to DeepSeek OCR.'
       : '';
-  return `This turn uses the ${documentParserMode} document parser. ${documents}${pdf} Extracted and ordinary text support either start_line and limit (one-based) or offset and max_characters (Unicode code points). Never combine the two groups. Continue with startLine + lineCount for lines or nextOffset for offsets. A line larger than one window is flagged with lineTruncated; continue with offset set to nextOffset. sourceTruncated means the extractor reached its own limit. ${
+  return `This turn uses the ${documentParserMode} document parser. ${documents}${pdf} Text supports start_line/limit (1-based) or offset/max_characters (code points); Never combine the two groups. Continue at startLine + lineCount or nextOffset (when lineTruncated, continue with offset set to nextOffset); sourceTruncated means extractor-truncated. ${
     acceptsImages
-      ? 'PNG, JPEG, WebP and GIF reads return bounded image pixels; omit paging parameters. Code Mode receives image metadata only: use this tool directly, outside Code Mode, to inspect pixels. After history is rebuilt, read the image again if its pixels are no longer available.'
+      ? 'PNG/JPEG/WebP/GIF return image pixels (omit paging parameters). Code Mode receives image metadata only; use this tool directly, outside Code Mode, for pixels.'
       : isCloudOcrEngine(ocrEngine)
-        ? 'PNG, JPEG, WebP and GIF reads send the image to DeepSeek OCR and return text only, with the same paging parameters. The chat model receives no image pixels.'
-        : 'PNG, JPEG, WebP and GIF reads return on-device OCR text from the first frame, with the same paging parameters. The chat model receives no image pixels.'
+        ? 'Image reads send the image to DeepSeek OCR and return text only; the chat model receives no image pixels.'
+        : 'Images return on-device OCR text from the first frame; the chat model receives no image pixels.'
   }`;
 }
 
@@ -362,7 +362,7 @@ export function createReadFileTool(
         return invalid('Line parameters and offset parameters cannot be combined.');
       if (isAudioMediaType(source.mediaType))
         return invalid(
-          'Audio has no readable text yet. Use transcribe_audio first, then read_file on its generated transcript. If that tool is unavailable, ask the user to transcribe the recording from the file menu.',
+          'Audio has no readable text yet. Use transcribe_audio first (load via tool_search if not offered), then read_file on its generated transcript. If that tool is unavailable, ask the user to transcribe the recording from the file menu.',
         );
       if (isAiSupportedImageMediaType(source.mediaType) && acceptsImages) {
         if (source.size > MAX_IMAGE_ATTACHMENT_BYTES)

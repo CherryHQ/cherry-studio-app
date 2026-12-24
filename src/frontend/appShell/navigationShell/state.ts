@@ -25,6 +25,7 @@ import type { NavigationShellMode } from './shellMode';
 export {
   canPinTab,
   canUnpinTab,
+  CHAT_ROOT_ROUTE_NAMES,
   DEFAULT_PINNED_TABS,
   getNavHref,
   getNavStackRoute,

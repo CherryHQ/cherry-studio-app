@@ -1,12 +1,29 @@
 export { AccountAvatarMenu, type AccountAvatarMenuProps } from './AccountAvatarMenu';
-export { AlipayCheckoutPanel } from './AlipayCheckoutPanel';
 export {
-  type AlipayLaunchResult,
   createAlipayCheckoutController,
+  createDomesticCheckoutController,
+  createWechatCheckoutController,
+  type DomesticCheckoutController,
+  type DomesticLaunchResult,
+  type DomesticLoadQuoteResult,
+  type DomesticReturnCheckResult,
   formatCnyFen,
-  hasValidAlipayAgreements,
-  readAlipayHttpError,
-} from './alipayCheckoutController';
+  hasValidDomesticAgreements,
+  readDomesticHttpError,
+} from './domesticCheckoutController';
+export {
+  DOMESTIC_CHECKOUT_METHODS,
+  DOMESTIC_CHECKOUT_REGISTRY,
+  type DomesticCheckoutCloud,
+  type DomesticCheckoutDriver,
+  type DomesticCheckoutMethod,
+  type DomesticCheckoutPurchase,
+  type DomesticCheckoutQuote,
+  getDomesticCheckoutDriver,
+  isDomesticCheckoutMethod,
+  resolveDomesticBillingErrorKey,
+} from './domesticCheckoutRegistry';
+export { DomesticCheckoutPanel } from './DomesticCheckoutPanel';
 export {
   canShowCloudUpgradeEntries,
   cloudBillingMethodSurface,
@@ -51,7 +68,11 @@ export {
   selectCloudSubscriptionSummary,
 } from './cloudSubscriptionSummary';
 export { CloudSubscriptionSheetHost } from './CloudSubscriptionSheetHost';
-export { getImplementedBillingMethods, isNativeStoreBillingAvailable } from './storeBillingClient';
+export {
+  getImplementedBillingMethods,
+  isNativeStoreBillingAvailable,
+  isNativeWechatPayAvailable,
+} from './storeBillingClient';
 export { SubscriptionSheet, type SubscriptionSheetActionProps } from './SubscriptionSheet';
 export type {
   SubscriptionSheetRequest,

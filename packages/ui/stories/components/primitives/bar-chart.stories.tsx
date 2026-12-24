@@ -1,36 +1,16 @@
-import { BarChart, type BarChartPoint, type BarChartProps } from '@cherrystudio/ui/components';
+import { BarChart, type BarChartPoint } from '@cherrystudio/ui/charts';
 import type { Meta, StoryObj } from '@storybook/react-native';
-import { useState } from 'react';
-import { Text, View } from 'react-native';
-import { fn } from 'storybook/test';
+import { View } from 'react-native';
 
 const points: BarChartPoint[] = [
-  { key: 'mon', label: 'Mon', value: 12 },
-  { key: 'tue', label: 'Tue', value: 18 },
-  { key: 'wed', label: 'Wed', value: null },
-  { key: 'thu', label: 'Thu', value: 8 },
-  { key: 'fri', label: 'Fri', value: 14 },
+  { key: 'mon', label: 'Mon', value: 96 },
+  { key: 'tue', label: 'Tue', value: 128 },
+  { key: 'wed', label: 'Wed', value: 104 },
+  { key: 'thu', label: 'Thu', value: 151 },
+  { key: 'fri', label: 'Fri', value: 136 },
+  { key: 'sat', label: 'Sat', value: 184 },
+  { key: 'sun', label: 'Sun', value: 160 },
 ];
-
-function Preview(args: BarChartProps) {
-  const [index, setIndex] = useState<number>();
-  const selected = args.isEmpty ? undefined : args.points[index ?? args.points.length - 1];
-  const label = selected ? `${selected.label} · ${selected.value ?? '—'}` : 'No data';
-  return (
-    <View className="gap-4 p-4">
-      <Text className="text-foreground">{label}</Text>
-      <BarChart
-        {...args}
-        accessibilityValueText={label}
-        selectedIndex={index}
-        onSelectIndex={(next) => {
-          setIndex(next);
-          args.onSelectIndex(next);
-        }}
-      />
-    </View>
-  );
-}
 
 const meta = {
   title: 'Components/Primitives/BarChart',
@@ -38,12 +18,16 @@ const meta = {
   args: {
     points,
     accessibilityLabel: 'Daily volume',
-    accessibilityValueText: '',
-    onSelectIndex: fn(),
     formatTick: String,
-    height: 184,
+    height: 160,
   },
-  render: (args) => <Preview {...args} />,
+  decorators: [
+    (Story) => (
+      <View className="p-4">
+        <Story />
+      </View>
+    ),
+  ],
 } satisfies Meta<typeof BarChart>;
 
 export default meta;
@@ -51,16 +35,27 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Daily: Story = {};
-export const Stacked: Story = {
+export const Signed: Story = {
   args: {
+    points: [
+      { key: 'may', label: 'May', value: 40 },
+      { key: 'jun', label: 'Jun', value: 0 },
+      { key: 'jul', label: 'Jul', value: -10 },
+      { key: 'aug', label: 'Aug', value: 65 },
+    ],
+  },
+};
+export const StackedSegments: Story = {
+  args: {
+    showValues: false,
     points: points.map(
       (point): BarChartPoint => ({
         ...point,
-        value: point.value === null ? null : point.value / 100,
+        value: point.value === null ? null : point.value / 10,
         segments: point.value
           ? [
-              { color: 2, value: 0.05 },
-              { color: 1, value: (point.value - 5) / 100 },
+              { color: 2, value: 4 },
+              { color: 1, value: point.value / 10 - 4 },
             ]
           : undefined,
       }),

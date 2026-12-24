@@ -324,54 +324,106 @@ describe('turn attachments', () => {
     ).toMatchObject({ view: { code: 'ATTACHMENT_INVALID' } });
   });
 
-  test('retains OCR text through materialization for current images and history replay on a text model', async () => {
-    const image = fact(FIRST_ID, 'receipt.png', 'image/png');
-    const facts = new Map([[FIRST_ID, image]]);
-    const resources = createTurnResourceLedger(facts, []);
-    const input: AgentInputPart[] = [
-      { type: 'file', fileEntryId: FIRST_ID, mediaType: image.mediaType, filename: image.name },
-    ];
-    const files = resolver(facts, {
-      readImageText: async () => ({ text: 'Total: 42', truncated: false }),
-    });
-    for (const replay of [false, true]) {
-      const inputParts = replay ? [] : input;
-      const history = replay ? [messageWithFile(image)] : [];
+  test.each(['pure', 'minimal'] as const)(
+    'sends image pixels without OCR in %s mode when model preflight supports images',
+    async (mode) => {
+      const image = fact(FIRST_ID, 'photo.png', 'image/png');
+      const facts = new Map([[FIRST_ID, image]]);
+      const resources = createTurnResourceLedger(facts, []);
+      const inputParts: AgentInputPart[] = [
+        { type: 'file', fileEntryId: FIRST_ID, mediaType: image.mediaType },
+      ];
+      const uri = 'data:image/png;base64,aW1hZ2U=';
+      const files = resolver(facts, { readAsDataUrl: async () => uri, readImageText: jest.fn() });
+      const signal = new AbortController().signal;
       assertAttachmentRequestSupported(
         new FakeRuntime(),
         inputParts,
-        history,
+        [],
         resources,
-        TEXT_MODEL,
+        IMAGE_MODEL,
+        mode,
       );
       const contentAttachments = await resolveRuntimeContentAttachments(
         files,
         inputParts,
-        history,
+        [],
         resources,
-        new AbortController().signal,
-        TEXT_MODEL,
+        signal,
+        IMAGE_MODEL,
         'builtin',
+        undefined,
+        mode,
       );
-      const materialized = await materializeRuntimeAttachments({
+      const parts = await materializeRuntimeAttachments({
         files,
         inputParts,
-        history,
+        history: [],
         resources,
+        signal,
+        modelPreflight: IMAGE_MODEL,
         contentAttachments,
-        modelPreflight: TEXT_MODEL,
-        signal: new AbortController().signal,
       });
-      expect(materialized.get(FIRST_ID)).toMatchObject({
-        type: 'text-attachment',
-        text: 'Total: 42',
-        trust: 'untrusted-user-content',
-        attachmentReport: { mode: 'image-text', parser: 'native-image-ocr' },
+      expect(parts.get(FIRST_ID)).toMatchObject({ type: 'file', mediaType: 'image/png', uri });
+      expect(files.readImageText).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each(['standard', 'minimal'] as const)(
+    'retains OCR text through materialization for current images and history replay on a text model in %s mode',
+    async (mode) => {
+      const image = fact(FIRST_ID, 'receipt.png', 'image/png');
+      const facts = new Map([[FIRST_ID, image]]);
+      const resources = createTurnResourceLedger(facts, []);
+      const input: AgentInputPart[] = [
+        { type: 'file', fileEntryId: FIRST_ID, mediaType: image.mediaType, filename: image.name },
+      ];
+      const files = resolver(facts, {
+        readImageText: async () => ({ text: 'Total: 42', truncated: false }),
       });
-    }
-    expect(files.readAsDataUrl).not.toHaveBeenCalled();
-    expect(files.readAsBytes).not.toHaveBeenCalled();
-  });
+      for (const replay of [false, true]) {
+        const inputParts = replay ? [] : input;
+        const history = replay ? [messageWithFile(image)] : [];
+        assertAttachmentRequestSupported(
+          new FakeRuntime(),
+          inputParts,
+          history,
+          resources,
+          TEXT_MODEL,
+          mode,
+        );
+        const contentAttachments = await resolveRuntimeContentAttachments(
+          files,
+          inputParts,
+          history,
+          resources,
+          new AbortController().signal,
+          TEXT_MODEL,
+          'builtin',
+          undefined,
+          mode,
+        );
+        const materialized = await materializeRuntimeAttachments({
+          files,
+          inputParts,
+          history,
+          resources,
+          contentAttachments,
+          modelPreflight: TEXT_MODEL,
+          mode,
+          signal: new AbortController().signal,
+        });
+        expect(materialized.get(FIRST_ID)).toMatchObject({
+          type: 'text-attachment',
+          text: 'Total: 42',
+          trust: 'untrusted-user-content',
+          attachmentReport: { mode: 'image-text', parser: 'native-image-ocr' },
+        });
+      }
+      expect(files.readAsDataUrl).not.toHaveBeenCalled();
+      expect(files.readAsBytes).not.toHaveBeenCalled();
+    },
+  );
 
   test('projects invalid current text content to an attachment protocol error', async () => {
     const text = fact(FIRST_ID, 'spoofed.txt', 'text/plain', 3);
@@ -489,6 +541,7 @@ describe('turn attachments', () => {
       'error.type': 'AgentProtocolError',
       'error.code': 'ATTACHMENT_UNAVAILABLE',
       'error.retryable': false,
+      'attachment.issue.code': 'unavailable',
     });
   });
 

@@ -106,10 +106,19 @@ describe('conversation Skill installation', () => {
 
   it('installs for the current Agent and activates the accepted revision immediately', async () => {
     const f = fixture();
-    expect(await run(f.tools, 'install_skill', { url: candidate.source.url! })).toMatchObject({
+    const installResult = await f.tools
+      .find((item) => item.providerName === 'install_skill')!
+      .execute({
+        input: { url: candidate.source.url! },
+        signal,
+        toolCallId: 'install_skill',
+        turnId: 'turn-1',
+      });
+    expect(installResult.value).toMatchObject({
       status: 'installed',
       availableThisTurn: true,
     });
+    expect(installResult.addTools).toEqual(['load_skill']);
     expect(f.workflow.install).toHaveBeenCalledWith(
       { candidateId: 'issued', agentIds: ['agent'] },
       signal,

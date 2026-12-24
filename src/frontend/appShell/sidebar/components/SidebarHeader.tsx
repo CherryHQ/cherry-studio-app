@@ -25,7 +25,7 @@ import { useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
  * `box-none` on the container: the band itself must not eat touches meant for
  * the rows underneath.
  */
-export const SidebarHeader = memo(function SidebarHeader() {
+export const SidebarHeader = memo(function SidebarHeader({ overPhoto }: { overPhoto?: boolean }) {
   const { t } = useTranslation();
   const { closeDrawer, openSearch } = useSidebarActions('SidebarHeader');
   const { column } = useSidebarColumn();
@@ -33,7 +33,7 @@ export const SidebarHeader = memo(function SidebarHeader() {
   const headerHeight = useChatHeaderHeight();
   const showCloseButton = column.kind === 'overlay';
   return (
-    <Drawer.Header headerHeight={headerHeight}>
+    <Drawer.Header headerHeight={headerHeight} overPhoto={overPhoto}>
       <SidebarDeviceTitle />
       {openSearch ? (
         <ContentStack size="fixed">

@@ -8,6 +8,7 @@ import { LockedAppearanceProvider } from '../../locked';
 import { Tabs } from '../tabs-root';
 
 let mockReducedMotion = false;
+const mockPanHandlers: Record<string, ((...args: unknown[]) => unknown) | undefined> = {};
 
 jest.mock('../../../haptics', () => ({
   haptics: { selection: jest.fn() },
@@ -26,7 +27,15 @@ jest.mock('react-native-gesture-handler', () => {
     const gesture: object = new Proxy(
       {},
       {
-        get: () => () => gesture,
+        get: (_target, prop: string) => {
+          if (prop === 'onStart' || prop === 'onUpdate' || prop === 'onFinalize') {
+            return (handler: (...args: unknown[]) => unknown) => {
+              mockPanHandlers[prop] = handler;
+              return gesture;
+            };
+          }
+          return () => gesture;
+        },
       },
     );
     return gesture;
@@ -64,7 +73,10 @@ jest.mock('react-native-reanimated', () => {
       }
       return ref.current;
     }),
-    withSequence: jest.fn((...values: number[]) => values.at(-1) ?? 0),
+    withSequence: jest.fn((...values: (number | string)[]) => {
+      const last = values.at(-1);
+      return typeof last === 'number' ? last : 0;
+    }),
     withSpring: jest.fn((target: number) => target),
     withTiming: jest.fn((target: number) => target),
   };
@@ -83,6 +95,9 @@ describe('Tabs', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     mockReducedMotion = false;
+    for (const key of Object.keys(mockPanHandlers)) {
+      delete mockPanHandlers[key];
+    }
     jest.clearAllMocks();
   });
 
@@ -376,5 +391,100 @@ describe('Tabs', () => {
     } finally {
       rtlSpy.restore();
     }
+  });
+
+  test('ignores pan onFinalize after a plain tap without snapping back', () => {
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer = create(
+        <Tabs items={items} onValueChange={onValueChange} testID="tap-tabs" value="models" />,
+      );
+    });
+
+    const tablist = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'tap-tabs',
+    );
+    act(() => {
+      tablist.props.onLayout({ nativeEvent: { layout: { height: 40, width: 308 } } });
+    });
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'tab-providers' }).props.onPress();
+      renderer!.update(
+        <Tabs items={items} onValueChange={onValueChange} testID="tap-tabs" value="providers" />,
+      );
+    });
+
+    jest.mocked(withSpring).mockClear();
+    act(() => {
+      mockPanHandlers.onFinalize?.();
+    });
+
+    expect(withSpring).not.toHaveBeenCalled();
+  });
+
+  test('renders Pressable items directly inside the outer tablist for accurate hug coordinates', () => {
+    act(() => {
+      renderer = create(
+        <Tabs
+          items={items}
+          layout="hug"
+          onValueChange={jest.fn()}
+          testID="hug-direct-tabs"
+          value="models"
+        />,
+      );
+    });
+
+    const tablist = renderer!.root.find(
+      (node) => typeof node.type === 'string' && node.props.testID === 'hug-direct-tabs',
+    );
+    const directTabs = tablist.children.filter(
+      (child) => typeof child !== 'string' && child.props.accessibilityRole === 'tab',
+    );
+    expect(directTabs).toHaveLength(items.length);
+  });
+
+  test('scrubs cleanly with continuous haptics and settles without mounting GlassLens or Skia canvas', () => {
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer = create(
+        <Tabs items={items} onValueChange={onValueChange} testID="scrub-tabs" value="models" />,
+      );
+    });
+
+    const tablist = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'scrub-tabs',
+    );
+    act(() => {
+      tablist.props.onLayout({ nativeEvent: { layout: { height: 40, width: 308 } } });
+    });
+
+    act(() => {
+      mockPanHandlers.onStart?.({ x: 150 });
+    });
+
+    expect(onValueChange).toHaveBeenCalledWith('providers');
+    expect(haptics.selection).toHaveBeenCalledWith({ continuous: true });
+    expect(renderer!.root.findAllByType('GlassLens' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByProps({ testID: 'scrub-tabs-lens' })).toHaveLength(0);
+
+    jest.mocked(withSpring).mockClear();
+    onValueChange.mockClear();
+    act(() => {
+      mockPanHandlers.onUpdate?.({ velocityX: 400, x: 150 });
+      mockPanHandlers.onFinalize?.();
+      renderer!.root.findByProps({ testID: 'tab-models' }).props.onPress();
+    });
+
+    expect(onValueChange).not.toHaveBeenCalledWith('models');
+    expect(withSpring).toHaveBeenCalledWith(4, {
+      ...spring.settle,
+      reduceMotion: 'never',
+    });
+    expect(withSpring).toHaveBeenCalledWith(100, {
+      ...spring.settle,
+      reduceMotion: 'never',
+    });
   });
 });

@@ -691,7 +691,9 @@ test('upgrades a 0017 backup and copies the split parts and outputs on the next 
     expect(
       upgraded.prepare("SELECT pos, reply_id FROM agent_session_message WHERE id = 'answer'").get(),
     ).toEqual({ pos: 2, reply_id: 'question' });
-    expect(upgraded.prepare('SELECT last_pos FROM agent_session').get()).toEqual({ last_pos: 2 });
+    expect(upgraded.prepare('SELECT last_pos, auto_model_choice FROM agent_session').get()).toEqual(
+      { last_pos: 2, auto_model_choice: null },
+    );
     // Deleted positions are gaps. Subsequent backups preserve the high-water mark.
     upgraded.exec(
       "UPDATE agent_session SET last_pos = 8; UPDATE agent_session_message SET pos = 5 WHERE id = 'answer'",

@@ -263,7 +263,16 @@ const frontendPublicSurfaceZones = [
   },
 ];
 
+const httpTestFiles = ['**/__tests__/**', '**/*.{test,spec}.*'];
 const backendPublicSurfaceZones = [
+  {
+    target: ['src/bootstrap', 'src/backend'],
+    excludeTargets: ['src/backend/services/http', ...httpTestFiles],
+    from: 'src/backend/services/http',
+    except: ['./index.ts'],
+    message:
+      'Import createHttpClient, createFetchBridge and HTTP types from @/backend/services/http. Transport internals are private.',
+  },
   {
     target: [
       'src/bootstrap',
@@ -278,6 +287,19 @@ const backendPublicSurfaceZones = [
   },
 ];
 
+// Each native response owner and its reason are listed in src/backend/services/http/README.md.
+const expoFetchOwners = [
+  'src/backend/services/http/httpFetch.ts',
+  'src/backend/ai/AiService.ts',
+  'src/backend/ai/agent/runtime/pi/piModelResolver.ts',
+  'src/backend/ai/mcp/mcpProtocolClient.ts',
+  'src/backend/services/builtInMcp/transport/createOfficialMcpClient.ts',
+  'src/backend/services/cloud/CloudRuntime.ts',
+  'src/backend/services/documentExport/resolveDocumentAssets.ts',
+  'src/backend/services/enterprise/teamAgent/createEnterpriseTeamAdapter.ts',
+  'src/backend/services/mcp/McpOAuthRuntime.ts',
+];
+
 type BoundaryPattern = {
   group?: string[];
   regex?: string;
@@ -286,6 +308,7 @@ type BoundaryPattern = {
 
 type BoundaryZone = {
   target: string | string[];
+  excludeTargets?: string[];
   from: string | string[];
   except?: string[];
   message: string;
@@ -310,6 +333,12 @@ const backendServicesLayer: BoundaryPattern = {
   group: aliasRoots(['backend/ai']),
   message:
     'Backend services receive AI capabilities through constructor interfaces; bootstrap owns concrete assembly.',
+};
+
+const modelSdkPackages: BoundaryPattern = {
+  regex: '^(?:ai(?:/|$)|@ai-sdk/|@cherrystudio/(?:ai-core|ai-sdk-provider)(?:/|$))',
+  message:
+    'Keep SDKs in backend/ai. Have bootstrap inject the required text, image or catalog operation into the workflow. Pass results to persistence. See src/backend/ai/README.md.',
 };
 
 const backendDataLayer: BoundaryPattern = {
@@ -496,6 +525,7 @@ export function createOxlintConfig(options?: {
       { name: 'cherry-boundaries', specifier: path.join(pluginDir, 'cherry-boundaries.cjs') },
       { name: 'cherry-haptics', specifier: path.join(pluginDir, 'cherry-haptics.cjs') },
       { name: 'cherry-motion', specifier: path.join(pluginDir, 'cherry-motion.cjs') },
+      { name: 'cherry-navigation', specifier: path.join(pluginDir, 'cherry-navigation.cjs') },
       { name: 'cherry-page', specifier: path.join(pluginDir, 'cherry-page.cjs') },
       { name: 'cherry-reanimated', specifier: path.join(pluginDir, 'cherry-reanimated.cjs') },
       { name: 'cherry-ui', specifier: path.join(pluginDir, 'cherry-ui.cjs') },
@@ -754,6 +784,20 @@ export function createOxlintConfig(options?: {
         rules: { 'cherry-boundaries/no-direct-system-prompt': 'error' },
       },
       {
+        files: ['src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
+        excludeFiles: httpTestFiles,
+        rules: {
+          'cherry-boundaries/no-direct-http': [
+            'error',
+            {
+              basePath: projectRoot,
+              expoFetchOwners,
+              globalFetchOwner: 'src/backend/ai/generation/providerConfig.ts',
+            },
+          ],
+        },
+      },
+      {
         files: ['src/backend/data/**/*.{js,jsx,ts,tsx}'],
         excludeFiles: ['**/__tests__/**', '**/*.test.{js,jsx,ts,tsx}'],
         rules: { 'cherry-boundaries/data-service-access': 'error' },
@@ -897,15 +941,15 @@ export function createOxlintConfig(options?: {
       ),
       restrictedImports(
         ['src/backend/services/**/*.{ts,tsx}'],
-        [backendLayer, enterpriseIsolation, backendServicesLayer, ...piIsolation],
+        [backendLayer, enterpriseIsolation, backendServicesLayer, modelSdkPackages, ...piIsolation],
       ),
       restrictedImports(
         ['src/backend/services/enterprise/**/*.{ts,tsx}'],
-        [backendLayer, backendServicesLayer, ...piIsolation],
+        [backendLayer, backendServicesLayer, modelSdkPackages, ...piIsolation],
       ),
       restrictedImports(
         ['src/backend/data/**/*.{ts,tsx}'],
-        [backendLayer, enterpriseIsolation, backendDataLayer, ...piIsolation],
+        [backendLayer, enterpriseIsolation, backendDataLayer, modelSdkPackages, ...piIsolation],
       ),
       restrictedImports(
         ['src/backend/core/**/*.{ts,tsx}'],
@@ -926,6 +970,23 @@ export function createOxlintConfig(options?: {
         [frontendLayer, frontendImplementationPackages],
         frontendPageZones,
       ),
+      {
+        files: ['src/app/**/*.{ts,tsx}', 'src/frontend/**/*.{ts,tsx}'],
+        excludeFiles: ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],
+        rules: {
+          'cherry-navigation/no-raw-route-transition': 'error',
+        },
+      },
+      {
+        files: [
+          'src/app/**/_layout.tsx',
+          'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
+        ],
+        excludeFiles: ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],
+        rules: {
+          'cherry-navigation/require-layout-appearance': 'error',
+        },
+      },
       {
         files: ['src/app/**/*.{ts,tsx}', 'src/frontend/features/**/*.{ts,tsx}'],
         excludeFiles: ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],

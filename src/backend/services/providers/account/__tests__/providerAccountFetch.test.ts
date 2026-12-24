@@ -1,4 +1,6 @@
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
 import { HttpError } from '@/backend/services/http';
+import { installLogWriter, type LogRecord } from '@/shared/core/logger/LoggerService';
 
 import { createProviderAccountFetch } from '../providerAccountFetch';
 
@@ -117,4 +119,29 @@ it('preserves client configuration errors outside credential exchanges', async (
   await expect(
     fetchAccount('https://auth.openai.com/api/accounts/deviceauth/usercode', { method: 'POST' }),
   ).rejects.toMatchObject({ kind: 'http', status: 400, code: 'invalid_client' });
+});
+
+it('logs non-OK account responses as projectable diagnostic metadata without altering SDK handling', async () => {
+  const logs: LogRecord[] = [];
+  const dispose = installLogWriter((record) => logs.push(record));
+  try {
+    mockRequest.mockResolvedValueOnce({ status: 403, headers: {}, data: 'Forbidden' });
+    const response = await fetchAccount('https://auth.kimi.com/api/oauth/token', {
+      method: 'POST',
+    });
+    expect(response.status).toBe(403);
+    expect(await response.text()).toBe('Forbidden');
+    expect(logs).toHaveLength(1);
+    expect(projectDiagnosticLog(logs[0] as unknown as Record<string, unknown>)).toMatchObject({
+      level: 'warn',
+      module: 'ProviderAccountFetch',
+      message: 'Provider account HTTP request failed',
+      facts: {
+        operation: 'credential_exchange',
+        statusCode: 403,
+      },
+    });
+  } finally {
+    dispose();
+  }
 });

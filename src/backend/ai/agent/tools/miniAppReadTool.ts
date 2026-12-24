@@ -5,7 +5,7 @@
 
 import * as z from 'zod';
 
-import { getDefaultMiniAppStore, type FileMiniAppStore } from '@/backend/services/miniApp';
+import { getDefaultMiniAppStore, type MiniAppStore } from '@/backend/services/miniApp';
 import { mediaTypeForMiniAppAsset, resolveLocalizedText } from '@/shared/miniApp';
 
 import type { RuntimeJsonValue, RuntimeTool, RuntimeToolResult } from '../runtime';
@@ -45,7 +45,7 @@ function isTextAsset(path: string): boolean {
 const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
 
 export type MiniAppReadStorePort = Pick<
-  FileMiniAppStore,
+  MiniAppStore,
   'listRecords' | 'getRecord' | 'readAllPackageFiles' | 'storageKeys'
 >;
 
@@ -56,7 +56,7 @@ export function createMiniAppReadTool(
     ref: { source: 'builtin', capabilityId: MINI_APP_READ_TOOL_NAME },
     providerName: MINI_APP_READ_TOOL_NAME,
     displayName: 'Read MiniApp',
-    deferred: false,
+    deferred: true,
     approval: 'auto',
     description:
       'List installed Cherry Studio MiniApps or read the source files and storage key names of a specific installed MiniApp so you can update it via mini_app_pack while keeping the same manifest.id.',

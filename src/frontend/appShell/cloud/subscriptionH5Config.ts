@@ -2,6 +2,17 @@ import { parseHttpsUrl, resolveOriginBoundHttpsUrl } from '@/shared/contracts/cl
 
 const MAX_DEV_URL_LENGTH = 2048;
 
+export const DEFAULT_SUBSCRIPTION_H5_PATH = '/app/subscription';
+
+export function buildDefaultSubscriptionH5Url(
+  trustedOrigin: string | undefined,
+): string | undefined {
+  if (!trustedOrigin) return undefined;
+  const parsed = parseHttpsUrl(trustedOrigin);
+  if (!parsed) return undefined;
+  return `${parsed.origin}${DEFAULT_SUBSCRIPTION_H5_PATH}`;
+}
+
 function isDevHttpHost(hostname: string): boolean {
   const normalized = hostname.toLowerCase();
   if (normalized === 'localhost' || normalized === '127.0.0.1' || normalized === '10.0.2.2') {
@@ -47,34 +58,39 @@ export function isAllowedSubscriptionH5Url(
 }
 
 /**
- * Resolves the active H5 subscription page URL for unsubscribed sheets.
- * Active subscriptions always stay on the native management surface.
+ * Resolves the active H5 subscription page URL from `${trustedOrigin}/app/subscription`
+ * (or a dev override URL). Subscribed users stay on native management unless the caller
+ * is keeping an active H5 purchase session mounted to show its completion state.
  */
 export function resolveSubscriptionH5Url({
-  serverUrl,
   isSubscribed,
+  allowSubscribedH5 = false,
   trustedOrigin,
   devOverrideUrl,
 }: {
-  serverUrl?: string;
   isSubscribed: boolean;
+  allowSubscribedH5?: boolean;
   trustedOrigin?: string;
   devOverrideUrl?: string;
 }): string | undefined {
-  if (isSubscribed) return undefined;
+  if (isSubscribed && !allowSubscribedH5) return undefined;
   if (devOverrideUrl && isAllowedSubscriptionH5Url(devOverrideUrl, { allowDevHosts: true })) {
     return devOverrideUrl.trim();
   }
-  if (serverUrl && isAllowedSubscriptionH5Url(serverUrl, { trustedOrigin, allowDevHosts: false })) {
-    return serverUrl.trim();
-  }
-  return undefined;
+  return buildDefaultSubscriptionH5Url(trustedOrigin);
 }
 
 export function isSameSubscriptionH5Origin(targetUrl: string, allowedUrl: string): boolean {
-  if (targetUrl === 'about:blank') return true;
+  return targetUrl === 'about:blank' || isSameSubscriptionH5MessageOrigin(targetUrl, allowedUrl);
+}
+
+export function isSameSubscriptionH5MessageOrigin(targetUrl: string, allowedUrl: string): boolean {
   try {
-    return new URL(targetUrl).origin === new URL(allowedUrl).origin;
+    const target = new URL(targetUrl);
+    return (
+      (target.protocol === 'https:' || target.protocol === 'http:') &&
+      target.origin === new URL(allowedUrl).origin
+    );
   } catch {
     return false;
   }

@@ -41,9 +41,28 @@ export type {
 } from './avatar';
 export { BackgroundPressArea, BackgroundPressExclusion } from './background-press';
 export type { BackgroundPressAreaProps } from './background-press';
-export { BarChart, type BarChartPoint, type BarChartProps } from './bar-chart';
+export {
+  AreaChart,
+  BarChart,
+  ChartFrame,
+  DonutChart,
+  LineChart,
+  RankingBarChart,
+  SparklineChart,
+  type AreaChartPoint,
+  type AreaChartProps,
+  type BarChartPoint,
+  type BarChartProps,
+  type ChartFrameProps,
+  type DonutChartItem,
+  type DonutChartProps,
+  type LineChartProps,
+  type LineSample,
+  type RankingBarChartItem,
+  type RankingBarChartProps,
+  type SparklineChartProps,
+} from '../charts';
 export { Drawing, type DrawingProps } from './drawing';
-export { LineChart, type LineChartProps } from './line-chart';
 export { BottomSheet, BottomSheetBoundsProvider, BottomSheetProvider } from './bottom-sheet';
 export type {
   BottomSheetBackAction,
@@ -429,6 +448,8 @@ export { Typography } from './typography';
 export type { TypographyProps } from './typography';
 export { ProgressBar } from './progress/progress-bar';
 export type { ProgressBarProps } from './progress/progress-bar';
+export { RingChart } from './ring-chart';
+export type { RingChartProps, RingChartSegment, RingChartTone } from './ring-chart';
 export { PlaybackWaveform } from './progress/playback-waveform';
 export type { PlaybackWaveformProps } from './progress/playback-waveform';
 export { ActivityDot } from './progress/activity-dot';

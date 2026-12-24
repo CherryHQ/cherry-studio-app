@@ -34,7 +34,8 @@ function OverlayHeaderComposerExpansion({ children }: PropsWithChildren) {
     setHeaderHeight(reportedHeaderHeight);
   }
   const { top } = useSafeAreaInsets();
-  const topInset = useHeaderInset(headerHeight, 'overlay') || top + toolbarMetrics.rowHeight;
+  const baseTopInset = useHeaderInset(headerHeight, 'overlay') || top + toolbarMetrics.rowHeight;
+  const topInset = Math.max(baseTopInset, top + toolbarMetrics.hangingRowHeight);
   return <Composer.Expansion topInset={topInset}>{children}</Composer.Expansion>;
 }
 

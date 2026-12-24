@@ -11,6 +11,7 @@ import {
   Glyph,
   AvatarTrigger,
   Badge,
+  Drawer,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
@@ -44,7 +45,8 @@ export type AccountAvatarMenuProps = {
   source?: Extract<SubscriptionSheetSource, 'settings' | 'sidebar'>;
   subscribeTestID?: string;
   testID?: string;
-  /** `dock` fuses the signed-out avatar and subscription trigger into one pill capsule. */
+  usageTestID?: string;
+  /** Inside AvatarTrigger.Capsule the avatar and subscription are independent targets. */
   triggerVariant?: 'avatar' | 'dock';
 };
 
@@ -61,8 +63,9 @@ export function AccountAvatarMenu({
   preferredAlign = 'start',
   returnTo,
   source = 'sidebar',
-  subscribeTestID,
   testID = 'account-avatar-menu',
+  subscribeTestID = `${testID}-subscribe`,
+  usageTestID = `${testID}-usage`,
   triggerVariant = 'avatar',
 }: AccountAvatarMenuProps) {
   const { t, i18n } = useTranslation();
@@ -115,90 +118,25 @@ export function AccountAvatarMenu({
     <ProfileAvatarImage accessibilityLabel={displayName} size={avatarMetrics.menu.image} />
   );
 
-  if (!isSignedIn) {
-    const signInDisabled = disabled || account.isBusy;
-    if (triggerVariant === 'dock' && !account.isEnterprise && canShowUpgrade) {
-      return (
-        <AvatarTrigger.Capsule
-          accessibilityLabel={t('account.login.signIn')}
-          action={
-            <>
-              <Glyph icon={SparklesIcon} size="caption" fixed />
-              <Typography.Compact emphasis="medium" fit="shrink" numberOfLines={1}>
-                {t('cloud.subscription')}
-              </Typography.Compact>
-            </>
-          }
-          actionAccessibilityLabel={t('cloud.subscription')}
-          actionDisabled={disabled}
-          actionTestID={subscribeTestID ?? `${testID}-subscribe`}
-          disabled={signInDisabled}
-          onActionPress={() => openSubscriptionSheet({ source })}
-          onPress={() => openSignIn()}
-          testID={testID}
-        >
-          {avatarImage}
-        </AvatarTrigger.Capsule>
-      );
-    }
-
-    return (
-      <AvatarTrigger.Action
-        accessibilityLabel={t('account.login.signIn')}
-        disabled={signInDisabled}
-        onPress={() => openSignIn()}
-        testID={testID}
-      >
-        {avatarImage}
-      </AvatarTrigger.Action>
-    );
-  }
-
-  const DetailIcon =
-    organization?.kind === 'organization'
-      ? Building2Icon
-      : organization?.kind === 'server'
-        ? ServerIcon
-        : null;
-  const subtitle = organization
-    ? organization.label
-    : account.name || account.maskedIdentifier || t('account.signedIn');
-
-  const isSubscribed = !account.isEnterprise && summary.isSubscribed;
-  const showCloudRow =
-    !account.isEnterprise &&
-    (isSubscribed ||
-      (account.isSignedIn &&
-        cloudState.phase === 'ready' &&
-        cloudState.account?.account.status === 'active' &&
-        canShowUpgrade));
-
-  const planLabel = summary.activePlan?.display_name?.trim() || t('cloud.subscribed');
-  const primaryQuota = summary.primaryQuotaWindow;
-  const subscriptionA11yLabel = !isSubscribed
-    ? t('cloud.upgrade')
-    : primaryQuota
-      ? `${planLabel} · ${formatQuotaWindow(primaryQuota.window, i18n.language, t)} ${t(
-          'cloud.remainingPercent',
-          {
-            percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
-          },
-        )}`
-      : planLabel;
-
-  const subscriptionTrailing = isSubscribed ? (
-    primaryQuota ? (
-      <Typography.Caption format="numeric" numberOfLines={1}>
-        {t('cloud.remainingPercentShort', {
-          percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
-        })}
-      </Typography.Caption>
-    ) : undefined
-  ) : (
-    <Badge.Action>{t('cloud.upgrade')}</Badge.Action>
-  );
-
-  const items: PopoverMenuItem[] = [];
+  const isSubscribed = isSignedIn && summary.isSubscribed;
+  const hasActiveAccount =
+    cloudState.phase === 'ready' && cloudState.account?.account.status === 'active';
+  const canSubscribe = summary.isEligible && canShowUpgrade && (!isSignedIn || hasActiveAccount);
+  const showSubscription = isSubscribed || canSubscribe;
+  const subscriptionLabel = isSubscribed
+    ? summary.activePlan?.display_name?.trim() || t('cloud.subscribed')
+    : t('cloud.subscription');
+  const primaryQuota = isSubscribed ? summary.primaryQuotaWindow : undefined;
+  const remaining = primaryQuota
+    ? formatQuotaPercent(primaryQuota.ratio, i18n.language)
+    : undefined;
+  const remainingLabel = remaining
+    ? t('cloud.remainingPercentShort', { percent: remaining })
+    : undefined;
+  const subscriptionA11yLabel =
+    primaryQuota && remaining
+      ? `${subscriptionLabel} · ${formatQuotaWindow(primaryQuota.window, i18n.language, t)} ${t('cloud.remainingPercent', { percent: remaining })}`
+      : subscriptionLabel;
 
   const navigateToSettingsSubpage = (
     target: '/settings/profile' | '/settings/usage' | '/settings/about/feedback/new',
@@ -217,21 +155,75 @@ export function AccountAvatarMenu({
     }
   };
 
-  if (showCloudRow) {
+  const openSubscription = () => {
+    if (isSubscribed) {
+      navigateToSettingsSubpage('/settings/usage');
+    } else {
+      openSubscriptionSheet({ source });
+    }
+  };
+
+  const dockAction =
+    triggerVariant === 'dock' && showSubscription ? (
+      <AvatarTrigger.CapsuleButton
+        accessibilityLabel={subscriptionA11yLabel}
+        disabled={disabled}
+        onPress={openSubscription}
+        testID={isSubscribed ? usageTestID : subscribeTestID}
+        variant="label"
+      >
+        {!isSubscribed ? <Glyph icon={SparklesIcon} size="caption" fixed /> : null}
+        <Drawer.Caption role="dock">{remainingLabel ?? subscriptionLabel}</Drawer.Caption>
+      </AvatarTrigger.CapsuleButton>
+    ) : null;
+
+  if (!isSignedIn) {
+    const SignInButton =
+      triggerVariant === 'dock' ? AvatarTrigger.CapsuleButton : AvatarTrigger.Action;
+    return (
+      <>
+        <SignInButton
+          accessibilityLabel={t('account.login.signIn')}
+          disabled={disabled || account.isBusy}
+          onPress={() => openSignIn()}
+          testID={testID}
+        >
+          {avatarImage}
+        </SignInButton>
+        {dockAction}
+      </>
+    );
+  }
+
+  const DetailIcon =
+    organization?.kind === 'organization'
+      ? Building2Icon
+      : organization?.kind === 'server'
+        ? ServerIcon
+        : null;
+  const subtitle = organization
+    ? organization.label
+    : account.name || account.maskedIdentifier || t('account.signedIn');
+
+  const items: PopoverMenuItem[] = [];
+
+  if (showSubscription) {
     items.push({
-      accessibilityValue: { text: subscriptionA11yLabel },
+      accessibilityValue: { text: isSubscribed ? subscriptionA11yLabel : t('cloud.upgrade') },
       icon: <Glyph icon={SparklesIcon} tone="popover" />,
       id: 'subscription',
-      label: isSubscribed ? planLabel : t('cloud.subscription'),
-      onPress: () => {
-        if (isSubscribed) {
-          navigateToSettingsSubpage('/settings/usage');
-        } else {
-          openSubscriptionSheet({ source });
-        }
-      },
+      label: subscriptionLabel,
+      onPress: openSubscription,
       testID: 'account-menu-subscription',
-      trailing: subscriptionTrailing,
+      trailing: isSubscribed ? (
+        remainingLabel ? (
+          <Typography.Caption format="numeric" numberOfLines={1}>
+            {remainingLabel}
+          </Typography.Caption>
+        ) : undefined
+      ) : (
+        <Badge.Action>{t('cloud.upgrade')}</Badge.Action>
+      ),
     });
   }
 
@@ -309,30 +301,40 @@ export function AccountAvatarMenu({
     .filter(Boolean)
     .join('; ');
 
+  // The dock's ring and the percentage beside it must describe the same quota window.
+  const ringRatios =
+    triggerVariant === 'dock' && primaryQuota
+      ? [primaryQuota.ratio]
+      : quotas.map((quota) => quota.ratio);
+
   return (
-    <PopoverMenu
-      accessibilityLabel={t('settings.profile.title')}
-      accessibilityValue={{ text: accessibilityValue }}
-      disabled={disabled}
-      header={header}
-      headerAccessibilityLabel={t('settings.profile.edit')}
-      headerTestID="account-menu-profile"
-      items={items}
-      menuTestID={`${testID}-popover`}
-      onHeaderPress={() => navigateToSettingsSubpage('/settings/profile')}
-      preferredAlign={preferredAlign}
-      preferredPlacement="above"
-      preferredWidth="identity"
-      testID={testID}
-    >
-      <AvatarTrigger
-        active={active && !disabled}
-        ring={isSubscribed ? CloudAvatarRing : undefined}
-        ratios={quotas.map((quota) => quota.ratio)}
+    <>
+      <PopoverMenu
+        accessibilityLabel={t('settings.profile.title')}
+        accessibilityValue={{ text: accessibilityValue }}
+        disabled={disabled}
+        header={header}
+        headerAccessibilityLabel={t('settings.profile.edit')}
+        headerTestID="account-menu-profile"
+        items={items}
+        menuTestID={`${testID}-popover`}
+        onHeaderPress={() => navigateToSettingsSubpage('/settings/profile')}
+        preferredAlign={preferredAlign}
+        preferredPlacement="above"
+        preferredWidth="identity"
+        testID={testID}
       >
-        {avatarImage}
-      </AvatarTrigger>
-    </PopoverMenu>
+        <AvatarTrigger
+          active={active && !disabled}
+          ring={isSubscribed ? CloudAvatarRing : undefined}
+          ratios={ringRatios}
+          variant={triggerVariant}
+        >
+          {avatarImage}
+        </AvatarTrigger>
+      </PopoverMenu>
+      {dockAction}
+    </>
   );
 }
 

@@ -47,10 +47,10 @@ const MATERIAL_SPECS: Record<
     tintOpacity: { dark: 0.36, light: 0.48 },
   },
   tinted: {
-    blurRadius: 14,
-    refractionStrength: 0.3,
-    specularOpacity: { dark: 0.32, light: 0.48 },
-    tintOpacity: { dark: 0.52, light: 0.62 },
+    blurRadius: 20,
+    refractionStrength: 0.16,
+    specularOpacity: { dark: 0.24, light: 0.42 },
+    tintOpacity: { dark: 0.68, light: 0.74 },
   },
 };
 
@@ -82,10 +82,17 @@ function AndroidLiquidGlassSurfaceFrame({
   const { theme } = useUniwind();
   const isDark = theme === 'dark';
   const spec = MATERIAL_SPECS[material];
-  const { backgroundColor: resolvedTint } = useResolveClassNames(tintClassName ?? 'bg-card');
+  const { backgroundColor: resolvedTint } = useResolveClassNames(
+    tintClassName ?? (material === 'tinted' ? 'bg-popover' : 'bg-card'),
+  );
   const { backgroundColor: resolvedSpecular } = useResolveClassNames('bg-constant-white');
   const shape = getShapeStyle(cornerRadius);
-  const frameStyle = useMemo(() => (style ? [shape, style] : shape), [shape, style]);
+  // The native view draws the sampled pixels over its background. Keep the theme fill
+  // underneath while a window has no host or its first recording is still pending.
+  const frameStyle = useMemo(
+    () => [shape, { backgroundColor: resolvedTint }, style],
+    [shape, resolvedTint, style],
+  );
   const NativeGlassSurface = LiquidGlassSurfaceView!;
 
   return (

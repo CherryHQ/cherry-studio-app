@@ -1,6 +1,18 @@
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
+import {
+  type FileAttachmentIssue,
+  FileAttachmentIssueSchema,
+} from '@/shared/contracts/fileAttachment';
 import { PluginError } from '@/shared/contracts/plugins';
+import {
+  PROVIDER_ACCOUNT_ERROR_DETAILS,
+  PROVIDER_ACCOUNT_ERROR_REASONS,
+  ProviderAccountError,
+  type ProviderAccountErrorDetail,
+  type ProviderAccountErrorReason,
+  readProviderAccountErrorDiagnostic,
+} from '@/shared/contracts/providerAccounts';
 import type { TraceContext, TraceSpanStatus } from '@/shared/data/types/trace';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
@@ -78,6 +90,29 @@ const PI_COMPACTION_DECISIONS = [
   'payload_too_large',
 ] as const;
 export type PiCompactionDecision = (typeof PI_COMPACTION_DECISIONS)[number];
+const ACCOUNT_ERROR_REASONS: ReadonlySet<string> = new Set(PROVIDER_ACCOUNT_ERROR_REASONS);
+const ACCOUNT_ERROR_DETAILS: ReadonlySet<string> = new Set(PROVIDER_ACCOUNT_ERROR_DETAILS);
+
+export function readProviderAccountErrorReason(
+  value: unknown,
+): ProviderAccountErrorReason | undefined {
+  return typeof value === 'string' && ACCOUNT_ERROR_REASONS.has(value)
+    ? (value as ProviderAccountErrorReason)
+    : undefined;
+}
+
+export function readProviderAccountErrorDetail(
+  value: unknown,
+): ProviderAccountErrorDetail | undefined {
+  return typeof value === 'string' && ACCOUNT_ERROR_DETAILS.has(value)
+    ? (value as ProviderAccountErrorDetail)
+    : undefined;
+}
+
+export function readAttachmentIssueCode(value: unknown): FileAttachmentIssue['code'] | undefined {
+  const parsed = FileAttachmentIssueSchema.shape.code.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
 
 export function readPiCompactionDecision(value: unknown): PiCompactionDecision | undefined {
   return PI_COMPACTION_DECISIONS.find((decision) => decision === value);
@@ -115,6 +150,17 @@ export function sanitizeTraceAttributes(
   let count = 0;
   for (const [key, value] of Object.entries(attributes)) {
     if (key === 'pi.compaction.decision' && readPiCompactionDecision(value) === undefined) continue;
+    if (
+      key === 'provider_account.error.reason' &&
+      readProviderAccountErrorReason(value) === undefined
+    )
+      continue;
+    if (
+      key === 'provider_account.error.detail' &&
+      readProviderAccountErrorDetail(value) === undefined
+    )
+      continue;
+    if (key === 'attachment.issue.code' && readAttachmentIssueCode(value) === undefined) continue;
     if (
       (key === 'gen_ai.request.payload_bytes' || key === 'pi.compaction.keep_recent_bytes') &&
       readTraceByteCount(value) === undefined
@@ -184,6 +230,7 @@ export function traceErrorAttributes(error: unknown): TraceAttributes {
       context?.responseBody,
       origin === 'provider' ? source.message : undefined,
     );
+    const accountDiagnostic = readProviderAccountErrorDiagnostic(error);
     return sanitizeTraceAttributes({
       'error.type': typeof name === 'string' ? name : undefined,
       'error.code':
@@ -209,6 +256,11 @@ export function traceErrorAttributes(error: unknown): TraceAttributes {
             : undefined,
       'plugin.error.code':
         typeof context?.providerCode === 'number' ? context.providerCode : undefined,
+      'provider_account.error.reason':
+        error instanceof ProviderAccountError ? error.reason : undefined,
+      'provider_account.error.detail': accountDiagnostic?.detail,
+      'attachment.issue.code':
+        error instanceof AgentProtocolError ? error.view.attachmentIssue?.code : undefined,
       'http.status_code':
         typeof source.statusCode === 'number'
           ? source.statusCode
@@ -216,7 +268,7 @@ export function traceErrorAttributes(error: unknown): TraceAttributes {
             ? source.status
             : typeof context?.statusCode === 'number'
               ? context.statusCode
-              : undefined,
+              : accountDiagnostic?.statusCode,
     });
   } catch {
     return {};

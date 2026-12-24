@@ -3,6 +3,7 @@ import { sanitizeTraceAttributes, traceErrorAttributes } from '@/backend/utils/d
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { PluginError } from '@/shared/contracts/plugins';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
 import type { TraceSpanRecord } from '@/shared/data/types/trace';
 import { summarizeResponsesRequestParameters } from '@/shared/utils/providerDiagnostics';
@@ -153,6 +154,58 @@ test('retains admission rejection codes through log persistence and export witho
   const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
   expect(exported).toEqual(persisted);
   expect(JSON.stringify(exported)).not.toMatch(/private|stack|view/);
+});
+
+test('records allowlisted attachment.issue.code on AgentProtocolError traces and logs without filenames or ids', () => {
+  const error = new AgentProtocolError({
+    code: 'ATTACHMENT_INVALID',
+    message: 'Attachment "private-recording.mp3" has unsupported media type.',
+    retryable: false,
+    attachmentIssue: {
+      code: 'unsupported-type',
+      fileEntryId: '11111111-1111-4111-8111-111111111111',
+      name: 'private-recording.mp3',
+      limit: 1024,
+    },
+  });
+  const attrs = traceErrorAttributes(error);
+  expect(attrs).toEqual({
+    'error.type': 'AgentProtocolError',
+    'error.code': 'ATTACHMENT_INVALID',
+    'error.retryable': false,
+    'attachment.issue.code': 'unsupported-type',
+  });
+  expect(
+    projectDiagnosticTrace({ ...trace, name: 'ai.admission', attributes: attrs })?.attributes,
+  ).toEqual(attrs);
+  const persisted = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { operation: 'ai.admission', error },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    operation: 'ai.admission',
+    ...attrs,
+  });
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toEqual(persisted);
+  expect(JSON.stringify(exported)).not.toMatch(/private|recording|11111111|1024/);
+
+  expect(sanitizeTraceAttributes({ 'attachment.issue.code': 'unknown-issue-code' })).toEqual({});
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      name: 'ai.admission',
+      attributes: {
+        'error.type': 'AgentProtocolError',
+        'error.code': 'ATTACHMENT_INVALID',
+        'attachment.issue.code': 'unknown-issue-code',
+      },
+    })?.attributes,
+  ).toEqual({
+    'error.type': 'AgentProtocolError',
+    'error.code': 'ATTACHMENT_INVALID',
+  });
 });
 
 test('retains useful error facts without free text, credentials, payloads or stack traces', () => {
@@ -388,6 +441,7 @@ test('preserves request budgets and failure facts together through capture and a
     'runtime.name': 'pi-durable',
     'gen_ai.request.model': 'test-model',
     'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'cherry.usage.request_id': '12345678-1234-4abc-8def-123456789012',
     'error.provider.type': 'invalid_request_error',
     'error.provider.code': 'unsupported_parameter',
     'error.provider.param': 'max_tokens',
@@ -420,6 +474,7 @@ test('preserves request budgets and failure facts together through capture and a
     'gen_ai.request.estimated_input_tokens': 100,
     'gen_ai.request.max_tokens': 4096,
     'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'cherry.usage.request_id': '12345678-1234-4abc-8def-123456789012',
     'error.provider.code': 'unsupported_parameter',
     'http.status_code': 400,
     'error.retry_scope': 'automatic',
@@ -438,6 +493,7 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
       'gen_ai.request.message_roles': 'user|private',
       'error.provider.param': 'private_field',
       'cherry.gateway.request_id': 'client-request-1',
+      'cherry.usage.request_id': 'private-value',
       'error.retry_scope': 'user',
       'gen_ai.request.estimated_input_tokens': 'private-value',
       'gen_ai.request.max_tokens': -1,
@@ -849,6 +905,44 @@ test('retains Alipay checkout diagnostic facts through persistence and export wh
   );
 });
 
+test('retains WeChat Pay checkout diagnostic facts through persistence and export while dropping payment secrets', () => {
+  const persisted = projectDiagnosticLog(
+    createLogRecord('warn', 'WeChat Pay checkout failed', 'WechatCheckout', {}, [
+      {
+        serviceName: 'WechatCheckout',
+        operation: 'wechat.launch',
+        phase: 'invoke_sdk',
+        reasonCode: 'sdk_failed',
+        code: 'WECHAT_LAUNCH_FAILED',
+        outcome: 'err_neg_1',
+        status: 200,
+        requestId: 'req-wechat-1',
+        app_pay: { prepayid: 'secret-prepay', sign: 'secret-sign' },
+        prepayid: 'secret-prepay',
+        sign: 'secret-sign',
+        id: 'secret-wechat-purchase',
+      },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    serviceName: 'WechatCheckout',
+    operation: 'wechat.launch',
+    phase: 'invoke_sdk',
+    reasonCode: 'sdk_failed',
+    code: 'WECHAT_LAUNCH_FAILED',
+    'error.code': 'WECHAT_LAUNCH_FAILED',
+    outcome: 'err_neg_1',
+    status: 200,
+    'http.status_code': 200,
+    requestId: 'req-wechat-1',
+  });
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toEqual(persisted);
+  expect(JSON.stringify(exported)).not.toMatch(
+    /secret-prepay|secret-sign|secret-wechat-purchase|app_pay|prepayid|"id"/,
+  );
+});
+
 test.each([
   ['APK installation package validation failed', 'apk.install', 'incompatiblePackage'],
   ['APK update transfer failed', 'apk.download', 'verification'],
@@ -915,6 +1009,44 @@ test('projects value-free error.schema.issue facts through trace and log boundar
       },
     })?.attributes,
   ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+});
+
+test('records allowlisted ProviderAccountError reason, detail, and statusCode while dropping private values', () => {
+  const error = new ProviderAccountError('configuration', {
+    detail: 'model_not_in_account',
+    statusCode: 403,
+  });
+  const attrs = traceErrorAttributes(error);
+  expect(attrs).toEqual({
+    'error.type': 'ProviderAccountError',
+    'provider_account.error.reason': 'configuration',
+    'provider_account.error.detail': 'model_not_in_account',
+    'http.status_code': 403,
+  });
+  expect(projectDiagnosticTrace({ ...trace, attributes: attrs })?.attributes).toEqual(attrs);
+  const log = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { error, operation: 'ai.resolve' },
+    ]),
+  );
+  expect(log?.facts).toMatchObject(attrs);
+
+  expect(
+    sanitizeTraceAttributes({
+      'provider_account.error.reason': 'Bearer secret',
+      'provider_account.error.detail': 'user@example.com',
+    }),
+  ).toEqual({});
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      attributes: {
+        'error.type': 'ProviderAccountError',
+        'provider_account.error.reason': 'unknown-reason',
+        'provider_account.error.detail': 'private-detail',
+      },
+    })?.attributes,
+  ).toEqual({ 'error.type': 'ProviderAccountError' });
 });
 
 test.each([

@@ -1,4 +1,4 @@
-import { useStackAppearance, routeOptions } from '@cherrystudio/ui/layout';
+import { useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
 import {
@@ -20,7 +20,7 @@ export default function DrawingsStackLayout() {
       >
         <Stack.Screen name="index" />
         {/* The stage draws its own backdrop and grows out of the tapped card. */}
-        <Stack.Screen name="templates" options={routeOptions.overlay} />
+        <Stack.Screen name="templates" options={appearance.hostOverlay} />
       </Stack>
     </NavRouteHeaderScope>
   );

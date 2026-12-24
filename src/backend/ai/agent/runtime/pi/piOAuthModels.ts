@@ -37,8 +37,11 @@ async function catalog(id: PiOAuthProviderId): Promise<Record<string, PiModel<Su
 export async function resolveOAuthPiModel(auth: ResolvedPiOAuth, modelId: string) {
   if (auth.id === 'openrouter') return undefined;
   const model = (await catalog(auth.id))[modelId];
-  if (!model || (auth.availableModelIds && !auth.availableModelIds.includes(modelId))) {
-    throw new ProviderAccountError('configuration');
+  if (!model) {
+    throw new ProviderAccountError('configuration', { detail: 'model_not_in_catalog' });
+  }
+  if (auth.availableModelIds && !auth.availableModelIds.includes(modelId)) {
+    throw new ProviderAccountError('configuration', { detail: 'model_not_in_account' });
   }
   return model;
 }
@@ -131,7 +134,8 @@ export function requireOAuthEndpoint(provider: Provider, id: PiOAuthProviderId, 
   const urls = baseUrl
     ? [baseUrl]
     : Object.values(provider.endpointConfigs ?? {}).map((value) => value?.baseUrl ?? '');
-  if (!urls.length) throw new ProviderAccountError('configuration');
+  if (!urls.length)
+    throw new ProviderAccountError('configuration', { detail: 'untrusted_endpoint' });
   for (const value of urls) {
     try {
       const url = new URL(value);
@@ -145,6 +149,6 @@ export function requireOAuthEndpoint(provider: Provider, id: PiOAuthProviderId, 
     } catch {
       /* Malformed or untrusted endpoints cannot receive account credentials. */
     }
-    throw new ProviderAccountError('configuration');
+    throw new ProviderAccountError('configuration', { detail: 'untrusted_endpoint' });
   }
 }

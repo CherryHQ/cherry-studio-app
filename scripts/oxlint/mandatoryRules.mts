@@ -20,6 +20,7 @@ export const PRODUCTION_MANDATORY_RULES = {
     'cherry-page/',
     'cherry-ui/',
     'cherry-motion/',
+    'cherry-navigation/',
     'cherry-reanimated/',
     'cherry-haptics/',
   ],

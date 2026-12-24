@@ -198,7 +198,16 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
         </ContentStack>
       ) : null}
       {isWaitingForResponse ? (
-        message.inputFileEntryIds ? (
+        message.switchingModelName ? (
+          <MessagePart.Pending
+            accessibilityLabel={t('chat.message.switchingModel', {
+              name: message.switchingModelName,
+            })}
+            reason={t('chat.message.switchingModel', {
+              name: message.switchingModelName,
+            })}
+          />
+        ) : message.inputFileEntryIds ? (
           <PendingInputReply fileEntryIds={message.inputFileEntryIds} />
         ) : (
           <MessagePart.Pending accessibilityLabel={t('chat.message.waitingForResponse')} />

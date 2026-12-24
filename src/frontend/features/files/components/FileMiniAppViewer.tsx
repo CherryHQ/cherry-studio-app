@@ -74,6 +74,7 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
           fileEntryId: file.kind === 'managed' ? file.entry.id : undefined,
         },
         {
+          reviewed: options.reviewed,
           grantedOptionalPermissions: options.grantedOptionalPermissions,
           clearExistingData: options.clearExistingData,
         },
@@ -95,9 +96,6 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
     setInstalling(true);
     setInstallError(null);
     try {
-      const grantedOptionalPermissions = installed.optionalPermissions.filter((perm) =>
-        installed.grantedPermissions.includes(perm),
-      );
       const updated = await miniApps.installFromFile(
         {
           uri: file.uri,
@@ -105,8 +103,7 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
           fileEntryId: file.kind === 'managed' ? file.entry.id : undefined,
         },
         {
-          grantedOptionalPermissions,
-          clearExistingData: false,
+          reviewed: { updateAppId: installed.id },
         },
       );
       toast.show({

@@ -2,19 +2,33 @@ import * as z from 'zod';
 
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 
+import { generativeUIPrompt } from '../host/generativeUIPrompt';
 import type { RuntimeTool, RuntimeToolResult } from '../runtime';
 import { toRuntimeInputSchema } from './runtimeToolSchema';
 
 export const LOAD_WORKFLOW_TOOL_NAME = 'load_workflow';
+export const OPENUI_WORKFLOW_ID = 'builtin:openui';
 
 const inputSchema = z.strictObject({ workflow_id: z.string().min(1).max(256) });
 
 export type PluginWorkflow = {
   id: string;
-  serverId: string;
+  serverId?: string;
   description: string;
   instructions: { key: string; text: string };
 };
+
+/** Built-in OpenUI guide loaded on demand so ordinary chat turns skip the full card spec. */
+export function getOpenUIWorkflow(): PluginWorkflow {
+  return {
+    id: OPENUI_WORKFLOW_ID,
+    description: 'Native interactive card (openui-lang) syntax, components, and examples.',
+    instructions: {
+      key: `workflow:${OPENUI_WORKFLOW_ID}`,
+      text: generativeUIPrompt,
+    },
+  };
+}
 
 /** One loadable guide per connection whose tools are in this turn. */
 export function getPluginWorkflows(pluginGuides: readonly PluginGuideSnapshot[]): PluginWorkflow[] {
@@ -46,7 +60,12 @@ export function requireLoadedWorkflows(
   tools: readonly RuntimeTool[],
   workflows: readonly PluginWorkflow[],
 ): RuntimeTool[] {
-  const byServer = new Map(workflows.map((workflow) => [workflow.serverId, workflow]));
+  const byServer = new Map(
+    workflows.flatMap((workflow) =>
+      workflow.serverId ? [[workflow.serverId, workflow] as const] : [],
+    ),
+  );
+  if (byServer.size === 0) return [...tools];
   return tools.map((tool) => {
     const workflow = tool.ref.source === 'mcp' ? byServer.get(tool.ref.serverId) : undefined;
     return workflow
@@ -69,7 +88,7 @@ export function createLoadWorkflowTool(workflows: readonly PluginWorkflow[]): Ru
     providerName: LOAD_WORKFLOW_TOOL_NAME,
     displayName: LOAD_WORKFLOW_TOOL_NAME,
     description:
-      'Load a plugin connection guide from the current Plugin Guides catalog before using its tools. Complete instructions enter system context and stay there for later turns; the reply is only a receipt. Finish this tool round and read those instructions before planning dependent calls; do not combine loading and plugin actions in one script or parallel round. Loading grants no tools, permissions or approval.',
+      'Load a built-in guide (e.g. builtin:openui) or plugin guide by workflow_id into system context. Loaded instructions persist for later turns; the reply is only a receipt. Finish this tool round and read them before dependent actions; do not combine loading and dependent actions in one script or round. Grants no tools, permissions or approval.',
     inputSchema: toRuntimeInputSchema(inputSchema),
     approval: 'auto',
     effect: 'read',

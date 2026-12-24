@@ -37,7 +37,7 @@ import {
   type MobileRegistryLoader,
   type RemoteRegistryFileName,
 } from '@/backend/data/services/MobileRegistryLoader';
-import { createUniqueModelId, type Model } from '@/shared/data/types/model';
+import { createUniqueModelId, MODALITY, type Model } from '@/shared/data/types/model';
 import type {
   ApiFeatures,
   EndpointConfigs,
@@ -45,6 +45,7 @@ import type {
   ProviderModelListSource,
   ProviderWebsites,
 } from '@/shared/data/types/provider';
+import { isImageGenerationModel } from '@/shared/utils/modelPurpose';
 
 import { projectLegacyApiFeatures } from './providerRegistryProjection';
 
@@ -262,7 +263,7 @@ export function applyCapabilityOverride(
     return [...base];
   }
 
-  if (override.force && override.force.length > 0) {
+  if (override.force !== undefined) {
     return [...override.force];
   }
 
@@ -320,6 +321,40 @@ export function synthesizePresetFromOverride(override: ProviderModelOverride): M
   };
 }
 
+export function doesOverrideDisallowChatImageInput(
+  override: ProviderModelOverride | null | undefined,
+): boolean {
+  if (!override) return false;
+  if (override.inputModalities?.length) {
+    return !override.inputModalities.includes(MODALITY.IMAGE);
+  }
+  const caps = override.capabilities;
+  if (!caps) return false;
+  if (caps.force !== undefined) {
+    return !caps.force.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION);
+  }
+  return Boolean(caps.remove?.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION));
+}
+
+export function enforceDisallowedChatImageInput(
+  model: Model,
+  override: ProviderModelOverride | null | undefined,
+): Model {
+  if (
+    doesOverrideDisallowChatImageInput(override) &&
+    !isImageGenerationModel(model) &&
+    !model.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION) &&
+    model.inputModalities?.includes(MODALITY.IMAGE)
+  ) {
+    const filtered = model.inputModalities.filter((modality) => modality !== MODALITY.IMAGE);
+    return {
+      ...model,
+      inputModalities: filtered.length ? filtered : [MODALITY.TEXT],
+    };
+  }
+  return model;
+}
+
 export function mergePresetModel(
   presetModel: ModelConfig,
   catalogOverride: ProviderModelOverride | null,
@@ -348,7 +383,7 @@ export function mergePresetModel(
       ? { ...mergedPricing, input: mergedPricing.input, output: mergedPricing.output }
       : undefined;
 
-  return {
+  const model: Model = {
     apiModelId,
     capabilities,
     contextWindow: catalogOverride?.limits?.contextWindow ?? presetModel.contextWindow,
@@ -380,6 +415,9 @@ export function mergePresetModel(
     supportsStreaming: true,
     ...(catalogOverride?.supportsFastMode ? { supportsFastMode: true } : {}),
   };
+  return catalogOverride?.inputModalities === undefined
+    ? enforceDisallowedChatImageInput(model, catalogOverride)
+    : model;
 }
 
 export class ProviderRegistryService {

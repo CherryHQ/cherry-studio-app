@@ -14,13 +14,12 @@ must fit one of Mobile's existing execution boundaries.
 
 ## Decision
 
-Mobile has two AI execution paths:
+Mobile keeps two [execution paths](../../../src/backend/ai/README.md#choose-an-entry-point).
 
-- All text generation runs on `@earendil-works/pi-agent-core` and `@earendil-works/pi-ai` under
-  `src/backend/ai/agent/runtime/pi`: conversation turns, product model checks, translation, and
-  session naming.
-- Model listing and image generation run through `AiService` and the AI SDK. AI SDK patches keep
-  only hunks on those two paths.
+- The bound Pi runtime handles conversation turns, single-call text, product chat checks and
+  authenticated model catalogs.
+- `AiService` handles image generation and registry or remote model discovery when the runtime
+  supplies no account catalog. Keep AI SDK patches scoped to these uses.
 
 Desktop code is admitted only when all of the following are true:
 
@@ -50,9 +49,9 @@ Native and ownership assessments.
 ### `@cherrystudio/ai-core`
 
 Mobile imports the published `ai-core` package through the private implementation behind
-`AiService`. Production consumers use provider construction, SDK-specific text/model probes,
-model discovery and image generation. Translation and session naming instead use the bound Pi
-`RuntimeTextGenerator`, as described in [Provider Integration](./provider-integration.md). `packages/ai-runtime` owns Mobile's provider configuration
+`AiService` for provider construction and image generation. Model discovery can also use
+the bound runtime's authenticated catalog. Pi owns text generation and chat model probes,
+as described in [Provider Integration](./provider-integration.md). `packages/ai-runtime` owns Mobile's provider configuration
 types that the published package does not expose.
 
 `src/backend/ai/agent/runtime/pi/` owns Mobile conversation execution and context management.

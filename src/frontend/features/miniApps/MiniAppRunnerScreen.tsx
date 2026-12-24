@@ -18,6 +18,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Platform } from 'react-native';
 
 import { useRouteHeaderLeadingAction } from '@/frontend/appShell/header';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
@@ -25,18 +26,17 @@ import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationSh
 import { useApiClient, useBackendModule } from '@/frontend/data';
 import { useMarkMiniAppOpened, useMiniApp, useMiniAppBridge } from '@/frontend/hooks/miniApps';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import { resolveLocalizedText } from '@/shared/miniApp';
+import {
+  getMiniAppBaseUrl,
+  isAllowedMiniAppNavigation,
+  resolveLocalizedText,
+} from '@/shared/miniApp';
 
 import { MiniAppDetailSheet } from './MiniAppDetailSheet';
 
 const ORIGIN_WHITELIST = ['*'];
-const MINI_APP_BASE_URL = 'https://miniapp.cherry.local/';
 const FLOATING_BAR_TOP_GAP = 8;
 const FLOATING_BAR_CLEARANCE = 56;
-
-function isAllowedMiniAppNavigation(url: string): boolean {
-  return url === 'about:blank' || url.startsWith(MINI_APP_BASE_URL) || url.startsWith('data:');
-}
 
 export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {}) {
   const { t, i18n } = useTranslation();
@@ -76,18 +76,15 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
   useMarkMiniAppOpened(app?.id);
 
   const documentQuery = useTanStackQuery({
-    queryKey: [
-      'mini-apps-runtime',
-      appId,
-      app?.packageUpdatedAt ?? app?.installedAt ?? 0,
-      bridge.generation,
-    ],
+    queryKey: ['mini-apps-runtime', appId, app?.runtimeKey, bridge.generation],
     queryFn: () => miniApps.loadRuntimeDocument(appId!, { colorScheme, locale }),
     enabled: Boolean(appId && app),
     networkMode: 'always',
     gcTime: 0,
   });
 
+  // Isolate by installation. Android's incognito mode clears cookies for the entire process.
+  const appBaseUrl = documentQuery.data && getMiniAppBaseUrl(documentQuery.data.runtimeKey);
   const title = app
     ? resolveLocalizedText(app.manifest.name, locale) || app.id
     : t('miniApps.title');
@@ -242,7 +239,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
           <StateRegion placement="center" spacing="panel">
             <ContentState.Loading title={t('miniApps.runner.loading')} />
           </StateRegion>
-        ) : documentQuery.isError || !documentQuery.data ? (
+        ) : documentQuery.isError || !documentQuery.data || !appBaseUrl ? (
           <StateRegion placement="center" spacing="panel">
             <ContentState.Error
               primaryAction={{
@@ -255,23 +252,27 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
         ) : (
           <PageContainer flex gutter="none">
             <WebSurface
-              key={`${app.id}:${bridge.generation}`}
+              key={`${documentQuery.data.runtimeKey}:${bridge.generation}`}
               ref={bridge.webViewRef}
               allowFileAccess={false}
               allowFileAccessFromFileURLs={false}
               allowUniversalAccessFromFileURLs={false}
+              cacheEnabled={false}
               contentMode="mobile"
-              incognito
+              incognito={Platform.OS === 'ios'}
               injectedJavaScriptBeforeContentLoaded={bridge.injectedBeforeContentLoaded}
               javaScriptCanOpenWindowsAutomatically={false}
               onContentProcessDidTerminate={bridge.reload}
-              onMessage={bridge.handleMessage}
+              onMessage={(event) => bridge.handleMessage(event, documentQuery.data!)}
               onRenderProcessGone={bridge.reload}
-              onShouldStartLoadWithRequest={({ url }) => isAllowedMiniAppNavigation(url)}
+              onShouldStartLoadWithRequest={({ url }) =>
+                isAllowedMiniAppNavigation(url, appBaseUrl)
+              }
               originWhitelist={ORIGIN_WHITELIST}
+              saveFormDataDisabled
               sharedCookiesEnabled={false}
               source={{
-                baseUrl: MINI_APP_BASE_URL,
+                baseUrl: appBaseUrl,
                 html: documentQuery.data.html,
               }}
               thirdPartyCookiesEnabled={false}

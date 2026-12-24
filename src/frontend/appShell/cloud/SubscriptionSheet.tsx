@@ -22,7 +22,15 @@ import {
   type CloudSubscriptionSummary,
   resolveCloudPlanDisplay,
 } from './cloudSubscriptionSummary';
+import type { DomesticCheckoutMethod } from './domesticCheckoutRegistry';
 import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
+
+export type SubscriptionPaymentMethodId = DomesticCheckoutMethod;
+
+export type SubscriptionPaymentMethodOption = Readonly<{
+  id: SubscriptionPaymentMethodId;
+  label: string;
+}>;
 
 export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
@@ -38,6 +46,9 @@ export type SubscriptionSheetActionProps = Readonly<{
   region?: string;
   storeChannel?: CloudStoreProvider;
   allowPlanPriceFallback?: boolean;
+  paymentMethods?: readonly SubscriptionPaymentMethodOption[];
+  selectedPaymentMethod?: SubscriptionPaymentMethodId;
+  onSelectPaymentMethod?: (method: SubscriptionPaymentMethodId) => void;
   isBillingLoading?: boolean;
   legalFootnote?: string;
   isPrimaryDisabled?: boolean;
@@ -156,10 +167,10 @@ export function SubscriptionSheet({
   const [entry, setEntry] = useState({
     request,
     planId: request?.planId,
-    agreed: Boolean(request?.agreed),
+    agreed: false,
   });
   if (entry.request !== request) {
-    setEntry({ request, planId: request?.planId, agreed: Boolean(request?.agreed) });
+    setEntry({ request, planId: request?.planId, agreed: false });
   }
 
   const { activePlan, availablePaidPlans, featuredAvailablePlan, isSubscribed } = summary;
@@ -285,6 +296,27 @@ export function SubscriptionSheet({
                 />
               </ContentStack>
             ) : null}
+          </ContentStack>
+        ) : null}
+        {!isSubscribed && actionProps?.paymentMethods && actionProps.paymentMethods.length > 1 ? (
+          <ContentStack gap="snug">
+            <Typography.Caption>{t('cloud.billing.paymentMethodLabel')}</Typography.Caption>
+            <Tabs
+              accessibilityLabel={t('cloud.billing.paymentMethodLabel')}
+              variant="segmented"
+              testID="subscription-payment-method-selector"
+              items={actionProps.paymentMethods.map((method) => ({
+                value: method.id,
+                label: method.label,
+                disabled: isCheckoutPresented,
+                testID: `subscription-payment-method-${method.id}`,
+              }))}
+              value={actionProps.selectedPaymentMethod ?? actionProps.paymentMethods[0].id}
+              onValueChange={(method) => {
+                if (isCheckoutPresented) return;
+                actionProps.onSelectPaymentMethod?.(method);
+              }}
+            />
           </ContentStack>
         ) : null}
       </Offer>

@@ -7,6 +7,10 @@ import type {
   BackgroundReplyLifecycle,
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply';
+import {
+  computeNextAutoModelChoice,
+  readAutoModelMetadata,
+} from '@/backend/services/cloud/autoModelRouter';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
@@ -74,6 +78,7 @@ import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
 import type { ManagedFileResolver } from '../resources/managedFileResolver';
 import {
+  DURABLE_SUBAGENT_TOOL_NAMES,
   LANES_PER_SESSION,
   RuntimeCompactionError,
   RuntimeCorruptLaneError,
@@ -221,6 +226,13 @@ type LiveSession = {
     }
   >;
   durableQuestion: AgentPendingQuestion | null;
+  autoTurnStates: Map<
+    string,
+    {
+      switchingModelName: string | null;
+      resolvedAutoModel?: RuntimeDurableTurn['resolvedAutoModel'];
+    }
+  >;
 };
 
 function pendingApprovals(state: LiveSession): AgentApprovalView[] {
@@ -732,6 +744,7 @@ export class DurableAgentHost implements AgentProtocol {
           { 'runtime.name': this.conversations.descriptor.id },
         );
       },
+      getSessionAutoModelChoice: this.store.getSessionAutoModelChoice?.bind(this.store),
       assertExecutionAllowed: async (identity, signal) => {
         signal.throwIfAborted();
         this.assertSessionRecovered(identity.sessionId);
@@ -2234,6 +2247,9 @@ export class DurableAgentHost implements AgentProtocol {
               hasHistoryBeforeActiveTurn: plan.hasMessages,
               parentMessageId: reserved.userMessage.parentId ?? null,
               userCreatedAt: reserved.userMessage.createdAt,
+              ...(plan.autoRouting
+                ? { autoRouting: plan.autoRouting as unknown as RuntimeJsonValue }
+                : {}),
               ...(plan.delegated ? { delegated: true } : {}),
               ...(targets.length > 1 || plan.readOnlyTools ? { readOnlyTools: true } : {}),
             },
@@ -2387,6 +2403,9 @@ export class DurableAgentHost implements AgentProtocol {
 
   private configuration(plan: TurnPlan): RuntimeConversationSeed['configuration'] {
     const kind = plan.imageGeneration ? 'image' : 'language';
+    const subagentsEnabled = Boolean(
+      plan.subagents && this.subagents && this.ports.subagentsEnabled?.(),
+    );
     return {
       kind,
       ...(plan.agent.mode === 'pure' ? { promptMode: 'raw' as const } : {}),
@@ -2396,8 +2415,8 @@ export class DurableAgentHost implements AgentProtocol {
         ? [createImageRequestTool(plan.imageGeneration, plan.usageAttribution.resolve)]
         : plan.tools,
       mcpNamespaces: plan.mcpNamespaces,
-      ...(plan.subagents && this.subagents && this.ports.subagentsEnabled?.()
-        ? { subagents: true }
+      ...(subagentsEnabled
+        ? { subagents: true, subagentsEager: Boolean(plan.hasSubagentHistory) }
         : {}),
       ...(plan.webTools && !plan.imageGeneration ? { webTools: plan.webTools } : {}),
       initialInstructions:
@@ -2416,6 +2435,9 @@ export class DurableAgentHost implements AgentProtocol {
         pluginGuides: plan.pluginGuides,
         skills: plan.skills,
         toolDiscoveryWarnings: plan.toolDiscoveryWarnings,
+        ...(subagentsEnabled && !plan.hasSubagentHistory
+          ? { deferredMetaTools: DURABLE_SUBAGENT_TOOL_NAMES }
+          : {}),
       }),
     };
   }
@@ -3453,6 +3475,7 @@ export class DurableAgentHost implements AgentProtocol {
       inheritedTask: (id) => this.subagents?.get(id),
       systemCapabilities: this.ports.tools,
       webTools: this.ports.webTools ? () => this.ports.webTools!() : undefined,
+      ...(this.ports.cloud ? { cloud: this.ports.cloud } : {}),
       ...(this.ports.skills ? { skills: this.ports.skills } : {}),
       ...(this.skillWorkflow ? { skillWorkflow: this.skillWorkflow } : {}),
     };
@@ -3549,7 +3572,7 @@ export class DurableAgentHost implements AgentProtocol {
             assistantMessageId: turn.assistantMessageId,
             parts: userInput(facts.userParts),
             ...submittedSkills(facts.userParts),
-            modelId: facts.inferenceSnapshot.model.uniqueModelId,
+            modelId: (turn.resolvedAutoModel ?? facts.inferenceSnapshot.model).uniqueModelId,
             ...submittedEffort(configuration.options.reasoningEffort),
             ...(facts.inferenceSnapshot.imageGeneration
               ? { imageGeneration: facts.inferenceSnapshot.imageGeneration }
@@ -4146,40 +4169,75 @@ export class DurableAgentHost implements AgentProtocol {
       this.clearPrepared(key);
       return;
     }
-    const { assistant, turn: view } = projectDurableHostTurn(turn);
-    const status = turn.status;
+    const liveTurn = this.timed(turn, this.live.get(laneKey(turn.identity)));
+    const { assistant, turn: view } = projectDurableHostTurn(liveTurn);
+    const status = liveTurn.status;
     if (!assistant || status === 'running' || status === 'queued') return;
     await this.traceOperation(
       'ai.settlement',
-      { ...turn.identity, messageId: assistant.id },
+      { ...liveTurn.identity, messageId: assistant.id },
       async () => {
         const persistNonSuccessCheckpoint =
-          status !== 'completed' && canAnchorCurrentContextCheckpoint(turn);
+          status !== 'completed' && canAnchorCurrentContextCheckpoint(liveTurn);
         const artifacts =
           status === 'completed'
-            ? await this.conversations.exportTurn(turn.identity, turn.identity.requestId)
+            ? await this.conversations.exportTurn(liveTurn.identity, liveTurn.identity.requestId)
             : persistNonSuccessCheckpoint
-              ? await this.conversations.exportTurn(turn.identity, turn.identity.requestId, {
-                  includeUnanswered: true,
-                })
+              ? await this.conversations.exportTurn(
+                  liveTurn.identity,
+                  liveTurn.identity.requestId,
+                  {
+                    includeUnanswered: true,
+                  },
+                )
               : { contextCheckpoint: null };
         signal?.throwIfAborted();
-        this.assertSessionRecovered(turn.identity.sessionId);
-        const timing = durableRuntimeTiming(turn) ?? { startedAt: turn.createdAt, spans: [] };
+        this.assertSessionRecovered(liveTurn.identity.sessionId);
+        const timing = durableRuntimeTiming(liveTurn) ?? {
+          startedAt: liveTurn.createdAt,
+          spans: [],
+        };
+        const { routing: autoRouting, decision: autoDecision } = readAutoModelMetadata(
+          liveTurn.metadata as Record<string, unknown>,
+        );
+        const cloud = this.ports.cloud;
+        const autoModelChoice =
+          status === 'completed' &&
+          liveTurn.resolvedAutoModel &&
+          autoRouting &&
+          autoDecision &&
+          cloud?.getState().autoPolicy?.enabled &&
+          autoRouting.identityKey === cloud.getAutoIdentityKey?.() &&
+          autoRouting.epoch === (cloud.getAutoModelEpoch?.() ?? 0)
+            ? computeNextAutoModelChoice(
+                autoDecision,
+                liveTurn.resolvedAutoModel.modelId,
+                autoRouting.identityKey,
+              )
+            : undefined;
         await this.store.finalizeAssistantMessage({
           assistantMessageId: assistant.id,
-          turnId: turn.identity.turnId,
+          turnId: liveTurn.identity.turnId,
+          ...(autoModelChoice !== undefined ? { autoModelChoice } : {}),
           status: status === 'completed' ? 'success' : status === 'failed' ? 'error' : status,
           parts: assistant.parts,
-          usage: turn.usage,
+          usage: liveTurn.usage,
           error: view.error,
           ...artifacts,
           ...(persistNonSuccessCheckpoint ? { persistNonSuccessCheckpoint: true } : {}),
+          ...(liveTurn.resolvedAutoModel && assistant.inferenceSnapshot?.status === 'supported'
+            ? {
+                modelId: liveTurn.resolvedAutoModel.uniqueModelId,
+                inferenceSnapshot: assistant.inferenceSnapshot.snapshot,
+              }
+            : {}),
           runtimeStats: {
-            ...(turn.contextTokens !== undefined ? { contextTokens: turn.contextTokens } : {}),
+            ...(liveTurn.contextTokens !== undefined
+              ? { contextTokens: liveTurn.contextTokens }
+              : {}),
             runtimeTiming: {
               ...timing,
-              completedAt: Math.max(timing.startedAt, timing.completedAt ?? turn.updatedAt),
+              completedAt: Math.max(timing.startedAt, timing.completedAt ?? liveTurn.updatedAt),
             },
           },
         });
@@ -4266,6 +4324,7 @@ export class DurableAgentHost implements AgentProtocol {
       } finally {
         this.completedPartWrites.delete(key);
         this.clearPrepared(key);
+        this.live.get(laneKey(turn.identity))?.autoTurnStates.delete(requestId);
         if (state?.backgroundRequestId === requestId)
           await this.passBackground(state, turn, false).catch((error: unknown) =>
             logger.warn('Could not retire Agent background reply', error as Error, { sessionId }),
@@ -4379,6 +4438,7 @@ export class DurableAgentHost implements AgentProtocol {
           durableApprovalWaits: new Map(),
           durableApprovalResponses: new Map(),
           durableQuestion: null,
+          autoTurnStates: new Map(),
         };
         // The engine's exact watch is acquired before scheduling. App route listeners are independent.
         let installed = false;
@@ -4512,7 +4572,7 @@ export class DurableAgentHost implements AgentProtocol {
     const previousRequestId = state.active?.identity.requestId;
     try {
       if (event.type === 'snapshot') {
-        state.active = event.snapshot.activeTurn && this.timed(event.snapshot.activeTurn);
+        state.active = event.snapshot.activeTurn && this.timed(event.snapshot.activeTurn, state);
         this.updateDurableInteractions(
           state,
           event.snapshot.pendingApprovals ?? [],
@@ -4524,6 +4584,24 @@ export class DurableAgentHost implements AgentProtocol {
         this.publish(sessionId, { type: 'context.updated', status: state.contextStatus });
         this.publishContextUsages(sessionId);
         if (state.active) this.present(state.active, state);
+      } else if (event.type === 'auto.model.updated') {
+        const previous = state.autoTurnStates.get(event.requestId);
+        const resolvedAutoModel = event.resolvedModel ?? previous?.resolvedAutoModel;
+        state.autoTurnStates.set(event.requestId, {
+          switchingModelName: event.switchingModelName,
+          ...(resolvedAutoModel ? { resolvedAutoModel } : {}),
+        });
+        if (state.active?.identity.requestId === event.requestId) {
+          state.active = this.timed(
+            {
+              ...state.active,
+              switchingModelName: event.switchingModelName,
+              ...(resolvedAutoModel ? { resolvedAutoModel } : {}),
+            },
+            state,
+          );
+          this.present(state.active, state);
+        }
       } else if (event.type === 'context.updated') {
         state.contextStatus = event.status;
         this.publish(sessionId, event);
@@ -4540,7 +4618,7 @@ export class DurableAgentHost implements AgentProtocol {
       } else if (event.type === 'question.updated') {
         this.updateDurableInteractions(state, undefined, event.question);
       } else {
-        const turn = this.timed(event.turn);
+        const turn = this.timed(event.turn, state);
         if (turn.status !== 'queued' && state.admittingNonQueued.has(turn.identity.requestId))
           state.admittingNonQueued.set(turn.identity.requestId, true);
         if (
@@ -4678,12 +4756,29 @@ export class DurableAgentHost implements AgentProtocol {
     this.publishCurrentStatus(sessionId, state);
   }
 
-  private timed(turn: RuntimeDurableTurn): RuntimeDurableTurn {
+  private timed(turn: RuntimeDurableTurn, state?: LiveSession): RuntimeDurableTurn {
     const approvals = this.approvalWaits.get(executionKey(turn.identity, turn.identity.requestId));
-    if (!approvals?.length || !turn.timing) return turn;
+    const autoState = state?.autoTurnStates.get(turn.identity.requestId);
+    const hasTiming = Boolean(approvals?.length && turn.timing);
+    const switchingModelName =
+      turn.switchingModelName !== undefined
+        ? turn.switchingModelName
+        : autoState?.switchingModelName;
+    const resolvedAutoModel = turn.resolvedAutoModel ?? autoState?.resolvedAutoModel;
+    if (
+      !hasTiming &&
+      switchingModelName === turn.switchingModelName &&
+      resolvedAutoModel === turn.resolvedAutoModel
+    ) {
+      return turn;
+    }
     return {
       ...turn,
-      timing: { ...turn.timing, approvals: approvals.map((wait) => ({ ...wait })) },
+      ...(switchingModelName !== undefined ? { switchingModelName } : {}),
+      ...(resolvedAutoModel !== undefined ? { resolvedAutoModel } : {}),
+      ...(hasTiming && turn.timing
+        ? { timing: { ...turn.timing, approvals: approvals!.map((wait) => ({ ...wait })) } }
+        : {}),
     };
   }
 
@@ -5053,6 +5148,8 @@ export class DurableAgentHost implements AgentProtocol {
     else if (
       !previous ||
       previous.id !== assistant.id ||
+      previous.modelId !== assistant.modelId ||
+      !sameJsonValue(previous.inferenceSnapshot, assistant.inferenceSnapshot) ||
       previous.parts.some((part, index) => assistant.parts[index]?.id !== part.id)
     )
       this.publish(sessionId, {

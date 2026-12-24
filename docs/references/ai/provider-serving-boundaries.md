@@ -1,7 +1,6 @@
 # Provider Serving Boundaries
 
-Status: **Phases 1 and 2 landed (Phase 2 reshaped by the
-[target architecture](./target-architecture.md)); Phase 3 started**.
+Status: as-built. [Migration history](#migration) records earlier proposals and their disposition.
 
 This reference defines how Cherry Mobile shares Provider connection facts without turning image,
 language, embedding, rerank, audio, or video execution into one universal adapter. It complements
@@ -43,20 +42,15 @@ adapter and must not become a second conversation or tool-loop owner.
 
 ### Provider and model records
 
-The persisted Provider and Model rows remain authoritative for:
-
-- Provider identity and preset lineage;
-- endpoint configurations and default endpoint;
-- model wire id and endpoint declarations;
-- authentication method declarations;
-- Provider extra headers and endpoint dialect;
-- materialized request controls such as service-tier selection and available options;
-- Provider-level cost-reporting trust declarations;
-- model capability, modality, limits, and pricing facts.
+Persisted Provider rows own provider identity, preset lineage, endpoint configurations,
+default endpoint, authentication method, extra headers, endpoint dialect, service-tier
+selection and cost-reporting trust. Persisted Model rows supply the wire ID, endpoint
+declarations, capabilities, modality, limits and pricing.
 
 The Provider registry supplies catalog defaults and remains authoritative for request-only wire
-metadata that is deliberately not persisted, including reasoning dialects. The Runtime rehydrates those facts at request time. Runtime code must not create a second
-Provider-id catalog to repeat them.
+metadata that is deliberately not persisted, including reasoning dialects and service-tier
+wire mappings. The Runtime rehydrates those facts at request time. Runtime code must not
+create a second Provider-id catalog to repeat them.
 
 ### `ResolvedProviderConnection`
 
@@ -80,12 +74,11 @@ Language support is protocol-oriented, not Provider-id-oriented. Standard Provid
 usable by declaring a supported endpoint and adapter family in the registry; adding a Provider must
 not require another entry in a Pi-specific Provider table.
 
-The provider layer owns the runtime-agnostic language control plane: `ResolvedProviderConnection`
-plus the shared language transport policy. The typed Pi compatibility decision
-(`resolvePiLanguageBinding`) lives with the Pi binding and consumes those facts; the provider layer
-never sees the decision. System model support asks the bound Runtime through
-`LanguageServingSupport`, so replacing the Runtime replaces that answer with it. Model listing and
-image models consume the connection facts directly; no text request goes through the AI SDK.
+The [provider layer](../../../src/backend/ai/provider/providerConnection.ts) supplies
+`ResolvedProviderConnection`. The [Pi binding](../../../src/backend/ai/agent/runtime/pi/piLanguageBinding.ts)
+uses those facts to decide protocol compatibility. System model support asks the bound Runtime
+through `LanguageServingSupport`. Image execution also consumes the connection facts.
+Discovery starts with a provider ID and can run before a model has been added.
 
 Mobile's standard configurable chat protocol vocabulary lives in
 `shared/utils/providerEndpoints.ts`. Forms and data integrity checks share it; it is not a Runtime
@@ -109,15 +102,15 @@ key ID, so a reorder applies to the next request, which takes the key after it i
 when that key is gone, rotation restarts at the first enabled key. Probe overrides never move the
 cursor. Already materialized credentials remain with their active request.
 
-Pi selects the first API key through `ProviderService`'s per-provider round-robin cursor. When a
-request fails before substantive content or a tool-call event is emitted, Pi tries every other
+Pi selects the first API key through `ProviderService`'s per-provider round-robin cursor. When an
+eligible request fails before substantive content or a tool-call event is emitted, Pi tries every other
 enabled key at most once within the request's shared 30-minute waiting budget, in cyclic order
 starting after the key that failed, and reports the last failure if none succeeds. Network failures,
-provider timeouts, streams that end without a terminal event, and every HTTP or provider error switch
-keys, including errors reported inside an HTTP 200 stream and failures to resolve a key's
-credential. Only HTTP 400, or a
-structured status or code of 400 when the response has no explicit error status, keeps the key,
-because the request itself was rejected and would fail on every key; error text is never parsed.
+provider timeouts, streams that end without a terminal event, errors inside an HTTP 200 stream and
+failures to resolve a credential can trigger another attempt. [Pi key fallback](../../../src/backend/ai/agent/runtime/pi/piApiKeyFallback.ts)
+stops on HTTP 400, an equivalent structured code without an explicit error status, local context
+overflow or unsupported values, and classified non-streaming protocol failures. It uses structured
+diagnostics to make that decision.
 Empty text/thinking events are buffered until content, a tool-call event, or successful completion
 commits the response, and discarded when switching keys. Signed or redacted content remains
 substantive even without visible text. The working key serves subsequent tool steps in the turn; a
@@ -160,9 +153,16 @@ The AI SDK serves model listing and image generation only. Its Provider construc
 mechanics: Provider selection and settings, SDK-specific auth materialization and request hooks,
 and AI SDK result, error, and usage behavior.
 
-Provider-specific auth, header, or JSON-body behavior that Pi and the AI SDK both need should be
-promoted to a shared transport policy. Do not promote an SDK-specific workaround merely because it names a
-Provider.
+### Managed Cloud inference
+
+The [Pi resolver](../../../src/backend/ai/agent/runtime/pi/piModelResolver.ts) and
+[SDK configuration](../../../src/backend/ai/generation/providerConfig.ts) select
+`CloudRuntime.createModelFetch` by `CLOUD_PROVIDER_ID`. [CloudRuntime](../../../src/backend/services/cloud/CloudRuntime.ts)
+checks current entitlement, origin, route and model, signs the request bytes, and keeps account
+cancellation linked until the body completes. Account changes retire the previous identity.
+Protocol parsing and stream events stay with the executor. Account and catalog reads use the
+[shared HTTP client](../../../src/backend/services/http/README.md). See the
+[Cloud session contract](../../../src/backend/services/cloud/README.md#session-and-transport).
 
 ### Image serving
 
@@ -188,7 +188,7 @@ Provider onboarding should follow this matrix:
 | Provider behavior | Required implementation |
 | --- | --- |
 | Existing language protocol and ordinary API-key auth | Registry/provider data only |
-| Existing protocol with Provider-specific shared request shaping | One shared transport policy |
+| Existing protocol with Provider-specific request shaping | Keep it with the binding until two consumers require the same transformation. Share it in the owning domain. |
 | A genuinely new language wire protocol | A binding in each Runtime that can speak it; unsupported Runtimes fail explicitly |
 | A non-standard image API | One image transport; no language adapter change |
 
@@ -235,28 +235,23 @@ the Pi adapter, the provider layer keeps only runtime-agnostic facts, and system
 reaches the decision through the Runtime binding (`LanguageServingSupport`). Native model/config
 projections remain client-specific.
 
-Credential selection and its non-secret receipt still belong to the binding that materializes the
-credential because AI SDK supports IAM paths that Pi cannot execute. A later slice may share an
-API-key credential materializer if it removes real duplication without selecting unnecessary keys
-for IAM Providers.
+The binding that materializes a credential owns selection and its non-secret receipt.
+The [Vertex client](../../../src/backend/services/providers/vertex/README.md) supplies
+service-account tokens to discovery and Pi without rotating API keys.
 
-### Phase 3: shared transport policies — started
+### Phase 3: shared transport policies — superseded
 
-`ProviderLanguageTransportPolicy` is the shared backend boundary for Provider-specific language
-HTTP behavior. The first policy owns CherryAI request signing and is composed over the AI SDK fetch
-or Pi's Expo-compatible fetch. Provider matching includes preset lineage so a cloned Provider
-receives the same transport behavior. It is not applied to image execution, and SDK-only request
-hooks remain in the owning binding.
-
-Further policies should be added only after identifying Provider-specific header, credential, or
-payload transformations that multiple language bindings actually need.
+The earlier proposal for a general language transport policy described CherryAI signing.
+[Managed Cloud inference](#managed-cloud-inference) now owns that behavior because the
+current identity determines admission, signing and cancellation. SDK-specific hooks stay
+with their bindings.
 
 Endpoint-dialect, reasoning-wire, service-tier, and actual-cost facts are now declared in the
 registry and consumed by the Mobile request path. The compatibility projection into persisted
 `apiFeatures` is intentionally sparse: it projects only explicit declarations so schema defaults
 cannot silently replace newer local state. Full Desktop registry admission remains blocked on a
-catalog compatibility review; provider-native server tools stay outside the current Mobile product
-scope and do not need a Pi implementation merely to admit otherwise compatible model data.
+catalog compatibility review. [Provider-native web tools](../web-search.md) require trusted
+bundled declarations and a supported Pi adapter.
 
 ## Acceptance Criteria
 

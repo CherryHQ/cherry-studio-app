@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react';
-import { Pressable, Text, View, type PressableProps } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { Pressable, Text, View, type PressableProps, type ViewInstance } from 'react-native';
+
+import { cn } from '../../utils';
 
 export type FileBrowserRowBodyProps = {
   children?: ReactNode;
@@ -14,12 +16,18 @@ export type FileBrowserRowProps = Pick<
   | 'accessibilityActions'
   | 'accessibilityRole'
   | 'accessibilityState'
+  | 'collapsable'
+  | 'delayLongPress'
   | 'disabled'
+  | 'onLongPress'
   | 'onPress'
   | 'onAccessibilityAction'
   | 'testID'
 > &
-  FileBrowserRowBodyProps;
+  FileBrowserRowBodyProps & {
+    active?: boolean;
+    ref?: Ref<ViewInstance>;
+  };
 
 /** Non-pressable file/folder row layout for callers whose outer surface owns touch handling. */
 export function FileBrowserRowBody({
@@ -57,6 +65,7 @@ export function FileBrowserRowBody({
 export function FileBrowserRow({
   accessibilityLabel,
   accessibilityRole = 'button',
+  active,
   children,
   description,
   name,
@@ -68,7 +77,10 @@ export function FileBrowserRow({
       {...props}
       accessibilityLabel={accessibilityLabel ?? (description ? `${name}, ${description}` : name)}
       accessibilityRole={accessibilityRole}
-      className="active:opacity-60"
+      className={cn(
+        'active:opacity-60',
+        active && 'bg-secondary-active -mx-2 rounded-2xl border-continuous px-2',
+      )}
     >
       <FileBrowserRowBody description={description} name={name} preview={preview}>
         {children}

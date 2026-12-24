@@ -11,6 +11,8 @@ import {
   SUBSCRIPTION_H5_BRIDGE_VERSION,
 } from '../subscriptionH5Bridge';
 import {
+  buildDefaultSubscriptionH5Url,
+  DEFAULT_SUBSCRIPTION_H5_PATH,
   isAllowedSubscriptionH5Url,
   isSameSubscriptionH5Origin,
   resolveSubscriptionH5Url,
@@ -57,10 +59,9 @@ describe('subscriptionH5Config', () => {
     );
   });
 
-  test('always returns undefined for subscribed users and prefers valid dev override', () => {
+  test('keeps subscribed users on native unless allowSubscribedH5 is enabled, and prefers dev override', () => {
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://cloud.example/app/subscription',
         trustedOrigin: 'https://cloud.example',
         devOverrideUrl: 'http://127.0.0.1:5173/',
         isSubscribed: true,
@@ -69,16 +70,33 @@ describe('subscriptionH5Config', () => {
 
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://cloud.example/app/subscription',
+        trustedOrigin: 'https://cloud.example',
+        isSubscribed: true,
+        allowSubscribedH5: true,
+      }),
+    ).toBe('https://cloud.example/app/subscription');
+
+    expect(
+      resolveSubscriptionH5Url({
         trustedOrigin: 'https://cloud.example',
         devOverrideUrl: 'http://127.0.0.1:5173/',
         isSubscribed: false,
       }),
     ).toBe('http://127.0.0.1:5173/');
 
+    expect(DEFAULT_SUBSCRIPTION_H5_PATH).toBe('/app/subscription');
+    expect(buildDefaultSubscriptionH5Url('https://cloud.example')).toBe(
+      'https://cloud.example/app/subscription',
+    );
+    expect(buildDefaultSubscriptionH5Url('https://cloud.example/')).toBe(
+      'https://cloud.example/app/subscription',
+    );
+    expect(buildDefaultSubscriptionH5Url(undefined)).toBeUndefined();
+    expect(buildDefaultSubscriptionH5Url('http://cloud.example')).toBeUndefined();
+    expect(buildDefaultSubscriptionH5Url('https://user:pass@cloud.example')).toBeUndefined();
+
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://cloud.example/app/subscription',
         trustedOrigin: 'https://cloud.example',
         isSubscribed: false,
       }),
@@ -86,8 +104,6 @@ describe('subscriptionH5Config', () => {
 
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://untrusted.example/sub',
-        trustedOrigin: 'https://cloud.example',
         isSubscribed: false,
       }),
     ).toBeUndefined();
@@ -112,12 +128,46 @@ describe('subscriptionH5Bridge', () => {
       planId: 'plus',
     });
     expect(
+      parseSubscriptionH5Command('{"type":"select_payment_method","paymentMethod":"wechat_app"}'),
+    ).toEqual({
+      type: 'select_payment_method',
+      paymentMethod: 'wechat_app',
+    });
+    expect(
+      parseSubscriptionH5Command('{"type":"select_payment_method","paymentMethod":"apple_pay"}'),
+    ).toBeUndefined();
+    expect(
+      parseSubscriptionH5Command('{"type":"select_payment_method","paymentMethod":""}'),
+    ).toBeUndefined();
+    expect(parseSubscriptionH5Command('{"type":"sign_in","planId":"pro"}')).toEqual({
+      type: 'sign_in',
+      planId: 'pro',
+    });
+    expect(parseSubscriptionH5Command('{"type":"retry_store"}')).toEqual({ type: 'retry_store' });
+    expect(parseSubscriptionH5Command('{"type":"manage"}')).toEqual({ type: 'manage' });
+    expect(parseSubscriptionH5Command('{"type":"start_chat"}')).toEqual({ type: 'start_chat' });
+    expect(
       parseSubscriptionH5Command('{"type":"subscribe","planId":"plus","agreed":true}'),
     ).toEqual({
       type: 'subscribe',
       planId: 'plus',
       agreed: true,
     });
+    expect(
+      parseSubscriptionH5Command(
+        '{"type":"subscribe","planId":"plus","paymentMethod":"wechat_app","agreed":true}',
+      ),
+    ).toEqual({
+      type: 'subscribe',
+      planId: 'plus',
+      paymentMethod: 'wechat_app',
+      agreed: true,
+    });
+    expect(
+      parseSubscriptionH5Command(
+        '{"type":"subscribe","planId":"plus","paymentMethod":"apple_pay","agreed":true}',
+      ),
+    ).toBeUndefined();
     expect(parseSubscriptionH5Command('{"type":"open_legal_link","kind":"quota_details"}')).toEqual(
       {
         type: 'open_legal_link',
@@ -134,25 +184,41 @@ describe('subscriptionH5Bridge', () => {
   test('resolves primary action mode across sign-in, retry, manage, disabled, and subscribe', () => {
     expect(
       resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: false,
+        isSubscribed: false,
+        actionProps: { onPrimaryAction: jest.fn() },
+      }),
+    ).toBe('sign_in');
+    expect(
+      resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: true,
         isSubscribed: false,
         actionProps: { requiresSignIn: true },
       }),
     ).toBe('sign_in');
     expect(
       resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: true,
         isSubscribed: false,
         actionProps: { canRetryStoreProducts: true },
       }),
     ).toBe('retry_store');
-    expect(resolveSubscriptionH5PrimaryActionMode({ isSubscribed: true })).toBe('manage');
     expect(
       resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: true,
+        isSubscribed: true,
+      }),
+    ).toBe('manage');
+    expect(
+      resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: true,
         isSubscribed: false,
         actionProps: { isPrimaryDisabled: true, onPrimaryAction: jest.fn() },
       }),
     ).toBe('disabled');
     expect(
       resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: true,
         isSubscribed: false,
         actionProps: { onPrimaryAction: jest.fn() },
       }),
@@ -190,7 +256,7 @@ describe('subscriptionH5Bridge', () => {
     const state = buildSubscriptionH5State({
       summary,
       selectedPlan: plusPlan,
-      request: { source: 'usage', modelName: 'Model <X>', agreed: true },
+      request: { source: 'usage', modelName: 'Model <X>' },
       actionProps: {
         region: 'global',
         storeChannel: 'app_store',
@@ -206,6 +272,8 @@ describe('subscriptionH5Bridge', () => {
       platform: 'ios',
       safeArea: { top: 59, right: 0, bottom: 34, left: 0 },
       isSignedIn: true,
+      justSubscribed: true,
+      adoptedModelName: 'Auto',
       storePriceByPlanId: {
         pro: { priceLabel: '$19.99/mo', description: 'Pro description' },
       },
@@ -217,7 +285,8 @@ describe('subscriptionH5Bridge', () => {
       platform: 'ios',
       region: 'global',
       isSignedIn: true,
-      initialAgreed: true,
+      justSubscribed: true,
+      adoptedModelName: 'Auto',
       requiresAgreement: true,
       supportsRestore: true,
       supportsWebCheckout: false,
@@ -288,10 +357,111 @@ describe('subscriptionH5Bridge', () => {
     });
 
     expect(state.primaryActionMode).toBe('subscribe');
+    expect(state.requiresAgreement).toBe(false);
     expect(state.canResumePendingOrder).toBe(true);
     expect(state.plans.map((p) => ({ id: p.id, canPurchase: p.canPurchase }))).toEqual([
       { id: 'plus', canPurchase: true },
       { id: 'pro', canPurchase: false },
     ]);
+  });
+
+  test('emits sign_in mode without agreement requirement when signed out', () => {
+    const plusPlan = {
+      id: 'plus',
+      display_name: 'Cherry Plus',
+      is_free: false,
+    };
+    const summary: CloudSubscriptionSummary = {
+      isEligible: true,
+      isSubscribed: false,
+      availablePaidPlans: [plusPlan],
+      featuredAvailablePlan: plusPlan,
+      activeQuotaWindows: [],
+      includedModels: [],
+      planAllowanceGroups: [],
+      freeModels: [],
+    };
+    const state = buildSubscriptionH5State({
+      summary,
+      selectedPlan: plusPlan,
+      request: { source: 'settings' },
+      actionProps: {
+        onPrimaryAction: jest.fn(),
+      },
+      language: 'zh-CN',
+      t: i18n.t,
+      theme: 'light',
+      platform: 'ios',
+      safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+      isSignedIn: false,
+    });
+
+    expect(state.primaryActionMode).toBe('sign_in');
+    expect(state.requiresAgreement).toBe(false);
+    expect(state.justSubscribed).toBe(false);
+    expect(state).not.toHaveProperty('requiresSignIn');
+    expect(state).not.toHaveProperty('initialAgreed');
+    expect(state).not.toHaveProperty('paymentMethods');
+    expect(state).not.toHaveProperty('selectedPaymentMethod');
+  });
+
+  test('includes domestic paymentMethods and defaults selectedPaymentMethod to the first option', () => {
+    const plusPlan = {
+      id: 'plus',
+      display_name: 'Cherry Plus',
+      is_free: false,
+    };
+    const summary: CloudSubscriptionSummary = {
+      isEligible: true,
+      isSubscribed: false,
+      availablePaidPlans: [plusPlan],
+      featuredAvailablePlan: plusPlan,
+      activeQuotaWindows: [],
+      includedModels: [],
+      planAllowanceGroups: [],
+      freeModels: [],
+    };
+    const paymentMethods = [
+      { id: 'alipay_app' as const, label: 'Alipay' },
+      { id: 'wechat_app' as const, label: 'WeChat Pay' },
+    ];
+    const defaulted = buildSubscriptionH5State({
+      summary,
+      selectedPlan: plusPlan,
+      request: { source: 'settings' },
+      actionProps: {
+        region: 'cn',
+        paymentMethods,
+        onPrimaryAction: jest.fn(),
+      },
+      language: 'zh-CN',
+      t: i18n.t,
+      theme: 'light',
+      platform: 'android',
+      safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+      isSignedIn: true,
+    });
+    expect(defaulted.paymentMethods).toEqual(paymentMethods);
+    expect(defaulted.selectedPaymentMethod).toBe('alipay_app');
+
+    const selected = buildSubscriptionH5State({
+      summary,
+      selectedPlan: plusPlan,
+      request: { source: 'settings' },
+      actionProps: {
+        region: 'cn',
+        paymentMethods,
+        selectedPaymentMethod: 'wechat_app',
+        onPrimaryAction: jest.fn(),
+      },
+      language: 'zh-CN',
+      t: i18n.t,
+      theme: 'light',
+      platform: 'android',
+      safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+      isSignedIn: true,
+    });
+    expect(selected.paymentMethods).toEqual(paymentMethods);
+    expect(selected.selectedPaymentMethod).toBe('wechat_app');
   });
 });

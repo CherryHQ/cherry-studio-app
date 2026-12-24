@@ -480,8 +480,9 @@ function ModelPickerDrawerContent({
               icon={<ListChecksIcon />}
               onPress={() => multiSelect.onEnabledChange(!multiSelect.enabled)}
               shape="pill"
-              size="default"
+              size="sm"
               testID="model-picker-multi-select"
+              touchTarget="control"
               variant={multiSelect.enabled ? 'default' : 'secondary'}
             >
               <Button.Label numberOfLines={1}>

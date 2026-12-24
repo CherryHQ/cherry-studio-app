@@ -7,7 +7,8 @@ import { cloudProviderSeed } from '@/backend/data/db/seeding/seeders/cloudProvid
 import { SeedRunner } from '@/backend/data/db/seeding/SeedRunner';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import { createUniqueModelId } from '@/shared/data/types/model';
 
 import { projectCloudModels } from '../projectCloudModels';
 import { cloudSnapshot } from './_cloudFixtures';
@@ -82,6 +83,13 @@ test('a legacy empty catalog starts enabled and a later opt-out survives sync an
   await seeds.runAll([cloudProviderSeed]);
   expect(await db.database.select().from(userProviderTable).where(cloud)).toMatchObject([
     { isEnabled: false },
+  ]);
+
+  await db.dbService.withWriteTx((tx) =>
+    projectCloudModels(tx, 'https://cloud.example', cloudSnapshot().models, () => {}, [], true),
+  );
+  expect(await db.database.select().from(userProviderTable).where(cloud)).toMatchObject([
+    { isEnabled: true },
   ]);
 });
 
@@ -232,4 +240,59 @@ test('clears persisted 8,192 / 128,000 token limits to null when the next Cloud 
   expect(
     await db.database.select().from(userModelTable).where(eq(userModelTable.id, id!)),
   ).toMatchObject([{ contextWindow: null, maxOutputTokens: null }]);
+});
+
+test('projects virtual auto model with dual endpoints, projects hidden auto candidates, and hides auto when disabled', async () => {
+  await new SeedRunner(db.dbService).runAll([cloudProviderSeed]);
+  const [template] = cloudSnapshot().models;
+  const autoModel = {
+    ...template,
+    id: CLOUD_AUTO_MODEL_ID,
+    display_name: '默认',
+    capabilities: ['function-call', 'reasoning', 'file-input'],
+  };
+  const hiddenCandidate = {
+    ...template,
+    id: 'translate-only-candidate',
+    display_name: 'Translate Candidate',
+  };
+  await db.dbService.withWriteTx((tx) =>
+    projectCloudModels(tx, 'https://cloud.example', [autoModel], () => {}, [hiddenCandidate]),
+  );
+
+  const [autoRow] = await db.database
+    .select()
+    .from(userModelTable)
+    .where(eq(userModelTable.id, createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID)));
+  expect(autoRow).toMatchObject({
+    name: '默认',
+    isEnabled: true,
+    isHidden: false,
+    endpointTypes: ['anthropic-messages', 'openai-chat-completions'],
+  });
+
+  const [hiddenRow] = await db.database
+    .select()
+    .from(userModelTable)
+    .where(
+      eq(userModelTable.id, createUniqueModelId(CLOUD_PROVIDER_ID, 'translate-only-candidate')),
+    );
+  expect(hiddenRow).toMatchObject({
+    name: 'Translate Candidate',
+    isEnabled: true,
+    isHidden: true,
+  });
+
+  await db.dbService.withWriteTx((tx) =>
+    projectCloudModels(tx, 'https://cloud.example', [template], () => {}),
+  );
+  const [disabledAutoRow] = await db.database
+    .select()
+    .from(userModelTable)
+    .where(eq(userModelTable.id, createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID)));
+  expect(disabledAutoRow).toMatchObject({
+    id: createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID),
+    isEnabled: false,
+    isHidden: true,
+  });
 });

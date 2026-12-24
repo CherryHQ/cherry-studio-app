@@ -1,10 +1,10 @@
 import NavAgentsIcon from '@cherrystudio/app-icons/icons/nav-agents';
 import NavChatFilledIcon from '@cherrystudio/app-icons/icons/nav-chat-filled';
 import NavMoreIcon from '@cherrystudio/app-icons/icons/nav-more';
-import NewConversationIcon from '@cherrystudio/app-icons/icons/new-conversation';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import SendIcon from '@cherrystudio/app-icons/icons/send';
 import SidebarExpandIcon from '@cherrystudio/app-icons/icons/sidebar-expand';
+import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
 import { Platform, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -127,7 +127,7 @@ function Sample({
           ) : (
             <Surface shape="circle" tone="chrome">
               <View className="size-11 items-center justify-center">
-                <Glyph icon={NewConversationIcon} size="control" />
+                <Glyph icon={SquarePenIcon} size="control" />
               </View>
             </Surface>
           )}

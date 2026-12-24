@@ -151,18 +151,23 @@ internal object LiquidMaterialShaders {
         baseColor = content.eval(sampleCoord);
       }
 
+      // Premultiplied backdrop composited over tintColor so transparent backdrop regions
+      // never blend black (0, 0, 0) into light glass surfaces.
+      half3 backdropRgb = baseColor.rgb + tintColor.rgb * (half(1.0) - baseColor.a);
+
       // Subtle rim environment reflection when glass is clear or lightly frosted.
       half clearWeight = half(clamp(1.0 - frostWeight, 0.0, 1.0));
       if (clearWeight > 0.05 && rimFactor > 0.02) {
         float2 nRef = length(grad) > 0.001 ? grad : normalize(centered + float2(0.0001));
         half4 envSample = content.eval(coord + nRef * (effectiveBand * 0.55));
+        half3 envRgb = envSample.rgb + tintColor.rgb * (half(1.0) - envSample.a);
         half envMix = half(rimFactor * 0.22) * clearWeight;
-        baseColor.rgb = mix(baseColor.rgb, envSample.rgb, envMix);
+        backdropRgb = mix(backdropRgb, envRgb, envMix);
       }
 
       // Blend delicate semantic tint over refracted backdrop.
       half effectiveTint = half(tintAlpha * (1.0 - activePress * 0.14));
-      half3 rgb = mix(baseColor.rgb, tintColor.rgb, effectiveTint);
+      half3 rgb = mix(backdropRgb, tintColor.rgb, effectiveTint);
 
       // Dual-sided directional glass bevel catch-light shifted smoothly by interactive touch light.
       float rimStroke = smoothstep(-2.4, -0.35, sd) * coverage;

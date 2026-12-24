@@ -20,7 +20,8 @@ configuration, not in repository rules.
 - When adding, moving, or exposing modules, read
   [Code Organization](docs/references/code-organization.md). Before writing a helper, parser,
   transport adapter, store, or component, check
-  [Shared Building Blocks](docs/references/shared-building-blocks.md).
+  [Shared Building Blocks](docs/references/shared-building-blocks.md). For data, network, and AI
+  calls, choose the owner in [Request Routing](docs/references/architecture-overview.md#request-routing).
 - When adding, changing, removing, or running tests, read
   [Testing And CI](docs/guides/testing-and-ci.md). For local PR work, run targeted tests
   (`pnpm test:changed` or explicit test file paths) plus `pnpm check:changed` instead of full
@@ -42,6 +43,8 @@ configuration, not in repository rules.
   contract determines whether and how an interaction moves; generic skill guidance does not make
   animation mandatory.
 - Find public CherryUI exports, import paths, and enforcement rules in [UI Capabilities](docs/references/ui-capabilities.md).
+- When changing animations, keyboard/drawer interactions, list rendering, navigation keep-alive, or
+  `modules/liquid-material`, follow [Performance Guardrails](docs/references/performance-guardrails.md).
 - Before preparing or running agent-driven application acceptance, read
   [Parallel Device Testing](docs/guides/parallel-device-testing.md) and the user-perspective
   [Feature Map](docs/features/README.md) for the self-test preparation standard, verified `testID`

@@ -1,5 +1,5 @@
 import { OverlayNavigationProvider, Portal, useOverlayNavigation } from '@cherrystudio/ui/shell';
-import { useEffect } from 'react';
+import { use, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -8,6 +8,7 @@ import {
   type GuideDefinition,
 } from '@/shared/featureGuide';
 
+import { FeatureGuideContext } from '../FeatureGuideContext';
 import { FeatureGuideProvider } from '../FeatureGuideProvider';
 import { FeatureGuideTarget } from '../FeatureGuideTarget';
 import type { GuideStoragePort } from '../guideStorage';
@@ -15,6 +16,9 @@ import { useGuideScope } from '../useGuideScope';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ bottom: 24, left: 0, right: 0, top: 24 }),
 }));
 
 function createMemoryStorage(initial: FeatureGuidePersistedState): {
@@ -75,6 +79,16 @@ function OverlayBlocker() {
   return null;
 }
 
+function ScopedTarget({ scope }: { scope: 'chat' | 'settings' }) {
+  const { registry } = use(FeatureGuideContext)!;
+  useGuideScope(scope);
+  useEffect(() => {
+    const rect = { x: 16, y: 120, width: 100, height: 40 };
+    return registry.register('chat.agent_header', { measure: async () => rect });
+  }, [registry]);
+  return null;
+}
+
 describe('FeatureGuideProvider', () => {
   let renderer: ReactTestRenderer | undefined;
 
@@ -83,6 +97,49 @@ describe('FeatureGuideProvider', () => {
       renderer?.unmount();
     });
     renderer = undefined;
+    jest.useRealTimers();
+  });
+
+  it('closes the spotlight on scope exit and keeps the guide pending', async () => {
+    jest.useFakeTimers();
+    const memory = createMemoryStorage({
+      ...DEFAULT_FEATURE_GUIDE_STATE,
+      lastSeenVersion: '0.7.2',
+    });
+    const tree = (scope: 'chat' | 'settings') => (
+      <Portal.Provider>
+        <OverlayNavigationProvider>
+          <FeatureGuideProvider
+            admission={{
+              currentVersion: '0.8.0',
+              isAdmitted: true,
+              isBlockingGateActive: false,
+              isInFirstUseFlow: false,
+              isStartupIdle: true,
+            }}
+            catalog={TEST_CATALOG}
+            storage={memory.storage}
+          >
+            <ScopedTarget scope={scope} />
+          </FeatureGuideProvider>
+        </OverlayNavigationProvider>
+      </Portal.Provider>
+    );
+    const popovers = () => renderer!.root.findAllByProps({ testID: 'feature-guide-popover' });
+    act(() => {
+      renderer = create(tree('chat'));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(32);
+    });
+    expect(popovers().length).toBeGreaterThan(0);
+    act(() => renderer!.update(tree('settings')));
+    expect(popovers()).toHaveLength(0);
+    expect(memory.readLatest().pendingGuideIds).toEqual(['release.0_8_0.model']);
+    expect(memory.readLatest().completedGuides).toEqual({});
+    expect(memory.readLatest().dismissedGuides).toEqual({});
+    act(() => renderer!.update(tree('chat')));
+    expect(popovers()).toHaveLength(0);
   });
 
   it('waits until external overlays clear before starting a multi-version upgrade batch', () => {

@@ -16,6 +16,7 @@ import type {
   CloudState,
 } from '@/shared/contracts/cloud';
 
+import { classifyAutoFallbackError } from '../autoModelErrorClassifier';
 import { CloudGatewayRequestError, decodeCloudControlPlaneError } from '../cloudGatewayError';
 import { CloudRuntime } from '../CloudRuntime';
 import type { CloudIdentity } from '../CloudSession';
@@ -55,6 +56,12 @@ const mockProject = jest.fn(
     return [];
   },
 );
+const mockClearAutoModelChoices = jest.fn(
+  async (_tx: unknown, _identityKey: string, assertCurrent?: () => void) => {
+    assertCurrent?.();
+    return 0;
+  },
+);
 jest.mock('@/backend/services/http', () => ({
   ...jest.requireActual('@/backend/services/http'),
   createHttpClient: () => ({ request: mockPublicRequest }),
@@ -62,6 +69,10 @@ jest.mock('@/backend/services/http', () => ({
 jest.mock('../adoptCloudDefaultModel', () => ({
   adoptCloudDefaultModel: (...args: Parameters<typeof mockAdoptDefaultModel>) =>
     mockAdoptDefaultModel(...args),
+}));
+jest.mock('../clearAutoModelChoices', () => ({
+  clearAutoModelChoicesForIdentity: (...args: Parameters<typeof mockClearAutoModelChoices>) =>
+    mockClearAutoModelChoices(...args),
 }));
 jest.mock('../cloudDevice', () => ({
   createCloudIdempotencyKey: () => mockIdempotencyKey(),
@@ -134,6 +145,14 @@ function reply(account: string, path: string) {
   if (path === '/api/v1/account/plans') return state.plans;
   if (path === billingPath) return billingMethods;
   if (path === '/v1/models?limit=1000&catalog=full') return { data: state.models };
+  if (path === '/v1/auto-model/policy') {
+    return {
+      schema_version: 1,
+      enabled: false,
+      refresh_interval_seconds: 300,
+      router_mode: 'policy',
+    };
+  }
   throw new Error(`Unexpected Cloud endpoint: ${path}`);
 }
 
@@ -913,7 +932,7 @@ test.each(['paid', 'unsubscribed', 'failed'])(
     });
     const { runtime } = await setup();
     await jest.advanceTimersByTimeAsync(0);
-    expect(mockGet).toHaveBeenCalledTimes(result === 'failed' ? 2 : 3);
+    expect(mockGet).toHaveBeenCalledTimes(result === 'failed' ? 3 : 4);
     expect(runtime.getState()).toMatchObject({
       phase: result === 'failed' ? 'error' : 'ready',
       isRefreshing: false,
@@ -927,7 +946,7 @@ test.each(['paid', 'unsubscribed', 'failed'])(
     changeAppState('background');
     changeAppState('active');
     await jest.advanceTimersByTimeAsync(120_000);
-    expect(mockGet).toHaveBeenCalledTimes(result === 'failed' ? 2 : 3);
+    expect(mockGet).toHaveBeenCalledTimes(result === 'failed' ? 3 : 4);
     await runtime._doStop();
   },
 );
@@ -943,18 +962,18 @@ test('cold start waits for account restoration and ignores repeated identity not
   expect(runtime.getState().phase).toBe('ready');
   change({ ...identity });
   await jest.advanceTimersByTimeAsync(120_000);
-  expect(mockGet).toHaveBeenCalledTimes(3);
+  expect(mockGet).toHaveBeenCalledTimes(4);
   await runtime._doStop();
 });
 
 test('a new cold-start runtime checks the same saved account again', async () => {
   const first = await setup();
   await jest.advanceTimersByTimeAsync(0);
-  expect(mockGet).toHaveBeenCalledTimes(3);
+  expect(mockGet).toHaveBeenCalledTimes(4);
   await first.runtime._doStop();
   const second = await setup();
   await jest.advanceTimersByTimeAsync(0);
-  expect(mockGet).toHaveBeenCalledTimes(6);
+  expect(mockGet).toHaveBeenCalledTimes(8);
   await second.runtime._doStop();
 });
 
@@ -993,18 +1012,41 @@ test('withdraws persisted model availability on signed-out cold start', async ()
 
 test('if-stale refresh can recover a signed-out catalog after a failed cold start', async () => {
   mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
-  mockPublicRequest
-    .mockRejectedValueOnce(new Error('Temporarily unavailable'))
-    .mockResolvedValue({ data: { data: [] } });
+  mockPublicRequest.mockImplementation(async ({ path }: { path: string }) => {
+    if (path === '/v1/auto-model/policy') {
+      return {
+        data: {
+          schema_version: 1,
+          enabled: false,
+          refresh_interval_seconds: 300,
+          router_mode: 'policy',
+        },
+      };
+    }
+    throw new Error('Temporarily unavailable');
+  });
   const { runtime } = await setup(null);
   try {
     await jest.advanceTimersByTimeAsync(0);
     expect(runtime.getState().guestCatalog).toBe('error');
 
+    mockPublicRequest.mockImplementation(async ({ path }: { path: string }) => ({
+      data:
+        path === '/v1/auto-model/policy'
+          ? {
+              schema_version: 1,
+              enabled: false,
+              refresh_interval_seconds: 300,
+              router_mode: 'policy',
+            }
+          : { data: [] },
+    }));
     await runtime.refresh('if-stale');
     expect(runtime.getState().guestCatalog).toBe('ready');
     await runtime.refresh('if-stale');
-    expect(mockPublicRequest).toHaveBeenCalledTimes(4);
+    expect(
+      mockPublicRequest.mock.calls.filter(([req]) => req.path !== '/v1/auto-model/policy'),
+    ).toHaveLength(4);
   } finally {
     await runtime._doStop();
   }
@@ -1047,11 +1089,11 @@ test('reuses recently verified model access across requests and revalidates it w
     });
   await request();
   await request();
-  expect(mockGet).toHaveBeenCalledTimes(3);
+  expect(mockGet).toHaveBeenCalledTimes(4);
   await jest.advanceTimersByTimeAsync(120_000);
-  expect(mockGet).toHaveBeenCalledTimes(3);
+  expect(mockGet).toHaveBeenCalledTimes(4);
   await request();
-  expect(mockGet).toHaveBeenCalledTimes(5);
+  expect(mockGet).toHaveBeenCalledTimes(6);
   await runtime._doStop();
 });
 
@@ -2023,6 +2065,7 @@ describe('default model adoption scheduling', () => {
           if (scenario === 'preserved') mockAdoptDefaultModel.mockResolvedValueOnce(false);
           paid = true;
           await runtime.refresh();
+          await jest.advanceTimersByTimeAsync(0);
           expect(mockAdoptDefaultModel.mock.calls[0]?.[3]).toEqual(
             new Set(['cherryai-subscription::deepseek-free']),
           );
@@ -2078,6 +2121,7 @@ describe('default model adoption scheduling', () => {
 
       catalogHasPaidDefault = true;
       await runtime.refresh();
+      await jest.advanceTimersByTimeAsync(0);
       expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
       expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe(paidModel.id);
       expect(switched).toHaveBeenCalledTimes(1);
@@ -2135,6 +2179,7 @@ describe('default model adoption scheduling', () => {
 
       fail = false;
       await runtime.refresh('manual');
+      await jest.advanceTimersByTimeAsync(0);
       expect(runtime.getState().phase).toBe('ready');
       expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
       expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('deepseek-free');
@@ -2937,66 +2982,1051 @@ test('emits redacted schema diagnostics when Alipay quote or purchase payloads f
   }
 });
 
-test('keeps only same-origin subscription_page_url for guest and signed-in plans', async () => {
+const wechatPath = '/api/v1/account/billing/wechat';
+const wechatPurchase = {
+  id: 'wx-purchase/id',
+  plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  status: 'pending',
+  trade_type: 'APP',
+  amount_fen: 4990,
+  first_cycle_amount_fen: 4990,
+  recurring_amount_fen: 6900,
+  offer_type: 'introductory',
+  quote_version: 'wx-quote-1',
+  agreement_url: 'https://example.test/legal/wechat-auto-renew',
+  app_pay: {
+    appid: 'wx123',
+    partnerid: 'mch456',
+    prepayid: 'prepay789',
+    package: 'Sign=WXPay',
+    noncestr: 'nonce',
+    timestamp: '1734150000',
+    sign: 'sig',
+  },
+};
+const wechatQuote = {
+  revision: 3,
+  plan_id: 'plus',
+  plan_name: 'Cherry Plus',
+  amount_fen: 4990,
+  first_cycle_amount_fen: 4990,
+  recurring_amount_fen: 6900,
+  quote_version: 'wx-quote-1',
+  offer_type: 'introductory',
+  agreement_url: 'https://example.test/legal/wechat-auto-renew',
+};
+const wechatInput = {
+  planId: 'plus',
+  revision: 3,
+  amountFen: 4990,
+  quoteVersion: 'wx-quote-1',
+  offerType: 'introductory',
+  agreementUrl: 'https://example.test/legal/wechat-auto-renew',
+} as const;
+
+test('signs WeChat quote and purchase routes with redacted diagnostic paths', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+    mockGet.mockResolvedValueOnce(wechatQuote);
+    await expect(
+      runtime.getWechatQuote('plan a/+', 'C087CBBC-6D64-422B-9CF3-52089D3C1D0B'),
+    ).resolves.toMatchObject(wechatQuote);
+    expect(mockGet).toHaveBeenLastCalledWith(
+      'account-a',
+      `${wechatPath}/quote?plan_id=plan+a%2F%2B`,
+      service.apiOrigin,
+      { logPath: `${wechatPath}/quote` },
+    );
+
+    mockPostJson.mockResolvedValueOnce(wechatPurchase);
+    await expect(runtime.createWechatPurchase(wechatInput)).resolves.toMatchObject(wechatPurchase);
+    expect(mockPostJson).toHaveBeenCalledWith(
+      `${wechatPath}/purchases`,
+      {
+        plan_id: 'plus',
+        revision: 3,
+        amount_fen: 4990,
+        offer_type: 'introductory',
+        quote_version: 'wx-quote-1',
+        agreement_url: 'https://example.test/legal/wechat-auto-renew',
+      },
+      { logPath: `${wechatPath}/purchases` },
+    );
+
+    mockGet.mockResolvedValueOnce(wechatPurchase);
+    await expect(runtime.getWechatPurchase(wechatPurchase.id)).resolves.toMatchObject(
+      wechatPurchase,
+    );
+    expect(mockGet).toHaveBeenLastCalledWith(
+      'account-a',
+      `${wechatPath}/purchases/wx-purchase%2Fid`,
+      service.apiOrigin,
+      { logPath: `${wechatPath}/purchases/[purchase-id]` },
+    );
+
+    mockPostEmpty.mockResolvedValueOnce(wechatPurchase);
+    await runtime.checkWechatPurchase(wechatPurchase.id);
+    expect(mockPostEmpty).toHaveBeenCalledWith(
+      'account-a',
+      `${wechatPath}/purchases/wx-purchase%2Fid/check`,
+      service.apiOrigin,
+      { logPath: `${wechatPath}/purchases/[purchase-id]/check` },
+    );
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('refreshes Cloud on paid WeChat purchase results and handles WeChat 401/404 side effects', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+    await runtime.refreshBillingMethods();
+    const paid = { ...wechatPurchase, status: 'paid' };
+    const refreshProvider = jest.spyOn(runtime, 'refreshProvider').mockResolvedValue(undefined);
+    mockPostJson.mockResolvedValueOnce(paid);
+    mockPostEmpty.mockResolvedValueOnce(paid);
+    await runtime.createWechatPurchase(wechatInput);
+    await runtime.checkWechatPurchase('wx-purchase');
+    expect(refreshProvider).toHaveBeenCalledTimes(2);
+
+    const refreshMethods = jest
+      .spyOn(runtime, 'refreshBillingMethods')
+      .mockResolvedValue(undefined);
+    const refresh = jest.spyOn(runtime, 'refresh').mockResolvedValue(undefined);
+
+    for (const [status, code] of [
+      [404, 'WECHAT_CHECKOUT_UNAVAILABLE'],
+      [404, 'WECHAT_PLAN_NOT_PURCHASABLE'],
+      [401, 'REAUTH_REQUIRED'],
+    ] as const) {
+      const decoded = decodeCloudControlPlaneError({
+        data: { error: { code } },
+        headers: {},
+        status,
+      });
+      const error = new HttpError(decoded?.message ?? 'Cloud request failed', {
+        status,
+        ...decoded,
+        kind: 'http',
+      });
+      mockGet.mockRejectedValueOnce(error);
+      await expect(runtime.getWechatQuote('plus')).rejects.toBe(error);
+    }
+
+    expect(refreshMethods).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(runtime.getState()).toMatchObject({
+      accountIssue: 'reauth_required',
+      billing: { phase: 'error', code: 'REAUTH_REQUIRED' },
+    });
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('emits redacted schema diagnostics when WeChat quote or purchase payloads fail validation', async () => {
+  const logs: LogRecord[] = [];
+  const uninstall = installLogWriter((record) => logs.push(record));
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+
+    mockGet.mockResolvedValueOnce({ unexpected: 'secret-wechat-quote' });
+    await expect(runtime.getWechatQuote('plus')).rejects.toThrow();
+    const quoteLog = logs.at(-1);
+    expect(quoteLog).toBeDefined();
+    expect(projectDiagnosticLog(quoteLog!)).toMatchObject({
+      message: 'WeChat Pay checkout failed',
+      module: 'CloudRuntime',
+      facts: {
+        serviceName: 'CloudRuntime',
+        operation: 'wechat.quote',
+        phase: 'parse_response',
+        reasonCode: 'invalid_response_schema',
+      },
+    });
+    expect(JSON.stringify(projectDiagnosticLog(quoteLog!))).not.toContain('secret-wechat-quote');
+
+    mockPostJson.mockResolvedValueOnce({ id: 'secret-wechat-purchase' });
+    await expect(runtime.createWechatPurchase(wechatInput)).rejects.toThrow();
+    const purchaseLog = logs.at(-1);
+    expect(purchaseLog).toBeDefined();
+    expect(projectDiagnosticLog(purchaseLog!)).toMatchObject({
+      message: 'WeChat Pay checkout failed',
+      module: 'CloudRuntime',
+      facts: {
+        serviceName: 'CloudRuntime',
+        operation: 'wechat.purchase',
+        phase: 'parse_response',
+        reasonCode: 'invalid_response_schema',
+      },
+    });
+    expect(JSON.stringify(projectDiagnosticLog(purchaseLog!))).not.toContain(
+      'secret-wechat-purchase',
+    );
+  } finally {
+    uninstall();
+    await runtime._doStop();
+  }
+});
+
+describe('auto model policy', () => {
+  function enabledAutoPolicy(overrides: Record<string, unknown> = {}) {
+    return {
+      schema_version: 1,
+      enabled: true,
+      scope: 'plan',
+      plan_id: '11111111-1111-4111-8111-111111111111',
+      revision: 4,
+      policy_hash: '36e4fbf5f848abe2',
+      generated_at: '2026-12-15T12:00:00Z',
+      refresh_interval_seconds: 300,
+      router_mode: 'policy',
+      auto_model: {
+        id: 'auto',
+        display_name: '默认',
+        description: '按当前任务自动选择模型',
+        is_default: true,
+        is_free: false,
+        context_window: 128000,
+        max_output_tokens: 8192,
+        capabilities: ['function-call', 'reasoning', 'file-input'],
+        available_features: ['chat', 'agent'],
+      },
+      default_profile: 'chat',
+      session_stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+      fallback: {
+        max_attempts: 3,
+        retry_on_errors: ['timeout', 'upstream_unavailable'],
+        only_before_first_token: true,
+      },
+      profiles: {
+        chat: {
+          candidates: [
+            {
+              model_id: 'cloud-model',
+              display_name: 'Cloud Model',
+              endpoint_type: 'anthropic-messages',
+              health: 'healthy',
+              is_free: false,
+              capabilities: ['function-call', 'reasoning'],
+              context_window: 128000,
+              max_output_tokens: 8192,
+            },
+          ],
+          fallback_model_ids: ['cloud-model'],
+        },
+      },
+      ...overrides,
+    };
+  }
+
+  test('uses stable account identity across session revisions and retries a failed withdrawal clear', async () => {
+    let policy: unknown = enabledAutoPolicy();
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/auto-model/policy' ? policy : reply(account, path),
+    );
+    const first = await setup(null, false);
+    first.change({
+      ...service,
+      profileId: 'account-a',
+      key: 'account-a:1',
+      region: 'CN',
+      justSignedIn: true,
+    });
+    await first.runtime._doAllReady();
+    await first.runtime.refresh();
+    const key = first.runtime.getAutoIdentityKey();
+    await first.runtime._doStop();
+    const { runtime, change } = await setup({ ...service, region: 'CN' });
+    try {
+      change({ ...service, profileId: 'account-a', key: 'account-a:0', region: 'CN' });
+      await runtime.refresh();
+      expect(runtime.getAutoIdentityKey()).toBe(key);
+      const epoch = runtime.getAutoModelEpoch();
+      policy = enabledAutoPolicy({ policy_hash: 'new-hash' });
+      await runtime.refreshAutoPolicy();
+      expect(runtime.getAutoModelEpoch()).toBe(epoch);
+      mockClearAutoModelChoices.mockClear().mockRejectedValueOnce(new Error('database busy'));
+      policy = { enabled: false };
+      await runtime.refreshAutoPolicy();
+      expect(runtime.getAutoModelEpoch()).toBeGreaterThan(epoch);
+      expect(mockClearAutoModelChoices).toHaveBeenCalledTimes(1);
+      await runtime.refreshAutoPolicy();
+      expect(mockClearAutoModelChoices.mock.calls.map((call) => call[1])).toEqual([key, key]);
+      change({ ...service, profileId: 'account-b', key: 'b', region: 'CN' });
+      expect(runtime.getAutoIdentityKey()).not.toBe(key);
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test.each(['RATE_LIMITED', 'CONCURRENCY_LIMITED', 'upstream'])(
+    'keeps signed-in %s cooldown scoped to the original limit',
+    async (code) => {
+      const upstream = code === 'upstream';
+      mockInference.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: upstream ? 'insufficient_quota' : code } }), {
+          status: 429,
+          headers: { 'retry-after': '60' },
+        }),
+      );
+      const { runtime, change } = await setup();
+      try {
+        await runtime.refresh();
+        const send = (modelId: string) =>
+          runtime.createModelFetch(modelId, 'agent')('https://cloud.example/v1/messages', {
+            method: 'POST',
+            body: JSON.stringify({ model: modelId }),
+          });
+        for (const id of ['cloud-model', upstream ? 'cloud-model' : 'another']) {
+          const error = await send(id).catch((error: unknown) => error);
+          expect(error).toMatchObject({
+            code: upstream ? 'RATE_LIMITED' : code,
+            isUpstreamRateLimit: upstream,
+          });
+          expect(classifyAutoFallbackError(error)).toMatchObject({
+            category: 'rate_limited',
+            isGlobalRateLimit: !upstream,
+          });
+        }
+        if (upstream)
+          await expect(send('another')).rejects.toMatchObject({ code: 'cloud_unavailable' });
+        expect(mockInference).toHaveBeenCalledTimes(1);
+        change({ ...service, key: 'b', profileId: 'account-b' });
+        await runtime.refresh();
+        mockInference.mockResolvedValueOnce(new Response(null, { status: 200 }));
+        await expect(send('cloud-model')).resolves.toMatchObject({ status: 200 });
+      } finally {
+        await runtime._doStop();
+      }
+    },
+  );
+  test.each(['INTERNAL_ERROR', 'FUTURE_CHERRY_ERROR'])(
+    'prefers Cherry-Error-Code %s over an upstream-looking response',
+    async (code) => {
+      const { runtime } = await setup();
+      try {
+        await runtime.refresh();
+        mockInference.mockResolvedValueOnce(
+          new Response(JSON.stringify({ error: { code: 'UPSTREAM_UNAVAILABLE' } }), {
+            status: 500,
+            headers: { 'Cherry-Error-Code': code },
+          }),
+        );
+        const error = await runtime
+          .createModelFetch('cloud-model', 'agent')('https://cloud.example/v1/messages', {
+            method: 'POST',
+            body: JSON.stringify({ model: 'cloud-model' }),
+          })
+          .catch((err: unknown) => err);
+        expect(error).toMatchObject({ statusCode: 500, code });
+        expect(classifyAutoFallbackError(error).category).toBeNull();
+      } finally {
+        await runtime._doStop();
+      }
+    },
+  );
+  test('revalidates a fresh policy when request admission observes a plan swap and expiry', async () => {
+    let plan = 'p1';
+    const expiry = Date.now() + 70_000;
+    const reads: string[] = [];
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') {
+        reads.push(plan);
+        if (Date.now() >= expiry) throw new Error('not available');
+        return enabledAutoPolicy({ plan_id: plan, policy_hash: plan });
+      }
+      if (path === '/api/v1/account') {
+        const state = cloudSnapshot(account).account!;
+        return {
+          ...state,
+          entitlements: [
+            {
+              ...state.entitlements[0]!,
+              plan_id: plan,
+              expires_at: new Date(expiry).toISOString(),
+            },
+          ],
+        };
+      }
+      return reply(account, path);
+    });
+    const { runtime } = await setup();
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      const send = () =>
+        runtime.createModelFetch('cloud-model', 'agent')('https://cloud.example/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'cloud-model' }),
+        });
+      expect(runtime.getState().autoPolicy).toMatchObject({ plan_id: 'p1' });
+      let finishOld!: (value: unknown) => void;
+      mockGet.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishOld = resolve;
+          }),
+      );
+      const oldRefresh = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      plan = 'p2';
+      await jest.advanceTimersByTimeAsync(31_000);
+      mockInference.mockResolvedValueOnce(new Response(null, { status: 200 }));
+      await send();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy).toMatchObject({ plan_id: 'p2' });
+      finishOld(enabledAutoPolicy({ plan_id: 'p1', policy_hash: 'p1' }));
+      await oldRefresh;
+      expect(runtime.getState().autoPolicy).toMatchObject({ plan_id: 'p2' });
+      await jest.advanceTimersByTimeAsync(40_000);
+      await expect(send()).rejects.toMatchObject({ code: 'cloud_subscription_required' });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(reads).toEqual(['p1', 'p2', 'p2']);
+      expect(runtime.getState().autoPolicy).toBeUndefined();
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('loads signed-in auto policy, projects virtual auto model, adopts auto default, and deduplicates by policy_hash', async () => {
+    let currentPolicy = enabledAutoPolicy();
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/auto-model/policy' ? currentPolicy : reply(account, path),
+    );
+    const { runtime } = await setup({ ...service, justSignedIn: true });
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy).toMatchObject({
+        enabled: true,
+        policy_hash: '36e4fbf5f848abe2',
+      });
+      expect(mockProject.mock.calls.at(-1)?.[2]?.[0]).toMatchObject({
+        id: 'auto',
+        display_name: '默认',
+      });
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+
+      mockProject.mockClear();
+      await runtime.refresh('if-stale');
+      expect(mockProject).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(301_000);
+      await runtime.refresh('if-stale');
+      expect(mockProject).not.toHaveBeenCalled();
+
+      currentPolicy = enabledAutoPolicy({
+        policy_hash: 'ff1ab731f98de3c0',
+        auto_model: {
+          ...enabledAutoPolicy().auto_model,
+          display_name: 'Auto Pro',
+        },
+      });
+      await runtime.refreshAutoPolicy('manual');
+      expect(runtime.getState().autoPolicy).toMatchObject({
+        enabled: true,
+        policy_hash: 'ff1ab731f98de3c0',
+      });
+      expect(mockProject).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('loads guest auto policy with HMAC signature and projects virtual auto model without adopting guest default', async () => {
+    mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+    mockPublicRequest.mockImplementation(async ({ path }: { path: string }) => {
+      if (path === '/v1/auto-model/policy') {
+        return { data: enabledAutoPolicy({ scope: 'global', plan_id: undefined }) };
+      }
+      return { data: { data: [] } };
+    });
+
+    const { runtime, change } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().guestCatalog).toBe('ready');
+      expect(runtime.getState().autoPolicy).toMatchObject({ enabled: true, scope: 'global' });
+      expect(mockProject.mock.calls.at(-1)?.[2]?.[0]).toMatchObject({
+        id: 'auto',
+        display_name: '默认',
+      });
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+      expect(mockClientSignatureHeaders).toHaveBeenCalledWith('GET', '/v1/auto-model/policy', '');
+      const guest = runtime.getAutoIdentityKey();
+      expect(JSON.parse(guest)).toEqual(['guest', expect.any(String)]);
+      change({ ...service, key: 'a', profileId: 'account-a' });
+      expect(runtime.getAutoIdentityKey()).not.toBe(guest);
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('treats 404 as disabled, retains cached policy on transient failure/429, and clears on identity switch', async () => {
+    let policyHandler: () => Promise<unknown> = async () => enabledAutoPolicy();
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/auto-model/policy' ? policyHandler() : reply(account, path),
+    );
+    const { runtime, change } = await setup();
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy?.enabled).toBe(true);
+
+      policyHandler = async () => {
+        throw new HttpError('rate limited', { kind: 'http', status: 429, retryAfter: '60' });
+      };
+      await runtime.refreshAutoPolicy('manual');
+      expect(runtime.getState().autoPolicy?.enabled).toBe(true);
+
+      await jest.advanceTimersByTimeAsync(61_000);
+      policyHandler = async () => {
+        throw new HttpError('not found', { kind: 'http', status: 404 });
+      };
+      await runtime.refreshAutoPolicy('manual');
+      expect(runtime.getState().autoPolicy?.enabled).toBe(false);
+
+      policyHandler = async () => enabledAutoPolicy();
+      change({ key: 'b', profileId: 'account-b', ...replacementService });
+      expect(runtime.getState().autoPolicy).toBeUndefined();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy?.enabled).toBe(true);
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('publishes signed-in and guest models without waiting for slow auto policy, then projects and adopts when it arrives', async () => {
+    let resolveSignedPolicy!: (value: unknown) => void;
+    const signedPolicyPromise = new Promise((resolve) => {
+      resolveSignedPolicy = resolve;
+    });
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/auto-model/policy' ? signedPolicyPromise : reply(account, path),
+    );
+    const signed = await setup({ ...service, justSignedIn: true });
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(signed.runtime.getState().phase).toBe('ready');
+      expect(signed.runtime.getState().models.length).toBeGreaterThan(0);
+      expect(signed.runtime.getState().autoPolicy).toBeUndefined();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      resolveSignedPolicy(enabledAutoPolicy());
+      await jest.advanceTimersByTimeAsync(0);
+      expect(signed.runtime.getState().autoPolicy?.enabled).toBe(true);
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+    } finally {
+      await signed.runtime._doStop();
+    }
+
+    mockAdoptDefaultModel.mockClear();
+    mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+    let resolveGuestPolicy!: (value: { data: unknown }) => void;
+    const guestPolicyPromise = new Promise<{ data: unknown }>((resolve) => {
+      resolveGuestPolicy = resolve;
+    });
+    mockPublicRequest.mockImplementation(async ({ path }: { path: string }) => {
+      if (path === '/v1/auto-model/policy') return guestPolicyPromise;
+      return { data: { data: [] } };
+    });
+    const guest = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(guest.runtime.getState().guestCatalog).toBe('ready');
+      expect(guest.runtime.getState().autoPolicy).toBeUndefined();
+
+      resolveGuestPolicy({ data: enabledAutoPolicy({ scope: 'global', plan_id: undefined }) });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(guest.runtime.getState().autoPolicy?.enabled).toBe(true);
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+    } finally {
+      await guest.runtime._doStop();
+    }
+  });
+
+  test('ignores stale policy responses, honors 503 Retry-After up to 1h over older success, coalesces manual reads, and clears SQLite choices on withdrawal', async () => {
+    const calls: {
+      resolve: (value: unknown) => void;
+      reject: (error: unknown) => void;
+    }[] = [];
+    mockGet.mockImplementation((account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') {
+        return new Promise((resolve, reject) => {
+          calls.push({ resolve, reject });
+        });
+      }
+      return Promise.resolve(reply(account, path));
+    });
+
+    mockClearAutoModelChoices.mockClear();
+    const { runtime } = await setup();
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(1);
+      const initialKey = runtime.getAutoIdentityKey();
+
+      // Start a newer forced refresh that returns a confirmed withdrawal before the older read completes.
+      const withdrawalRead = runtime.refreshAutoPolicy('manual');
+      // Concurrent manual refresh coalesces with the in-flight manual read.
+      const coalescedRead = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(2);
+      calls[1]!.resolve({ schema_version: 1, enabled: false, refresh_interval_seconds: 300 });
+      await Promise.all([withdrawalRead, coalescedRead]);
+      expect(runtime.getState().autoPolicy?.enabled).toBe(false);
+      // Identity key stays clean; SQLite stickiness is deleted directly instead of using an epoch suffix.
+      expect(runtime.getAutoIdentityKey()).toBe(initialKey);
+      expect(mockClearAutoModelChoices).toHaveBeenCalledWith(
+        expect.anything(),
+        initialKey,
+        expect.any(Function),
+      );
+
+      // Resolving the older enabled response must not overwrite the withdrawal.
+      calls[0]!.resolve(enabledAutoPolicy());
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy?.enabled).toBe(false);
+
+      // Re-enable keeps the clean key (SQLite rows were already removed on withdrawal).
+      const reenableRead = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      calls[2]!.resolve(enabledAutoPolicy());
+      await reenableRead;
+      expect(runtime.getState().autoPolicy?.enabled).toBe(true);
+      expect(runtime.getAutoIdentityKey()).toBe(initialKey);
+
+      // An if-stale read A can be preempted by a manual read B that gets 503 + Retry-After: 1200.
+      await jest.advanceTimersByTimeAsync(301_000);
+      const readA = runtime.refreshAutoPolicy('if-stale');
+      const readB = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(5);
+      calls[4]!.reject(
+        new HttpError('unavailable', { kind: 'http', status: 503, retryAfter: '1200' }),
+      );
+      await readB;
+
+      // Older read A succeeding may commit its payload, but must not clear B's newer 1200s Retry-After backoff.
+      calls[3]!.resolve(enabledAutoPolicy({ policy_hash: 'stale-hash' }));
+      await readA;
+      expect(runtime.getState().autoPolicy).toMatchObject({
+        enabled: true,
+        policy_hash: 'stale-hash',
+      });
+
+      await jest.advanceTimersByTimeAsync(1_100_000);
+      await runtime.refreshAutoPolicy('manual');
+      expect(calls).toHaveLength(5);
+
+      await jest.advanceTimersByTimeAsync(101_000);
+      const afterBackoff = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(6);
+      calls[5]!.reject(
+        new HttpError('unavailable', { kind: 'http', status: 503, retryAfter: '999999' }),
+      );
+      await afterBackoff;
+
+      // Absurdly huge Retry-After is capped at 1 hour.
+      await jest.advanceTimersByTimeAsync(3_599_000);
+      await runtime.refreshAutoPolicy('manual');
+      expect(calls).toHaveLength(6);
+
+      await jest.advanceTimersByTimeAsync(2_000);
+      const afterCap = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(7);
+      calls[6]!.resolve(enabledAutoPolicy({ policy_hash: 'after-cap' }));
+      await afterCap;
+      expect(runtime.getState().autoPolicy).toMatchObject({
+        enabled: true,
+        policy_hash: 'after-cap',
+      });
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('does not lock guest global cooldown on upstream 429 and marks CloudGatewayRequestError accordingly', async () => {
+    const modelA: CloudModel = {
+      ...cloudSnapshot().models[0]!,
+      id: 'guest-a',
+      requires_login: false,
+      requires_plan: false,
+      is_free: true,
+    };
+    const modelB: CloudModel = {
+      ...modelA,
+      id: 'guest-b',
+    };
+    mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+    mockPublicRequest.mockImplementation(async ({ path }: { path: string }) => {
+      if (path === '/v1/auto-model/policy') {
+        return { data: { schema_version: 1, enabled: false, refresh_interval_seconds: 300 } };
+      }
+      return { data: { data: [modelA, modelB] } };
+    });
+    mockInference
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'upstream rate limit' } }), {
+          status: 429,
+          headers: { 'retry-after': '60' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+
+    const { runtime } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      await expect(
+        runtime.createModelFetch('guest-a', 'agent')('https://cloud.example/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'guest-a' }),
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 429,
+        code: 'RATE_LIMITED',
+        isUpstreamRateLimit: true,
+      });
+
+      // Second guest model succeeds immediately (global guest cooldown was NOT locked).
+      await expect(
+        runtime.createModelFetch('guest-b', 'agent')('https://cloud.example/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'guest-b' }),
+        }),
+      ).resolves.toMatchObject({ status: 200 });
+
+      // Calling the cooled-down guest-a directly still reports isUpstreamRateLimit: true.
+      await expect(
+        runtime.createModelFetch('guest-a', 'agent')('https://cloud.example/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'guest-a' }),
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 429,
+        code: 'RATE_LIMITED',
+        isUpstreamRateLimit: true,
+      });
+
+      // Explicit gateway RATE_LIMITED marks isUpstreamRateLimit: false and locks guest cooldown.
+      mockInference.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 'RATE_LIMITED' } }), {
+          status: 429,
+          headers: { 'retry-after': '60' },
+        }),
+      );
+      await expect(
+        runtime.createModelFetch('guest-b', 'agent')('https://cloud.example/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'guest-b' }),
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 429,
+        code: 'RATE_LIMITED',
+        isUpstreamRateLimit: false,
+      });
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('triggers a due policy read even when the signed-in catalog read fails with 503', async () => {
+    let failCatalog = false;
+    let policyPayload: unknown = enabledAutoPolicy();
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') return policyPayload;
+      if (path === '/v1/models?limit=1000&catalog=full' && failCatalog) {
+        throw new HttpError('catalog down', { kind: 'http', status: 503 });
+      }
+      return reply(account, path);
+    });
+    const { runtime } = await setup();
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy?.enabled).toBe(true);
+
+      failCatalog = true;
+      policyPayload = { schema_version: 1, enabled: false, refresh_interval_seconds: 300 };
+      await expect(runtime.refresh('manual')).rejects.toMatchObject({ status: 503 });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy?.enabled).toBe(false);
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('waits for slow auto policy before adopting sign-in catalog default, preferring auto when enabled', async () => {
+    let resolvePolicy!: (value: unknown) => void;
+    const policyPromise = new Promise((resolve) => {
+      resolvePolicy = resolve;
+    });
+    const freeDefaultModel: CloudModel = {
+      ...cloudSnapshot().models[0]!,
+      id: 'deepseek-free',
+      display_name: 'DeepSeek Free',
+      is_free: true,
+      is_default: true,
+      requires_plan: false,
+      requires_login: false,
+    };
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') return policyPromise;
+      if (path === '/v1/models?limit=1000&catalog=full') return { data: [freeDefaultModel] };
+      return reply(account, path);
+    });
+    const { runtime } = await setup({ ...service, justSignedIn: true });
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().phase).toBe('ready');
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      resolvePolicy(enabledAutoPolicy());
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('falls back to catalog default on sign-in when auto policy request fails', async () => {
+    const freeDefaultModel: CloudModel = {
+      ...cloudSnapshot().models[0]!,
+      id: 'deepseek-free',
+      display_name: 'DeepSeek Free',
+      is_free: true,
+      is_default: true,
+      requires_plan: false,
+      requires_login: false,
+    };
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') {
+        throw new HttpError('policy down', { kind: 'http', status: 500 });
+      }
+      if (path === '/v1/models?limit=1000&catalog=full') return { data: [freeDefaultModel] };
+      return reply(account, path);
+    });
+    const { runtime } = await setup({ ...service, justSignedIn: true });
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().phase).toBe('ready');
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('deepseek-free');
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('waits for fresh paid auto policy on plan activation before switching from catalog paid default', async () => {
+    let paid = false;
+    let resolvePolicy!: (value: unknown) => void;
+    let policyCall = 0;
+    const paidCatalogDefault: CloudModel = { ...cloudSnapshot().models[0]!, is_default: true };
+    const freeModel: CloudModel = {
+      ...cloudSnapshot().models[0]!,
+      id: 'deepseek-free',
+      display_name: 'DeepSeek Free',
+      is_free: true,
+      is_default: true,
+      requires_plan: false,
+      requires_login: false,
+    };
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') {
+        policyCall += 1;
+        if (policyCall === 1) {
+          return { schema_version: 1, enabled: false, refresh_interval_seconds: 300 };
+        }
+        return new Promise((resolve) => {
+          resolvePolicy = resolve;
+        });
+      }
+      if (path === '/v1/models?limit=1000&catalog=full') {
+        return { data: [freeModel, paidCatalogDefault] };
+      }
+      if (path === '/api/v1/account') {
+        const state = cloudSnapshot(account).account!;
+        return { ...state, entitlements: paid ? state.entitlements : [] };
+      }
+      return reply(account, path);
+    });
+    const { runtime } = await setup(service);
+    const switched = jest.fn();
+    const unsubscribe = runtime.subscribeDefaultModelSwitch(switched);
+    try {
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      paid = true;
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+      expect(switched).not.toHaveBeenCalled();
+
+      resolvePolicy(enabledAutoPolicy());
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+      expect(switched).toHaveBeenCalledTimes(1);
+      expect(switched).toHaveBeenCalledWith({
+        modelId: 'auto',
+        modelName: '默认',
+      });
+    } finally {
+      unsubscribe();
+      await runtime._doStop();
+    }
+  });
+});
+
+test('preserves guest apiOrigin when catalog fails so H5 URL can still resolve', async () => {
   mockClientSignatureHeaders.mockResolvedValue({
     'X-Client-ID': 'cherry-studio',
     'X-Timestamp': '123',
     'X-Signature': 'signed',
   });
-  let publicPageUrl = `${service.apiOrigin}/app/subscription`;
   mockPublicRequest.mockImplementation(async (options: { path: string }) => {
     if (options.path === '/api/v1/public/plans') {
       return {
         data: {
           measured_at: '2026-12-21T00:00:00Z',
-          subscription_page_url: publicPageUrl,
           plans: [],
         },
       };
     }
-    return { data: { data: [] } };
+    throw new HttpError('rate limited', { kind: 'http', status: 429 });
   });
 
   const guestSetup = await setup(null);
   try {
-    await guestSetup.runtime.refresh();
-    expect(guestSetup.runtime.getState().plans?.subscription_page_url).toBe(
-      `${service.apiOrigin}/app/subscription`,
-    );
-
-    publicPageUrl = 'https://other.example/app/subscription';
-    await guestSetup.runtime.refresh('manual');
-    expect(guestSetup.runtime.getState().plans?.subscription_page_url).toBeUndefined();
+    await expect(guestSetup.runtime.refresh()).rejects.toThrow();
+    expect(guestSetup.runtime.getState().guestCatalog).toBe('error');
+    expect(guestSetup.runtime.getState().apiOrigin).toBe(service.apiOrigin);
+    expect(guestSetup.runtime.getState().plans).toMatchObject({
+      measured_at: '2026-12-21T00:00:00Z',
+      available_plans: [],
+    });
   } finally {
     await guestSetup.runtime._doStop();
   }
+});
 
-  let accountPageUrl = `${service.apiOrigin}/app/subscription`;
+test('re-enables provider and includes free auto model when activating a paid plan', async () => {
+  let paid = false;
+  const paidModel = { ...cloudSnapshot().models[0]!, is_default: true };
   mockGet.mockImplementation(async (account: string, path: string) => {
-    if (path === '/api/v1/account/plans') {
+    if (path === '/v1/auto-model/policy') {
       return {
-        measured_at: '2026-12-21T00:00:00Z',
-        subscription_page_url: accountPageUrl,
-        available_plans: [],
-        entitlements: [],
+        schema_version: 1,
+        enabled: true,
+        scope: 'global',
+        revision: 1,
+        generated_at: '2026-12-15T12:00:00Z',
+        refresh_interval_seconds: 300,
+        router_mode: 'policy',
+        auto_model: {
+          id: 'auto',
+          display_name: 'Auto',
+          is_default: !paid,
+          is_free: !paid,
+          capabilities: [],
+          available_features: ['agent', 'chat'],
+          context_window: 128000,
+          max_output_tokens: 8192,
+        },
+        default_profile: 'agent',
+        profiles: {
+          agent: {
+            candidates: [
+              {
+                model_id: 'deepseek-free',
+                display_name: 'DeepSeek Free',
+                endpoint_type: 'anthropic-messages',
+                health: 'healthy',
+                is_free: true,
+                capabilities: [],
+                context_window: 128000,
+                max_output_tokens: 8192,
+              },
+            ],
+            fallback_model_ids: [],
+          },
+        },
       };
+    }
+    if (path === '/v1/models?limit=1000&catalog=full') {
+      return { data: [paidModel] };
+    }
+    if (path === '/api/v1/account') {
+      const state = cloudSnapshot(account).account!;
+      return { ...state, entitlements: paid ? state.entitlements : [] };
     }
     return reply(account, path);
   });
 
-  const signedInSetup = await setup(service);
+  const { runtime } = await setup(service);
   try {
-    await signedInSetup.runtime.refresh();
+    await runtime.refresh();
     await jest.advanceTimersByTimeAsync(0);
-    expect(signedInSetup.runtime.getState().plans?.subscription_page_url).toBe(
-      `${service.apiOrigin}/app/subscription`,
-    );
+    expect(mockProject).toHaveBeenCalled();
 
-    accountPageUrl = 'https://other.example/app/subscription';
-    await signedInSetup.runtime.refresh('manual');
+    mockProject.mockClear();
+    mockAdoptDefaultModel.mockClear();
+    paid = true;
+    await runtime.refresh('manual');
     await jest.advanceTimersByTimeAsync(0);
-    expect(signedInSetup.runtime.getState().plans?.subscription_page_url).toBeUndefined();
+
+    expect(mockProject).toHaveBeenCalledWith(
+      expect.anything(),
+      service.apiOrigin,
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      true,
+    );
+    expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+    expect(mockAdoptDefaultModel.mock.calls[0]?.[3]).toContain('cherryai-subscription::auto');
   } finally {
-    await signedInSetup.runtime._doStop();
+    await runtime._doStop();
+  }
+});
+
+test('passes free model ids when signing directly into a subscribed account', async () => {
+  const paidModel = { ...cloudSnapshot().models[0]!, is_default: true };
+  const freeModel: CloudModel = {
+    ...cloudSnapshot().models[0]!,
+    id: 'deepseek-free',
+    display_name: 'DeepSeek Free',
+    is_free: true,
+    is_default: false,
+    requires_plan: false,
+    requires_login: false,
+  };
+  mockGet.mockImplementation(async (account: string, path: string) => {
+    if (path === '/v1/models?limit=1000&catalog=full') return { data: [freeModel, paidModel] };
+    return reply(account, path);
+  });
+
+  const { runtime } = await setup({ ...service, justSignedIn: true });
+  const switched = jest.fn();
+  const unsubscribe = runtime.subscribeDefaultModelSwitch(switched);
+  try {
+    await runtime.refresh();
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+    expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe(paidModel.id);
+    expect(mockAdoptDefaultModel.mock.calls[0]?.[3]).toEqual(
+      new Set(['cherryai-subscription::deepseek-free']),
+    );
+    expect(switched).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+    await runtime._doStop();
   }
 });

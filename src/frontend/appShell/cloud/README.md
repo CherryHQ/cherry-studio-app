@@ -22,6 +22,9 @@ The bridge reads the current account through Cloud, which owns the status and mo
 
 `cloud/cloudSubscriptionSummary` and `cloud/subscriptionSheetStore` are UI-free entry points
 for classifying chat failures and requesting the subscription flow. `CloudSubscriptionSheetHost`
-handles login continuation and direct subscription management, owns the storefront product cache,
-and checks payment returns after the page closes. The `/subscription` route displays the host's
-active request and closes it when the user leaves.
+derives the H5 subscription URL from `${apiOrigin}/app/subscription` (or the dev override), starts
+system Cloud sign-in in place from `/subscription`, keeps H5 mounted after checkout to show its
+completion state (`justSubscribed` and `adoptedModelName`), owns the storefront product cache, and
+checks payment returns after the page closes. Android cold-start callbacks recover `/subscription`
+via `subscriptionReturn`. The `/subscription` route displays the host's active request and closes
+it when the user leaves.

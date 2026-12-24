@@ -1,3 +1,4 @@
+import { CHERRY_IP_COLOR_IDS, CHERRY_IP_OUTFIT_IDS } from '@cherrystudio/cherry-avatar';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -30,6 +31,7 @@ type SheetProps = {
   emojiValue?: string;
   onBlurEmojiInput?: () => void;
   onChangeEmojiText?: (text: string) => void;
+  onRandom?: () => void;
 };
 
 let tree: ReactTestRenderer | undefined;
@@ -42,13 +44,14 @@ afterEach(() => {
 
 function renderSheet(overrides: Partial<AgentAvatarPickerSheetProps> = {}) {
   const onSelectEmoji = jest.fn();
+  const onSelectPreset = jest.fn();
   const props: AgentAvatarPickerSheetProps = {
     agentName: 'Cherry',
     onClose: jest.fn(),
     onImagePickError: jest.fn(),
     onSelectEmoji,
     onSelectImage: jest.fn(),
-    onSelectPreset: jest.fn(),
+    onSelectPreset,
     open: true,
     ...overrides,
   };
@@ -57,7 +60,7 @@ function renderSheet(overrides: Partial<AgentAvatarPickerSheetProps> = {}) {
   });
   const getSheetProps = (): SheetProps =>
     tree!.root.findByType('avatar-preset-picker-sheet' as never).props as SheetProps;
-  return { getSheetProps, onSelectEmoji };
+  return { getSheetProps, onSelectEmoji, onSelectPreset };
 }
 
 test.each(['hello', '你好', '(´・ω・｀)', '(♥_♥)', '✨(≧▽≦)✨'])(
@@ -147,3 +150,20 @@ test.each([
     expect(onSelectEmoji).not.toHaveBeenCalled();
   },
 );
+
+test('randomizes both outfit and color when onRandom is triggered', () => {
+  const { getSheetProps, onSelectPreset } = renderSheet({
+    currentAvatar: 'cherry-ip:mochi:emerald',
+  });
+
+  act(() => {
+    getSheetProps().onRandom?.();
+  });
+
+  expect(onSelectPreset).toHaveBeenCalledTimes(1);
+  const [nextOutfit, nextColor] = onSelectPreset.mock.calls[0] as [string, string];
+  expect(CHERRY_IP_OUTFIT_IDS).toContain(nextOutfit);
+  expect(nextOutfit).not.toBe('mochi');
+  expect(CHERRY_IP_COLOR_IDS).toContain(nextColor);
+  expect(nextColor).not.toBe('emerald');
+});

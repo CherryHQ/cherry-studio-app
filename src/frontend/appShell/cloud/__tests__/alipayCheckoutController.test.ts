@@ -9,9 +9,9 @@ import {
 import {
   createAlipayCheckoutController,
   formatCnyFen,
-  hasValidAlipayAgreements,
-  readAlipayHttpError,
-} from '../alipayCheckoutController';
+  hasValidDomesticAgreements as hasValidAlipayAgreements,
+  readDomesticHttpError as readAlipayHttpError,
+} from '../domesticCheckoutController';
 
 const flowId = 'c087cbbc-6d64-422b-9cf3-52089d3c1d0b';
 const retryFlowId = '11111111-2222-4333-8444-555555555555';

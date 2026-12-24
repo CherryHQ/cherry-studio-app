@@ -243,6 +243,8 @@ export const AgentTurnViewSchema = z.strictObject({
   retryAt: z.iso.datetime().nullable().optional(),
   /** Repeated interruptions paused execution without settling the input. */
   isPaused: z.boolean().optional(),
+  /** Auto-model routing is switching candidates before the first token arrives. */
+  switchingModelName: z.string().min(1).nullable().optional(),
   startedAt: z.iso.datetime(),
   endedAt: z.iso.datetime().nullable(),
 });

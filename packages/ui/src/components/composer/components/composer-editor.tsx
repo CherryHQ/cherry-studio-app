@@ -10,8 +10,9 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
-import { type LayoutChangeEvent, Pressable, View } from 'react-native';
+import { type LayoutChangeEvent, Platform, Pressable, View } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -23,10 +24,15 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { duration, easing } from '../../../motion';
 import type { ComposerInputProps } from '../composer.types';
-import { type ComposerFieldFocusRect, ComposerFocusContext } from '../hooks/use-composer-context';
+import {
+  type ComposerFieldFocusRect,
+  ComposerFocusContext,
+  ComposerMorphContext,
+} from '../hooks/use-composer-context';
 import {
   compactPlaceholderBoxStyle,
   compactTextInputBoxStyle,
@@ -42,18 +48,16 @@ const restingInputHeight = composerActionSize;
 const fieldContentStyle = { minHeight: restingInputHeight };
 const restingActionSlotWidth = composerExpansionAccessorySlot;
 const activeToolbarGap = 10;
+const editingExtraHeight = restingInputHeight + activeToolbarGap;
+const secondarySlideDistance = 12;
 const fieldActionInsetStyle = { paddingRight: restingActionSlotWidth };
-const expandedAccessoriesRowStyle = {
-  minHeight: composerExpansionAccessorySlot,
-  paddingRight: composerExpansionAccessorySlot,
-} as const;
 const expandedFooterMaskStyle = { height: 1200, top: -activeToolbarGap } as const;
-// Shorter than the keyboard on purpose: the editor finishes its shape early in the keyboard's
-// travel, so the transcript reads one motion with a small early growth instead of two
-// overlapping ones. Interruptions reverse it; Reduce Motion lands directly.
+// Slightly shorter than the keyboard (~250ms) so the composer unfolds smoothly alongside the
+// keyboard's travel and lands cleanly as it docks, without feeling like an abrupt twitch.
+// Interruptions reverse cleanly; Reduce Motion lands directly.
 const activeTransitionMotion = {
-  duration: duration.micro,
-  easing: easing.settle,
+  duration: duration.fast,
+  easing: easing.sheet,
   reduceMotion: ReduceMotion.System,
 } as const;
 
@@ -79,7 +83,7 @@ function computeEditorFieldFocusRect(
 }
 
 type EditorContextValue = {
-  state: { active: boolean; isExpanded: boolean; canExpand: boolean };
+  state: { active: boolean; layoutActive: boolean; isExpanded: boolean; canExpand: boolean };
   meta: { progress: SharedValue<number> };
 };
 
@@ -123,47 +127,143 @@ export function ComposerEditor({
 }>) {
   const expansion = useComposerExpansion();
   const composerFocus = use(ComposerFocusContext);
+  const composerMorph = use(ComposerMorphContext);
   const focusOwnerRef = useRef({});
   const isPresented = expansion?.state.isPresented ?? false;
+  const isPresentedSignal = expansion?.meta.isPresentedSignal;
   const isInputActive = active || isPresented;
+  const [localMorphHeld, setLocalMorphHeld] = useState(isInputActive);
+  const isMorphHeld = composerMorph ? composerMorph.isMorphHeld : localMorphHeld;
+  const setMorphHeld = composerMorph ? composerMorph.setMorphHeld : setLocalMorphHeld;
+  const isWideLayout = isPresented || isInputActive || isMorphHeld;
+  const editingTargetRef = useRef(isInputActive);
   const lastMeasuredHeight = useRef(restingInputHeight);
   const editorTopRef = useRef(surfacePaddingTop);
   const editorHeightRef = useRef(restingInputHeight);
   const naturalFieldHeight = useSharedValue(restingInputHeight);
   const activation = activeSignal ?? active;
   const editingTarget = useDerivedValue(
-    () => isPresented || (typeof activation === 'boolean' ? activation : activation.get()),
+    () =>
+      (isPresentedSignal?.get() ?? false) ||
+      (typeof activation === 'boolean' ? activation : activation.get()),
   );
-  const activeProgress = useDerivedValue<number>(() =>
-    withTiming(editingTarget.get() ? 1 : 0, activeTransitionMotion),
+  const lastEditingTarget = useSharedValue(isInputActive);
+  const activeProgress = useSharedValue(isInputActive ? 1 : 0);
+
+  const beginMorphOpen = useCallback(() => {
+    editingTargetRef.current = true;
+    setMorphHeld(true);
+  }, [setMorphHeld]);
+
+  const beginMorphClose = useCallback(() => {
+    editingTargetRef.current = false;
+  }, []);
+
+  const finishMorphClose = useCallback(() => {
+    if (editingTargetRef.current) return;
+    setMorphHeld(false);
+  }, [setMorphHeld]);
+
+  useLayoutEffect(() => {
+    if (isInputActive) {
+      editingTargetRef.current = true;
+      setMorphHeld(true);
+    } else if (!activeSignal) {
+      editingTargetRef.current = false;
+      if (activeProgress.get() === 0) {
+        setMorphHeld(false);
+      }
+    }
+  }, [activeProgress, activeSignal, isInputActive, setMorphHeld]);
+
+  useAnimatedReaction(
+    () => editingTarget.get(),
+    (target) => {
+      if (target === lastEditingTarget.get()) return;
+      lastEditingTarget.set(target);
+      if (target) {
+        scheduleOnRN(beginMorphOpen);
+      } else {
+        scheduleOnRN(beginMorphClose);
+      }
+      activeProgress.set(
+        withTiming(target ? 1 : 0, activeTransitionMotion, (finished) => {
+          if (finished && !lastEditingTarget.get()) {
+            scheduleOnRN(finishMorphClose);
+          }
+        }),
+      );
+    },
   );
+
   const editorMorphing = expansion?.meta.editorMorphing;
+  const expansionMorphShift = expansion?.meta.editorMorphShift;
+  const rootMorphShift = composerMorph?.morphShift;
+  const isAndroid = Platform.OS === 'android';
+
   useAnimatedReaction(
     () => activeProgress.get() !== (editingTarget.get() ? 1 : 0),
     (morphing) => editorMorphing?.set(morphing),
   );
+
+  useAnimatedReaction(
+    () => {
+      if (!isAndroid || (isPresentedSignal?.get() ?? false)) return 0;
+      const shift = (1 - activeProgress.get()) * editingExtraHeight;
+      return shift === 0 ? 0 : shift;
+    },
+    (shift) => {
+      rootMorphShift?.set(shift);
+      expansionMorphShift?.set(isMorphHeld ? shift : 0);
+    },
+  );
+
+  useLayoutEffect(() => {
+    if (!isAndroid || isPresented) {
+      rootMorphShift?.set(0);
+      expansionMorphShift?.set(0);
+      return;
+    }
+    const shift = (1 - activeProgress.get()) * editingExtraHeight;
+    const normalized = shift === 0 ? 0 : shift;
+    rootMorphShift?.set(normalized);
+    expansionMorphShift?.set(isMorphHeld ? normalized : 0);
+  }, [activeProgress, expansionMorphShift, isAndroid, isMorphHeld, isPresented, rootMorphShift]);
+
   const expansionHeight = expansion?.meta.extraHeight;
   const collapseEditor = expansion?.actions.collapse;
   const canExpand = expansion !== null;
   const hasCompactAccessory = compactAccessory != null;
+  const restingFieldLeft = restingActionSlotWidth * (hasCompactAccessory ? 2 : 1);
+  const restingFieldRight = restingActionSlotWidth * restingTrailingActionCount;
   const context = useMemo(
     () => ({
-      state: { active: isInputActive, isExpanded: isPresented, canExpand },
+      state: {
+        active: isInputActive,
+        layoutActive: isWideLayout,
+        isExpanded: isPresented,
+        canExpand,
+      },
       meta: { progress: activeProgress },
     }),
-    [activeProgress, canExpand, isInputActive, isPresented],
+    [activeProgress, canExpand, isInputActive, isPresented, isWideLayout],
   );
 
   useEffect(() => () => collapseEditor?.(), [collapseEditor]);
-  useEffect(() => () => editorMorphing?.set(false), [editorMorphing]);
+  useEffect(
+    () => () => {
+      editorMorphing?.set(false);
+      rootMorphShift?.set(0);
+      expansionMorphShift?.set(0);
+      setMorphHeld(false);
+    },
+    [editorMorphing, expansionMorphShift, rootMorphShift, setMorphHeld],
+  );
 
   const publishFieldFocusRect = useCallback(() => {
     if (!composerFocus) return;
     const fieldHeight = isPresented
-      ? Math.max(
-          restingInputHeight,
-          editorHeightRef.current - (restingInputHeight + activeToolbarGap),
-        )
+      ? Math.max(restingInputHeight, editorHeightRef.current - editingExtraHeight)
       : lastMeasuredHeight.current;
     composerFocus.setFieldFocusRect(
       focusOwnerRef.current,
@@ -200,33 +300,113 @@ export function ComposerEditor({
     [publishFieldFocusRect],
   );
 
+  // Keep horizontal field bounds in React style so `left`/`right` commit atomically with
+  // `useComposerEditorInput`'s `paddingRight` inset, preventing a 1-frame narrow wrap glitch.
+  const fieldHorizontalStyle = useMemo(
+    () => ({
+      left: isPresented || isWideLayout ? 0 : restingFieldLeft,
+      right: isPresented || isWideLayout ? 0 : restingFieldRight,
+    }),
+    [isPresented, isWideLayout, restingFieldLeft, restingFieldRight],
+  );
   const morphFrameStyle = useAnimatedStyle(() => ({
     height:
-      naturalFieldHeight.get() + activeProgress.get() * (restingInputHeight + activeToolbarGap),
+      naturalFieldHeight.get() +
+      (isAndroid ? (isWideLayout ? 1 : 0) : activeProgress.get()) * editingExtraHeight,
   }));
-  const fieldFrameStyle = useAnimatedStyle(() => ({
-    bottom: activeProgress.get() * (restingInputHeight + activeToolbarGap),
-    // A width change rewraps the native field. Commit its target width once and clip the morph.
-    left: editingTarget.get() ? 0 : restingActionSlotWidth * (hasCompactAccessory ? 2 : 1),
-    right: editingTarget.get() ? 0 : restingActionSlotWidth * restingTrailingActionCount,
-  }));
-  const compactAccessoryStyle = useAnimatedStyle(() => ({ opacity: 1 - activeProgress.get() }));
-  const accessoryLift = expansion?.meta.accessoryLift;
-  const sheetOffset = expansion?.meta.sheetOffset;
-  const fieldLiftStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: accessoryLift?.get() ?? 0 }],
-  }));
-  const toolbarRowStyle = useAnimatedStyle(() => {
-    const offset = -(sheetOffset?.get() ?? 0);
+  const fieldFrameStyle = useAnimatedStyle(() =>
+    (isPresentedSignal?.get() ?? false)
+      ? {
+          bottom: editingExtraHeight,
+          height: undefined,
+        }
+      : {
+          // Pin height to the measured draft instead of animating `bottom`, avoiding per-frame
+          // Fabric Yoga commits during keyboard open/close while keeping one animated style mounted.
+          bottom: undefined,
+          height: naturalFieldHeight.get(),
+        },
+  );
+  const compactAccessoryStyle = useAnimatedStyle(() => {
+    const p = activeProgress.get();
+    const presented = isPresentedSignal?.get() ?? false;
+    const shift = isAndroid && !presented && isWideLayout ? -(1 - p) * editingExtraHeight : 0;
     return {
-      transform: [{ translateY: offset === 0 ? 0 : offset }],
+      opacity: interpolate(p, [0, 0.55], [1, 0], Extrapolation.CLAMP),
+      transform: [
+        { translateY: shift === 0 ? 0 : shift },
+        { scale: interpolate(p, [0, 0.55], [1, 0.92], Extrapolation.CLAMP) },
+      ],
     };
   });
+  const accessoryLift = expansion?.meta.accessoryLift;
+  const sheetOffset = expansion?.meta.sheetOffset;
+  const keyboardFlightDelta = expansion?.meta.keyboardFlightDelta;
+  const expansionProgress = expansion?.meta.progress;
+  const expandActionStyle = useAnimatedStyle(() => {
+    const presented = isPresentedSignal?.get() ?? false;
+    const editOpacity = interpolate(activeProgress.get(), [0.25, 1], [0, 1], Extrapolation.CLAMP);
+    const expansionFade = presented
+      ? interpolate(expansionProgress?.get() ?? 0, [0, 0.25], [1, 0], Extrapolation.CLAMP)
+      : 1;
+    const opacity = editOpacity * expansionFade;
+    const lift = presented ? (accessoryLift?.get() ?? 0) : 0;
+    return {
+      opacity,
+      transform: [{ translateY: lift === 0 ? 0 : lift }, { scale: 0.85 + 0.15 * opacity }],
+    };
+  });
+  const fieldLiftStyle = useAnimatedStyle(() => {
+    if (isPresentedSignal?.get() ?? false) {
+      const lift = accessoryLift?.get() ?? 0;
+      return {
+        transform: [{ translateX: 0 }, { translateY: lift === 0 ? 0 : lift }],
+      };
+    }
+    // Keep resting horizontal clearance until the field rises above the leading action (`p >= 0.35`)
+    // so text sweeps along a clean arc and never brushes the leading `+` button.
+    const horizontalProgress = interpolate(
+      activeProgress.get(),
+      [0.35, 1],
+      [0, 1],
+      Extrapolation.CLAMP,
+    );
+    const offsetX = isWideLayout ? (1 - horizontalProgress) * restingFieldLeft : 0;
+    return {
+      transform: [{ translateX: offsetX === 0 ? 0 : offsetX }, { translateY: 0 }],
+    };
+  });
+  const toolbarRowStyle = useAnimatedStyle(() => {
+    if (isPresentedSignal?.get() ?? false) {
+      const offset =
+        (expansionProgress?.get() ?? 0) * (keyboardFlightDelta?.get() ?? 0) -
+        (sheetOffset?.get() ?? 0);
+      return {
+        transform: [{ translateY: offset === 0 ? 0 : offset }],
+      };
+    }
+    const shift = isAndroid && isWideLayout ? -(1 - activeProgress.get()) * editingExtraHeight : 0;
+    return {
+      transform: [{ translateY: shift === 0 ? 0 : shift }],
+    };
+  });
+  const expandedFooterMaskAnimatedStyle = useAnimatedStyle(() => ({
+    opacity:
+      (isPresentedSignal?.get() ?? false)
+        ? interpolate(expansionProgress?.get() ?? 0, [0, 0.25], [0, 1], Extrapolation.CLAMP)
+        : 0,
+  }));
   const handleFieldLayout = useCallback(
     (event: LayoutChangeEvent) => {
+      const measuredHeight = event.nativeEvent.layout.height;
+      if (!Number.isFinite(measuredHeight)) return;
+      // Preserve Yoga's pixel-grid-aligned height instead of rounding up to whole dp:
+      // on non-integer-density Android displays, shifting a bottom-anchored composer by
+      // an off-grid integer dp shifts Yoga's absolute-top rounding phase and can oscillate
+      // between adjacent physical pixel heights across an integer dp boundary.
       const nextHeight = Math.max(
         restingInputHeight,
-        Math.min(COMPOSER_MAX_TEXT_HEIGHT, Math.ceil(event.nativeEvent.layout.height)),
+        Math.min(COMPOSER_MAX_TEXT_HEIGHT, measuredHeight),
       );
       const previousHeight = lastMeasuredHeight.current;
       if (previousHeight === nextHeight) return;
@@ -250,7 +430,7 @@ export function ComposerEditor({
           collapsable={false}
           className={isPresented ? 'absolute top-0' : 'absolute top-0 overflow-hidden'}
           pointerEvents="box-none"
-          style={fieldFrameStyle}
+          style={[fieldHorizontalStyle, fieldFrameStyle]}
         >
           <Animated.View
             className={
@@ -263,9 +443,7 @@ export function ComposerEditor({
             {field}
           </Animated.View>
         </Animated.View>
-        {isPresented && expansionHeight ? (
-          <ComposerExpansionSpacer extraHeight={expansionHeight} />
-        ) : null}
+        {expansionHeight ? <ComposerExpansionSpacer extraHeight={expansionHeight} /> : null}
         {hasCompactAccessory ? (
           <Animated.View
             accessibilityElementsHidden={isInputActive}
@@ -277,29 +455,40 @@ export function ComposerEditor({
             {compactAccessory}
           </Animated.View>
         ) : null}
-        {expansion && isInputActive && !isPresented ? (
-          <Pressable
-            accessibilityLabel={expandLabel}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: false }}
-            className="absolute top-0 right-0 size-8 items-center justify-center"
-            hitSlop={6}
-            onPress={expansion.actions.expand}
-            testID={testID}
+        {expansion && isWideLayout ? (
+          <Animated.View
+            accessibilityElementsHidden={!isInputActive || isPresented}
+            className="absolute top-0 right-0 size-8"
+            importantForAccessibility={
+              isInputActive && !isPresented ? 'auto' : 'no-hide-descendants'
+            }
+            pointerEvents={isInputActive && !isPresented ? 'auto' : 'none'}
+            style={expandActionStyle}
           >
-            <Maximize2Icon className="size-4 text-muted-foreground" />
-          </Pressable>
+            <Pressable
+              accessibilityLabel={expandLabel}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: false }}
+              className="flex-1 items-center justify-center"
+              disabled={!isInputActive || isPresented}
+              hitSlop={6}
+              onPress={expansion.actions.expand}
+              testID={!isPresented ? testID : undefined}
+            >
+              <Maximize2Icon className="size-4 text-muted-foreground" />
+            </Pressable>
+          </Animated.View>
         ) : null}
         <Animated.View
           className="absolute right-0 bottom-0 left-0 flex-row items-center gap-2"
           pointerEvents="box-none"
-          style={isPresented ? toolbarRowStyle : undefined}
+          style={toolbarRowStyle}
         >
           {isPresented ? (
-            <View
+            <Animated.View
               className="absolute -right-4 -left-4 bg-popover"
               pointerEvents="none"
-              style={expandedFooterMaskStyle}
+              style={[expandedFooterMaskStyle, expandedFooterMaskAnimatedStyle]}
             />
           ) : null}
           {children}
@@ -315,8 +504,8 @@ export function useComposerEditorInput(
 ): Pick<ComposerInputProps, 'layout' | 'style'> | null {
   const context = use(EditorContext);
   if (!context) return null;
-  const { active, isExpanded, canExpand } = context.state;
-  if (!active) {
+  const { layoutActive, isExpanded, canExpand } = context.state;
+  if (!layoutActive) {
     return {
       layout: 'content',
       style: hasText ? compactTextInputBoxStyle : compactPlaceholderBoxStyle,
@@ -340,18 +529,22 @@ export function ComposerEditorLeading({
   );
 }
 
-/** Reveal secondary tools without fading ancestors of native glass controls. */
+/** Reveal secondary tools cleanly once the field rises out of the bottom row. */
 export function ComposerEditorSecondary({ children }: PropsWithChildren) {
   const context = use(EditorContext);
   if (!context) throw new Error('Composer.EditorSecondary requires Composer.Editor');
   const { active } = context.state;
   const { progress } = context.meta;
-  const style = useAnimatedStyle(() => ({
-    transform: [
-      { translateY: (1 - progress.get()) * restingInputHeight },
-      { scale: interpolate(progress.get(), [0, 1], [0.92, 1], Extrapolation.CLAMP) },
-    ],
-  }));
+  const style = useAnimatedStyle(() => {
+    const p = progress.get();
+    return {
+      opacity: interpolate(p, [0.25, 0.95], [0, 1], Extrapolation.CLAMP),
+      transform: [
+        { translateY: (1 - p) * secondarySlideDistance },
+        { scale: interpolate(p, [0, 1], [0.94, 1], Extrapolation.CLAMP) },
+      ],
+    };
+  });
   return (
     <Animated.View
       accessibilityElementsHidden={!active}
@@ -374,6 +567,7 @@ export function ComposerEditorAccessories({
   const expansion = useComposerExpansion();
   const isExpanded = expansion?.state.isExpanded ?? false;
   const isPresented = expansion?.state.isPresented ?? false;
+  const isPresentedSignal = expansion?.meta.isPresentedSignal;
   const isPresentedRef = useRef(isPresented);
   const progress = expansion?.meta.progress;
   const hasAccessoriesRow = expansion?.meta.hasAccessoriesRow;
@@ -408,9 +602,25 @@ export function ComposerEditorAccessories({
     [accessoriesCompactHeight, accessoriesLiveHeight],
   );
 
-  const actionStyle = useAnimatedStyle(() => ({ opacity: progress?.get() ?? 0 }));
+  // Drive the expanded accessory slot reservation from `isPresentedSignal` on the UI thread so it
+  // flips atomically with `extraHeight`, `sheetOffset`, and `accessoryLift`.
+  const accessoriesContainerStyle = useAnimatedStyle(() => {
+    const presented = isPresentedSignal?.get() ?? false;
+    return {
+      minHeight: presented ? composerExpansionAccessorySlot : 0,
+      paddingRight: presented ? composerExpansionAccessorySlot : 0,
+    };
+  });
+
+  const actionStyle = useAnimatedStyle(() => {
+    const p = progress?.get() ?? 0;
+    return {
+      opacity: interpolate(p, [0.25, 0.85], [0, 1], Extrapolation.CLAMP),
+      transform: [{ scale: interpolate(p, [0.25, 0.85], [0.85, 1], Extrapolation.CLAMP) }],
+    };
+  });
   return (
-    <View className="relative" style={isPresented ? expandedAccessoriesRowStyle : undefined}>
+    <Animated.View className="relative" style={expansion ? accessoriesContainerStyle : undefined}>
       <View onLayout={expansion ? handleContentLayout : undefined}>{children}</View>
       {expansion ? (
         <Animated.View
@@ -433,6 +643,6 @@ export function ComposerEditorAccessories({
           </Pressable>
         </Animated.View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }

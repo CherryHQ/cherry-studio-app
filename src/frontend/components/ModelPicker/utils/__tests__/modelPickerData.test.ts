@@ -307,4 +307,30 @@ describe('model picker data helpers', () => {
       type: 'model',
     });
   });
+
+  test('omits description for the Cherry Cloud auto model', () => {
+    const cloudProvider = createProvider({ id: 'cherryai-subscription', name: 'CherryAI' });
+    const autoModel = {
+      ...createModel({
+        providerId: cloudProvider.id,
+        modelId: 'auto',
+        name: 'Default',
+      }),
+      description: 'Smart model selection',
+    };
+    const t = ((key: string) => key) as Parameters<typeof buildLocalModelPickerList>[1]['t'];
+    const { listItems } = buildLocalModelPickerList(
+      buildModelPickerGroups({
+        models: [autoModel],
+        providers: [cloudProvider],
+        searchText: '',
+      }),
+      { onSelect: jest.fn(), t },
+    );
+    const row = listItems.find((item) => item.type === 'model');
+    expect(row).toMatchObject({
+      name: 'Default',
+    });
+    expect(row && 'description' in row ? row.description : undefined).toBeUndefined();
+  });
 });

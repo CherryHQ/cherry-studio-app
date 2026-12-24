@@ -5,6 +5,8 @@ import type { Api, AssistantMessage, Model } from '@earendil-works/pi-ai';
 import { streamSimple as streamSimpleCodex } from '@earendil-works/pi-ai/api/openai-codex-responses';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { installLogWriter, type LogRecord } from '@/shared/core/logger/LoggerService';
 
 import { generatePiText } from '../generatePiText';
@@ -479,4 +481,31 @@ test('publishes all finite Responses text blocks together once', async () => {
     finishReason: 'stop',
   });
   expect(onText.mock.calls).toEqual([['First second']]);
+});
+
+test('preserves raw ProviderAccountError diagnostics in logs without changing thrown error', async () => {
+  const { dependencies, request, resolveModel } = setup();
+  resolveModel.mockRejectedValueOnce(
+    new ProviderAccountError('authorization', { detail: 'not_signed_in' }),
+  );
+  const logs: LogRecord[] = [];
+  const dispose = installLogWriter((record) => logs.push(record));
+  try {
+    await expect(generatePiText(dependencies, request)).rejects.toThrow(
+      'Provider account operation failed: authorization',
+    );
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ 'error.stage': 'model_resolution' });
+    expect(projectDiagnosticLog(logs[0] as unknown as Record<string, unknown>)).toMatchObject({
+      level: 'warn',
+      module: 'PiTextGeneration',
+      facts: {
+        'error.type': 'ProviderAccountError',
+        'provider_account.error.reason': 'authorization',
+        'provider_account.error.detail': 'not_signed_in',
+      },
+    });
+  } finally {
+    dispose();
+  }
 });

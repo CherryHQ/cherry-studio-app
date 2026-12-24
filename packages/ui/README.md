@@ -204,9 +204,9 @@ The caller decides whether a workspace retains editing and owns its draft.
 
 Use `FoldRegionProvider` with `FoldRegionReporter` for a pane and `WindowFoldRegion` for the entire window. Discard stale snapshots when the current dimensions change. `useWindowClass` accounts for safe areas and text scaling. `resolveNavigationShellMode` selects dock or rail. `MasterDetail` consumes the top inset at both pane boundaries. Route ownership and the selected item stay in the app.
 
-`IosTabDeck` presents already-visited iOS tabs in host-supplied order. It tracks the foreground, the revealed layer and their gesture, including right-to-left and reduced-motion paths. The host supplies the history identity, validates pending commits against current navigation state and dispatches the return action.
+`IosTabDeck` presents already-visited iOS tabs in host-supplied static paint order. Each mounted screen keeps a single permanent `useAnimatedStyle` over its own UI-thread shared values (`opacity`, `translateX`, `scrimOpacity`), initialized cleanly to avoid first-frame flashes and stale transforms. Programmatic `transitionMode` supports peer cross-fade (`140ms` DOM-ordered dissolve, instant under Reduce Motion) and `push`/`pop` horizontal slides (`250ms` `easing.sheet` with underlay parallax/scrim, degrading to `200ms` fade under Reduce Motion), with token-guarded interruption and zero replay after interactive edge-back commits. It tracks the foreground, the revealed layer and their gesture, including right-to-left and live Reduce Motion paths (`pendingValue: 'native'`), while matching route fields (`key`, `state`, `params`, `path`) so recreated Expo Router wrappers still skip inactive renders. The host supplies the history identity, validates pending commits against current navigation state and dispatches the return action.
 
-Use `useStackAppearance` for native header and scene surfaces. `routeOptions` holds static presets and the paired search transition and settle timings. `useNavigationTheme` applies the semantic palette to a native theme. Keep route declarations, history and destinations with the host.
+Use `useStackAppearance` for native header, scene surfaces, and unified route transitions (with automatic live Reduce Motion degradation). `routeOptions` holds static header/chrome constants, semantic frozen helpers (`authLock`, `mediaViewerMode`, `headerVisibility`), and search transition/exit-fallback timings. `useNavigationTheme` applies the semantic palette to a native theme. Keep route declarations, history and destinations with the host.
 
 Use `useSidebarLayout` with the active route, rail visibility and saved collapse preference.
 Report its reserved width to the host. Use `useDrawerAppearance` for the native drawer, passing
@@ -1504,6 +1504,11 @@ Use `Drawer.Body` with a header and optional virtual list. It provides one scrol
 visible branches in content coordinates. Pass the host header height to `Drawer.Header` and
 `Drawer.Body`. Omit body dock height only when the dock is absent. `Drawer.Footer` aligns its
 controls to the composer. Use `Drawer.Button` for taps in the pan gesture arena.
+Group the dock avatar and its adjacent actions in one `AvatarTrigger.Capsule`. Use
+`AvatarTrigger variant="dock"` for the menu anchor and `AvatarTrigger.CapsuleButton` for
+each direct action so they keep separate touch targets and accessibility states.
+Pair `Drawer.Button variant="dockAction"` with `Drawer.Glyph` and `Drawer.Caption role="dock"`
+for the standalone labeled action.
 
 Project an ordered tree into `Drawer.Branch` positions and pass selection and accessible toggle
 labels independently. Wrap anchors in the provided canvas so only content moves horizontally.
@@ -1734,22 +1739,29 @@ the reference amount. `ProgressTrack` can show an accessible download or a decor
 comparison next to its text equivalent. `Section separators={false}` groups rows cleanly when card rows
 need no hairline dividers.
 
-`BarChart` displays nonnegative values on a zero baseline. Provide a stable key, label and value
-for each point. Use `null` for a gap, and optional `segments` for stacked bars in top-to-bottom
-order. Colors index the five chart tokens. The caller owns `selectedIndex`, tick formatting and
-accessible descriptions. Multiple charts can share one selection. Taps, horizontal drags and
-accessibility adjustments call `onSelectIndex`. Cancelling a drag restores the previous selection.
-An empty data set or `isEmpty` shows a noninteractive placeholder. With `onPreviewIndex`,
-scrubbing goes to that callback. Cancellation clears the preview and successful release calls
-`onSelectIndex` once. Use this when the final selection persists or drives other content.
+All data-visualization charts live under `packages/ui/src/charts/` and export from
+`@cherrystudio/ui/charts` (also re-exported from `@cherrystudio/ui/components`). Every chart in this
+module is **strictly pure display** — zero gestures, zero animations, direct key-point value labels,
+consistent left Y-axis when shown, and clean empty/edge states.
 
-`LineChart` reads one ordered set of keyed points and one to three series on a shared scale.
-Give it stable keys, a display label, and one value per series at each point. A null breaks just
-that series. Supply increasing `at` timestamps for elapsed-time spacing or omit them for categories.
-The host owns the selected key, formatting and units. The plot previews horizontal movement,
-commits on release, and leaves vertical movement to the transcript.
+- `ChartFrame`: lightweight conclusion-first header wrapper (`title`, `value`, `subtitle`, `legend`).
+- `BarChart`: single, signed zero-baseline, and stacked `segments` vertical bars capped at `24pt`
+  width with peak emphasis and direct value labels (omits redundant Y-axis when values are shown).
+- `LineChart`: one to three series on a shared scale with solid/dashed/dotted strokes, gap breaking
+  at `null`, and global key-point value labels across all series.
+- `AreaChart`: single-series area chart with a 20%→0% vertical gradient fade to zero, gap breaking,
+  and key-point value labels.
+- `DonutChart`: 144pt donut with center total, clockwise proportional arcs, chromatic categorical
+  palette, legend reflow, and read-only `ValueRow` fallback for zero/negative/missing values.
+- `RankingBarChart`: read-only horizontal bars scaled to the largest positive value, with exact
+  right-aligned tabular amounts.
+- `SparklineChart`: inline trend line beside start and end values, centered flat for constant
+  series, stacking below values at large font sizes.
 
-`InteractionCard.Inline` inherits its background and gutters from the message. Its busy state
+Progress rings used by loading/import screens remain in `components/ring-chart` as `RingChart`.
+
+`InteractionCard.Inline` inherits its background and gutters from the message by default. Pass
+`surface="panel"` for an explicitly requested separate background and inset. Its busy state
 indicates unfinished content. The caller decides which controls are ready. Use `AdaptiveGrid`
 for peers or a main view with one supporting detail, and `Accordion` with the inline variant for
 optional details. Only mark a step as connected when the next step follows it.
@@ -1919,7 +1931,7 @@ Use `DisclosurePanel.Title` for a centered toggle. Omit `onToggle` for a static 
 
 `Section.Note` explains a section outside its card. `Section.Fields` groups summaries or prompts while `SheetContent.Fields` uses editor insets in bottom sheets. The `settings` sheet layout coordinates nested scroll and keyboard dismissal. Reserve `Badge.Slot` for alignment when the parent already announces a row marker.
 
-Use `CompactList` for tall collections with small one-line identities. The list, sortable group and item share the same 44-point estimate. `.Preview` supports reviewing changes. `.Row` separates a trailing action while browsing and treats the whole row as one checkbox during selection. `.Warning` expands inline without deciding which entries are actionable. Keep keys, grouping, protected items and mutations with the caller.
+Use `CompactList` for tall collections with compact one- or two-line identities. The list, sortable group and item share the same 60-point estimate. `.Preview` supports reviewing changes. `.Row` supports an optional quiet monospace `identifier` on the second line (middle-truncated alongside `statusLabel`), separates a trailing action onto the second line while browsing so line 1 stays uncluttered, and treats the whole row as one checkbox during selection. `.Warning` shows a compact inline notice with an optional description and trailing action without expanding rows into the list chrome. Keep keys, grouping, protected items and mutations with the caller.
 
 `DirectoryList` renders ordered sections with a shared drag controller and suspends row transitions during drag or reduced motion. `.Catalog` browses non-sticky sections. Use `.Slice` for card boundaries or an organization-wide locked group. The caller supplies membership and allowed moves, never heights or animation parameters.
 

@@ -19,6 +19,7 @@ import { createHttpClient, isHttpError } from '@/backend/services/http';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import {
+  CLOUD_AUTO_MODEL_ID,
   CLOUD_PROVIDER_ID,
   CloudAccessError,
   CloudAccountSchema,
@@ -31,6 +32,7 @@ import {
   CloudAmdStatusSchema,
   CloudBillingMethodsSchema,
   type CloudBillingMethodsState,
+  type CloudModel,
   CloudModelCatalogSchema,
   type CloudPlans,
   CloudPlansSchema,
@@ -38,12 +40,16 @@ import {
   CloudStoreAccountSchema,
   CloudStorePurchaseSchema,
   CloudWebCheckoutSessionSchema,
+  type CloudWechatCreatePurchaseInput,
+  type CloudWechatPurchase,
+  CloudWechatPurchaseSchema,
+  type CloudWechatQuote,
+  CloudWechatQuoteSchema,
   cloudModelUnavailable,
   getActiveCloudEntitlements,
   isCloudAmdModel,
-  isCloudModelListed,
+  isEffectiveEntitlement,
   resolveCloudDefaultModelId,
-  resolveOriginBoundHttpsUrl,
   supportsCloudModelUse,
   type CloudDefaultModelSwitch,
   type CloudDistributionChannel,
@@ -64,7 +70,13 @@ import { readGatewayRequestId } from '@/shared/utils/providerDiagnostics';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { adoptCloudDefaultModel } from './adoptCloudDefaultModel';
+import { clearAutoModelChoicesForIdentity } from './clearAutoModelChoices';
 import { cloudActivationPath, CLOUD_AMD_STATUS_PATH, readCloudActivationEntry } from './cloudAmd';
+import {
+  CloudAutoPolicyController,
+  collectProjectedModels,
+  isSameAutoPolicy,
+} from './CloudAutoPolicyController';
 import { cloudClientSignatureHeaders } from './cloudClientSignature';
 import { createCloudIdempotencyKey, loadCloudDevice, type CloudDevice } from './cloudDevice';
 import {
@@ -90,6 +102,79 @@ const MODEL_RESPONSE_HEADERS_TIMEOUT_MS = 60_000;
 const BILLING_METHODS_PATH = '/api/v1/account/billing/methods';
 const ALIPAY_QUOTE_PATH = '/api/v1/account/billing/alipay/quote';
 const ALIPAY_PURCHASES_PATH = '/api/v1/account/billing/alipay/purchases';
+const WECHAT_QUOTE_PATH = '/api/v1/account/billing/wechat/quote';
+const WECHAT_PURCHASES_PATH = '/api/v1/account/billing/wechat/purchases';
+
+type DomesticBillingPurchaseSummary = Readonly<{
+  status: string;
+}>;
+
+type DomesticBillingChannelConfig<
+  TQuote,
+  TPurchase extends DomesticBillingPurchaseSummary,
+  TCreateInput,
+> = {
+  quotePath: string;
+  purchasesPath: string;
+  sendFlowIdOnQuote: boolean;
+  logMessage: string;
+  quoteOperation: string;
+  purchaseOperation: string;
+  checkoutUnavailableCode: string;
+  planNotPurchasableCode: string;
+  parseQuote: (response: unknown) => TQuote;
+  parsePurchase: (response: unknown) => TPurchase;
+  buildCreateBody: (input: TCreateInput) => Record<string, unknown>;
+};
+
+const DOMESTIC_BILLING_CHANNELS = {
+  alipay: {
+    quotePath: ALIPAY_QUOTE_PATH,
+    purchasesPath: ALIPAY_PURCHASES_PATH,
+    sendFlowIdOnQuote: true,
+    logMessage: 'Alipay checkout failed',
+    quoteOperation: 'alipay.quote',
+    purchaseOperation: 'alipay.purchase',
+    checkoutUnavailableCode: 'ALIPAY_CHECKOUT_UNAVAILABLE',
+    planNotPurchasableCode: 'ALIPAY_PLAN_NOT_PURCHASABLE',
+    parseQuote: (response) => CloudAlipayQuoteSchema.parse(response),
+    parsePurchase: (response) => CloudAlipayPurchaseEnvelopeSchema.parse(response).purchase,
+    buildCreateBody: ({ planId, quoteVersion, offerType, flowId }) => ({
+      plan_id: planId,
+      quote_version: quoteVersion,
+      offer_type: offerType,
+      ...(flowId && { flow_id: flowId.toLowerCase() }),
+    }),
+  } satisfies DomesticBillingChannelConfig<
+    CloudAlipayQuote,
+    CloudAlipayPurchase,
+    CloudAlipayCreatePurchaseInput
+  >,
+  wechat: {
+    quotePath: WECHAT_QUOTE_PATH,
+    purchasesPath: WECHAT_PURCHASES_PATH,
+    sendFlowIdOnQuote: false,
+    logMessage: 'WeChat Pay checkout failed',
+    quoteOperation: 'wechat.quote',
+    purchaseOperation: 'wechat.purchase',
+    checkoutUnavailableCode: 'WECHAT_CHECKOUT_UNAVAILABLE',
+    planNotPurchasableCode: 'WECHAT_PLAN_NOT_PURCHASABLE',
+    parseQuote: (response) => CloudWechatQuoteSchema.parse(response),
+    parsePurchase: (response) => CloudWechatPurchaseSchema.parse(response),
+    buildCreateBody: ({ planId, revision, amountFen, quoteVersion, offerType, agreementUrl }) => ({
+      plan_id: planId,
+      revision,
+      amount_fen: amountFen,
+      quote_version: quoteVersion,
+      offer_type: offerType,
+      agreement_url: agreementUrl,
+    }),
+  } satisfies DomesticBillingChannelConfig<
+    CloudWechatQuote,
+    CloudWechatPurchase,
+    CloudWechatCreatePurchaseInput
+  >,
+};
 const BILLING_METHODS_STALE_MS = 30_000;
 const ACCOUNT_PATH = '/api/v1/account';
 const WEB_ACCOUNT_CONFIG_PATH = '/api/v1/web-account/config';
@@ -115,17 +200,6 @@ const CloudServiceConfigSchema = z.object({
 });
 type CloudServiceConfig = z.infer<typeof CloudServiceConfigSchema>;
 
-function bindPlansSubscriptionPageUrl(
-  plans: CloudPlans,
-  apiOrigin: string | undefined,
-): CloudPlans {
-  if (plans.subscription_page_url === undefined) return plans;
-  const boundUrl = resolveOriginBoundHttpsUrl(plans.subscription_page_url, apiOrigin);
-  if (boundUrl) return { ...plans, subscription_page_url: boundUrl };
-  const { subscription_page_url: _untrusted, ...rest } = plans;
-  return rest;
-}
-
 @Injectable('CloudRuntime')
 @ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
@@ -140,9 +214,11 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private version = '';
   private distributionChannel: CloudDistributionChannel | null = null;
   private identityKey: string | null = null;
+  private gatewayCooldown: { until: number; code: string } | undefined;
   private pendingDefaultAdoption = false;
   private pendingPlanActivationAdoption = false;
   private hadActivePaidEntitlement: boolean | undefined;
+  private hadFreeAutoPolicy = false;
   private lifetime = new AbortController();
   private session: CloudSession | undefined;
   private device: Promise<CloudDevice> | undefined;
@@ -165,6 +241,29 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private stopped = false;
   private projectedCatalog: string | undefined;
   private writingCatalog = false;
+  private readonly autoPolicy = new CloudAutoPolicyController({
+    getState: () => this.snapshot,
+    publish: (next) => this.publish(next),
+    isActive: () => this.started && !this.stopped,
+    isSignedIn: () => Boolean(this.identityKey),
+    getGuestOrigin: () => this.guestOrigin,
+    getLifetimeSignal: () => this.lifetime.signal,
+    getSignedSession: async (signal) => {
+      const identity = this.source?.getIdentity();
+      if (!this.source || !identity || !this.configuration) return undefined;
+      return this.getSession(this.source, identity, this.configuration.apiOrigin, signal);
+    },
+    resolveGuestOrigin: async (signal) =>
+      this.guestOrigin ??
+      CloudServiceConfigSchema.safeParse({
+        apiOrigin: await this.source?.getGuestCatalogOrigin?.(signal),
+      }).data?.apiOrigin,
+    projectModels: (visible, signal, origin, hidden) =>
+      this.project(visible, signal, origin, hidden),
+    clearStickiness: (identityKey, signal) => this.clearAutoStickiness(identityKey, signal),
+    reportSessionIssue: (error) => this.reportSessionIssue(error),
+    adoptPendingDefault: (signal) => this.adoptPendingCloudDefault(signal),
+  });
 
   constructor(
     private readonly db: DbService,
@@ -239,9 +338,12 @@ export class CloudRuntime extends BaseService implements CloudModule {
         .withContext('CloudRuntime')
         .error('Cloud services are not configured correctly');
     this.identityKey = key;
+    this.autoPolicy.resetIdentity(identity ?? undefined);
+    this.gatewayCooldown = undefined;
     this.pendingDefaultAdoption = Boolean(identity?.justSignedIn);
     this.pendingPlanActivationAdoption = false;
     this.hadActivePaidEntitlement = undefined;
+    this.hadFreeAutoPolicy = false;
     this.pendingBillingRefresh = Boolean(
       identity?.justSignedIn || this.distributionChannel === 'production-google-play',
     );
@@ -345,9 +447,22 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return enabled;
   }
 
+  getAutoIdentityKey(): string {
+    return this.autoPolicy.getIdentityKey();
+  }
+
+  getAutoModelEpoch(): number {
+    return this.autoPolicy.getEpoch();
+  }
+
   readonly refresh: CloudModule['refresh'] = (mode = 'manual') => {
     if (mode === 'manual') return this.refreshState('manual');
     if (!this.identityKey) {
+      if (mode === 'if-stale' && !this.needsModelRefresh()) {
+        return this.autoPolicy.needsRefresh()
+          ? this.refreshAutoPolicy('if-stale')
+          : Promise.resolve();
+      }
       return mode === 'if-stale' && this.needsModelRefresh()
         ? this.refreshState('background')
         : Promise.resolve();
@@ -357,9 +472,14 @@ export class CloudRuntime extends BaseService implements CloudModule {
       this.refreshedQuotaRevision === this.quotaRevision &&
       !this.needsModelRefresh()
     )
-      return Promise.resolve();
+      return this.autoPolicy.needsRefresh()
+        ? this.refreshAutoPolicy('if-stale')
+        : Promise.resolve();
     return this.refreshState('background');
   };
+
+  readonly refreshAutoPolicy = (mode: CloudRefreshMode = 'manual'): Promise<void> =>
+    this.autoPolicy.refresh(mode);
 
   readonly refreshProvider = async (): Promise<void> => {
     if (!this.started || this.stopped) return;
@@ -478,19 +598,63 @@ export class CloudRuntime extends BaseService implements CloudModule {
   }
 
   async getAlipayQuote(planId: string, flowId?: string): Promise<CloudAlipayQuote> {
+    return this.getDomesticQuote(DOMESTIC_BILLING_CHANNELS.alipay, planId, flowId);
+  }
+
+  async createAlipayPurchase(input: CloudAlipayCreatePurchaseInput): Promise<CloudAlipayPurchase> {
+    return this.createDomesticPurchase(DOMESTIC_BILLING_CHANNELS.alipay, input);
+  }
+
+  async getAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.alipay, purchaseId);
+  }
+
+  async checkAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.alipay, purchaseId, 'check');
+  }
+
+  async refreshAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.alipay, purchaseId, 'refresh');
+  }
+
+  async cancelAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.alipay, purchaseId, 'cancel');
+  }
+
+  async getWechatQuote(planId: string, flowId?: string): Promise<CloudWechatQuote> {
+    return this.getDomesticQuote(DOMESTIC_BILLING_CHANNELS.wechat, planId, flowId);
+  }
+
+  async createWechatPurchase(input: CloudWechatCreatePurchaseInput): Promise<CloudWechatPurchase> {
+    return this.createDomesticPurchase(DOMESTIC_BILLING_CHANNELS.wechat, input);
+  }
+
+  async getWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId);
+  }
+
+  async checkWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'check');
+  }
+
+  private getDomesticQuote<TQuote, TPurchase extends DomesticBillingPurchaseSummary, TCreateInput>(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase, TCreateInput>,
+    planId: string,
+    flowId?: string,
+  ): Promise<TQuote> {
     const query = new URLSearchParams({ plan_id: planId });
-    if (flowId) query.set('flow_id', flowId.toLowerCase());
-    return this.requestAlipay(async (session) => {
-      const response = await session.get(`${ALIPAY_QUOTE_PATH}?${query}`, {
-        logPath: ALIPAY_QUOTE_PATH,
+    if (channel.sendFlowIdOnQuote && flowId) query.set('flow_id', flowId.toLowerCase());
+    return this.requestDomestic(channel, async (session) => {
+      const response = await session.get(`${channel.quotePath}?${query}`, {
+        logPath: channel.quotePath,
       });
       try {
-        return { value: CloudAlipayQuoteSchema.parse(response) };
+        return { value: channel.parseQuote(response) };
       } catch (error) {
         if (error instanceof z.ZodError) {
-          cloudRuntimeLogger.warn('Alipay checkout failed', {
+          cloudRuntimeLogger.warn(channel.logMessage, {
             serviceName: 'CloudRuntime',
-            operation: 'alipay.quote',
+            operation: channel.quoteOperation,
             phase: 'parse_response',
             reasonCode: 'invalid_response_schema',
           });
@@ -500,68 +664,57 @@ export class CloudRuntime extends BaseService implements CloudModule {
     });
   }
 
-  async createAlipayPurchase({
-    planId,
-    quoteVersion,
-    offerType,
-    flowId,
-  }: CloudAlipayCreatePurchaseInput): Promise<CloudAlipayPurchase> {
-    return this.requestAlipayPurchase((session) =>
-      session.postJson(
-        ALIPAY_PURCHASES_PATH,
-        {
-          plan_id: planId,
-          quote_version: quoteVersion,
-          offer_type: offerType,
-          ...(flowId && { flow_id: flowId.toLowerCase() }),
-        },
-        { logPath: ALIPAY_PURCHASES_PATH },
-      ),
+  private createDomesticPurchase<
+    TQuote,
+    TPurchase extends DomesticBillingPurchaseSummary,
+    TCreateInput,
+  >(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase, TCreateInput>,
+    input: TCreateInput,
+  ): Promise<TPurchase> {
+    return this.requestDomesticPurchase(channel, (session) =>
+      session.postJson(channel.purchasesPath, channel.buildCreateBody(input), {
+        logPath: channel.purchasesPath,
+      }),
     );
   }
 
-  async getAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
-    return this.alipayPurchaseRequest(purchaseId);
-  }
-
-  async checkAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
-    return this.alipayPurchaseRequest(purchaseId, 'check');
-  }
-
-  async refreshAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
-    return this.alipayPurchaseRequest(purchaseId, 'refresh');
-  }
-
-  async cancelAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
-    return this.alipayPurchaseRequest(purchaseId, 'cancel');
-  }
-
-  private alipayPurchaseRequest(
+  private domesticPurchaseRequest<
+    TQuote,
+    TPurchase extends DomesticBillingPurchaseSummary,
+    TCreateInput,
+  >(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase, TCreateInput>,
     purchaseId: string,
     action?: 'check' | 'refresh' | 'cancel',
-  ): Promise<CloudAlipayPurchase> {
-    const path = `${ALIPAY_PURCHASES_PATH}/${encodeURIComponent(purchaseId)}`;
-    const logPath = `${ALIPAY_PURCHASES_PATH}/[purchase-id]`;
-    return this.requestAlipayPurchase((session) =>
+  ): Promise<TPurchase> {
+    const path = `${channel.purchasesPath}/${encodeURIComponent(purchaseId)}`;
+    const logPath = `${channel.purchasesPath}/[purchase-id]`;
+    return this.requestDomesticPurchase(channel, (session) =>
       action
         ? session.postEmpty(`${path}/${action}`, { logPath: `${logPath}/${action}` })
         : session.get(path, { logPath }),
     );
   }
 
-  private requestAlipayPurchase(
+  private requestDomesticPurchase<
+    TQuote,
+    TPurchase extends DomesticBillingPurchaseSummary,
+    TCreateInput,
+  >(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase, TCreateInput>,
     request: (session: CloudSession) => Promise<unknown>,
-  ): Promise<CloudAlipayPurchase> {
-    return this.requestAlipay(async (session) => {
+  ): Promise<TPurchase> {
+    return this.requestDomestic(channel, async (session) => {
       const response = await request(session);
       try {
-        const { purchase } = CloudAlipayPurchaseEnvelopeSchema.parse(response);
+        const purchase = channel.parsePurchase(response);
         return { value: purchase, purchase };
       } catch (error) {
         if (error instanceof z.ZodError) {
-          cloudRuntimeLogger.warn('Alipay checkout failed', {
+          cloudRuntimeLogger.warn(channel.logMessage, {
             serviceName: 'CloudRuntime',
-            operation: 'alipay.purchase',
+            operation: channel.purchaseOperation,
             phase: 'parse_response',
             reasonCode: 'invalid_response_schema',
           });
@@ -571,8 +724,14 @@ export class CloudRuntime extends BaseService implements CloudModule {
     });
   }
 
-  private async requestAlipay<T>(
-    request: (session: CloudSession) => Promise<{ value: T; purchase?: CloudAlipayPurchase }>,
+  private async requestDomestic<
+    T,
+    TQuote,
+    TPurchase extends DomesticBillingPurchaseSummary,
+    TCreateInput,
+  >(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase, TCreateInput>,
+    request: (session: CloudSession) => Promise<{ value: T; purchase?: TPurchase }>,
   ): Promise<T> {
     const signal = this.lifetime.signal;
     try {
@@ -593,10 +752,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
         if (status === 401) this.reportBillingError(error);
         else if (
           status === 404 &&
-          (code === 'ALIPAY_CHECKOUT_UNAVAILABLE' || code === 'PAYMENT_METHOD_UNAVAILABLE')
+          (code === channel.checkoutUnavailableCode || code === 'PAYMENT_METHOD_UNAVAILABLE')
         ) {
           void this.refreshBillingMethods('manual').catch(() => {});
-        } else if (status === 404 && code === 'ALIPAY_PLAN_NOT_PURCHASABLE') {
+        } else if (status === 404 && code === channel.planNotPurchasableCode) {
           void this.refresh('manual').catch(() => {});
         }
       }
@@ -679,6 +838,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
         isRefreshing: this.snapshot.isRefreshing,
       });
     let resolvedPlans: CloudPlans | null = this.snapshot.plans;
+    let resolvedOrigin: string | undefined = this.snapshot.apiOrigin;
     try {
       if (this.guestRetryUntil > Date.now())
         throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
@@ -687,6 +847,14 @@ export class CloudRuntime extends BaseService implements CloudModule {
       const config = CloudServiceConfigSchema.safeParse({ apiOrigin });
       if (!config.success) throw new CloudAccessError('unavailable');
       const origin = config.data.apiOrigin;
+      resolvedOrigin = origin;
+      if (this.snapshot.apiOrigin !== origin) {
+        this.publish({
+          ...this.snapshot,
+          apiOrigin: origin,
+          guestCatalog: this.snapshot.guestCatalog === 'ready' ? 'ready' : 'loading',
+        });
+      }
       const path = MODEL_CATALOG_PATH;
       let headers: Record<string, string> | undefined;
       try {
@@ -728,26 +896,27 @@ export class CloudRuntime extends BaseService implements CloudModule {
         plansResult.status === 'fulfilled'
           ? CloudPublicPlansSchema.safeParse(plansResult.value.data)
           : undefined;
-      resolvedPlans = parsedPlans?.success
-        ? bindPlansSubscriptionPageUrl(parsedPlans.data, origin)
-        : this.snapshot.plans;
+      resolvedPlans = parsedPlans?.success ? parsedPlans.data : this.snapshot.plans;
       if (catalogResult.status === 'rejected') throw catalogResult.reason;
       const { data: models } = CloudModelCatalogSchema.parse(catalogResult.value.data);
       const next: CloudState = {
         ...this.emptyState(),
+        apiOrigin: origin,
         guestCatalog: 'ready',
         models,
         plans: resolvedPlans,
+        ...(this.snapshot.autoPolicy !== undefined ? { autoPolicy: this.snapshot.autoPolicy } : {}),
       };
-      await this.project(
-        models.filter((model) => isCloudModelListed(next, model.id)),
-        signal,
-        origin,
-      );
+      const projected = collectProjectedModels(next, false);
+      await this.project(projected.visible, signal, origin, projected.hidden);
       signal.throwIfAborted();
       this.guestOrigin = origin;
       this.modelRefreshedAt = Date.now();
-      this.publish(next);
+      this.publish({
+        ...next,
+        ...(this.snapshot.autoPolicy !== undefined ? { autoPolicy: this.snapshot.autoPolicy } : {}),
+      });
+      void this.refreshAutoPolicy('if-stale').catch(() => {});
     } catch (error) {
       signal.throwIfAborted();
       const http429 = isHttpError(error) && error.status === 429;
@@ -762,7 +931,13 @@ export class CloudRuntime extends BaseService implements CloudModule {
       }
       this.guestOrigin = undefined;
       this.modelRefreshedAt = 0;
-      this.publish({ ...this.emptyState(), guestCatalog: 'error', plans: resolvedPlans });
+      this.autoPolicy.invalidate();
+      this.publish({
+        ...this.emptyState(),
+        ...(resolvedOrigin ? { apiOrigin: resolvedOrigin } : {}),
+        guestCatalog: 'error',
+        plans: resolvedPlans,
+      });
       await this.project([], signal);
       throw error;
     }
@@ -817,6 +992,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
   };
 
   private async loadAmd(signal: AbortSignal): Promise<void> {
+    const previouslyActivated =
+      this.snapshot.amd?.phase === 'ready' && this.snapshot.amd.status.activated;
     if (!this.snapshot.amd || this.snapshot.amd.phase === 'error')
       this.publish({ ...this.snapshot, amd: { phase: 'loading' } });
     try {
@@ -827,12 +1004,113 @@ export class CloudRuntime extends BaseService implements CloudModule {
       const status = CloudAmdStatusSchema.parse(await session.get(CLOUD_AMD_STATUS_PATH));
       signal.throwIfAborted();
       this.publish({ ...this.snapshot, amd: { phase: 'ready', status } });
+      if (status.activated !== previouslyActivated) {
+        this.autoPolicy.invalidate();
+        void this.refreshAutoPolicy('manual').catch(() => {});
+      }
     } catch (error) {
       if (signal.aborted) return;
       this.reportSessionIssue(error);
       const unsupported = isHttpError(error) && error.status === 404;
       this.publish({ ...this.snapshot, amd: { phase: unsupported ? 'unsupported' : 'error' } });
     }
+  }
+
+  private clearAutoStickiness(identityKey: string, signal: AbortSignal): Promise<void> {
+    const assertWritable = () => {
+      signal.throwIfAborted();
+      storageMutationGate.assertWritable();
+    };
+    const work = this.projection
+      .catch(() => {})
+      .then(async () => {
+        signal.throwIfAborted();
+        while (storageMutationGate.isFrozen) await storageMutationGate.waitUntilWritable(signal);
+        signal.throwIfAborted();
+        this.writingCatalog = true;
+        try {
+          await this.db.withWriteTx((tx) =>
+            clearAutoModelChoicesForIdentity(tx, identityKey, assertWritable),
+          );
+        } finally {
+          this.writingCatalog = false;
+        }
+      });
+    this.projection = work.then(
+      () => {},
+      () => {},
+    );
+    return work;
+  }
+
+  private buildFreeModelIds(models: readonly CloudModel[]): Set<UniqueModelId> {
+    const freeModelIds = new Set(
+      models
+        .filter((model) => model.is_free)
+        .map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
+    );
+    if (
+      this.hadFreeAutoPolicy ||
+      (this.snapshot.autoPolicy?.enabled && this.snapshot.autoPolicy.auto_model.is_free)
+    ) {
+      freeModelIds.add(createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID));
+    }
+    return freeModelIds;
+  }
+
+  private async adoptPendingCloudDefault(signal: AbortSignal): Promise<void> {
+    if (!this.identityKey || this.snapshot.phase !== 'ready') return;
+    const shouldAdoptActivation = this.pendingPlanActivationAdoption;
+    const shouldAdoptSignIn = this.pendingDefaultAdoption;
+    if (!shouldAdoptSignIn && !shouldAdoptActivation) return;
+
+    const state = this.snapshot;
+    const adoptionTime = Date.now();
+    const defaultModelId = resolveCloudDefaultModelId(state, adoptionTime);
+    const projected = collectProjectedModels(state, true);
+    const defaultModel = defaultModelId
+      ? (projected.visible.find((model) => model.id === defaultModelId) ??
+        state.models.find((model) => model.id === defaultModelId))
+      : undefined;
+
+    if (shouldAdoptSignIn) {
+      this.pendingDefaultAdoption = false;
+    }
+    if (shouldAdoptActivation) {
+      if (defaultModel && !defaultModel.is_free) {
+        const switched = await this.adoptPaidActivationDefault(
+          state.models,
+          defaultModel.id,
+          defaultModel.display_name ?? defaultModel.id,
+          signal,
+        );
+        if (switched && !signal.aborted) this.defaultModelSwitches.fire(switched);
+      }
+      return;
+    }
+    if (defaultModel) {
+      const hasPaidEntitlement = getActiveCloudEntitlements(state, adoptionTime).length > 0;
+      const freeModelIds =
+        hasPaidEntitlement && !defaultModel.is_free
+          ? this.buildFreeModelIds(state.models)
+          : undefined;
+      await this.adoptDefaultModel(defaultModel.id, signal, freeModelIds);
+      signal.throwIfAborted();
+    }
+  }
+
+  private async adoptPaidActivationDefault(
+    models: readonly CloudModel[],
+    modelId: string,
+    modelName: string,
+    signal: AbortSignal,
+  ): Promise<CloudDefaultModelSwitch | undefined> {
+    this.pendingPlanActivationAdoption = false;
+    const freeModelIds = this.buildFreeModelIds(models);
+    this.hadFreeAutoPolicy = false;
+    const adopted = await this.adoptDefaultModel(modelId, signal, freeModelIds);
+    signal.throwIfAborted();
+    return adopted ? { modelId, modelName } : undefined;
   }
 
   private reportSessionIssue(error: unknown) {
@@ -953,18 +1231,20 @@ export class CloudRuntime extends BaseService implements CloudModule {
     if (!configuration) throw new CloudAccessError('unavailable');
     const session = await this.getSession(this.source, identity, configuration.apiOrigin, signal);
     const quotaRevision = this.quotaRevision;
-    const [accountRead, catalogRead] = await Promise.allSettled([
-      session.get(ACCOUNT_PATH),
-      session.get(MODEL_CATALOG_PATH),
-    ]);
+    const policySeqBeforeLoad = this.autoPolicy.captureSeq();
+    const shouldFetchPolicy = mode !== 'admission' || this.autoPolicy.needsRefresh();
+    const policyMode: CloudRefreshMode = mode === 'admission' ? 'if-stale' : 'background';
+    const accountPromise = session.get(ACCOUNT_PATH);
+    const catalogPromise = session.get(MODEL_CATALOG_PATH);
+    if (shouldFetchPolicy) void this.refreshAutoPolicy(policyMode).catch(() => {});
+    const [accountRead, catalogRead] = await Promise.allSettled([accountPromise, catalogPromise]);
     signal.throwIfAborted();
     if (catalogRead.status === 'rejected') {
-      if (
+      const accountUnauthorized =
         accountRead.status === 'rejected' &&
         isHttpError(accountRead.reason) &&
-        accountRead.reason.status === 401
-      )
-        throw accountRead.reason;
+        accountRead.reason.status === 401;
+      if (accountUnauthorized) throw accountRead.reason;
       throw catalogRead.reason;
     }
     const { data: models } = CloudModelCatalogSchema.parse(catalogRead.value);
@@ -978,77 +1258,94 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const account = CloudAccountSchema.parse(accountRead.value);
     if (account.account.id !== identity.profileId) throw new CloudAccessError('unavailable');
     const checkedAt = Date.now();
-    const next: CloudState = {
+    // Keep the previous effective set as observed, since recomputing it at checkedAt
+    // would miss a time-based expiry with an otherwise unchanged account payload.
+    const entitlements = JSON.stringify(
+      account.entitlements
+        .filter((entry) => isEffectiveEntitlement(entry, checkedAt))
+        .map((entry) =>
+          JSON.stringify([entry.plan_id, entry.status, entry.is_free, [...entry.model_ids].sort()]),
+        )
+        .sort(),
+    );
+    this.autoPolicy.handleEntitlementsLoaded(entitlements, policySeqBeforeLoad);
+    const buildNextState = (autoPolicy: CloudState['autoPolicy']): CloudState => ({
       phase: 'ready',
       isRefreshing: false,
       account,
       apiOrigin: configuration.apiOrigin,
       plans: this.snapshot.plans,
       models,
-    };
-    const entitledModels = models.filter((model) => isCloudModelListed(next, model.id));
-    await this.project(entitledModels, signal);
+      ...(autoPolicy !== undefined ? { autoPolicy } : {}),
+    });
+    let projectedPolicy = this.snapshot.autoPolicy;
+    let next = buildNextState(projectedPolicy);
+    let projected = collectProjectedModels(next, true);
+    const initialHasPaidEntitlement = getActiveCloudEntitlements(next, checkedAt).length > 0;
+    if (!initialHasPaidEntitlement) {
+      this.hadFreeAutoPolicy = Boolean(
+        this.snapshot.autoPolicy?.enabled && this.snapshot.autoPolicy.auto_model.is_free,
+      );
+    }
+    const shouldEnableProvider =
+      initialHasPaidEntitlement &&
+      (this.hadActivePaidEntitlement === false || this.pendingDefaultAdoption);
+    await this.project(
+      projected.visible,
+      signal,
+      configuration.apiOrigin,
+      projected.hidden,
+      shouldEnableProvider,
+    );
     signal.throwIfAborted();
+    while (!isSameAutoPolicy(projectedPolicy, this.snapshot.autoPolicy)) {
+      projectedPolicy = this.snapshot.autoPolicy;
+      next = buildNextState(projectedPolicy);
+      projected = collectProjectedModels(next, true);
+      await this.project(projected.visible, signal, configuration.apiOrigin, projected.hidden);
+      signal.throwIfAborted();
+    }
     const adoptionTime = Date.now();
     const hasActivePaidEntitlement = getActiveCloudEntitlements(next, adoptionTime).length > 0;
     if (!hasActivePaidEntitlement) {
       this.pendingPlanActivationAdoption = false;
+      this.hadFreeAutoPolicy = Boolean(
+        this.snapshot.autoPolicy?.enabled && this.snapshot.autoPolicy.auto_model.is_free,
+      );
     } else if (this.hadActivePaidEntitlement === false) {
       this.pendingPlanActivationAdoption = true;
-    }
-    let switchedModel: CloudDefaultModelSwitch | undefined;
-    const shouldAdoptActivation = this.pendingPlanActivationAdoption;
-    const shouldAdoptSignIn = this.pendingDefaultAdoption;
-    if (shouldAdoptSignIn || shouldAdoptActivation) {
-      if (shouldAdoptSignIn) this.pendingDefaultAdoption = false;
-      const defaultModelId = resolveCloudDefaultModelId(next, adoptionTime);
-      const defaultModel = defaultModelId
-        ? models.find((model) => model.id === defaultModelId)
-        : undefined;
-      if (shouldAdoptActivation) {
-        if (defaultModel && !defaultModel.is_free) {
-          this.pendingPlanActivationAdoption = false;
-          const freeModelIds = new Set(
-            models
-              .filter((model) => model.is_free)
-              .map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
-          );
-          const adopted = await this.adoptDefaultModel(defaultModel.id, signal, freeModelIds);
-          signal.throwIfAborted();
-          if (adopted) {
-            switchedModel = {
-              modelId: defaultModel.id,
-              modelName: defaultModel.display_name ?? defaultModel.id,
-            };
-          }
-        }
-      } else if (defaultModel) {
-        await this.adoptDefaultModel(defaultModel.id, signal);
-        signal.throwIfAborted();
-      }
     }
     this.hadActivePaidEntitlement = hasActivePaidEntitlement;
     this.modelRefreshedAt = checkedAt;
     this.refreshedQuotaRevision = quotaRevision;
     this.publish({
       ...next,
+      ...(this.snapshot.autoPolicy !== undefined ? { autoPolicy: this.snapshot.autoPolicy } : {}),
       plans: this.snapshot.plans,
       amd: this.snapshot.amd,
       distributionChannel: this.snapshot.distributionChannel,
       accountClosure: this.snapshot.accountClosure,
       billing: this.snapshot.billing,
     });
-    if (switchedModel && !signal.aborted) this.defaultModelSwitches.fire(switchedModel);
+    const pendingPolicy = this.autoPolicy.pendingRefresh;
+    if (pendingPolicy && (this.pendingDefaultAdoption || this.pendingPlanActivationAdoption)) {
+      void pendingPolicy
+        .catch(() => {})
+        .then(() => {
+          if (!signal.aborted) void this.adoptPendingCloudDefault(signal).catch(() => {});
+        });
+    } else {
+      await this.adoptPendingCloudDefault(signal);
+    }
   }
 
   /** Plan descriptions and sidebar metadata can load after account and model admission. */
   private refreshPlans(session: CloudSession, signal: AbortSignal): void {
     if (this.loadingPlans) return;
-    const apiOrigin = this.configuration?.apiOrigin;
     const attempt = session
       .get('/api/v1/account/plans')
       .then((data) => {
-        const plans = bindPlansSubscriptionPageUrl(CloudPlansSchema.parse(data), apiOrigin);
+        const plans = CloudPlansSchema.parse(data);
         signal.throwIfAborted();
         this.publish({ ...this.snapshot, plans });
       })
@@ -1075,8 +1372,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
         throw new CloudAccessError('signed_out');
       if (!identityKey && this.guestRetryUntil > Date.now())
         throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
+      if (identityKey && this.gatewayCooldown && this.gatewayCooldown.until > Date.now())
+        throw new CloudGatewayRequestError(429, this.gatewayCooldown.code);
       if ((this.modelRetryUntil.get(modelId) ?? 0) > Date.now())
-        throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
+        throw new CloudGatewayRequestError(429, 'RATE_LIMITED', undefined, undefined, true);
       if (this.needsModelRefresh()) {
         try {
           // Sending revalidates account/model admission without refreshing badge metadata.
@@ -1255,16 +1554,17 @@ export class CloudRuntime extends BaseService implements CloudModule {
         .clone()
         .json()
         .catch(() => undefined);
-      const code = readCloudGatewayCode(payload);
+      const code = readCloudGatewayCode(payload, response.headers.get('Cherry-Error-Code'));
       signal.throwIfAborted();
       if (attempt === 0 && session?.recoverRequest(response.status, code, authorization)) {
         await response.body?.cancel().catch(() => {});
         continue;
       }
       const { status } = response;
+      const isUpstream429 = status === 429 && !code && payload !== undefined;
       if (status === 429 && code !== 'QUOTA_EXHAUSTED') {
         const retryAfter = response.headers.get('retry-after');
-        if (session)
+        if (isUpstream429)
           this.modelRetryUntil.set(
             modelId,
             Math.max(
@@ -1272,7 +1572,11 @@ export class CloudRuntime extends BaseService implements CloudModule {
               cloudRetryDeadline(retryAfter, Date.now()),
             ),
           );
-        else this.rememberGuestRateLimit(retryAfter);
+        else if (session) {
+          const until = cloudRetryDeadline(retryAfter, Date.now());
+          if (!this.gatewayCooldown || until >= this.gatewayCooldown.until)
+            this.gatewayCooldown = { until, code: code ?? 'RATE_LIMITED' };
+        } else this.rememberGuestRateLimit(retryAfter);
       }
       if (session && code === 'QUOTA_EXHAUSTED') {
         void this.refreshState('background').catch(() => {});
@@ -1292,8 +1596,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
         code === 'AMD_CREDENTIAL_INVALID' ||
         code === 'AMD_ACTIVATION_REQUIRED' ||
         code === 'AMD_ACCESS_DENIED'
-      )
+      ) {
+        this.autoPolicy.invalidate();
         void this.refreshState('admission').catch(() => {});
+      }
       if (!code && status !== 429 && (session || status !== 401)) return response;
       await response.body?.cancel().catch(() => {});
       const failureCode =
@@ -1302,7 +1608,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
         status,
         failureCode,
         readGatewayRequestId(response.headers),
-        !code && status === 429 ? readCloudUpstreamErrorBody(payload) : undefined,
+        isUpstream429 ? readCloudUpstreamErrorBody(payload) : undefined,
+        isUpstream429,
       );
     }
   }
@@ -1311,8 +1618,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
     models: CloudState['models'],
     signal: AbortSignal,
     origin = this.configuration?.apiOrigin ?? null,
+    hiddenModels: CloudState['models'] = [],
+    enableProvider = false,
   ): Promise<void> {
-    const catalog = JSON.stringify([origin, models]);
+    const catalog = JSON.stringify([origin, models, hiddenModels]);
     const assertWritable = () => {
       signal.throwIfAborted();
       storageMutationGate.assertWritable();
@@ -1321,13 +1630,15 @@ export class CloudRuntime extends BaseService implements CloudModule {
       .catch(() => {})
       .then(async () => {
         signal.throwIfAborted();
-        if (this.projectedCatalog === catalog) return;
+        if (!enableProvider && this.projectedCatalog === catalog) return;
         while (storageMutationGate.isFrozen) await storageMutationGate.waitUntilWritable(signal);
         signal.throwIfAborted();
         this.writingCatalog = true;
         try {
           const ids = await this.db.withWriteTx((tx) =>
-            projectCloudModels(tx, origin, models, assertWritable),
+            hiddenModels.length > 0 || enableProvider
+              ? projectCloudModels(tx, origin, models, assertWritable, hiddenModels, enableProvider)
+              : projectCloudModels(tx, origin, models, assertWritable),
           );
           signal.throwIfAborted();
           this.projectedCatalog = catalog;
@@ -1402,17 +1713,22 @@ export class CloudRuntime extends BaseService implements CloudModule {
 
   protected override async onStop(): Promise<void> {
     this.stopped = true;
+    this.gatewayCooldown = undefined;
+    this.modelRetryUntil.clear();
     this.lifetime.abort();
     this.session = undefined;
     this.pendingBillingRefresh = false;
+    this.hadFreeAutoPolicy = false;
     this.legacyReentered = false;
     this.billingRefreshedAt = 0;
+    const pendingAutoPolicy = this.autoPolicy.stop();
     this.publish(EMPTY);
     await Promise.allSettled([
       this.refreshing,
       this.loadingPlans,
       this.loadingBillingMethods,
       this.loadingAmd,
+      pendingAutoPolicy,
       this.projection,
     ]);
   }

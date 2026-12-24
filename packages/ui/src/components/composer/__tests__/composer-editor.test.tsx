@@ -1,39 +1,73 @@
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Platform, TextInput, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ComposerEditor, ComposerEditorAccessories } from '../components/composer-editor';
+import { duration, easing } from '../../../motion';
+import {
+  ComposerEditor,
+  ComposerEditorAccessories,
+  ComposerEditorSecondary,
+} from '../components/composer-editor';
 import type { useComposerExpansion } from '../components/composer-expansion';
 
-const mockTiming = jest.fn((target: number, _motion: object) => target);
+const mockReactions: (() => void)[] = [];
+const mockTransitions: {
+  complete?: (finished: boolean) => void;
+  config?: unknown;
+  target: number;
+}[] = [];
+const mockTiming = jest.fn(
+  (target: number, config: unknown, complete?: (finished: boolean) => void) => {
+    mockTransitions.push({ target, config, complete });
+    return target;
+  },
+);
 let mockExpansion: ReturnType<typeof useComposerExpansion> = null;
 
 jest.mock('@cherrystudio/app-icons/icons/maximize-2', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/minimize-2', () => () => null);
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
+}));
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual<typeof import('react')>('react');
-  const { View } = jest.requireActual('react-native');
+  const { View: MockView } = jest.requireActual('react-native');
   return {
     __esModule: true,
-    default: { View },
-    Easing: { bezier: () => 'settle' },
+    default: { View: MockView },
+    Easing: { bezier: () => 'sheet' },
     Extrapolation: { CLAMP: 'clamp' },
     ReduceMotion: { System: 'system' },
-    interpolate: (value: number, _input: number[], [from, to]: [number, number]) =>
-      from + (to - from) * value,
+    interpolate: (value: number, [inStart, inEnd]: number[], [outStart, outEnd]: number[]) => {
+      const ratio =
+        inEnd === inStart ? 0 : Math.min(1, Math.max(0, (value - inStart) / (inEnd - inStart)));
+      return outStart + (outEnd - outStart) * ratio;
+    },
     useDerivedValue: (read: () => unknown) => ({ get: read }),
-    useAnimatedReaction: jest.fn(),
+    useAnimatedReaction: <T,>(prepare: () => T, react: (value: T, previous: T | null) => void) => {
+      const index = React.useRef<number | undefined>(undefined);
+      const previous = React.useRef<T | null>(null);
+      if (index.current === undefined) index.current = mockReactions.length;
+      const evaluate = () => {
+        const next = prepare();
+        react(next, previous.current);
+        previous.current = next;
+      };
+      mockReactions[index.current] = evaluate;
+      evaluate();
+    },
     useAnimatedStyle: (read: () => object) => ({ read }),
-    useSharedValue: (initial: number) => {
+    useSharedValue: (initial: unknown) => {
       const cell = React.useRef(initial);
       return {
         get: () => cell.current,
-        set: (next: number) => {
-          cell.current = next;
+        set: (next: unknown) => {
+          cell.current = typeof next === 'function' ? next(cell.current) : next;
         },
       };
     },
-    withTiming: (target: number, motion: object) => mockTiming(target, motion),
+    withTiming: (target: number, motion: object, complete?: (finished: boolean) => void) =>
+      mockTiming(target, motion, complete),
   };
 });
 
@@ -41,6 +75,12 @@ jest.mock('../components/composer-expansion', () => ({
   composerExpansionAccessorySlot: 40,
   useComposerExpansion: () => mockExpansion,
 }));
+
+function runReactions() {
+  act(() => {
+    for (const run of mockReactions) run?.();
+  });
+}
 
 describe('Composer.Editor', () => {
   let renderer: ReactTestRenderer;
@@ -53,22 +93,66 @@ describe('Composer.Editor', () => {
       expandLabel="Expand"
       field={<TextInput />}
       restingTrailingActionCount={restingTrailingActionCount}
-    />
+    >
+      <ComposerEditorSecondary>
+        <View testID="secondary-tools" />
+      </ComposerEditorSecondary>
+    </ComposerEditor>
   );
-  const fieldFrame = () =>
-    renderer.root
+  const fieldFrame = () => {
+    const view = renderer.root
       .findAllByType(View)
-      .map((view) => view.props.style?.read?.())
-      .find((style) => style?.left !== undefined && style?.right !== undefined);
+      .find(
+        (candidate) =>
+          Array.isArray(candidate.props.style) &&
+          candidate.props.style[0]?.left !== undefined &&
+          typeof candidate.props.style[1]?.read === 'function',
+      );
+    if (!view) return undefined;
+    return { ...view.props.style[0], ...view.props.style[1].read() };
+  };
   const editorHeight = () =>
     renderer.root
       .findAllByType(View)
       .map((view) => view.props.style?.read?.())
-      .find((style) => style?.height !== undefined && style.left === undefined)?.height;
+      .find((style) => style?.height !== undefined && style.bottom === undefined)?.height;
+  const fieldLift = () =>
+    renderer.root
+      .findAllByType(View)
+      .find(
+        (view) =>
+          Array.isArray(view.props.style) &&
+          view.props.style[0]?.minHeight !== undefined &&
+          typeof view.props.style[1]?.read === 'function',
+      )
+      ?.props.style[1].read();
+  const toolbarStyle = () =>
+    renderer.root
+      .findAllByType(View)
+      .find(
+        (view) =>
+          typeof view.props.style?.read === 'function' &&
+          view.props.className === 'absolute right-0 bottom-0 left-0 flex-row items-center gap-2',
+      )
+      ?.props.style.read();
+  const secondaryStyle = () =>
+    renderer.root
+      .findAllByType(View)
+      .find(
+        (view) =>
+          typeof view.props.style?.read === 'function' && view.props.className === 'min-w-0 shrink',
+      )
+      ?.props.style.read();
+
   beforeEach(() => {
     visible = false;
     mockExpansion = null;
-    mockTiming.mockReset().mockImplementation((target) => target);
+    mockReactions.length = 0;
+    mockTransitions.length = 0;
+    mockTiming.mockReset().mockImplementation((target, config, complete) => {
+      mockTransitions.push({ target, config, complete });
+      return target;
+    });
     act(() => {
       renderer = create(renderEditor(false));
     });
@@ -81,15 +165,76 @@ describe('Composer.Editor', () => {
     expect(fieldFrame()).toMatchObject({ left: 40, right: 80 });
   });
 
-  it('opens and closes from the keyboard even while React still renders the previous state', () => {
-    mockTiming.mockReturnValue(0.5);
+  it('opens and glides smoothly across keyboard transitions, holding target width until close settles', () => {
+    mockTiming.mockImplementation((target, config, complete) => {
+      mockTransitions.push({ target, config, complete });
+      return 0.675;
+    });
+
     visible = true;
+    runReactions();
+    expect(mockTransitions.at(-1)).toMatchObject({
+      target: 1,
+      config: { duration: duration.fast, easing: easing.sheet, reduceMotion: 'system' },
+    });
+    // Target width commits synchronously in React style on open while GPU translateX bridges
+    // from resting left (40 -> 0) over [0.35, 1] so text clears the leading action.
     expect(fieldFrame()).toMatchObject({ left: 0, right: 0 });
+    expect(fieldLift().transform[0].translateX).toBeCloseTo(20);
+    expect(fieldLift().transform[1].translateY).toBe(0);
+
     act(() => renderer.update(renderEditor(true)));
     visible = false;
-    expect(fieldFrame()).toMatchObject({ left: 40, right: 40 });
-    visible = true;
+    runReactions();
+    // While closing mid-flight (progress = 0.675), target width stays held and field glides back right.
     expect(fieldFrame()).toMatchObject({ left: 0, right: 0 });
+    expect(fieldLift().transform[0].translateX).toBeCloseTo(20);
+    expect(fieldLift().transform[1].translateY).toBe(0);
+
+    // Reopening mid-flight ignores a stale closing completion and keeps the editing layout held.
+    const staleClose = mockTransitions.findLast((t) => t.target === 0)!;
+    visible = true;
+    runReactions();
+    act(() => staleClose.complete?.(true));
+    expect(fieldFrame()).toMatchObject({ left: 0, right: 0 });
+
+    // Completing a genuine close releases the held width atomically with zero translateX.
+    mockTiming.mockImplementation((target, config, complete) => {
+      mockTransitions.push({ target, config, complete });
+      return target;
+    });
+    act(() => renderer.update(renderEditor(false)));
+    visible = false;
+    runReactions();
+    act(() => mockTransitions.at(-1)?.complete?.(true));
+    expect(fieldFrame()).toMatchObject({ left: 40, right: 40 });
+    expect(fieldLift()).toEqual({ transform: [{ translateX: 0 }, { translateY: 0 }] });
+  });
+
+  it('fades secondary tools out before the field descends into the bottom row', () => {
+    mockTiming.mockImplementation((target, config, complete) => {
+      mockTransitions.push({ target, config, complete });
+      return 0.25;
+    });
+    visible = true;
+    runReactions();
+    expect(secondaryStyle()).toEqual({
+      opacity: 0,
+      transform: [{ translateY: 9 }, { scale: 0.955 }],
+    });
+
+    mockTiming.mockImplementation((target, config, complete) => {
+      mockTransitions.push({ target, config, complete });
+      return 1;
+    });
+    visible = false;
+    runReactions();
+    visible = true;
+    runReactions();
+    expect(secondaryStyle()).toEqual({
+      opacity: 1,
+      transform: [{ translateY: 0 }, { scale: 1 }],
+    });
   });
 
   it('fits the measured draft after keyboard dismissal and shrinks again when it fits on one line', () => {
@@ -98,26 +243,80 @@ describe('Composer.Editor', () => {
       act(() => field!.props.onLayout({ nativeEvent: { layout: { height } } }));
     };
     visible = true;
+    runReactions();
     measure(80);
-    expect(fieldFrame()).toMatchObject({ bottom: 42, left: 0, right: 0 });
+    expect(fieldFrame()).toMatchObject({ height: 80, left: 0, right: 0 });
+    expect(fieldFrame()?.bottom).toBeUndefined();
     expect(editorHeight()).toBe(122);
-    expect(mockTiming).not.toHaveBeenCalledWith(80, expect.anything());
+    expect(mockTiming).not.toHaveBeenCalledWith(80, expect.anything(), expect.anything());
     visible = false;
-    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
+    runReactions();
+    act(() => mockTransitions.at(-1)?.complete?.(true));
+    expect(fieldFrame()).toMatchObject({ height: 80, left: 40, right: 40 });
     expect(editorHeight()).toBe(80);
     // The narrower resting field may wrap onto more lines.
     measure(104);
-    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
+    expect(fieldFrame()).toMatchObject({ height: 104, left: 40, right: 40 });
     expect(editorHeight()).toBe(104);
     measure(200);
-    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
+    expect(fieldFrame()).toMatchObject({ height: 132, left: 40, right: 40 });
     expect(editorHeight()).toBe(132);
     measure(20);
-    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
+    expect(fieldFrame()).toMatchObject({ height: 32, left: 40, right: 40 });
     expect(editorHeight()).toBe(32);
   });
 
-  it('holds static expanded layout and applies GPU translateY offsets throughout presentation', () => {
+  it('holds snapped morphFrame height on Android through open and close while driving GPU counter-shift', () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      act(() => renderer.update(renderEditor(false)));
+      mockTiming.mockImplementation((target, config, complete) => {
+        mockTransitions.push({ target, config, complete });
+        return 0.5;
+      });
+      visible = true;
+      runReactions();
+      // Snaps height once to 74 instead of interpolating per frame; toolbar counters with -21pt GPU shift.
+      expect(editorHeight()).toBe(74);
+      expect(fieldFrame()?.bottom).toBeUndefined();
+      expect(toolbarStyle()).toEqual({ transform: [{ translateY: -21 }] });
+
+      // While closing mid-flight (progress = 0.5), height stays held at 74 so zero Yoga relayouts fire
+      // and the GPU shift smoothly collapses the capsule without overlapping secondary controls.
+      visible = false;
+      runReactions();
+      expect(editorHeight()).toBe(74);
+      expect(toolbarStyle()).toEqual({ transform: [{ translateY: -21 }] });
+
+      // Settled close releases height once to 32 and clears toolbar counter-shift atomically.
+      act(() => mockTransitions.at(-1)?.complete?.(true));
+      expect(editorHeight()).toBe(32);
+      expect(toolbarStyle()).toEqual({ transform: [{ translateY: 0 }] });
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+    }
+  });
+
+  it('preserves pixel-grid-aligned fractional layout heights and ignores non-finite values', () => {
+    const measure = (height: number) => {
+      const field = renderer.root.findAllByType(View).find((view) => view.props.onLayout);
+      act(() => field!.props.onLayout({ nativeEvent: { layout: { height } } }));
+    };
+    const fractionalHeight = 48.29090881347656; // 166 px at dpr 3.4375
+    measure(fractionalHeight);
+    expect(editorHeight()).toBe(fractionalHeight);
+    measure(Number.NaN);
+    expect(editorHeight()).toBe(fractionalHeight);
+    measure(Number.POSITIVE_INFINITY);
+    expect(editorHeight()).toBe(fractionalHeight);
+    measure(20);
+    expect(editorHeight()).toBe(32);
+    measure(200);
+    expect(editorHeight()).toBe(132);
+  });
+
+  it('holds static expanded layout, gates accessoryLift on presentation, and applies GPU offsets throughout', () => {
     const cell = <T,>(initial: T) => {
       let current = initial;
       return {
@@ -128,8 +327,10 @@ describe('Composer.Editor', () => {
       } as SharedValue<T>;
     };
     const progress = cell(0);
+    const isPresentedSignal = cell(false);
     const accessoryLift = cell(-40);
     const sheetOffset = cell(320);
+    const keyboardFlightDelta = cell(0);
     const extraHeight = cell(0);
     const hasAccessoriesRow = cell(false);
     const accessoriesCompactHeight = cell(0);
@@ -145,9 +346,12 @@ describe('Composer.Editor', () => {
         contentInset: cell(150),
         dockLift: cell(0),
         editorMorphing: cell(false),
+        editorMorphShift: cell(0),
         extraBottomOffset: cell(0),
         extraHeight,
         hasAccessoriesRow,
+        isPresentedSignal,
+        keyboardFlightDelta,
         keyboardTrackingEnabled: cell(true),
         progress,
         sheetOffset,
@@ -173,9 +377,16 @@ describe('Composer.Editor', () => {
     );
 
     act(() => {
+      renderer.unmount();
+    });
+    mockReactions.length = 0;
+    act(() => {
       renderer = create(renderWithAccessories());
     });
     expect(hasAccessoriesRow.get()).toBe(true);
+    // Before isPresented commits, accessoryLift (-40) must NOT prematurely shift the compact field.
+    expect(fieldLift()).toEqual({ transform: [{ translateX: 0 }, { translateY: 0 }] });
+
     const expandButtons = () =>
       renderer.root.findAll(
         (node) => node.type === View && node.props.testID === 'composer-expand',
@@ -184,11 +395,23 @@ describe('Composer.Editor', () => {
       renderer.root.findAll(
         (node) => node.type === View && node.props.testID === 'composer-expansion-spacer',
       );
+    const accessoriesRowStyle = () =>
+      renderer.root
+        .findAllByType(View)
+        .find(
+          (view) =>
+            view.props.className === 'relative' && typeof view.props.style?.read === 'function',
+        )
+        ?.props.style.read();
     expect(expandButtons()).toHaveLength(1);
-    expect(expansionSpacers()).toHaveLength(0);
+    // Spacer stays mounted at height 0 so UI-thread presentation transitions never race Fabric mount/unmount.
+    expect(expansionSpacers()).toHaveLength(1);
+    expect(expansionSpacers()[0].props.style.read()).toEqual({ height: 0 });
+    expect(accessoriesRowStyle()).toEqual({ minHeight: 0, paddingRight: 0 });
 
-    // Begin expanding: layout switches once to full expanded geometry via mounted spacer; GPU offsets start at compact positions.
+    // Begin expanding: layout switches atomically via UI-thread signals; GPU offsets start at compact positions.
     mockExpansion.state = { isExpanded: true, isPresented: true };
+    isPresentedSignal.set(true);
     extraHeight.set(420);
     progress.set(0.5);
     accessoryLift.set(-20);
@@ -198,45 +421,31 @@ describe('Composer.Editor', () => {
     expect(expandButtons()).toHaveLength(0);
     expect(expansionSpacers()).toHaveLength(1);
     expect(expansionSpacers()[0].props.style.read()).toEqual({ height: 420 });
+    expect(fieldFrame()).toEqual({ bottom: 42, height: undefined, left: 0, right: 0 });
     expect(editorHeight()).toBeLessThan(120);
-    const accessoriesRow = renderer.root
-      .findAllByType(View)
-      .find(
-        (view) =>
-          StyleSheet.flatten(view.props.style)?.minHeight === 40 &&
-          view.props.className === 'relative',
-      );
-    expect(StyleSheet.flatten(accessoriesRow?.props.style)).toMatchObject({
+    expect(accessoriesRowStyle()).toEqual({
       minHeight: 40,
       paddingRight: 40,
     });
 
-    const toolbarAnimatedView = renderer.root
-      .findAllByType(View)
-      .find(
-        (view) =>
-          typeof view.props.style?.read === 'function' &&
-          view.props.className === 'absolute right-0 bottom-0 left-0 flex-row items-center gap-2',
-      );
-    expect(toolbarAnimatedView?.props.style.read()).toEqual({
+    expect(toolbarStyle()).toEqual({
       transform: [{ translateY: -160 }],
     });
+    keyboardFlightDelta.set(-100);
+    expect(toolbarStyle()).toEqual({
+      transform: [{ translateY: -210 }],
+    });
+    keyboardFlightDelta.set(0);
     sheetOffset.set(0);
-    expect(toolbarAnimatedView?.props.style.read()).toEqual({
+    expect(toolbarStyle()).toEqual({
       transform: [{ translateY: 0 }],
     });
 
-    const fieldAnimatedView = renderer.root
-      .findAllByType(View)
-      .find(
-        (view) =>
-          Array.isArray(view.props.style) && typeof view.props.style[1]?.read === 'function',
-      );
-    expect(fieldAnimatedView?.props.style[1].read()).toEqual({
-      transform: [{ translateY: -20 }],
+    expect(fieldLift()).toEqual({
+      transform: [{ translateX: 0 }, { translateY: -20 }],
     });
 
-    // While presented, the conditional spacer provides extraHeight while morphFrame stays compact.
+    // While presented, the spacer provides extraHeight while morphFrame stays compact.
     expect(expansionSpacers()).toHaveLength(1);
 
     // Mid-collapse (isExpanded=false, isPresented=true): keep expanded layout & keep expand trigger hidden.
@@ -244,19 +453,21 @@ describe('Composer.Editor', () => {
     act(() => renderer.update(renderWithAccessories()));
     expect(expandButtons()).toHaveLength(0);
     expect(expansionSpacers()).toHaveLength(1);
-    expect(
-      renderer.root
-        .findAllByType(View)
-        .find((view) => StyleSheet.flatten(view.props.style)?.minHeight === 40),
-    ).toBeDefined();
+    expect(accessoriesRowStyle()).toEqual({ minHeight: 40, paddingRight: 40 });
 
-    // Collapse finishes: unmounts spacer synchronously even before extraHeight clears, keeping compact height & showing expand trigger.
+    // Collapse finishes on UI thread first: clearing isPresentedSignal + extraHeight resets all
+    // expanded geometry and offsets together before React commits isPresented=false.
+    isPresentedSignal.set(false);
+    extraHeight.set(0);
+    expect(expansionSpacers()[0].props.style.read()).toEqual({ height: 0 });
+    expect(accessoriesRowStyle()).toEqual({ minHeight: 0, paddingRight: 0 });
+    expect(fieldFrame()).toEqual({ bottom: undefined, height: 32, left: 0, right: 0 });
+    expect(toolbarStyle()).toEqual({ transform: [{ translateY: 0 }] });
+
     mockExpansion.state = { isExpanded: false, isPresented: false };
     act(() => renderer.update(renderWithAccessories()));
-    expect(expansionSpacers()).toHaveLength(0);
+    expect(expansionSpacers()).toHaveLength(1);
     expect(editorHeight()).toBeLessThan(120);
-    expect(fieldFrame()).toMatchObject({ bottom: 42, left: 0, right: 0 });
-    extraHeight.set(0);
     expect(expandButtons()).toHaveLength(1);
   });
 });

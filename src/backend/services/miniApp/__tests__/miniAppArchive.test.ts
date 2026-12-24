@@ -2,7 +2,7 @@ import { zipSync } from 'fflate';
 
 import { sha256Hex } from '@/shared/utils/sha256';
 
-import { inspectMiniAppBytes } from '../miniAppArchive';
+import { inspectMiniAppBytes, miniAppContentHash } from '../miniAppArchive';
 
 const enc = new TextEncoder();
 
@@ -24,6 +24,7 @@ describe('miniAppArchive', () => {
     const zipBytes = zipSync({
       'six-hats-council/manifest.json': enc.encode(JSON.stringify(manifest)),
       'six-hats-council/index.html': enc.encode('<html><body>Hello</body></html>'),
+      'six-hats-council/__MACOSX/._index.html': enc.encode('metadata'),
       'six-hats-council/app.js': enc.encode('window.ready = true;'),
       'six-hats-council/icon.svg': iconBytes,
     });
@@ -32,6 +33,11 @@ describe('miniAppArchive', () => {
     expect(inspected.manifest.id).toBe('com.example.six-hats');
     expect(inspected.files.has('index.html')).toBe(true);
     expect(inspected.files.has('app.js')).toBe(true);
+    expect(inspected.files.has('__MACOSX/._index.html')).toBe(false);
+    const repacked = await inspectMiniAppBytes(zipSync(Object.fromEntries(inspected.files)));
+    expect(await miniAppContentHash(repacked.files)).toBe(
+      await miniAppContentHash(inspected.files),
+    );
     expect(inspected.iconDataUrl).toContain('data:image/svg+xml;base64,');
   });
 
@@ -108,4 +114,14 @@ describe('miniAppArchive', () => {
     });
     await expect(inspectMiniAppBytes(noXmlnsZip)).rejects.toThrow(/static SVG/i);
   });
+});
+
+it('hashes the normalized tree with desktop directory and byte framing', async () => {
+  const files = new Map([
+    ['a.txt', enc.encode('one')],
+    ['a/b/c', enc.encode('中')],
+    ['a/d', enc.encode('!')],
+  ]);
+  const framed = 'd:a\nd:a/b\nf:a/b/c:3\n中f:a/d:1\n!f:a.txt:3\none';
+  expect(await miniAppContentHash(files)).toBe('sha256:' + sha256Hex(enc.encode(framed)));
 });

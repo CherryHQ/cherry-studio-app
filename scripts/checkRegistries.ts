@@ -229,6 +229,22 @@ function checkNavigationScreens(): void {
     defaultScreens,
     'MainTabsNavigator.ios.tsx screens and order must match MainTabsNavigator.tsx',
   );
+  const manifestSource = readText('src/frontend/appShell/navigationShell/navRouteManifest.ts');
+  const start = manifestSource.indexOf('export const NAV_ROUTE_MANIFEST = {');
+  const end = manifestSource.indexOf(
+    '} as const satisfies Record<StaticNavDestinationId, NavRouteSpec>;',
+    start,
+  );
+  assert(start >= 0 && end > start, 'Could not locate NAV_ROUTE_MANIFEST');
+  const manifestTabs = [...manifestSource.slice(start, end).matchAll(/^  ([a-zA-Z0-9_]+):\s*\{/gm)]
+    .map((match) => match[1])
+    .filter((id) => id !== 'settings');
+  assertUnique(manifestTabs, 'NAV_ROUTE_MANIFEST');
+  assert.deepEqual(
+    [...defaultScreens].sort(),
+    [...manifestTabs].sort(),
+    'MainTabsNavigator screens must match all non-settings entries in NAV_ROUTE_MANIFEST',
+  );
 }
 
 function checkFeatureAvatarPrefixes(): void {

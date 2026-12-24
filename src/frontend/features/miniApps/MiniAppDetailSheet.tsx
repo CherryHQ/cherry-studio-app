@@ -91,13 +91,9 @@ export function MiniAppDetailSheet({
     }
   };
 
-  const handleToggleOptionalPermission = async (leaf: MiniAppPermissionLeaf, enabled: boolean) => {
-    const currentOptional = app.optionalPermissions.filter((perm) => grantedSet.has(perm));
-    const nextOptional = enabled
-      ? [...new Set([...currentOptional, leaf])]
-      : currentOptional.filter((perm) => perm !== leaf);
+  const handleTogglePermission = async (leaf: MiniAppPermissionLeaf, enabled: boolean) => {
     try {
-      await miniApps.updatePermissions(app.id, nextOptional);
+      await miniApps.setPermission(app.id, leaf, enabled);
     } catch {
       toast.show({ label: t('miniApps.error.actionFailed'), variant: 'danger' });
     }
@@ -257,19 +253,24 @@ export function MiniAppDetailSheet({
             </Section>
           ) : null}
 
-          {app.optionalPermissions.length > 0 ? (
-            <Section title={t('miniApps.permissions.optionalTitle')}>
-              {app.optionalPermissions.map((leaf) => (
-                <Section.SwitchItem
-                  key={leaf}
-                  description={leaf}
-                  label={formatMiniAppPermissionLabel(leaf, t)}
-                  onValueChange={(value) => void handleToggleOptionalPermission(leaf, value)}
-                  value={grantedSet.has(leaf)}
-                />
-              ))}
-            </Section>
-          ) : null}
+          {[
+            { title: t('miniApps.permissions.requiredTitle'), leaves: app.requiredPermissions },
+            { title: t('miniApps.permissions.optionalTitle'), leaves: app.optionalPermissions },
+          ].map(({ title, leaves }) =>
+            leaves.length ? (
+              <Section key={title} title={title}>
+                {leaves.map((leaf) => (
+                  <Section.SwitchItem
+                    key={leaf}
+                    description={leaf}
+                    label={formatMiniAppPermissionLabel(leaf, t)}
+                    onValueChange={(value) => void handleTogglePermission(leaf, value)}
+                    value={grantedSet.has(leaf)}
+                  />
+                ))}
+              </Section>
+            ) : null,
+          )}
 
           {app.networkHosts.length > 0 ? (
             <Section title={t('miniApps.permissions.networkHostsTitle')}>
@@ -286,6 +287,8 @@ export function MiniAppDetailSheet({
                   ? t('miniApps.detail.storageSummary', {
                       kvSize: formatByteSize(usage.storageBytes, locale),
                       kvCount: usage.storageCount,
+                      recordSize: formatByteSize(usage.recordBytes, locale),
+                      recordCount: usage.recordCount,
                       fileSize: formatByteSize(usage.fileBytes, locale),
                       fileCount: usage.fileCount,
                     })
