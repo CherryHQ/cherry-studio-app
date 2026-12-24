@@ -1,7 +1,7 @@
 import { loggerService } from '@logger';
 import { sql } from 'drizzle-orm';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
 import { toDataApiError } from '@/shared/data/api/errors';
 import {

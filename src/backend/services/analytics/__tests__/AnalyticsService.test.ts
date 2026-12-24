@@ -1,8 +1,8 @@
 import { AnalyticsClient } from '@cherrystudio/analytics-client';
 import { AppState } from 'react-native';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { Emitter } from '@/backend/core/lifecycle/event';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import {
   aiUsageRecordService,
   type CommittedAiInvocationUsage,

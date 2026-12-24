@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { eq } from 'drizzle-orm';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import {
   desktopConnectionTable,

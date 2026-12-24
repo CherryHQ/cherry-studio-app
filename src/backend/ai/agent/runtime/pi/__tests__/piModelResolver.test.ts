@@ -16,7 +16,7 @@ import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-s
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { File } from 'expo-file-system';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { getMobileRegistryLoader } from '@/backend/data/services/mobileRegistryLoader';
 import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { buildRuntimeEndpointConfigs } from '@/backend/data/services/providerRegistryProjection';

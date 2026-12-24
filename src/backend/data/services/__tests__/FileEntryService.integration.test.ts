@@ -1,4 +1,4 @@
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import { createServiceTestDatabase } from '../../serviceTestDatabase';

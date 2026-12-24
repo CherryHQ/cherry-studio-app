@@ -15,7 +15,7 @@ import { FileEntryIdSchema, FileEntrySchema } from '@/shared/data/types/file';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeJsonValue } from '../../runtime';
-import { createDesktopDispatchTools, type DesktopDispatchAccess } from '../desktopDispatchTools';
+import { createDesktopDispatchTools, type DesktopDispatchAccess } from '../desktopDispatch';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const TARGET = {

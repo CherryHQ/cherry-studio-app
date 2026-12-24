@@ -32,7 +32,7 @@ import {
 import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/builtInTools/names';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
@@ -66,14 +66,14 @@ import type {
   StoredRuntimeTurnContext,
   SubagentStore,
 } from '../sessionStore/AgentSessionStore';
-import type { AskUserQuestion } from '../tools/askUserQuestionTool';
-import type { SystemCapabilitySource } from '../tools/builtInToolSource';
-import type { AgentRuntimeToolResolver } from '../tools/runtimeTools';
+import type { AgentRuntimeToolResolver } from '../tools';
+import type { AskUserQuestion } from '../tools/askUserQuestion';
 import {
   createSkillTools,
   createSkillManagementTools,
   createSkillCreationTool,
 } from '../tools/skill';
+import type { SystemCapabilitySource } from '../tools/source';
 import {
   createLoadWorkflowTool,
   getOpenUIWorkflow,
@@ -81,7 +81,7 @@ import {
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
   type PluginWorkflow,
-} from '../tools/workflowTool';
+} from '../tools/workflow';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
 import type { CloudAutoPolicyPort } from './agentHostTypes';
 import type { AgentImageGenerationPlan, AgentImageGenerationPort } from './agentImageGeneration';

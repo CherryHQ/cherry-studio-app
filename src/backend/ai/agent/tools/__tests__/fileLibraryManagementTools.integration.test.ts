@@ -8,7 +8,7 @@ import { createServiceTestDatabase } from '@/backend/data/serviceTestDatabase';
 import { TrashRuntime } from '@/backend/services/trash';
 
 import type { RuntimeTool, RuntimeToolCall } from '../../runtime';
-import { createFileLibraryManagementTools } from '../fileLibraryManagementTools';
+import { createFileLibraryManagementTools } from '../file/manage';
 
 const id = (n: number) => `00000000-0000-7000-8000-${n.toString().padStart(12, '0')}`;
 

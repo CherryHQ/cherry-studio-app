@@ -82,11 +82,11 @@ import { toAgentErrorView } from '../../../host/runtimeProjection';
 import type { SkillTurnEntry, SkillTurnScope } from '../../../host/skillScope';
 import { formatMessageQuote, toRuntimeHistory } from '../../../host/turnRuntimeInput';
 import { createSqliteStoreHarness } from '../../../sessionStore/__tests__/_sqliteStoreHarness';
-import { createAskUserQuestionTool } from '../../../tools/askUserQuestionTool';
-import { createRunJsTool } from '../../../tools/runJsTool';
+import { createAskUserQuestionTool } from '../../../tools/askUserQuestion';
+import { createRunJsTool } from '../../../tools/runJs';
 import { createSkillTools } from '../../../tools/skill/skillTools';
 import { createWebTools } from '../../../tools/web/webTools';
-import { createLoadWorkflowTool, getPluginWorkflows } from '../../../tools/workflowTool';
+import { createLoadWorkflowTool, getPluginWorkflows } from '../../../tools/workflow';
 import type {
   RuntimeConversationEvent,
   RuntimeDurableSubmission,

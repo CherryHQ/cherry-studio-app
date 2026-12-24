@@ -3,8 +3,8 @@ import { v4 as uuid } from 'uuid';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { MiniAppService } from '@/backend/data/services/miniApp';
+import { DURABLE_STORAGE_RESOURCES } from '@/backend/data/storage/manifest';
 import { storageDirectory } from '@/backend/data/storage/storagePaths';
-import { DURABLE_STORAGE_RESOURCES } from '@/backend/data/storage/storageResources';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   MINI_APP_LIMITS,

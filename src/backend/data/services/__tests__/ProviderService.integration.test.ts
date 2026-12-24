@@ -1,4 +1,4 @@
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/cache';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';

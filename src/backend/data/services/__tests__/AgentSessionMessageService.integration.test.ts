@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import {
   DeferredToolOutputSchema,
   type AgentMessagePart,

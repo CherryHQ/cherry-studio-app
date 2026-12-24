@@ -73,7 +73,7 @@ historical UI remains understandable after configuration changes.
 
 Every system capability has a stable `ToolRef` whose `capabilityId` doubles as its provider alias,
 which is unambiguous because the catalog is Cherry-owned and collision-free.
-`src/shared/data/types/builtInTool.ts` is the single catalog consumed by the Host. Its descriptors
+`src/shared/data/builtInTools/catalog/index.ts` is the single catalog consumed by the Host. Its descriptors
 own platform, permission, application-configuration, base approval and auto-approval eligibility.
 The Agent editor cannot change the base policies; its approval preference only changes whether
 effective `ask` calls show an interactive prompt. `generate_image` is never

@@ -4,7 +4,7 @@ Status: as-built.
 
 ## Choose an entry point
 
-Start from the operation. [Bootstrap](../../bootstrap/composition/createBackend.ts) supplies
+Start from the operation. [Bootstrap](../../bootstrap/composition/workflows/index.ts) supplies
 the narrow dependency a service needs. Frontend callers use [workflow contracts](../../shared/contracts/README.md).
 
 | Operation | Entry point | Scope and result |

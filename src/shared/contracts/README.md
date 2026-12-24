@@ -164,7 +164,7 @@ Private disposers stay with bootstrap, and callers release their own observation
 Ordinary persistence for these resource families still belongs to the Data API. For example, model
 CRUD is a Data API concern while model pull and health checks are workflow contracts.
 Implementation modules live under `backend/services`, except local Agent and MCP execution under
-`backend/ai`. The private [service registry](../../backend/core/application/serviceRegistry.ts)
+`backend/ai`. The private [service registry](../../backend/core/application/serviceRegistry/index.ts)
 also contains owners such as `JobRuntime` that do not need a separate public `Backend` key.
 
 For each capability change, identify the public entry, business-rule owner, durable source of truth,
@@ -178,7 +178,7 @@ reuses those rules while retaining its own authorization and presentation respon
 2. Define the smallest frontend-visible interface and reuse existing shared data types.
 3. Put the implementation in its owning `src/backend/services` or `src/backend/ai` domain and keep
    private dependency interfaces there.
-4. Assemble the production implementation in `src/bootstrap/composition/createBackend.ts`.
+4. Assemble the production implementation in `src/bootstrap/composition/workflows/index.ts`.
 5. Consume it through `useBackendModule(key)`; keep frontend effects in the owning feature or hook.
 6. Test the backend implementation through the contract's observable behavior.
 7. Test frontend consumers with a fake module supplied through the real `BackendProvider`.

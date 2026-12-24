@@ -11,7 +11,7 @@ import {
   BACKUP_FLAT_RESOURCE_DIRECTORIES,
   BACKUP_SCANNED_FLAT_PREFIXES,
   DURABLE_STORAGE_RESOURCES,
-} from '@/backend/data/storage/storageResources';
+} from '@/backend/data/storage/manifest';
 import { BackupError } from '@/shared/contracts/backup';
 import { AGENT_MANAGED_AVATAR_CODECS } from '@/shared/data/types/agentAvatar';
 import { FileEntryIdSchema, filenameExtension } from '@/shared/data/types/file';

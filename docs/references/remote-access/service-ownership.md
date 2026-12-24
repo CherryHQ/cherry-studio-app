@@ -178,8 +178,8 @@ coverage against the assigned desktop/mobile instances.
 
 ## Source Map
 
-- Assembly: [createBackend](../../../src/bootstrap/composition/createBackend.ts),
-  [service registry](../../../src/backend/core/application/serviceRegistry.ts),
+- Assembly: [createBackend](../../../src/bootstrap/composition/workflows/index.ts),
+  [service registry](../../../src/backend/core/application/serviceRegistry/index.ts),
   [Backend contract](../../../src/shared/contracts/index.ts).
 - Consumption: [Conversation module](../../../src/frontend/appShell/conversation/README.md),
   [shared contract](../../../src/frontend/appShell/conversation/contracts.ts),

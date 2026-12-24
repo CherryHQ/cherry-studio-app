@@ -12,7 +12,7 @@ import type { WebSearchProvider, WebSearchExecutionConfig } from '@/shared/data/
 import { JinaProvider } from '..';
 
 const mockGetRegion = jest.fn(async () => 'GLOBAL');
-jest.mock('@/backend/core/application/Application', () => ({
+jest.mock('@/backend/core/application', () => ({
   application: { get: () => ({ getRegion: mockGetRegion }) },
 }));
 

@@ -3,7 +3,7 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 
 import { useI18n } from '@/frontend/i18n';
-import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
+import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
 
 import {
   parseLocalApprovalPresentation,

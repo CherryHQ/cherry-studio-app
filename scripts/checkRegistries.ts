@@ -9,7 +9,7 @@ import {
   MORE_MODULE_IDS,
   WIDE_RAIL_DESTINATIONS,
 } from '../src/frontend/appShell/navigationShell/navRouteManifest.ts';
-import { BUILT_IN_TOOL_TITLE_KEYS } from '../src/shared/data/types/builtInToolTitles.ts';
+import { BUILT_IN_TOOL_TITLE_KEYS } from '../src/shared/data/builtInTools/titles.ts';
 
 const ROOT = process.cwd();
 
@@ -116,7 +116,10 @@ function resolveToken(token: string, constants: ReadonlyMap<string, string>): st
     return token.slice(1, -1);
   }
   const resolved = constants.get(token);
-  assert(resolved !== undefined, `Unknown constant token "${token}" in builtInTool.ts`);
+  assert(
+    resolved !== undefined,
+    `Unknown constant token "${token}" in builtInTools/catalog/index.ts`,
+  );
   return resolved;
 }
 
@@ -135,9 +138,9 @@ function parseRecordKeys(body: string, constants?: ReadonlyMap<string, string>):
 }
 
 function checkBuiltInTools(): void {
-  const namesSource = readText('src/shared/data/types/builtInToolNames.ts');
+  const namesSource = readText('src/shared/data/builtInTools/names.ts');
   const constants = parseStringConstants(namesSource);
-  const toolSource = readText('src/shared/data/types/builtInTool.ts');
+  const toolSource = readText('src/shared/data/builtInTools/catalog/index.ts');
 
   const catalogStart = toolSource.indexOf('export const BUILT_IN_TOOL_CATALOG = {');
   assert(catalogStart >= 0, 'Could not locate BUILT_IN_TOOL_CATALOG');
@@ -149,7 +152,7 @@ function checkBuiltInTools(): void {
   assert(capabilityIds.length > 0, 'No capabilities found in BUILT_IN_TOOL_CATALOG');
   assertUnique(capabilityIds, 'BUILT_IN_TOOL_CATALOG');
 
-  const titlesSource = readText('src/shared/data/types/builtInToolTitles.ts');
+  const titlesSource = readText('src/shared/data/builtInTools/titles.ts');
   const titlesStart = titlesSource.indexOf('export const BUILT_IN_TOOL_TITLE_KEYS = {');
   const titlesEnd = titlesSource.indexOf('} as const satisfies Record<', titlesStart);
   assert(titlesStart >= 0 && titlesEnd > titlesStart, 'Could not locate BUILT_IN_TOOL_TITLE_KEYS');
@@ -197,7 +200,7 @@ function checkBuiltInTools(): void {
     `builtInToolIconNames is missing entries for: ${missingIcons.join(', ')}`,
   );
 
-  const registrySource = readText('src/backend/ai/agent/tools/builtInToolRegistry.ts');
+  const registrySource = readText('src/backend/ai/agent/tools/registry/index.ts');
   const registeredIds: string[] = [];
   for (const match of registrySource.matchAll(/\bcapabilities:\s*\[([\s\S]*?)\]/g)) {
     const tokens = match[1]
@@ -275,7 +278,7 @@ function checkFeatureAvatarPrefixes(): void {
 }
 
 function checkStorageResources(): void {
-  const source = readText('src/backend/data/storage/storageResources.ts');
+  const source = readText('src/backend/data/storage/manifest/index.ts');
 
   const durableStart = source.indexOf('export const DURABLE_STORAGE_RESOURCES = {');
   const durableEnd = source.indexOf('export const CACHE_STORAGE_RESOURCES = {');

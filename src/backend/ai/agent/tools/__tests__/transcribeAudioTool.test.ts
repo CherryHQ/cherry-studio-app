@@ -2,7 +2,7 @@ import { VoiceError } from '@/shared/contracts/voice';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import type { RuntimeTool } from '../../runtime';
-import { createTranscribeAudioTool } from '../transcribeAudioTool';
+import { createTranscribeAudioTool } from '../transcribeAudio';
 
 const sourceId = '00000000-0000-7000-8000-000000000001';
 const transcript = FileEntrySchema.parse({

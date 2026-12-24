@@ -4,8 +4,8 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
-import { application } from '@/backend/core/application/Application';
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { application } from '@/backend/core/application';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { schema } from '@/backend/data/db/schemas';

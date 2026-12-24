@@ -1,7 +1,7 @@
 import { loggerService } from '@logger';
 import { Platform } from 'react-native';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import {
   AppStatePolicy,
   BaseService,

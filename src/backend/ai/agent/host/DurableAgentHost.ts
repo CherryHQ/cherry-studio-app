@@ -63,7 +63,7 @@ import {
 } from '@/shared/contracts/agent';
 import { BackupError } from '@/shared/contracts/backup';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { isHealthToolRef } from '@/shared/data/types/builtInTool';
+import { isHealthToolRef } from '@/shared/data/builtInTools/catalog';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
 import { fileNameKey, workspacePathSegments } from '@/shared/data/types/fileLibrary';
 import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
@@ -109,7 +109,7 @@ import type {
   ReserveSubmissionResult,
 } from '../sessionStore/AgentSessionStore';
 import { settleInterruptedAssistantParts } from '../sessionStore/messageSettlement';
-import { resolveWriteFilePath, WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
+import { resolveWriteFilePath, WRITE_FILE_TOOL_NAME } from '../tools/file/write';
 import type { MobileAgentHostNaming, MobileAgentHostPorts } from './agentHostTypes';
 import { createImageRequestTool } from './agentImageGeneration';
 import {

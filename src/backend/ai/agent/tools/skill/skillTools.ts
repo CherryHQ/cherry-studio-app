@@ -23,12 +23,8 @@ import type { AppLanguage } from '@/shared/utils/languages';
 import { skillInstructionSection } from '../../host/skillInstructions';
 import type { SkillInstructionBudget, SkillTurnEntry, SkillTurnScope } from '../../host/skillScope';
 import type { RuntimeTool, RuntimeToolCall, RuntimeToolResult } from '../../runtime';
-import type { AskUserQuestion } from '../askUserQuestionTool';
-import {
-  lineWindow,
-  READ_FILE_DEFAULT_LINE_LIMIT,
-  READ_FILE_MAX_LINE_LIMIT,
-} from '../readFileTool';
+import type { AskUserQuestion } from '../askUserQuestion';
+import { lineWindow, READ_FILE_DEFAULT_LINE_LIMIT, READ_FILE_MAX_LINE_LIMIT } from '../file/read';
 import { toRuntimeInputSchema } from '../runtimeToolSchema';
 import { builtInSkillQuestion } from './builtInSkillQuestion';
 import { createSkillAdaptationTool, type SkillAdaptationToolOptions } from './skillAdaptationTool';

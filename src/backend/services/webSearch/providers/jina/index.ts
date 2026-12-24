@@ -1,7 +1,7 @@
 import { isWebSearchError } from '@cherrystudio/web-search';
 import { getJinaHostCandidates, JINA_MIRROR_HOSTS } from '@cherrystudio/web-search/providers/jina';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { WebSearchCapability, WebSearchExecutionConfig } from '@/shared/data/types/webSearch';
 

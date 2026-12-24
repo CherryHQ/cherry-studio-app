@@ -2,7 +2,7 @@ import {
   ALLOWLISTED_TEMP_CACHE_SPECS,
   type AllowlistedTempCacheSpec,
   CACHE_ROOT_TEMP_RESOURCES,
-} from '@/backend/data/storage/storageResources';
+} from '@/backend/data/storage/manifest';
 import type { StorageLeaseKind } from '@/shared/contracts/storage';
 
 export type TempCacheDirectorySpec = AllowlistedTempCacheSpec;

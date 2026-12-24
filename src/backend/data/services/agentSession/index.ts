@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
 import {

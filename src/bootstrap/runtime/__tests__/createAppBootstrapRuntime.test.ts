@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 
-import { application } from '@/backend/core/application/Application';
-import { ApplicationHost } from '@/backend/core/application/ApplicationHost';
+import { application } from '@/backend/core/application';
+import { ApplicationHost } from '@/backend/core/application/host';
 import { ServiceContainer } from '@/backend/core/lifecycle/ServiceContainer';
 import { jobService } from '@/backend/data/services/job';
 import type { BackgroundActivityEnvironmentConfig } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
@@ -9,8 +9,8 @@ import type { RelayGrantProvider } from '@/backend/services/cloud';
 import type { DesktopConnectionManager } from '@/backend/services/desktopConnections';
 import { modelService } from '@/backend/services/providers/modelData';
 import { TeamAgentRuntime } from '@/backend/services/teamAgent';
-import type { BackendInfrastructure } from '@/bootstrap/composition/createBackendServices';
-import { createAppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
+import type { BackendInfrastructure } from '@/bootstrap/composition/backendServices';
+import { createAppBootstrapRuntime } from '@/bootstrap/runtime';
 import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 
@@ -211,10 +211,10 @@ jest.mock('@/frontend/appShell/backgroundActivity', () => ({
   publishForegroundActivityAttention: jest.fn(),
   subscribeVisibleBackgroundTask: jest.fn(() => jest.fn()),
 }));
-jest.mock('@/bootstrap/composition/createBackendServices', () => ({
+jest.mock('@/bootstrap/composition/backendServices', () => ({
   createBackendServices: (infrastructure: unknown) => mockCreateBackendServices(infrastructure),
 }));
-jest.mock('@/bootstrap/composition/createBackend', () => ({
+jest.mock('@/bootstrap/composition/workflows', () => ({
   createBackend: (services: unknown, dependencies: object) =>
     mockCreateBackend(services, dependencies),
 }));
@@ -340,10 +340,10 @@ describe('createAppBootstrapRuntime', () => {
 
   function createRuntimeWithRealComposition() {
     const realServices = jest.requireActual<
-      typeof import('@/bootstrap/composition/createBackendServices')
-    >('@/bootstrap/composition/createBackendServices');
-    const realBackend = jest.requireActual<typeof import('@/bootstrap/composition/createBackend')>(
-      '@/bootstrap/composition/createBackend',
+      typeof import('@/bootstrap/composition/backendServices')
+    >('@/bootstrap/composition/backendServices');
+    const realBackend = jest.requireActual<typeof import('@/bootstrap/composition/workflows')>(
+      '@/bootstrap/composition/workflows',
     );
     mockCreateBackendServices.mockImplementationOnce(
       (infra) =>
@@ -363,10 +363,10 @@ describe('createAppBootstrapRuntime', () => {
 
   test('real backend composition registers moduleLifecycles lazily without instantiating unused modules', async () => {
     const realServices = jest.requireActual<
-      typeof import('@/bootstrap/composition/createBackendServices')
-    >('@/bootstrap/composition/createBackendServices');
-    const realBackend = jest.requireActual<typeof import('@/bootstrap/composition/createBackend')>(
-      '@/bootstrap/composition/createBackend',
+      typeof import('@/bootstrap/composition/backendServices')
+    >('@/bootstrap/composition/backendServices');
+    const realBackend = jest.requireActual<typeof import('@/bootstrap/composition/workflows')>(
+      '@/bootstrap/composition/workflows',
     );
     const get = jest.spyOn(ServiceContainer.prototype, 'get');
     let composition!: ReturnType<typeof realBackend.createBackend>;

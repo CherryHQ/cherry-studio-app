@@ -12,7 +12,7 @@ import {
 
 const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
   [
-    'src/bootstrap/composition/createBackend.ts',
+    'src/bootstrap/composition/workflows/index.ts',
     "function createBackend() { deferModule(() => { const ui: typeof import('@/frontend/data') = require('@/frontend/data'); }); }",
   ],
   ['src/frontend/utils/probe.ts', "import '@/backend/data/services/model';"],
@@ -208,10 +208,13 @@ const permittedDependencyCases: ReadonlyArray<readonly [string, string]> = [
     "void import('@earendil-works/pi-ai/api/openai-completions');",
   ],
   [
-    'src/backend/core/application/serviceRegistry.ts',
+    'src/backend/core/application/serviceRegistry/index.ts',
     "import '@/backend/ai/agent/runtime/pi/PiRuntimeService';",
   ],
-  ['src/backend/core/application/serviceRegistry.ts', "void import('@earendil-works/pi-ai');"],
+  [
+    'src/backend/core/application/serviceRegistry/index.ts',
+    "void import('@earendil-works/pi-ai');",
+  ],
   ['src/backend/ai/agent/runtime/pi/piModelResolver.ts', "import '@/backend/data/services/model';"],
   ['src/backend/ai/agent/runtime/pi/piModelResolver.ts', "void import('expo/fetch');"],
   ['src/bootstrap/profile/probe.ts', "import '../runtime/diagnosticContext';"],
@@ -307,8 +310,8 @@ const enterpriseLoadForms = (moduleId: string): string[] => [
 
 const enterpriseAllowedCases: ReadonlyArray<readonly [string, string]> = [
   ['src/bootstrap/profile/installationAccount.ts', '@/backend/services/enterprise'],
-  ['src/bootstrap/runtime/createAppBootstrapRuntime.ts', '@/backend/services/enterprise'],
-  ['src/backend/core/application/serviceRegistry.ts', '@/backend/services/enterprise'],
+  ['src/bootstrap/runtime/index.ts', '@/backend/services/enterprise'],
+  ['src/backend/core/application/serviceRegistry/index.ts', '@/backend/services/enterprise'],
   ['src/backend/services/enterprise/sync/probe.ts', '../enterpriseApi'],
 ];
 
@@ -607,15 +610,15 @@ const oxlintRegressionCases = {
   ] as const,
 };
 
-const backend = 'src/bootstrap/composition/createBackend.ts';
-const dataServices = 'src/bootstrap/composition/createDataServices.ts';
+const backend = 'src/bootstrap/composition/workflows/index.ts';
+const dataServices = 'src/bootstrap/composition/dataServices/index.ts';
 const apiHandlers = 'src/backend/data/api/registry/index.ts';
 const lazyLoad = "const { open }: typeof import('./files') = require('./files');";
 const directPrompts = `import { requestPermissionsAsync } from 'expo-notifications';
 import { PermissionsAndroid } from 'react-native';
 requestPermissionsAsync();
 PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE);`;
-const dataAccess = "import { application as app } from '@/backend/core/application/Application';";
+const dataAccess = "import { application as app } from '@/backend/core/application';";
 const organizationCases = [
   [
     'src/frontend/features/chat/Actions.tsx',
@@ -773,14 +776,14 @@ const organizationCases = [
   ],
   [
     'src/backend/data/services/aliases.ts',
-    `import { application } from '../../core/application/Application';
+    `import { application } from '../../core/application/index';
     const { get } = application; application.current?.container.get('CloudRuntime'); application.get(name);`,
     'data-service-access',
     3,
   ],
   [
     'src/backend/data/services/indirect.ts',
-    "const { application } = require('@/backend/core/application/Application');",
+    "const { application } = require('@/backend/core/application');",
     'data-service-access',
     1,
   ],

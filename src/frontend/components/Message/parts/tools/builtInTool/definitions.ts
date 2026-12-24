@@ -1,7 +1,7 @@
 import {
   isBuiltInToolTitleName,
   type BuiltInToolTitleName,
-} from '@/shared/data/types/builtInToolTitles';
+} from '@/shared/data/builtInTools/titles';
 
 export type BuiltInToolIconName =
   | 'calendar'

@@ -18,7 +18,7 @@ import {
 } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { Emitter } from '@/backend/core/lifecycle/event';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database, DbService } from '@/backend/data/db/DbService';

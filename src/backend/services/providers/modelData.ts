@@ -1,4 +1,4 @@
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { ModelService } from '@/backend/data/services/model';
 
 // Execution needs the current registry. Stored labels and list previews can load before it.

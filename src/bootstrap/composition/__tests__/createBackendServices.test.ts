@@ -8,7 +8,7 @@ import type { JobRuntime } from '@/backend/services/jobs/runtime';
 import { devicePermissions } from '@/backend/services/permissions';
 import type { WebSearchService } from '@/backend/services/webSearch';
 
-import { createBackendServices } from '../createBackendServices';
+import { createBackendServices } from '../backendServices';
 
 const mockResolveFileEntry = jest.fn(() => ({ kind: 'file-entry' }));
 const mockDataServices = {
@@ -27,7 +27,7 @@ const mockDataServices = {
 
 const mockCreateDataServices = jest.fn((_dependencies: unknown) => mockDataServices);
 
-jest.mock('../createDataServices', () => ({
+jest.mock('../dataServices', () => ({
   createDataServices: (dependencies: unknown) => mockCreateDataServices(dependencies),
 }));
 

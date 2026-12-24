@@ -20,7 +20,7 @@ import {
 } from '@cherrystudio/provider-registry';
 import { fetch as expoFetch } from 'expo/fetch';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { BaseService, Injectable, Phase, ServicePhase } from '@/backend/core/lifecycle';
 import {
   aiUsageRecordService,

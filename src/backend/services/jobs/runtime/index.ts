@@ -27,7 +27,7 @@
  */
 import { loggerService } from '@logger';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import {
   AppStatePolicy,
   BaseService,

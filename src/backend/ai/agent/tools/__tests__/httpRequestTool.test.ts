@@ -1,7 +1,7 @@
 import { HttpError, type CreateHttpClientOptions, type HttpClient } from '@/backend/services/http';
 
 import type { RuntimeJsonValue } from '../../runtime';
-import { createHttpRequestTool } from '../httpRequestTool';
+import { createHttpRequestTool } from '../httpRequest';
 
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 

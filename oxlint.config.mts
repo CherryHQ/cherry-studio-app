@@ -242,6 +242,7 @@ const frontendPublicSurfaceZones = [
     target: [
       'src/app',
       'src/bootstrap/runtime',
+      'src/bootstrap/components',
       'src/frontend/!(appShell)/**/*',
       'src/frontend/appShell/!(navigationShell)/**/*',
     ],
@@ -254,6 +255,7 @@ const frontendPublicSurfaceZones = [
     target: [
       'src/app',
       'src/bootstrap/runtime',
+      'src/bootstrap/components',
       'src/frontend/!(appShell)/**/*',
       'src/frontend/appShell/!(featureGuide)/**/*',
     ],
@@ -348,12 +350,12 @@ const backendDataLayer: BoundaryPattern = {
 
 // The lifecycle core sits below every backend module: data services resolve
 // `DbService` through `application`, so anything the core imported would become
-// a cycle. `serviceRegistry.ts` is exempted below because registration *is*
+// a cycle. `serviceRegistry/index.ts` is exempted below because registration *is*
 // assembly — it is the one place that names concrete classes.
 const backendCoreLayer: BoundaryPattern = {
   group: aliasRoots(['backend/ai', 'backend/data', 'backend/services']),
   message:
-    'The lifecycle core must not depend on the modules it manages. Register concrete services in serviceRegistry.ts instead.',
+    'The lifecycle core must not depend on the modules it manages. Register concrete services in serviceRegistry/index.ts instead.',
 };
 
 const runtimeContractLayer: BoundaryPattern = {
@@ -833,8 +835,8 @@ export function createOxlintConfig(options?: {
       },
       {
         files: [
-          'src/bootstrap/composition/createBackend.ts',
-          'src/bootstrap/composition/createDataServices.ts',
+          'src/bootstrap/composition/workflows/index.ts',
+          'src/bootstrap/composition/dataServices/index.ts',
           'src/backend/data/api/registry/index.ts',
         ],
         rules: {
@@ -863,7 +865,14 @@ export function createOxlintConfig(options?: {
         ['src/bootstrap/preboot/**/*.{ts,tsx}'],
         [
           layerPattern(
-            ['app', 'backend', 'frontend', 'bootstrap/composition', 'bootstrap/runtime'],
+            [
+              'app',
+              'backend',
+              'frontend',
+              'bootstrap/composition',
+              'bootstrap/runtime',
+              'bootstrap/components',
+            ],
             'Preboot may patch the global runtime before composition, but must not depend on app code or composed frontend/backend modules.',
           ),
         ],
@@ -872,13 +881,13 @@ export function createOxlintConfig(options?: {
         ['src/bootstrap/composition/**/*.{ts,tsx}'],
         [
           layerPattern(
-            ['app', 'frontend', 'bootstrap/preboot', 'bootstrap/runtime'],
+            ['app', 'frontend', 'bootstrap/preboot', 'bootstrap/runtime', 'bootstrap/components'],
             'Bootstrap composition may construct backend/shared modules, but must not depend on app, frontend, preboot, or runtime owners.',
           ),
         ],
       ),
       restrictedImports(
-        ['src/bootstrap/runtime/**/*.{ts,tsx}'],
+        ['src/bootstrap/{runtime,components}/**/*.{ts,tsx}'],
         [
           layerPattern(
             ['app', 'bootstrap/preboot'],
@@ -972,7 +981,7 @@ export function createOxlintConfig(options?: {
         ['src/backend/core/**/*.{ts,tsx}'],
         [backendLayer, enterpriseIsolation, backendCoreLayer, ...piIsolation],
       ),
-      restrictedImports(['src/backend/core/application/serviceRegistry.ts'], [backendLayer]),
+      restrictedImports(['src/backend/core/application/serviceRegistry/index.ts'], [backendLayer]),
       restrictedImports(
         ['src/frontend/**/*.{ts,tsx}'],
         [frontendLayer, frontendImplementationPackages],

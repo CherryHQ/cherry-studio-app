@@ -3,7 +3,7 @@ import { OFFICE_MEDIA_TYPES } from '@/backend/services/office';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
-import { createOfficeEditTools } from '../officeEditTools';
+import { createOfficeEditTools } from '../office/edit';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
 import { fakeOfficeFiles, fakeOfficeSandbox } from './_officeFiles';
 

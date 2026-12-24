@@ -18,7 +18,7 @@ import { deleteMMKV, existsMMKV } from 'react-native-mmkv';
 import type { AiService } from '@/backend/ai/AiService';
 import type { McpRuntimeService } from '@/backend/ai/mcp';
 import type { TraceRecorder } from '@/backend/ai/observability';
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@/backend/core/lifecycle';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import {
@@ -65,12 +65,9 @@ import { resolveAppLanguage } from '@/shared/utils/languages';
 import { managedFileResolver } from '../resources/managedFileResolver';
 import type { RuntimeImageProcessor, RuntimeTextGenerator, RuntimeWebTools } from '../runtime';
 import type { AgentSessionStore } from '../sessionStore/AgentSessionStore';
-import {
-  createSystemCapabilitySource,
-  type SystemCapabilitySource,
-} from '../tools/builtInToolSource';
-import type { FileLibraryTrashAccess } from '../tools/fileLibraryManagementTools';
-import { createAgentRuntimeToolResolver } from '../tools/runtimeTools';
+import { createAgentRuntimeToolResolver } from '../tools';
+import type { FileLibraryTrashAccess } from '../tools/file/manage';
+import { createSystemCapabilitySource, type SystemCapabilitySource } from '../tools/source';
 import { type AgentDefinitionSource, createAgentTableDefinitionSource } from './agentDefinitions';
 import type { CloudAutoPolicyPort } from './agentHostTypes';
 import { createAgentImageGeneration } from './agentImageGeneration';

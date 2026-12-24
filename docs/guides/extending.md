@@ -35,7 +35,7 @@ owning service's regressions.
    cannot be expressed as an ordinary resource endpoint.
 2. Implement it under `src/backend/services` and keep concrete AI/data/platform dependencies behind
    constructor interfaces.
-3. Compose the production implementation in `src/bootstrap/composition/createBackend.ts`.
+3. Compose the production implementation in `src/bootstrap/composition/workflows/index.ts`.
 4. Call it through `useBackendModule(key)` from the owning frontend page.
 
 Frontend tests inject a workflow fake through `BackendProvider`. Backend tests exercise the same
@@ -86,7 +86,7 @@ only searchable text parts.
 ## Add AI Or Backend Service Behavior
 
 Choose the [AI entry point](../../src/backend/ai/README.md) first. Declare only the operations
-the workflow needs and inject them in [createBackend](../../src/bootstrap/composition/createBackend.ts).
+the workflow needs and inject them in [createBackend](../../src/bootstrap/composition/workflows/index.ts).
 For example, [translation](../../src/backend/services/translation/index.ts)
 selects the model from preferences and receives a text generator. Pi resolves its credentials.
 For a new Provider, follow the [compatibility rules](../references/ai/provider-serving-boundaries.md#compatibility-rules).

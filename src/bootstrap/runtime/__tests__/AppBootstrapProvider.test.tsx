@@ -3,27 +3,27 @@ import { type ReactElement, useLayoutEffect } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { AppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
+import type { AppBootstrapRuntime } from '@/bootstrap/runtime';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById } from '@/frontend/hooks/agent/useAgents';
 import type { Backend } from '@/shared/contracts';
 import type { ApiClient } from '@/shared/data/api/types';
 import type { PreferenceClient } from '@/shared/data/preference';
 
-import { AppBootstrapGate } from '../AppBootstrapGate';
+import { AppBootstrapGate } from '../../components/AppBootstrapGate';
 import {
   AppBootstrapPostReady,
   AppBootstrapProvider,
   useAppBootstrapState,
-} from '../AppBootstrapProvider';
+} from '../../components/AppBootstrapProvider';
 
 // Jest normally skips the production React Compiler. Exercise the provider after
 // compilation so a cached runtime factory cannot silently break startup retry.
-jest.mock('../AppBootstrapProvider', () => {
+jest.mock('../../components/AppBootstrapProvider', () => {
   const { readFileSync } = jest.requireActual<typeof import('node:fs')>('node:fs');
   const { createRequire } = jest.requireActual<typeof import('node:module')>('node:module');
   const load = createRequire(require.resolve('babel-preset-expo'));
-  const filename = require.resolve('../AppBootstrapProvider');
+  const filename = require.resolve('../../components/AppBootstrapProvider');
   const { code } = load('@babel/core').transformSync(readFileSync(filename, 'utf8'), {
     filename,
     babelrc: false,
@@ -68,7 +68,7 @@ jest.mock('@/frontend/appShell/recovery', () => {
 
 // The injected runtime keeps native SQLite and the concrete backend graph out
 // of this provider-level test.
-jest.mock('@/bootstrap/runtime/createAppBootstrapRuntime', () => ({
+jest.mock('@/bootstrap/runtime', () => ({
   createAppBootstrapRuntime: jest.fn(),
 }));
 

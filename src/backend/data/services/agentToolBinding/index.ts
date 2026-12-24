@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import * as z from 'zod';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import type { Database } from '@/backend/data/db/DbService';
 import {
   agentTable,

@@ -3,7 +3,7 @@
 
 import { and, asc, eq, ne, type SQL } from 'drizzle-orm';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import type { Database } from '@/backend/data/db/DbService';
 import type { InsertMcpServerRow, McpServerRow } from '@/backend/data/db/schemas';
 import {
