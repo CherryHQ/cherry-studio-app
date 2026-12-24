@@ -50,6 +50,7 @@ test('forwards sidebar presence, disabled state, and navigation callbacks to Acc
     subscribeTestID: 'sidebar-account-menu-subscribe',
     testID: 'sidebar-account-menu',
     triggerVariant: 'dock',
+    usageTestID: 'sidebar-account-menu-usage',
   });
 
   mockPresence = 'open';

@@ -45,6 +45,7 @@ export type AccountAvatarMenuProps = {
   source?: Extract<SubscriptionSheetSource, 'settings' | 'sidebar'>;
   subscribeTestID?: string;
   testID?: string;
+  usageTestID?: string;
   /** Inside AvatarTrigger.Capsule the avatar and subscription are independent targets. */
   triggerVariant?: 'avatar' | 'dock';
 };
@@ -62,8 +63,9 @@ export function AccountAvatarMenu({
   preferredAlign = 'start',
   returnTo,
   source = 'sidebar',
-  subscribeTestID,
   testID = 'account-avatar-menu',
+  subscribeTestID = `${testID}-subscribe`,
+  usageTestID = `${testID}-usage`,
   triggerVariant = 'avatar',
 }: AccountAvatarMenuProps) {
   const { t, i18n } = useTranslation();
@@ -167,7 +169,7 @@ export function AccountAvatarMenu({
         accessibilityLabel={subscriptionA11yLabel}
         disabled={disabled}
         onPress={openSubscription}
-        testID={isSubscribed ? `${testID}-usage` : (subscribeTestID ?? `${testID}-subscribe`)}
+        testID={isSubscribed ? usageTestID : subscribeTestID}
         variant="label"
       >
         {!isSubscribed ? <Glyph icon={SparklesIcon} size="caption" fixed /> : null}
