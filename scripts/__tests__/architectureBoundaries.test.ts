@@ -639,13 +639,68 @@ const organizationCases = [
     6,
   ],
   [
+    'src/frontend/features/settings/provider/AccountActions.ts',
+    `import { useBackendModule as useApi } from '@/frontend/data';
+     const provider = useApi('providers');
+     const auth = provider.accounts;
+     auth.begin(id);
+     const { signIn: start } = auth;
+     start(id);
+     const accounts = useApi('providers').accounts;
+     accounts.signIn(id);
+     auth.getStatus(id);
+     auth.receiveRedirect(url);`,
+    'frontend-capability-owners',
+    3,
+  ],
+  [
+    'src/frontend/features/catalog/DirectWrites.ts',
+    `const providers = useBackendModule('providers');
+     providers.enable(id);
+     const { importPreset: load } = providers;
+     load(id);
+     useOptionalBackendModule('models')?.reconcile(id, changes);
+     useBackendModule('providers').accounts.begin(id);
+     useBackendModule('models').getById(id);`,
+    'frontend-capability-owners',
+    4,
+  ],
+  [
+    'src/frontend/features/chat/Allowed.ts',
+    `const providers = useBackendModule('providers');
+     providers.accounts.getStatus(id);
+     function update(providers) { providers.enable(id); }
+     store.reconcile(messages);
+     useProviderActions().importPreset(id);
+     useModelActions().reconcile(id, changes);
+     session.begin(id);`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/data/providers/useCatalogActions.ts',
+    `useBackendModule('providers').enable(id);
+     useBackendModule('providers').importPreset(id);
+     useBackendModule('models').reconcile(id, changes);`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/appShell/account/useProviderAccount.ts',
+    `const accounts = useBackendModule('providers').accounts;
+     accounts.begin(id);
+     accounts.signIn(id);`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
     'src/frontend/features/miniApps/Picker.tsx',
-    `import { MODEL_SELECTIONS } from '@/shared/utils/modelPurpose';
+    `import { MODEL_SELECTIONS, cloudUseForModel as route, matchesModelTypeFilter } from '@/shared/utils/modelPurpose';
      import { ModelPickerDrawer as Drawer } from '@/frontend/components/ModelPicker';
      const wrong = <Drawer purpose="chat" />;
      const allowed = <Drawer purpose="miniApp" />;`,
     'frontend-capability-owners',
-    2,
+    4,
   ],
   [
     'src/frontend/features/home/Probe.ts',

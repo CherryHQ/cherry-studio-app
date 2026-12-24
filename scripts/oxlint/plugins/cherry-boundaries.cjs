@@ -161,6 +161,28 @@ function frontendCapabilityVisitors(context) {
   const names = new Map();
   const localName = (node) => names.get(node.name) ?? node.name;
   const report = (node, message) => context.report({ node, message });
+  const reportedSignIns = new Set();
+  const reportSignIn = (node) => {
+    if (reportedSignIns.has(node)) return;
+    reportedSignIns.add(node);
+    report(node, 'Use ProviderAccountSection to start and confirm provider sign-in.');
+  };
+  const reportWrite = (node) =>
+    report(node, 'Use useProviderActions or useModelActions so writes refresh the catalog.');
+  function checkBackendModule(node, key) {
+    if (key === 'providers' && file !== 'src/frontend/appShell/account/useProviderAccount.ts') {
+      for (const method of ['begin', 'signIn']) {
+        memberPathTracker(context, reportSignIn).followValue(node, ['accounts', method]);
+      }
+    }
+    if (file === 'src/frontend/data/providers/useCatalogActions.ts') return;
+    if (key === 'providers') {
+      memberPathTracker(context, reportWrite).followValue(node, ['enable']);
+      memberPathTracker(context, reportWrite).followValue(node, ['importPreset']);
+    } else if (key === 'models') {
+      memberPathTracker(context, reportWrite).followValue(node, ['reconcile']);
+    }
+  }
   const modules = createModuleLoadVisitors((node, source) => {
     if (source === 'expo-clipboard' && file !== 'src/frontend/hooks/useClipboard.ts') {
       report(node, 'Use useClipboard for writes and readClipboard for reads.');
@@ -190,7 +212,11 @@ function frontendCapabilityVisitors(context) {
       }
       if (
         !picker &&
-        (name === 'MODEL_SELECTIONS' || name === 'getAvailableCloudSubscriptionModelIds')
+        (name === 'MODEL_SELECTIONS' ||
+          name === 'getAvailableCloudSubscriptionModelIds' ||
+          name === 'matchesModelTypeFilter' ||
+          (name === 'cloudUseForModel' &&
+            file !== 'src/frontend/appShell/cloud/cloudModelOffers.ts'))
       ) {
         report(
           specifier,
@@ -218,16 +244,19 @@ function frontendCapabilityVisitors(context) {
       modules.CallExpression(node);
       const { callee } = node;
       const name = callee.type === 'MemberExpression' ? propertyName(callee) : localName(callee);
-      if (
-        name === 'useBackendModule' &&
-        staticString(node.arguments[0]) === 'permissions' &&
-        file !== 'src/frontend/hooks/devicePermission/useDeviceAccess.ts' &&
-        file !== 'src/frontend/hooks/useDevicePermissionStatuses.ts'
-      ) {
-        report(
-          node,
-          'Use useDeviceAccess for actions or useDevicePermissionStatuses for status lists.',
-        );
+      if (name === 'useBackendModule' || name === 'useOptionalBackendModule') {
+        const key = staticString(node.arguments[0]);
+        checkBackendModule(node, key);
+        if (
+          key === 'permissions' &&
+          file !== 'src/frontend/hooks/devicePermission/useDeviceAccess.ts' &&
+          file !== 'src/frontend/hooks/useDevicePermissionStatuses.ts'
+        ) {
+          report(
+            node,
+            'Use useDeviceAccess for actions or useDevicePermissionStatuses for status lists.',
+          );
+        }
       }
       if (
         name === 'useMutation' &&
@@ -260,7 +289,7 @@ function frontendCapabilityVisitors(context) {
         (node.object.name === 'accounts' ||
           (node.object.type === 'MemberExpression' && propertyName(node.object) === 'accounts'))
       ) {
-        report(node, 'Use ProviderAccountSection to start and confirm provider sign-in.');
+        reportSignIn(node);
       }
     },
     JSXOpeningElement(node) {
@@ -374,21 +403,11 @@ function dataServiceAccess(context) {
   });
 }
 
-// Follow only the two native exports. Speech and media permissions use the same method name.
-function systemPromptVisitors(context) {
+// Follow a known module member through local aliases, destructuring and lazy loaders.
+// A binding can expose several guarded members, so each path has its own visited set.
+function memberPathTracker(context, report, recordField) {
   const { sourceCode } = context;
   const visited = new Set();
-  const fields = new Map();
-  const fieldReads = [];
-  const fieldOwner = (node) =>
-    sourceCode.getAncestors(node).findLast((parent) => parent.type === 'ClassBody');
-  const report = (node) =>
-    context.report({
-      node,
-      message:
-        'Request system permissions through DevicePermissions or Backend.permissions to serialize prompts.',
-    });
-
   function followBinding(target, path) {
     if (path.length === 0) return report(target);
     if (target.type === 'ObjectPattern') {
@@ -400,11 +419,7 @@ function systemPromptVisitors(context) {
       target.type === 'PropertyDefinition' ||
       (target.type === 'MemberExpression' && target.object.type === 'ThisExpression')
     ) {
-      const owner = fieldOwner(target);
-      const name = propertyName(target);
-      if (!owner || !name) return;
-      if (!fields.has(owner)) fields.set(owner, new Map());
-      fields.get(owner).set(name, path);
+      recordField?.(target, path);
     } else if (target.type === 'Identifier') {
       for (let scope = sourceCode.getScope(target); scope; scope = scope.upper) {
         const binding = scope.set.get(target.name);
@@ -454,6 +469,31 @@ function systemPromptVisitors(context) {
       followValue(parent, path.slice(1));
     }
   }
+
+  return { followBinding, followValue };
+}
+
+// Follow only the two native exports. Speech and media permissions use the same method name.
+function systemPromptVisitors(context) {
+  const { sourceCode } = context;
+  const fields = new Map();
+  const fieldReads = [];
+  const fieldOwner = (node) =>
+    sourceCode.getAncestors(node).findLast((parent) => parent.type === 'ClassBody');
+  const report = (node) =>
+    context.report({
+      node,
+      message:
+        'Request system permissions through DevicePermissions or Backend.permissions to serialize prompts.',
+    });
+
+  const { followBinding, followValue } = memberPathTracker(context, report, (target, path) => {
+    const owner = fieldOwner(target);
+    const name = propertyName(target);
+    if (!owner || !name) return;
+    if (!fields.has(owner)) fields.set(owner, new Map());
+    fields.get(owner).set(name, path);
+  });
 
   return {
     ...createModuleLoadVisitors((node, source) => {
