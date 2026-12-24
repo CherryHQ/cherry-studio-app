@@ -22,7 +22,7 @@ describe('SurfaceFrame.ios fallback', () => {
     renderer = undefined;
   });
 
-  it('keeps shadow and geometry outside the clip and preserves child alignment', () => {
+  it('renders a single clipped frame preserving geometry and alignment without injecting flexGrow', () => {
     act(() => {
       renderer = create(
         <SurfaceFrame
@@ -43,30 +43,57 @@ describe('SurfaceFrame.ios fallback', () => {
     const frame = renderer!.root.find(
       (node) => node.type === View && node.props.testID === 'surface-frame',
     );
-    const clip = frame.find(
-      (node) => node.type === View && StyleSheet.flatten(node.props.style)?.overflow === 'hidden',
-    );
+    const frameHost = frame.find((node) => typeof node.type === 'string');
+    const frameChildren = frameHost.children.filter((child) => typeof child !== 'string');
+    const resolvedStyle = StyleSheet.flatten(frame.props.style);
 
     expect(frame.props.className).toBe('bg-sidebar-accent rounded-full shadow-md');
-    expect(StyleSheet.flatten(frame.props.style)).toEqual({
-      borderRadius: 9999,
-      height: 44,
-      width: 44,
-    });
-    expect(StyleSheet.flatten(clip.props.style)).toEqual({
+    expect(resolvedStyle).toEqual({
       alignItems: 'center',
       borderRadius: 9999,
       flexDirection: 'row',
-      flexGrow: 1,
-      flexShrink: 1,
+      height: 44,
       justifyContent: 'center',
       overflow: 'hidden',
+      width: 44,
     });
-    expect(clip.findAllByProps({ testID: 'surface-content' }).length).toBeGreaterThan(0);
+    expect(resolvedStyle?.flexGrow).toBeUndefined();
+    expect(frameChildren).toHaveLength(1);
+    expect(frameChildren[0]?.props.testID).toBe('surface-content');
     expect(useResolveClassNames).not.toHaveBeenCalled();
   });
 
-  it('renders fallbackOverlayClassName inside the clipped container before children', () => {
+  it('does not inject flexGrow into auto-sized column surfaces', () => {
+    act(() => {
+      renderer = create(
+        <SurfaceFrame
+          className="bg-card/95 border border-border rounded-full"
+          cornerRadius={9999}
+          style={{ maxWidth: '100%' }}
+          testID="surface-frame"
+        >
+          <View testID="surface-content" />
+        </SurfaceFrame>,
+      );
+    });
+
+    const frame = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'surface-frame',
+    );
+    const resolvedStyle = StyleSheet.flatten(frame.props.style);
+    const views = renderer!.root.findAllByType(View);
+
+    expect(resolvedStyle).toEqual({
+      borderRadius: 9999,
+      maxWidth: '100%',
+      overflow: 'hidden',
+    });
+    expect(
+      views.every((view) => StyleSheet.flatten(view.props.style)?.flexGrow === undefined),
+    ).toBe(true);
+  });
+
+  it('renders fallbackOverlayClassName inside the clipped frame before children', () => {
     act(() => {
       renderer = create(
         <SurfaceFrame
@@ -83,23 +110,24 @@ describe('SurfaceFrame.ios fallback', () => {
     const frame = renderer!.root.find(
       (node) => node.type === View && node.props.testID === 'surface-frame',
     );
-    const clip = frame.find(
-      (node) => node.type === View && StyleSheet.flatten(node.props.style)?.overflow === 'hidden',
-    );
-    const clipHost = clip.find((node) => typeof node.type === 'string');
-    const clipChildren = clipHost.children.filter((child) => typeof child !== 'string');
+    const frameHost = frame.find((node) => typeof node.type === 'string');
+    const frameChildren = frameHost.children.filter((child) => typeof child !== 'string');
 
-    expect(clipChildren[0]?.props).toMatchObject({
+    expect(StyleSheet.flatten(frame.props.style)).toEqual({
+      borderRadius: 32,
+      overflow: 'hidden',
+    });
+    expect(frameChildren[0]?.props).toMatchObject({
       className: 'dark:bg-secondary',
       pointerEvents: 'none',
     });
-    expect(StyleSheet.flatten(clipChildren[0]?.props.style)).toEqual({
+    expect(StyleSheet.flatten(frameChildren[0]?.props.style)).toEqual({
       bottom: 0,
       left: 0,
       position: 'absolute',
       right: 0,
       top: 0,
     });
-    expect(clipChildren[1]?.props.testID).toBe('surface-content');
+    expect(frameChildren[1]?.props.testID).toBe('surface-content');
   });
 });

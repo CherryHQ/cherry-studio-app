@@ -68,6 +68,34 @@ function TintedGlassSurfaceFrame({
   );
 }
 
+function FallbackSurfaceFrame({
+  children,
+  className,
+  cornerRadius,
+  fallbackOverlayClassName,
+  style,
+  testID,
+}: Pick<
+  SurfaceFrameProps,
+  'children' | 'className' | 'cornerRadius' | 'fallbackOverlayClassName' | 'style' | 'testID'
+>) {
+  const shape = getShapeStyle(cornerRadius);
+  const frameStyle = useMemo(() => (style ? [shape, style] : shape), [shape, style]);
+
+  return (
+    <View className={className} style={frameStyle} testID={testID}>
+      {fallbackOverlayClassName ? (
+        <View
+          className={fallbackOverlayClassName}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+      {children}
+    </View>
+  );
+}
+
 export function SurfaceFrame({
   children,
   className,
@@ -90,47 +118,15 @@ export function SurfaceFrame({
     );
   }
 
-  const {
-    alignContent,
-    alignItems,
-    columnGap,
-    flexDirection,
-    flexWrap,
-    gap,
-    justifyContent,
-    overflow: _overflow,
-    rowGap,
-    ...geometry
-  } = StyleSheet.flatten(style) ?? {};
-  const outerStyle: ViewStyle = { borderRadius: cornerRadius, ...geometry };
-  const innerClipStyle: ViewStyle = {
-    alignContent,
-    alignItems,
-    borderCurve: geometry.borderCurve,
-    borderRadius: outerStyle.borderRadius,
-    columnGap,
-    flexDirection,
-    flexGrow: 1,
-    flexShrink: 1,
-    flexWrap,
-    gap,
-    justifyContent,
-    overflow: 'hidden',
-    rowGap,
-  };
-
   return (
-    <View className={className} style={outerStyle} testID={testID}>
-      <View style={innerClipStyle}>
-        {fallbackOverlayClassName ? (
-          <View
-            className={fallbackOverlayClassName}
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
-          />
-        ) : null}
-        {children}
-      </View>
-    </View>
+    <FallbackSurfaceFrame
+      className={className}
+      cornerRadius={cornerRadius}
+      fallbackOverlayClassName={fallbackOverlayClassName}
+      style={style}
+      testID={testID}
+    >
+      {children}
+    </FallbackSurfaceFrame>
   );
 }
