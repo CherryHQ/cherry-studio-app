@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { Picker } from '../picker';
+import { Picker } from '..';
 
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 

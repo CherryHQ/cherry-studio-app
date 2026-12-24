@@ -2,9 +2,9 @@ import type { ReactNode } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { OptionPickerBottomSheet } from '..';
 import { BottomSheet } from '../../bottom-sheet';
 import { Section } from '../../section';
-import { OptionPickerBottomSheet } from '../option-picker-bottom-sheet';
 
 jest.mock('@cherrystudio/app-icons/icons/check', () => {
   const React = require('react');

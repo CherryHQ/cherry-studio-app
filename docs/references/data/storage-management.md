@@ -24,7 +24,7 @@ The optional directories are measured directly. Browser cookies and credentials 
 both scans and cleanup. The updater owns `app-updates/update.apk` and can retain a ready-to-install
 state after its download ends. The entire updater directory stays outside the measured categories.
 
-[StorageBreakdownBar](../../../packages/ui/src/components/storage-breakdown-bar/storage-breakdown-bar.tsx)
+[StorageBreakdownBar](../../../packages/ui/src/components/storage-breakdown-bar/index.tsx)
 uses CherryUI's semantic chart colors in both themes. The feature supplies localized labels,
 sizes and an accessible total. Only positive values receive a segment.
 

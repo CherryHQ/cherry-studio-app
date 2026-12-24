@@ -2,8 +2,8 @@ import { View } from 'react-native';
 import { withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { SelectionIndicator } from '..';
 import { spring } from '../../../motion';
-import { SelectionIndicator } from '../selection-indicator';
 
 let mockReducedMotion = false;
 

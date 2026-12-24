@@ -3,9 +3,9 @@ import { Platform, Text } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Slider } from '..';
 import { haptics } from '../../../haptics';
 import { drawerMetrics } from '../../../layout/drawer-metrics';
-import { Slider } from '../slider';
 
 jest.mock('../../../haptics', () => ({
   haptics: { selection: jest.fn() },

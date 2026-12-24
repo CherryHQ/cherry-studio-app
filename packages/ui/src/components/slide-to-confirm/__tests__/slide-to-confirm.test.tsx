@@ -3,8 +3,8 @@ import { AccessibilityInfo, Text, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { SlideToConfirm } from '..';
 import { spring } from '../../../motion';
-import { SlideToConfirm } from '../index';
 
 type Pan = {
   enabled: boolean;

@@ -39,7 +39,7 @@ jest.mock('@cherrystudio/app-icons/icons/triangle-alert', () => {
   };
 });
 
-jest.mock('../../background-press/background-press', () => ({
+jest.mock('../../background-press', () => ({
   BackgroundPressExclusion: (props: object) =>
     jest.requireActual('react').createElement(jest.requireActual('react-native').View, props),
 }));

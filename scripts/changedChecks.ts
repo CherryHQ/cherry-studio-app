@@ -316,9 +316,9 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     description: 'Composer layout and keyboard motion contract',
     matches: (file) =>
       [
-        'packages/ui/src/components/composer/components/composer-dock.tsx',
-        'packages/ui/src/components/composer/components/composer-editor.tsx',
-        'packages/ui/src/components/composer/components/composer-expansion.tsx',
+        'packages/ui/src/components/composer/components/composer-dock/index.tsx',
+        'packages/ui/src/components/composer/components/composer-editor/index.tsx',
+        'packages/ui/src/components/composer/components/composer-expansion/index.tsx',
       ].includes(file),
     tests: [
       'packages/ui/src/components/composer/__tests__/composer-dock.test.tsx',
@@ -328,7 +328,7 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
   },
   {
     description: 'DockedPanel GPU handle and lazy popover clip contract',
-    matches: (file) => file === 'packages/ui/src/components/docked-panel/docked-panel.tsx',
+    matches: (file) => file === 'packages/ui/src/components/docked-panel/index.tsx',
     tests: ['packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx'],
   },
   {

@@ -2,7 +2,7 @@ import { View } from 'react-native';
 import { withRepeat, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { Skeleton } from '../skeleton';
+import { Skeleton } from '..';
 
 let mockReducedMotion = false;
 

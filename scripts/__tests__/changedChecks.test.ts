@@ -502,7 +502,7 @@ describe('planChangedChecks', () => {
 
   it('includes packages/ui/src hand-written files in oxlintFiles while skipping ignored generated icons', () => {
     const plan = planChangedChecks([
-      { path: 'packages/ui/src/components/button/button.tsx', exists: true },
+      { path: 'packages/ui/src/components/button/index.ts', exists: true },
       { path: 'packages/ui/src/icons-webp/provider-aliases.ts', exists: true },
       { path: 'packages/design-tokens/scripts/theme-contract.ts', exists: true },
       { path: 'packages/ui/src/icons-webp/general/index.ts', exists: true },
@@ -511,7 +511,7 @@ describe('planChangedChecks', () => {
     expect(plan.lint.mode).toBe('incremental');
     expect(plan.lint.oxlintFiles).toEqual([
       'packages/design-tokens/scripts/theme-contract.ts',
-      'packages/ui/src/components/button/button.tsx',
+      'packages/ui/src/components/button/index.ts',
       'packages/ui/src/icons-webp/provider-aliases.ts',
     ]);
   });
@@ -656,7 +656,7 @@ describe('planChangedChecks', () => {
 
   it('passes only applicable source files to each specialized check', () => {
     const app = 'src/backend/data/db/backupDatabase.ts';
-    const ui = 'packages/ui/src/components/button/button.tsx';
+    const ui = 'packages/ui/src/components/button/button-hit-slop.ts';
     const story = 'packages/ui/stories/components/button.stories.tsx';
     const test = 'src/backend/data/db/__tests__/backupDatabase.test.ts';
     const plan = planChangedChecks([app, ui, story, test].map((path) => ({ path, exists: true })));
@@ -1007,7 +1007,7 @@ describe('ordinary PR contract checks', () => {
 
   it.each([
     [
-      'packages/ui/src/components/composer/components/composer-editor.tsx',
+      'packages/ui/src/components/composer/components/composer-editor/index.tsx',
       [
         'packages/ui/src/components/composer/__tests__/composer-dock.test.tsx',
         'packages/ui/src/components/composer/__tests__/composer-editor.test.tsx',
@@ -1015,7 +1015,7 @@ describe('ordinary PR contract checks', () => {
       ],
     ],
     [
-      'packages/ui/src/components/docked-panel/docked-panel.tsx',
+      'packages/ui/src/components/docked-panel/index.tsx',
       ['packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx'],
     ],
     [

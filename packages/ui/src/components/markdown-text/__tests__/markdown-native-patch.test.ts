@@ -285,7 +285,7 @@ describe('Markdown table copy menu labels', () => {
       'utf8',
     );
     const shared = readFileSync(
-      'packages/ui/src/components/markdown-text/components/markdown-text.tsx',
+      'packages/ui/src/components/markdown-text/components/markdown-text/index.tsx',
       'utf8',
     );
     for (const action of ['copyCell', 'copyRow']) {

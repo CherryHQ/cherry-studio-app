@@ -67,7 +67,7 @@ The primary architectural goal is **strict isolation between business screens, g
 1. **`@cherrystudio/ui` (`packages/ui/src/components/feature-guide/`)**
    - Owns stateless/controlled visual primitives: `SpotlightOverlay` and `GuidePopover`.
    - Zero knowledge of versions, guides, persistence, routes, or `src/**` modules.
-   - Reuses existing CherryUI layout and surface primitives: [anchored-panel-layout.ts](../../packages/ui/src/components/menu/anchored-panel-layout.ts), [MenuSurface](../../packages/ui/src/components/menu/menu-surface.tsx), [Portal](../../packages/ui/src/components/portal/portal.tsx), and [overlay-navigation-controller.ts](../../packages/ui/src/components/portal/overlay-navigation-controller.ts).
+   - Reuses existing CherryUI layout and surface primitives: [anchored-panel-layout.ts](../../packages/ui/src/components/menu/anchored-panel-layout.ts), [MenuSurface](../../packages/ui/src/components/menu/menu-surface/index.tsx), [Portal](../../packages/ui/src/components/portal/index.tsx), and [overlay-navigation-controller.ts](../../packages/ui/src/components/portal/overlay-navigation-controller.ts).
 2. **`src/shared/featureGuide/`**
    - Pure TypeScript domain module: types, persisted state schema/migration, eligibility evaluation, version comparison, and transition reducer.
    - Zero React, React Native, MMKV, or SQLite imports; fully testable in Node/Jest with `fast-check`.
@@ -346,12 +346,12 @@ Because the `<Svg>` mask itself has `pointerEvents="none"`, touch interception i
 
 - **When `allowTargetPress: true`**: No view covers the cutout region; the user taps the actual underlying button, which fires its normal `onPress` handler while a lightweight wrapper or `recordGuideAction` listener advances or completes the guide.
 - **When `allowTargetPress: false`** (default): A transparent cutout `<Pressable>` sits over the cutout and calls `onTargetPress` (advancing to the next step), while tapping any of the 4 outer blockers triggers `onBackdropPress` (no-op or gentle dismiss depending on step config).
-- On Android, if a target sits above an open keyboard, the host coordinates through `KeyboardMenuOverlay` / `OverKeyboardView` patterns established in [menu-overlay.tsx](../../packages/ui/src/components/menu/menu-overlay.tsx) or dismisses safely on keyboard transitions.
+- On Android, if a target sits above an open keyboard, the host coordinates through `KeyboardMenuOverlay` / `OverKeyboardView` patterns established in [menu-overlay.tsx](../../packages/ui/src/components/menu/menu-overlay/index.tsx) or dismisses safely on keyboard transitions.
 
 ### 5.3 `GuidePopover` Layout & Surface
 
 - Reuses [getAnchoredPanelLayout](../../packages/ui/src/components/menu/anchored-panel-layout.ts) for automatic `above` / `below` placement, safe-area inset clamping (`useSafeAreaInsets`), and horizontal bounds on both phones and wide/foldable windows.
-- Renders inside [MenuSurface](../../packages/ui/src/components/menu/menu-surface.tsx) (`bg-popover` + `rounded-4xl` + native Liquid Glass support on iOS 26+ with opaque dark/light fallback). `MenuSurface` already wraps its content in `GestureTouchBarrier`, preventing Android gesture and drawer bleed-through.
+- Renders inside [MenuSurface](../../packages/ui/src/components/menu/menu-surface/index.tsx) (`bg-popover` + `rounded-4xl` + native Liquid Glass support on iOS 26+ with opaque dark/light fallback). `MenuSurface` already wraps its content in `GestureTouchBarrier`, preventing Android gesture and drawer bleed-through.
 - Typography and spacing strictly follow [Design Spec](../../DESIGN.md): `text-base font-semibold text-foreground` for the step title, `text-sm text-muted-foreground` for the 1–2 line description, and CherryUI `Button` primitives for `Next` / `Done` / `Skip`.
 
 ### 5.4 Motion, Haptics & Accessibility
