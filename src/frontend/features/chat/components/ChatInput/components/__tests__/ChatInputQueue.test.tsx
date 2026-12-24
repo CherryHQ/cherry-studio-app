@@ -141,7 +141,7 @@ jest.mock('@/frontend/components/Composer/hooks/useComposerSendError', () => ({
   useComposerSendError: () => jest.fn(),
 }));
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
-  ...jest.requireActual('@/frontend/components/FileEntryPreview/FileEntryPreview'),
+  ...jest.requireActual('@/frontend/components/FileEntryPreview'),
   ...jest.requireMock('@/frontend/components/FileEntryPreview/hooks/useResolvedFile'),
   ...jest.requireMock('@/frontend/components/FileEntryPreview/hooks/useOpenFileEntry'),
 }));

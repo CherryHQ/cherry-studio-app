@@ -70,7 +70,7 @@ export {
   WIDE_RAIL_WIDTH,
   type NavigationShellMode,
 } from './shellMode';
-export type { SidebarNavDestination } from './navRouteManifest';
+export type { SidebarNavDestination } from './manifest';
 
 export type NavPinPopoverState = {
   id: NavigationDockPinId;

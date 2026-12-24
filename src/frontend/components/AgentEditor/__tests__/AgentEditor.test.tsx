@@ -7,7 +7,7 @@ import { LoginRoute } from '@/frontend/appShell/account';
 import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 import type { SshProfile } from '@/shared/data/types/ssh';
 
-import { AgentEditor } from '../AgentEditor';
+import { AgentEditor } from '..';
 
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();

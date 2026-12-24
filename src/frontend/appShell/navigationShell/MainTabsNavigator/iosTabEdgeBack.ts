@@ -1,6 +1,6 @@
 import type { IosTabTransitionMode } from '@cherrystudio/ui/layout';
 
-import { CHAT_ROOT_ROUTE_NAMES } from '../navRouteManifest';
+import { CHAT_ROOT_ROUTE_NAMES } from '../manifest';
 import type { NavigationShellMode } from '../state';
 
 export type { IosTabTransitionMode };

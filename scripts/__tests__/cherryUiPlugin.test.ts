@@ -796,7 +796,7 @@ const blockedProductPackages = [
 ] as const;
 const productLists = ['Catalog', 'DirectoryList', 'Gallery'];
 const listFiles = [
-  'src/frontend/components/ArtifactPreview/components/ArtifactImagePages/ArtifactImagePages.tsx',
+  'src/frontend/components/ArtifactPreview/components/ArtifactImagePages/index.tsx',
   'src/frontend/features/drawings/components/PaintingTemplateStrip.tsx',
   'src/frontend/features/paintings/components/PaintingImageSelection.tsx',
 ];

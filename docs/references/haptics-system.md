@@ -137,7 +137,7 @@ Owned by `createHapticScheduler` in `packages/ui/src/haptics/scheduler.ts`:
   - Type: `boolean`
   - Default: `true`
   - Listed in both `INHERITABLE_PREFERENCE_KEYS` (inherited when creating a new account/org profile on the same phone) and `DEVICE_LOCAL_PREFERENCE_KEYS` (preserved per physical device when restoring a backup from another device whose actuator differs).
-- **Observer:** `HapticsPreferenceObserver` in `src/frontend/appShell/haptics/HapticsPreferenceObserver.tsx`, mounted once in `src/app/_layout.tsx` alongside `LanguagePreferenceObserver`.
+- **Observer:** `HapticsPreferenceObserver` in `src/frontend/appShell/haptics/HapticsPreferenceObserver/index.tsx`, mounted once in `src/app/_layout.tsx` alongside `LanguagePreferenceObserver`.
   - Reads `usePreference('ui.haptics.enabled')` and pushes it into `setHapticsEnabled(enabled)`.
   - Listens to `AppState` `'change'` and calls `cancelHaptics()` whenever the app leaves `'active'`.
 - **Settings UI:** `HapticsSetting` in `src/frontend/features/settings/appearance/components/HapticsSetting.tsx`, rendered in `AppearanceSettingsScreen.tsx` using the shared `PreferenceSwitchItem` (handles pending disablement, persistence rollback, and translated error toast).
@@ -147,14 +147,14 @@ Owned by `createHapticScheduler` in `packages/ui/src/haptics/scheduler.ts`:
 
 | Moment | File & Handler | Intent Fired | Duplicate-Haptics Prevention |
 | --- | --- | --- | --- |
-| **Chat send** (local, remote, team, painting; button tap & Enter-to-send) | `src/frontend/components/Composer/components/ComposerSurface.tsx` (`handleSend`, immediately after `beginSendAttempt()` succeeds) | `haptics.send()` | `ComposerAction` and `ComposerSend` emit no haptics; rejected/duplicate sends (`attemptId === null` or unready attachments) return before firing |
-| **Stop generation** | `src/frontend/components/Composer/components/ComposerSurface.tsx` (`handleStop`) | `cancelHaptics()` then `haptics.light()` | `ComposerSend` only invokes `stop()`; cancels any lingering pattern before light commit |
+| **Chat send** (local, remote, team, painting; button tap & Enter-to-send) | `src/frontend/components/Composer/components/ComposerSurface/index.tsx` (`handleSend`, immediately after `beginSendAttempt()` succeeds) | `haptics.send()` | `ComposerAction` and `ComposerSend` emit no haptics; rejected/duplicate sends (`attemptId === null` or unready attachments) return before firing |
+| **Stop generation** | `src/frontend/components/Composer/components/ComposerSurface/index.tsx` (`handleStop`) | `cancelHaptics()` then `haptics.light()` | `ComposerSend` only invokes `stop()`; cancels any lingering pattern before light commit |
 | **AI reply completion (foreground visible)** | `src/frontend/appShell/haptics/useConversationHaptics.ts`, called from `ChatWorkspace.tsx` | `haptics.complete()` | Fires only on live `running`/`awaiting-*`/`finalizing` -> `completed` transition while `isFocused && AppState.currentState === 'active' && freshness.state === 'current'`; baseline on mount/scope-change never fires |
 | **Approval / question arrival (foreground visible)** | `src/frontend/appShell/haptics/useConversationHaptics.ts` | `haptics.attention()` | Deduplicated within each snapshot update across `executions` (`awaiting-approval` / `awaiting-input`) and newly arrived pending `interactions`; mutually exclusive with `BackgroundActivityBridge` via `isBackgroundTaskVisible` |
 | **Error arrival (foreground visible)** | `src/frontend/appShell/haptics/useConversationHaptics.ts` | `haptics.error()` | Fires only on live non-`failed` -> `failed` execution transition; prioritized over `attention`/`complete` so at most one cue fires per snapshot; historical error mounts stay silent |
-| **Foreground attention (other background task)** | `src/frontend/appShell/backgroundActivity/BackgroundActivityBridge.tsx` | `haptics.error()` (`phase === 'failed'`) or `haptics.attention()` (`awaiting-approval` / `awaiting-answer`) | Guarded by `AppState.currentState === 'active' && !isBackgroundTaskVisible(...)` — never overlaps with `useConversationHaptics` on the visible conversation |
+| **Foreground attention (other background task)** | `src/frontend/appShell/backgroundActivity/BackgroundActivityBridge/index.tsx` | `haptics.error()` (`phase === 'failed'`) or `haptics.attention()` (`awaiting-approval` / `awaiting-answer`) | Guarded by `AppState.currentState === 'active' && !isBackgroundTaskVisible(...)` — never overlaps with `useConversationHaptics` on the visible conversation |
 | **BottomSheet dismiss threshold & detent snap** | `packages/ui/src/components/bottom-sheet/bottom-sheet.tsx` (`handleIndexChange`) | `haptics.threshold()` on interactive swipe-down dismiss; `haptics.selection()` on interactive resize detent change | `threshold` fires strictly when `nextIndex === CLOSED_INDEX && open && dismissible && isPresented && !dismissStartedRef.current` — never on close button, scrim press, hardware back, controlled `open={false}`, or duplicate exit events; keeps `onPositionChange` unset on footerless sheets |
-| **Copy confirmation (messages & code blocks)** | `src/frontend/features/chat/components/ChatWorkspace/context/AssistantMessageActionsProvider.tsx` (`copyAssistantMessage`) & `src/frontend/components/MessageDetail/MessageDetail.tsx` (`useCopyDetailText`) | `haptics.success()` on clipboard write success; `haptics.error()` on failure | `Button` defaults to `haptic={false}`; `AssistantMessageToolbar`, `UserMessageToolbar`, `MessageDetailSection`, and `CodeBlock` do not opt into press haptics on their copy buttons. Existing `PaintingBoardWorkspace`, `PaintingGenerationInfoSheet`, and `MessageTranslation` callers already own their own `haptics.success()` and are untouched |
+| **Copy confirmation (messages & code blocks)** | `src/frontend/features/chat/components/ChatWorkspace/context/AssistantMessageActionsProvider.tsx` (`copyAssistantMessage`) & `src/frontend/components/MessageDetail/index.tsx` (`useCopyDetailText`) | `haptics.success()` on clipboard write success; `haptics.error()` on failure | `Button` defaults to `haptic={false}`; `AssistantMessageToolbar`, `UserMessageToolbar`, `MessageDetailSection`, and `CodeBlock` do not opt into press haptics on their copy buttons. Existing `PaintingBoardWorkspace`, `PaintingGenerationInfoSheet`, and `MessageTranslation` callers already own their own `haptics.success()` and are untouched |
 | **Switches** | `packages/ui/src/components/switch/switch.tsx` (`Switch.handlePress`) & `packages/ui/src/components/section/section.tsx` (`SectionSwitchItem.onPress`) | `haptics.selection()` | `Switch` and `SectionSwitchItem` both render non-interactive `SwitchIndicator` (`pointerEvents="none"`, no `onValueChange`), never nesting one inside the other; callers do not fire haptics in `onValueChange` |
 | **Sliders** | `packages/ui/src/components/slider/slider.tsx` (`Slider` wrapping `onValueChange`) | `haptics.selection({ continuous: true })` | Fires only when `!disabled && nextValue !== lastValue`; covers both iOS (`SliderControl.ios`) and Android (`SliderControl`) from one owner; suppressed completely on `'rotor'` motors; no `<Slider>` caller fires duplicate haptics |
 
@@ -187,14 +187,14 @@ Owned by `createHapticScheduler` in `packages/ui/src/haptics/scheduler.ts`:
 - `packages/ui/src/components/bottom-sheet/__tests__/bottom-sheet.test.tsx`
 - `src/shared/data/preference/preferenceSchema.ts`
 - `src/shared/data/preference/__tests__/preferenceUtils.test.ts`
-- `src/frontend/appShell/haptics/HapticsPreferenceObserver.tsx`
+- `src/frontend/appShell/haptics/HapticsPreferenceObserver/index.tsx`
 - `src/frontend/appShell/haptics/useConversationHaptics.ts`
 - `src/frontend/appShell/haptics/index.ts`
 - `src/frontend/appShell/haptics/__tests__/hapticsAppShell.test.tsx`
 - `src/app/_layout.tsx`
-- `src/frontend/appShell/backgroundActivity/BackgroundActivityBridge.tsx`
-- `src/frontend/components/Composer/components/ComposerSurface.tsx`
-- `src/frontend/components/MessageDetail/MessageDetail.tsx`
+- `src/frontend/appShell/backgroundActivity/BackgroundActivityBridge/index.tsx`
+- `src/frontend/components/Composer/components/ComposerSurface/index.tsx`
+- `src/frontend/components/MessageDetail/index.tsx`
 - `src/frontend/features/chat/components/ChatWorkspace/ChatWorkspace.tsx`
 - `src/frontend/features/chat/components/ChatWorkspace/context/AssistantMessageActionsProvider.tsx`
 - `src/frontend/features/chat/components/ChatWorkspace/__tests__/ChatWorkspace.test.tsx`
