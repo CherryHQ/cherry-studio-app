@@ -70,6 +70,43 @@ test('falls back to safe body fields and omits URLs, credential-like strings and
       headers: { 'request-id': 'proxy-request' },
     }),
   ).toMatchObject({ requestId: 'proxy-request' });
+  expect(
+    decodeCloudControlPlaneError({
+      status: 409,
+      data: {
+        error: {
+          code: 'ALIPAY_PURCHASE_CONFLICT',
+          reason: 'wechat_subscription',
+          pending_purchase: { id: 'wx-123', method: 'wechat_app' },
+        },
+      },
+      headers: {},
+    }),
+  ).toEqual({
+    code: 'ALIPAY_PURCHASE_CONFLICT',
+    requestId: undefined,
+    message: 'Cloud request failed (409)',
+    details: {
+      reason: 'wechat_subscription',
+      pending_purchase: { id: 'wx-123', method: 'wechat_app' },
+    },
+  });
+  expect(
+    decodeCloudControlPlaneError({
+      status: 409,
+      data: {
+        error: {
+          code: 'ALIPAY_PURCHASE_CONFLICT',
+          pending_purchase: { id: 'https://pay.example.com/secret', method: 'wechat_app' },
+        },
+      },
+      headers: {},
+    }),
+  ).toEqual({
+    code: 'ALIPAY_PURCHASE_CONFLICT',
+    requestId: undefined,
+    message: 'Cloud request failed (409)',
+  });
 });
 
 test.each([null, undefined, '', '   ', 'invalid', '-1', '+1', '1.5', '1e2', '9'.repeat(400)])(

@@ -2,8 +2,10 @@ import {
   CLOUD_AUTO_MODEL_ID,
   cloudModelUnavailable,
   CloudPlansSchema,
+  CloudPlanPendingPurchaseSchema,
   CloudPublicPlansSchema,
   type CloudState,
+  CloudWechatAppEntrustSchema,
   CloudWechatPurchaseSchema,
   CloudWechatQuoteSchema,
   getActiveCloudEntitlements,
@@ -399,49 +401,90 @@ describe('WeChat Pay schemas', () => {
     expect(quote.amount_fen).toBe(4990);
     expect(quote.agreement_url).toBe('https://example.test/legal/wechat-auto-renew');
 
+    const entrust = CloudWechatAppEntrustSchema.parse({
+      appid: 'wxb1a6c820ef28b26b',
+      pre_entrustweb_id: 'pre-entrust-1',
+      miniprogram_username: 'gh_1234567890ab',
+      miniprogram_path: 'pages/index/index?sign_scene=app&pre_entrustweb_id=pre-entrust-1',
+    });
+    expect(entrust.miniprogram_type).toBe(0);
+
     const purchase = CloudWechatPurchaseSchema.parse({
       id: 'wx-order-1',
       plan_id: 'plus',
       plan_name: 'Cherry Plus',
-      status: 'pending',
-      trade_type: 'APP',
+      status: 'awaiting_sign',
+      trade_type: 'APP_ENTRUST',
       amount_fen: 7900,
       offer_type: 'regular',
       first_cycle_amount_fen: 7900,
       recurring_amount_fen: 7900,
       quote_version: 'v1',
       agreement_url: 'https://example.test/legal/wechat-auto-renew',
-      app_pay: {
-        appid: 'wx123',
-        partnerid: 'mch456',
-        prepayid: 'prepay789',
-        noncestr: 'nonce',
-        timestamp: 1734150000,
-        sign: 'sig',
-      },
+      signed: false,
+      can_cancel: true,
+      can_refresh: true,
+      close_available_at: null,
+      app_entrust: entrust,
     });
     expect(purchase.id).toBe('wx-order-1');
-    expect(purchase.app_pay).toEqual({
-      appid: 'wx123',
-      partnerid: 'mch456',
-      prepayid: 'prepay789',
-      package: 'Sign=WXPay',
-      noncestr: 'nonce',
-      timestamp: '1734150000',
-      sign: 'sig',
-    });
+    expect(purchase.status).toBe('awaiting_sign');
+    expect(purchase.can_cancel).toBe(true);
+    expect(purchase.can_refresh).toBe(true);
+    expect(purchase.close_available_at).toBeUndefined();
+    expect(purchase.app_entrust).toEqual(entrust);
   });
 
-  test('catches malformed app_pay to undefined without discarding purchase status', () => {
+  test('catches malformed app_entrust to undefined without discarding purchase status', () => {
     const purchase = CloudWechatPurchaseSchema.parse({
       id: 'wx-order-2',
-      status: 'pending',
-      app_pay: {
-        appid: '',
-        partnerid: 'mch',
+      status: 'awaiting_sign',
+      app_entrust: {
+        pre_entrustweb_id: '',
       },
     });
     expect(purchase.id).toBe('wx-order-2');
-    expect(purchase.app_pay).toBeUndefined();
+    expect(purchase.app_entrust).toBeUndefined();
+
+    expect(() =>
+      CloudWechatAppEntrustSchema.parse({
+        pre_entrustweb_id: 'pre-1',
+        miniprogram_username: 'gh_123',
+        miniprogram_path: 'pages/index/index',
+        miniprogram_type: 0,
+      }),
+    ).toThrow();
+    expect(() =>
+      CloudWechatAppEntrustSchema.parse({
+        appid: 'wx123',
+        pre_entrustweb_id: 'pre-1',
+        miniprogram_username: 'gh_123',
+        miniprogram_path: 'pages/index/index',
+        miniprogram_type: 1,
+      }),
+    ).toThrow();
+  });
+
+  test('parses plan pending_purchase metadata and strips it from public plans', () => {
+    const pendingId = '11111111-2222-4333-8444-555555555555';
+    expect(CloudPlanPendingPurchaseSchema.parse({ id: pendingId, method: 'wechat_app' })).toEqual({
+      id: pendingId,
+      method: 'wechat_app',
+    });
+
+    const publicPlans = CloudPublicPlansSchema.parse({
+      measured_at: '2026-12-24T00:00:00Z',
+      plans: [
+        {
+          id: 'plus',
+          display_name: 'Cherry Plus',
+          is_free: false,
+          pending_purchase: { id: pendingId, method: 'wechat_app' },
+          pending_purchase_id: pendingId,
+        },
+      ],
+    });
+    expect(publicPlans.available_plans[0]).not.toHaveProperty('pending_purchase');
+    expect(publicPlans.available_plans[0]).not.toHaveProperty('pending_purchase_id');
   });
 });

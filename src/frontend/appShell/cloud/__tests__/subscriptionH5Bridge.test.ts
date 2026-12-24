@@ -225,6 +225,37 @@ describe('subscriptionH5Bridge', () => {
     ).toBe('subscribe');
   });
 
+  test('keeps plan.canPurchase true when switching away from a cancellable pending order', () => {
+    const plusPlan = {
+      id: 'plus',
+      display_name: 'Cherry Plus',
+      is_free: false,
+      purchase_available: false,
+    };
+    const state = buildSubscriptionH5State({
+      summary: {
+        isEligible: true,
+        isSubscribed: false,
+        availablePaidPlans: [plusPlan],
+        featuredAvailablePlan: plusPlan,
+        planAllowanceGroups: [],
+      } as unknown as CloudSubscriptionSummary,
+      actionProps: {
+        hasSwitchablePendingOrder: true,
+        onPrimaryAction: jest.fn(),
+      },
+      selectedPlan: plusPlan,
+      request: null,
+      language: 'zh-CN',
+      t: ((key: string) => key) as never,
+      theme: 'light',
+      platform: 'android',
+      safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+      isSignedIn: true,
+    });
+    expect(state.plans[0]?.canPurchase).toBe(true);
+  });
+
   test('builds state snapshot with store pricing override and escapes dispatch script safely', () => {
     const plusPlan = {
       id: 'plus',

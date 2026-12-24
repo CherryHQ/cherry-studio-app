@@ -1,26 +1,21 @@
 import { requireOptionalNativeModule } from 'expo';
 
-export type WechatPayRequest = Readonly<{
+export type WechatMiniProgramRequest = Readonly<{
   appId: string;
-  partnerId: string;
-  prepayId: string;
-  packageValue: string;
-  nonceStr: string;
-  timeStamp: string;
-  sign: string;
+  userName: string;
+  path: string;
+  miniprogramType?: number;
 }>;
 
-export type WechatPayNativeResult =
-  | Readonly<{ status: 'ok' }>
-  | Readonly<{ status: 'cancelled' }>
+export type WechatMiniProgramNativeResult =
+  | Readonly<{ status: 'opened' }>
   | Readonly<{ status: 'not_installed' }>
-  | Readonly<{ status: 'returned_without_callback' }>
-  | Readonly<{ status: 'failed'; errCode?: number }>;
+  | Readonly<{ status: 'failed' }>;
 
 export type NativeWechatPay = {
   readonly apiVersion: number;
   isWechatInstalled(appId?: string | null): Promise<boolean>;
-  pay(input: WechatPayRequest): Promise<WechatPayNativeResult>;
+  launchMiniProgram(input: WechatMiniProgramRequest): Promise<WechatMiniProgramNativeResult>;
 };
 
 export function getNativeWechatPay(): NativeWechatPay | null {
@@ -28,7 +23,7 @@ export function getNativeWechatPay(): NativeWechatPay | null {
   return native &&
     native.apiVersion === 1 &&
     typeof native.isWechatInstalled === 'function' &&
-    typeof native.pay === 'function'
+    typeof native.launchMiniProgram === 'function'
     ? native
     : null;
 }

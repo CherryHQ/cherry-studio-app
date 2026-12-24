@@ -36,6 +36,7 @@ export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
   offerBadge?: string;
   canResumePendingOrder?: boolean;
+  hasSwitchablePendingOrder?: boolean;
   checkoutScopeKey?: string;
   checkoutPanel?: {
     title: string;
