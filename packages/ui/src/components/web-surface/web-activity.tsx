@@ -123,7 +123,8 @@ function ActivityFrame({ control }: { control: Control }) {
 
 type WebAction = {
   label: string;
-  onPress: () => void;
+  /** Unobscured vertical interval in fractions of the stage, sampled at the tap. */
+  onPress: (viewport?: { top: number; bottom: number }) => void;
   testID: string;
   disabled?: boolean;
   destructive?: boolean;
@@ -143,11 +144,14 @@ function FloatingControls({
   control,
   toolbar,
   target,
+  stageHeight,
 }: {
+  stageHeight: RefObject<number>;
   control: Control;
   toolbar: WebToolbar;
   target: RefObject<ViewInstance | null>;
 }) {
+  const bounds = useRef<{ y: number; height: number } | null>(null);
   const [atTop, setAtTop] = useState(false);
   const reduced = useLiveReducedTransparency();
   const Icon =
@@ -156,6 +160,9 @@ function FloatingControls({
   return (
     <View
       pointerEvents="box-none"
+      onLayout={(event) => {
+        bounds.current = event.nativeEvent.layout;
+      }}
       className={
         atTop ? 'absolute inset-x-3 top-4 items-center' : 'absolute inset-x-3 bottom-4 items-center'
       }
@@ -205,7 +212,16 @@ function FloatingControls({
                   <TactilePressable
                     key={testID}
                     testID={testID}
-                    onPress={onPress}
+                    onPress={() => {
+                      const bar = bounds.current;
+                      const height = stageHeight.current;
+                      if (!bar || !height) return onPress();
+                      onPress(
+                        atTop
+                          ? { top: Math.min(1, (bar.y + bar.height) / height), bottom: 1 }
+                          : { top: 0, bottom: Math.max(0, bar.y / height) },
+                      );
+                    }}
                     accessibilityLabel={label}
                     accessibilityRole="button"
                     disabled={disabled}
@@ -244,9 +260,15 @@ export function WebStage({
   toolbar,
 }: PropsWithChildren<{ control: Control; toolbar?: WebToolbar }>) {
   const target = useRef<ViewInstance>(null);
+  const stageHeight = useRef(0);
   const locked = control !== 'user';
   return (
-    <View className="flex-1 overflow-hidden rounded-2xl">
+    <View
+      className="flex-1 overflow-hidden rounded-2xl"
+      onLayout={(event) => {
+        stageHeight.current = event.nativeEvent.layout.height;
+      }}
+    >
       <BlurTargetView
         ref={target}
         style={{ flex: 1 }}
@@ -257,7 +279,14 @@ export function WebStage({
         {children}
       </BlurTargetView>
       <ActivityFrame control={control} />
-      {toolbar ? <FloatingControls control={control} toolbar={toolbar} target={target} /> : null}
+      {toolbar ? (
+        <FloatingControls
+          control={control}
+          toolbar={toolbar}
+          target={target}
+          stageHeight={stageHeight}
+        />
+      ) : null}
     </View>
   );
 }

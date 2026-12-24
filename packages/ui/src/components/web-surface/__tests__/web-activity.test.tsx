@@ -32,9 +32,18 @@ it('moves the toolbar independently of the live page and its control owner', () 
   });
   const { root } = renderer;
   const page = root.findByProps({ testID: 'page' });
+  const [frame, bar] = root.findAllByType(View).filter((view) => view.props.onLayout);
+  frame!.props.onLayout({ nativeEvent: { layout: { height: 640 } } });
+  bar!.props.onLayout({ nativeEvent: { layout: { y: 528, height: 96 } } });
+  root.findByProps({ testID: 'resume' }).props.onPress();
+  expect(resume).toHaveBeenCalledWith({ top: 0, bottom: 528 / 640 });
+  resume.mockClear();
   act(() => root.findByProps({ accessibilityLabel: 'Move up' }).props.onPress());
   expect(root.findByProps({ accessibilityLabel: 'Move down' })).toBeDefined();
   expect(resume).not.toHaveBeenCalled();
+  bar!.props.onLayout({ nativeEvent: { layout: { y: 16, height: 120 } } });
+  root.findByProps({ testID: 'resume' }).props.onPress();
+  expect(resume).toHaveBeenCalledWith({ top: 136 / 640, bottom: 1 });
   expect(root.findByType(BlurTargetView).props).toMatchObject({
     pointerEvents: 'auto',
     accessibilityElementsHidden: false,
