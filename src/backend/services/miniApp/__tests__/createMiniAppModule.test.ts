@@ -9,7 +9,7 @@ import {
 import { sha256Hex } from '@/shared/utils/sha256';
 
 import { createMiniAppModule } from '../createMiniAppModule';
-import { createStore } from './_miniAppTestStore';
+import { createStore, enabledModelAccess } from './_miniAppTestStore';
 
 const enc = new TextEncoder();
 
@@ -40,6 +40,7 @@ describe('createMiniAppModule', () => {
       ai: {
         ai: { generateText: jest.fn() },
         cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
+        ...enabledModelAccess,
         models: { getById: async () => null },
         preference: { get: async () => null },
         locale: () => 'zh-CN',
@@ -134,6 +135,7 @@ describe('createMiniAppModule', () => {
       ai: {
         ai: { generateText: jest.fn() },
         cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
+        ...enabledModelAccess,
         models: { getById: async () => null },
         preference: { get: async () => null },
         locale: () => 'en-US',
@@ -182,6 +184,7 @@ describe('createMiniAppModule', () => {
       ai: {
         ai: { generateText: jest.fn() },
         cloud: { getState: () => state, refresh: jest.fn() },
+        ...enabledModelAccess,
         models: {
           getById: async (key) => {
             const id = UniqueModelIdSchema.parse(key);

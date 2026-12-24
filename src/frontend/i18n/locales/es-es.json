@@ -137,6 +137,7 @@
   "agent.list.myAgents": "Mis agentes",
   "agent.list.noResults": "No hay agentes coincidentes",
   "agent.list.title": "Agentes",
+  "agent.mode.chatModelRequired": "Selecciona un modelo de chat antes de cambiar a este modo.",
   "agent.mode.minimal.description": "Chat, comprensión de imágenes, archivos adjuntos compatibles y búsqueda web integrada, sin otras herramientas de la app, habilidades ni complementos.",
   "agent.mode.minimal.label": "Mínimo",
   "agent.mode.pure.description": "Sin indicaciones de la app: solo tus instrucciones personalizadas y las capacidades nativas del modelo (como visión directa y búsqueda web nativa), sin herramientas de la app, análisis de archivos, habilidades ni complementos.",

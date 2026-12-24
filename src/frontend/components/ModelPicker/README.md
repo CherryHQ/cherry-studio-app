@@ -75,7 +75,9 @@ This module owns the model selection surface, model metadata UI, and model setti
   the picker neutral.
 - `useModelSettingSelections` reads model selection preferences and saves partial updates. The
   settings screen persists each selection immediately.
-- Model setting and model type helpers are exported from `index.ts`.
+- Model setting helpers are exported from `index.ts`. Selection callers pass a purpose to
+  `useModelPickerData` and the picker. Only provider-scoped connection tests include a disabled
+  provider, and they still require an enabled, supported chat model.
 - Capability badges are public only through `@/frontend/components/ModelPicker/badges`: the
   `ModelPickerBadge` mark, its value type `ModelPickerBadgeValue`, and the pure badge rules. Provider
   settings use this entry so badge rows do not load the picker sheet. Other `components`, `hooks`,
@@ -86,7 +88,7 @@ This module owns the model selection surface, model metadata UI, and model setti
 - `components/` contains the model selection sheet, metadata, and filtering UI. Inside a
   `PolicyScope` the sheet offers only the policy's allowed models (`useModelChoice`).
 - `hooks/` owns model picker data and preference-backed model selection state.
-- `utils/` contains pure model setting and model type helpers and tests.
+- `utils/` contains pure model setting and catalog helpers and tests.
 
 ## Community Cloud availability
 

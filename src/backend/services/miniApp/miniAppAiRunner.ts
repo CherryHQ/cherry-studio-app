@@ -10,7 +10,8 @@ import {
   cloudModelUnavailable,
   isCloudModelDefinitelyUnavailable,
 } from '@/shared/contracts/cloud';
-import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
+import { isUniqueModelId, type Model, parseUniqueModelId } from '@/shared/data/types/model';
+import type { Provider } from '@/shared/data/types/provider';
 import {
   MINI_APP_LIMITS,
   encodeBytesToBase64,
@@ -57,6 +58,8 @@ export type MiniAppAiRunnerDependencies = {
   loadImage?: (appId: string, name: string) => Promise<Uint8Array | null>;
   cloud: Pick<CloudModule, 'getState' | 'refresh'>;
   models: Pick<ModelService, 'getById'>;
+  getProvider: (id: string) => Promise<Provider>;
+  isModelSupported: (provider: Provider, model: Model) => boolean;
   preference: {
     get(key: 'agent.default_model_id' | 'agent.session_naming.model_id'): Promise<string | null>;
   };
@@ -112,9 +115,11 @@ export class MiniAppAiRunner {
     const { modelType, cloudUse } = MODEL_SELECTIONS.miniApp;
     const configured = await this.deps.models.getById(candidateId);
     if (!configured || !matchesModelTypeFilter(configured, modelType)) return null;
-    if (intent === 'select' && (!configured.isEnabled || configured.isHidden)) return null;
+    if (!configured.isEnabled || configured.isHidden) return null;
 
     const parsed = parseUniqueModelId(candidateId);
+    const provider = await this.deps.getProvider(parsed.providerId);
+    if (!provider.isEnabled || !this.deps.isModelSupported(provider, configured)) return null;
     if (parsed.providerId === CLOUD_PROVIDER_ID) {
       const state = this.deps.cloud.getState();
       // New selections need a current offer. Existing references retain request-time

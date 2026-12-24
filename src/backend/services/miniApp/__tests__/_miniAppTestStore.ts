@@ -4,8 +4,14 @@ import { zipSync, unzipSync } from 'fflate';
 
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import { MiniAppService } from '@/backend/data/services/MiniAppService';
+import type { Provider } from '@/shared/data/types/provider';
 
 import { MiniAppStore, type MiniAppFileSystem } from '../MiniAppStore';
+
+export const enabledModelAccess = {
+  getProvider: async (id: string) => ({ id, isEnabled: true }) as Provider,
+  isModelSupported: () => true,
+};
 
 export function createStore() {
   const db = createTestDb(new DatabaseSync(':memory:'));

@@ -21,5 +21,4 @@ export {
   MODEL_SETTING_KINDS,
   type ModelSettingKind,
 } from './utils/modelSettings';
-export { filterModelsForPurpose } from './utils/modelTypeFilter';
 export { ModelPickerSheet } from './components/ModelPickerSheet';

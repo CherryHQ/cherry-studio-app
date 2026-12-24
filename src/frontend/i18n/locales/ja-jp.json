@@ -137,6 +137,7 @@
   "agent.list.myAgents": "マイエージェント",
   "agent.list.noResults": "マッチングエージェントがありません",
   "agent.list.title": "エージェント",
+  "agent.mode.chatModelRequired": "このモードに切り替える前に、チャットモデルを選択してください。",
   "agent.mode.minimal.description": "チャット、画像理解、対応ファイルの添付、組み込みのウェブ検索に対応します。他のアプリ内ツール、スキル、プラグインは使えません。",
   "agent.mode.minimal.label": "ミニマル",
   "agent.mode.pure.description": "アプリのシステムプロンプトを追加せず、カスタム指示とモデルネイティブ機能（直接画像入力やネイティブウェブ検索など）のみを使用します。アプリツール、ファイル解析、スキル、プラグインは使えません。",

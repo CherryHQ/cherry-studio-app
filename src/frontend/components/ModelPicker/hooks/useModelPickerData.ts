@@ -29,7 +29,6 @@ export function useModelPickerData({
 }: UseModelPickerDataOptions) {
   const {
     cloud,
-    modelType,
     error,
     hasLoadedCatalog,
     isLoading,
@@ -43,7 +42,7 @@ export function useModelPickerData({
     () =>
       enabled
         ? buildModelPickerGroups({
-            modelType,
+            purpose,
             models: selectableModels,
             providers,
             searchText,
@@ -76,7 +75,7 @@ export function useModelPickerData({
             return { ...group, items };
           })
         : EMPTY_GROUPS,
-    [enabled, modelType, selectableModels, providers, searchText, cloud.models, cloud.autoPolicy],
+    [enabled, purpose, selectableModels, providers, searchText, cloud.models, cloud.autoPolicy],
   );
   const modelItems = useMemo<ModelPickerModelItem[]>(
     () =>
@@ -88,9 +87,9 @@ export function useModelPickerData({
   const getModelItem = useCallback(
     (modelId: string | null) =>
       enabled
-        ? getModelPickerModelItem(modelId, { modelType, models: selectableModels, providers })
+        ? getModelPickerModelItem(modelId, { purpose, models: selectableModels, providers })
         : undefined,
-    [enabled, modelType, selectableModels, providers],
+    [enabled, purpose, selectableModels, providers],
   );
   const refresh = useCallback(
     () => Promise.all([refetchModels(), refetchProviders()]),
