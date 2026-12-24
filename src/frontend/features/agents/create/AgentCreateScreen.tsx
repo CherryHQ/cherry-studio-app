@@ -13,11 +13,11 @@ import { loggerService } from '@logger';
 import { useIsFocused, usePathname, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { type HeaderToolbarAction, RouteHeader } from '@/frontend/appShell/header';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { AgentEditor } from '@/frontend/components/AgentEditor';
 import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
 import {
@@ -35,6 +35,7 @@ import {
 } from '@/frontend/hooks/agent';
 import { useMcpServersApi } from '@/frontend/hooks/mcp/useMcpServers';
 import { useSkillsApi } from '@/frontend/hooks/skill';
+import { useI18n } from '@/frontend/i18n';
 import type { AgentMode, AgentToolApprovalMode } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
@@ -75,7 +76,7 @@ function buildPromptPreviewLines(prompt: string) {
  * 3. Celebration summary -> Start chatting / Customize, plus header Manual fallback.
  */
 export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat?: boolean }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
   const isFocused = useIsFocused();
@@ -143,7 +144,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
 
   const isCelebrating = useCelebrationHold(view === 'result');
 
-  const returnTo = shouldStartChat ? '/agents/new?startChat=true' : pathname;
+  const returnTo = shouldStartChat ? destinations.agentCreationReturn() : pathname;
   const openProviderSetup = useOpenProviderSetup(returnTo);
 
   const selectedModel = modelPickerData.getModelItem(draft.model);
@@ -225,10 +226,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
 
   const handleCustomizeCreated = useCallback(() => {
     if (!createdSummary) return;
-    router.replace({
-      pathname: '/agents/[agentId]/edit',
-      params: { agentId: createdSummary.id },
-    });
+    router.replace(destinations.agentEditor({ agentId: createdSummary.id }));
   }, [createdSummary, router]);
 
   const entryActions = useMemo<HeaderToolbarAction[]>(

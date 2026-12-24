@@ -2,11 +2,11 @@ import { ContentState, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { formatApiHost, getBaseUrl } from '@cherrystudio/universal/utils/url';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
 import { useProviderModelPull } from '@/frontend/data/providers/useProviderModelPull';
+import { useI18n } from '@/frontend/i18n';
 
 import { ProviderRequestUrl } from '../../../components/ProviderRequestUrl';
 import { ProviderModelSyncError } from '../../../models/components/ProviderModelSyncError';
@@ -27,7 +27,7 @@ export function ProviderModelSyncTask({
   hasConfiguredModels,
   isConfiguredModelsLoading,
 }: ProviderModelTaskProps & { hasConfiguredModels: boolean; isConfiguredModelsLoading: boolean }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [searchText, setSearchText] = useState('');
   const confirmRemoval = useConfirmModelSyncRemoval();
   const modelListUrl =
@@ -72,12 +72,9 @@ export function ProviderModelSyncTask({
   });
   const syncSubmitLabel = shouldEnableProvider
     ? t('settings.provider.models.completeSetup')
-    : t(
-        selectedIds.size === 0
-          ? 'settings.provider.models.pullApply'
-          : 'settings.provider.models.pullApplySelected',
-        { count: selectedIds.size },
-      );
+    : selectedIds.size === 0
+      ? t('settings.provider.models.pullApply')
+      : t('settings.provider.models.pullApplySelected', { count: selectedIds.size });
   async function applySyncSelection() {
     if (await applySelection()) {
       setSearchText('');

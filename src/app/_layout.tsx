@@ -18,7 +18,6 @@ import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import type { PropsWithChildren } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
@@ -53,7 +52,8 @@ import { SystemEntryBridge } from '@/frontend/appShell/systemEntry';
 import { UuRemoteCallbackBridge } from '@/frontend/appShell/uuRemote';
 import { MermaidRendererHost } from '@/frontend/components/MermaidDiagram/host';
 import { QueryProvider } from '@/frontend/data/QueryProvider';
-import { LanguagePreferenceObserver } from '@/frontend/i18n';
+import { useI18n } from '@/frontend/i18n';
+import { LanguagePreferenceObserver } from '@/frontend/i18n/runtime';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 // Hold the native launch screen until bootstrap and initial content are ready.
@@ -138,7 +138,7 @@ function RootLayout() {
 export default wrapReportingRoot(RootLayout);
 
 function AppAlertProvider({ children }: PropsWithChildren) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <Alert.Provider labels={{ cancel: t('common.cancel'), ok: t('common.ok') }}>

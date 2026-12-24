@@ -1,14 +1,15 @@
 import { FirstUse } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { OnboardingPage } from '../components/OnboardingPage';
 import { useOnboardingProgress } from '../setup/useOnboardingProgress';
 
 /** The first-use frame; the route supplies the existing provider catalog. */
 export function OnboardingProviderScreen({ children }: { children: ReactNode }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const progress = useOnboardingProgress();
   return (

@@ -10,9 +10,9 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useCopyDetailText } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 import type { DiagnosticEvidence, DiagnosticReport } from '@/shared/contracts/diagnosticSession';
 
 import { configurationIssueKeys, factKeys, issueKeys, statusKeys } from './diagnosticLabels';
@@ -24,11 +24,11 @@ export function DiagnosticEvidenceDetail({
   evidence: DiagnosticEvidence;
   target: DiagnosticReport['target'];
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const copy = useCopyDetailText();
   const [isExpanded, setIsExpanded] = useState(false);
   const title = t(`diagnosis.tool.${evidence.tool}`);
-  const numbers = new Intl.NumberFormat(i18n.resolvedLanguage);
+  const numbers = format.numberFormatter();
   const facts: { label: string; value: string }[] = [];
   let summary = t('diagnosis.evidenceUnavailable');
   let isEndpointReachable = false;

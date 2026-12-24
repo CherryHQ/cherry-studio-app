@@ -3,10 +3,10 @@ import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import { ContentState, DirectoryList, Glyph, Section } from '@cherrystudio/ui/components';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
+import { useI18n } from '@/frontend/i18n';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { NotificationListItem } from '@/shared/data/api/schemas/notifications';
 
 import { NotificationRow } from './components/NotificationRow';
@@ -15,7 +15,7 @@ import { useNotifications } from './hooks/useNotifications';
 type Day = { key: string; title: string; data: NotificationListItem[] };
 
 export function NotificationCenterScreen() {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const router = useRouter();
   const { scope, items, loading, refreshing, failed, refresh, markRead } = useNotifications();
 
@@ -28,9 +28,7 @@ export function NotificationCenterScreen() {
         opened.current = true;
         void refresh();
       }
-      const subscription = AppState.addEventListener('change', (state) => {
-        if (state === 'active') setNow(Date.now());
-      });
+      const subscription = observeAppLifecycle({ onActive: () => setNow(Date.now()) });
       return () => subscription.remove();
     }, [refresh]),
   );
@@ -42,11 +40,10 @@ export function NotificationCenterScreen() {
     [router, scope],
   );
 
-  const locale = i18n.resolvedLanguage;
-  const time = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: 'short' }), [locale]);
+  const time = format.dateFormatter({ timeStyle: 'short' });
   const today = new Date(now).toDateString();
   const sections = useMemo(() => {
-    const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
+    const date = format.dateFormatter({ dateStyle: 'medium' });
     const yesterday = new Date(now);
     yesterday.setDate(yesterday.getDate() - 1);
     const days: Day[] = [];
@@ -66,7 +63,7 @@ export function NotificationCenterScreen() {
       }
     }
     return days;
-  }, [items, locale, now, t, today]);
+  }, [format, items, now, t, today]);
 
   const unread = items?.filter((item) => !item.read) ?? [];
   const retry = (

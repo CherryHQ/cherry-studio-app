@@ -22,7 +22,6 @@ import {
 } from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { useMessageSelectionAction, type MessageListItem } from '@/frontend/components/Message';
@@ -31,6 +30,7 @@ import {
   hasInteractiveAnswer,
   projectAnswer,
 } from '@/frontend/components/Message/interactive/text';
+import { useI18n } from '@/frontend/i18n';
 import type { AssistantMessageActionId } from '@/shared/data/types/assistantMessageToolbar';
 import { APP_LANGUAGES, type AppLanguage } from '@/shared/utils/languages';
 
@@ -62,7 +62,7 @@ type AssistantMessageToolbarProps = {
 export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   message,
 }: AssistantMessageToolbarProps) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const selection = useMessageSelectionAction();
   const { toast } = useToast();
   const [languagePicker, setLanguagePicker] = useState<{ messageId: string; open: boolean } | null>(
@@ -130,7 +130,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           message.id,
           {
             sessionId,
-            labels: answerLabels(t, i18n.resolvedLanguage ?? i18n.language),
+            labels: answerLabels(t, format),
           },
           'plain',
         )

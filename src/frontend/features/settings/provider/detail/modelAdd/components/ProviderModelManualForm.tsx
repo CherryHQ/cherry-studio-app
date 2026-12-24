@@ -7,10 +7,10 @@ import {
   FormPage,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
+import { useI18n } from '@/frontend/i18n';
 
 import {
   ProviderModelSettings,
@@ -30,7 +30,7 @@ export function ProviderModelManualForm({
   returnTo,
   shouldEnableProvider,
 }: ProviderModelTaskProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const add = useProviderModelAdd({ provider });
   const settings = useNewModelSettings(add, provider);
   const flow = useProviderModelTask({

@@ -1,5 +1,6 @@
 import { MediaWorkspace } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import type { PaintingBoardNode } from '../hooks/usePaintingBoard';
 
@@ -21,7 +22,7 @@ export function PaintingLineageStrip({
   onPreview: (nodeId: string | null) => void;
   parents: readonly PaintingBoardNode[];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   const version = (node: PaintingBoardNode, role: 'parent' | 'current' | 'child') => {
     const thumbnail = node.images[0];

@@ -3,7 +3,7 @@ import { useProductColorScheme } from '@cherrystudio/ui/utils';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import { useStartupReadyAfterFrames } from '@/frontend/appShell/startup';
-import i18n from '@/frontend/i18n';
+import { useI18n } from '@/frontend/i18n';
 
 const FALLBACK_COPY = {
   'recovery.migrating.description':
@@ -13,16 +13,14 @@ const FALLBACK_COPY = {
   'recovery.migrating.title': 'Updating local data',
 } as const;
 
-function translate(key: keyof typeof FALLBACK_COPY) {
-  return i18n.isInitialized ? i18n.t(key) : FALLBACK_COPY[key];
-}
-
 export function StartupMigrationScreen({
   progress,
 }: {
   progress: { completed: number; total: number };
 }) {
   const reportReady = useStartupReadyAfterFrames();
+  const { t, ready } = useI18n();
+  const translate = (key: keyof typeof FALLBACK_COPY) => (ready ? t(key) : FALLBACK_COPY[key]);
   const theme = useProductColorScheme();
   const logo = getAppLogo(theme);
 

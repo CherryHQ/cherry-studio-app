@@ -1,8 +1,8 @@
 import { MessageFooter } from '@cherrystudio/ui/components';
 import { type ReactNode, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { MessageListItem } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 
 import {
   buildMessageUsageSummaryDisplay,
@@ -62,15 +62,14 @@ function MessageUsageButton({
   durationMs?: number;
   renderDetail: (onClose: () => void) => ReactNode;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const [openMessageId, setOpenMessageId] = useState<string | null>(null);
   if (openMessageId && openMessageId !== messageId) setOpenMessageId(null);
   const isOpen = openMessageId === messageId;
-  const locale = i18n.resolvedLanguage ?? i18n.language;
   const { accessibilityLabel, candidates } = buildMessageUsageSummaryDisplay({
     totalTokens,
     durationMs,
-    locale,
+    format,
     t,
   });
 

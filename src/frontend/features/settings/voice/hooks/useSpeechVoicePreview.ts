@@ -1,18 +1,16 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
-import { loadLocaleCatalog } from '@/frontend/i18n/resources';
+import { useI18n } from '@/frontend/i18n';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import type { VoiceEngineId } from '@/shared/contracts/voice';
-import { resolveAppLanguage } from '@/shared/utils/languages';
 
 export function useSpeechVoicePreview(engine: VoiceEngineId) {
   const voice = useBackendModule('voice');
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const {
     kind: activeVoice,
@@ -25,7 +23,7 @@ export function useSpeechVoicePreview(engine: VoiceEngineId) {
     autoActivate: false,
     cancelOnBackground: true,
     mode: 'replace',
-    resetKey: i18n.resolvedLanguage,
+    resetKey: locale,
   });
 
   useFocusEffect(
@@ -43,8 +41,7 @@ export function useSpeechVoicePreview(engine: VoiceEngineId) {
     }
     const result = await run(
       ({ signal }) => {
-        const locale = resolveAppLanguage(null, [voiceLanguage ?? '', i18n.resolvedLanguage ?? '']);
-        const sample = loadLocaleCatalog(locale)['settings.voice.preview.sample']!;
+        const sample = t('settings.voice.preview.sample', { locale: voiceLanguage ?? locale });
         return voice.speak(sample, {
           inputFormat: 'plainText',
           preview: { engine, voiceId },

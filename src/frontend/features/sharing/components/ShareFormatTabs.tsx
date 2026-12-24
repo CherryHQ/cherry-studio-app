@@ -4,7 +4,8 @@ import HashIcon from '@cherrystudio/app-icons/icons/hash';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import PresentationIcon from '@cherrystudio/app-icons/icons/presentation';
 import { ExportPreview } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 export type ShareFormat = 'original' | 'image' | 'html' | 'markdown' | 'pptx';
 
@@ -28,7 +29,7 @@ export function ShareFormatTabs({
   disabled: boolean;
   onSelect(format: ShareFormat): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const label = (value: ShareFormat) =>
     value === 'original'
       ? t('sharing.original')

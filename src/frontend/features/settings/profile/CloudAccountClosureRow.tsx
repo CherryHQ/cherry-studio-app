@@ -2,9 +2,9 @@ import { Section, useToast } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n } from '@/frontend/i18n';
 import { openSystemBrowserUrl } from '@/frontend/utils/openExternalUrl';
 import type { AccountState } from '@/shared/contracts/account';
 import type { CloudAccountClosureTarget } from '@/shared/contracts/cloud';
@@ -16,7 +16,7 @@ function isCnCloudAccount(state: AccountState): boolean {
 }
 
 export function CloudAccountClosureRow({ state: accountState }: { state: AccountState }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { cloud, state } = useCloud({ enabled: isCnCloudAccount(accountState) });
   const target = state.accountClosure?.target;

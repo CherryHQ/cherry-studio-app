@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 
+import { formatForLocale } from '@/frontend/i18n/format';
 import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
 import type { AiUsageRecordEntry } from '@/shared/data/types/aiUsageRecord';
 
@@ -167,8 +168,8 @@ describe('messageUsage', () => {
   });
 
   test('does not round a small positive charge to free', () => {
-    expect(formatAiUsageCost(0.000001, 'USD', 'en-US')).toBe('<$0.0001');
-    expect(formatAiUsageCost(0, 'USD', 'en-US')).toBe('$0.00');
+    expect(formatAiUsageCost(0.000001, 'USD', formatForLocale('en-US'))).toBe('<$0.0001');
+    expect(formatAiUsageCost(0, 'USD', formatForLocale('en-US'))).toBe('$0.00');
   });
 
   test('merges overlapping tool spans and keeps total throughput distinct from model speed', () => {
@@ -252,25 +253,25 @@ describe('messageUsage', () => {
       }
     }) as unknown as TFunction;
 
-    expect(formatReplyDuration(undefined, 'en-US', enT)).toBeUndefined();
-    expect(formatReplyDuration(-10, 'en-US', enT)).toBeUndefined();
-    expect(formatReplyDuration(Number.NaN, 'en-US', enT)).toBeUndefined();
+    expect(formatReplyDuration(undefined, formatForLocale('en-US'), enT)).toBeUndefined();
+    expect(formatReplyDuration(-10, formatForLocale('en-US'), enT)).toBeUndefined();
+    expect(formatReplyDuration(Number.NaN, formatForLocale('en-US'), enT)).toBeUndefined();
 
-    expect(formatReplyDuration(0, 'en-US', enT)).toBe('0s');
-    expect(formatReplyDuration(450, 'en-US', enT)).toBe('0.5s');
-    expect(formatReplyDuration(7_000, 'en-US', enT)).toBe('7s');
-    expect(formatReplyDuration(7_371, 'en-US', enT)).toBe('7.4s');
-    expect(formatReplyDuration(7_371, 'zh-CN', zhT)).toBe('7.4秒');
+    expect(formatReplyDuration(0, formatForLocale('en-US'), enT)).toBe('0s');
+    expect(formatReplyDuration(450, formatForLocale('en-US'), enT)).toBe('0.5s');
+    expect(formatReplyDuration(7_000, formatForLocale('en-US'), enT)).toBe('7s');
+    expect(formatReplyDuration(7_371, formatForLocale('en-US'), enT)).toBe('7.4s');
+    expect(formatReplyDuration(7_371, formatForLocale('zh-CN'), zhT)).toBe('7.4秒');
 
     // Boundary: 59.95s rounds into 1m instead of emitting 60s.
-    expect(formatReplyDuration(59_950, 'en-US', enT)).toBe('1m');
-    expect(formatReplyDuration(60_000, 'zh-CN', zhT)).toBe('1分');
-    expect(formatReplyDuration(395_802, 'en-US', enT)).toBe('6m 36s');
-    expect(formatReplyDuration(395_802, 'zh-CN', zhT)).toBe('6分36秒');
+    expect(formatReplyDuration(59_950, formatForLocale('en-US'), enT)).toBe('1m');
+    expect(formatReplyDuration(60_000, formatForLocale('zh-CN'), zhT)).toBe('1分');
+    expect(formatReplyDuration(395_802, formatForLocale('en-US'), enT)).toBe('6m 36s');
+    expect(formatReplyDuration(395_802, formatForLocale('zh-CN'), zhT)).toBe('6分36秒');
 
-    expect(formatReplyDuration(3_599_500, 'en-US', enT)).toBe('1h');
-    expect(formatReplyDuration(3_900_000, 'en-US', enT)).toBe('1h 5m');
-    expect(formatReplyDuration(3_900_000, 'zh-CN', zhT)).toBe('1小时5分');
+    expect(formatReplyDuration(3_599_500, formatForLocale('en-US'), enT)).toBe('1h');
+    expect(formatReplyDuration(3_900_000, formatForLocale('en-US'), enT)).toBe('1h 5m');
+    expect(formatReplyDuration(3_900_000, formatForLocale('zh-CN'), zhT)).toBe('1小时5分');
   });
 
   test('builds progressive single-line usage candidates while preserving full spoken labels', () => {
@@ -293,7 +294,7 @@ describe('messageUsage', () => {
       buildMessageUsageSummaryDisplay({
         totalTokens: 27_300,
         durationMs: 92_000,
-        locale: 'zh-CN',
+        format: formatForLocale('zh-CN'),
         t: zhT,
       }),
     ).toEqual({
@@ -305,7 +306,7 @@ describe('messageUsage', () => {
       buildMessageUsageSummaryDisplay({
         totalTokens: 0,
         durationMs: undefined,
-        locale: 'zh-CN',
+        format: formatForLocale('zh-CN'),
         t: zhT,
       }),
     ).toEqual({
@@ -317,7 +318,7 @@ describe('messageUsage', () => {
       buildMessageUsageSummaryDisplay({
         totalTokens: undefined,
         durationMs: 7_400,
-        locale: 'zh-CN',
+        format: formatForLocale('zh-CN'),
         t: zhT,
       }),
     ).toEqual({
@@ -329,7 +330,7 @@ describe('messageUsage', () => {
       buildMessageUsageSummaryDisplay({
         totalTokens: undefined,
         durationMs: undefined,
-        locale: 'zh-CN',
+        format: formatForLocale('zh-CN'),
         t: zhT,
       }),
     ).toEqual({

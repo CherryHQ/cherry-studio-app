@@ -2,9 +2,9 @@ import { Button, IconPickerBottomSheet } from '@cherrystudio/ui/components';
 import { PROVIDER_ICONS, type ProviderIconKey } from '@cherrystudio/ui/icons/providers';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
 import { formatProviderLogoKey, parseProviderLogoKey } from '@/shared/utils/providerLogo';
 
@@ -29,7 +29,7 @@ export function ProviderBuiltInIconSheet({
   onSelectLogoKey,
   open,
 }: ProviderBuiltInIconSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const providers = useBackendModule('providers');
   const { data: catalogEntries = EMPTY_CATALOG_ENTRIES } = useQuery({
     enabled: open,

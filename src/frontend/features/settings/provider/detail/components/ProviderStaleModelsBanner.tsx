@@ -1,7 +1,7 @@
 import { Button, CompactList } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
 import { useProtectedProviderModelIds } from '../../models/hooks/useProtectedProviderModelIds';
@@ -23,7 +23,7 @@ export function ProviderStaleModelsBanner({
   onCleanup,
   staleModels,
 }: ProviderStaleModelsBannerProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const protectedIds = useProtectedProviderModelIds();
   const removableIds = useMemo(
     () => getRemovableModelIds(staleModels, protectedIds),

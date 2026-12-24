@@ -1,10 +1,10 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { FileSharingError, useSaveImagesToPhotos } from '@/frontend/appShell/fileExport';
 import { retainShareOperation } from '@/frontend/appShell/sharing';
 import { type AsyncActionContext, useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 const logger = loggerService.withContext('FileSharing');
@@ -14,7 +14,7 @@ type DeliveryContext = AsyncActionContext<DeliveryKind>;
 type PhotoReader = (signal: AbortSignal) => Promise<readonly { uri: string }[]>;
 
 export function useShareDelivery(requestId: string) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const delivery = useAsyncAction<DeliveryKind>();
   const savePhotos = useSaveImagesToPhotos();

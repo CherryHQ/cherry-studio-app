@@ -1,10 +1,8 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import { queryKeys, useMutation } from '@/frontend/data';
-import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
+import { useUpdateModel } from '@/frontend/data/providers/useCatalogMutations';
+import { useI18n } from '@/frontend/i18n';
 import type { UpdateModelDto } from '@/shared/data/api/schemas/models';
 import { ENDPOINT_TYPE, type Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -22,7 +20,7 @@ import {
   createInitialProviderModelAddFormState,
   getProviderModelAddCapabilities,
   getProviderModelAddEndpointOptions,
-  getProviderModelEndpointLabelKey,
+  getProviderModelEndpointLabel,
   getProviderModelPrimaryType,
   type ProviderModelAddCapability,
   type ProviderModelAddEndpoint,
@@ -46,11 +44,10 @@ export function useSavedModelSettings(
   model: Model,
   provider: Provider,
 ): ProviderModelSettingsValue {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const mutation = useMutation('PATCH', '/models/:uniqueModelId*');
+  const { updateModel, latestModel } = useUpdateModel();
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const switchWrites = useRef(0);
   const [switching, setSwitching] = useState<
@@ -67,21 +64,16 @@ export function useSavedModelSettings(
     ),
   };
 
-  const latestModel = () =>
-    queryClient.getQueryData<Model>(queryKeys.models.detail(model.id)) ?? model;
-
   /** Queues a change; `build` runs once earlier changes are written, against the latest model. */
   function write(
     build: (latest: Model) => { error?: string; patch?: UpdateModelDto },
   ): Promise<string | undefined> {
     const run = async (): Promise<string | undefined> => {
-      const { error, patch } = build(latestModel());
+      const { error, patch } = build(latestModel(model));
       if (error) return error;
       if (!patch || Object.keys(patch).length === 0) return undefined;
       try {
-        const saved = await mutation.trigger({ body: patch, params: { uniqueModelId: model.id } });
-        queryClient.setQueryData(queryKeys.models.detail(model.id), saved);
-        void refreshProviderModelQueries(queryClient);
+        await updateModel(model.id, patch);
         return undefined;
       } catch {
         const message = t('settings.provider.models.detail.saveFailed');
@@ -154,7 +146,7 @@ export function useSavedModelSettings(
     !endpointOptions.some((option) => option.value === baseSettings.endpointType)
   ) {
     endpointOptions.push({
-      label: t(getProviderModelEndpointLabelKey(baseSettings.endpointType)),
+      label: getProviderModelEndpointLabel(baseSettings.endpointType, t),
       value: baseSettings.endpointType,
     });
   }

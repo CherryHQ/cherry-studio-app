@@ -3,10 +3,10 @@ import { ActivityDot, Drawer, NavigationDock, Surface } from '@cherrystudio/ui/c
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { usePathname, useRouter } from 'expo-router';
 import { memo, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { useBackendModule, useQuery } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 
 type Props = { rail?: boolean; beforeOpen?: () => void; disabled?: boolean };
 
@@ -15,7 +15,7 @@ export const NotificationButton = memo(function NotificationButton({
   beforeOpen,
   disabled,
 }: Props) {
-  const { t } = useTranslation();
+  const { t, format } = useI18n();
   const router = useRouter();
   const path = usePathname();
   const notifications = useBackendModule('notifications');
@@ -26,7 +26,9 @@ export const NotificationButton = memo(function NotificationButton({
   });
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return null;
   const title = t('notificationCenter.title');
-  const label = count ? t('notificationCenter.unreadLabel', { total: count }) : title;
+  const label = count
+    ? t('notificationCenter.unreadLabel', { total: format.number(count) })
+    : title;
   const active = path === '/notifications' || path.startsWith('/notifications/');
 
   function open() {

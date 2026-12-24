@@ -43,7 +43,6 @@ export type ProviderConfigurationAccount = {
   signedIn?: boolean;
   capabilities: ProviderAccountCapabilities;
   onBusyChange: (busy: boolean) => void;
-  onKeysChanged: () => Promise<void>;
 };
 
 /** What the configuration screen shows and how it changes, independent of persistence. */

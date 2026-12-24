@@ -3,8 +3,8 @@ import CloudIcon from '@cherrystudio/app-icons/icons/cloud';
 import { ActivityDot, Glyph, Section, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { memo } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { NotificationListItem } from '@/shared/data/api/schemas/notifications';
 import { stripMarkdownFormatting } from '@/shared/utils/markdownFormatting';
 
@@ -23,7 +23,7 @@ export const NotificationRow = memo(function NotificationRow({
   time,
   onOpen,
 }: Props) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const official = item.source === 'announcement';
   const source = official ? t('notificationCenter.official') : 'Cherry Cloud';
   const body = official ? stripMarkdownFormatting(item.body) : item.body;

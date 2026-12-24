@@ -1,133 +1,39 @@
 import { useToast } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useCallback } from 'react';
 
 import { chatHref } from '@/frontend/appShell/navigation/chat';
-import { useBackendModule, useMultiplePreferences, useMutation } from '@/frontend/data';
-import { useAgentMutations, useAgentsApi } from '@/frontend/hooks/agent';
-import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
-import { type Agent, DEFAULT_INITIAL_AGENT_AVATAR } from '@/shared/data/types/agent';
-import { type Model, createUniqueModelId } from '@/shared/data/types/model';
-import type { Provider } from '@/shared/data/types/provider';
-
-const ONBOARDING_PREFERENCES = {
-  defaultModelId: 'agent.default_model_id',
-  status: 'app.onboarding.status',
-} as const;
-
-type OnboardingModelSelection =
-  | { kind: 'catalog'; model: Model; isLocal: boolean }
-  | { kind: 'manual'; modelId: string; provider: Provider };
+import { useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
+import type { OnboardingModelSelection } from '@/shared/contracts/modelSetup';
 
 export function useCompleteOnboarding() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const models = useBackendModule('models');
-  const agents = useAgentsApi();
-  const { createAgent, updateAgent } = useAgentMutations();
-  const [, savePreferences] = useMultiplePreferences(ONBOARDING_PREFERENCES);
-  const createModels = useMutation('POST', '/models', { refresh: ['/models'] });
-  const enableModel = useMutation('PATCH', '/models/:uniqueModelId*', { refresh: ['/models'] });
-  const enableProvider = useMutation('PATCH', '/providers/:id', {
-    refresh: ['/providers', '/providers/page'],
-  });
-  const createdAgentRef = useRef<Agent | undefined>(undefined);
-  const preparedModelsRef = useRef(new Map<string, Model>());
-  const requestRef = useRef<AbortController | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-
+  const setup = useBackendModule('modelSetup');
+  const { isRunning, run, cancel, activate, deactivate } = useAsyncAction({ autoActivate: false });
   useFocusEffect(
     useCallback(() => {
-      setIsSaving(false);
-      return () => {
-        requestRef.current?.abort();
-        requestRef.current = null;
-      };
-    }, []),
+      activate();
+      return deactivate;
+    }, [activate, deactivate]),
   );
 
-  const complete = async (selection: OnboardingModelSelection) => {
-    if (requestRef.current) return false;
-    const controller = new AbortController();
-    requestRef.current = controller;
-    const { signal } = controller;
-    setIsSaving(true);
-    try {
-      let modelId;
-      let providerId;
-      if (selection.kind === 'manual') {
-        const uniqueId = createUniqueModelId(selection.provider.id, selection.modelId.trim());
-        let model = preparedModelsRef.current.get(uniqueId);
-        if (!model) {
-          [model] = await createModels.trigger({
-            body: [
-              {
-                endpointTypes: selection.provider.defaultChatEndpoint
-                  ? [selection.provider.defaultChatEndpoint]
-                  : undefined,
-                modelId: selection.modelId.trim(),
-                providerId: selection.provider.id,
-              },
-            ],
-          });
-          if (!model) throw new Error('Model was not saved');
-          preparedModelsRef.current.set(uniqueId, model);
-        }
-        modelId = model.id;
-        providerId = model.providerId;
-      } else {
-        modelId = selection.model.id;
-        providerId = selection.model.providerId;
-        if (!selection.isLocal) await models.reconcile(providerId, { toAdd: [selection.model] });
-      }
-      signal.throwIfAborted();
-      // Selecting a managed model preserves the CherryAI switch and its cloud-owned model settings.
-      if (providerId !== CLOUD_PROVIDER_ID)
-        await Promise.all([
-          enableModel.trigger({ params: { uniqueModelId: modelId }, body: { isEnabled: true } }),
-          enableProvider.trigger({ params: { id: providerId }, body: { isEnabled: true } }),
-        ]);
-      signal.throwIfAborted();
-      const currentAgents = await agents.refetch();
-      if (currentAgents.error) throw currentAgents.error;
-      signal.throwIfAborted();
-      const items = currentAgents.data?.items ?? [];
-      let agent = createdAgentRef.current ?? items.find((item) => item.model === modelId);
-      if (!agent && items.length === 1 && !items[0].model) agent = items[0];
-      if (agent) {
-        if (agent.model !== modelId) agent = await updateAgent(agent.id, { model: modelId });
-      } else {
-        agent = await createAgent({
-          avatar: DEFAULT_INITIAL_AGENT_AVATAR,
-          model: modelId,
-          name: t('agent.default.name'),
-        });
-        createdAgentRef.current = agent;
-      }
-      signal.throwIfAborted();
-      await savePreferences(
-        { defaultModelId: modelId, status: 'completed' },
-        { optimistic: false },
-      );
-      signal.throwIfAborted();
-      await queryClient.invalidateQueries({ queryKey: ['/models'] });
-      signal.throwIfAborted();
-      router.replace(chatHref({ agentId: agent.id, kind: 'draft' }));
-      return true;
-    } catch {
-      if (!signal.aborted) toast.show({ label: t('onboarding.saveFailed'), variant: 'danger' });
-      return false;
-    } finally {
-      if (requestRef.current === controller) {
-        requestRef.current = null;
-        setIsSaving(false);
-      }
-    }
-  };
-
-  return { complete, isSaving, cancel: () => requestRef.current?.abort() };
+  async function complete(selection: OnboardingModelSelection) {
+    const outcome = await run(({ signal }) =>
+      setup.completeOnboarding({
+        selection,
+        signal,
+        agentName: t('agent.default.name'),
+      }),
+    );
+    if (outcome.status === 'failed')
+      toast.show({ label: t('onboarding.saveFailed'), variant: 'danger' });
+    if (outcome.status !== 'completed') return false;
+    router.replace(chatHref({ agentId: outcome.value.agentId, kind: 'draft' }));
+    return true;
+  }
+  return { complete, isSaving: isRunning, cancel };
 }

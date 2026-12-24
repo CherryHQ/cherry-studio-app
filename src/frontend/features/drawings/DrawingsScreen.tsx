@@ -8,10 +8,10 @@ import {
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerDock,
@@ -30,6 +30,7 @@ import {
   useSelectionState,
 } from '@/frontend/components/Selection';
 import { useStartPaintingGeneration } from '@/frontend/data/paintings/usePaintings';
+import { useI18n } from '@/frontend/i18n';
 
 import { PaintingBoardList } from './components/PaintingBoardList';
 
@@ -55,7 +56,7 @@ export function DrawingsScreen() {
 }
 
 function DrawingsScreenBody() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const startGeneration = useStartPaintingGeneration();
   const [dockHeight, setDockHeight] = useState(0);
@@ -77,7 +78,7 @@ function DrawingsScreenBody() {
   const handleGenerate = useCallback(
     async (input: PaintingInputSubmission) => {
       const started = await startGeneration(paintingGenerationInput(input));
-      router.push({ params: { paintingId: started.paintingId }, pathname: '/paintings' });
+      router.push(destinations.painting({ paintingId: started.paintingId }));
     },
     [router, startGeneration],
   );

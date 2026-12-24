@@ -1,8 +1,8 @@
 import { Typography, TaskCard } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 
 import { isRecord, type ToolMessagePart, type ToolPartDetailProps } from '../toolPartState';
 import { MetaToolFrame } from './MetaToolFrame';
@@ -17,7 +17,7 @@ export function MetaToolSearchPart(detailProps: ToolPartDetailProps) {
 }
 
 function MetaToolSearchPartContent({ part }: { part: ToolMessagePart }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const input = isRecord(part.input) ? part.input : undefined;
   const namespaces =
     part.state === 'output-available' ? parseToolSearchNamespaces(part.output) : [];

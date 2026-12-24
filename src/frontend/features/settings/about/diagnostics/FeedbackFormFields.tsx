@@ -18,12 +18,11 @@ import {
   type GlyphProps,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import type { TFunction } from 'i18next';
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
 import { ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
+import { useI18n, type Translate, type LocaleFormat } from '@/frontend/i18n';
 import {
   DiagnosticFeedbackFeatureSchema,
   DiagnosticFeedbackProblemSchema,
@@ -32,7 +31,6 @@ import {
   type DiagnosticFeedbackProblem,
 } from '@/shared/contracts/diagnostics';
 import type { DiagnosticFeedbackSummary } from '@/shared/contracts/diagnosticSession';
-import { resolveAppLanguage } from '@/shared/utils/languages';
 
 /** Icons match the sidebar and settings entries for the same feature. */
 const FEATURES = {
@@ -100,14 +98,13 @@ export function FeedbackFormFields({
   screenshot?: { uri: string };
   value: FeedbackFormValue;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t, format } = useI18n();
   const [picker, setPicker] = useState<'feature' | 'problem' | 'screenshot'>();
   const isDescriptionInvalid = isDescriptionTooLong || (attempted && !value.description.trim());
-  const language = i18n.resolvedLanguage ?? i18n.language;
   // The description re-renders the form on every keystroke; the summary depends only on the context.
   const contextSummary = useMemo(
-    () => (context ? feedbackContextSummary(context, t, language) : undefined),
-    [context, language, t],
+    () => (context ? feedbackContextSummary(context, t, format) : undefined),
+    [context, format, t],
   );
   const placeholder = (
     <Typography.Body tone="muted">{t('settings.select.placeholder')}</Typography.Body>
@@ -262,17 +259,20 @@ export function FeedbackFormFields({
 /** One line of app-owned facts; the user can turn the whole association off. */
 function feedbackContextSummary(
   context: DiagnosticFeedbackContext,
-  t: TFunction,
-  language: string,
+  t: Translate,
+  format: LocaleFormat,
 ): string {
   const reasonKey = aiFailureReasonTitleKey(context.error?.reason);
-  const time = new Intl.DateTimeFormat(resolveAppLanguage(language), {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).format(new Date(context.occurredAt ?? context.messageCreatedAt ?? context.capturedAt));
+  const time = format.date(
+    new Date(context.occurredAt ?? context.messageCreatedAt ?? context.capturedAt),
+    {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    },
+  );
   return [
     reasonKey ? t(reasonKey) : undefined,
     context.executionSource

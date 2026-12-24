@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useModelPickerData } from '@/frontend/components/ModelPicker';
 import {
   type PaintingInputSubmission,
@@ -30,7 +31,7 @@ export function useTemplateGeneration(template: PaintingTemplate) {
     async (input: PaintingInputSubmission) => {
       const started = await startGeneration(paintingGenerationInput(input));
       router.dismiss();
-      router.push({ params: { paintingId: started.paintingId }, pathname: '/paintings' });
+      router.push(destinations.painting({ paintingId: started.paintingId }));
     },
     [router, startGeneration],
   );

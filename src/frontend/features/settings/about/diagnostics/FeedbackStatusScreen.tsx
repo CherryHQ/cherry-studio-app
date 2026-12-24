@@ -12,10 +12,10 @@ import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule, usePersistCache } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import {
   type DiagnosticFeedbackRecord,
@@ -32,14 +32,10 @@ const ORIGIN_WHITELIST = ['*'];
 
 export function FeedbackStatusScreen() {
   const { reportId } = useLocalSearchParams<{ reportId?: string }>();
-  const { t, i18n } = useTranslation();
+  const { t, locale } = useI18n();
   const parsed = DiagnosticReportIdSchema.safeParse(reportId);
   return parsed.success ? (
-    <FeedbackStatusDetail
-      key={parsed.data}
-      reportId={parsed.data}
-      language={i18n.resolvedLanguage ?? 'en-US'}
-    />
+    <FeedbackStatusDetail key={parsed.data} reportId={parsed.data} language={locale} />
   ) : (
     <>
       <RouteHeader title={t('settings.about.feedback.status.title')} />
@@ -51,7 +47,7 @@ export function FeedbackStatusScreen() {
 }
 
 function FeedbackStatusDetail({ reportId, language }: { reportId: string; language: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [stored] = usePersistCache(FEEDBACK_HISTORY_KEY);
   const record = feedbackHistoryRecords(stored).find((entry) => entry.reportId === reportId);
   const copy = useCopyReportId(reportId);
@@ -91,7 +87,7 @@ function FeedbackStatusDetail({ reportId, language }: { reportId: string; langua
 }
 
 function FeedbackDescription({ record }: { record: DiagnosticFeedbackRecord }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const [isOpen, setOpen] = useState(false);
   return (
     <>
@@ -124,10 +120,10 @@ function FeedbackDescription({ record }: { record: DiagnosticFeedbackRecord }) {
             {record.lastCheckedAt && (
               <Typography.Caption>
                 {t('settings.about.feedback.history.checkedAt', {
-                  time: new Intl.DateTimeFormat(i18n.resolvedLanguage, {
+                  time: format.date(new Date(record.lastCheckedAt), {
                     dateStyle: 'medium',
                     timeStyle: 'short',
-                  }).format(new Date(record.lastCheckedAt)),
+                  }),
                 })}
               </Typography.Caption>
             )}
@@ -139,7 +135,7 @@ function FeedbackDescription({ record }: { record: DiagnosticFeedbackRecord }) {
 }
 
 function FeedbackStatusWebPage({ reportId, language }: { reportId: string; language: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const diagnostics = useBackendModule('diagnostics');
   const { refetch } = useQuery({
     ...feedbackStatusQueryOptions(diagnostics, reportId),

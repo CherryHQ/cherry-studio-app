@@ -1,10 +1,10 @@
 import { Typography } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
+import { useI18n } from '@/frontend/i18n';
 
 import { PluginPage } from '../../components/PluginPage';
 import { BUILTIN_TOOLS, type BuiltinToolId } from '../builtinTools';
@@ -17,7 +17,7 @@ export function BuiltinToolPage({
   toolId: BuiltinToolId;
   children: ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const tool = BUILTIN_TOOLS[toolId];
   const name = t(tool.nameKey);
   return (

@@ -1,9 +1,9 @@
 import { Button, ContentState, Dialog, Typography } from '@cherrystudio/ui/components';
 import { useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useMcpAppConversation } from '@/frontend/components/McpApp';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type { McpContentPreview } from '@/shared/contracts/mcp';
 import type { McpResourceReference } from '@/shared/contracts/mcpContent';
 
@@ -17,7 +17,7 @@ export function McpResourcePreview({
   onClose: () => void;
   resource: McpResourceReference;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const mcp = useBackendModule('mcp');
   const files = useBackendModule('file');
   const conversation = useMcpAppConversation();

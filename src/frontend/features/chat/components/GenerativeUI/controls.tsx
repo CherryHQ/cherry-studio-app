@@ -12,9 +12,9 @@ import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystu
 import { parseStructuredRules, validate } from '@openuidev/lang-core';
 import { useFormValidation, useIsStreaming, useStateField } from '@openuidev/react-lang';
 import { useLayoutEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { useI18n } from '@/frontend/i18n';
 
 import type { CardRenderer, CardRenderers } from './renderers';
 
@@ -139,7 +139,7 @@ const toggle: CardRenderer<'Switch'> = function Toggle({ props: { label, value }
 };
 
 const stepper: CardRenderer<'Stepper'> = function Count({ props: { label, value, min, max } }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const field = useStateField(label, value);
   if (field.value === undefined) return null;
   return (

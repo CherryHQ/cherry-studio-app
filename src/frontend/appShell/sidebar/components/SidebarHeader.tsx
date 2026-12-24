@@ -4,7 +4,6 @@ import { Drawer, type MenuItem, Surface } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { memo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useChatHeaderHeight } from '@/frontend/appShell/layout';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
@@ -12,6 +11,7 @@ import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigation
 import { NotificationButton } from '@/frontend/appShell/notifications';
 import { useUuRemoteAction } from '@/frontend/appShell/uuRemote';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
+import { useI18n } from '@/frontend/i18n';
 
 import { useSidebarActions } from '../context';
 import { useSidebarDesktopPrewarm } from '../hooks/useSidebarDesktopPrewarm';
@@ -28,7 +28,7 @@ import { useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
  * the rows underneath.
  */
 export const SidebarHeader = memo(function SidebarHeader({ overPhoto }: { overPhoto?: boolean }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { closeDrawer, openSearch, prepareAccountNavigation } = useSidebarActions('SidebarHeader');
   const { column } = useSidebarColumn();
   const wide = useOptionalNavigationShellLayout()?.shellMode === 'wide-rail';
@@ -83,7 +83,7 @@ const brand = 'Cherry Studio';
  * Once a desktop is paired it becomes the device switcher; until then it stays plain text.
  */
 function SidebarDeviceTitle() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { closeDrawer, prepareExternalNavigation, returnToChat } =
     useSidebarActions('SidebarDeviceTitle');

@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import {
   CURRENCY,
   type Currency,
@@ -11,7 +12,7 @@ export type ModelPriceTierDraft = Record<ModelPriceField | 'minInputTokens', str
   id: number;
 };
 export type ModelPricingDraft = { currency: Currency; tiers: ModelPriceTierDraft[] };
-export type ModelPricingErrors = Partial<Record<ModelPriceField | 'minInputTokens', string>>[];
+export type ModelPricingErrors = Partial<Record<ModelPriceField | 'minInputTokens', TextKey>>[];
 
 export function createModelPricingDraft(pricing?: Model['pricing']): ModelPricingDraft {
   const tiers = [{ ...pricing, minInputTokens: 0 }, ...(pricing?.inputTokenTiers ?? [])];

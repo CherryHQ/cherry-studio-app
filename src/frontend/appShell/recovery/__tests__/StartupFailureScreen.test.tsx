@@ -8,8 +8,7 @@ jest.mock('@/frontend/appShell/startup', () => ({
 }));
 
 jest.mock('@/frontend/i18n', () => ({
-  __esModule: true,
-  default: { isInitialized: false, t: (key: string) => key },
+  useI18n: () => ({ ready: false, t: (key: string) => key }),
 }));
 
 jest.mock('../RecoveryScreen', () => {

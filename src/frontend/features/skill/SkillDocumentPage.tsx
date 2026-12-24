@@ -3,13 +3,13 @@ import LanguagesIcon from '@cherrystudio/app-icons/icons/languages';
 import { Spinner, useToast } from '@cherrystudio/ui/components';
 import { isCancelledError, skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { RouteHeaderProps } from '@/frontend/appShell/header';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { PolicyGroup } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
 import { useTranslationLanguageMenu } from '@/frontend/hooks/useTranslationLanguageMenu';
+import { useI18n } from '@/frontend/i18n';
 import { TranslationError } from '@/shared/contracts/translation';
 import type { AppLanguage } from '@/shared/utils/languages';
 
@@ -40,7 +40,7 @@ function DocumentContent({
   headerProps,
   instructions,
 }: SkillDocumentPageProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const translator = useBackendModule('translation');

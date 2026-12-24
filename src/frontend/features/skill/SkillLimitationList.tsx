@@ -1,11 +1,11 @@
 import { Typography } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { SkillLimitations } from '@/shared/data/types/skill';
 
 /** States what the app does not provide for a package; it never judges whether the Skill is usable. */
 export function SkillLimitationList({ limitations }: { limitations: SkillLimitations }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { scripts, unavailableTools } = limitations;
   return (
     <>

@@ -7,11 +7,11 @@ import {
 } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 
+import { useI18n } from '@/frontend/i18n';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
@@ -69,7 +69,7 @@ export function SubscriptionH5Sheet({
     onSelectPlan,
     actionProps: providedActions,
   } = sheetProps;
-  const { t, i18n } = useTranslation();
+  const { t, locale, format } = useI18n();
   const { theme } = useEmbeddedViewport();
   const insets = useSafeAreaInsets();
   const webViewRef = useRef<WebView>(null);
@@ -109,7 +109,7 @@ export function SubscriptionH5Sheet({
   const checkoutSheet = usePresentedCheckout(request, actionProps);
   const { isCheckoutPresented } = checkoutSheet;
 
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const language = locale;
   const safeArea = useMemo(
     () => ({
       top: insets.top,
@@ -127,6 +127,7 @@ export function SubscriptionH5Sheet({
         selectedPlan,
         request,
         language,
+        format,
         t,
         theme,
         platform: Platform.OS === 'ios' ? 'ios' : 'android',
@@ -141,6 +142,7 @@ export function SubscriptionH5Sheet({
       adoptedModelName,
       isSignedIn,
       justSubscribed,
+      format,
       language,
       request,
       safeArea,

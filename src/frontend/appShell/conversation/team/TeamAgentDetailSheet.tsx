@@ -6,10 +6,10 @@ import {
   Profile,
 } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
+import { useI18n } from '@/frontend/i18n';
 import type { TeamAgent, TeamAgentModule } from '@/shared/contracts/teamAgent';
 
 import { useTeamAgentDetail, useTeamAgentPortrait } from './useTeamAgentResources';
@@ -29,7 +29,7 @@ export function TeamAgentDetailSheet({
   agent: TeamAgent;
   onClose(): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { detail, error, retry } = useTeamAgentDetail(module, agent.id);
   const portrait = useTeamAgentPortrait(module, agent.id, agent.portraitKey, agent.avatarUri);
   const avatarUri = agent.avatarUri ?? portrait;

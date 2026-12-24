@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { TextKey } from '@/frontend/i18n';
 import type { VertexAuthConfig } from '@/frontend/types/providerConfiguration';
 import { VertexAuthFieldsSchema } from '@/shared/utils/vertexAuth';
 
@@ -33,7 +34,7 @@ export function parseVertexAuthEdit(
   config: VertexAuthConfig,
   field: VertexAuthField,
   text: string,
-): { config: VertexAuthConfig; error?: never } | { config?: never; error: string } {
+): { config: VertexAuthConfig; error?: never } | { config?: never; error: TextKey } {
   if (field === 'json') {
     try {
       const json: unknown = JSON.parse(text);

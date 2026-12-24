@@ -6,9 +6,9 @@ import {
 } from '@cherrystudio/ui/components';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import {
   areAllSelected,
@@ -22,11 +22,12 @@ import {
   usePaintingBoards,
 } from '@/frontend/data/paintings/usePaintings';
 import { useSharePaintingBoards } from '@/frontend/hooks/painting';
+import { useI18n } from '@/frontend/i18n';
 
 import { PaintingTemplateStrip } from './PaintingTemplateStrip';
 
 export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const { isEditing, selectedIds } = useSelectionState();
   const { enterEditing, selectIds, toggleAll, toggleId } = useSelectionActions();
   const { share, isSharing } = useSharePaintingBoards();
@@ -55,13 +56,12 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
   const { cards } = usePaintingBoardCards(boards.boards);
   const boardIds = useMemo(() => cards.map((card) => card.board.id), [cards]);
   const allSelected = areAllSelected(selectedIds, boardIds);
-  const language = i18n.resolvedLanguage ?? i18n.language;
   const dateFormatter = useMemo(
-    () => new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short' }),
-    [language],
+    () => format.dateFormatter({ day: 'numeric', month: 'short' }),
+    [format],
   );
   const openBoard = useCallback(
-    (boardId: string) => router.push({ params: { boardId }, pathname: '/paintings' }),
+    (boardId: string) => router.push(destinations.painting({ boardId })),
     [router],
   );
   const getCard = useCallback(

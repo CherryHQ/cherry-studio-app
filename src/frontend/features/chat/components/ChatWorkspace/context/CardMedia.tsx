@@ -2,7 +2,6 @@ import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import { AttachmentImage, Glyph, TactilePressable, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   fileEntryPreviewKind,
@@ -10,6 +9,7 @@ import {
   useResolvedFile,
 } from '@/frontend/components/FileEntryPreview';
 import type { MessageListItem } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 import { collectCitationSources } from '@/frontend/utils/messageCitations';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { PhotoMarker } from '@/shared/data/types/generativeUI';
@@ -46,7 +46,7 @@ function CardPhoto({
   caption: string;
   marks: PhotoMarker[];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const id = useSyncExternalStore(history.subscribe, () =>
     photoEntry(history.read(), messageId, index),
   );

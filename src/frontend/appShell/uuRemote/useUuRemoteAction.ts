@@ -1,9 +1,9 @@
 import { useAlert } from '@cherrystudio/ui/shell';
-import { useTranslation } from 'react-i18next';
 import { KeyboardController } from 'react-native-keyboard-controller';
 
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import type { UuRemoteTarget, UuRemoteWindowMode } from '@/shared/contracts/uuRemote';
 
 import { useUuRemoteFeedback } from './useUuRemoteFeedback';
@@ -11,7 +11,7 @@ import { useUuRemoteFeedback } from './useUuRemoteFeedback';
 export function useUuRemoteAction(prepare?: (signal: AbortSignal) => Promise<boolean>) {
   const uuRemote = useBackendModule('uuRemote');
   const { alert } = useAlert();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const showError = useUuRemoteFeedback();
   const { isRunning: isOpening, run: runAction } = useAsyncAction();
 

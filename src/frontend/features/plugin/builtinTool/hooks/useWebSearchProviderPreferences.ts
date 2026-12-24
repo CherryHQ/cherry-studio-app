@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useMultiplePreferences } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import {
   getWebSearchProviderPresetsByCapability,
   type WebSearchProviderPreset,
@@ -45,7 +45,7 @@ function createWebSearchProviderOptions(
 }
 
 export function useWebSearchProviderPreferences() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [preferences, setPreferences] = useMultiplePreferences(preferenceMapping);
 
   const fetchUrlsProviderOptions = useMemo(

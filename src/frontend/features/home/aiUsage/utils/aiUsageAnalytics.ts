@@ -1,3 +1,4 @@
+import type { LocaleFormat } from '@/frontend/i18n';
 import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
 import type {
   AiUsageRecordFilters,
@@ -190,27 +191,25 @@ export function usagePoints(
 
 export function formatUsageNumber(
   value: number | null,
-  locale: string,
+  format: LocaleFormat,
   fractionDigits = 0,
 ): string {
-  return value === null
-    ? '—'
-    : new Intl.NumberFormat(locale, { maximumFractionDigits: fractionDigits }).format(value);
+  return value === null ? '—' : format.number(value, { maximumFractionDigits: fractionDigits });
 }
 
 export function formatUsageCost(
   value: number | null,
   currency: Currency,
-  locale: string,
+  format: LocaleFormat,
   currencyDisplay: 'code' | 'narrowSymbol' = 'code',
 ): string {
-  return value === null ? '—' : formatAiUsageCost(value, currency, locale, currencyDisplay);
+  return value === null ? '—' : formatAiUsageCost(value, currency, format, currencyDisplay);
 }
 
-export function formatUsageDate(timestamp: number, locale: string): string {
-  return new Intl.DateTimeFormat(locale, {
+export function formatUsageDate(timestamp: number, format: LocaleFormat): string {
+  return format.date(timestamp, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
-  }).format(timestamp);
+  });
 }

@@ -2,7 +2,6 @@ import { BottomSheet, Button, Typography, InputQueue } from '@cherrystudio/ui/co
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useComposerIsSubmitting } from '@/frontend/components/Composer';
 import {
@@ -10,6 +9,7 @@ import {
   useOpenFileEntry,
   useResolvedFile,
 } from '@/frontend/components/FileEntryPreview';
+import { useI18n } from '@/frontend/i18n';
 import type { AgentQueuedInput } from '@/shared/contracts/agent';
 import type { FileEntryId } from '@/shared/data/types/file';
 
@@ -66,7 +66,7 @@ function QueuedInputPreviewSheet({
   onRemove: () => void;
   onTakeBack: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isSubmitting = useComposerIsSubmitting();
   const isPending = pending || isSubmitting;
 
@@ -128,7 +128,7 @@ function QueuedInputAttachment({
   entryId: FileEntryId;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { data } = useResolvedFile(entryId);
   const { openFileEntry } = useOpenFileEntry();
   return (

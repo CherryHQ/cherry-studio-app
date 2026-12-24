@@ -2,7 +2,6 @@ import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, ScrollPage } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
@@ -15,6 +14,7 @@ import { RouteHeader } from '@/frontend/appShell/header';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { useBackendModule } from '@/frontend/data';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
@@ -25,7 +25,7 @@ function openAnnouncementLink(url: string) {
 }
 
 function SubscriptionAction({ scope }: { scope: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const notifications = useBackendModule('notifications');
   const { state: account } = useAccount();
   const { state } = useCloud();
@@ -62,7 +62,7 @@ function SubscriptionAction({ scope }: { scope: string }) {
 }
 
 export function NotificationDetailScreen() {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const params = useLocalSearchParams<{ id?: string; scope?: string }>();
   const id = getSingleRouteParam(params.id);
   const router = useRouter();
@@ -92,10 +92,10 @@ export function NotificationDetailScreen() {
             <Typography.Description>
               {official ? t('notificationCenter.official') : 'Cherry Cloud'}
               {' · '}
-              {new Intl.DateTimeFormat(i18n.resolvedLanguage, {
+              {format.date(item.createdAt, {
                 dateStyle: 'medium',
                 timeStyle: 'short',
-              }).format(item.createdAt)}
+              })}
             </Typography.Description>
           </ContentStack>
           {official ? (

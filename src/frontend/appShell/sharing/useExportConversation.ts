@@ -1,9 +1,9 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { answerLabels } from '@/frontend/components/Message/interactive/text';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import { readableFilename } from '@/shared/data/types/file';
 
 import { type ConversationRef, useConversationSource } from '../conversation';
@@ -13,7 +13,7 @@ import { conversationToMarkdown, ConversationExportError } from './conversationM
 export function useExportConversation(ref: ConversationRef) {
   const source = useConversationSource();
   const readTranscript = ref.source.kind === 'local' ? source.catalog.readTranscript : undefined;
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const { toast } = useToast();
   const { isRunning: isExporting, run } = useAsyncAction({
     resetKey: `${ref.source.kind}:${ref.sessionId}`,
@@ -50,7 +50,7 @@ export function useExportConversation(ref: ConversationRef) {
             },
             {
               sessionId: ref.sessionId,
-              labels: answerLabels(t, i18n.resolvedLanguage ?? i18n.language),
+              labels: answerLabels(t, format),
             },
           ),
         };
@@ -68,6 +68,6 @@ export function useExportConversation(ref: ConversationRef) {
         variant: 'danger',
       });
     }
-  }, [readTranscript, ref, run, t, toast, i18n]);
+  }, [readTranscript, ref, run, t, toast, format]);
   return { exportConversation, isExporting, canExport: Boolean(readTranscript) };
 }

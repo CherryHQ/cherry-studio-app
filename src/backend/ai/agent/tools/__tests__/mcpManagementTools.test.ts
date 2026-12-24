@@ -1,5 +1,5 @@
-import { createMcpServerMutations } from '@/backend/data/api/handlers/mcpServers';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
+import { createMcpServerMutations } from '@/backend/services/mcp/mcpServerMutations';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { McpServer, RemoteMcpServer } from '@/shared/data/types/mcpServer';
 

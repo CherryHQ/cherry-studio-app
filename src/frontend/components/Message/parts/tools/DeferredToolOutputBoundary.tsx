@@ -1,9 +1,9 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { hydrateDeferredToolPart } from '@/frontend/utils/agentToolOutput';
 import type { AgentReadToolOutputInput } from '@/shared/contracts/agent';
 
@@ -44,7 +44,7 @@ function DeferredToolOutputHydrator({
 }: Pick<DeferredToolOutputBoundaryProps, 'part' | 'children'> & {
   lookup: AgentReadToolOutputInput;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const agent = useBackendModule('agent');
   const query = useQuery({
     queryKey: [

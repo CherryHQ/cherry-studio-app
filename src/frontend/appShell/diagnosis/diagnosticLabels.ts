@@ -1,7 +1,8 @@
+import type { TextKey } from '@/frontend/i18n';
 import type { DiagnosticCheck, DiagnosticIssue } from '@/shared/contracts/diagnosticSession';
 import type { ProviderConfigurationIssue } from '@/shared/contracts/providers';
 
-export const issueKeys: Record<DiagnosticIssue, string> = {
+export const issueKeys: Record<DiagnosticIssue, TextKey> = {
   data: 'diagnosis.issue.data',
   runtime: 'diagnosis.issue.runtime',
   not_initialized: 'diagnosis.issue.not_initialized',
@@ -12,7 +13,7 @@ export const issueKeys: Record<DiagnosticIssue, string> = {
   unavailable: 'diagnosis.issue.unavailable',
   remote: 'diagnosis.issue.remote',
 };
-export const checkKeys: Record<DiagnosticCheck['id'], string> = {
+export const checkKeys: Record<DiagnosticCheck['id'], TextKey> = {
   data: 'diagnosis.check.data',
   runtime: 'diagnosis.check.runtime',
   model: 'diagnosis.check.model',
@@ -27,8 +28,8 @@ export const configurationIssueKeys = {
   'invalid-endpoint': 'settings.provider.setup.issues.invalid-endpoint',
   'unsupported-auth': 'settings.provider.setup.issues.unsupported-auth',
   'disabled-provider': 'settings.provider.status.disabled',
-} satisfies Record<ProviderConfigurationIssue | 'disabled-provider', string>;
-export const statusKeys: Record<DiagnosticCheck['status'], string> = {
+} as const satisfies Record<ProviderConfigurationIssue | 'disabled-provider', string>;
+export const statusKeys: Record<DiagnosticCheck['status'], TextKey> = {
   pass: 'diagnosis.status.pass',
   warn: 'diagnosis.status.warn',
   fail: 'diagnosis.status.fail',
@@ -36,7 +37,7 @@ export const statusKeys: Record<DiagnosticCheck['status'], string> = {
   error: 'diagnosis.status.error',
   pending: 'diagnosis.status.pending',
 };
-export const factKeys: Record<string, string> = {
+export const factKeys: Record<string, TextKey> = {
   httpStatus: 'diagnosis.fact.httpStatus',
   latencyMs: 'diagnosis.fact.latencyMs',
   enabledCount: 'diagnosis.fact.enabledCount',

@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import type { CreateAgentDto } from '@/shared/data/api/schemas/agents';
 import {
   type Agent,
@@ -58,7 +59,7 @@ export function createAgentFormState(
 export function buildAgentDto(
   form: AgentFormState,
   options: BuildAgentDtoOptions = {},
-): { ok: true; value: CreateAgentDto } | { errorKey: string; ok: false } {
+): { ok: true; value: CreateAgentDto } | { errorKey: TextKey; ok: false } {
   const name = form.name.trim();
 
   if (!name) {

@@ -1,11 +1,11 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule, useMutation, useQuery } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 
 export function useNotifications() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const notifications = useBackendModule('notifications');
   const state = useSyncExternalStore(notifications.subscribe, notifications.getState);

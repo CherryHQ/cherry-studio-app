@@ -1,11 +1,11 @@
 import { useAlert } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { accountSignInHref, rememberCloudModelTap, useAccount } from '@/frontend/appShell/account';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n } from '@/frontend/i18n';
 import { CLOUD_PROVIDER_NAME, type CloudModelUse } from '@/shared/contracts/cloud';
 
 import { canShowCloudUpgradeEntries } from './billingChannel';
@@ -20,7 +20,7 @@ export function useCloudModelBrowser(
 ) {
   const { cloud, state } = useCloud();
   const { account, state: accountState } = useAccount();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const router = useRouter();
   const activate = useCloudModelActivation();

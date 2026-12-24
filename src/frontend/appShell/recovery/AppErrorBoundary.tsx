@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
+import { useI18n } from '@/frontend/i18n';
 
 import { RecoveryScreen } from './RecoveryScreen';
 
@@ -19,7 +19,7 @@ function renderFailure(reset: () => void) {
 }
 
 function RenderFailureScreen({ onRetry }: { onRetry: () => void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <RecoveryScreen

@@ -1,7 +1,7 @@
 import { DisclosurePanel } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
+import { useI18n } from '@/frontend/i18n';
 
 export type ProviderDetailHeaderTitleProps = {
   isConfigOpen: boolean;
@@ -26,7 +26,7 @@ export function ProviderDetailHeaderTitle({
   providerId,
   providerName,
 }: ProviderDetailHeaderTitleProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <DisclosurePanel.Title
       renderAvatar={(size) => (

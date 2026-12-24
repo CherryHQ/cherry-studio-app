@@ -1,26 +1,23 @@
 import { useEffect } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
 import { usePrivacyConsentPending } from '@/frontend/appShell/privacy';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 
 /** Mounted once after startup. Backgrounding never schedules a worker or a system notification. */
 export function NotificationSync() {
   const pending = usePrivacyConsentPending();
   const notifications = useBackendModule('notifications');
-  const { i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { locale } = useI18n();
   useEffect(() => {
     if (pending) return;
-    const disconnect = notifications.connect(language);
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void notifications.refresh();
-    });
+    const disconnect = notifications.connect(locale);
+    const subscription = observeAppLifecycle({ onActive: () => void notifications.refresh() });
     return () => {
       subscription.remove();
       disconnect();
     };
-  }, [language, notifications, pending]);
+  }, [locale, notifications, pending]);
   return null;
 }

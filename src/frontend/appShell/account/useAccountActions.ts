@@ -1,7 +1,8 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { getCurrentAccountRoute, rememberAccountReturnTo } from './accountNavigation';
 import { accountSignInHref } from './accountRoute';
@@ -17,7 +18,7 @@ export function useAccountActions({
   onBeforeNavigate?: () => void;
   returnTo?: string;
 } = {}) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { alert } = useAlert();
   const { toast } = useToast();

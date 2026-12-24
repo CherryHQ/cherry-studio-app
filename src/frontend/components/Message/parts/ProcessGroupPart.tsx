@@ -1,9 +1,9 @@
 import { MessagePart } from '@cherrystudio/ui/components';
 import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
+import { useI18n } from '@/frontend/i18n';
 import type { ResolvedCitationText } from '@/frontend/utils/messageCitations';
 import { getMessageProcessDurationMs } from '@/frontend/utils/messageProcessDuration';
 import type { CherryMessagePart } from '@/shared/data/types/message';
@@ -52,7 +52,7 @@ export function useMessageProcessTitle(
   stats: MessageListItem['stats'],
   parts: readonly CherryMessagePart[],
 ) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const durationMs = getProcessDuration(stats, parts);
   return durationMs === undefined
     ? t('chat.process.title')
@@ -71,7 +71,7 @@ export const ProcessGroupPart = memo(
     messageParts,
     renderMode,
   }: ProcessGroupPartProps) {
-    const { t } = useTranslation();
+    const { t } = useI18n();
     const [isAutoCollapseEnabled] = usePreference('chat.process.auto_collapse');
     const handleDisclosureToggle = useMessageListDisclosureToggle();
     const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});

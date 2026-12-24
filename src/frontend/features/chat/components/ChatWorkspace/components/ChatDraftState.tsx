@@ -8,15 +8,16 @@ import {
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import {
   type ModelTypeFilter,
   useModelPickerData,
   useSelectedModelItem,
 } from '@/frontend/components/ModelPicker';
 import { useModelChoice } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
@@ -41,7 +42,7 @@ export function ChatDraftState({ contentBottomInset, modelSetup }: ChatDraftStat
 }
 
 function DraftGreeting() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <ContentStack size="narrow" align="center" gap="section">
@@ -53,7 +54,7 @@ function DraftGreeting() {
 }
 
 function LocalDraftContent({ modelId, modelType, returnTo }: ChatDraftModelSetup) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { allowedModelIds } = useModelChoice();
   const selected = useSelectedModelItem({
@@ -114,12 +115,7 @@ function LocalDraftContent({ modelId, modelType, returnTo }: ChatDraftModelSetup
           <Button
             haptic="light"
             icon={<MonitorIcon />}
-            onPress={() =>
-              router.push({
-                pathname: '/settings/provider/desktop-sync',
-                params: { returnTo },
-              })
-            }
+            onPress={() => router.push(destinations.provider.desktop({ returnTo }))}
             shape="pill"
             size="sm"
             testID="chat-draft-desktop-sync"

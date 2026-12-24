@@ -1,5 +1,6 @@
 import { createInstance } from 'i18next';
 
+import { formatForLocale } from '@/frontend/i18n/format';
 import en from '@/frontend/i18n/locales/en-us.json';
 
 import type { CloudSubscriptionSummary } from '../cloudSubscriptionSummary';
@@ -247,6 +248,7 @@ describe('subscriptionH5Bridge', () => {
       selectedPlan: plusPlan,
       request: null,
       language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
       t: ((key: string) => key) as never,
       theme: 'light',
       platform: 'android',
@@ -298,6 +300,7 @@ describe('subscriptionH5Bridge', () => {
         onRestore: jest.fn(),
       },
       language: 'en-US',
+      format: formatForLocale('en-US'),
       t: i18n.t,
       theme: 'dark',
       platform: 'ios',
@@ -380,6 +383,7 @@ describe('subscriptionH5Bridge', () => {
         onPrimaryAction: jest.fn(),
       },
       language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
       t: i18n.t,
       theme: 'light',
       platform: 'android',
@@ -420,6 +424,7 @@ describe('subscriptionH5Bridge', () => {
         onPrimaryAction: jest.fn(),
       },
       language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
       t: i18n.t,
       theme: 'light',
       platform: 'ios',
@@ -466,6 +471,7 @@ describe('subscriptionH5Bridge', () => {
         onPrimaryAction: jest.fn(),
       },
       language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
       t: i18n.t,
       theme: 'light',
       platform: 'android',
@@ -486,6 +492,7 @@ describe('subscriptionH5Bridge', () => {
         onPrimaryAction: jest.fn(),
       },
       language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
       t: i18n.t,
       theme: 'light',
       platform: 'android',

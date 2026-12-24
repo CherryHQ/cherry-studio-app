@@ -17,7 +17,6 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import {
@@ -39,6 +38,7 @@ import {
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data';
 import { useDesktopConnection } from '@/frontend/hooks/useDesktopConnections';
+import { useI18n } from '@/frontend/i18n';
 
 import { RemoteConversationBody, useRemoteConversation } from './RemoteConversationBody';
 
@@ -179,7 +179,7 @@ function ModalContentState({
 }: {
   state: 'missing' | 'loading' | 'error' | 'pending' | 'offline' | 'failed';
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const connectionId = use(SheetConnectionContext);
   const desktopConnections = useBackendModule('desktopConnections');
   const { connection } = useDesktopConnection(connectionId);
@@ -233,7 +233,7 @@ function RemoteSession({
   onExpand: (target: SessionTarget) => void;
   target: SessionTarget;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { connectionId, sessionId } = target;
   const source = useRemoteConversationSource();
   const { availability } = useConversationSourceState();
@@ -325,7 +325,7 @@ function RemoteSession({
 }
 
 function ModalHeader({ selection }: { selection?: { selectedCount: number; onExit(): void } }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const {
     agentEmoji,
     agentAvatarUri,

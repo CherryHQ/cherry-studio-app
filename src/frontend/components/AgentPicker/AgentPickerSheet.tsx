@@ -9,13 +9,13 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { AgentSummary, ConversationSourceRef } from '@/frontend/appShell/conversation';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
 import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import { ManagedMark, useManagedLabel, withResourcePolicy } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 
 export type AgentPickerItem = Omit<AgentSummary, 'ref'>;
@@ -67,7 +67,7 @@ export function AgentPickerSheet({
   testID = 'agent-picker',
   title,
 }: AgentPickerSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { items: agents, isError, isLoading, refetch } = catalog;
   const [query, setQuery] = useState('');
   const [previousOpen, setPreviousOpen] = useState(open);
@@ -233,7 +233,7 @@ function AgentPickerRowView({
   renderAvatar?: (agent: AgentPickerItem, size: number) => ReactNode;
   selected: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const baseAccessibilityLabel = useManagedLabel(agent.name);
   const isCloud = agent.source?.kind === 'team';
   const accessibilityLabel = isCloud
