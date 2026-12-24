@@ -78,12 +78,17 @@ describe('provider account interactions', () => {
   let interaction: ProviderSignInInteraction;
   let finishSignIn: (() => void) | undefined;
   let pendingLogin: Promise<void> | undefined;
-  const onStatusChange = jest.fn();
+  const onSignedIn = jest.fn();
   const onBusyChange = jest.fn();
   const clipboard = jest.mocked(setStringAsync);
 
   function AccountProbe() {
-    account = useProviderAccount('copilot', onStatusChange, onBusyChange, true);
+    account = useProviderAccount({
+      providerId: 'copilot',
+      onSignedIn,
+      onBusyChange,
+      interactive: true,
+    });
     return null;
   }
 
@@ -207,7 +212,7 @@ describe('provider account interactions', () => {
     expect(account.error).toBeNull();
   });
 
-  it('delivers the confirmed status to the initiating editor without a second cache read', async () => {
+  it('notifies the initiating editor only after confirming sign-in', async () => {
     await startLogin();
     const confirmed = { ...signedOut, signedIn: true, updatedAt: 200 };
     mockAccounts.getStatus.mockResolvedValue(confirmed);
@@ -215,9 +220,17 @@ describe('provider account interactions', () => {
       finishSignIn?.();
       await pendingLogin;
     });
-    expect(onStatusChange).toHaveBeenCalledTimes(1);
-    expect(onStatusChange).toHaveBeenCalledWith(confirmed);
+    expect(onSignedIn).toHaveBeenCalledTimes(1);
     expect(queryClient.getQueryData(queryKeys.providers.account('copilot'))).toEqual(confirmed);
+  });
+
+  it('does not complete sign-in if the stored account is signed out after authorization', async () => {
+    await startLogin();
+    await act(async () => {
+      finishSignIn?.();
+      await pendingLogin;
+    });
+    expect(onSignedIn).not.toHaveBeenCalled();
   });
 
   it('synchronizes the account after logout finishes offscreen without calling the old editor', async () => {
@@ -234,7 +247,7 @@ describe('provider account interactions', () => {
     logout.resolve();
     await pending;
     expect(queryClient.getQueryData(key)).toEqual(signedOut);
-    expect(onStatusChange).not.toHaveBeenCalled();
+    expect(onSignedIn).not.toHaveBeenCalled();
     expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
   });
 
