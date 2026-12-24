@@ -43,17 +43,20 @@ plus `allowEmptySend` and `isSendEnabled` — see `canSend` below.
   is `children`.
   - `canSend` — omit for "there is text or there is an attachment". Pass a
     boolean when the screen has its own conditions, as painting does.
-  - `allowFollowUp` — lets local chat queue messages during a reply. The button follows the
-    rendered draft, while keyboard submission uses the text captured by the native editor.
+  - `allowFollowUp` — lets a session accept another draft during a reply. Local chat supports
+    this by default. Remote chat uses the current session and action availability. With text or
+    attachments, `ComposerSurface` requests Stop beside Send. An upload or a pending interaction
+    can still disable Send. CherryUI owns the buttons, labels, test IDs and resting field space.
   - `getSendErrorLabel` — a message for a failure the caller recognises.
   - `dismissKeyboardOnSend` — defaults to blurring the input, ending editing, and dismissing the
     keyboard with its native transition when submitting. The dock follows that transition, just
     as it follows keyboard opening, then detaches when closing finishes. If the keyboard is
     already hidden, it detaches immediately. A keyboard opening for this field reconnects it. Local
     chat, remote chat, and painting surfaces retain the default so sending dismisses the keyboard.
-- `useComposerSubmit` — returns a guarded entry to that same send protocol for field Return
-  submission with the native Markdown snapshot. It respects sendability and pending submissions, and never invokes Stop. Chat admits
-  drafted follow-ups through the ordinary queue path while the current answer streams.
+- `useComposerSurface` — exposes the session's `streaming` flag to dictation and context controls
+  even while Stop sits beside Send. Its `submit` function handles Return with the native editor's
+  latest Markdown. It checks follow-up eligibility, sendability and pending submissions, and
+  never invokes Stop.
 - `ComposerField` — the text field, plus pasting images into attachments. Focus registers the field for explicit blur. It forwards `layout`, `style`, `onLayout`, `onFocus`, and `onBlur`; native blur alone does not
   end editing, since a composer control may be taking over the interaction.
   It also forwards `submitOnReturn` and `onReturnSubmit`; `ComposerEditor` exposes the same props.

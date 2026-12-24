@@ -331,7 +331,6 @@ export const RemoteComposer = memo(function RemoteComposer({
         <ChatInputSurface
           attachmentMode={supportsAttachments ? 'images' : 'text-only'}
           dictation
-          streaming={canStop}
           leadingAction={
             hasMenuContent ? (
               <RemoteComposerMenu

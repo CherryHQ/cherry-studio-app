@@ -13,11 +13,10 @@ import {
   type ComposerFieldFocusRect,
   ComposerFocusContext,
   type ComposerFocusContextValue,
+  ComposerInputContext,
   ComposerMorphContext,
   type ComposerMorphContextValue,
-  ComposerStateContext,
-  type ComposerStateContextValue,
-  ComposerValueContext,
+  ComposerSeparateStopContext,
 } from '../hooks/use-composer-context';
 import { surfaceRadius, surfaceStyle } from '../utils/composer-layout';
 import {
@@ -173,6 +172,7 @@ function ComposerRoot({
   onSend,
   onStop,
   placeholder,
+  stopPlacement = 'primary',
   streaming = false,
   style,
   testID,
@@ -181,26 +181,17 @@ function ComposerRoot({
   const isExpansionPresented = useComposerExpansion()?.state.isPresented ?? false;
   const backdropId = useLiquidBackdropId();
   const resolvedCanSend = canSend ?? value.trim().length > 0;
-  const state = useMemo<ComposerStateContextValue>(
+  const stop = streaming ? onStop : undefined;
+  const hasSeparateStop = !!stop && stopPlacement === 'beside-send';
+  const input = useMemo(() => ({ value, onChangeText }), [value, onChangeText]);
+  const actions = useMemo<ComposerActionsContextValue>(
     () => ({
       canSend: resolvedCanSend,
       labels: labels ? { ...defaultLabels, ...labels } : defaultLabels,
-      streaming,
-    }),
-    [labels, resolvedCanSend, streaming],
-  );
-
-  // Split from the state on purpose: this half only changes when the caller's
-  // handlers do, so a tool that merely acts — opens a menu, toggles a setting —
-  // keeps its identity while the user types. Nothing derived from `value` may
-  // leak in here, or the split buys nothing.
-  const actions = useMemo<ComposerActionsContextValue>(
-    () => ({
-      changeText: onChangeText,
       send: onSend,
-      stop: onStop,
+      stop,
     }),
-    [onChangeText, onSend, onStop],
+    [labels, onSend, resolvedCanSend, stop],
   );
 
   const isAndroid = Platform.OS === 'android';
@@ -231,8 +222,8 @@ function ComposerRoot({
   const composerContent = (
     <ComposerMorphContext value={morphContext}>
       <ComposerFocusContext value={focusStore.context}>
-        <ComposerValueContext value={value}>
-          <ComposerStateContext value={state}>
+        <ComposerInputContext value={input}>
+          <ComposerSeparateStopContext value={hasSeparateStop}>
             <ComposerActionsContext value={actions}>
               {children ?? (
                 <>
@@ -247,8 +238,8 @@ function ComposerRoot({
                 </>
               )}
             </ComposerActionsContext>
-          </ComposerStateContext>
-        </ComposerValueContext>
+          </ComposerSeparateStopContext>
+        </ComposerInputContext>
       </ComposerFocusContext>
     </ComposerMorphContext>
   );

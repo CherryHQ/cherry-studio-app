@@ -10,8 +10,7 @@ import type { ComposerInputHandle, ComposerInputProps } from '../composer.types'
 import {
   type ComposerFieldFocusRect,
   ComposerFocusContext,
-  useComposerActions,
-  useComposerValue,
+  ComposerInputContext,
 } from '../hooks/use-composer-context';
 import {
   pasteWrapperStyle,
@@ -56,8 +55,9 @@ export function ComposerInput({
   submitOnReturn = false,
   testID,
 }: ComposerInputProps) {
-  const value = useComposerValue('Composer.Input');
-  const { changeText } = useComposerActions('Composer.Input');
+  const field = use(ComposerInputContext);
+  if (!field) throw new Error('Composer.Input must be rendered inside a Composer');
+  const { value, onChangeText } = field;
   const composerFocus = use(ComposerFocusContext);
   const editorInput = useComposerEditorInput(value.length > 0);
   const inputLayout = layout ?? editorInput?.layout ?? 'content';
@@ -168,9 +168,9 @@ export function ComposerInput({
   const handleChangeMarkdown = useCallback(
     (markdown: string) => {
       emitted.current = markdown;
-      changeText(markdown);
+      onChangeText(markdown);
     },
-    [changeText],
+    [onChangeText],
   );
 
   const handleLinkPress = useCallback(

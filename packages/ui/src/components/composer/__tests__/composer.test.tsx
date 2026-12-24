@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { TextInputWrapper } from 'expo-paste-input';
-import { createRef, use, useLayoutEffect, useState } from 'react';
+import { createRef, Profiler, use, useLayoutEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
 import { ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
@@ -59,6 +59,10 @@ jest.mock('uniwind', () => ({
 
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
+}));
+
+jest.mock('../../../transparency-preferences', () => ({
+  useLiveReducedTransparency: () => false,
 }));
 
 jest.mock('react-native-reanimated', () => {
@@ -286,13 +290,41 @@ describe('Composer', () => {
     },
   );
 
-  it('falls back to sending when streaming without a stop handler', () => {
-    const onSend = jest.fn();
-    const button = pressSend(render({ onSend, streaming: true, value: 'Hello' }));
-
-    expect(button.props.accessibilityLabel).toBe('Send message');
-    expect(onSend).toHaveBeenCalledTimes(1);
+  it('shows Stop immediately when a stream replaces the voice control', () => {
+    const props = { onChangeText: jest.fn(), onSend: jest.fn(), onStop: jest.fn(), value: '' };
+    const control = (streaming: boolean) => (
+      <Composer {...props} streaming={streaming}>
+        <Composer.Send
+          renderPrimary={(primary) => (streaming ? primary : <View testID="voice" />)}
+          stopTestID="stop"
+          testID="send"
+        />
+      </Composer>
+    );
+    act(() => {
+      renderer = create(control(false));
+    });
+    const tree = renderer!;
+    expect(tree.root.findByProps({ testID: 'voice' })).toBeDefined();
+    act(() => tree.update(control(true)));
+    expect(withSpring).not.toHaveBeenCalled();
+    expect(press(tree, 'stop').props.accessibilityLabel).toBe('Stop generating');
+    expect(props.onStop).toHaveBeenCalledTimes(1);
+    expect(props.onSend).not.toHaveBeenCalled();
   });
+
+  it.each(['primary', 'beside-send'] as const)(
+    'falls back to sending without a stop handler for %s',
+    (stopPlacement) => {
+      const onSend = jest.fn();
+      const tree = render({ onSend, streaming: true, stopPlacement, value: 'Hello' });
+      const button = pressSend(tree);
+
+      expect(tree.root.findAllByProps({ accessibilityLabel: 'Stop generating' })).toHaveLength(0);
+      expect(button.props.accessibilityLabel).toBe('Send message');
+      expect(onSend).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('defers sendability to the caller when canSend is supplied', () => {
     const onSend = jest.fn();
@@ -808,6 +840,123 @@ describe('Composer', () => {
     expect(() => act(() => findFocusArea(tree).props.onBackgroundPress())).not.toThrow();
     expect(secondHandle.focus).toHaveBeenCalledTimes(1);
   });
+
+  it('moves one Stop control and its reserved space without resetting the focused field', () => {
+    const inputRef = createRef<ComposerInputHandle>();
+    const onStop = jest.fn();
+    const onSend = jest.fn();
+    const editor = (stopPlacement: ComposerProps['stopPlacement'], canSend = false) => (
+      <Composer
+        labels={{ send: 'Submit', stop: 'Cancel' }}
+        onChangeText={jest.fn()}
+        onSend={onSend}
+        onStop={onStop}
+        canSend={canSend}
+        stopPlacement={stopPlacement}
+        streaming
+        testID="composer"
+        value="Draft"
+      >
+        <Composer.Editor
+          active={false}
+          expandLabel="Expand"
+          field={<Composer.Input ref={inputRef} />}
+        >
+          <Composer.EditorTrailing>
+            <Composer.Send
+              renderPrimary={(primary) => <View testID="primary">{primary}</View>}
+              stopTestID="stop"
+              testID="send"
+            />
+          </Composer.EditorTrailing>
+        </Composer.Editor>
+      </Composer>
+    );
+    act(() => {
+      renderer = create(editor('primary'));
+    });
+    const tree = renderer!;
+    const field = inputRef.current!;
+    act(() => tree.root.findByType(EnrichedMarkdownTextInput).props.onFocus());
+    const actions = () =>
+      tree.root
+        .findAll(
+          (node) => typeof node.type === 'string' && node.props.accessibilityRole === 'button',
+        )
+        .filter((node) => node.props.testID === 'stop' || node.props.testID === 'send')
+        .map(({ props }) => [
+          props.testID,
+          props.accessibilityLabel,
+          props.accessibilityState.disabled,
+        ]);
+    expect(actions()).toEqual([['stop', 'Cancel', false]]);
+    expect(readOverlayStyle(tree).right).toBe(50);
+    act(() => tree.update(editor('beside-send')));
+    expect(actions()).toEqual([
+      ['stop', 'Cancel', false],
+      ['send', 'Submit', true],
+    ]);
+    expect(readOverlayStyle(tree).right).toBe(90);
+    expect(
+      tree.root.findByProps({ testID: 'primary' }).findAllByProps({ testID: 'stop' }),
+    ).toHaveLength(0);
+    press(tree, 'send');
+    expect(onSend).not.toHaveBeenCalled();
+    press(tree, 'stop');
+    expect(onStop).toHaveBeenCalledTimes(1);
+    act(() => tree.update(editor('beside-send', true)));
+    press(tree, 'send');
+    expect(onSend).toHaveBeenCalledTimes(1);
+    act(() => tree.update(editor('primary')));
+    expect(actions()).toEqual([['stop', 'Cancel', false]]);
+    expect(readOverlayStyle(tree).right).toBe(50);
+    press(tree, 'stop');
+    expect(onStop).toHaveBeenCalledTimes(2);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(inputRef.current).toBe(field);
+    act(() => findFocusArea(tree).props.onBackgroundPress());
+    expect(field.focus).not.toHaveBeenCalled();
+    expect(field.blur).not.toHaveBeenCalled();
+    expect(field.setValue).not.toHaveBeenCalled();
+    expect(field.setSelection).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, 1])(
+    'keeps the field and editor independent of button updates (resting override: %s)',
+    (restingTrailingActionCount) => {
+      const onRender = jest.fn();
+      const props = {
+        onChangeText: jest.fn(),
+        onSend: jest.fn(),
+        onStop: jest.fn(),
+        streaming: true,
+        testID: 'composer',
+        value: 'Draft',
+        children: (
+          <Profiler id="editor" onRender={onRender}>
+            <Composer.Editor
+              active={false}
+              expandLabel="Expand"
+              field={<Composer.Input />}
+              restingTrailingActionCount={restingTrailingActionCount}
+            />
+          </Profiler>
+        ),
+      };
+      const tree = render(props);
+      expect(readOverlayStyle(tree).right).toBe(50);
+      onRender.mockClear();
+      act(() => tree.update(<Composer {...props} canSend={false} labels={{ send: 'Submit' }} />));
+      expect(onRender).not.toHaveBeenCalled();
+      act(() => tree.update(<Composer {...props} streaming={false} />));
+      expect(onRender).not.toHaveBeenCalled();
+      expect(readOverlayStyle(tree).right).toBe(50);
+
+      act(() => tree.update(<Composer {...props} stopPlacement="beside-send" />));
+      expect(readOverlayStyle(tree).right).toBe(restingTrailingActionCount === 1 ? 50 : 90);
+      if (restingTrailingActionCount === 1) expect(onRender).not.toHaveBeenCalled();
+    },
+  );
 
   it('bounds Composer.Editor focus geometry to unused field space across resting slots, accessories, and active mode', () => {
     const renderEditor = (props: {

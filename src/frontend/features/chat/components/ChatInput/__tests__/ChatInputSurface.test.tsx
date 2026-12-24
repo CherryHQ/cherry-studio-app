@@ -1,12 +1,11 @@
+import type { ComposerSendProps } from '@cherrystudio/ui/components';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatInputSurface } from '../ChatInputSurface';
 import { deriveContextUsage } from '../utils/contextUsage';
 
 let mockEditing = false;
-let mockDraft = '';
-let mockAttachments: { status: 'importing' }[] = [];
-const mockStop = jest.fn();
+let mockStreaming = true;
 const mockSubmit = jest.fn();
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-US' } }),
@@ -19,12 +18,12 @@ jest.mock('@cherrystudio/ui/components', () => {
       return React.createElement(name, props, children);
     };
   return {
-    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
-
     Composer: {
       Editor: component('Editor'),
-      Send: component('Send'),
-      Action: component('Action'),
+      Send: ({ renderPrimary, ...props }: ComposerSendProps) => {
+        const primary = React.createElement('Send', props);
+        return renderPrimary ? renderPrimary(primary) : primary;
+      },
       EditorLeading: component('Leading'),
       EditorSecondary: component('Secondary'),
       EditorTrailing: component('Trailing'),
@@ -42,11 +41,7 @@ const mockKeyboard = { get: () => mockEditing };
 jest.mock('@/frontend/components/Composer', () => ({
   ...jest.requireActual('@/frontend/components/Composer/components/ComposerEditor'),
   ComposerSurface: ({ children }: any) => children,
-  useComposerDraftSelector: <T,>(selector: (draft: string) => T) => selector(mockDraft),
-  useComposerStandaloneStop: () =>
-    mockDraft.trim().length > 0 || mockAttachments.length > 0 ? mockStop : undefined,
-  useComposerState: () => ({ draft: mockDraft, attachments: mockAttachments }),
-  useComposerSubmit: () => mockSubmit,
+  useComposerSurface: () => ({ streaming: mockStreaming, submit: mockSubmit }),
 }));
 jest.mock('../components/ContextUsageRing', () => {
   const React = jest.requireActual('react');
@@ -72,8 +67,8 @@ jest.mock('../../../voice/useDictationAvailability', () => ({
   useDictationAvailability: () => true,
 }));
 jest.mock('../../../voice/ChatInputPrimaryAction', () => ({
-  ChatInputPrimaryAction: ({ send, occluded }: any) =>
-    jest.requireActual('react').createElement('Dictation', { occluded }, send),
+  ChatInputPrimaryAction: ({ send, occluded, streaming }: any) =>
+    jest.requireActual('react').createElement('Dictation', { occluded, streaming }, send),
 }));
 
 describe('ChatInputSurface', () => {
@@ -84,7 +79,6 @@ describe('ChatInputSurface', () => {
       contextUsage={usage}
       contextUsageSessionId="s"
       contextUsageMessageId={message}
-      streaming
       dictation
     />
   );
@@ -95,8 +89,7 @@ describe('ChatInputSurface', () => {
       .some((node) => node.findAllByType('Ring' as never).length === 1);
   beforeEach(() => {
     mockEditing = false;
-    mockDraft = '';
-    mockAttachments = [];
+    mockStreaming = true;
     mockDictationState = 'idle';
   });
   afterEach(() => act(() => renderer.unmount()));
@@ -104,31 +97,23 @@ describe('ChatInputSurface', () => {
     act(() => {
       renderer = create(render());
     });
-    expect(renderer.root.findByType('Editor' as never).props.restingTrailingActionCount).toBe(1);
     expect(hasRingInsideSecondary()).toBe(true);
     expect(ring().props.testID).toBe('chat-context-usage');
     act(() => ring().props.onPress());
     expect(ring().props.open).toBe(true);
     mockEditing = true;
-    mockDraft = 'draft';
     act(() => renderer.update(render()));
     expect(hasRingInsideSecondary()).toBe(true);
     expect(ring().props.testID).toBe('chat-context-usage');
     expect(renderer.root.findAllByType('Ring' as never)).toHaveLength(1);
     expect(ring().props.open).toBe(true);
-    expect(renderer.root.findByProps({ testID: 'chat-composer-stop' }).props.onPress).toBe(
-      mockStop,
-    );
-    expect(renderer.root.findByProps({ testID: 'chat-composer-send' })).toBeTruthy();
     expect(renderer.root.findAllByType('Dictation' as never)).toHaveLength(1);
     act(() =>
       renderer.root.findByType('Editor' as never).props.field.props.onReturnSubmit('draft'),
     );
     expect(mockSubmit).toHaveBeenCalledWith('draft');
   });
-  test('keeps restored text and a staged attachment compact until the chat keyboard opens', () => {
-    mockDraft = 'one\ntwo\nthree';
-    mockAttachments = [{ status: 'importing' }];
+  test('keeps the field compact until the chat keyboard opens', () => {
     const frame = () => renderer.root.findByType('Editor' as never).props;
     act(() => {
       renderer = create(render());
@@ -143,26 +128,26 @@ describe('ChatInputSurface', () => {
     expect(frame().active).toBe(false);
     expect(frame().activeSignal.get()).toBe(false);
   });
-  test('keeps the Stop button outside secondary actions and reserves two resting trailing slots when streaming with draft text and keyboard dismissed', () => {
-    mockEditing = false;
-    mockDraft = 'Follow-up draft while streaming';
+  test('keeps both action identities outside secondary tools and passes the stream state to voice and context controls', () => {
     act(() => {
       renderer = create(render());
     });
-
-    expect(renderer.root.findByType('Editor' as never).props.restingTrailingActionCount).toBe(2);
-    const stopButton = renderer.root.findByProps({ testID: 'chat-composer-stop' });
-    expect(stopButton.props.onPress).toBe(mockStop);
-    const insideSecondary = renderer.root
-      .findAllByType('Secondary' as never)
-      .some((node) => node.findAllByProps({ testID: 'chat-composer-stop' }).length > 0);
-    expect(insideSecondary).toBe(false);
-    expect(renderer.root.findByProps({ testID: 'chat-composer-send' })).toBeTruthy();
-
-    mockDraft = '';
+    const send = renderer.root.findByType('Send' as never);
+    expect(send.props).toMatchObject({
+      testID: 'chat-composer-send',
+      stopTestID: 'chat-composer-stop',
+    });
+    expect(
+      renderer.root
+        .findAllByType('Secondary' as never)
+        .some((node) => node.findAllByType('Send' as never).length > 0),
+    ).toBe(false);
+    expect(ring().props.compactDisabled).toBe(true);
+    expect(renderer.root.findByType('Dictation' as never).props.streaming).toBe(true);
+    mockStreaming = false;
     act(() => renderer.update(render()));
-    expect(renderer.root.findByType('Editor' as never).props.restingTrailingActionCount).toBe(1);
-    expect(renderer.root.findByType('Send' as never).props.testID).toBe('chat-composer-stop');
+    expect(ring().props.compactDisabled).toBe(false);
+    expect(renderer.root.findByType('Dictation' as never).props.streaming).toBe(false);
   });
 
   test('closes the old measurement when its owner changes, including returning to the old owner', () => {
