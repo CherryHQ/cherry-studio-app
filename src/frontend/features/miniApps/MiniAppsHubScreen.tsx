@@ -21,20 +21,12 @@ import { useTranslation } from 'react-i18next';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
-import {
-  MiniAppIcon,
-  MiniAppInstallSheet,
-  type MiniAppInstallConfirmOptions,
-} from '@/frontend/components/MiniApp';
-import { useApiClient, useBackendModule } from '@/frontend/data';
-import { useMiniAppsList } from '@/frontend/hooks/miniApps';
-import { resolveLocalizedText, type MiniAppPreview, type MiniAppRecord } from '@/shared/miniApp';
+import { MiniAppIcon, MiniAppInstallSheet } from '@/frontend/components/MiniApp';
+import { useApiClient } from '@/frontend/data';
+import { useMiniAppsList, useMiniAppInstaller } from '@/frontend/hooks/miniApps';
+import { resolveLocalizedText, type MiniAppRecord } from '@/shared/miniApp';
 
 import { MiniAppDetailSheet } from './MiniAppDetailSheet';
-
-type PendingInstallSource =
-  | { kind: 'file'; uri: string; filename?: string }
-  | { kind: 'url'; url: string };
 
 const EMPTY_APPS: readonly MiniAppRecord[] = [];
 
@@ -44,7 +36,7 @@ export function MiniAppsHubScreen() {
   const router = useRouter();
   const { toast } = useToast();
   const api = useApiClient();
-  const miniApps = useBackendModule('miniApps');
+  const installer = useMiniAppInstaller(t);
   const dockClearance = useRootNavigationDockClearance();
   const listQuery = useMiniAppsList();
 
@@ -52,13 +44,7 @@ export function MiniAppsHubScreen() {
   const [urlDialogOpen, setUrlDialogOpen] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
-  const [loadingPreview, setLoadingPreview] = useState(false);
-
-  const [pendingSource, setPendingSource] = useState<PendingInstallSource | null>(null);
-  const [preview, setPreview] = useState<MiniAppPreview | null>(null);
-  const [installing, setInstalling] = useState(false);
-  const [installError, setInstallError] = useState<string | null>(null);
-
+  const { inspect, loadingPreview, openRunner } = installer;
   const apps = listQuery.data ?? EMPTY_APPS;
   const pinnedApps = useMemo(() => apps.filter((item) => item.pinned), [apps]);
   const otherApps = useMemo(() => apps.filter((item) => !item.pinned), [apps]);
@@ -66,10 +52,6 @@ export function MiniAppsHubScreen() {
     () => (selectedAppId ? (apps.find((item) => item.id === selectedAppId) ?? null) : null),
     [apps, selectedAppId],
   );
-
-  const openRunner = (appId: string) => {
-    router.push({ pathname: '/mini-apps/[appId]', params: { appId } });
-  };
 
   const handleCreateWithAi = useCallback(async () => {
     try {
@@ -95,90 +77,29 @@ export function MiniAppsHubScreen() {
   }, [api, router, t, toast]);
 
   const handlePickFile = useCallback(async () => {
-    try {
+    await inspect(async () => {
       const picked = await DocumentPicker.getDocumentAsync({
         copyToCacheDirectory: true,
         multiple: false,
         type: '*/*',
       });
-      if (picked.canceled || !picked.assets[0]) return;
+      if (picked.canceled || !picked.assets[0]) return null;
       const asset = picked.assets[0];
-      setLoadingPreview(true);
-      setInstallError(null);
-      const nextPreview = await miniApps.previewFromFile({
-        uri: asset.uri,
-        filename: asset.name,
-      });
-      setPendingSource({ kind: 'file', uri: asset.uri, filename: asset.name });
-      setPreview(nextPreview);
-    } catch (error) {
-      toast.show({
-        label: error instanceof Error ? error.message : t('miniApps.error.loadFailed'),
-        variant: 'danger',
-      });
-    } finally {
-      setLoadingPreview(false);
-    }
-  }, [miniApps, t, toast]);
-
+      return { kind: 'file', uri: asset.uri, filename: asset.name };
+    });
+  }, [inspect]);
   const handleInspectUrl = async () => {
     const trimmed = urlInput.trim();
     if (!trimmed) {
       setUrlError(t('miniApps.hub.urlRequired'));
       return;
     }
-    setLoadingPreview(true);
     setUrlError(null);
-    setInstallError(null);
-    try {
-      const nextPreview = await miniApps.previewFromUrl({ url: trimmed });
+    if (await inspect({ kind: 'url', url: trimmed }, { onError: setUrlError })) {
       setUrlDialogOpen(false);
       setUrlInput('');
-      setPendingSource({ kind: 'url', url: trimmed });
-      setPreview(nextPreview);
-    } catch (error) {
-      setUrlError(error instanceof Error ? error.message : t('miniApps.error.loadFailed'));
-    } finally {
-      setLoadingPreview(false);
     }
   };
-
-  const handleConfirmInstall = async (options: MiniAppInstallConfirmOptions) => {
-    if (!pendingSource) return;
-    setInstalling(true);
-    setInstallError(null);
-    try {
-      const installed =
-        pendingSource.kind === 'file'
-          ? await miniApps.installFromFile(
-              { uri: pendingSource.uri, filename: pendingSource.filename },
-              {
-                reviewed: options.reviewed,
-                grantedOptionalPermissions: options.grantedOptionalPermissions,
-                clearExistingData: options.clearExistingData,
-              },
-            )
-          : await miniApps.installFromUrl(
-              { url: pendingSource.url },
-              {
-                reviewed: options.reviewed,
-                grantedOptionalPermissions: options.grantedOptionalPermissions,
-                clearExistingData: options.clearExistingData,
-              },
-            );
-      setPreview(null);
-      setPendingSource(null);
-      toast.show({ label: t('miniApps.install.success'), variant: 'success' });
-      if (options.openAfterInstall) {
-        openRunner(installed.id);
-      }
-    } catch (error) {
-      setInstallError(error instanceof Error ? error.message : t('miniApps.error.installFailed'));
-    } finally {
-      setInstalling(false);
-    }
-  };
-
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
       {
@@ -330,17 +251,7 @@ export function MiniAppsHubScreen() {
         </Dialog.Actions>
       </Dialog>
 
-      <MiniAppInstallSheet
-        error={installError}
-        installing={installing}
-        onClose={() => {
-          setPreview(null);
-          setPendingSource(null);
-        }}
-        onConfirm={(opts) => void handleConfirmInstall(opts)}
-        open={preview !== null}
-        preview={preview}
-      />
+      <MiniAppInstallSheet {...installer.sheetProps} />
 
       <MiniAppDetailSheet
         app={selectedApp}
