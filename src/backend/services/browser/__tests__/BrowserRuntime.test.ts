@@ -301,7 +301,7 @@ test.each([
 });
 
 test.each([false, true])(
-  'scroll reads the new viewport in one script and guards sensitive content (%s)',
+  'scroll separates clipped rows in one script and guards sensitive content (%s)',
   (sensitive) => {
     let moved = false;
     const scrollBy = jest.fn(() => {
@@ -318,11 +318,27 @@ test.each([false, true])(
       }),
       closest: () => null,
     };
-    const nextNode = jest.fn().mockImplementationOnce(() => ({
-      parentElement: node,
-      data: moved ? 'New' : 'Old',
-      length: 3,
-    }));
+    const row = (top: number) => ({
+      tagName: 'DIV',
+      className: 'result',
+      getBoundingClientRect: () => ({ top, bottom: top + 500 }),
+    });
+    const first = row(-200);
+    const second = row(300);
+    Object.assign(first, { nextElementSibling: second });
+    Object.assign(second, { previousElementSibling: first });
+    const nextNode = jest
+      .fn()
+      .mockImplementationOnce(() => ({
+        parentElement: { ...node, parentElement: first },
+        data: moved ? '42' : '00',
+        length: 2,
+      }))
+      .mockReturnValueOnce({
+        parentElement: { ...node, parentElement: second },
+        data: 'Next',
+        length: 4,
+      });
     const result = runInNewContext(
       pageScript(site, { action: 'scroll', direction: 'down' }, 'after'),
       {
@@ -352,7 +368,11 @@ test.each([false, true])(
       expect(result).toEqual({ kind: 'login' });
       expect(nextNode).not.toHaveBeenCalled();
     } else {
-      expect(result).toMatchObject({ kind: 'page', text: 'New', revision: 'after' });
+      expect(result).toMatchObject({
+        kind: 'page',
+        text: '… 42\n\nNext …',
+        revision: 'after',
+      });
     }
   },
 );

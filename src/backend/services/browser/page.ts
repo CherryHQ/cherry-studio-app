@@ -127,7 +127,18 @@ export function pageScript(
         const middle=(start+end)>>>1;
         return excerpt(node,start,middle)+excerpt(node,middle,end);
       };
-      const lines=[];
+      // Keep the tail of one row separate from the start of the next after a scroll.
+      // Many lists use repeated containers instead of semantic list items.
+      const rowOf=el=>{
+        for(let row=el;row;row=row.parentElement){
+          if(row.tagName==='LI'||row.tagName==='TR'||row.tagName==='ARTICLE') return row;
+          if(row.tagName==='DIV' && row.className &&
+            [row.previousElementSibling,row.nextElementSibling].some(
+              sibling=>sibling?.tagName===row.tagName && sibling.className===row.className
+            )) return row;
+        }
+      };
+      const rows=[];
       const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
       let size=0;
       for(let node=walker.nextNode();node && size<6000;node=walker.nextNode()){
@@ -136,9 +147,18 @@ export function pageScript(
         if(!node.data.trim() || !visible(el)) continue;
         const text=excerpt(node,0,node.length).trim();
         if(!text) continue;
-        lines.push(text);size+=text.length;
+        const row=rowOf(el);
+        const last=rows[rows.length-1];
+        if(last && last.row===row) last.text+=' '+text;
+        else rows.push({row,text});
+        size+=text.length;
       }
-      return {kind:'page',revision,elements:shared,title:document.title.slice(0,160),text:lines.join(' ').slice(0,6000)};
+      const text=rows.map(({row,text})=>{
+        if(!row) return text;
+        const box=row.getBoundingClientRect();
+        return (box.top<upper?'… ':'')+text+(box.bottom>lower?' …':'');
+      }).join('\\n\\n').slice(0,6000);
+      return {kind:'page',revision,elements:shared,title:document.title.slice(0,160),text};
     }
     if(command.action==='back')history.back();
     else {
