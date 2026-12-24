@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from 'react';
 import { Pressable, Text, View, type PressableProps, type ViewInstance } from 'react-native';
 
-import { cn } from '../../utils';
+import { cn } from '../../../utils';
 
 type FileBrowserRowBodyProps = {
   children?: ReactNode;
@@ -83,7 +83,3 @@ export function FileBrowserRow({
     </Pressable>
   );
 }
-
-export type { FileListProps } from './file-lists';
-export type { FileCollectionEntryProps } from './file-collection';
-export type { FileChoiceProps } from './file-tree';

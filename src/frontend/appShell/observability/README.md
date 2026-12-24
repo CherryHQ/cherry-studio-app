@@ -181,7 +181,7 @@ these tags.
 Production Android builds enable R8. The Sentry Expo plugin also enables its Android Gradle plugin
 with mapping, JVM source-context, and native-symbol uploads. It keeps SDK auto-installation and
 tracing instrumentation disabled, preserving this module's native initialization and SDK versions.
-`withAndroidReleaseOptimization.js` selects the optimizing ProGuard defaults and includes local
+[`withAndroidReleaseOptimization`](../../../../plugins/withAndroidReleaseOptimization/index.js) selects the optimizing ProGuard defaults and includes local
 Expo modules in the JVM source bundle. Source filenames and line numbers are retained. Native
 event filters preserve debug images; JavaScript filters preserve source-map debug IDs, release,
 and dist. These identifiers associate each stack with the installed build's artifacts, including

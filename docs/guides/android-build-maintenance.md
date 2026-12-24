@@ -17,7 +17,7 @@ did not establish a runtime crash or an installation failure.
   [3.8.0 reconciles URL and token sources together](https://github.com/getsentry/sentry-cli/blob/3.8.0/src/config.rs).
   The direct CLI dependency matches the React Native SDK's upload CLI (3.8.2 after the warning
   follow-up below).
-- `withAndroidReleaseOptimization.js` places the Sentry plugin after the Android application
+- [`withAndroidReleaseOptimization`](../../plugins/withAndroidReleaseOptimization/index.js) places the Sentry plugin after the Android application
   plugin in the generated app module. It preserves R8 optimization and local Expo module source
   directories. Production uploads remain enabled; development and preview reporting remain off.
 - Android signing, automatic production build numbers, and the `production-apk`,

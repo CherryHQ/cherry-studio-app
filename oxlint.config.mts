@@ -824,20 +824,17 @@ export function createOxlintConfig(options?: {
         rules: { 'cherry-boundaries/data-service-access': 'error' },
       },
       {
-        files: ['src/**/*.{ts,tsx}'],
+        files: [
+          'src/**/*.{ts,tsx}',
+          'packages/*/src/**/*.{ts,tsx}',
+          'modules/**/*.{ts,tsx}',
+          'scripts/**/*.{ts,tsx}',
+        ],
         excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
         rules: {
           'cherry-boundaries/no-self-index': ['error', { basePath: projectRoot, resolveRoot }],
+          'cherry-boundaries/unique-module-entry': 'error',
         },
-      },
-      {
-        files: [
-          'src/**/*.{ts,tsx}',
-          'packages/{ui,ai-runtime}/src/**/*.{ts,tsx}',
-          'modules/**/*.{ts,tsx}',
-        ],
-        excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
-        rules: { 'cherry-boundaries/unique-module-entry': 'error' },
       },
       {
         files: ['src/frontend/**/*.tsx', 'src/bootstrap/**/*.tsx', 'packages/ui/src/**/*.tsx'],

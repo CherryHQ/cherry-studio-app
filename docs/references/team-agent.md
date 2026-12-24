@@ -8,7 +8,7 @@ that service directly; it does not run these Agents through the local Host or th
 
 | Owner | Responsibility |
 | --- | --- |
-| `shared/contracts/teamAgent.ts` | Credential-free directory, session, message, capability and action values |
+| [`src/shared/contracts/teamAgent/index.ts`](../../src/shared/contracts/teamAgent/index.ts) | Credential-free directory, session, message, capability and action values |
 | `backend/services/teamAgent` | App-owned `TeamAgentRuntime`, memory drafts, submission state and observation lifetimes |
 | `backend/services/enterprise/teamAgent` | Enterprise authorization, `/ai-employees` protocol, capability derivation and submission recovery |
 | `frontend/appShell/conversation/team` | Catalog source, opaque session references, foreground observation and resource hooks, shared read-only details and message projection |

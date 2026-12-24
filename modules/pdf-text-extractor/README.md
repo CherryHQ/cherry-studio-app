@@ -73,7 +73,7 @@ the managed filename (immutable entry ID), byte size, modification time, extract
 source kind, page ceiling and app language. Availability/authorization and source byte limits are checked before cache access.
 No successful text results or page images accumulate in a process-wide memory cache.
 
-`fileTextCache.ts` owns the disposable `Paths.cache/PdfText` directory (the existing directory name
+[`textExtraction/cache/index.ts`](../../src/backend/services/file/textExtraction/cache/index.ts) owns the disposable `Paths.cache/PdfText` directory (the existing directory name
 is retained for cleanup of older results): at most 64 MiB retained,
 8 MiB per entry, at most 256 entries, validated JSON, best-effort writes, oldest-write eviction. Hard deletion removes
 that entry's cache and the restore gate clears the directory. Policy changes, eviction, OS cache

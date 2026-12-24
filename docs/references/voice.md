@@ -116,7 +116,7 @@ the generated text through the existing file commit boundary.
   Missing cloud configuration reports `needs-service` and links to the DeepSeek model Provider's
   settings. Voice engine and voice selection stay in Settings → Voice. See
   [DeepSeek Services](./deepseek-services.md) for batch recognition and settled-answer boundaries.
-- `createVoice.ts` assembles the engines, model owner and background listener for the host. Adding a
+- [`voice/index.ts`](../../src/backend/services/voice/index.ts) assembles the engines, model owner and background listener for the host. Adding a
   future engine requires an adapter, a `VOICE_ENGINES` entry and registration here.
 
 The frontend uses `useBackendModule('voice')`. Chat owns the dictation and read-aloud hooks in

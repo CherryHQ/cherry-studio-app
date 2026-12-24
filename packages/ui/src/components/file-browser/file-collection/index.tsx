@@ -17,7 +17,6 @@ import {
 } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FileBrowserRow, type FileBrowserRowProps } from '..';
 import { ContentStack, Inline } from '../../../layout/content-stack';
 import { CONTENT_WIDTH_CLASSES } from '../../../layout/content-width';
 import { layoutSpacing } from '../../../layout/spacing';
@@ -32,6 +31,7 @@ import {
   FileCollectionMenuHost,
 } from '../file-collection-menu-context';
 import { CollectionList } from '../file-lists';
+import { FileBrowserRow, type FileBrowserRowProps } from '../row';
 
 const EMPTY_MENU_ITEMS: readonly MenuItem[] = [];
 const EMPTY_ACCESSIBILITY_ACTIONS: readonly AccessibilityActionInfo[] = [];

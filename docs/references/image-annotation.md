@@ -122,7 +122,7 @@ Hard schema bounds (shared between `annotation-types.ts` and `FileImageEditSchem
   so existing geometry-only callers and persisted contract expectations remain 100% backward
   compatible.
 
-### Unified Editor History (`image-editor.tsx`)
+### Unified Editor History ([`image-editor/index.tsx`](../../packages/ui/src/components/image-editor/index.tsx))
 
 - `ImageEditor` keeps geometry, aspect ratio, and annotations together on one 50-step timeline.
   - Straightening and perspective change the frame under existing annotations. The editor
@@ -177,7 +177,7 @@ Hard schema bounds (shared between `annotation-types.ts` and `FileImageEditSchem
      disposed in reverse order inside `finally`.
    - Original source bytes on disk are never overwritten; only the newly created derivative enters
      the composer draft or library.
-5. **Live Preview parity (`image-annotation-overlay.tsx`)**:
+5. **Live Preview parity ([`image-annotation-overlay/index.tsx`](../../packages/ui/src/components/image-editor/image-annotation-overlay/index.tsx))**:
    - Preview caches committed drawing elements separately from the active stroke. Preview
      and export both draw text above the other tools, preserving order within each layer.
    - Uses the exact same `resolveMosaicBlockPx`, `computeMosaicGridSize`, `resolveRectCornerRadius`,

@@ -1,7 +1,7 @@
 import { requireNativeView } from 'expo';
 import type { NativeSyntheticEvent, ViewProps } from 'react-native';
 
-import { AGENT_BROWSER_MODULE_NAME, getBrowserDriver } from '..';
+import { AGENT_BROWSER_MODULE_NAME, getBrowserDriver } from '../native';
 
 type Props = {
   tabId: string;

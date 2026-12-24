@@ -1,24 +1,8 @@
-import type { Ref } from 'react';
-import type { ViewInstance, ViewProps } from 'react-native';
-
 import { useThemeColor } from '../../../utils/use-theme-color';
 import { SpinnerControl } from './spinner-control';
+import type { SpinnerProps } from './spinner.types';
 
-export type SpinnerSize = 'default' | 'lg' | 'sm';
-export type SpinnerColor =
-  | 'danger'
-  | 'default'
-  | 'foreground'
-  | 'success'
-  | 'warning'
-  | (string & {});
-
-export type SpinnerProps = Omit<ViewProps, 'children'> & {
-  className?: string;
-  color?: SpinnerColor;
-  size?: SpinnerSize;
-  ref?: Ref<ViewInstance>;
-};
+export type { SpinnerColor, SpinnerProps, SpinnerSize } from './spinner.types';
 
 function ForegroundSpinner(props: SpinnerProps) {
   const foreground = useThemeColor('foreground');

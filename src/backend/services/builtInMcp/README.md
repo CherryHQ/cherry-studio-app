@@ -10,7 +10,7 @@ are in the [roadmap](../../../../docs/references/agent/built-in-mcp-roadmap.md).
 | Location | Owns |
 | --- | --- |
 | `index.ts` | Public entry point for bootstrap and the MCP runtime |
-| `pluginDefinition.ts`, `pluginRegistry.ts` | Plugin registration, catalog projection and admitted tool policy |
+| `pluginDefinition.ts`, [`registry/index.ts`](./registry/index.ts) | Plugin registration, catalog projection and admitted tool policy |
 | `pluginGuide.ts` | Guide data types, authoring validation and the turn instruction snapshot contract |
 | `createPluginsModule.ts` | Connect/disconnect workflow and per-plugin mutation ordering |
 | `authorization/` | Method runtimes and observers, native credential storage, and their backend-only contracts |
