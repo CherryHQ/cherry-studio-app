@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+
+import { createOverlay } from '../overlay.js';
+
+function image() {
+  const storage = new Uint8Array(1024 * 1024);
+  return {
+    length: 0,
+    read: (offset, n) => storage.subarray(offset, offset + n),
+    write: (offset, b) => storage.set(b, offset),
+  };
+}
+
+const block = (value) => new Uint8Array(4096).fill(value);
+test('project changes, trimmed blocks and zeroes survive reopening without mutating the system', async () => {
+  const system = image();
+  const install = createOverlay(null, system);
+  await install.open('linux');
+  await install.save(
+    [
+      [0, block(1)],
+      [1, block(2)],
+      [2, block(3)],
+    ],
+    [],
+  );
+  system.length = install.finish();
+  const original = system.read(0, system.length).slice();
+  const project = image();
+  const live = createOverlay(system, project);
+  await live.open('linux');
+  await live.save(
+    [
+      [1, block(7)],
+      [3, new Uint8Array()],
+      [4, block(9)],
+    ],
+    [2],
+    { gen: 7 },
+  );
+  project.length = live.finish();
+  const next = createOverlay(system, project);
+  const index = await next.open('linux');
+  assert.deepEqual(index.keys, new Set([0, 1, 3, 4]));
+  assert.equal(index.gen, 7);
+  const records = await next.getBlocks([0, 1, 2, 3, 4]);
+  assert.deepEqual(
+    [...records].map(([i, b]) => [i, b[0]]),
+    [
+      [0, 1],
+      [1, 7],
+      [3, undefined],
+      [4, 9],
+    ],
+  );
+  assert.deepEqual(system.read(0, system.length), original);
+  await assert.rejects(createOverlay(system, project).open('other'));
+});
+test('unpublished writes and a failed sync do not advance a committed cursor', async () => {
+  const project = image();
+  const vm = createOverlay(null, project);
+  await vm.open('x');
+  await vm.save([[0, block(1)]], []);
+  project.length = vm.finish();
+  const next = createOverlay(null, project);
+  await next.open('x');
+  await next.save([[0, block(2)]], []);
+  next.finish();
+  const recovered = createOverlay(null, project);
+  await recovered.open('x');
+  assert.deepEqual((await recovered.getBlocks([0])).get(0), block(1));
+  project.length--;
+  await assert.rejects(createOverlay(null, project).open('x'));
+});
+test('a second failed range does not expose a partially updated block map', async () => {
+  const project = image();
+  const store = createOverlay(null, project);
+  await store.open('x');
+  await store.save([[0, block(9)]], []);
+  const write = project.write;
+  project.write = (offset, data) => {
+    if (offset > 4096) throw new Error('disk full');
+    write(offset, data);
+  };
+  await assert.rejects(
+    store.save(
+      Array.from({ length: 129 }, (_, i) => [i, block(7)]),
+      [],
+    ),
+    /disk full/,
+  );
+  const records = await store.getBlocks([0, 128]);
+  assert.deepEqual(records, new Map([[0, block(9)]]));
+});
