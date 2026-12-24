@@ -27,6 +27,8 @@ import {
   type DomesticLaunchResult,
   type DomesticLogPhase,
   type DomesticNotInstalledStatus,
+  getDomesticCheckoutDriver,
+  isDomesticCheckoutMethod,
   isHttpsUrl,
 } from './domesticCheckoutRegistry';
 
@@ -34,7 +36,7 @@ export type { DomesticLaunchResult } from './domesticCheckoutRegistry';
 
 const CREATE_POLL_DELAYS_MS = [1_000, 2_000, 3_000] as const;
 const RETURN_POLL_DELAYS_MS = [1_500, 3_000, 5_000] as const;
-const WECHAT_RETURN_POLL_DELAYS_MS = [2_000, 3_000, 3_000, 3_000, 3_000] as const;
+const WECHAT_RETURN_POLL_DELAYS_MS = [2_000, 3_000, 3_000, 5_000, 5_000, 5_000, 7_000] as const;
 const UUID_V4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
 
 export type DomesticCancelResult<
@@ -121,6 +123,18 @@ export function readDomesticHttpError(error: unknown) {
   const fields = error as Record<string, unknown>;
   const { details } = fields;
   const status = fields.status ?? fields.statusCode;
+  const rawPending =
+    details && typeof details === 'object' && 'pending_purchase' in details
+      ? (details as Record<string, unknown>).pending_purchase
+      : undefined;
+  const pendingId =
+    rawPending && typeof rawPending === 'object' && 'id' in rawPending
+      ? readString((rawPending as Record<string, unknown>).id)
+      : undefined;
+  const pendingMethod =
+    rawPending && typeof rawPending === 'object' && 'method' in rawPending
+      ? readString((rawPending as Record<string, unknown>).method)
+      : undefined;
   return {
     status: typeof status === 'number' ? status : undefined,
     code: readString(fields.code),
@@ -134,6 +148,8 @@ export function readDomesticHttpError(error: unknown) {
       details && typeof details === 'object' && 'purchase_id' in details
         ? readString(details.purchase_id)
         : undefined,
+    pendingPurchase:
+      pendingId && pendingMethod ? { id: pendingId, method: pendingMethod } : undefined,
     kind: readString(fields.kind),
   };
 }
@@ -323,6 +339,10 @@ export function createDomesticCheckoutController<
       if (purchase.status === 'paid') {
         return { kind: 'outcome', result: { status: 'paid' } };
       }
+      if (driver.isSignedAwaitingDebit(purchase)) {
+        markReturnPending?.(purchase);
+        return { kind: 'outcome', result: { status: 'opened', purchase, checkImmediately: true } };
+      }
 
       const currentId = driver.getPurchaseId(purchase);
       const replacement = replacementId(purchase, currentId);
@@ -368,7 +388,7 @@ export function createDomesticCheckoutController<
         continue;
       }
 
-      if (driver.isClosedStatus(purchase.status)) {
+      if (driver.isClosedPurchase(purchase)) {
         return { kind: 'retry' };
       }
       const meta = readOptionalPurchaseMeta(purchase);
@@ -388,7 +408,13 @@ export function createDomesticCheckoutController<
       planId,
       signal,
       reloadQuoteOnClosed = false,
-    }: { planId: string; signal?: AbortSignal; reloadQuoteOnClosed?: boolean },
+      requireFreshLaunch = false,
+    }: {
+      planId: string;
+      signal?: AbortSignal;
+      reloadQuoteOnClosed?: boolean;
+      requireFreshLaunch?: boolean;
+    },
   ): Promise<DomesticLaunchResult<TPurchase, TNotInstalled>> {
     let purchase = initialPurchase;
     const visited = new Set<string>([driver.getPurchaseId(purchase)]);
@@ -433,7 +459,12 @@ export function createDomesticCheckoutController<
         continue;
       }
 
-      if (driver.hasLaunchablePayload(purchase)) {
+      const needsRefreshBeforeLaunch =
+        requireFreshLaunch &&
+        driver.method === 'wechat_app' &&
+        !refreshed &&
+        Boolean(meta.can_refresh && endpoints.refreshPurchase);
+      if (!needsRefreshBeforeLaunch && driver.hasLaunchablePayload(purchase)) {
         return driver.triggerLaunch({
           purchase,
           signal,
@@ -490,6 +521,10 @@ export function createDomesticCheckoutController<
               return failedResult(http.code);
             }
             if (latest.status === 'paid') return { status: 'paid' };
+            if (driver.isSignedAwaitingDebit(latest)) {
+              purchase = latest;
+              continue;
+            }
             const latestMeta = readOptionalPurchaseMeta(latest);
             if (
               latestMeta.recovery_pending ||
@@ -497,7 +532,7 @@ export function createDomesticCheckoutController<
             ) {
               return alreadyActiveResult('payment_verification_pending');
             }
-            if (reloadQuoteOnClosed && driver.isClosedStatus(latest.status)) {
+            if (reloadQuoteOnClosed && driver.isClosedPurchase(latest)) {
               return { status: 'quote_expired' };
             }
             const latestReplacement = replacementId(latest, driver.getPurchaseId(latest));
@@ -546,7 +581,7 @@ export function createDomesticCheckoutController<
         continue;
       }
 
-      if (reloadQuoteOnClosed && driver.isClosedStatus(purchase.status)) {
+      if (reloadQuoteOnClosed && driver.isClosedPurchase(purchase)) {
         return { status: 'quote_expired' };
       }
       if (purchase.status === 'create_unknown' || meta.support_required) {
@@ -594,10 +629,54 @@ export function createDomesticCheckoutController<
     if (isPurchaseConflict(http) && isAlipayActiveConflictReason(http.reason)) {
       return onOutcome(await alreadyActiveResult(http.reason));
     }
-    if (isPurchaseConflict(http) && http.purchaseId && endpoints.getPurchase) {
+    if (
+      isPurchaseConflict(http) &&
+      http.pendingPurchase &&
+      isDomesticCheckoutMethod(http.pendingPurchase.method) &&
+      http.pendingPurchase.method !== driver.method &&
+      retryAfterClear
+    ) {
+      const otherController = createDomesticCheckoutController({
+        driver: getDomesticCheckoutDriver(http.pendingPurchase.method),
+        cloud,
+        sleep,
+      });
+      const cancelResult = await otherController.cancelPendingPurchase({
+        purchaseId: http.pendingPurchase.id,
+        signal,
+      });
+      signal?.throwIfAborted();
+      if (cancelResult.status === 'paid') return onOutcome({ status: 'paid' });
+      if (cancelResult.status === 'already_active') {
+        return onOutcome({ status: 'already_active', reason: cancelResult.reason });
+      }
+      if (cancelResult.status === 'cancelled') {
+        void refreshAccountState();
+        return await retryAfterClear();
+      }
+      void refreshAccountState();
+      logFailure({
+        operation,
+        phase: 'cancel_conflict',
+        reasonCode: 'conflict_unresolved',
+        code: cancelResult.status === 'failed' ? (cancelResult.code ?? http.code) : http.code,
+        status: http.status,
+        requestId: http.requestId,
+        outcome: cancelResult.status,
+      });
+      return onOutcome(
+        failedResult(
+          cancelResult.status === 'failed' ? (cancelResult.code ?? http.code) : http.code,
+        ),
+      );
+    }
+    const conflictPurchaseId =
+      http.purchaseId ??
+      (http.pendingPurchase?.method === driver.method ? http.pendingPurchase.id : undefined);
+    if (isPurchaseConflict(http) && conflictPurchaseId && endpoints.getPurchase) {
       let existing: TPurchase;
       try {
-        existing = await endpoints.getPurchase(http.purchaseId);
+        existing = await endpoints.getPurchase(conflictPurchaseId);
       } catch (fetchError) {
         signal?.throwIfAborted();
         return onOutcome(
@@ -899,7 +978,7 @@ export function createDomesticCheckoutController<
         return failureCode ? { status: 'review', code: failureCode } : { status: 'review' };
       }
 
-      if (driver.isClosedStatus(purchase.status)) {
+      if (driver.isClosedPurchase(purchase)) {
         const failureCode = driver.getFailureCode(purchase);
         return failureCode ? { status: 'closed', code: failureCode } : { status: 'closed' };
       }
@@ -959,7 +1038,7 @@ export function createDomesticCheckoutController<
       signal?.throwIfAborted();
       return { status: 'already_active', reason: 'payment_verification_pending' };
     }
-    if (driver.isClosedStatus(purchase.status) || meta.ended) {
+    if (driver.isClosedPurchase(purchase)) {
       return { status: 'cancelled' };
     }
     return undefined;
@@ -1077,6 +1156,7 @@ export function createDomesticCheckoutController<
       planId,
       signal,
       reloadQuoteOnClosed: true,
+      requireFreshLaunch: true,
     });
   }
 
@@ -1122,6 +1202,7 @@ export function createDomesticCheckoutController<
         planId,
         signal,
         reloadQuoteOnClosed: true,
+        requireFreshLaunch: true,
       });
     },
   };

@@ -718,6 +718,13 @@ function CloudSubscriptionSheetContent({
         }
         break;
       case 'failed':
+        if (
+          result.code === 'WECHAT_LAUNCH_FAILED' ||
+          result.code === 'WECHAT_PURCHASE_CONFLICT' ||
+          result.code === 'ALIPAY_PURCHASE_CONFLICT'
+        ) {
+          void (cloud.refreshProvider?.() ?? cloud.refresh('manual')).catch(() => {});
+        }
         toast.show({
           label: t(billingErrorKey(result.code) ?? 'cloud.billing.checkoutFailed'),
           variant: 'danger',
@@ -1185,9 +1192,11 @@ function CloudSubscriptionSheetContent({
           purchaseId: serverPending.id,
         });
         if (cancelled.status === 'paid') {
+          domesticReturnTracker.clearLaunch();
           return { status: 'purchased_active' as const };
         }
         if (cancelled.status === 'already_active') {
+          domesticReturnTracker.clearLaunch();
           return getActiveCloudEntitlements(cloud.getState()).length > 0
             ? { status: 'synced_active' as const }
             : { status: 'pending' as const };
@@ -1519,7 +1528,7 @@ function CloudSubscriptionSheetContent({
       supportsDomesticNativePay &&
       !storeChannel &&
       resolution.region === 'cn' &&
-      (planMethod === 'alipay_app' || planMethod === 'alipay_web');
+      (planMethod === 'alipay_app' || planMethod === 'alipay_web' || planMethod === 'wechat_app');
     const introOffer =
       supportsPlanIntroOffer &&
       !cloudState.accountIssue &&

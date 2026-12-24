@@ -30,7 +30,7 @@ class WechatPayModule : Module() {
         else -> -1
       }
 
-      if (appId == null || userName == null || path == null || miniprogramType !in 0..2) {
+      if (appId == null || userName == null || path == null || miniprogramType != 0) {
         promise.reject("ERR_INVALID_WECHAT_PARAMS", "Invalid WeChat Mini Program parameters", null)
         return@AsyncFunction
       }

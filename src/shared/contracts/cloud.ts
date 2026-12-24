@@ -350,6 +350,7 @@ export const ALIPAY_ACTIVE_CONFLICT_REASONS = [
   'entitlement_active',
   'active_subscription',
   'paid_period_active',
+  'store_subscription_active',
 ] as const;
 
 export function isAlipayActiveConflictReason(
@@ -444,11 +445,11 @@ export function isWechatActiveConflictReason(
 
 const WechatNonBlankStringSchema = z.string().trim().min(1);
 export const CloudWechatAppEntrustSchema = z.object({
-  appid: WechatNonBlankStringSchema.optional(),
+  appid: WechatNonBlankStringSchema,
   pre_entrustweb_id: WechatNonBlankStringSchema,
   miniprogram_username: WechatNonBlankStringSchema,
   miniprogram_path: WechatNonBlankStringSchema,
-  miniprogram_type: z.number().int().min(0).max(2).default(0),
+  miniprogram_type: z.literal(0).default(0),
 });
 
 const CloudWechatPurchaseStatusSchema = z

@@ -75,6 +75,7 @@ function setup(nativePayOverride?: NativeWechatPay | null) {
     cancelWechatPurchase: jest
       .fn()
       .mockResolvedValue({ ...purchase, status: 'failed', ended: true }),
+    cancelAlipayPurchase: jest.fn().mockResolvedValue({ purchase_id: 'ali-1', status: 'closed' }),
     refresh: jest.fn().mockResolvedValue(undefined),
     refreshProvider: jest.fn().mockResolvedValue(undefined),
   };
@@ -279,10 +280,11 @@ test('handles quote expiry, 202 polling, resume refresh, return verification, ca
   expect(sleep).toHaveBeenCalledTimes(1);
   expect(cloud.refreshProvider).toHaveBeenCalledTimes(1);
 
-  // Terminal outcomes: closed (failed), review, revoked
+  // Terminal outcomes: closed (failed + ended), review, revoked
   cloud.checkWechatPurchase.mockResolvedValueOnce({
     ...withoutEntrust,
     status: 'failed',
+    ended: true,
     failure_code: 'ORDER_CLOSED',
   });
   await expect(
@@ -348,6 +350,78 @@ test('handles quote expiry, 202 polling, resume refresh, return verification, ca
     purchase: existingSamePlan,
   });
   expect(cloud.cancelWechatPurchase).not.toHaveBeenCalled();
+
+  // resumePurchaseById refreshes even when GET still contains app_entrust (H2 freshness rule)
+  cloud.refreshWechatPurchase.mockClear();
+  cloud.getWechatPurchase.mockResolvedValueOnce(purchase);
+  cloud.refreshWechatPurchase.mockResolvedValueOnce(purchase);
+  await expect(
+    controller.resumePurchaseById({ planId: 'plus', purchaseId: purchase.id }),
+  ).resolves.toEqual({ status: 'opened', purchase });
+  expect(cloud.refreshWechatPurchase).toHaveBeenCalledWith(purchase.id);
+
+  // /refresh returning 409 NOT_REFRESHABLE where reread is signed=true transitions to checkImmediately (M3)
+  cloud.getWechatPurchase.mockResolvedValueOnce(purchase);
+  cloud.refreshWechatPurchase.mockRejectedValueOnce({
+    status: 409,
+    code: 'WECHAT_PURCHASE_NOT_REFRESHABLE',
+  });
+  const signedOrder = { ...withoutEntrust, signed: true };
+  cloud.checkWechatPurchase.mockResolvedValueOnce(signedOrder);
+  await expect(
+    controller.resumePurchaseById({ planId: 'plus', purchaseId: purchase.id }),
+  ).resolves.toEqual({ status: 'opened', purchase: signedOrder, checkImmediately: true });
+
+  // debit failure (status: 'failed', ended: false, can_cancel: true) is NOT closed on 409 conflict (M2)
+  cloud.createWechatPurchase
+    .mockRejectedValueOnce({
+      status: 409,
+      code: 'WECHAT_PURCHASE_CONFLICT',
+      details: { reason: 'unresolved_purchase', purchase_id: 'debit-failed' },
+    })
+    .mockResolvedValueOnce(purchase);
+  cloud.getWechatPurchase.mockResolvedValueOnce({
+    ...purchase,
+    id: 'debit-failed',
+    plan_id: 'pro',
+    status: 'failed',
+    ended: false,
+    can_cancel: true,
+    app_entrust: undefined,
+  });
+  cloud.cancelWechatPurchase.mockResolvedValueOnce({
+    ...purchase,
+    id: 'debit-failed',
+    plan_id: 'pro',
+    status: 'failed',
+    ended: true,
+  });
+  await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
+    status: 'opened',
+    purchase,
+  });
+  expect(cloud.cancelWechatPurchase).toHaveBeenCalledWith('debit-failed');
+
+  // /cancel returning { status: 'failed', ended: false } polls GET until ended: true (M2)
+  cloud.cancelWechatPurchase.mockResolvedValueOnce({ ...purchase, status: 'failed', ended: false });
+  cloud.getWechatPurchase.mockResolvedValueOnce({ ...purchase, status: 'failed', ended: true });
+  await expect(controller.cancelPendingPurchase({ purchaseId: purchase.id })).resolves.toEqual({
+    status: 'cancelled',
+  });
+
+  // cross-channel 409 error.pending_purchase cancels Alipay and retries WeChat quote (H1)
+  cloud.getWechatQuote
+    .mockRejectedValueOnce({
+      status: 409,
+      code: 'WECHAT_PURCHASE_CONFLICT',
+      details: {
+        reason: 'alipay_subscription',
+        pending_purchase: { id: 'ali-1', method: 'alipay_app' },
+      },
+    })
+    .mockResolvedValueOnce(quote);
+  await expect(controller.loadQuote('plus')).resolves.toMatchObject({ status: 'quote', quote });
+  expect(cloud.cancelAlipayPurchase).toHaveBeenCalledWith('ali-1');
 
   // 409 unresolved_purchase: cross-plan cancels & retries cleanly
   cloud.createWechatPurchase
@@ -431,6 +505,7 @@ test('persists minimal non-secret pending WeChat order and clears it on terminal
     cloud.checkWechatPurchase.mockResolvedValueOnce({
       ...purchase,
       status: terminalStatus,
+      ...(terminalStatus === 'failed' && { ended: true }),
       app_entrust: undefined,
       failure_code: `CODE_${terminalStatus.toUpperCase()}`,
     });

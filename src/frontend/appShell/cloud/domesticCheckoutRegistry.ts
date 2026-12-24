@@ -162,7 +162,7 @@ export type DomesticCheckoutDriver<
   getPurchaseId: (purchase: TPurchase) => string;
   isAwaitingPayment: (purchase: TPurchase) => boolean;
   isSignedAwaitingDebit: (purchase: TPurchase) => boolean;
-  isClosedStatus: (status: string) => boolean;
+  isClosedPurchase: (purchase: TPurchase) => boolean;
   isInProgressStatus: (status: string) => boolean;
   isReviewStatus: (status: string) => boolean;
   isRevokedStatus: (status: string) => boolean;
@@ -322,12 +322,6 @@ export function isHttpsUrl(url: string | undefined): boolean {
   }
 }
 
-const CHERRY_WECHAT_MOBILE_APP_ID = 'wxb1a6c820ef28b26b';
-
-function resolveWechatMobileAppId(appid?: string): string {
-  return appid ?? (process.env.EXPO_PUBLIC_WECHAT_APP_ID?.trim() || CHERRY_WECHAT_MOBILE_APP_ID);
-}
-
 export function createAlipayCheckoutDriver({
   openAlipayUrl = openAlipayAppUrl,
 }: {
@@ -371,7 +365,8 @@ export function createAlipayCheckoutDriver({
     getPurchaseId: (purchase) => purchase.purchase_id,
     isAwaitingPayment: (purchase) => purchase.status === 'awaiting_payment',
     isSignedAwaitingDebit: () => false,
-    isClosedStatus: (status) => status === 'closed' || status === 'create_rejected',
+    isClosedPurchase: (purchase) =>
+      purchase.status === 'closed' || purchase.status === 'create_rejected',
     isInProgressStatus: (status) =>
       ['reserved', 'creating', 'create_unknown', 'awaiting_customer'].includes(status),
     isReviewStatus: () => false,
@@ -489,7 +484,12 @@ export function createWechatCheckoutDriver({
       Boolean(
         purchase.signed && (purchase.status === 'awaiting_sign' || purchase.status === 'pending'),
       ),
-    isClosedStatus: (status) => status === 'failed',
+    isClosedPurchase: (purchase) =>
+      purchase.ended === true ||
+      (purchase.ended === undefined &&
+        purchase.status === 'failed' &&
+        !purchase.can_cancel &&
+        !purchase.signed),
     isInProgressStatus: (status) => status === 'awaiting_sign' || status === 'pending',
     isReviewStatus: (status) => status === 'review',
     isRevokedStatus: (status) => status === 'revoked',
@@ -566,7 +566,7 @@ export function createWechatCheckoutDriver({
       const pendingToken = markReturnPending?.(purchase);
       try {
         const sdkResult = await native.launchMiniProgram({
-          appId: resolveWechatMobileAppId(entrust.appid),
+          appId: entrust.appid,
           userName: entrust.miniprogram_username,
           path: entrust.miniprogram_path,
           miniprogramType: entrust.miniprogram_type,

@@ -445,6 +445,24 @@ describe('WeChat Pay schemas', () => {
     });
     expect(purchase.id).toBe('wx-order-2');
     expect(purchase.app_entrust).toBeUndefined();
+
+    expect(() =>
+      CloudWechatAppEntrustSchema.parse({
+        pre_entrustweb_id: 'pre-1',
+        miniprogram_username: 'gh_123',
+        miniprogram_path: 'pages/index/index',
+        miniprogram_type: 0,
+      }),
+    ).toThrow();
+    expect(() =>
+      CloudWechatAppEntrustSchema.parse({
+        appid: 'wx123',
+        pre_entrustweb_id: 'pre-1',
+        miniprogram_username: 'gh_123',
+        miniprogram_path: 'pages/index/index',
+        miniprogram_type: 1,
+      }),
+    ).toThrow();
   });
 
   test('parses plan pending_purchase metadata and strips it from public plans', () => {
