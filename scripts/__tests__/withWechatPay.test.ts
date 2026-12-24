@@ -71,7 +71,7 @@ afterEach(async () => {
   await fs.rm(tmpRoot, { recursive: true, force: true });
 });
 
-test('declares com.tencent.mm query and WXPayEntryActivity idempotently while preserving unrelated entries', async () => {
+test('declares com.tencent.mm query and WXEntryActivity idempotently while preserving unrelated entries', async () => {
   const unrelatedQuery = { package: [{ $: { 'android:name': 'com.example.other' } }] };
   const unrelatedActivity = {
     $: { 'android:name': '.MainActivity', 'android:exported': 'true' as const },
@@ -94,7 +94,7 @@ test('declares com.tencent.mm query and WXPayEntryActivity idempotently while pr
     unrelatedActivity,
     {
       $: {
-        'android:name': 'com.cherryai.cherrystudio_app.wxapi.WXPayEntryActivity',
+        'android:name': 'com.cherryai.cherrystudio_app.wxapi.WXEntryActivity',
         'android:exported': 'true',
         'android:launchMode': 'singleTop',
         'android:taskAffinity': 'com.cherryai.cherrystudio_app',
@@ -105,20 +105,15 @@ test('declares com.tencent.mm query and WXPayEntryActivity idempotently while pr
 });
 
 test.each(['com.cherryai.cherrystudio_app', 'com.cherryai.cherrystudio_app.dev'])(
-  'generates WXPayEntryActivity.kt under the dynamic Android package %s',
+  'generates WXEntryActivity.kt under the dynamic Android package %s',
   async (packageName) => {
     const config = createConfig(packageName, tmpRoot);
     await withWechatPay(config);
 
-    const expectedFile = path.join(
-      tmpRoot,
-      'app/src/main/java',
-      ...packageName.split('.'),
-      'wxapi/WXPayEntryActivity.kt',
-    );
-    const source = await fs.readFile(expectedFile, 'utf8');
-    expect(source).toContain(`package ${packageName}.wxapi`);
-    expect(source).toContain('WechatPayBridge.handleEntryIntent(this, intent)');
-    expect(source).toContain('class WXPayEntryActivity : Activity()');
+    const wxapiDir = path.join(tmpRoot, 'app/src/main/java', ...packageName.split('.'), 'wxapi');
+    const entrySource = await fs.readFile(path.join(wxapiDir, 'WXEntryActivity.kt'), 'utf8');
+    expect(entrySource).toContain(`package ${packageName}.wxapi`);
+    expect(entrySource).toContain('class WXEntryActivity : Activity()');
+    expect(entrySource).toContain('finish()');
   },
 );

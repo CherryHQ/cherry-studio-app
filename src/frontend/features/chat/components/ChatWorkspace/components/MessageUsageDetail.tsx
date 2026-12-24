@@ -1,10 +1,10 @@
 import { Button, ContentState, Spinner, Typography } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { AiUsageDetail } from '@/frontend/components/AiUsageDetail';
 import type { MessageListItem } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 import type { MessageUsageSummary } from '@/shared/contracts/messageUsage';
 
 import { useMessageUsageRecords } from '../hooks/useMessageUsageRecords';
@@ -23,7 +23,7 @@ export function MessageUsageDetail({
   providerName?: string;
   children?: ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <AiUsageDetail
       model={message.model}
@@ -47,7 +47,7 @@ export function LocalMessageUsageDetail({
   message: MessageListItem;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { error, isLoading, records, refresh } = useMessageUsageRecords(message.id);
   const detail = getMessageUsageDetails(message.stats, records, message.model);
   const providerName = message.model

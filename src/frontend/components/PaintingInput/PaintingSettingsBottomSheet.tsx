@@ -11,10 +11,9 @@ import {
   Typography,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
-import type { TFunction } from 'i18next';
 import { type ReactNode, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n, type Translate } from '@/frontend/i18n';
 import {
   getGifParamConstraints,
   getImageParamFields,
@@ -81,7 +80,7 @@ export function PaintingSettingsBottomSheet({
   resolvedMode,
   values,
 }: PaintingSettingsBottomSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   const fields = getImageParamFields(resolvedMode, values);
   const gif = getGifParamConstraints(resolvedMode, values);
@@ -175,7 +174,7 @@ function PaintingSettingsRootPage({
     fields: readonly ImageParamField[];
     gif: ReturnType<typeof getGifParamConstraints>;
   }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
   const { primaryFields, advancedFields, visibleTopFields } = partitionPaintingSettingsFields(
     fields,
@@ -298,7 +297,7 @@ function PaintingSettingField({
     gifHint?: 'size' | 'background';
     isVisualDimension: boolean;
   }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { key, spec } = field;
   const label = imageParamLabel(t, key);
   const value = values[key];
@@ -437,7 +436,7 @@ function EnumSelectionPage({
   field: FieldOfType<'enum'>;
   onDone: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const current = values[field.key] ?? field.spec.default;
   const options = enumOptions(field.spec, customSize);
   const select = (value: string | undefined) => {
@@ -479,7 +478,7 @@ function CustomSizeRow({
   onPush,
   values,
 }: Pick<RootFieldActions, 'onPush' | 'values'> & { field: FieldOfType<'size'> }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { width, height, formatted } = readCustomSize(field, values);
   const fallback =
     !width && !height ? t('painting.settings.notSet') : t('painting.settings.needsFix');
@@ -511,7 +510,7 @@ function CustomSizeSubpage({
   onDone: () => void;
   pairedKey?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const widthKey = `${field.key}_width`;
   const heightKey = `${field.key}_height`;
   const [width, setWidth] = useState(() => String(values[widthKey] ?? ''));
@@ -572,7 +571,7 @@ function TextEditSubpage({
     field: FieldOfType<'text'>;
     onDone: () => void;
   }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const label = imageParamLabel(t, field.key);
   const value = values[field.key];
   const text = String(value ?? '');
@@ -632,7 +631,7 @@ function enumOptions(spec: FieldOfType<'enum'>['spec'], customSize?: FieldOfType
     : spec.options;
 }
 
-function settingsOptionLabel(t: TFunction, key: CanonicalParamKey, value: string): string {
+function settingsOptionLabel(t: Translate, key: CanonicalParamKey, value: string): string {
   if (value === 'custom') return t('painting.settings.option.custom');
   if (value === 'auto') return t('painting.settings.option.auto');
   return imageParamOptionLabel(t, key, value);

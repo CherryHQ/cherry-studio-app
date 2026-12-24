@@ -8,7 +8,6 @@ import {
 import { fileBrowserMetrics } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
 import { use, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { SharedValue } from 'react-native-reanimated';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
@@ -27,6 +26,7 @@ import {
   type MessageListItem,
 } from '@/frontend/components/Message';
 import { cacheService } from '@/frontend/data/CacheService';
+import { useI18n } from '@/frontend/i18n';
 import { desktopTaskPipTargetKey } from '@/shared/utils/desktopTaskPipModel';
 
 import {
@@ -97,7 +97,7 @@ function ArtifactsHandle({
   fileEntryIds: readonly string[];
   sessions: readonly DesktopTaskPipViewModel[];
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isFocused = useIsFocused();
 
   const [initialDock] = useState(() => cacheService.getPersist(DOCK_CACHE_KEY));
@@ -127,18 +127,17 @@ function DrawerSections({
   onClose(): void;
   sessions: readonly DesktopTaskPipViewModel[];
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const openSheet = use(OpenRemoteSessionSheetContext);
   const { openFileEntry } = useOpenFileEntry();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
   const dateFormatter = useMemo(
     () =>
-      new Intl.DateTimeFormat(locale, {
+      format.dateFormatter({
         day: 'numeric',
         month: 'short',
         year: 'numeric',
       }),
-    [locale],
+    [format],
   );
 
   return (
@@ -190,7 +189,7 @@ function RemoteSessionRow({
   view: DesktopTaskPipViewModel;
   onOpen?: (target: RemoteSessionSheetTarget) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { state } = view;
   const target = desktopTaskSheetTarget(view);
   const title = view.title ?? t('desktopDispatch.tool.dispatchTask');
@@ -219,7 +218,7 @@ function ArtifactFileRow({
   dateFormatter: Intl.DateTimeFormat;
   onOpen(file: NonNullable<ReturnType<typeof useResolvedFile>['data']>): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { data, entry: storedEntry, isLoading } = useResolvedFile(fileEntryId);
   const entry = data?.entry ?? storedEntry;
   if (isLoading) return <FilePlaceholder.Row />;

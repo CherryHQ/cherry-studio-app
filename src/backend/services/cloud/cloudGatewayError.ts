@@ -11,6 +11,13 @@ const controlPlaneFields = {
   request_id: z.string().optional().catch(undefined),
   reason: z.string().optional().catch(undefined),
   purchase_id: z.string().optional().catch(undefined),
+  pending_purchase: z
+    .object({
+      id: z.string().optional().catch(undefined),
+      method: z.string().optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
 };
 const controlPlaneErrorSchema = z.object({
   ...controlPlaneFields,
@@ -36,12 +43,23 @@ export const decodeCloudControlPlaneError: HttpErrorDecoder = ({ data, headers, 
   );
   const reason = readBillingErrorDetail(fields?.reason ?? fields?.error?.reason);
   const purchaseId = readBillingErrorDetail(fields?.purchase_id ?? fields?.error?.purchase_id);
+  const rawPending = fields?.pending_purchase ?? fields?.error?.pending_purchase;
+  const pendingId = readBillingErrorDetail(rawPending?.id);
+  const pendingMethod = readBillingErrorDetail(rawPending?.method);
+  const pendingPurchase =
+    pendingId && pendingMethod ? { id: pendingId, method: pendingMethod } : undefined;
   return {
     code,
     requestId,
     message: `Cloud request failed (${status})`,
-    ...(reason || purchaseId
-      ? { details: { ...(reason && { reason }), ...(purchaseId && { purchase_id: purchaseId }) } }
+    ...(reason || purchaseId || pendingPurchase
+      ? {
+          details: {
+            ...(reason && { reason }),
+            ...(purchaseId && { purchase_id: purchaseId }),
+            ...(pendingPurchase && { pending_purchase: pendingPurchase }),
+          },
+        }
       : {}),
   };
 };

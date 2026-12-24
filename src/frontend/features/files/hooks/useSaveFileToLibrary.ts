@@ -1,8 +1,8 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useMutation } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import type { FileViewerSource } from '../fileViewerSource';
@@ -10,7 +10,7 @@ import type { FileViewerSource } from '../fileViewerSource';
 const logger = loggerService.withContext('FileViewer');
 
 export function useSaveFileToLibrary(file: FileViewerSource) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const savingRef = useRef(false);
   const { isLoading, trigger } = useMutation('POST', '/files/entries/:id/save-to-library', {

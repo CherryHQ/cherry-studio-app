@@ -5,17 +5,16 @@ import {
   Button,
   MediaDetails,
   Section,
-  useToast,
   Typography,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
-import * as Clipboard from 'expo-clipboard';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { formatImageParamDisplay } from '@/frontend/components/PaintingInput';
+import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 import type { Painting } from '@/shared/data/types/painting';
 
 /** What produced a board image: the request as the user wrote it, the model, and when. */
@@ -32,12 +31,12 @@ export function PaintingGenerationInfoSheet({
   onUsePrompt?: (prompt: string) => void;
   painting: Painting;
 }) {
-  const { i18n, t } = useTranslation();
-  const { toast } = useToast();
+  const { t, format } = useI18n();
+  const copyToClipboard = useClipboard();
   const copiedFeedback = useTransientValue<boolean>(feedbackDuration.copied, painting.id);
   const copied = copiedFeedback.value === true;
 
-  const createdAt = new Date(painting.createdAt).toLocaleString(i18n.resolvedLanguage, {
+  const createdAt = format.date(new Date(painting.createdAt), {
     dateStyle: 'medium',
     timeStyle: 'short',
   });
@@ -51,18 +50,14 @@ export function PaintingGenerationInfoSheet({
 
   const handleCopyPrompt = useCallback(async () => {
     if (!promptText) return;
-    try {
-      const result = await Clipboard.setStringAsync(fullPrompt);
-      if (result === false) {
-        toast.show({ label: t('painting.focus.info.copyFailed'), variant: 'danger' });
-        return;
-      }
+    const result = await copyToClipboard(fullPrompt, {
+      failure: t('painting.focus.info.copyFailed'),
+    });
+    if (result.status === 'completed') {
       haptics.success();
       copiedFeedback.show(true);
-    } catch {
-      toast.show({ label: t('painting.focus.info.copyFailed'), variant: 'danger' });
     }
-  }, [copiedFeedback, fullPrompt, promptText, t, toast]);
+  }, [copiedFeedback, fullPrompt, promptText, t, copyToClipboard]);
 
   const showUsePrompt = Boolean(onUsePrompt && promptText);
   const footer =

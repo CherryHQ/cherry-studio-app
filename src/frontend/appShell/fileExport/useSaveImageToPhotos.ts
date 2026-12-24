@@ -2,11 +2,10 @@ import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import * as MediaLibrary from 'expo-media-library';
 import { useCallback, useEffect, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
-import { useBackendModule } from '@/frontend/data';
-import { canRequestDevicePermission, canUseDevicePermission } from '@/shared/contracts';
+import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
+import { useI18n } from '@/frontend/i18n';
+import { waitForAppActive } from '@/frontend/utils/appLifecycle';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
 const logger = loggerService.withContext('SaveImageToPhotos', { operation: 'saveToPhotos' });
@@ -21,14 +20,9 @@ function photoSaveErrorMetadata(error: unknown) {
 }
 
 /** Shared add-only Photos permission flow for generated and managed images. */
-export function useSaveImageToPhotos({ uri }: { uri: string }) {
-  const save = useSaveImagesToPhotos();
-  return useCallback(() => save(async () => [{ uri }]), [save, uri]);
-}
-
 export function useSaveImagesToPhotos() {
-  const { t } = useTranslation();
-  const permissions = useBackendModule('permissions');
+  const { t } = useI18n();
+  const permissions = useDeviceAccess();
   const { toast } = useToast();
   const { alert } = useAlert();
   const saving = useRef<AbortController | undefined>(undefined);
@@ -50,19 +44,7 @@ export function useSaveImagesToPhotos() {
       let phase: 'prepare' | 'create_asset' = 'prepare';
       try {
         // A system permission promise can settle before the foreground event arrives.
-        if (AppState.currentState !== 'active') {
-          await new Promise<void>((resolve) => {
-            const finish = () => {
-              subscription.remove();
-              signal.removeEventListener('abort', finish);
-              resolve();
-            };
-            const subscription = AppState.addEventListener('change', (state) => {
-              if (state === 'active') finish();
-            });
-            signal.addEventListener('abort', finish, { once: true });
-          });
-        }
+        await waitForAppActive(signal);
         if (signal.aborted) return;
         const images = await read(signal);
         if (images === null || signal.aborted) return;
@@ -94,7 +76,7 @@ export function useSaveImagesToPhotos() {
       confirmLabel: t('settings.permissions.openSystemSettings'),
       description: t('imageActions.savePermissionDenied'),
       onConfirm: () =>
-        permissions.openSystemSettings('photos').catch((error) => {
+        permissions.openSettings('photos').catch((error) => {
           logger.warn(SAVE_FAILED, { phase: 'open_settings', ...photoSaveErrorMetadata(error) });
           if (mounted.current) {
             toast.show({ label: t('imageActions.openSettingsFailed'), variant: 'danger' });
@@ -108,12 +90,11 @@ export function useSaveImagesToPhotos() {
     async (read: ReadImages) => {
       if (!mounted.current) return;
       try {
-        const statuses = await permissions.request(['photos.write']);
+        const { action } = await permissions.access('photos.write', 'explicit');
         if (!mounted.current) return;
-        const permission = statuses['photos.write'];
-        if (canUseDevicePermission('photos.write', permission)) {
+        if (action === 'granted') {
           await saveToPhotos(read);
-        } else if (permission?.state === 'denied' && !permission.canAskAgain) {
+        } else if (action === 'settings') {
           showOpenSettingsAlert();
         } else {
           toast.show({ label: t('imageActions.saveAccessDenied'), variant: 'danger' });
@@ -137,19 +118,18 @@ export function useSaveImagesToPhotos() {
       try {
         // Write-only (add-only) access is enough to save; the legacy
         // saveToLibraryAsync throws in SDK 57, so use the class-based Asset.create.
-        const statuses = await permissions.getStatuses(['photos.write']);
+        const { action, status: permission } = await permissions.access('photos.write', 'inspect');
         if (!mounted.current) return;
-        const permission = statuses['photos.write'];
-        if (canUseDevicePermission('photos.write', permission)) {
+        if (action === 'granted') {
           await saveToPhotos(read);
-        } else if (canRequestDevicePermission(permission)) {
+        } else if (action === 'request') {
           alert.confirm({
             confirmLabel: t('settings.permissions.action.request'),
             description: t('imageActions.savePermissionDenied'),
             onConfirm: () => requestPhotoAccessAndSave(read),
             title: t('settings.permissions.accessRequired'),
           });
-        } else if (permission?.state === 'denied') {
+        } else if (action === 'settings') {
           showOpenSettingsAlert();
         } else {
           logger.warn(SAVE_FAILED, { phase: 'download', code: permission?.state });

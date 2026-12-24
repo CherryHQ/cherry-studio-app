@@ -1,13 +1,13 @@
 import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import { useToast, Picker, Spinner, Glyph } from '@cherrystudio/ui/components';
 import { type RefObject, useCallback, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { ViewInstance } from 'react-native';
 
 import { useComposerPickerSession } from '@/frontend/components/Composer';
 import { useMcpAppConversation } from '@/frontend/components/McpApp';
 import { addMcpContentToDraft } from '@/frontend/components/McpContent';
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 
 import {
   type QuestionFormAnswer,
@@ -48,7 +48,7 @@ export function ChatInputPromptSheet({
   prompts: readonly ChatInputMcpPrompt[];
   returnFocusRef?: RefObject<ViewInstance | null>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const mcp = useBackendModule('mcp');
   const files = useBackendModule('file');

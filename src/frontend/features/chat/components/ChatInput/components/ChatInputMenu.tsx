@@ -5,7 +5,6 @@ import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
 import { ActionList, Glyph, Picker } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type RefObject, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type ViewInstance } from 'react-native';
 import { v7 as uuidv7 } from 'uuid';
 
@@ -17,6 +16,7 @@ import {
 import { type FileWorkspaceAddress, useFileWorkspace } from '@/frontend/hooks/file';
 import { useMcpIcon } from '@/frontend/hooks/mcp/useMcpIcon';
 import { usePluginCatalog, usePluginConnections } from '@/frontend/hooks/plugin';
+import { useI18n } from '@/frontend/i18n';
 import type { AgentMode } from '@/shared/data/types/agent';
 
 import { FileWorkspaceSheet } from '../../FileWorkspaceSheet';
@@ -59,7 +59,7 @@ export function ChatInputMenu({
   skillAgentId?: string;
   sshContextId?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const route = parseChatRoute(useLocalSearchParams<ChatRouteParamsInput>());
   const target = route.status === 'ready' ? route.target : undefined;
@@ -251,7 +251,7 @@ function ChatInputWorkspaceRow({
   rowRef: RefObject<ViewInstance | null>;
   target: ReadyChatTarget;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const workspace = useFileWorkspace({
     defaultFolderId,
     sessionId: target.kind === 'session' ? target.sessionId : undefined,
@@ -286,7 +286,7 @@ function ChatInputMcpPromptRow({
   promptAgentId: string;
   rowRef: RefObject<ViewInstance | null>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const mcpIcon = useMcpIcon();
   const prompts = useChatInputMcpPrompts(promptAgentId);
 

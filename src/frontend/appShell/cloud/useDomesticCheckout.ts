@@ -48,8 +48,19 @@ function toQuoteOutcome(
   method: DomesticCheckoutMethod,
   result: DomesticLoadQuoteResult,
   selection: DomesticQuoteSelection,
+  onSdkReturned?: (
+    method: DomesticCheckoutMethod,
+    purchase: DomesticCheckoutPurchase,
+    selection: DomesticQuoteSelection,
+  ) => void,
 ): RunOutcome {
   if (result.status === 'outcome') {
+    if (result.result.status === 'opened') {
+      if (result.result.checkImmediately) {
+        onSdkReturned?.(method, result.result.purchase, selection);
+      }
+      return { kind: 'clear' };
+    }
     return { kind: 'done', result: result.result };
   }
   if (result.status === 'resume') {
@@ -201,14 +212,8 @@ export function useDomesticCheckout({
       targetScopeKey: string;
     },
   ): Promise<RunOutcome> {
-    if (
-      result.status === 'opened' ||
-      result.status === 'sdk_succeeded' ||
-      (result.status === 'cancelled' &&
-        result.purchase &&
-        getDomesticCheckoutDriver(method).triggerReturnCheckOnSdkReturn)
-    ) {
-      if (getDomesticCheckoutDriver(method).triggerReturnCheckOnSdkReturn && result.purchase) {
+    if (result.status === 'opened') {
+      if (result.checkImmediately) {
         onSdkReturned?.(method, result.purchase, selection);
       }
       return { kind: 'clear' };
@@ -223,12 +228,12 @@ export function useDomesticCheckout({
       clearReturnPending?.();
       onResult(method, result);
       setState({ scopeKey: targetScopeKey, busy: true, view: { type: 'loading', method } });
-      const reloaded = await createScopedController(method).loadQuote(selection.planId, {
+      const reloaded = await createScopedController(method, selection).loadQuote(selection.planId, {
         flowId: selection.flowId,
         signal,
       });
       signal.throwIfAborted();
-      return toQuoteOutcome(method, reloaded, selection);
+      return toQuoteOutcome(method, reloaded, selection, onSdkReturned);
     }
     if (result.status === 'paid' || result.status === 'already_active') {
       clearReturnPending?.();
@@ -246,12 +251,12 @@ export function useDomesticCheckout({
   function begin(method: DomesticCheckoutMethod, selection: DomesticQuoteSelection) {
     if (!canStartMethod(method)) return;
     run(method, { type: 'loading', method }, async (signal) => {
-      const result = await createScopedController(method).loadQuote(selection.planId, {
+      const result = await createScopedController(method, selection).loadQuote(selection.planId, {
         flowId: selection.flowId,
         signal,
       });
       signal.throwIfAborted();
-      return toQuoteOutcome(method, result, selection);
+      return toQuoteOutcome(method, result, selection, onSdkReturned);
     });
   }
 
@@ -311,11 +316,32 @@ export function useDomesticCheckout({
     });
   }
 
+  function resumeById(
+    method: DomesticCheckoutMethod,
+    purchaseId: string,
+    selection: DomesticQuoteSelection,
+  ) {
+    if (!canStartMethod(method)) return;
+    run(method, { type: 'loading', method }, async (signal, targetScopeKey) => {
+      const result = await createScopedController(method, selection).resumePurchaseById({
+        planId: selection.planId,
+        purchaseId,
+        signal,
+      });
+      signal.throwIfAborted();
+      return resolveLaunchOutcome(method, result, {
+        selection,
+        signal,
+        targetScopeKey,
+      });
+    });
+  }
+
   function dismiss() {
     active.current?.abort.abort();
     active.current = undefined;
     setState(undefined);
   }
 
-  return { view, busy, begin, submit, reopen, dismiss };
+  return { view, busy, begin, submit, reopen, resumeById, dismiss };
 }

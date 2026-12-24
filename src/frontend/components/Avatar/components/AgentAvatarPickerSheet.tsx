@@ -14,10 +14,10 @@ import {
 } from '@cherrystudio/ui/components';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
+import { useI18n } from '@/frontend/i18n';
 import { AgentEmojiAvatarSchema } from '@/shared/data/types/agent';
 
 import { CHERRY_IP_COLOR_LABEL_KEYS, CHERRY_IP_OUTFIT_LABEL_KEYS } from '../utils/cherryIpLabels';
@@ -59,7 +59,7 @@ export function AgentAvatarPickerSheet({
   onSelectPreset,
   open,
 }: AgentAvatarPickerSheetProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isSelectingRef = useRef(false);
   const requestCameraAccess = useCameraAccess();
 

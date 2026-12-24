@@ -117,6 +117,15 @@ export function createBackend(
     });
   });
   const getLanguageServing = () => infrastructure.prepareLanguageServing();
+  const getWorkflowLanguage = deferModule(() => {
+    const {
+      createWorkflowLanguage,
+    }: typeof import('@/backend/ai/createWorkflowLanguage') = require('@/backend/ai/createWorkflowLanguage');
+    return createWorkflowLanguage({
+      runtime: getLanguageServing,
+      recordInvocation: (input) => services.aiUsageRecord.recordInvocation(input),
+    });
+  });
   // Capture this host's database; late work never resolves a replacement host.
   const getExportFiles = deferModule(() => {
     const {
@@ -177,21 +186,7 @@ export function createBackend(
       checkChatModel: (model, options) =>
         checkChatModel(getLanguageServing(), model, {
           ...options,
-          onUsage: async (report, requestId) => {
-            try {
-              await services.aiUsageRecord.recordInvocation({
-                completedAt: report.completedAt,
-                context: { ...report.context, messageRef: null, source: null },
-                modality: 'language',
-                requestId,
-                usage: report.usage,
-              });
-            } catch {
-              loggerService
-                .withContext('ModelsModule')
-                .warn('Failed to record chat model check usage');
-            }
-          },
+          onUsage: getWorkflowLanguage().recordModelCheck,
         }),
       isSystemSupportedModel: getModelSupport().isModelSupportedBySystem,
       materializeRemoteModels,
@@ -212,6 +207,26 @@ export function createBackend(
         keys: async (id) => (await services.provider.listApiKeys(id)).keys,
         auth: (id) => services.provider.getAuthConfig(id),
       },
+    });
+  });
+  const getModelSetup = deferModule(() => {
+    const {
+      createModelSetupModule,
+    }: typeof import('@/backend/services/models/createModelSetupModule') = require('@/backend/services/models/createModelSetupModule');
+    return createModelSetupModule({
+      agents: services.agentData,
+      store: services.model,
+      providerData: services.provider,
+      models: getModels(),
+      providers: getProviders(),
+      finish: (modelId) =>
+        services.preference.setMultiple(
+          {
+            'agent.default_model_id': modelId,
+            'app.onboarding.status': 'completed',
+          },
+          { optimistic: false },
+        ),
     });
   });
   const getDiagnostics = deferModule(() => {
@@ -250,36 +265,15 @@ export function createBackend(
       oauthSignedIn: async (provider) =>
         infrastructure.providerAccounts.getCapabilities(provider).flow === 'interactive' &&
         (await infrastructure.providerAccounts.getStatus(provider.id)).signedIn,
-      plugins: async () => {
-        const { items } = await services.mcpServer.list({ isEnabled: true });
-        const selected = items.slice(0, 200);
-        const states = services.mcpRuntime.getCachedConnectionStates(selected);
-        const connections = selected.map((server) => ({ state: states[server.id] ?? 'disabled' }));
-        return {
-          enabledCount: items.length,
-          connectedCount: connections.filter((entry) => entry.state === 'connected').length,
-          truncated: selected.length < items.length,
-          connections,
-        };
-      },
+      listServers: (query) => services.mcpServer.list(query),
+      getCachedConnectionStates: (servers) =>
+        services.mcpRuntime.getCachedConnectionStates(servers),
       agent: createDiagnosticAgent({
         runtime: {
           preflightModel: (model) => infrastructure.languageServing.preflightModel(model),
           open: () => getLanguageServing().open(),
         },
-        onUsage: async (report) => {
-          try {
-            await services.aiUsageRecord.recordInvocation({
-              ...report,
-              context: { ...report.context, source: null, messageRef: null },
-              modality: 'language',
-            });
-          } catch {
-            loggerService
-              .withContext('Diagnostics')
-              .warn('Failed to record diagnostic model usage');
-          }
-        },
+        onUsage: getWorkflowLanguage().recordDiagnostic,
       }),
     });
   });
@@ -302,14 +296,7 @@ export function createBackend(
         },
         enqueueGenerateTx: (tx, input, opts) =>
           services.jobRuntime.enqueueTx(tx, 'painting.generate', input, opts),
-        findActiveForPaintingTx: async (tx, paintingId) => {
-          const active = await services.job.getActiveByTypeTx(tx, 'painting.generate');
-          return (
-            active.find(
-              (job) => (job.input as { paintingId?: unknown } | null)?.paintingId === paintingId,
-            ) ?? null
-          );
-        },
+        listActiveGenerateTx: (tx) => services.job.getActiveByTypeTx(tx, 'painting.generate'),
         findActiveGenerateTx: (tx, idempotencyKey) =>
           services.job.findActiveByIdempotencyKeyTx(tx, idempotencyKey),
       },
@@ -320,7 +307,7 @@ export function createBackend(
   const getMcpServerMutations = deferModule(() => {
     const {
       createMcpServerMutations,
-    }: typeof import('@/backend/data/api/handlers/mcpServers') = require('@/backend/data/api/handlers/mcpServers');
+    }: typeof import('@/backend/services/mcp/mcpServerMutations') = require('@/backend/services/mcp/mcpServerMutations');
     return createMcpServerMutations({
       runtime: {
         invalidateServer: (...args) => services.mcpRuntime.invalidateServer(...args),
@@ -595,25 +582,7 @@ export function createBackend(
       createAgentAutoConfigureModule,
     }: typeof import('@/backend/services/agents') = require('@/backend/services/agents');
     return createAgentAutoConfigureModule({
-      ai: {
-        generateText: (request, options) =>
-          getLanguageServing().generateText(request, {
-            ...options,
-            onUsage: async (report) => {
-              try {
-                await services.aiUsageRecord.recordInvocation({
-                  ...report,
-                  context: { ...report.context, messageRef: null, source: null },
-                  modality: 'language',
-                });
-              } catch {
-                loggerService
-                  .withContext('AgentAutoConfigureModule')
-                  .warn('Failed to record agent auto-configure usage');
-              }
-            },
-          }),
-      },
+      ai: getWorkflowLanguage().textGenerator('AgentAutoConfigureModule'),
       cloud: {
         getState: () => infrastructure.cloud.getState(),
         refresh: (mode) => infrastructure.cloud.refresh(mode),
@@ -672,30 +641,7 @@ export function createBackend(
       hostVersion: Constants.expoConfig?.version ?? '0.0.0',
       hostCapabilities,
       ai: {
-        ai: {
-          generateText: (request, options) =>
-            getLanguageServing().generateText(request, {
-              signal: options.signal,
-              onChunk: options.onChunk,
-              onUsage: async (report) => {
-                try {
-                  await services.aiUsageRecord.recordInvocation({
-                    ...report,
-                    context: {
-                      ...report.context,
-                      messageRef: null,
-                      source: options.source ?? null,
-                    },
-                    modality: 'language',
-                  });
-                } catch {
-                  loggerService
-                    .withContext('MiniAppModule')
-                    .warn('Failed to record MiniApp AI usage');
-                }
-              },
-            }),
-        },
+        ai: getWorkflowLanguage().textGenerator('MiniAppModule'),
         cloud: {
           getState: () => infrastructure.cloud.getState(),
           refresh: (mode) => infrastructure.cloud.refresh(mode),
@@ -713,25 +659,7 @@ export function createBackend(
       createTranslationModule,
     }: typeof import('@/backend/services/translation') = require('@/backend/services/translation');
     return createTranslationModule({
-      ai: {
-        generateText: (request, options) =>
-          getLanguageServing().generateText(request, {
-            ...options,
-            onUsage: async (report) => {
-              try {
-                await services.aiUsageRecord.recordInvocation({
-                  ...report,
-                  context: { ...report.context, messageRef: null, source: null },
-                  modality: 'language',
-                });
-              } catch {
-                loggerService
-                  .withContext('TranslationModule')
-                  .warn('Failed to record translation usage');
-              }
-            },
-          }),
-      },
+      ai: getWorkflowLanguage().textGenerator('TranslationModule'),
       cloud: {
         getState: () => infrastructure.cloud.getState(),
         refresh: (mode) => infrastructure.cloud.refresh(mode),
@@ -956,6 +884,7 @@ export function createBackend(
       mcp: createLazyServicePort<Backend['mcp']>(() => services.mcpRuntime),
       miniApps: createLazyServicePort<Backend['miniApps']>(getMiniApps),
       models: createLazyServicePort<Backend['models']>(getModels),
+      modelSetup: createLazyServicePort<Backend['modelSetup']>(getModelSetup),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),
       get plugins() {

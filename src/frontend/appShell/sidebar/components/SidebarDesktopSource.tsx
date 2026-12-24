@@ -1,14 +1,15 @@
 import { Drawer, type RenderDrawerViewport, ContentState } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { memo, type ReactNode, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   ConversationSourceBoundary,
   useConversationSourceState,
 } from '@/frontend/appShell/conversation';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
+import { useI18n } from '@/frontend/i18n';
 
 export const SidebarDesktopSource = memo(function SidebarDesktopSource({
   header,
@@ -23,7 +24,7 @@ export const SidebarDesktopSource = memo(function SidebarDesktopSource({
   renderViewport: RenderDrawerViewport;
   children: (header: ReactNode) => ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { remoteTarget } = useChatSource();
   const { connections, isLoading: isLoadingDevices } = useDesktopConnections();
@@ -82,7 +83,7 @@ export const SidebarDesktopSource = memo(function SidebarDesktopSource({
             description={t('settings.deviceConnections.emptyDescription')}
             primaryAction={{
               children: t('settings.deviceConnections.scan.action'),
-              onPress: () => router.push('/settings/device-connections/scan'),
+              onPress: () => router.push(destinations.scan()),
             }}
           />
         </Drawer.Inset>
@@ -100,7 +101,7 @@ function RemoteSidebarHeader({ header, status }: { header: ReactNode; status?: R
 }
 
 function RemoteConnectionStatus({ name }: { name: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { availability } = useConversationSourceState();
   return availability.state === 'enabled' ? (
     <Drawer.Status

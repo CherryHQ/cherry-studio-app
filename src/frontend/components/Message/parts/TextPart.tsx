@@ -6,10 +6,10 @@ import {
 } from '@cherrystudio/ui/components';
 import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { use, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import pluginInlineIcons from '@/assets/plugins/inline-icons.json';
 import skillInlineIcon from '@/assets/skills/inline-icon.json';
+import { useI18n } from '@/frontend/i18n';
 import type { ResolvedCitationText } from '@/frontend/utils/messageCitations';
 import { getPluginInlineIcon } from '@/frontend/utils/pluginIcons';
 import { type MentionSegment, splitToolMentions } from '@/frontend/utils/toolMentions';
@@ -65,7 +65,7 @@ function PlainTextWithMentions({
   quotes?: unknown[];
   quoteAuthorName?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const segments = splitTextReferences(text, references, quotes);
   const [preview, setPreview] = useState<{ anchor: InfoPopoverAnchor; text: string }>();
 

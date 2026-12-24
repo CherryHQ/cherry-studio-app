@@ -2,10 +2,10 @@ import { Typography } from '@cherrystudio/ui/components';
 import { Button, Dialog, Input, TextField, useToast } from '@cherrystudio/ui/shell';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { useSshAuthentication } from '@/frontend/hooks/ssh';
+import { useI18n } from '@/frontend/i18n';
 import type { DefaultSshFailure } from '@/shared/contracts/ssh';
 import type { SshAuthenticationRequest } from '@/shared/data/types/ssh';
 
@@ -17,7 +17,7 @@ const defaultTargetNoticeKeys = {
 
 /** Backend-owned authentication queue, presented outside model and transcript state. */
 export function SshAuthenticationDialog() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const ssh = useBackendModule('ssh');
   const notices = useSyncExternalStore(
@@ -37,7 +37,7 @@ export function SshAuthenticationDialog() {
 }
 
 function AuthenticationForm({ request }: { request: SshAuthenticationRequest }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const ssh = useBackendModule('ssh');
   const [responses, setResponses] = useState(() => request.prompts.map(() => ''));
   const [fields] = useState(() =>

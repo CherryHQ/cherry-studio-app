@@ -1,8 +1,3 @@
-import { createMMKV } from 'react-native-mmkv';
-
-import { CloudWechatPurchaseSchema } from '@/shared/contracts/cloud';
-import { profileScopedName } from '@/shared/data/activeProfile';
-
 import {
   createDomesticCheckoutController,
   type DomesticReturnCheckResult,
@@ -39,135 +34,9 @@ export type DomesticReturnOutcome = Readonly<
   | { method: DomesticCheckoutMethod; status: 'failed'; code?: string }
 >;
 
-export type DomesticReturnStorage = Readonly<{
-  getString: (key: string) => string | undefined;
-  set: (key: string, value: string) => void;
-  remove: (key: string) => void;
-}>;
-
-type PersistedDomesticReturnRecord = Readonly<{
-  method: 'wechat_app';
-  apiOrigin: string;
-  accountId: string;
-  planId: string;
-  planTitle: string;
-  purchaseId: string;
-  firstCycleAmountFen?: number;
-  recurringAmountFen?: number;
-  savedAt: number;
-}>;
-
 const AUTH_ERROR_CODES = new Set(['AUTH_REQUIRED', 'SESSION_EXPIRED', 'REAUTH_REQUIRED']);
-const PERSISTED_RETURN_KEY = 'pending_domestic_return_v1';
-const PERSISTED_RETURN_TTL_MS = 20 * 60 * 1000;
 
-let defaultStorage: DomesticReturnStorage | null | undefined;
-
-function getDefaultStorage(): DomesticReturnStorage | undefined {
-  if (defaultStorage !== undefined) return defaultStorage ?? undefined;
-  try {
-    const mmkv = createMMKV({ id: profileScopedName('cherry-domestic-return') });
-    defaultStorage = {
-      getString: (key) => mmkv.getString(key),
-      set: (key, value) => mmkv.set(key, value),
-      remove: (key) => {
-        mmkv.remove(key);
-      },
-    };
-  } catch {
-    defaultStorage = null;
-  }
-  return defaultStorage ?? undefined;
-}
-
-function readPersistedRecord(
-  storage: DomesticReturnStorage | undefined,
-): PersistedDomesticReturnRecord | undefined {
-  if (!storage) return undefined;
-  try {
-    const raw = storage.getString(PERSISTED_RETURN_KEY);
-    if (!raw) return undefined;
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') {
-      storage.remove(PERSISTED_RETURN_KEY);
-      return undefined;
-    }
-    const candidate = parsed as Partial<PersistedDomesticReturnRecord>;
-    if (
-      candidate.method !== 'wechat_app' ||
-      typeof candidate.apiOrigin !== 'string' ||
-      !candidate.apiOrigin ||
-      typeof candidate.accountId !== 'string' ||
-      !candidate.accountId ||
-      typeof candidate.planId !== 'string' ||
-      !candidate.planId ||
-      typeof candidate.planTitle !== 'string' ||
-      typeof candidate.purchaseId !== 'string' ||
-      !candidate.purchaseId ||
-      typeof candidate.savedAt !== 'number' ||
-      !Number.isFinite(candidate.savedAt) ||
-      Date.now() - candidate.savedAt > PERSISTED_RETURN_TTL_MS
-    ) {
-      storage.remove(PERSISTED_RETURN_KEY);
-      return undefined;
-    }
-    return {
-      method: 'wechat_app',
-      apiOrigin: candidate.apiOrigin,
-      accountId: candidate.accountId,
-      planId: candidate.planId,
-      planTitle: candidate.planTitle,
-      purchaseId: candidate.purchaseId,
-      ...(typeof candidate.firstCycleAmountFen === 'number' && {
-        firstCycleAmountFen: candidate.firstCycleAmountFen,
-      }),
-      ...(typeof candidate.recurringAmountFen === 'number' && {
-        recurringAmountFen: candidate.recurringAmountFen,
-      }),
-      savedAt: candidate.savedAt,
-    };
-  } catch {
-    try {
-      storage.remove(PERSISTED_RETURN_KEY);
-    } catch {
-      // Ignore storage cleanup failures.
-    }
-    return undefined;
-  }
-}
-
-function writePersistedRecord(
-  storage: DomesticReturnStorage | undefined,
-  record: PersistedDomesticReturnRecord,
-): void {
-  if (!storage) return;
-  try {
-    storage.set(PERSISTED_RETURN_KEY, JSON.stringify(record));
-  } catch {
-    // Ignore storage write failures; in-memory tracking still runs.
-  }
-}
-
-function removePersistedRecord(storage: DomesticReturnStorage | undefined): void {
-  if (!storage) return;
-  try {
-    storage.remove(PERSISTED_RETURN_KEY);
-  } catch {
-    // Ignore storage removal failures.
-  }
-}
-
-export function clearPersistedDomesticReturn(
-  storage: DomesticReturnStorage | undefined = getDefaultStorage(),
-): void {
-  removePersistedRecord(storage);
-}
-
-export function createDomesticReturnTracker({
-  storage = getDefaultStorage(),
-}: {
-  storage?: DomesticReturnStorage;
-} = {}) {
+export function createDomesticReturnTracker() {
   let snapshot: DomesticReturnSnapshot | undefined;
   let activeCheck: { key: string; abort: AbortController } | undefined;
   const listeners = new Set<() => void>();
@@ -179,11 +48,6 @@ export function createDomesticReturnTracker({
   function setSnapshot(next: DomesticReturnSnapshot | undefined) {
     snapshot = next;
     emit();
-  }
-
-  function clearTrackedAndPersisted() {
-    removePersistedRecord(storage);
-    setSnapshot(undefined);
   }
 
   function orderKey(target: DomesticReturnSnapshot): string {
@@ -231,24 +95,6 @@ export function createDomesticReturnTracker({
       if (activeCheck && activeCheck.key !== nextKey) abortActiveCheck();
       const token = Symbol();
       const keepingSameOrderCheck = activeCheck?.key === nextKey;
-      // Persist only minimal non-secret order metadata (never app_pay or payment credentials).
-      if (driver.persistPendingReturn && method === 'wechat_app') {
-        writePersistedRecord(storage, {
-          method,
-          apiOrigin,
-          accountId,
-          planId,
-          planTitle,
-          purchaseId,
-          ...(purchase.first_cycle_amount_fen !== undefined && {
-            firstCycleAmountFen: purchase.first_cycle_amount_fen,
-          }),
-          ...(purchase.recurring_amount_fen !== undefined && {
-            recurringAmountFen: purchase.recurring_amount_fen,
-          }),
-          savedAt: Date.now(),
-        });
-      }
       setSnapshot({
         method,
         apiOrigin,
@@ -264,62 +110,11 @@ export function createDomesticReturnTracker({
       });
       return token;
     },
-    restoreForScope({
-      apiOrigin,
-      accountId,
-      showPanel = true,
-    }: {
-      apiOrigin: string;
-      accountId: string;
-      showPanel?: boolean;
-    }): DomesticReturnSnapshot | undefined {
-      if (snapshot) {
-        if (snapshot.apiOrigin !== apiOrigin || snapshot.accountId !== accountId) {
-          return undefined;
-        }
-        if (!getDomesticCheckoutDriver(snapshot.method).persistPendingReturn) {
-          return undefined;
-        }
-        if (showPanel && !snapshot.panelVisible) {
-          const next = { ...snapshot, panelVisible: true };
-          setSnapshot(next);
-          return next;
-        }
-        return snapshot;
-      }
-
-      const record = readPersistedRecord(storage);
-      if (!record || record.apiOrigin !== apiOrigin || record.accountId !== accountId) {
-        return undefined;
-      }
-      const purchase = CloudWechatPurchaseSchema.parse({
-        id: record.purchaseId,
-        plan_id: record.planId,
-        status: 'pending',
-        first_cycle_amount_fen: record.firstCycleAmountFen,
-        recurring_amount_fen: record.recurringAmountFen,
-      });
-      const restored: DomesticReturnSnapshot = {
-        method: record.method,
-        apiOrigin: record.apiOrigin,
-        accountId: record.accountId,
-        planId: record.planId,
-        planTitle: record.planTitle,
-        purchase,
-        phase: 'waiting',
-        verificationPending: false,
-        panelVisible: showPanel,
-        leftForeground: true,
-        token: Symbol(),
-      };
-      setSnapshot(restored);
-      return restored;
-    },
     clearLaunch(token?: unknown) {
       if (!snapshot) return;
       if (token !== undefined && snapshot.token !== token) return;
       abortActiveCheck();
-      clearTrackedAndPersisted();
+      setSnapshot(undefined);
     },
     markLeftForeground() {
       if (!snapshot || snapshot.leftForeground) return;
@@ -331,33 +126,23 @@ export function createDomesticReturnTracker({
         if (snapshot.panelVisible) setSnapshot({ ...snapshot, panelVisible: false });
         return;
       }
-      clearTrackedAndPersisted();
+      setSnapshot(undefined);
     },
     clearIdlePanel() {
       if (!snapshot || snapshot.phase === 'checking') return;
-      if (getDomesticCheckoutDriver(snapshot.method).persistPendingReturn) {
-        if (snapshot.panelVisible) setSnapshot({ ...snapshot, panelVisible: false });
-        return;
-      }
       setSnapshot(undefined);
     },
     clearForScopeChange(
       apiOrigin: string | undefined,
       accountId: string | undefined,
       signedIn: boolean,
-      { restoring = false }: { restoring?: boolean } = {},
     ) {
-      const matchesScope = (targetOrigin: string, targetAccountId: string) =>
-        signedIn && targetOrigin === apiOrigin && targetAccountId === accountId;
-      if (snapshot && !matchesScope(snapshot.apiOrigin, snapshot.accountId)) {
+      if (
+        snapshot &&
+        !(signedIn && snapshot.apiOrigin === apiOrigin && snapshot.accountId === accountId)
+      ) {
         abortActiveCheck();
         setSnapshot(undefined);
-      }
-      if (!restoring) {
-        const record = readPersistedRecord(storage);
-        if (record && !matchesScope(record.apiOrigin, record.accountId)) {
-          removePersistedRecord(storage);
-        }
       }
     },
     checkNow({
@@ -399,15 +184,15 @@ export function createDomesticReturnTracker({
 
         switch (result.status) {
           case 'paid':
-            clearTrackedAndPersisted();
+            setSnapshot(undefined);
             onOutcome({ method, status: 'paid' });
             return;
           case 'already_active':
-            clearTrackedAndPersisted();
+            setSnapshot(undefined);
             onOutcome({ method, status: 'already_active', reason: result.reason });
             return;
           case 'closed':
-            clearTrackedAndPersisted();
+            setSnapshot(undefined);
             if (method === 'wechat_app') {
               onOutcome({
                 method,
@@ -417,7 +202,7 @@ export function createDomesticReturnTracker({
             }
             return;
           case 'review':
-            clearTrackedAndPersisted();
+            setSnapshot(undefined);
             onOutcome({
               method,
               status: 'review',
@@ -425,7 +210,7 @@ export function createDomesticReturnTracker({
             });
             return;
           case 'revoked':
-            clearTrackedAndPersisted();
+            setSnapshot(undefined);
             onOutcome({
               method,
               status: 'revoked',
@@ -459,7 +244,6 @@ export function createDomesticReturnTracker({
             return;
           case 'failed': {
             const authError = Boolean(result.code && AUTH_ERROR_CODES.has(result.code));
-            if (authError) removePersistedRecord(storage);
             setSnapshot(
               !authError && keepVisible && latest ? { ...latest, phase: 'pending' } : undefined,
             );
@@ -485,7 +269,6 @@ export function createDomesticReturnTracker({
           const latest = snapshot;
           const keepVisible = Boolean(latest && orderKey(latest) === key && latest.panelVisible);
           const authError = Boolean(code && AUTH_ERROR_CODES.has(code));
-          if (authError) removePersistedRecord(storage);
           setSnapshot(
             !authError && keepVisible && latest ? { ...latest, phase: 'pending' } : undefined,
           );

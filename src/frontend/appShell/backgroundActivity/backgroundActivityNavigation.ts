@@ -1,6 +1,7 @@
 import type { Href } from 'expo-router';
 
 import { chatHref, remoteChatHref } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { parseBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
 
 /** Maps a task link to the route that owns it; anything else opens nothing. */
@@ -12,7 +13,7 @@ export function backgroundActivityHref(url: unknown, scheme: string): Href | und
     case 'chat':
       return chatHref({ kind: 'session', sessionId: link.sessionId });
     case 'painting':
-      return { pathname: '/paintings', params: { paintingId: link.paintingId } };
+      return destinations.painting({ paintingId: link.paintingId });
     default:
       return undefined;
   }

@@ -1,7 +1,7 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { Provider } from '@/shared/data/types/provider';
 
 import { ProviderModelSyncError } from '../../models/components/ProviderModelSyncError';
@@ -25,7 +25,7 @@ export function ProviderDetailInlineSyncView({
   searchText: string;
   sync: ReturnType<typeof useProviderInlineModelSync>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const {
     close,
     isApplying,

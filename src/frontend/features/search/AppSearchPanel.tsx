@@ -2,7 +2,6 @@ import { ContentState, RecoveryNotice, SearchPanel } from '@cherrystudio/ui/comp
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { createContext, use, useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   type AppSearchGroup,
@@ -10,6 +9,7 @@ import {
   type AppSearchRequest,
   useAppSearchResults,
 } from '@/frontend/appShell/search';
+import { useI18n } from '@/frontend/i18n';
 
 const SearchPaginationContext = createContext<
   | (Pick<
@@ -39,7 +39,7 @@ export function AppSearchPanel<TItem>({
   request: typedRequest,
 }: AppSearchPanelProps<TItem>) {
   const request = typedRequest as unknown as StoredSearchRequest;
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const {
     changeFilters: handleFiltersChange,
     changeQuery: handleQueryChange,
@@ -176,7 +176,7 @@ function SearchGroupContinuation({
   groupKey?: string;
   hasResults: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const pagination = use(SearchPaginationContext);
   if (!pagination) return null;
   const key = groupKey ?? null;

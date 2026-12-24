@@ -1,8 +1,7 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import { useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import type { PermissionStatuses } from '@/shared/contracts';
 
 import {
@@ -11,6 +10,7 @@ import {
   type PermissionKind,
   permissionConfig,
 } from './permissionConfig';
+import { useDeviceAccess } from './useDeviceAccess';
 
 /** The existing settings action, shared without its presentation. */
 export function useDevicePermissionAction({
@@ -22,11 +22,11 @@ export function useDevicePermissionAction({
   statuses: PermissionStatuses;
   refresh: () => Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const permissions = useBackendModule('permissions');
-  const [pending, setPending] = useState(false);
+  const permissions = useDeviceAccess();
+  const { run, isRunning: pending } = useAsyncAction({ resetKey: kind });
   const config = permissionConfig[kind];
   const status = getPermissionStatus(kind, statuses);
   // An add-only calendar grant can still be upgraded by a system request.
@@ -34,10 +34,9 @@ export function useDevicePermissionAction({
 
   const handlePress = async () => {
     if (pending || !action) return;
-    setPending(true);
-    try {
+    const outcome = await run(async ({ isCurrent }) => {
       if (action === 'request') {
-        await permissions.request([...config.requestScopes]);
+        await permissions.requestScopes(config.requestScopes);
       } else if (action === 'open-settings') {
         if (kind === 'health') {
           alert.show({
@@ -45,14 +44,13 @@ export function useDevicePermissionAction({
             description: t('settings.permissions.health.appleInstructions'),
           });
         } else {
-          await permissions.openSystemSettings(config.permission);
+          await permissions.openSettings(config.permission);
         }
       }
-      await refresh();
-    } catch {
+      if (isCurrent()) await refresh();
+    });
+    if (outcome.status === 'failed') {
       toast.show({ label: t('settings.permissions.actionFailed'), variant: 'danger' });
-    } finally {
-      setPending(false);
     }
   };
 

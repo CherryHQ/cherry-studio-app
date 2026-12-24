@@ -7,10 +7,9 @@ import {
   Badge,
   DirectoryList,
 } from '@cherrystudio/ui/components';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
@@ -18,6 +17,7 @@ import {
   type FirstUseSetupIntent,
   type ProviderSetupRouteParamsInput,
 } from '@/frontend/appShell/navigation';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import {
   InlineSearch,
@@ -25,6 +25,8 @@ import {
   useInlineSearch,
 } from '@/frontend/components/InlineSearch';
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
 
 const CUSTOM_PROVIDER_ITEM_ID = 'custom-provider' as const;
@@ -75,7 +77,7 @@ function ProviderCatalogRow({
   onImport,
   onChoose,
 }: ProviderCatalogRowProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const accounts = useBackendModule('providers').accounts;
   const supportsSignIn = accounts.getCapabilities(entry).signIn;
   const onPress = onChoose ?? (entry.isInstalled ? onImport : undefined);
@@ -126,7 +128,7 @@ function ProviderCatalogRow({
 }
 
 function CustomProviderCatalogRow({ onCreate }: { onCreate: () => void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const name = t('settings.provider.catalog.custom');
 
   return (
@@ -144,7 +146,7 @@ function CustomProviderCatalogRow({ onCreate }: { onCreate: () => void }) {
 }
 
 export default function ProviderCatalogScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <>
       <RouteHeader title={t('settings.provider.catalog.title')} />
@@ -163,7 +165,7 @@ export function ProviderCatalogContent({
   searchLayout?: InlineSearchLayout;
   setupIntent?: FirstUseSetupIntent;
 } = {}) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const params = useLocalSearchParams<ProviderSetupRouteParamsInput>();
   // Only the dedicated onboarding route opts into first-use setup, never URL parameters.
@@ -179,7 +181,7 @@ export function ProviderCatalogContent({
       };
     }, []),
   );
-  const queryClient = useQueryClient();
+  const { importPreset } = useProviderActions();
   const { toast } = useToast();
   const providers = useBackendModule('providers');
   const catalogQuery = useQuery({
@@ -199,37 +201,27 @@ export function ProviderCatalogContent({
 
   const openProviderSetup = useCallback(
     (provider: Pick<ProviderCatalogEntry, 'id' | 'name'>) => {
-      const href = {
-        pathname:
-          intent === 'chat'
-            ? ('/onboarding/connection' as const)
-            : ('/settings/provider/new' as const),
-        params: {
+      const href = destinations.provider.configure(
+        {
           providerId: provider.id,
           providerName: provider.name,
           returnTo,
         },
-      };
+        intent,
+      );
       router.replace(href);
     },
     [intent, returnTo, router],
   );
   const openCustomProvider = useCallback(() => {
-    if (intent === 'chat')
-      router.replace({ pathname: '/onboarding/connection', params: { returnTo } });
-    else router.replace({ pathname: '/settings/provider/new', params: { returnTo } });
+    router.replace(destinations.provider.configure({ returnTo }, intent));
   }, [intent, returnTo, router]);
   const importMutation = useMutation({
-    mutationFn: providers.importPreset,
+    mutationFn: importPreset,
     onError: () => {
       toast.show({ label: t('settings.provider.catalog.importFailed'), variant: 'danger' });
     },
-    onSuccess: async (provider) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
-      ]);
+    onSuccess: (provider) => {
       if (isFocusedRef.current) openProviderSetup(provider);
     },
   });

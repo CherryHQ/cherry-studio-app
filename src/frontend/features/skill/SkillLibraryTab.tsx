@@ -10,12 +10,12 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { useAppSearch } from '@/frontend/appShell/search';
 import { ManagedMark, useManagedLabel, withResourcePolicy } from '@/frontend/components/Policy';
 import { useApiClient } from '@/frontend/data';
 import { useSkillsApi } from '@/frontend/hooks/skill';
+import { useI18n } from '@/frontend/i18n';
 import { formatSkillDescription, matchingBuiltInSkills } from '@/frontend/utils/skillFeedback';
 import { managedResourcePolicy } from '@/shared/data/managedPolicy';
 import type { SkillListItem } from '@/shared/data/types/skill';
@@ -27,7 +27,7 @@ function useOpenSkill() {
 }
 
 export function useSkillLibrarySearch() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { open: openSearch } = useAppSearch();
   const apiClient = useApiClient();
   const openSkill = useOpenSkill();
@@ -67,7 +67,7 @@ export function useSkillLibrarySearch() {
 }
 
 export function SkillLibraryTab({ onDiscover }: { onDiscover: () => void }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const openSkill = useOpenSkill();
   const { error, isLoading, refetch, skills, hasNext, loadNext, isLoadingMore } = useSkillsApi({
     scope: 'library',
@@ -111,7 +111,7 @@ export function SkillLibraryTab({ onDiscover }: { onDiscover: () => void }) {
 }
 
 function InstalledSkillRowView({ onPress, skill }: { onPress: () => void; skill: SkillListItem }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <Section.Item
       accessibilityLabel={useManagedLabel(skill.name)}

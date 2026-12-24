@@ -2,7 +2,6 @@ import { Button, MessagePart } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { router } from 'expo-router';
 import { type ComponentProps, createContext, use, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { canShowCloudUpgradeEntries } from '@/frontend/appShell/cloud/billingChannel';
@@ -14,6 +13,7 @@ import { openSubscriptionSheet } from '@/frontend/appShell/cloud/subscriptionShe
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useQuery } from '@/frontend/data';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n } from '@/frontend/i18n';
 import {
   CLOUD_PROVIDER_ID,
   type CloudState,
@@ -41,7 +41,7 @@ export function AiFailureMessage({
   detailTestID?: string;
   onReport?: (destination?: 'feedback' | 'diagnosis') => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const { reasonCode } = data;
 
@@ -134,7 +134,7 @@ function ProviderQuotaFailureMessage({
 }: {
   errorProps: ComponentProps<typeof MessagePart.Error>;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { state: cloudState } = useCloud();
   const canOfferSubscribe =
     (cloudState.phase === 'signed_out' ||
@@ -174,7 +174,7 @@ function CloudAiFailureMessage({
   errorProps: ComponentProps<typeof MessagePart.Error>;
   modelId?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { state: cloudState } = useCloud();
   const isFreeQuota =
     action === 'quota_exhausted' &&
@@ -234,7 +234,7 @@ function FreeQuotaRecovery({
   isSubscribed: boolean;
   modelId?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const onSwitchModel = use(AiFailureModelSwitchContext);
   if (onSwitchModel && isSubscribed) {
     return (
@@ -268,7 +268,7 @@ function AiFailureUpgradeButton({
   cloudState: CloudState;
   modelId?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (
     !canShowCloudUpgradeEntries({
       platform: Platform.OS,
@@ -307,7 +307,7 @@ export function AiFailureDetailSheet({
   /** Opening feedback dismisses this sheet through the shared overlay navigation. */
   onReport?: (destination?: 'feedback' | 'diagnosis') => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const detail = readAiFailureDetail(data);
   const facts = Object.fromEntries(detail.facts.map((fact) => [t(fact.labelKey), fact.value]));
 

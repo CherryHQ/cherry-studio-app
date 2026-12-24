@@ -16,7 +16,7 @@ jest.mock('react-i18next', () => ({
 jest.mock('expo-crypto', () => ({
   randomUUID: () => `provider-${++mockUuid}`,
 }));
-jest.mock('@/frontend/data', () => ({
+jest.mock('@/frontend/data/hooks/useDataApi', () => ({
   useMutation: () => ({ trigger: mockCreateProvider }),
 }));
 jest.mock('@/frontend/hooks/useProviderAvatar', () => ({

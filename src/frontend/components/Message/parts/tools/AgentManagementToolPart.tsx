@@ -1,10 +1,11 @@
 import { TaskCard } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { chatHref } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { useAgentApiById } from '@/frontend/hooks/agent';
+import { useI18n } from '@/frontend/i18n';
 import { AgentMutationToolResultSchema } from '@/shared/data/types/agentManagementTool';
 import { parseUniqueModelId } from '@/shared/data/types/model';
 import { stripMarkdownFormatting } from '@/shared/utils/markdownFormatting';
@@ -31,7 +32,7 @@ export function AgentManagementToolPart(detailProps: ToolPartDetailProps) {
 }
 
 function SavedAgentCard({ agent, status }: AgentMutationResult) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { agent: liveAgent } = useAgentApiById(agent.id, { retry: false });
 
@@ -41,8 +42,7 @@ function SavedAgentCard({ agent, status }: AgentMutationResult) {
   const modelLabel = agent.model
     ? agent.modelName?.trim() || parseUniqueModelId(agent.model).modelId
     : t('agent.model.none');
-  const openEdit = () =>
-    router.push({ pathname: '/agents/[agentId]/edit', params: { agentId: agent.id } });
+  const openEdit = () => router.push(destinations.agentEditor({ agentId: agent.id }));
   const openChat = () => router.push(chatHref({ kind: 'draft', agentId: agent.id }));
 
   return (

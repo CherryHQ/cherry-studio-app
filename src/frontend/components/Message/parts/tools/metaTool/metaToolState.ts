@@ -1,4 +1,4 @@
-import type { useTranslation } from 'react-i18next';
+import type { Translate } from '@/frontend/i18n';
 
 import { getToolName, isRecord, type ToolMessagePart } from '../toolPartState';
 
@@ -37,11 +37,7 @@ export function isMetaToolPart(part: ToolMessagePart) {
   return META_TOOL_NAMES.has(getToolName(part) as MetaToolName);
 }
 
-export function getMetaToolStatusText(
-  part: ToolMessagePart,
-  toolName: MetaToolName,
-  t: ReturnType<typeof useTranslation>['t'],
-) {
+export function getMetaToolStatusText(part: ToolMessagePart, toolName: MetaToolName, t: Translate) {
   if (part.state === 'output-available') {
     if (toolName === 'tool_search') {
       const countFromSummary =

@@ -1,11 +1,11 @@
 import { BrandAvatar, type MenuItem, Typography, Profile } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { AvatarImagePicker, ProviderBrandAvatar } from '@/frontend/components/Avatar';
 import { withPolicy } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 
@@ -31,7 +31,7 @@ function IdentityAvatar({ value }: { value: ProviderConfigurationValue }) {
 }
 
 function ProviderName({ value }: { value: ProviderConfigurationValue }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [draft, setDraft] = useState<string>();
   const { rename, setNameDraft } = value.actions;
   const name = draft ?? value.name;
@@ -73,7 +73,7 @@ function IdentitySection({
   editable?: boolean;
   value: ProviderConfigurationValue;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [builtInIconSheet, setBuiltInIconSheet] = useState<{ open: boolean } | null>(null);
   const isBuiltIn = Boolean(value.presetProviderId || value.providerId === CLOUD_PROVIDER_ID);
   const canEditIdentity = editable && !isBuiltIn;

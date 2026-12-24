@@ -2,8 +2,8 @@ import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import CircleCheckIcon from '@cherrystudio/app-icons/icons/circle-check';
 import { ActivityDot, Badge, Glyph, Spinner, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import type { ConversationImportProgress } from '@/shared/contracts/conversationImport';
 
 type Phase = 'link' | ConversationImportProgress['phase'];
@@ -16,20 +16,22 @@ const STEP_LABEL_KEYS = {
   reading: 'settings.data.conversationImport.step.read',
   checking: 'settings.data.conversationImport.check',
   importing: 'settings.data.conversationImport.step.import',
-} as const satisfies Record<Phase, string>;
+} as const satisfies Record<Phase, TextKey>;
 
 export function ImportSteps({
   fromFiles,
   progress,
+  stepPercent,
   failed,
   completed,
 }: {
   fromFiles: boolean;
   progress?: ConversationImportProgress;
+  stepPercent?: string;
   failed: boolean;
   completed?: number;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const phases = fromFiles ? fileSteps : linkSteps;
   const active =
     progress?.phase === 'checking' && !fromFiles ? 'reading' : (progress?.phase ?? phases[0]);
@@ -43,13 +45,12 @@ export function ImportSteps({
             : 'active'
           : 'pending';
     let detail: string | undefined;
-    if (completed !== undefined && id === 'importing')
-      detail = completed.toLocaleString(i18n.language);
+    if (completed !== undefined && id === 'importing') detail = format.number(completed);
     else if (completed === undefined && progress?.phase === id && progress.total) {
       detail =
         id === 'importing' || id === 'checking'
-          ? `${progress.completed.toLocaleString(i18n.language)} / ${progress.total.toLocaleString(i18n.language)}`
-          : `${Math.floor((100 * progress.completed) / progress.total).toLocaleString(i18n.language)}%`;
+          ? `${format.number(progress.completed)} / ${format.number(progress.total)}`
+          : stepPercent;
     }
     return { id, status, label: t(STEP_LABEL_KEYS[id]), detail };
   });

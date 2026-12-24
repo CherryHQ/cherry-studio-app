@@ -3,8 +3,7 @@ import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, ContentState, Usage, Section, Glyph, Badge } from '@cherrystudio/ui/components';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import {
@@ -16,8 +15,11 @@ import {
   useCloudModelBrowser,
   useReturnedCloudModel,
 } from '@/frontend/appShell/cloud';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { CloudModelLock, getCloudModelLockLabelKey } from '@/frontend/components/CloudModelLock';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n } from '@/frontend/i18n';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
@@ -26,8 +28,8 @@ import { ProviderModelRow } from '../../models/components/ProviderModelRow';
 
 /** Browses the published CherryAI catalog and shows access for the current account. */
 export function CloudProviderDetail() {
-  const { t, i18n } = useTranslation();
-  const path = `/settings/provider/${CLOUD_PROVIDER_ID}`;
+  const { t, format } = useI18n();
+  const path = destinations.provider.returnTo(CLOUD_PROVIDER_ID);
   const isEnterprise = isEnterpriseProfile();
   const {
     accountState: account,
@@ -53,9 +55,7 @@ export function CloudProviderDetail() {
         }
       };
       refreshIfStale();
-      const subscription = AppState.addEventListener('change', (appState) => {
-        if (appState === 'active') refreshIfStale();
-      });
+      const subscription = observeAppLifecycle({ onActive: refreshIfStale });
       return () => subscription.remove();
     }, [account.isEnterprise, account.isRestoringSession, cloud, isEnterprise]),
   );
@@ -136,7 +136,7 @@ export function CloudProviderDetail() {
                     ? {
                         percent: Math.round(primaryQuota.ratio * 100),
                         label: t('cloud.remainingPercent', {
-                          percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
+                          percent: formatQuotaPercent(primaryQuota.ratio, format),
                         }),
                       }
                     : undefined

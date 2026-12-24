@@ -1,8 +1,8 @@
 import { Composer, LockedMark, LockedTrigger, Typography } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, type ReactNode, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useModelChoice } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
 
 import { useComposerPresentationActions } from '../context/ComposerProvider';
 
@@ -46,7 +46,7 @@ export function ComposerModelPillButton({
   renderLabel,
   testID = 'composer-model-button',
 }: ComposerModelPillProps & { testID?: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { runInputReplacement } = useComposerPresentationActions();
 
   const handlePress = useCallback(() => {

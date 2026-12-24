@@ -81,14 +81,11 @@ describe('useReorder', () => {
 
     const getHook = renderHookHarness<Row>({
       getId: (item) => item.id,
-      queryFilters: [
-        dataApiCollectionFilters('/providers'),
-        dataApiCollectionFilters('/providers/page'),
-      ],
       resource: '/providers',
     });
 
     // Single move inside subgroup [a, b, c] -> [c, a, b]
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
     const movableOld = initial.slice(1);
     const movableNew = [initial[3], initial[1], initial[2]];
     await act(async () => {
@@ -123,6 +120,7 @@ describe('useReorder', () => {
         getHook().reorder(movableNew, [initial[2], initial[1], initial[3]]),
       ).resolves.toBe(true);
     });
+    expect(invalidate).not.toHaveBeenCalled();
     expect(dataApi.patch).toHaveBeenNthCalledWith(2, '/providers/order:batch', {
       body: {
         moves: [
@@ -138,11 +136,11 @@ describe('useReorder', () => {
       { id: 'openai::gpt-4o', name: 'GPT-4o' },
       { id: 'openai::org/model', name: 'Org Model' },
     ];
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
     queryClient.setQueryData(['/models', { providerId: 'openai' }], items);
 
     const getHook = renderHookHarness<Row>({
       getId: (item) => item.id,
-      queryFilters: [dataApiCollectionFilters('/models')],
       resource: '/models',
     });
 
@@ -150,6 +148,7 @@ describe('useReorder', () => {
       await expect(getHook().reorderIndex(items, 1, 0)).resolves.toBe(true);
     });
 
+    expect(invalidate).not.toHaveBeenCalled();
     expect(dataApi.patch).toHaveBeenCalledWith('/model-orders/openai%3A%3Aorg%2Fmodel', {
       body: { before: 'openai::gpt-4o' },
     });

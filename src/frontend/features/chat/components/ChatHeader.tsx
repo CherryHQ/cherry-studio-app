@@ -2,13 +2,13 @@ import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import FolderCheckIcon from '@cherrystudio/app-icons/icons/folder-check';
 import { useLocalSearchParams } from 'expo-router';
 import { type ComponentProps, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { MainHeader } from '@/frontend/appShell/header';
 import { type ChatRouteParamsInput, parseChatRoute } from '@/frontend/appShell/navigation/chat';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
+import { useI18n } from '@/frontend/i18n';
 
 import { FileWorkspaceSheet } from './FileWorkspaceSheet';
 
@@ -33,7 +33,7 @@ function ReadOnlyChatHeader({
   sessionId,
   ...props
 }: ComponentProps<typeof MainHeader> & { sessionId: string }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const workspace = useFileWorkspace({ sessionId });
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);

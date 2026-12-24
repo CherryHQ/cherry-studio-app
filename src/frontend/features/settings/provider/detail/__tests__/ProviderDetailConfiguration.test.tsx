@@ -127,6 +127,8 @@ jest.mock('@/frontend/appShell/account', () =>
 jest.mock('@/frontend/data', () => ({
   ...jest.requireActual('@/frontend/data/BackendProvider'),
   ...jest.requireActual('@/frontend/data/queryKeys'),
+}));
+jest.mock('@/frontend/data/hooks/useDataApi', () => ({
   useMutation: () => ({ trigger: mockPatch }),
 }));
 jest.mock('../../components/ProviderConfiguration', () => ({
@@ -198,7 +200,6 @@ function configValue(
     account: {
       capabilities: { apiKeys: true, balance: true, flow: 'interactive', signIn: true },
       onBusyChange: jest.fn(),
-      onKeysChanged: jest.fn().mockResolvedValue(undefined),
     },
     avatarUri: null,
     isBusy: false,
@@ -406,6 +407,23 @@ describe('Provider detail credential and tool surfaces', () => {
     expect(accounts.signIn).toHaveBeenCalledWith(provider.id, expect.any(Object));
     expect(onCredentialsCommitted).toHaveBeenCalledTimes(1);
     expect(mockHaptic).toHaveBeenCalledTimes(1);
+  });
+
+  test('releases the initial setup lock when sign-in configures the provider before completion', async () => {
+    const value = configValue();
+    const login = Promise.withResolvers<void>();
+    jest.mocked(accounts.signIn).mockReturnValueOnce(login.promise);
+    queryClient.setQueryData(queryKeys.providers.account(provider.id), signedOut);
+    mount(renderPanel({ value }));
+    act(() => findControl('SectionItem', 'provider-account-login').props.onPress());
+    expect(value.account!.onBusyChange).toHaveBeenCalledWith(true);
+
+    accountStatus = { ...signedOut, signedIn: true };
+    act(() => renderer.update(wrap(renderPanel({ value, isConfigured: true }))));
+    await act(async () => login.resolve());
+
+    expect(value.account!.onBusyChange).toHaveBeenLastCalledWith(false);
+    expect(renderer.root.findAllByType('KeySwitch' as never)).toHaveLength(0);
   });
 
   test('commits Vertex setup only after the service account is complete', async () => {

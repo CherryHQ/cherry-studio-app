@@ -4,23 +4,12 @@ import { withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { getNavStackRoute, NAV_DESTINATION_IDS, type NavTabId } from '../../dockTabs';
 import { mainTabsRouterOverride } from '../../mainTabsRouter';
-import { getNavStackRoute, type NavTabId } from '../../navRouteManifest';
 import type { NavigationShellLayoutState } from '../../state';
 import { MainTabsNavigator } from '../MainTabsNavigator.ios';
 
-const routeIds: NavTabId[] = [
-  'chat',
-  'agents',
-  'marketplace',
-  'miniApps',
-  'drawings',
-  'files',
-  'plugins',
-  'builtinTools',
-  'devices',
-  'more',
-];
+const routeIds = NAV_DESTINATION_IDS.filter((id) => id !== 'settings');
 let mockRoutes: { key: string; name: string; state?: unknown }[] = routeIds.map((id) => ({
   name: getNavStackRoute(id),
   key: id,

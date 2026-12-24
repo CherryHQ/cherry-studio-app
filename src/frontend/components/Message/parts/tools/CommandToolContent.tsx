@@ -1,6 +1,5 @@
-import { useTranslation } from 'react-i18next';
-
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
 
 import { GenericToolContent } from './GenericToolPart';
 
@@ -24,7 +23,7 @@ export function CommandToolContent({
   failed,
   language = 'bash',
 }: CommandToolContentProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <>

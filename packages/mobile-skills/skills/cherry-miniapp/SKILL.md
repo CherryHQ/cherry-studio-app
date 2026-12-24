@@ -47,7 +47,7 @@ SVG icon rules:
   "description": { "en": "Short description", "zh-CN": "简短说明" },
   "version": "1.0.0",
   "entry": "index.html",
-  "permissions": ["storage.*"],
+  "permissions": ["storage.get", "storage.set"],
   "optionalPermissions": ["ai.chat", "clipboard.write", "notification.show"],
   "network": []
 }
@@ -70,12 +70,37 @@ Every method returns a Promise (except `cherry.on`, which returns an unsubscribe
 - `cherry.ai.getCapabilities({ model?: 'default' | 'quick' })` -> `{ available: false } | { available: true, reasoning, contextWindow }` (`contextWindow` is `number | null`)
 - `cherry.ai.chat({ messages: [{ role, content }], reasoning?: 'on' | 'off', model?: 'default' | 'quick' }, { onChunk: (text) => ..., onReasoningChunk?: (text) => ..., callId? })` -> streams plain text deltas to `onChunk` (Desktop-compatible) and optional reasoning deltas to `onReasoningChunk`, resolves `{ ok: true }`. Never ask the user for API keys or model IDs — Cherry routes slots securely.
 - `cherry.ai.cancel(callId)` -> cancels an active AI stream.
-- `cherry.storage`: `get(key)` -> `{ value }`, `set(key, value)`, `delete(key)`, `keys()` -> `{ keys }`, `usage()`.
+- `cherry.storage` supports `get(key: string)` -> `{ value: string | null }`, `set(key: string, value: string)` -> `{ ok: true }`, `delete(key: string)`, `keys()` -> `{ keys: string[] }`, and `usage()`.
 - `cherry.file`: `save(name, base64)`, `load(name)` -> `{ data }`, `list()` -> `{ names }`, `delete(name)`, `usage()`, `export(name, { suggestedName? })`.
 - `cherry.network.fetch({ url, method?, headers?, body? })` -> `{ status, headers, body }` (base64 body; HTTPS hosts declared in `manifest.network` only).
 - `cherry.clipboard`: `read()` -> `{ text }`, `write({ text })`.
 - `cherry.notification.show({ title, body? })`.
 - `cherry.on('app.visibilityChange', ({ visible }) => ...)` / `cherry.on('app.localeChange', ({ locale }) => ...)` / `cherry.on('app.topInsetChange', ({ topInset }) => ...)` / `cherry.on('app.dockInsetChange', ({ dockInset }) => ...)`.
+
+### Saving and restoring state on Mobile and Desktop
+
+Use `cherry.storage` for preferences and small saves. Use nonempty string keys up to 256 UTF-8 bytes.
+**Values must be strings.** Passing a plain object directly to `set` triggers `InvalidArgument` on
+Mobile and can save `[object Object]` on Desktop. Store plain text directly. For objects and arrays,
+serialize once with `JSON.stringify` before writing and parse the returned `value` when reading.
+
+```js
+const SAVE_KEY = 'progress.v1';
+
+async function loadProgress() {
+  const { value } = await cherry.storage.get(SAVE_KEY);
+  return value === null ? { level: 1 } : JSON.parse(value);
+}
+
+async function saveProgress(progress) {
+  await cherry.storage.set(SAVE_KEY, JSON.stringify(progress));
+}
+```
+
+Initialize defaults only when `value === null` (missing key). If reading or parsing fails, preserve
+the existing save and surface the error. Confirm a save only after `set` resolves. Treat
+`InvalidArgument` as an input error and fix the arguments before retrying. Avoid relying on WebView
+`localStorage` for recovery because a package update can change the page origin.
 
 ### Mobile records, voice and media
 
@@ -84,7 +109,7 @@ permission list above. A MiniApp can run independently of an Agent. Only ask for
 user needs. Check `await cherry.app.getPermissions()` at the point of use. A user can disable any
 grant, including after restore. Offer a manual alternative when appropriate.
 
-- Use `storage` for preferences. For structured data, declare `db.read` and/or `db.write` (`db.*` for both). The host supplies the app identity. Never pass SQL or an app ID.
+- For structured records, declare `db.read` and/or `db.write` (`db.*` for both). The host supplies the app identity. Never pass SQL or an app ID.
 - `await cherry.db.insert('expenses', { amount: 20, category: 'food' })` returns `{ id }`. Use `update(collection, id, completeData)` to replace the object or `delete(collection, id)` to remove it.
 - `await cherry.db.query('expenses', { where: { category: 'food' }, orderBy: { field: 'amount', direction: 'desc' }, limit: 50, offset: 0 })` returns an array of `{ id, data, createdAt, updatedAt }`. Options are optional. Filters match top-level scalar fields by equality. The default page has 50 records and the maximum is 500.
 - `count(collection, { where })` returns a number. `aggregate(collection, { where, op: 'sum', field: 'amount' })` accepts `sum`, `avg`, `min`, or `max` on numeric fields and returns a number or null.

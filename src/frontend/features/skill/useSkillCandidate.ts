@@ -2,15 +2,14 @@ import { useToast } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { formatSkillErrorToast, toSkillErrorSummary } from '@/frontend/utils/skillFeedback';
 import { isSkillsError, SkillsError, type SkillInspection } from '@/shared/contracts/skills';
 
 export function useSkillCandidate(candidateId: string, url: string) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { t, format } = useI18n();
   const router = useRouter();
   const { toast } = useToast();
   const skills = useBackendModule('skills');
@@ -68,7 +67,7 @@ export function useSkillCandidate(candidateId: string, url: string) {
       router.replace({ pathname: '/skills/[skillId]', params: { skillId: skill.id } });
     } catch (error) {
       const summary = toSkillErrorSummary(error);
-      toast.show({ label: formatSkillErrorToast(summary, t, language), variant: 'danger' });
+      toast.show({ label: formatSkillErrorToast(summary, t, format), variant: 'danger' });
       const { code } = summary;
       if (code === 'candidate-expired' || code === 'package-invalid') {
         await recheck();

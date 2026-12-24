@@ -11,15 +11,16 @@ import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery as useTanStackQuery } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { type AccessibilityProps, type ViewProps } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
 import { withPolicy, withResourcePolicy } from '@/frontend/components/Policy';
-import { queryKeys, useBackendModule, useMutation, useQuery, useReorder } from '@/frontend/data';
-import { dataApiCollectionFilters } from '@/frontend/data/utils/optimisticQueryUpdate';
+import { queryKeys, useBackendModule, useQuery, useReorder } from '@/frontend/data';
+import { useUpdateProvider } from '@/frontend/data/providers/useCatalogMutations';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
+import { useI18n } from '@/frontend/i18n';
 import { toSearchKeywords } from '@/frontend/utils/search';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
@@ -110,7 +111,7 @@ const keyExtractor = (item: ProviderListItem) => `${item.kind}:${item.id}`;
 const getItemType = (item: ProviderListItem) => item.kind;
 
 function ProviderListView({ canEditProviders = true }: { canEditProviders?: boolean }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const { toast } = useToast();
   const providersModule = useBackendModule('providers');
@@ -141,20 +142,10 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
   const { reorder: reorderProviders } = useReorder<Provider>({
     getId: (provider) => provider.id,
     onError: () => toast.show({ label: t('common.reorderFailed'), variant: 'danger' }),
-    queryFilters: [
-      dataApiCollectionFilters('/providers'),
-      dataApiCollectionFilters('/providers/page'),
-    ],
     resource: '/providers',
   });
 
-  const updateProviderEnabledMutation = useMutation('PATCH', '/providers/:id', {
-    refresh: ({ args }) =>
-      args
-        ? ['/providers', '/providers/page', `/providers/${args.params.id}`]
-        : ['/providers', '/providers/page'],
-  });
-  const updateProviderEnabled = updateProviderEnabledMutation.trigger;
+  const updateProvider = useUpdateProvider();
   const toggleProviderEnabled = useCallback(
     (provider: Provider, isEnabled: boolean) => {
       const needsSetup = isEnabled && provider.id !== CLOUD_PROVIDER_ID;
@@ -171,10 +162,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
 
       const update = needsSetup
         ? openSetup(provider.id, '/settings/provider')
-        : updateProviderEnabled({
-            body: { isEnabled },
-            params: { id: provider.id },
-          }).catch(() => {
+        : updateProvider(provider.id, { isEnabled }).catch(() => {
             toast.show({ label: t('settings.provider.toast.toggleFailed'), variant: 'danger' });
           });
 
@@ -187,7 +175,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
         });
       });
     },
-    [isPreparing, openSetup, t, toast, updateProviderEnabled],
+    [isPreparing, openSetup, t, toast, updateProvider],
   );
 
   const allProvidersQuery = useQuery('/providers', {
@@ -211,10 +199,9 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
       }
 
       isNavigatingRef.current = true;
-      router.push({
-        pathname: '/settings/provider/[providerId]',
-        params: { providerId: provider.id, providerName: provider.name },
-      });
+      router.push(
+        destinations.provider.detail({ providerId: provider.id, providerName: provider.name }),
+      );
     },
     [router],
   );
@@ -225,15 +212,14 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
       }
 
       isNavigatingRef.current = true;
-      router.push({
-        pathname: '/settings/provider/[providerId]',
-        params: {
-          autoEnable: 'true',
+      router.push(
+        destinations.provider.detail({
+          autoEnable: true,
           presetId: entry.id,
           providerId: entry.id,
           providerName: entry.name,
-        },
-      });
+        }),
+      );
     },
     [router],
   );
@@ -243,7 +229,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
     }
 
     isNavigatingRef.current = true;
-    router.push('/settings/provider/new');
+    router.push(destinations.provider.configure());
   }, [router]);
   const openDesktopSync = useCallback(() => {
     if (isNavigatingRef.current) {
@@ -251,10 +237,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
     }
 
     isNavigatingRef.current = true;
-    router.push({
-      pathname: '/settings/provider/desktop-sync',
-      params: { returnTo: '/settings/provider' },
-    });
+    router.push(destinations.provider.desktop({ returnTo: '/settings/provider' }));
   }, [router]);
 
   const { disabledMovable, disabledMovableIds, enabledMovable, enabledMovableIds, providerItems } =

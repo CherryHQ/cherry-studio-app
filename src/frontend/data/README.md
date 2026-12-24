@@ -39,6 +39,17 @@ files. Unrelated file and Session caches remain intact. Workspace rebinding and 
 explicitly publish the affected Session paths. Composer, painting and Agent callers only perform
 their operations; they do not own refresh, and unmounting a feature does not remove the subscription.
 
+Model and provider writes publish concrete resource paths after commit. The provider applies
+provider and model row changes immediately. A standalone model collection notification stays in
+the client-scoped queue until the batch is due. A deletion also identifies the Agent and Session rows touched by
+the database before its foreign keys clear, so their cached details are refreshed even when
+inactive. Catalog commands wait for pending refreshes in their own Query client. Pages use
+the resource mutations or the provider and model actions without listing dependent queries.
+
+MCP edits and OAuth callbacks immediately hydrate the saved server and refresh the affected queries.
+The provider skips queries already refreshed after the last notification, including a manual detail
+write. Agent edits use the same paths through the subscription alone.
+
 Preferences remain a separate client and hook family, matching Cherry Desktop. `BackendProvider`
 is reserved for multi-step workflows and long-lived sessions defined in `shared/contracts`; it is
 not a generic data module registry.

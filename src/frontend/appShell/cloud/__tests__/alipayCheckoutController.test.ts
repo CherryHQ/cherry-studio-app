@@ -61,6 +61,9 @@ function setup() {
     checkAlipayPurchase: jest.fn().mockResolvedValue(purchase),
     refreshAlipayPurchase: jest.fn().mockResolvedValue(purchase),
     cancelAlipayPurchase: jest.fn().mockResolvedValue({ ...purchase, status: 'closed' }),
+    cancelWechatPurchase: jest
+      .fn()
+      .mockResolvedValue({ id: 'wx-1', status: 'failed', ended: true }),
     refresh: jest.fn().mockResolvedValue(undefined),
     refreshProvider: jest.fn().mockResolvedValue(undefined),
   };
@@ -218,26 +221,28 @@ test('clears pending return and throws when aborted during Alipay launch', async
   expect(clearReturnPending).toHaveBeenCalledTimes(1);
 });
 
-test.each(['entitlement_active', 'active_subscription', 'paid_period_active'])(
-  'refreshes account and reports already_active for %s on quote and submit',
-  async (reason) => {
-    const { cloud, controller, openAlipayUrl } = setup();
-    const conflict = purchaseConflict({ reason, purchase_id: 'existing' });
-    cloud.getAlipayQuote.mockRejectedValueOnce(conflict);
-    await expect(controller.loadQuote('plus')).resolves.toEqual({
-      status: 'outcome',
-      result: { status: 'already_active', reason },
-    });
+test.each([
+  'entitlement_active',
+  'active_subscription',
+  'paid_period_active',
+  'store_subscription_active',
+])('refreshes account and reports already_active for %s on quote and submit', async (reason) => {
+  const { cloud, controller, openAlipayUrl } = setup();
+  const conflict = purchaseConflict({ reason, purchase_id: 'existing' });
+  cloud.getAlipayQuote.mockRejectedValueOnce(conflict);
+  await expect(controller.loadQuote('plus')).resolves.toEqual({
+    status: 'outcome',
+    result: { status: 'already_active', reason },
+  });
 
-    cloud.createAlipayPurchase.mockRejectedValueOnce(conflict);
-    await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
-      status: 'already_active',
-      reason,
-    });
-    expect(cloud.refreshProvider).toHaveBeenCalledTimes(2);
-    expect(openAlipayUrl).not.toHaveBeenCalled();
-  },
-);
+  cloud.createAlipayPurchase.mockRejectedValueOnce(conflict);
+  await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
+    status: 'already_active',
+    reason,
+  });
+  expect(cloud.refreshProvider).toHaveBeenCalledTimes(2);
+  expect(openAlipayUrl).not.toHaveBeenCalled();
+});
 
 test('never launches Alipay on loadQuote 409 conflicts: cancels unsent orders, resumes same-plan pending orders, and rejects unclosed cross-plan cancels', async () => {
   const { cloud, controller, openAlipayUrl } = setup();
@@ -816,6 +821,28 @@ test('handles quote expiry, synchronous paid without duplicate refresh, payment_
 
   expect(cloud.refreshProvider).toHaveBeenCalledTimes(1);
   expect(openAlipayUrl).not.toHaveBeenCalled();
+});
+
+test('cancels conflicting cross-channel WeChat order via details.pending_purchase and retries quote', async () => {
+  const { cloud, controller } = setup();
+  cloud.getAlipayQuote
+    .mockRejectedValueOnce({
+      status: 409,
+      code: 'ALIPAY_PURCHASE_CONFLICT',
+      details: {
+        reason: 'wechat_subscription',
+        pending_purchase: { id: 'wx-1', method: 'wechat_app' },
+      },
+    })
+    .mockResolvedValueOnce({ ...quote, flow_id: retryFlowId });
+
+  await expect(controller.loadQuote('plus')).resolves.toEqual({
+    status: 'quote',
+    quote: { ...quote, flow_id: retryFlowId },
+    flowId: retryFlowId,
+  });
+  expect(cloud.cancelWechatPurchase).toHaveBeenCalledWith('wx-1');
+  expect(cloud.refreshProvider).toHaveBeenCalled();
 });
 
 test('aborts async creation wait cleanly without opening Alipay', async () => {

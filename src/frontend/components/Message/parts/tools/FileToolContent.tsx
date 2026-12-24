@@ -1,5 +1,6 @@
 import { DocumentReader } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import { getFileToolContent } from './fileToolContentPresentation';
 import { useToolInputPreview } from './ToolInputPreviewContext';
@@ -13,7 +14,7 @@ export function FileToolContent({
   messageId?: string;
   part: ToolMessagePart;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const live = useToolInputPreview(messageId, part.toolCallId);
   const content = getFileToolContent(part, live);
   if (!content) return null;
@@ -23,7 +24,7 @@ export function FileToolContent({
       isCode={content.isCode}
       isStreaming={content.isStreaming}
       name={
-        content.excerptStartLine
+        content.excerptStartLine && content.name
           ? t('chat.builtinTool.file.editExcerpt', {
               filename: content.name,
               line: content.excerptStartLine,

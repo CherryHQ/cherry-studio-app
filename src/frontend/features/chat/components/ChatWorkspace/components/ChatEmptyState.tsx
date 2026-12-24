@@ -1,6 +1,7 @@
 import { Composer, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 type ChatEmptyStateProps = {
   contentBottomInset?: number;
@@ -8,7 +9,7 @@ type ChatEmptyStateProps = {
 
 /** Empty chat surface shown until the user selects an Agent or opens a Session. */
 export function ChatEmptyState({ contentBottomInset }: ChatEmptyStateProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <Composer.Clearance layout="empty" contentBottomInset={contentBottomInset}>

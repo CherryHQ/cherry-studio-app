@@ -16,7 +16,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard, type ViewInstance } from 'react-native';
 
 import {
@@ -49,6 +48,7 @@ import {
 } from '@/frontend/appShell/navigationShell/state';
 import { ComposerDismissArea, ComposerSessionProvider } from '@/frontend/components/Composer';
 import type { MessageListItem } from '@/frontend/components/Message';
+import { useI18n } from '@/frontend/i18n';
 import {
   teamAgentDraftKey,
   teamDraftKey,
@@ -84,7 +84,7 @@ type Header = {
 };
 const HeaderContext = createContext<Header | null>(null);
 function TeamLoading() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   return (
     <StateRegion placement="conversation" spacing="none">
       <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
@@ -131,7 +131,7 @@ function TeamHeader({
 export function TeamChatScreen() {
   const target = parseTeamChatRoute(useLocalSearchParams<TeamChatRouteParams>());
   const { module, state } = useTeamAgentState();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const router = useRouter();
   const dockClearance = useRootNavigationDockClearance();
   const { bottomInset } = useDockInsets(dockClearance);
@@ -188,7 +188,7 @@ function TeamChatContent({
   context: TeamAgentContext;
 }) {
   const { module, state: directory } = useTeamAgentState();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { openTeam } = useChatSource();
   const { session, invalid } = parseTargetSession(target.sessionId);
   const agentId = session?.agentId ?? target.agentId ?? directory.agents[0]?.id;

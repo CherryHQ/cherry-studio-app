@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import {
   canRequestDevicePermission,
   type DevicePermission,
@@ -76,7 +77,7 @@ export function getPermissionAction(
 export function getPermissionStatusKey(
   kind: PermissionKind,
   status: DevicePermissionStatus,
-): string {
+): TextKey {
   if (status.reason) return `settings.permissions.reason.${status.reason}`;
   if (kind === 'calendar' && status.state === 'limited')
     return 'settings.permissions.calendar.addOnly';

@@ -2,11 +2,11 @@ import { Composer, type ComposerInputProps } from '@cherrystudio/ui/components';
 import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import type { PasteEventPayload } from 'expo-paste-input';
 import { use, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 import { findNodeHandle } from 'react-native';
 
 import pluginInlineIcons from '@/assets/plugins/inline-icons.json';
 import skillInlineIcon from '@/assets/skills/inline-icon.json';
+import { useI18n } from '@/frontend/i18n';
 import { getPluginMentionIcons } from '@/frontend/utils/pluginIcons';
 
 import {
@@ -47,7 +47,7 @@ export function ComposerField({
   testID,
   attachmentMode = 'images',
 }: ComposerFieldProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { addAttachments } = useComposerActions();
   const { inputRef } = useComposerMeta();
   const nativeTag = useRef<number | null>(null);

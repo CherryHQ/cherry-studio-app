@@ -53,6 +53,7 @@ import {
   hasConfiguredChatEndpoint,
 } from './providerModelEndpointIntegrity';
 import { providerRegistryService } from './ProviderRegistryService';
+import { providerChangePaths } from './ProviderService';
 import { insertManyWithOrderKey, insertWithOrderKey } from './utils/orderKey';
 
 const logger = loggerService.withContext('DesktopConnectionService');
@@ -616,8 +617,9 @@ export class DesktopConnectionService {
       }
     }
 
-    const result = await this.dbService.withWriteTx(async (tx) => {
+    const { result, paths } = await this.dbService.withWriteTx(async (tx) => {
       signal.throwIfAborted();
+      const paths = new Set(['/desktop-connections', `/desktop-connections/${id}`]);
       const result: DesktopImportResult = {
         modelsAdded: 0,
         modelsSkipped: 0,
@@ -669,6 +671,7 @@ export class DesktopConnectionService {
           });
           result.providersAdded += 1;
         }
+        for (const path of providerChangePaths(providerId, 'all')) paths.add(path);
         if (mode !== 'provider-models') continue;
 
         const existingNotesById = new Map(
@@ -693,6 +696,7 @@ export class DesktopConnectionService {
                 .update(userModelTable)
                 .set({ notes: model.remark })
                 .where(eq(userModelTable.id, modelId));
+              paths.add(`/models/${modelId}`);
               result.modelsUpdated += 1;
             } else {
               result.modelsSkipped += 1;
@@ -706,6 +710,7 @@ export class DesktopConnectionService {
               endpointTypes: model.endpointTypes ?? [],
             });
           }
+          paths.add(`/models/${modelId}`);
           newModels.push(mapModel(provider, model, configuration));
         }
         // Keep each statement within SQLite's conservative variable limit.
@@ -734,9 +739,9 @@ export class DesktopConnectionService {
         .returning({ id: desktopConnectionTable.id });
       if (!connection) throw DataApiErrorFactory.notFound('DesktopConnection', id);
       signal.throwIfAborted();
-      return result;
+      return { result, paths };
     });
-    publishDataApiChanges(['/desktop-connections', `/desktop-connections/${id}`]);
+    publishDataApiChanges([...paths]);
     return result;
   }
 }

@@ -1,7 +1,8 @@
 import { BottomSheet, Button, Section, Typography, LongText } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
+
+import { useI18n } from '@/frontend/i18n';
 
 type AgentInstructionsSectionProps = {
   onBlur: () => void;
@@ -15,7 +16,7 @@ export function AgentInstructionsSection({
   onChangeText,
   value,
 }: AgentInstructionsSectionProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [isPresented, setIsPresented] = useState(false);
   const open = () => {
     Keyboard.dismiss();
@@ -64,7 +65,7 @@ function AgentInstructionsSheet({
 }: AgentInstructionsSectionProps & {
   onClosed: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [open, setOpen] = useState(true);
   const close = () => {
     Keyboard.dismiss();

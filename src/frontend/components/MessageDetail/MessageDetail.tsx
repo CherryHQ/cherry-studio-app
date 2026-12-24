@@ -6,15 +6,14 @@ import {
   hasMessagePartValue,
   MessagePart,
   type MessagePartSectionProps,
-  useToast,
   Glyph,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
-import * as Clipboard from 'expo-clipboard';
-import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
+import { useClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n } from '@/frontend/i18n';
 
 type MessageDetailSectionProps = Omit<MessagePartSectionProps, 'action'> & {
   copyText?: () => string;
@@ -27,7 +26,7 @@ export function MessageDetailSection({
   copyTestID,
   ...props
 }: MessageDetailSectionProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const copy = useCopyDetailText();
 
   return (
@@ -92,7 +91,7 @@ function MessageDetailCode({
   ...props
 }: Omit<MessageDetailTextProps, 'value' | 'variant'> & { value: string }) {
   const [fontSizeStep] = usePreference('ui.font_size_step');
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const copy = useCopyDetailText();
 
   return (
@@ -107,19 +106,16 @@ function MessageDetailCode({
 }
 
 export function useCopyDetailText() {
-  const { t } = useTranslation();
-  const { toast } = useToast();
+  const { t } = useI18n();
+  const copyToClipboard = useClipboard();
 
   return async (text: string | (() => string | Promise<string>)) => {
-    try {
-      const value = typeof text === 'function' ? await text() : text;
-      await Clipboard.setStringAsync(value);
-      haptics.success();
-      toast.show({ label: t('chat.tool.copied'), variant: 'success' });
-    } catch {
-      haptics.error();
-      toast.show({ label: t('chat.tool.copyFailed'), variant: 'danger' });
-    }
+    const result = await copyToClipboard(text, {
+      success: t('chat.tool.copied'),
+      failure: t('chat.tool.copyFailed'),
+    });
+    if (result.status === 'completed') haptics.success();
+    if (result.status === 'failed') haptics.error();
   };
 }
 

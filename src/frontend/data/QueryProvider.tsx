@@ -1,6 +1,8 @@
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type PropsWithChildren, useEffect, useState } from 'react';
-import { AppState, type AppStateStatus, Platform } from 'react-native';
+import { type AppStateStatus, Platform } from 'react-native';
+
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 
 export function createMobileQueryClient() {
   return new QueryClient({
@@ -25,7 +27,7 @@ export function QueryProvider({ children }: PropsWithChildren) {
       return;
     }
 
-    const subscription = AppState.addEventListener('change', onAppStateChange);
+    const subscription = observeAppLifecycle({ onChange: onAppStateChange });
 
     return () => {
       subscription.remove();

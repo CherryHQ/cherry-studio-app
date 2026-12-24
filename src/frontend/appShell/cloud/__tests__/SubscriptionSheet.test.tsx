@@ -29,7 +29,6 @@ import { storeMethods, storeMocks, storeState } from '../__fixtures__/storeBilli
 import { CloudSubscriptionRoute } from '../CloudSubscriptionRoute';
 import { CloudSubscriptionSheetHost } from '../CloudSubscriptionSheetHost';
 import type { CloudPlanSummary, CloudSubscriptionSummary } from '../cloudSubscriptionSummary';
-import { clearPersistedDomesticReturn } from '../domesticReturnTracker';
 import { resetStoreBillingRuntimeState } from '../storeBillingClient';
 import { SubscriptionSheet } from '../SubscriptionSheet';
 import * as subscriptionSheetStore from '../subscriptionSheetStore';
@@ -295,7 +294,6 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  clearPersistedDomesticReturn();
   mockCanGoBack.mockReturnValue(true);
 });
 
@@ -3686,16 +3684,17 @@ const wechatPurchase = CloudWechatPurchaseSchema.parse({
   offer_type: 'introductory',
   quote_version: 'wx-quote-1',
   agreement_url: 'https://cloud.example/legal/wechat-auto-renew',
-  status: 'pending',
-  trade_type: 'APP',
-  app_pay: {
-    appid: 'wx123',
-    partnerid: 'mch456',
-    prepayid: 'prepay789',
-    package: 'Sign=WXPay',
-    noncestr: 'nonce123',
-    timestamp: '1734150000',
-    sign: 'sign123',
+  status: 'awaiting_sign',
+  trade_type: 'APP_ENTRUST',
+  signed: false,
+  can_cancel: true,
+  can_refresh: true,
+  app_entrust: {
+    appid: 'wxb1a6c820ef28b26b',
+    pre_entrustweb_id: 'pre-entrust-1',
+    miniprogram_username: 'gh_1234567890ab',
+    miniprogram_path: 'pages/index/index?pre_entrustweb_id=pre-entrust-1',
+    miniprogram_type: 0,
   },
 });
 
@@ -3704,7 +3703,7 @@ function setupWechatHost({ withAlipay = false }: { withAlipay?: boolean } = {}) 
   const nativeWechatPay: jest.Mocked<NativeWechatPay> = {
     apiVersion: 1,
     isWechatInstalled: jest.fn().mockResolvedValue(true),
-    pay: jest.fn().mockResolvedValue({ status: 'ok' }),
+    launchMiniProgram: jest.fn().mockResolvedValue({ status: 'opened' }),
   };
   jest.mocked(getNativeWechatPay).mockReturnValue(nativeWechatPay);
   mockSnapshot = {
@@ -3781,46 +3780,15 @@ test('allows choosing between Alipay and WeChat Pay on Android APK and completes
   expect(root.findByProps({ testID: 'wechat-checkout-confirm' }).props.disabled).toBe(false);
 
   await act(async () => root.findByProps({ testID: 'wechat-checkout-confirm' }).props.onPress());
-  expect(nativeWechatPay.pay).toHaveBeenCalledWith({
-    appId: 'wx123',
-    partnerId: 'mch456',
-    prepayId: 'prepay789',
-    packageValue: 'Sign=WXPay',
-    nonceStr: 'nonce123',
-    timeStamp: '1734150000',
-    sign: 'sign123',
+  expect(nativeWechatPay.launchMiniProgram).toHaveBeenCalledWith({
+    appId: 'wxb1a6c820ef28b26b',
+    userName: 'gh_1234567890ab',
+    path: 'pages/index/index?pre_entrustweb_id=pre-entrust-1',
+    miniprogramType: 0,
   });
-  expect(checkWechatPurchase).toHaveBeenCalledWith('wx-purchase-1');
-  expect(mockShowToast).toHaveBeenCalledWith({
-    label: en['cloud.billing.purchaseSuccess'],
-    variant: 'success',
-  });
-});
-
-test('triggers server-side WeChat verification even when SDK returns cancelled', async () => {
-  const { checkWechatPurchase, nativeWechatPay } = setupWechatHost({ withAlipay: false });
-  jest.mocked(nativeWechatPay.pay).mockResolvedValueOnce({ status: 'cancelled' });
-  checkWechatPurchase.mockImplementationOnce(async () => {
-    mockSnapshot = {
-      ...mockSnapshot,
-      account: {
-        ...mockSnapshot.account!,
-        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
-      },
-    };
-    return { ...wechatPurchase, status: 'paid' };
-  });
-
-  const root = await renderHost();
-  acceptAgreement(root);
   await act(async () =>
-    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+    root.findByProps({ testID: 'wechat-checkout-check-status' }).props.onPress(),
   );
-  await act(async () =>
-    root.findAllByProps({ testID: 'wechat-checkout-consent' })[0].props.onPress(),
-  );
-  await act(async () => root.findByProps({ testID: 'wechat-checkout-confirm' }).props.onPress());
-
   expect(checkWechatPurchase).toHaveBeenCalledWith('wx-purchase-1');
   expect(mockShowToast).toHaveBeenCalledWith({
     label: en['cloud.billing.purchaseSuccess'],
@@ -3875,6 +3843,80 @@ test('preserves Alipay web pending_purchase_id resume when wechat_app and alipay
   expect(openSystemBrowserUrl).toHaveBeenCalledWith('https://cloud.example/resume-web');
 });
 
+test('resumes pending wechat_app entrust order and cancels before switching to alipay_app', async () => {
+  const entrust = {
+    appid: 'wxb1a6c820ef28b26b',
+    pre_entrustweb_id: 'pre-1',
+    miniprogram_username: 'gh_1234567890ab',
+    miniprogram_path: 'pages/index/index?pre_entrustweb_id=pre-1',
+    miniprogram_type: 0,
+  };
+  const entrustPurchase = CloudWechatPurchaseSchema.parse({
+    id: pendingOrderUuid,
+    plan_id: 'plus',
+    status: 'awaiting_sign',
+    trade_type: 'APP_ENTRUST',
+    signed: false,
+    can_cancel: true,
+    can_refresh: true,
+    app_entrust: entrust,
+  });
+  const launchMiniProgram = jest.fn().mockResolvedValue({ status: 'opened' as const });
+  const refreshWechatPurchase = jest.fn().mockResolvedValue(entrustPurchase);
+  const cancelWechatPurchase = jest
+    .fn()
+    .mockResolvedValue({ ...entrustPurchase, status: 'failed', ended: true });
+  const host = setupWechatHost({ withAlipay: true });
+  host.nativeWechatPay.launchMiniProgram = launchMiniProgram;
+  host.getWechatPurchase.mockResolvedValue({ ...entrustPurchase, app_entrust: undefined });
+  Object.assign(mockStore.cloud, { refreshWechatPurchase, cancelWechatPurchase });
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          purchase_available: false,
+          pending_purchase: { id: pendingOrderUuid, method: 'wechat_app' },
+        },
+      ],
+      entitlements: [],
+    },
+  };
+
+  const root = await renderHost();
+  const wechatOption = root.findByProps({ testID: 'subscription-payment-method-wechat_app' });
+  const alipayOption = root.findByProps({ testID: 'subscription-payment-method-alipay_app' });
+  expect(wechatOption.props.accessibilityState.selected).toBe(true);
+  expect(alipayOption.props.accessibilityState.selected).toBe(false);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    en['cloud.alipay.resumeOrder'],
+  );
+
+  // Resume on WeChat refreshes expired app_entrust and launches mini program
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(refreshWechatPurchase).toHaveBeenCalledWith(pendingOrderUuid);
+  expect(launchMiniProgram).toHaveBeenCalledWith({
+    appId: entrust.appid,
+    userName: entrust.miniprogram_username,
+    path: entrust.miniprogram_path,
+    miniprogramType: 0,
+  });
+
+  // Dismiss awaiting panel, switch to Alipay, and verify WeChat order is cancelled before getAlipayQuote
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-sheet' }).props.onClose());
+  act(() => root.findByProps({ testID: 'subscription-payment-method-alipay_app' }).props.onPress());
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(cancelWechatPurchase).toHaveBeenCalledWith(pendingOrderUuid);
+  expect(host.getAlipayQuote).toHaveBeenCalledWith('plus', expect.any(String));
+});
+
 test('omits payment switcher when only WeChat Pay is available', async () => {
   const { getWechatQuote } = setupWechatHost({ withAlipay: false });
   const root = await renderHost();
@@ -3893,7 +3935,7 @@ test('suppresses WeChat Pay on Google Play even if the server lists wechat_app',
   jest.mocked(getNativeWechatPay).mockReturnValue({
     apiVersion: 1,
     isWechatInstalled: jest.fn(),
-    pay: jest.fn(),
+    launchMiniProgram: jest.fn(),
   });
   mockSnapshot = {
     ...mockSnapshot,

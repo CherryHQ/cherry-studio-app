@@ -11,13 +11,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { useFoldRegionLayout, useWindowClass } from '@/frontend/appShell/layout';
 import { useFirstUseAdmission } from '@/frontend/appShell/navigation';
 import { useOptionalBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks/usePreference';
+import { useI18n } from '@/frontend/i18n';
 import {
   parseMiniAppDockTabId,
   type NavigationDockPinId,
@@ -70,7 +70,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   const windowClass = useWindowClass();
   const fold = useFoldRegionLayout('window')?.fold ?? null;
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   const pinnedTabs = useMemo(() => normalizePinnedTabs(rawPinnedTabs), [rawPinnedTabs]);
   const activeDestination = useMemo(() => resolveNavDestination(pathname), [pathname]);

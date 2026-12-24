@@ -4,9 +4,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DesktopPairingProvider, useDesktopPairingInput } from '@/frontend/appShell/devicePairing';
 import { BackendProvider } from '@/frontend/data';
+import { DataApiProvider } from '@/frontend/data/DataApiProvider';
 import type { Backend, DesktopPairingProgress } from '@/shared/contracts';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import type { PairDesktopConnectionDto } from '@/shared/data/api/schemas/desktopConnections';
+import type { ApiClient } from '@/shared/data/api/types';
 import type { DesktopConnection } from '@/shared/data/types/desktopConnection';
 
 import { pairingCancelDestination } from '../pairingCancelDestination';
@@ -77,9 +79,21 @@ describe('desktop pairing workflow', () => {
   let resolve: (connection: DesktopConnection) => void;
   let reject: (error: Error) => void;
   let pair: jest.Mock;
+  let changed: (paths: readonly string[]) => void;
+  const dataApi: ApiClient = {
+    delete: jest.fn(),
+    get: jest.fn(),
+    patch: jest.fn(),
+    post: jest.fn(),
+    put: jest.fn(),
+    subscribeChanges: (listener) => {
+      changed = listener;
+      return () => {};
+    },
+  };
 
   beforeEach(() => {
-    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
     pair = jest.fn((_input, abortSignal, onProgress) => {
       signal = abortSignal;
       report = onProgress;
@@ -98,7 +112,9 @@ describe('desktop pairing workflow', () => {
       renderer = create(
         <QueryClientProvider client={client}>
           <BackendProvider backend={{ desktopConnections: { pair } } as unknown as Backend}>
-            <Harness value={value} />
+            <DataApiProvider dataApi={dataApi}>
+              <Harness value={value} />
+            </DataApiProvider>
           </BackendProvider>
         </QueryClientProvider>,
       );
@@ -116,6 +132,10 @@ describe('desktop pairing workflow', () => {
     expect(latest.connection).toBeUndefined();
     await act(async () => resolve(connection));
     expect(latest.connection).toEqual(connection);
+    expect(client.getQueryState(['/desktop-connections'])?.isInvalidated).toBe(false);
+    await act(async () =>
+      changed(['/desktop-connections', `/desktop-connections/${connection.id}`]),
+    );
     expect(client.getQueryState(['/desktop-connections'])?.isInvalidated).toBe(true);
   });
 

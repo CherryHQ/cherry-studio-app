@@ -1,11 +1,11 @@
 import { Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { DiagnosticAiReport } from '@/shared/contracts/diagnosticSession';
 
 export function DiagnosticAiResult({ report }: { report: DiagnosticAiReport }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
 
   return (
     <ContentStack gap="section">

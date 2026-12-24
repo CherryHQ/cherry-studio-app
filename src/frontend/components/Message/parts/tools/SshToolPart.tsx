@@ -1,7 +1,7 @@
 import { MessagePart } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { sshErrorLabel } from '@/frontend/hooks/ssh';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import { SshError, SshErrorCodeSchema } from '@/shared/data/types/ssh';
 import { formatCommandPreview, readCommandInput } from '@/shared/utils/commandTool';
 
@@ -13,7 +13,7 @@ import { isRecord, type ToolPartDetailProps } from './toolPartState';
 /** Uses the shared summary row and detail sheet, while preserving literal shell input/output. */
 export function SshToolPart(detailProps: ToolPartDetailProps) {
   const { part } = detailProps;
-  const { t } = useTranslation();
+  const { t } = useI18n();
   if (part.state !== 'output-available' || !isRecord(part.output))
     return <GenericToolPart {...detailProps} />;
   const output = part.output;
@@ -54,7 +54,7 @@ export function SshToolPart(detailProps: ToolPartDetailProps) {
   );
 }
 
-function formatSshOutput(output: unknown, t: ReturnType<typeof useTranslation>['t']) {
+function formatSshOutput(output: unknown, t: Translate) {
   if (!isRecord(output)) return '';
   const error = SshErrorCodeSchema.safeParse(output.error);
   return [

@@ -1,8 +1,8 @@
 import { InteractionCard, ContentState, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import {
@@ -50,7 +50,7 @@ export function LocalApprovalDock({
   pendingCount = 0,
   subtitle,
 }: LocalApprovalDockProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [lastApproval, setLastApproval] = useState<PendingToolApproval | undefined>(approval);
   const [response, setResponse] = useState({
     approvalId: approval?.approvalId,

@@ -1,8 +1,8 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 import type {
   WebSearchCapability,
   WebSearchProviderId,
@@ -14,7 +14,7 @@ export function useWebSearchProviderCheck(
   providerId: WebSearchProviderId,
   capability: WebSearchCapability,
 ) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const { alert } = useAlert();
   const webSearch = useBackendModule('webSearch');

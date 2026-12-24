@@ -2,6 +2,7 @@ import { objectValues, REASONING_EFFORT } from '@cherrystudio/provider-registry'
 import { deriveThinkingOptions, nearestThinkingOption } from '@cherrystudio/universal/ai/reasoning';
 import type { ReasoningEffortOption } from '@cherrystudio/universal/types/aiSdk';
 
+import type { TextKey } from '@/frontend/i18n';
 import type { Model } from '@/shared/data/types/model';
 
 export const CHAT_INPUT_DEFAULT_REASONING_EFFORT = 'default';
@@ -9,7 +10,7 @@ export const CHAT_INPUT_DEFAULT_REASONING_EFFORT = 'default';
 export type ChatInputReasoningEffort = ReasoningEffortOption;
 
 type ChatInputReasoningEffortOption = {
-  labelKey: string;
+  labelKey: TextKey;
   value: ChatInputReasoningEffort;
 };
 

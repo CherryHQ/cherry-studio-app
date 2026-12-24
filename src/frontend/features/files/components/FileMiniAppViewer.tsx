@@ -1,11 +1,4 @@
-import {
-  Badge,
-  Button,
-  ContentState,
-  Section,
-  Typography,
-  useToast,
-} from '@cherrystudio/ui/components';
+import { Badge, Button, ContentState, Section, Typography } from '@cherrystudio/ui/components';
 import {
   ContentStack,
   Inline,
@@ -14,40 +7,31 @@ import {
   StateRegion,
 } from '@cherrystudio/ui/layout';
 import { useQuery as useTanStackQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   formatMiniAppPermissionLabel,
   MiniAppIcon,
   MiniAppInstallSheet,
-  type MiniAppInstallConfirmOptions,
 } from '@/frontend/components/MiniApp';
-import { useBackendModule } from '@/frontend/data';
-import { useMiniApp } from '@/frontend/hooks/miniApps';
+import { useMiniApp, useMiniAppInstaller } from '@/frontend/hooks/miniApps';
+import { useI18n } from '@/frontend/i18n';
 import { evaluateMiniAppUpdateEligibility, resolveLocalizedText } from '@/shared/miniApp';
 
 import type { FileViewerSource } from '../fileViewerSource';
 import { FileViewerHeader } from './FileViewerHeader';
 
 export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
-  const router = useRouter();
-  const { toast } = useToast();
-  const miniApps = useBackendModule('miniApps');
+  const { t, locale } = useI18n();
+  const installer = useMiniAppInstaller(t);
 
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [installing, setInstalling] = useState(false);
-  const [installError, setInstallError] = useState<string | null>(null);
-
-  const previewQuery = useTanStackQuery({
-    queryKey: ['mini-apps', 'file-preview', file.entry.id, file.uri],
-    queryFn: () => miniApps.previewFromFile({ uri: file.uri, filename: file.entry.filename }),
-    networkMode: 'always',
-    retry: false,
-  });
+  const { installing } = installer;
+  const source = {
+    kind: 'file',
+    uri: file.uri,
+    filename: file.entry.filename,
+    fileEntryId: file.kind === 'managed' ? file.entry.id : undefined,
+  } as const;
+  const previewQuery = useTanStackQuery(installer.filePreviewOptions(source, file.entry.id));
 
   const preview = previewQuery.data ?? null;
   const installedQuery = useMiniApp(preview?.manifest.id);
@@ -63,63 +47,10 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
     ? resolveLocalizedText(preview.manifest.name, locale) || preview.manifest.id
     : '';
 
-  const handleConfirm = async (options: MiniAppInstallConfirmOptions) => {
-    setInstalling(true);
-    setInstallError(null);
-    try {
-      const installedApp = await miniApps.installFromFile(
-        {
-          uri: file.uri,
-          filename: file.entry.filename,
-          fileEntryId: file.kind === 'managed' ? file.entry.id : undefined,
-        },
-        {
-          reviewed: options.reviewed,
-          grantedOptionalPermissions: options.grantedOptionalPermissions,
-          clearExistingData: options.clearExistingData,
-        },
-      );
-      setSheetOpen(false);
-      toast.show({ label: t('miniApps.install.success'), variant: 'success' });
-      if (options.openAfterInstall) {
-        router.push({ pathname: '/mini-apps/[appId]', params: { appId: installedApp.id } });
-      }
-    } catch (error) {
-      setInstallError(error instanceof Error ? error.message : t('miniApps.error.installFailed'));
-    } finally {
-      setInstalling(false);
-    }
+  const handleOneTapUpdate = () => installed && installer.update(source, installed.id);
+  const showPreview = () => {
+    if (preview) void installer.inspect(source, { preview });
   };
-
-  const handleOneTapUpdate = async () => {
-    if (!preview || !installed) return;
-    setInstalling(true);
-    setInstallError(null);
-    try {
-      const updated = await miniApps.installFromFile(
-        {
-          uri: file.uri,
-          filename: file.entry.filename,
-          fileEntryId: file.kind === 'managed' ? file.entry.id : undefined,
-        },
-        {
-          reviewed: { updateAppId: installed.id },
-        },
-      );
-      toast.show({
-        label: t('miniApps.install.updated', { version: updated.manifest.version }),
-        variant: 'success',
-      });
-    } catch (error) {
-      toast.show({
-        label: error instanceof Error ? error.message : t('miniApps.error.installFailed'),
-        variant: 'danger',
-      });
-    } finally {
-      setInstalling(false);
-    }
-  };
-
   return (
     <>
       <FileViewerHeader file={file} />
@@ -164,15 +95,10 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
 
             {isAlreadyApplied && installed ? (
               <Inline gap="compact" wrap>
-                <Button
-                  onPress={() =>
-                    router.push({ pathname: '/mini-apps/[appId]', params: { appId: installed.id } })
-                  }
-                  size="lg"
-                >
+                <Button onPress={() => installer.openRunner(installed.id)} size="lg">
                   {t('miniApps.detail.open')}
                 </Button>
-                <Button onPress={() => setSheetOpen(true)} size="lg" variant="secondary">
+                <Button onPress={showPreview} size="lg" variant="secondary">
                   {t('miniApps.install.inspect')}
                 </Button>
               </Inline>
@@ -186,17 +112,12 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
                 >
                   {t('miniApps.install.oneTapUpdate')}
                 </Button>
-                <Button
-                  disabled={installing}
-                  onPress={() => setSheetOpen(true)}
-                  size="lg"
-                  variant="secondary"
-                >
+                <Button disabled={installing} onPress={showPreview} size="lg" variant="secondary">
                   {t('miniApps.install.inspect')}
                 </Button>
               </Inline>
             ) : (
-              <Button onPress={() => setSheetOpen(true)} size="lg">
+              <Button onPress={showPreview} size="lg">
                 {preview.existing
                   ? t('miniApps.install.reviewUpdate')
                   : t('miniApps.install.previewAndInstall')}
@@ -220,14 +141,7 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
         )}
       </PageContainer>
 
-      <MiniAppInstallSheet
-        error={installError}
-        installing={installing}
-        onClose={() => setSheetOpen(false)}
-        onConfirm={(opts) => void handleConfirm(opts)}
-        open={sheetOpen && preview !== null}
-        preview={preview}
-      />
+      <MiniAppInstallSheet {...installer.sheetProps} />
     </>
   );
 }

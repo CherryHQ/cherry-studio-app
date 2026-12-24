@@ -1,6 +1,7 @@
 import { Picker, SearchField, type SearchFieldProps } from '@cherrystudio/ui/components';
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useI18n } from '@/frontend/i18n';
 
 import type { SearchRowProps } from './InlineSearch.types';
 
@@ -25,7 +26,7 @@ export function SearchRow({
   value,
   variant = 'surface',
 }: SearchRowProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const resolvedPlaceholder = placeholder ?? t('navigation.search');
   const lastValueRef = useRef(value);
   useLayoutEffect(() => {

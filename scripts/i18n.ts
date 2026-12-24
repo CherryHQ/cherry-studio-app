@@ -1,10 +1,13 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import { format } from 'oxfmt';
+
 import { APP_LANGUAGES, DEFAULT_APP_LANGUAGE } from '../src/shared/utils/languages';
 import {
   checkCatalog,
   checkSourceKeys,
+  interpolationTypes,
   readCatalog,
   sortCatalog,
   synchronizeCatalog,
@@ -29,7 +32,7 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
-function main() {
+async function main() {
   const [command, ...targets] = process.argv.slice(2);
   if ((command !== 'check' && command !== 'sync') || (command === 'sync' && targets.length))
     throw new Error('Usage: tsx scripts/i18n.ts check [files...] | sync');
@@ -52,6 +55,19 @@ function main() {
     }),
   );
   const base = catalogs.get(baseFilename)!;
+
+  if (!targets.length) {
+    const file = path.join(CATALOG_DIRECTORY, '..', 'interpolations.generated.ts');
+    const result = await format(file, interpolationTypes(base), {
+      singleQuote: true,
+      printWidth: 100,
+    });
+    if (result.errors.length) throw new Error(result.errors[0].message);
+    if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== result.code) {
+      if (command === 'check') throw new Error('Translation types are stale. Run pnpm i18n:sync');
+      fs.writeFileSync(file, result.code);
+    }
+  }
 
   if (command === 'sync') {
     for (const { value: locale } of APP_LANGUAGES) {
@@ -98,4 +114,4 @@ function main() {
   );
 }
 
-main();
+void main();

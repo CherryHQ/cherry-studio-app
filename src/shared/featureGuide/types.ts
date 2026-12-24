@@ -15,8 +15,8 @@ export type GuideScopeId = 'chat' | 'sidebar' | 'settings';
 export type GuideStepDefinition = {
   id: string;
   targetId: GuideTargetId;
-  titleKey: string;
-  bodyKey: string;
+  titleKey: `featureGuide.${string}.title`;
+  bodyKey: `featureGuide.${string}.body`;
   shape?: GuideShape;
   padding?: number;
   placement?: GuidePlacement;

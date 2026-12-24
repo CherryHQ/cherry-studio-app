@@ -19,15 +19,15 @@ import {
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { CardContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
-import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { FormPage } from '@/frontend/appShell/layout';
 import { chatHref } from '@/frontend/appShell/navigation/chat/chatRoute';
 import { AgentAvatar, ProviderBrandAvatar } from '@/frontend/components/Avatar';
+import { readClipboard } from '@/frontend/hooks/useClipboard';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import {
   CONVERSATION_SOURCES,
   ConversationImportError,
@@ -64,7 +64,7 @@ const ERROR_KEYS = {
   'share-link': 'settings.data.deepseek.error.shareLink',
   'expired-link': 'settings.data.deepseek.error.expiredLink',
   download: 'settings.data.deepseek.error.download',
-} as const satisfies Record<ConversationImportErrorCode, string>;
+} as const satisfies Record<ConversationImportErrorCode, TextKey>;
 
 function inspectLink(raw: string): LinkInspection {
   if (!raw.trim()) return { status: 'empty' };
@@ -82,7 +82,7 @@ function inspectLink(raw: string): LinkInspection {
 function errorMessageKey(
   code: ConversationImportErrorCode,
   reasonCode?: ConversationImportError['reasonCode'],
-): string {
+): TextKey {
   if (code === 'download' && reasonCode === 'rate-limited') {
     return 'settings.data.deepseek.error.rateLimited';
   }
@@ -124,28 +124,27 @@ function ImportSummary({
   summary: Readonly<ConversationImportSummary>;
   preview?: boolean;
 }) {
-  const { t, i18n } = useTranslation();
-  const format = (n: number) => n.toLocaleString(i18n.language);
+  const { t, format } = useI18n();
   return (
     <ContentStack gap="tight" align="center">
       {preview ? (
         <Typography.Body emphasis="strong">
           {t('settings.data.conversationImport.selected', {
             source: CONVERSATION_SOURCES[summary.source],
-            files: format(summary.files),
+            files: format.number(summary.files),
           })}
         </Typography.Body>
       ) : null}
       <Typography.Compact align="center" format="numeric">
         {t('settings.data.conversationImport.successDetail', {
-          sessions: format(summary.sessions),
-          messages: format(summary.messages),
+          sessions: format.number(summary.sessions),
+          messages: format.number(summary.messages),
         })}
       </Typography.Compact>
       {(Object.keys(warningKeys) as (keyof typeof warningKeys)[]).map((key) =>
         summary[key] > 0 ? (
           <Typography.Caption key={key} align="center" tone="warning">
-            {t(warningKeys[key], { number: format(summary[key]) })}
+            {t(warningKeys[key], { number: format.number(summary[key]) })}
           </Typography.Caption>
         ) : null,
       )}
@@ -158,7 +157,7 @@ export function ConversationImportScreen({
 }: {
   source: ConversationSource;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, format } = useI18n();
   const router = useRouter();
   const action = useConversationImport(initialSource);
   const { source, progress, preview, outcome, busy, disabled, fromFiles } = action;
@@ -183,7 +182,7 @@ export function ConversationImportScreen({
   const handlePasteLink = () => {
     if (disabled) return;
     haptics.selection();
-    void Clipboard.getStringAsync()
+    void readClipboard()
       .then((text) => applyUrlChange(detectDeepseekExportUrlCandidate(text) ?? text.trim()))
       .catch(() => undefined);
   };
@@ -201,21 +200,22 @@ export function ConversationImportScreen({
         ? 'warning'
         : 'success'
       : 'primary';
-  const format = (n: number) => n.toLocaleString(i18n.language);
+  const stepPercent =
+    progress?.total && (progress.phase === 'downloading' || progress.phase === 'reading')
+      ? format.percent(Math.min(100, Math.floor((progress.completed / progress.total) * 100)) / 100)
+      : undefined;
   const ringLabel = result
     ? t('settings.data.conversationImport.success', { source: name })
     : error
       ? t('settings.data.conversationImport.failed')
       : progress?.phase === 'downloading'
-        ? progress.total
-          ? t('settings.data.deepseek.downloadingProgress', {
-              percent: format(Math.floor((100 * progress.completed) / progress.total)),
-            })
+        ? stepPercent
+          ? t('settings.data.deepseek.downloadingProgress', { percent: stepPercent })
           : t('settings.data.deepseek.downloading')
         : progress?.phase === 'importing'
           ? t('settings.data.conversationImport.progress', {
-              completed: format(progress.completed),
-              total: format(progress.total),
+              completed: format.number(progress.completed),
+              total: format.number(progress.total),
             })
           : progress?.phase === 'checking'
             ? t('settings.data.conversationImport.check')
@@ -287,7 +287,7 @@ export function ConversationImportScreen({
             >
               {preview
                 ? t('settings.data.conversationImport.confirm', {
-                    sessions: format(preview.sessions),
+                    sessions: format.number(preview.sessions),
                   })
                 : error
                   ? t('settings.data.conversationImport.action.retry')
@@ -426,7 +426,9 @@ export function ConversationImportScreen({
                   ) : ringTone === 'error' ? (
                     <Glyph icon={CircleAlertIcon} size="preview" tone="error" />
                   ) : activePercent !== null ? (
-                    <Typography.SectionTitle format="numeric">{`${activePercent}%`}</Typography.SectionTitle>
+                    <Typography.SectionTitle format="numeric">
+                      {format.percent(activePercent / 100)}
+                    </Typography.SectionTitle>
                   ) : null}
                 </RingChart>
                 <ContentStack align="center" gap="tight">
@@ -440,6 +442,7 @@ export function ConversationImportScreen({
               <ImportSteps
                 fromFiles={fromFiles}
                 progress={progress}
+                stepPercent={stepPercent}
                 failed={!!error}
                 completed={result?.sessions}
               />

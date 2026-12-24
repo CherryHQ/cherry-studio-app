@@ -1,7 +1,7 @@
 # WeChat Pay
 
-This local Android-only Expo module wraps Tencent's official WeChat OpenSDK (`com.tencent.mm.opensdk:wechat-sdk-android`) to check whether WeChat is installed and launch native WeChat Pay (`PayReq`) using server-signed order parameters.
+This local Android-only Expo module wraps Tencent's official WeChat OpenSDK (`com.tencent.mm.opensdk:wechat-sdk-android`) to check whether WeChat is installed and launch WeChat Mini Program pure entrust (`WXLaunchMiniProgram.Req`) using server-issued signing parameters.
 
-Cloud owns quote pricing, order creation, parameter signing, payment verification, and subscription entitlements. A client-side SDK `ok` result only signals that the app should confirm the order status with Cloud; it never grants access by itself.
+Cloud owns quote pricing, order creation, entrust signing parameters, verification, and subscription entitlements. The module resolves immediately after launching WeChat and never relies on `WXLaunchMiniProgram.Resp` to determine signing or payment outcome.
 
-The module emits no logs or telemetry containing `appId`, `partnerId`, `prepayId`, `nonceStr`, `sign`, or other payment secrets.
+The module emits no logs or telemetry containing `appId`, `pre_entrustweb_id`, `miniprogram_path`, or other signing secrets.

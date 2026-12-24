@@ -1,7 +1,6 @@
 import { Button, ContentState, EmptyIllustration } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import type { AgentRef } from '@/frontend/appShell/conversation';
@@ -12,6 +11,7 @@ import {
   ModelPickerList,
   ModelPickerSheet,
 } from '@/frontend/components/ModelPicker';
+import { useI18n } from '@/frontend/i18n';
 import type { RemoteModelOption, RemoteModelSelection } from '@/shared/contracts/remoteAgent';
 
 const FOLLOW_DEFAULT_KEY = 'default';
@@ -37,7 +37,7 @@ export function RemoteModelPicker({
   onSelect(model?: RemoteModelOption): void;
   onClose(): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const [search, setSearch] = useState('');
   const [replacement, setReplacement] = useState<RemoteModelOption>();
   const query = useDeferredValue(search.trim());

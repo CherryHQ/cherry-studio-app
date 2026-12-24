@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
-import { AppState } from 'react-native';
 
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { BackgroundTaskLink } from '@/shared/backgroundActivity/taskLink';
 
 import { registerVisibleBackgroundTask } from '../foregroundActivityAttention';
@@ -28,10 +28,9 @@ export function useVisibleBackgroundTask(task: BackgroundTaskLink | undefined, e
       let release: (() => void) | undefined;
       const sync = () => {
         release?.();
-        release =
-          AppState.currentState === 'active' ? registerVisibleBackgroundTask(target) : undefined;
+        release = getAppState() === 'active' ? registerVisibleBackgroundTask(target) : undefined;
       };
-      const appState = AppState.addEventListener('change', sync);
+      const appState = observeAppLifecycle({ onChange: sync });
       sync();
       return () => {
         release?.();

@@ -347,6 +347,7 @@ describe('saved provider configuration writes each change', () => {
   it('locks the fields during an account sign-in without holding the screen', () => {
     mockCanSignIn = true;
     act(() => renderer.update(<Probe />));
+    expect(configuration.value?.account).not.toHaveProperty('onKeysChanged');
     act(() => configuration.value?.account?.onBusyChange(true));
     expect(configuration.value?.isBusy).toBe(true);
     expect(configuration.isSaving).toBe(false);

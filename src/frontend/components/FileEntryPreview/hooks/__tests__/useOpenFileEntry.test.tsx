@@ -21,7 +21,10 @@ jest.mock('@/frontend/appShell/pane/state', () => ({
   useLibraryMasterDetail: () => mockMasterDetail,
 }));
 
+jest.mock('@/frontend/data', () => ({ useApiClient: () => ({}), useBackendModule: () => ({}) }));
 jest.mock('@/frontend/appShell/fileExport', () => ({
+  useSaveImagesToPhotos: () => jest.fn(),
+  useExportWatermarkStyle: () => 'cherry',
   prepareSharedFile: (...args: unknown[]) => mockPrepareSharedFile(...args),
   useExportWatermark: () => () => ({ kind: 'cherry', signature: { brandName: 'Cherry Studio' } }),
 }));

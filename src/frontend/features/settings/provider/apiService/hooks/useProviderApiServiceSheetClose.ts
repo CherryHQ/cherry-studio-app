@@ -1,8 +1,9 @@
 import { useAlert } from '@cherrystudio/ui/components';
 import { useNavigation, usePreventRemove, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
+
+import { useI18n } from '@/frontend/i18n';
 
 /** Confirms before leaving an edit screen that still holds uncommitted input. */
 export function useProviderApiServiceSheetClose({
@@ -16,7 +17,7 @@ export function useProviderApiServiceSheetClose({
 }) {
   const navigation = useNavigation();
   const router = useRouter();
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   // Once leaving is confirmed, later input or saving state must not block it again.
   const [isCloseConfirmed, setIsCloseConfirmed] = useState(false);

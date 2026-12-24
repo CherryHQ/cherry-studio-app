@@ -11,12 +11,12 @@ import {
 import { ContentStack, Inline, CardContainer, ActionRow } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
+import { useI18n } from '@/frontend/i18n';
 import {
   DEFAULT_WEBDAV_BACKUP_PATH,
   normalizeCloudBackupServerUrl,
@@ -43,7 +43,7 @@ function formRevisionKey(summary: WebDavBackupConfigSummary | null): string {
 }
 
 export function WebDavBackupScreen() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { backup } = useBackupState();
 
   const settingsQuery = useQuery({
@@ -85,7 +85,7 @@ export function WebDavBackupScreen() {
 }
 
 function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | null }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const report = useBackupErrorReporter();

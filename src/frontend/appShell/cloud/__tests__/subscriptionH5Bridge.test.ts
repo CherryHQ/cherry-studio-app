@@ -1,5 +1,6 @@
 import { createInstance } from 'i18next';
 
+import { formatForLocale } from '@/frontend/i18n/format';
 import en from '@/frontend/i18n/locales/en-us.json';
 
 import type { CloudSubscriptionSummary } from '../cloudSubscriptionSummary';
@@ -225,6 +226,37 @@ describe('subscriptionH5Bridge', () => {
     ).toBe('subscribe');
   });
 
+  test('keeps plan.canPurchase true when switching away from a cancellable pending order', () => {
+    const plusPlan = {
+      id: 'plus',
+      display_name: 'Cherry Plus',
+      is_free: false,
+      purchase_available: false,
+    };
+    const state = buildSubscriptionH5State({
+      summary: {
+        isEligible: true,
+        isSubscribed: false,
+        availablePaidPlans: [plusPlan],
+        featuredAvailablePlan: plusPlan,
+        planAllowanceGroups: [],
+      } as unknown as CloudSubscriptionSummary,
+      actionProps: {
+        hasSwitchablePendingOrder: true,
+        onPrimaryAction: jest.fn(),
+      },
+      selectedPlan: plusPlan,
+      request: null,
+      language: 'zh-CN',
+      t: ((key: string) => key) as never,
+      theme: 'light',
+      platform: 'android',
+      safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+      isSignedIn: true,
+    });
+    expect(state.plans[0]?.canPurchase).toBe(true);
+  });
+
   test('builds state snapshot with store pricing override and escapes dispatch script safely', () => {
     const plusPlan = {
       id: 'plus',
@@ -267,6 +299,7 @@ describe('subscriptionH5Bridge', () => {
         onRestore: jest.fn(),
       },
       language: 'en-US',
+      format: formatForLocale('en-US'),
       t: i18n.t,
       theme: 'dark',
       platform: 'ios',
@@ -349,6 +382,7 @@ describe('subscriptionH5Bridge', () => {
         onPrimaryAction: jest.fn(),
       },
       language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
       t: i18n.t,
       theme: 'light',
       platform: 'android',
@@ -389,6 +423,7 @@ describe('subscriptionH5Bridge', () => {
         onPrimaryAction: jest.fn(),
       },
       language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
       t: i18n.t,
       theme: 'light',
       platform: 'ios',

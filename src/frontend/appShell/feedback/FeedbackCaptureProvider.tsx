@@ -12,11 +12,11 @@ import {
   type PropsWithChildren,
   type RefObject,
 } from 'react';
-import { AppState } from 'react-native';
 
 import { DiagnosisSheet } from '@/frontend/appShell/diagnosis';
 import { usePrivacyConsentPending } from '@/frontend/appShell/privacy';
 import { usePreference } from '@/frontend/data/hooks';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { DiagnosticFeedbackContext } from '@/shared/contracts/diagnostics';
 import type { DiagnosticFeedbackSummary } from '@/shared/contracts/diagnosticSession';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -122,7 +122,7 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
       if (
         handoff.current ||
         (openDiagnosis ? current.diagnosisOpen : current.pathname === FEEDBACK_ROUTE) ||
-        AppState.currentState !== 'active' ||
+        getAppState() !== 'active' ||
         !current.canNavigate()
       )
         return;
@@ -145,7 +145,7 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
           !ready ||
           controller.signal.aborted ||
           pending.routeGeneration !== latest.current.generation ||
-          AppState.currentState !== 'active'
+          getAppState() !== 'active'
         )
           return;
         clearScreenshot();
@@ -177,8 +177,8 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
   );
 
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') handoff.current?.controller?.abort();
+    const subscription = observeAppLifecycle({
+      onInactive: () => handoff.current?.controller?.abort(),
     });
     return () => subscription.remove();
   }, []);

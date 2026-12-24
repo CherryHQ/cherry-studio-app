@@ -1,7 +1,7 @@
 import { Button, Dialog, Typography } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import type { SshHostProbe } from '@/shared/contracts/ssh';
 import type { SshProfile } from '@/shared/data/types/ssh';
 
@@ -16,7 +16,7 @@ export function SshHostTrustDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const changed = Boolean(profile.fingerprint && profile.fingerprint !== probe.fingerprint);
   return (
     <Dialog
@@ -32,10 +32,12 @@ export function SshHostTrustDialog({
           format="code"
         >{`${profile.username}@${profile.host}:${profile.port}`}</Typography.Compact>
         <Typography.Compact tone={changed ? 'destructive' : 'default'}>
-          {t(changed ? 'ssh.hostKey.warning' : 'ssh.trustDescription', {
-            target: `${profile.host}:${profile.port}`,
-            fingerprint: probe.fingerprint,
-          })}
+          {changed
+            ? t('ssh.hostKey.warning')
+            : t('ssh.trustDescription', {
+                target: `${profile.host}:${profile.port}`,
+                fingerprint: probe.fingerprint,
+              })}
         </Typography.Compact>
         {changed ? (
           <Inline align="stretch" gap="group">

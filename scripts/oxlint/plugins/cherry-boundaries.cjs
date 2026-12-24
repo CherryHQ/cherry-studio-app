@@ -547,6 +547,22 @@ module.exports = {
       },
       create: directHttpVisitors,
     },
+    'no-manual-catalog-refresh': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        return {
+          MemberExpression(node) {
+            if (['invalidateQueries', 'refetchQueries'].includes(propertyName(node))) {
+              context.report({
+                node,
+                message:
+                  'Use the committed catalog change notification. Refresh queries in the data layer.',
+              });
+            }
+          },
+        };
+      },
+    },
     'data-service-access': {
       meta: { type: 'problem', schema: [] },
       create: dataServiceAccess,

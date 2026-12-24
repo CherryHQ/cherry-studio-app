@@ -1,5 +1,7 @@
 import type { NavigationDockItem } from '@cherrystudio/ui/components';
 
+import type { Translate } from '@/frontend/i18n';
+
 import { getNavTitleKey, type NavTabId } from './dockTabs';
 import { NavIcon } from './NavIcon';
 
@@ -10,7 +12,7 @@ export type DockItemMeta = {
 
 export function createDockItem(
   id: NavTabId,
-  t: (key: string) => string,
+  t: Translate,
   state?: NavigationDockItem<NavTabId>['state'],
   meta?: DockItemMeta,
 ): NavigationDockItem<NavTabId> {

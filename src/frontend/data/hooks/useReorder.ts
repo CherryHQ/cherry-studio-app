@@ -2,7 +2,9 @@ import { type QueryFilters, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useApiClient } from '../DataApiProvider';
+import { waitForCatalogChanges } from '../providers/catalogChanges';
 import {
+  dataApiCollectionFilters,
   type QuerySnapshot,
   restoreQuerySnapshot,
   updateQueriesOptimistically,
@@ -17,10 +19,18 @@ export type ReorderResource = '/agents' | '/models' | '/providers';
 
 export type UseReorderOptions<TItem> = {
   getId: (item: TItem) => string;
-  invalidateFilters?: readonly QueryFilters[];
   onError?: (error: unknown) => void;
-  queryFilters: readonly QueryFilters[];
-  resource: ReorderResource;
+} & (
+  | { resource: '/agents'; queryFilters: readonly QueryFilters[] }
+  | { resource: '/providers' | '/models'; queryFilters?: never }
+);
+
+const catalogFilters = {
+  '/models': [dataApiCollectionFilters('/models')],
+  '/providers': [
+    dataApiCollectionFilters('/providers'),
+    dataApiCollectionFilters('/providers/page'),
+  ],
 };
 
 /**
@@ -28,13 +38,7 @@ export type UseReorderOptions<TItem> = {
  * Emits minimal anchor moves, updates every matching
  * TanStack Query cache immediately, serializes queued drags, and rolls back on failure.
  */
-export function useReorder<TItem>({
-  getId,
-  invalidateFilters,
-  onError,
-  queryFilters,
-  resource,
-}: UseReorderOptions<TItem>) {
+export function useReorder<TItem>(options: UseReorderOptions<TItem>) {
   const dataApi = useApiClient();
   const queryClient = useQueryClient();
   const [inFlightCount, setInFlightCount] = useState(0);
@@ -51,10 +55,10 @@ export function useReorder<TItem>({
     };
   }, []);
 
-  const optionsRef = useRef({ getId, invalidateFilters, onError, queryFilters, resource });
+  const optionsRef = useRef(options);
   useLayoutEffect(() => {
-    optionsRef.current = { getId, invalidateFilters, onError, queryFilters, resource };
-  }, [getId, invalidateFilters, onError, queryFilters, resource]);
+    optionsRef.current = options;
+  }, [options]);
 
   const runInvalidations = useCallback(
     async (filters: readonly QueryFilters[]) => {
@@ -88,8 +92,10 @@ export function useReorder<TItem>({
         setInFlightCount((count) => count + 1);
       }
 
-      const filtersToUpdate = currentOptions.queryFilters;
-      const filtersToInvalidate = currentOptions.invalidateFilters ?? currentOptions.queryFilters;
+      const filtersToUpdate =
+        currentOptions.resource === '/agents'
+          ? currentOptions.queryFilters
+          : catalogFilters[currentOptions.resource];
       const applyOrder = (current: unknown) =>
         applySublistOrderToCacheData<TItem>(current, orderedIds, currentOptions.getId);
 
@@ -130,16 +136,18 @@ export function useReorder<TItem>({
             const id = encodeURIComponent(move.id);
             const path =
               currentOptions.resource === '/models'
-                ? `/model-orders/${id}`
-                : `${currentOptions.resource}/${id}/order`;
-            await dataApi.patch(path as never, { body: move.anchor as never });
+                ? (`/model-orders/${id}` as const)
+                : (`${currentOptions.resource}/${id}/order` as const);
+            await dataApi.patch(path, { body: move.anchor });
           } else {
-            const path = `${currentOptions.resource}/order:batch`;
-            await dataApi.patch(path as never, { body: { moves } as never });
+            const path = `${currentOptions.resource}/order:batch` as const;
+            await dataApi.patch(path, { body: { moves } });
           }
 
-          if (generationRef.current === generation) {
-            await runInvalidations(filtersToInvalidate);
+          if (currentOptions.resource !== '/agents') {
+            await waitForCatalogChanges(queryClient);
+          } else if (generationRef.current === generation) {
+            await runInvalidations(filtersToUpdate);
           }
           return true;
         } catch (error) {
@@ -148,7 +156,7 @@ export function useReorder<TItem>({
           for (const snapshot of snapshots.toReversed()) {
             restoreQuerySnapshot(queryClient, snapshot);
           }
-          await runInvalidations(filtersToInvalidate);
+          await runInvalidations(filtersToUpdate);
           optionsRef.current.onError?.(error);
           return false;
         } finally {

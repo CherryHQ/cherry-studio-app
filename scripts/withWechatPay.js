@@ -12,26 +12,23 @@ function resolveAndroidPackage(config) {
   return packageName;
 }
 
-function buildWxPayEntryActivitySource(packageName) {
+function buildWxEntryActivitySource(packageName) {
   return [
     `package ${packageName}.wxapi`,
     '',
     'import android.app.Activity',
     'import android.content.Intent',
     'import android.os.Bundle',
-    'import expo.modules.wechatpay.WechatPayBridge',
     '',
-    'class WXPayEntryActivity : Activity() {',
+    'class WXEntryActivity : Activity() {',
     '  override fun onCreate(savedInstanceState: Bundle?) {',
     '    super.onCreate(savedInstanceState)',
-    '    WechatPayBridge.handleEntryIntent(this, intent)',
     '    finish()',
     '  }',
     '',
     '  override fun onNewIntent(intent: Intent) {',
     '    super.onNewIntent(intent)',
     '    setIntent(intent)',
-    '    WechatPayBridge.handleEntryIntent(this, intent)',
     '    finish()',
     '  }',
     '}',
@@ -39,9 +36,24 @@ function buildWxPayEntryActivitySource(packageName) {
   ].join('\n');
 }
 
+function addWechatCallbackActivity(activities, activityName, packageName) {
+  const hasActivity = activities.some((activity) => activity.$?.['android:name'] === activityName);
+  if (!hasActivity) {
+    activities.push({
+      $: {
+        'android:name': activityName,
+        'android:exported': 'true',
+        'android:launchMode': 'singleTop',
+        'android:taskAffinity': packageName,
+        'android:theme': '@android:style/Theme.Translucent.NoTitleBar',
+      },
+    });
+  }
+}
+
 module.exports = (config) => {
   const packageName = resolveAndroidPackage(config);
-  const activityName = `${packageName}.wxapi.WXPayEntryActivity`;
+  const entryActivityName = `${packageName}.wxapi.WXEntryActivity`;
 
   config = withAndroidManifest(config, (mod) => {
     const queries = (mod.modResults.manifest.queries ??= []);
@@ -54,20 +66,7 @@ module.exports = (config) => {
 
     const application = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
     const activities = (application.activity ??= []);
-    const hasEntryActivity = activities.some(
-      (activity) => activity.$?.['android:name'] === activityName,
-    );
-    if (!hasEntryActivity) {
-      activities.push({
-        $: {
-          'android:name': activityName,
-          'android:exported': 'true',
-          'android:launchMode': 'singleTop',
-          'android:taskAffinity': packageName,
-          'android:theme': '@android:style/Theme.Translucent.NoTitleBar',
-        },
-      });
-    }
+    addWechatCallbackActivity(activities, entryActivityName, packageName);
 
     return mod;
   });
@@ -85,8 +84,8 @@ module.exports = (config) => {
       );
       await fs.mkdir(directory, { recursive: true });
       await fs.writeFile(
-        path.join(directory, 'WXPayEntryActivity.kt'),
-        buildWxPayEntryActivitySource(targetPackage),
+        path.join(directory, 'WXEntryActivity.kt'),
+        buildWxEntryActivitySource(targetPackage),
         'utf8',
       );
       return mod;
