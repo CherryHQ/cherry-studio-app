@@ -1,0 +1,37 @@
+import { requireOptionalNativeModule } from 'expo';
+
+type NativeObject = {
+  sha256: string;
+  bytes: number;
+};
+
+/** The native owner resolves objects and the candidate from opaque keys under its private root. */
+export type WorkspaceInstallation = {
+  scope: string;
+  key: string;
+  host: NativeObject;
+  kernel: NativeObject;
+  rootfs: NativeObject;
+  packages: (NativeObject & { name: string })[];
+  checks: string[][];
+};
+
+export interface NativeWorkspaceRunner {
+  /** Local build and channel metadata only. No engine load, network or storage mutation. */
+  configuration(): unknown;
+  prepare(id: string, installation: WorkspaceInstallation): Promise<void>;
+  probe(id: string, installation: WorkspaceInstallation): Promise<readonly number[]>;
+  /** Must interrupt both pending and running work independently of the engine thread. */
+  cancel(id: string): void;
+}
+
+export function getWorkspaceRunner(): NativeWorkspaceRunner | null {
+  const native = requireOptionalNativeModule<NativeWorkspaceRunner>('WorkspaceRunner');
+  return native &&
+    typeof native.configuration === 'function' &&
+    typeof native.prepare === 'function' &&
+    typeof native.probe === 'function' &&
+    typeof native.cancel === 'function'
+    ? native
+    : null;
+}

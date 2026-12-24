@@ -10,9 +10,8 @@ import {
   RuntimePluginPinSchema,
   type RuntimeAsset,
   type RuntimePluginPin,
-  type RuntimeRelease,
-  type RuntimeTarget,
 } from './catalog';
+import { getRuntimeDevice, type Installation, type RuntimePluginEngine } from './device';
 import {
   createRuntimeDownloads,
   type RuntimeDownloadOptions,
@@ -30,25 +29,18 @@ export {
   type RuntimeTarget,
 } from './catalog';
 
+export type { RuntimePluginEngine } from './device';
+
+export function createDeviceRuntimePlugins(getRegion: RuntimeDownloadOptions['getRegion']) {
+  const device = getRuntimeDevice();
+  if (!device) return null;
+  return {
+    catalogs: device.catalogs.map(({ sha256 }) => sha256),
+    runtime: createRuntimePlugins({ ...device, getRegion }),
+  };
+}
+
 export type RuntimeSelection = { catalog: string; plugins: readonly RuntimePluginPin[] };
-
-type Installation = {
-  key: string;
-  systemImage: string;
-  releases: readonly RuntimeRelease[];
-  objects: ReadonlyMap<string, string>;
-};
-
-/** The trusted engine owns guest setup and teardown. No guest code gets native file paths. */
-export type RuntimePluginEngine = {
-  target: RuntimeTarget;
-  /** Bound to the OS, app, engine and capability probe revision. */
-  fingerprint: string;
-  /** Write a self-contained system layer. Settle only after releasing all writable handles. */
-  prepare(installation: Installation, signal: AbortSignal): Promise<void>;
-  /** Boot a fresh, offline, read-only instance and return one exit code per declared check. */
-  probe(installation: Installation, signal: AbortSignal): Promise<readonly number[]>;
-};
 
 export type RuntimeInstallProgress =
   | { status: 'preparing' | 'probing' }

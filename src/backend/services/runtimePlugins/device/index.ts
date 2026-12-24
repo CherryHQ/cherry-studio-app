@@ -1,0 +1,119 @@
+import { randomUUID } from 'expo-crypto';
+import { Platform } from 'react-native';
+import { z } from 'zod';
+
+import { getStorageBoot } from '@/backend/data/storage/storagePaths';
+import { getActiveProfile } from '@/shared/data/activeProfile';
+import { sha256HexOfText } from '@/shared/utils/sha256';
+
+import {
+  getWorkspaceRunner,
+  type WorkspaceInstallation,
+} from '../../../../../modules/workspace-runner';
+import {
+  RuntimeAssetSchema,
+  type RuntimeAsset,
+  type RuntimeRelease,
+  type RuntimeTarget,
+} from '../catalog';
+
+export type Installation = {
+  key: string;
+  systemImage: string;
+  releases: readonly RuntimeRelease[];
+  objects: ReadonlyMap<string, string>;
+};
+
+/** The trusted engine owns guest setup and teardown. No guest code gets native file paths. */
+export type RuntimePluginEngine = {
+  target: RuntimeTarget;
+  /** Bound to the OS, app, engine and capability probe revision. */
+  fingerprint: string;
+  /** Write a self-contained system layer. Settle only after releasing all writable handles. */
+  prepare(installation: Installation, signal: AbortSignal): Promise<void>;
+  /** Boot a fresh, offline, read-only instance and return one exit code per declared check. */
+  probe(installation: Installation, signal: AbortSignal): Promise<readonly number[]>;
+};
+
+const Configuration = z.object({
+  protocol: z.literal(1),
+  host: z.enum(['ios-jsc', 'android-v8']),
+  architecture: z.string().min(1),
+  kernelAbi: z.int().positive(),
+  fingerprint: z.string().min(1),
+  privateRoot: z.string().regex(/^file:\/\/\/[^/?#][^?#]*$/),
+  catalogs: z.array(RuntimeAssetSchema).min(1),
+});
+
+function reference({ sha256, bytes }: RuntimeAsset) {
+  return { sha256, bytes };
+}
+
+function toNative(scope: string, { key, releases }: Installation): WorkspaceInstallation {
+  const linux = releases[0];
+  if (linux?.kind !== 'linux') throw new Error('Missing Linux base');
+  const packages = new Map<string, RuntimeAsset>();
+  for (const release of releases) {
+    if (release.kind === 'tool') {
+      for (const asset of release.packages) packages.set(asset.sha256, asset);
+    }
+  }
+  return {
+    scope,
+    key,
+    host: reference(linux.host),
+    kernel: reference(linux.kernel),
+    rootfs: reference(linux.rootfs),
+    packages: [...packages.values()].map((asset) => ({ ...reference(asset), name: asset.name })),
+    checks: releases.flatMap((release) => release.checks),
+  };
+}
+
+/** A client without an approved, compatible channel binding has no local runtime. */
+export function getRuntimeDevice() {
+  const native = getWorkspaceRunner();
+  if (!native) return null;
+  let config: unknown;
+  try {
+    config = native.configuration();
+  } catch {
+    // An unavailable channel must not make the rest of the plugin catalog unusable.
+    return null;
+  }
+  const parsed = Configuration.safeParse(config);
+  if (!parsed.success) return null;
+  const { host, fingerprint, privateRoot, catalogs, architecture, kernelAbi, protocol } =
+    parsed.data;
+  if (Platform.OS !== (host === 'ios-jsc' ? 'ios' : 'android')) return null;
+
+  // Both values are selected at boot. A profile switch or restore creates a new owner.
+  const scope = sha256HexOfText(
+    JSON.stringify([getActiveProfile().id, getStorageBoot().storageId]),
+  );
+
+  const invoke = async <T>(signal: AbortSignal, run: (id: string) => Promise<T>) => {
+    signal.throwIfAborted();
+    const id = randomUUID();
+    const cancel = () => native.cancel(id);
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      // Join native teardown before the installer can release its writer or discard the candidate.
+      const result = await run(id);
+      signal.throwIfAborted();
+      return result;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
+  };
+
+  const engine: RuntimePluginEngine = {
+    target: { architecture, kernelAbi, protocol },
+    fingerprint: JSON.stringify([host, fingerprint]),
+    prepare: (installation, signal) =>
+      invoke(signal, (id) => native.prepare(id, toNative(scope, installation))),
+    probe: (installation, signal) =>
+      invoke(signal, (id) => native.probe(id, toNative(scope, installation))),
+  };
+
+  return { directory: `${privateRoot.replace(/\/+$/, '')}/${scope}`, catalogs, engine };
+}
