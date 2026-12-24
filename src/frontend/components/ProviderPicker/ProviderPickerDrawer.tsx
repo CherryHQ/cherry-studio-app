@@ -1,18 +1,11 @@
-import {
-  BottomSheet,
-  type BottomSheetSize,
-  type BottomSheetSizes,
-  Picker,
-} from '@cherrystudio/ui/components';
+import { BottomSheet, Picker, useSearchablePickerSheet } from '@cherrystudio/ui/components';
 import { ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
-import { type ReactNode, useCallback, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Keyboard } from 'react-native';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import type { Provider } from '@/shared/data/types/provider';
-
-const providerPickerSizes = ['medium', 'full'] as const satisfies BottomSheetSizes;
 
 export type ProviderPickerItem = {
   key: string;
@@ -51,35 +44,17 @@ export function ProviderPickerDrawer({
   selectedProviderKey,
   title,
 }: ProviderPickerDrawerProps) {
-  const [sheetSize, setSheetSize] = useState<BottomSheetSize>('medium');
-  const handleSearchFocus = useCallback(() => setSheetSize('full'), []);
-  const resetPicker = useCallback(() => {
-    setSheetSize('medium');
-    onSearchTextChange('');
-  }, [onSearchTextChange]);
-  const closePicker = useCallback(() => {
-    resetPicker();
-    onClose();
-  }, [onClose, resetPicker]);
-
-  return (
-    <BottomSheet
-      avoidKeyboard
-      bodyInset="none"
-      onClose={closePicker}
-      onClosed={resetPicker}
-      onSizeChange={setSheetSize}
-      open={open}
-      presentation="default"
-      size={sheetSize}
-      sizes={providerPickerSizes}
-      testID="provider-picker"
-      title={title}
-    >
+  const sheet = useSearchablePickerSheet({
+    open,
+    title,
+    testID: 'provider-picker',
+    onClose,
+    onReset: () => onSearchTextChange(''),
+    children: ({ expand }) => (
       <ContentStack size="viewport">
         <SearchRow
           onChangeText={onSearchTextChange}
-          onFocus={handleSearchFocus}
+          onFocus={expand}
           onSubmit={Keyboard.dismiss}
           placeholder={searchPlaceholder}
           placement="toolbar"
@@ -114,6 +89,7 @@ export function ProviderPickerDrawer({
           {children}
         </Picker.InsetList>
       </ContentStack>
-    </BottomSheet>
-  );
+    ),
+  });
+  return sheet ? <BottomSheet {...sheet} /> : null;
 }

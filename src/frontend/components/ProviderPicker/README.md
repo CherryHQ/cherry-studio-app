@@ -1,11 +1,11 @@
 # Provider Picker
 
-`ProviderPickerDrawer` owns the shared provider-selection sheet. It follows `ModelPickerDrawer`:
-`medium` initially, expanding to `full` when search is focused and retaining that height until
-dragged back via the top region or closed, shared `SearchRow`, provider avatars,
-and the same identity-row spacing and selection mark.
+`ProviderPickerDrawer` uses the same `useSearchablePickerSheet` lifecycle as the model picker.
+The sheet opens at `medium`, expands to `full` on search focus and resets the search when
+dismissal settles or a close is interrupted. The drawer supplies `SearchRow`, provider avatars
+and the shared identity-row selection mark.
 
 Callers supply provider identities, search text and results, selection,
-localized copy and query feedback as children. The picker owns focus and sheet presentation; business filtering,
-persistence and whether selection dismisses belong to the caller. A caller can supply configured
+localized copy and query feedback as children. The caller owns filtering, persistence and
+whether selection dismisses. A caller can supply configured
 providers or historical usage identities without manufacturing live connection settings.
