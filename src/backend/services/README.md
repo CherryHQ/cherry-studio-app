@@ -24,6 +24,11 @@ suffix.
 - `file` owns the Expo managed-file storage adapter, the validated `fileContent` port over it,
   native local-file hashing (`fileHash`), and file maintenance orchestration. File-entry and
   reference persistence remain in `src/backend/data/services`.
+- [`notification`](./notification) pulls published mobile announcements and account events.
+  `CloudRuntime` owns the signed session and current entitlements. The notification runtime
+  coalesces foreground requests and drops results from superseded accounts or audiences.
+  [NotificationRecordService](../data/services/NotificationRecordService.ts) stores each feed,
+  its local read receipts and the account cursor in the profile's backend cache.
 - `jobs` owns durable job orchestration. `JobHandlerRegistry` is the composition assembly service:
   it imports domain handlers and their dependencies, then exposes one frozen registry to the
   feature-agnostic `JobRuntime`. The runtime itself depends only on the database, that registry,

@@ -121,7 +121,7 @@ semantic rules that import restrictions cannot detect, especially shallow pass-t
 
 ## Current Modules
 
-The 20 keys in [`Backend`](./backend.ts) are public capabilities, not 20 lifecycle services.
+The keys in [`Backend`](./backend.ts) describe the capabilities available to frontend callers.
 Host-owned resources stop with `ApplicationHost`; ordinary module calls use their caller's lifetime.
 Private disposers stay with bootstrap, and callers release their own observations and sessions.
 
@@ -149,6 +149,7 @@ Private disposers stay with bootstrap, and callers release their own observation
 | `deepseekImport` | `DeepseekImportRuntime`: DeepSeek-host link admission, bounded download and lenient atomic conversation import | Composition owns the operation; caller cancellation and composition disposal join cleanup before database teardown |
 | `diagnostics` | `createDiagnosticsModule` and `DiagnosticBundleService`: transient checks/AI diagnosis and metadata upload | Diagnostic sheets dispose sessions; bootstrap drains them before host stop. Bundle and process-log lifetimes remain separate |
 | `appUpdate` | `createAppUpdateModule`: channel routing, release discovery, APK transfer and installation | App-owned download; bootstrap's private `disposeAppUpdate` cancels/drains it. Closing a dialog does not cancel the download |
+| `notifications` | `NotificationRuntime` refreshes the cloud inbox. Data API owns local list reads and read receipts. | The app shell releases its connection on language or profile changes. Bootstrap disposes the runtime before host shutdown. |
 | `profile` | `createProfileModule`: avatar storage and preference coordination | Per-call replacement; preferences and avatar bytes retain their own storage owners |
 
 Ordinary persistence for these resource families still belongs to the Data API. For example, model

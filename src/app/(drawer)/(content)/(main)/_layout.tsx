@@ -40,6 +40,7 @@ export default function MainStackLayout() {
             <RemoteSessionSheetHost>
               <Stack screenOptions={appearance.main}>
                 <Stack.Screen name="(tabs)" options={appearance.hidden} />
+                <Stack.Screen name="notifications" options={appearance.panel(isWide)} />
                 <Stack.Screen name="scheduled-tasks" options={appearance.panel(isWide)} />
                 <Stack.Screen name="trash" />
                 <Stack.Screen

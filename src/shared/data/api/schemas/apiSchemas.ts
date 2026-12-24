@@ -8,6 +8,7 @@ import type { FileSchemas } from './files';
 import type { JobSchemas } from './jobs';
 import type { McpServerSchemas } from './mcpServers';
 import type { ModelSchemas } from './models';
+import type { NotificationSchemas } from './notifications';
 import type { PaintingSchemas } from './paintings';
 import type { PluginCatalogSchemas } from './pluginCatalog';
 import type { PluginConnectionSchemas } from './pluginConnections';
@@ -29,6 +30,7 @@ export type ApiSchemas = SshProfileSchemas &
   JobSchemas &
   McpServerSchemas &
   ModelSchemas &
+  NotificationSchemas &
   PaintingSchemas &
   PluginCatalogSchemas &
   PluginConnectionSchemas &

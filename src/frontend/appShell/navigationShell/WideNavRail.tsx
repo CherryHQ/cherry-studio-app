@@ -11,6 +11,7 @@ import {
   openSubscriptionSheet,
   selectCloudSubscriptionSummary,
 } from '@/frontend/appShell/cloud';
+import { NotificationButton } from '@/frontend/appShell/notifications';
 import { useCloud } from '@/frontend/hooks/useCloud';
 
 import { createDockItem } from './dockItem';
@@ -32,6 +33,7 @@ export function WideNavRail() {
       items={WIDE_RAIL_DESTINATIONS.map((id) => createDockItem(id, t))}
     >
       <WideRailSubscriptionButton />
+      <NotificationButton rail />
       <NavigationDock.Action
         accessibilityLabel={t('navigation.settings')}
         icon={SettingsIcon}

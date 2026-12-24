@@ -10,6 +10,9 @@ page.
 - `fileExport/` owns watermark preparation, system file sharing and photo saving.
 - `documentExport/` owns the source-neutral document export navigation handoff.
 - `header/` owns the app-wide main and route header adapters.
+- `notifications/` connects the cloud inbox after the privacy decision, refreshes it on resume
+  and presents its unread indicator in the sidebar or wide rail. The list and detail routes live
+  in [notificationCenter](../features/notificationCenter).
 - `navigation/` owns Expo Router and React Navigation integration shared by routes and pages.
 - [`conversation/`](./conversation/README.md) owns the shared conversation read model and catalog
   sources used by the drawer, Agent picker and chat. Its `remote/` boundary owns desktop Session

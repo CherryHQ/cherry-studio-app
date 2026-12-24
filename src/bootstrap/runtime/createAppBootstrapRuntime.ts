@@ -486,6 +486,9 @@ export function createAppBootstrapRuntime(
   let disposePromise: Promise<void> | undefined;
   const dataApi = new DataApiService(
     createLazyDataApiRoutes({
+      get notifications() {
+        return dataApiDependencies.notifications;
+      },
       trash: createLazyServicePort(() => getTrash().entries),
       trashMutations: {
         trashAgent: (id) => getTrash().trashAgent(id),

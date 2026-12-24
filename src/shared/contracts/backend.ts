@@ -14,6 +14,7 @@ import type { FileModule } from './file';
 import type { McpModule } from './mcp';
 import type { MiniAppModule } from './miniApp';
 import type { ModelsModule } from './models';
+import type { NotificationsModule } from './notifications';
 import type { PaintingsModule } from './paintings';
 import type { PermissionsModule } from './permissions';
 import type { PluginsModule } from './plugins';
@@ -34,6 +35,7 @@ export interface Backend {
   readonly account: AccountModule;
   readonly teamAgent: TeamAgentModule;
   readonly cloud: CloudModule;
+  readonly notifications: NotificationsModule;
   readonly ssh: SshModule;
   readonly backgroundExecution: BackgroundExecutionModule;
   readonly appUpdate: AppUpdateModule;

@@ -212,6 +212,7 @@ export type {
   ReconcileModelsInput,
   ReconcileModelsResult,
 } from './models';
+export type { NotificationsModule, NotificationSyncState } from './notifications';
 export type {
   PaintingGenerationInput,
   PaintingGenerationOutput,

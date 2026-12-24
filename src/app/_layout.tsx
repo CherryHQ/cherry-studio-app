@@ -192,6 +192,7 @@ type PostSplashOverlayComponents = {
   CloudAmdReturnBridge: typeof import('@/frontend/appShell/cloud').CloudAmdReturnBridge;
   CloudSubscriptionSheetHost: typeof import('@/frontend/appShell/cloud').CloudSubscriptionSheetHost;
   McpInteractionDialog: typeof import('@/frontend/appShell/mcp').McpInteractionDialog;
+  NotificationSync: typeof import('@/frontend/appShell/notifications').NotificationSync;
   RestoreOutcomeNotice: typeof import('@/frontend/appShell/backup').RestoreOutcomeNotice;
   SshAuthenticationDialog: typeof import('@/frontend/appShell/ssh').SshAuthenticationDialog;
 };
@@ -206,6 +207,8 @@ function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
     const cloud =
       require('@/frontend/appShell/cloud') as typeof import('@/frontend/appShell/cloud');
     const mcp = require('@/frontend/appShell/mcp') as typeof import('@/frontend/appShell/mcp');
+    const notifications =
+      require('@/frontend/appShell/notifications') as typeof import('@/frontend/appShell/notifications');
     const ssh = require('@/frontend/appShell/ssh') as typeof import('@/frontend/appShell/ssh');
     /* eslint-enable @typescript-eslint/no-require-imports */
     cachedPostSplashOverlays = {
@@ -213,6 +216,7 @@ function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
       CloudAmdReturnBridge: cloud.CloudAmdReturnBridge,
       CloudSubscriptionSheetHost: cloud.CloudSubscriptionSheetHost,
       McpInteractionDialog: mcp.McpInteractionDialog,
+      NotificationSync: notifications.NotificationSync,
       RestoreOutcomeNotice: backup.RestoreOutcomeNotice,
       SshAuthenticationDialog: ssh.SshAuthenticationDialog,
     };
@@ -228,11 +232,13 @@ function PostSplashOverlays() {
     CloudAmdReturnBridge,
     CloudSubscriptionSheetHost,
     McpInteractionDialog,
+    NotificationSync,
     RestoreOutcomeNotice,
     SshAuthenticationDialog,
   } = getPostSplashOverlayComponents();
   return (
     <>
+      <NotificationSync />
       <CloudAmdReturnBridge />
       <CloudSubscriptionSheetHost />
       <RestoreOutcomeNotice />

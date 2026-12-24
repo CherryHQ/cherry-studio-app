@@ -275,6 +275,29 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+test('binds notification requests to the signed account and excludes the cursor from the log path', async () => {
+  const { runtime, change } = await setup({ ...service, region: 'CN' });
+  try {
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path.startsWith('/api/v1/notifications') ? {} : reply(account, path),
+    );
+    const account = runtime.getNotificationAccount()!;
+    await account.list('abc+/=');
+    expect(mockGet).toHaveBeenCalledWith(
+      'account-a',
+      '/api/v1/notifications?after=abc%2B%2F%3D',
+      service.apiOrigin,
+      { logPath: '/api/v1/notifications' },
+    );
+    change(null);
+    expect(runtime.getNotificationAccount()).toBeNull();
+    expect(account.signal.aborted).toBe(true);
+    await expect(account.list()).rejects.toThrow();
+  } finally {
+    await runtime._doStop();
+  }
+});
+
 test.each([false, 'true', undefined, null])(
   'expires an enabled account closure gate when the anonymous config returns %j',
   async (flag) => {

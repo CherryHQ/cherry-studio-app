@@ -448,6 +448,35 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return enabled;
   }
 
+  /** This port stays in the backend and expires along with the account that created it. */
+  getNotificationAccount() {
+    const source = this.source;
+    const identity = source?.getIdentity();
+    const origin = this.configuration?.apiOrigin;
+    if (
+      !this.started ||
+      this.stopped ||
+      !source ||
+      !identity ||
+      !origin ||
+      this.getIdentityKey(identity) !== this.identityKey
+    )
+      return null;
+
+    const { signal } = this.lifetime;
+    return {
+      scope: JSON.stringify([origin, identity.region, identity.profileId]),
+      signal,
+      list: async (after?: string) => {
+        const session = await this.getSession(source, identity, origin, signal);
+        signal.throwIfAborted();
+        const path = '/api/v1/notifications';
+        const query = after ? '?' + new URLSearchParams({ after }).toString() : '';
+        return session.get(path + query, { logPath: path });
+      },
+    };
+  }
+
   getAutoIdentityKey(): string {
     return this.autoPolicy.getIdentityKey();
   }

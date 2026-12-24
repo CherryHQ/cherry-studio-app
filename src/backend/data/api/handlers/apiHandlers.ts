@@ -13,6 +13,7 @@ import type { EntitySearchService } from '../../services/EntitySearchService';
 import type { FileEntryService } from '../../services/FileEntryService';
 import type { JobService } from '../../services/JobService';
 import type { McpServerService } from '../../services/McpServerService';
+import type { NotificationRecordService } from '../../services/NotificationRecordService';
 import type { PaintingService } from '../../services/PaintingService';
 import type { PluginAuthorizationService } from '../../services/PluginAuthorizationService';
 import type { ProviderService } from '../../services/ProviderService';
@@ -29,6 +30,7 @@ import type { TrashMutations } from './trash';
 
 export type DataApiDependencies = {
   sshProfiles: Pick<SshProfileService, 'list'>;
+  notifications: NotificationRecordService;
   trash: TrashService;
   trashMutations: TrashMutations;
   agentAvatars: AgentAvatars;
@@ -68,6 +70,15 @@ type UnionToIntersection<T> = (T extends unknown ? (value: T) => void : never) e
 export function createLazyDataApiRoutes(dependencies: DataApiDependencies): DataApiLazyRouteSource {
   const routes = {
     lazyGroups: [
+      {
+        prefixes: ['notifications'],
+        load: () => {
+          const {
+            createNotificationHandlers,
+          }: typeof import('./notifications') = require('./notifications');
+          return createNotificationHandlers(dependencies.notifications);
+        },
+      },
       {
         prefixes: ['ssh-profiles'],
         load: () => {
