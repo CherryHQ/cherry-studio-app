@@ -918,7 +918,13 @@ test('retains WeChat Pay checkout diagnostic facts through persistence and expor
         status: 200,
         requestId: 'req-wechat-1',
         app_pay: { prepayid: 'secret-prepay', sign: 'secret-sign' },
+        app_entrust: {
+          pre_entrustweb_id: 'secret-entrust-id',
+          miniprogram_path: 'pages/index/index?pre_entrustweb_id=secret-entrust-id',
+        },
         prepayid: 'secret-prepay',
+        pre_entrustweb_id: 'secret-entrust-id',
+        miniprogram_path: 'pages/index/index?secret=1',
         sign: 'secret-sign',
         id: 'secret-wechat-purchase',
       },
@@ -939,7 +945,7 @@ test('retains WeChat Pay checkout diagnostic facts through persistence and expor
   const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
   expect(exported).toEqual(persisted);
   expect(JSON.stringify(exported)).not.toMatch(
-    /secret-prepay|secret-sign|secret-wechat-purchase|app_pay|prepayid|"id"/,
+    /secret-prepay|secret-entrust-id|secret-sign|secret-wechat-purchase|app_pay|app_entrust|prepayid|pre_entrustweb_id|miniprogram_path|"id"/,
   );
 });
 

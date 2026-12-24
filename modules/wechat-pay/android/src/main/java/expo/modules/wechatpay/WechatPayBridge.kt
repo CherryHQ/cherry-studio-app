@@ -10,6 +10,7 @@ import android.os.Looper
 import com.tencent.mm.opensdk.constants.ConstantsAPI
 import com.tencent.mm.opensdk.modelbase.BaseReq
 import com.tencent.mm.opensdk.modelbase.BaseResp
+import com.tencent.mm.opensdk.modelbiz.WXLaunchMiniProgram
 import com.tencent.mm.opensdk.modelpay.PayReq
 import com.tencent.mm.opensdk.openapi.IWXAPIEventHandler
 import com.tencent.mm.opensdk.openapi.WXAPIFactory
@@ -28,6 +29,13 @@ data class WechatPayRequest(
   val nonceStr: String,
   val timeStamp: String,
   val sign: String
+)
+
+data class WechatMiniProgramRequest(
+  val appId: String,
+  val userName: String,
+  val path: String,
+  val miniprogramType: Int = 0
 )
 
 object WechatPayBridge {
@@ -150,6 +158,33 @@ object WechatPayBridge {
             promise.reject("ERR_WECHAT_UNAVAILABLE", "Could not start WeChat Pay", null)
           }
         } ?: promise.reject("ERR_WECHAT_UNAVAILABLE", "Could not start WeChat Pay", null)
+      }
+    }
+  }
+
+  fun launchMiniProgram(context: Context, request: WechatMiniProgramRequest, promise: Promise) {
+    val appContext = context.applicationContext
+    mainHandler.post {
+      try {
+        silenceSdkLogs()
+        val api = WXAPIFactory.createWXAPI(appContext, request.appId, true)
+        if (!api.isWXAppInstalled) {
+          promise.resolve(mapOf("status" to "not_installed"))
+          return@post
+        }
+
+        api.registerApp(request.appId)
+        val req = WXLaunchMiniProgram.Req().apply {
+          userName = request.userName
+          path = request.path
+          miniprogramType = request.miniprogramType
+        }
+        // WeChat pure entrust does not rely on WXLaunchMiniProgram.Resp; resolve immediately
+        // so returning to the app never strands the UI in a busy state.
+        val sent = api.sendReq(req)
+        promise.resolve(mapOf("status" to if (sent) "opened" else "failed"))
+      } catch (_: Throwable) {
+        promise.reject("ERR_WECHAT_UNAVAILABLE", "Could not launch WeChat Mini Program", null)
       }
     }
   }

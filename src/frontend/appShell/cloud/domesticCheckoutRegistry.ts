@@ -46,6 +46,8 @@ export type DomesticCheckoutCloud = Pick<
   | 'createWechatPurchase'
   | 'getWechatPurchase'
   | 'checkWechatPurchase'
+  | 'refreshWechatPurchase'
+  | 'cancelWechatPurchase'
   | 'refresh'
   | 'refreshProvider'
 > &
@@ -97,7 +99,7 @@ export type DomesticLaunchResult<
   TPurchase extends DomesticCheckoutPurchase = DomesticCheckoutPurchase,
   TNotInstalled extends DomesticNotInstalledStatus = DomesticNotInstalledStatus,
 > = Readonly<
-  | { status: 'opened'; purchase: TPurchase }
+  | { status: 'opened'; purchase: TPurchase; checkImmediately?: boolean }
   | { status: 'sdk_succeeded'; purchase: TPurchase }
   | { status: 'resume'; purchase: TPurchase }
   | { status: 'cancelled'; purchase?: TPurchase }
@@ -166,6 +168,7 @@ export type DomesticCheckoutDriver<
   ) => DomesticCheckoutEndpoints<TQuote, TPurchase, TCreateInput>;
   getPurchaseId: (purchase: TPurchase) => string;
   isAwaitingPayment: (purchase: TPurchase) => boolean;
+  isSignedAwaitingDebit: (purchase: TPurchase) => boolean;
   isClosedStatus: (status: string) => boolean;
   isInProgressStatus: (status: string) => boolean;
   isReviewStatus: (status: string) => boolean;
@@ -326,6 +329,12 @@ export function isHttpsUrl(url: string | undefined): boolean {
   }
 }
 
+const CHERRY_WECHAT_MOBILE_APP_ID = 'wxb1a6c820ef28b26b';
+
+function resolveWechatMobileAppId(appid?: string): string {
+  return appid ?? (process.env.EXPO_PUBLIC_WECHAT_APP_ID?.trim() || CHERRY_WECHAT_MOBILE_APP_ID);
+}
+
 function toWechatPayRequest(params: CloudWechatPayParams): WechatPayRequest {
   return {
     appId: params.appid,
@@ -381,6 +390,7 @@ export function createAlipayCheckoutDriver({
     }),
     getPurchaseId: (purchase) => purchase.purchase_id,
     isAwaitingPayment: (purchase) => purchase.status === 'awaiting_payment',
+    isSignedAwaitingDebit: () => false,
     isClosedStatus: (status) => status === 'closed' || status === 'create_rejected',
     isInProgressStatus: (status) =>
       ['reserved', 'creating', 'create_unknown', 'awaiting_customer'].includes(status),
@@ -470,7 +480,7 @@ export function createWechatCheckoutDriver({
     operationPrefix: 'wechat',
     uuidErrorLabel: 'WeChat Pay',
     testIdPrefix: 'wechat-checkout',
-    supportsPendingOrderResumeOnPlan: false,
+    supportsPendingOrderResumeOnPlan: true,
     keepPendingOnPanelHide: true,
     persistPendingReturn: true,
     returnPollUsesGetAfterCheck: true,
@@ -490,11 +500,18 @@ export function createWechatCheckoutDriver({
       createPurchase: cloud.createWechatPurchase?.bind(cloud),
       getPurchase: cloud.getWechatPurchase?.bind(cloud),
       checkPurchase: cloud.checkWechatPurchase?.bind(cloud),
+      refreshPurchase: cloud.refreshWechatPurchase?.bind(cloud),
+      cancelPurchase: cloud.cancelWechatPurchase?.bind(cloud),
     }),
     getPurchaseId: (purchase) => purchase.id,
-    isAwaitingPayment: (purchase) => purchase.status === 'pending',
+    isAwaitingPayment: (purchase) =>
+      !purchase.signed && (purchase.status === 'awaiting_sign' || purchase.status === 'pending'),
+    isSignedAwaitingDebit: (purchase) =>
+      Boolean(
+        purchase.signed && (purchase.status === 'awaiting_sign' || purchase.status === 'pending'),
+      ),
     isClosedStatus: (status) => status === 'failed',
-    isInProgressStatus: (status) => status === 'pending',
+    isInProgressStatus: (status) => status === 'awaiting_sign' || status === 'pending',
     isReviewStatus: (status) => status === 'review',
     isRevokedStatus: (status) => status === 'revoked',
     getFailureCode: (purchase) => purchase.failure_code,
@@ -514,11 +531,19 @@ export function createWechatCheckoutDriver({
       quoteVersion: quote.quote_version,
       offerType: quote.offer_type,
       agreementUrl: quote.agreement_url ?? '',
+      ...(typeof resolveNativeWechatPay()?.launchMiniProgram === 'function' && {
+        checkoutMode: 'app_entrust' as const,
+      }),
     }),
-    hasLaunchablePayload: (purchase) => purchase.status === 'pending' && Boolean(purchase.app_pay),
+    hasLaunchablePayload: (purchase) =>
+      !purchase.signed &&
+      ((purchase.status === 'awaiting_sign' && Boolean(purchase.app_entrust)) ||
+        (purchase.status === 'pending' && Boolean(purchase.app_pay))),
     classifyNonLaunchablePurchase: (purchase) => {
-      if (purchase.status !== 'pending') return 'status_not_launchable';
-      if (!purchase.app_pay) return 'missing_pay_params';
+      if (purchase.status !== 'awaiting_sign' && purchase.status !== 'pending') {
+        return 'status_not_launchable';
+      }
+      if (!purchase.app_entrust && !purchase.app_pay) return 'missing_pay_params';
       return 'not_launchable';
     },
     async checkBeforeCreate({ signal, logFailure }) {
@@ -550,6 +575,63 @@ export function createWechatCheckoutDriver({
       return undefined;
     },
     async triggerLaunch({ purchase, signal, markReturnPending, clearReturnPending, logFailure }) {
+      const entrust = purchase.app_entrust;
+      if (entrust) {
+        signal?.throwIfAborted();
+        const native = resolveNativeWechatPay();
+        if (!native?.launchMiniProgram) {
+          logFailure({
+            operation: 'wechat.launch',
+            phase: 'invoke_sdk',
+            reasonCode: 'sdk_unavailable',
+            code: 'WECHAT_SDK_UNAVAILABLE',
+          });
+          return { status: 'failed', code: 'WECHAT_SDK_UNAVAILABLE' };
+        }
+
+        const pendingToken = markReturnPending?.(purchase);
+        try {
+          const sdkResult = await native.launchMiniProgram({
+            appId: resolveWechatMobileAppId(entrust.appid),
+            userName: entrust.miniprogram_username,
+            path: entrust.miniprogram_path,
+            miniprogramType: entrust.miniprogram_type,
+          });
+          signal?.throwIfAborted();
+          switch (sdkResult.status) {
+            case 'opened':
+              return { status: 'opened', purchase };
+            case 'not_installed':
+              clearReturnPending?.(pendingToken);
+              logFailure({
+                operation: 'wechat.launch',
+                phase: 'invoke_sdk',
+                reasonCode: 'app_unavailable',
+              });
+              return { status: 'wechat_not_installed' };
+            case 'failed':
+              clearReturnPending?.(pendingToken);
+              logFailure({
+                operation: 'wechat.launch',
+                phase: 'invoke_sdk',
+                reasonCode: 'sdk_failed',
+                code: 'WECHAT_LAUNCH_FAILED',
+              });
+              return { status: 'failed', code: 'WECHAT_LAUNCH_FAILED' };
+          }
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          clearReturnPending?.(pendingToken);
+          logFailure({
+            operation: 'wechat.launch',
+            phase: 'invoke_sdk',
+            reasonCode: 'sdk_rejected',
+            code: 'WECHAT_LAUNCH_FAILED',
+          });
+          return { status: 'failed', code: 'WECHAT_LAUNCH_FAILED' };
+        }
+      }
+
       const params = purchase.app_pay;
       if (!params) return { status: 'failed' };
       signal?.throwIfAborted();
@@ -572,7 +654,7 @@ export function createWechatCheckoutDriver({
           case 'ok':
             return { status: 'sdk_succeeded', purchase };
           case 'returned_without_callback':
-            return { status: 'opened', purchase };
+            return { status: 'opened', purchase, checkImmediately: true };
           case 'cancelled':
             // WeChat requires server-side verification even when the SDK reports cancel.
             return { status: 'cancelled', purchase };
@@ -600,7 +682,7 @@ export function createWechatCheckoutDriver({
               }),
             });
             return returnedFromWechat
-              ? { status: 'opened', purchase }
+              ? { status: 'opened', purchase, checkImmediately: true }
               : { status: 'failed', code: 'WECHAT_LAUNCH_FAILED' };
           }
         }

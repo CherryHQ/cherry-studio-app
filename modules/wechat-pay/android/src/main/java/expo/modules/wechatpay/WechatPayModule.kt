@@ -62,6 +62,40 @@ class WechatPayModule : Module() {
       )
     }
 
+    AsyncFunction("launchMiniProgram") { input: Map<String, Any?>, promise: Promise ->
+      val appId = nonBlank(input["appId"])
+      val userName = nonBlank(input["userName"])
+      val path = nonBlank(input["path"])
+      val rawType = input["miniprogramType"]
+      val miniprogramType = when (rawType) {
+        null -> 0
+        is Number -> rawType.toInt()
+        else -> -1
+      }
+
+      if (appId == null || userName == null || path == null || miniprogramType !in 0..2) {
+        promise.reject("ERR_INVALID_WECHAT_PARAMS", "Invalid WeChat Mini Program parameters", null)
+        return@AsyncFunction
+      }
+
+      val context = appContext.reactContext
+      if (context == null) {
+        promise.reject("ERR_WECHAT_UNAVAILABLE", "WeChat Pay context unavailable", null)
+        return@AsyncFunction
+      }
+
+      WechatPayBridge.launchMiniProgram(
+        context,
+        WechatMiniProgramRequest(
+          appId = appId,
+          userName = userName,
+          path = path,
+          miniprogramType = miniprogramType
+        ),
+        promise
+      )
+    }
+
     OnActivityEntersForeground {
       WechatPayBridge.scheduleForegroundRecovery()
     }

@@ -56,6 +56,7 @@ import {
 import { CloudStoreBillingBridge } from './CloudStoreBillingBridge';
 import { publishSubscriptionPage } from './CloudSubscriptionRoute';
 import { type CloudPlanSummary, selectCloudSubscriptionSummary } from './cloudSubscriptionSummary';
+import { createDomesticCheckoutController } from './domesticCheckoutController';
 import {
   DomesticAwaitingReturnFooter,
   DomesticCheckoutPanel,
@@ -617,10 +618,38 @@ function CloudSubscriptionSheetContent({
     selectedDomesticMethodState?.request === sheet.request
       ? selectedDomesticMethodState.method
       : undefined;
+  const selectedPlan =
+    summary.availablePaidPlans.find((plan) => plan.id === requestedPlanId) ??
+    summary.featuredAvailablePlan ??
+    summary.availablePaidPlans[0];
+  function resolvePlanPendingPurchase(plan: CloudPlanSummary | undefined) {
+    if (
+      Platform.OS !== 'android' ||
+      !supportsDomesticNativePay ||
+      storeChannel ||
+      resolution.region !== 'cn' ||
+      cloudState.accountIssue ||
+      !plan
+    ) {
+      return undefined;
+    }
+    if (plan.pending_purchase) return plan.pending_purchase;
+    if (plan.pending_purchase_id) {
+      return { id: plan.pending_purchase_id, method: 'alipay_app' as const };
+    }
+    return undefined;
+  }
+  const activePendingPurchase = resolvePlanPendingPurchase(selectedPlan);
+  const defaultDomesticMethod =
+    activePendingPurchase &&
+    isDomesticCheckoutMethod(activePendingPurchase.method) &&
+    availableDomesticMethods.includes(activePendingPurchase.method)
+      ? activePendingPurchase.method
+      : availableDomesticMethods[0];
   const selectedDomesticMethod =
     requestedDomesticMethod && availableDomesticMethods.includes(requestedDomesticMethod)
       ? requestedDomesticMethod
-      : availableDomesticMethods[0];
+      : defaultDomesticMethod;
   const effectivePrimaryMethod =
     availableDomesticMethods.length > 0 && selectedDomesticMethod
       ? selectedDomesticMethod
@@ -647,10 +676,6 @@ function CloudSubscriptionSheetContent({
       ? trackedReturn
       : undefined;
 
-  const selectedPlan =
-    summary.availablePaidPlans.find((plan) => plan.id === requestedPlanId) ??
-    summary.featuredAvailablePlan ??
-    summary.availablePaidPlans[0];
   const activeLaunchTokenRef = useRef<unknown>(undefined);
   const dismissedLaunchTokenRef = useRef<unknown>(undefined);
   const [dismissedLaunchToken, setDismissedLaunchToken] = useState<unknown>(undefined);
@@ -1143,8 +1168,68 @@ function CloudSubscriptionSheetContent({
       dismissedLaunchTokenRef.current = undefined;
       setDismissedLaunchToken(undefined);
     }
+    const serverPending = resolvePlanPendingPurchase(plan);
+    const selection = { planId: plan.id, planTitle: plan.display_name };
+    if (
+      serverPending &&
+      isDomesticCheckoutMethod(serverPending.method) &&
+      serverPending.method !== method
+    ) {
+      const pendingMethod = serverPending.method;
+      void runBillingAction('submitting', async () => {
+        const cancelController = createDomesticCheckoutController({
+          driver: getDomesticCheckoutDriver(pendingMethod),
+          cloud,
+        });
+        const cancelled = await cancelController.cancelPendingPurchase({
+          purchaseId: serverPending.id,
+        });
+        if (cancelled.status === 'paid') {
+          return { status: 'purchased_active' as const };
+        }
+        if (cancelled.status === 'already_active') {
+          return getActiveCloudEntitlements(cloud.getState()).length > 0
+            ? { status: 'synced_active' as const }
+            : { status: 'pending' as const };
+        }
+        if (cancelled.status === 'checking') {
+          if (domesticOrigin && accountId) {
+            domesticReturnTracker.markLaunched({
+              method: pendingMethod,
+              apiOrigin: domesticOrigin,
+              accountId,
+              planId: plan.id,
+              planTitle: plan.display_name,
+              purchase: cancelled.purchase,
+            });
+            domesticReturnTracker.checkNow({
+              cloud,
+              onOutcome: (outcome) =>
+                showDomesticReturnOutcomeFeedback(outcome, { cloud, t, toast }),
+            });
+          }
+          return { status: 'pending' as const };
+        }
+        if (cancelled.status === 'cancelled') {
+          domesticReturnTracker.clearLaunch();
+          void (cloud.refreshProvider?.() ?? cloud.refresh('manual')).catch(() => {});
+          domesticCheckout.begin(method, selection);
+          return { status: 'cancelled' as const };
+        }
+        return {
+          status: 'failed' as const,
+          ...(cancelled.code && { code: cancelled.code }),
+        };
+      });
+      return;
+    }
+    if (serverPending && serverPending.method === method && method === 'wechat_app') {
+      domesticReturnTracker.clearIdlePanel();
+      domesticCheckout.resumeById(method, serverPending.id, selection);
+      return;
+    }
     domesticReturnTracker.clearIdlePanel();
-    domesticCheckout.begin(method, { planId: plan.id, planTitle: plan.display_name });
+    domesticCheckout.begin(method, selection);
   }
 
   function dismissDomesticPanel() {
@@ -1393,22 +1478,40 @@ function CloudSubscriptionSheetContent({
       };
     }
 
-    const pendingAlipayResumeMethod: 'alipay_app' | 'alipay_web' | undefined =
-      Platform.OS === 'android' &&
-      supportsDomesticNativePay &&
-      !storeChannel &&
-      resolution.region === 'cn' &&
-      !cloudState.accountIssue &&
-      plan?.pending_purchase_id
-        ? canStartDomesticMethod('alipay_app')
-          ? 'alipay_app'
-          : availableBillingMethods.has('alipay_web')
-            ? 'alipay_web'
-            : undefined
-        : undefined;
-    const planMethod = pendingAlipayResumeMethod ?? effectivePrimaryMethod;
+    const serverPending = resolvePlanPendingPurchase(plan);
+    const pendingResumeMethod: DomesticCheckoutMethod | 'alipay_web' | undefined = serverPending
+      ? serverPending.method === 'wechat_app'
+        ? canStartDomesticMethod('wechat_app')
+          ? 'wechat_app'
+          : undefined
+        : serverPending.method === 'alipay_app'
+          ? canStartDomesticMethod('alipay_app')
+            ? 'alipay_app'
+            : availableBillingMethods.has('alipay_web')
+              ? 'alipay_web'
+              : undefined
+          : undefined
+      : undefined;
+    const canCancelPendingDomestic = Boolean(
+      serverPending &&
+      isDomesticCheckoutMethod(serverPending.method) &&
+      getDomesticCheckoutDriver(serverPending.method).getEndpoints(cloud).cancelPurchase,
+    );
+    const isSwitchingFromPending = Boolean(
+      pendingResumeMethod !== 'alipay_web' &&
+      canCancelPendingDomestic &&
+      isDomesticCheckoutMethod(effectivePrimaryMethod) &&
+      serverPending?.method !== effectivePrimaryMethod &&
+      canStartDomesticMethod(effectivePrimaryMethod),
+    );
+    const planMethod = isSwitchingFromPending
+      ? effectivePrimaryMethod
+      : (pendingResumeMethod ?? effectivePrimaryMethod);
     const planSurface = planMethod ? cloudBillingMethodSurface(planMethod) : primarySurface;
-    const hasPendingPurchase = Boolean(pendingAlipayResumeMethod);
+    const hasPendingPurchase = Boolean(pendingResumeMethod);
+    const isResumingSameChannel = Boolean(
+      pendingResumeMethod && !isSwitchingFromPending && planMethod === pendingResumeMethod,
+    );
     const planUnavailable =
       planSurface === 'web' && plan?.purchase_available === false && !hasPendingPurchase;
     const supportsPlanIntroOffer =
@@ -1474,13 +1577,14 @@ function CloudSubscriptionSheetContent({
         ? plan.id
         : undefined;
     const domesticPaymentOptions =
-      !hasPendingPurchase && availableDomesticMethods.length > 0
+      pendingResumeMethod !== 'alipay_web' && availableDomesticMethods.length > 0
         ? availableDomesticMethods.map((method) => ({
             id: method,
             label: t(getDomesticCheckoutDriver(method).channelLabelKey),
           }))
         : undefined;
-    const canResumePendingOrder = hasPendingPurchase && !isPrimaryDisabled;
+    const canResumePendingOrder = isResumingSameChannel && !isPrimaryDisabled;
+    const hasSwitchablePendingOrder = isSwitchingFromPending && !isPrimaryDisabled;
     const primaryCtaLabel = canRetryStoreProducts
       ? t('common.retry')
       : canResumePendingOrder
@@ -1491,7 +1595,7 @@ function CloudSubscriptionSheetContent({
     const legalFootnote = storeChannel
       ? t('cloud.billing.managePlatformNote')
       : canResumePendingOrder
-        ? planMethod === 'alipay_app'
+        ? isDomesticCheckoutMethod(planMethod)
           ? t(getDomesticCheckoutDriver(planMethod).i18n.resumeNotice)
           : undefined
         : !isBillingLoading && formattedIntroOffer
@@ -1508,6 +1612,7 @@ function CloudSubscriptionSheetContent({
       }),
       canRetryStoreProducts,
       canResumePendingOrder,
+      ...(hasSwitchablePendingOrder && { hasSwitchablePendingOrder }),
       offerBadge: !isBillingLoading ? formattedIntroOffer?.badgeLabel : undefined,
       primaryCtaLabel,
       isPrimaryDisabled: isPrimaryDisabled && !canRetryStoreProducts,

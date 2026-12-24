@@ -208,7 +208,15 @@ export function useDomesticCheckout({
         result.purchase &&
         getDomesticCheckoutDriver(method).triggerReturnCheckOnSdkReturn)
     ) {
-      if (getDomesticCheckoutDriver(method).triggerReturnCheckOnSdkReturn && result.purchase) {
+      const shouldCheckImmediately =
+        result.status === 'sdk_succeeded' ||
+        result.status === 'cancelled' ||
+        Boolean(result.checkImmediately);
+      if (
+        shouldCheckImmediately &&
+        getDomesticCheckoutDriver(method).triggerReturnCheckOnSdkReturn &&
+        result.purchase
+      ) {
         onSdkReturned?.(method, result.purchase, selection);
       }
       return { kind: 'clear' };
@@ -311,11 +319,32 @@ export function useDomesticCheckout({
     });
   }
 
+  function resumeById(
+    method: DomesticCheckoutMethod,
+    purchaseId: string,
+    selection: DomesticQuoteSelection,
+  ) {
+    if (!canStartMethod(method)) return;
+    run(method, { type: 'loading', method }, async (signal, targetScopeKey) => {
+      const result = await createScopedController(method, selection).resumePurchaseById({
+        planId: selection.planId,
+        purchaseId,
+        signal,
+      });
+      signal.throwIfAborted();
+      return resolveLaunchOutcome(method, result, {
+        selection,
+        signal,
+        targetScopeKey,
+      });
+    });
+  }
+
   function dismiss() {
     active.current?.abort.abort();
     active.current = undefined;
     setState(undefined);
   }
 
-  return { view, busy, begin, submit, reopen, dismiss };
+  return { view, busy, begin, submit, reopen, resumeById, dismiss };
 }

@@ -70,6 +70,10 @@ function setup(nativePayOverride?: NativeWechatPay | null) {
     createWechatPurchase: jest.fn().mockResolvedValue(purchase),
     getWechatPurchase: jest.fn().mockResolvedValue(purchase),
     checkWechatPurchase: jest.fn().mockResolvedValue(purchase),
+    refreshWechatPurchase: jest.fn().mockResolvedValue(purchase),
+    cancelWechatPurchase: jest
+      .fn()
+      .mockResolvedValue({ ...purchase, status: 'failed', ended: true }),
     refresh: jest.fn().mockResolvedValue(undefined),
     refreshProvider: jest.fn().mockResolvedValue(undefined),
   };
@@ -179,6 +183,7 @@ test('loads quote, submits purchase with exact backend fields, maps PayReq field
   await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
     status: 'opened',
     purchase,
+    checkImmediately: true,
   });
   expect(clearReturnPending).not.toHaveBeenCalled();
 });
@@ -197,6 +202,7 @@ test('handles cancelled, failed-with-errCode, precheck not_installed, and unavai
   await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
     status: 'opened',
     purchase,
+    checkImmediately: true,
   });
   expect(clearReturnPending).not.toHaveBeenCalled();
 
@@ -391,6 +397,7 @@ test('redacts payment secrets from failure diagnostic logs', async () => {
     await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
       status: 'opened',
       purchase,
+      checkImmediately: true,
     });
 
     const serialized = JSON.stringify(logs);
@@ -408,4 +415,180 @@ test('redacts payment secrets from failure diagnostic logs', async () => {
   } finally {
     uninstall();
   }
+});
+
+test('launches APP_ENTRUST via mini program, refreshes expired params, polls signed debit, and cancels cleanly', async () => {
+  const entrust = {
+    appid: 'wxb1a6c820ef28b26b',
+    pre_entrustweb_id: 'secret-entrust-id',
+    miniprogram_username: 'gh_1234567890ab',
+    miniprogram_path: 'pages/index/index?sign_scene=app&pre_entrustweb_id=secret-entrust-id',
+    miniprogram_type: 0,
+  };
+  const entrustPurchase = CloudWechatPurchaseSchema.parse({
+    id: 'wx-entrust-order-1',
+    plan_id: 'plus',
+    status: 'awaiting_sign',
+    trade_type: 'APP_ENTRUST',
+    signed: false,
+    can_cancel: true,
+    can_refresh: true,
+    first_cycle_amount_fen: 4990,
+    recurring_amount_fen: 7900,
+    app_entrust: entrust,
+  });
+  const launchMiniProgram = jest.fn().mockResolvedValue({ status: 'opened' as const });
+  const { cloud, controller, nativeWechatPay, sleep } = setup();
+  nativeWechatPay.launchMiniProgram = launchMiniProgram;
+
+  cloud.createWechatPurchase.mockResolvedValueOnce(entrustPurchase);
+  await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
+    status: 'opened',
+    purchase: entrustPurchase,
+  });
+  expect(cloud.createWechatPurchase).toHaveBeenCalledWith({
+    planId: 'plus',
+    revision: 3,
+    amountFen: 4990,
+    quoteVersion: 'wx-version-v1',
+    offerType: 'introductory',
+    agreementUrl: 'https://example.test/legal/wechat-auto-renew',
+    checkoutMode: 'app_entrust',
+  });
+  expect(launchMiniProgram).toHaveBeenCalledWith({
+    appId: entrust.appid,
+    userName: entrust.miniprogram_username,
+    path: entrust.miniprogram_path,
+    miniprogramType: 0,
+  });
+
+  // resumePurchaseById refreshes when app_entrust is absent and can_refresh is true
+  cloud.getWechatPurchase.mockResolvedValueOnce({ ...entrustPurchase, app_entrust: undefined });
+  cloud.refreshWechatPurchase.mockResolvedValueOnce(entrustPurchase);
+  await expect(
+    controller.resumePurchaseById({ planId: 'plus', purchaseId: entrustPurchase.id }),
+  ).resolves.toEqual({ status: 'opened', purchase: entrustPurchase });
+  expect(cloud.refreshWechatPurchase).toHaveBeenCalledWith(entrustPurchase.id);
+
+  // unsigned awaiting_sign returns immediately after POST /check without polling GET
+  sleep.mockClear();
+  cloud.checkWechatPurchase.mockClear();
+  cloud.getWechatPurchase.mockClear();
+  cloud.refreshProvider.mockClear();
+  const unsignedAwaitingSign = {
+    ...entrustPurchase,
+    signed: false,
+    status: 'awaiting_sign' as const,
+    app_entrust: undefined,
+  };
+  cloud.checkWechatPurchase.mockResolvedValueOnce(unsignedAwaitingSign);
+  await expect(
+    controller.checkPurchaseOnReturn({ purchaseId: entrustPurchase.id, planId: 'plus' }),
+  ).resolves.toEqual({ status: 'awaiting_payment', purchase: unsignedAwaitingSign });
+  expect(cloud.checkWechatPurchase).toHaveBeenCalledTimes(1);
+  expect(cloud.getWechatPurchase).not.toHaveBeenCalled();
+  expect(sleep).not.toHaveBeenCalled();
+  expect(cloud.refreshProvider).toHaveBeenCalledTimes(1);
+
+  // signed=true + awaiting_sign polls GET until paid
+  sleep.mockClear();
+  cloud.checkWechatPurchase.mockClear();
+  cloud.getWechatPurchase.mockClear();
+  cloud.checkWechatPurchase.mockResolvedValueOnce({
+    ...entrustPurchase,
+    signed: true,
+    app_entrust: undefined,
+  });
+  cloud.getWechatPurchase.mockResolvedValueOnce({
+    ...entrustPurchase,
+    signed: true,
+    status: 'paid',
+    app_entrust: undefined,
+  });
+  await expect(
+    controller.checkPurchaseOnReturn({ purchaseId: entrustPurchase.id, planId: 'plus' }),
+  ).resolves.toEqual({ status: 'paid' });
+  expect(cloud.checkWechatPurchase).toHaveBeenCalledTimes(1);
+  expect(cloud.getWechatPurchase).toHaveBeenLastCalledWith(entrustPurchase.id);
+
+  // cancelPendingPurchase handles 200 closed, 202 polling, and 409 NOT_CANCELLABLE
+  cloud.cancelWechatPurchase.mockResolvedValueOnce({
+    ...entrustPurchase,
+    status: 'failed',
+    ended: true,
+  });
+  await expect(
+    controller.cancelPendingPurchase({ purchaseId: entrustPurchase.id }),
+  ).resolves.toEqual({ status: 'cancelled' });
+
+  cloud.cancelWechatPurchase.mockResolvedValueOnce({ ...entrustPurchase, status: 'awaiting_sign' });
+  cloud.getWechatPurchase.mockResolvedValueOnce({
+    ...entrustPurchase,
+    status: 'failed',
+    ended: true,
+  });
+  await expect(
+    controller.cancelPendingPurchase({ purchaseId: entrustPurchase.id }),
+  ).resolves.toEqual({ status: 'cancelled' });
+
+  cloud.cancelWechatPurchase.mockRejectedValueOnce({
+    status: 409,
+    code: 'WECHAT_PURCHASE_NOT_CANCELLABLE',
+  });
+  cloud.checkWechatPurchase.mockResolvedValueOnce({
+    ...entrustPurchase,
+    signed: true,
+    status: 'pending',
+    app_entrust: undefined,
+  });
+  await expect(
+    controller.cancelPendingPurchase({ purchaseId: entrustPurchase.id }),
+  ).resolves.toMatchObject({ status: 'checking' });
+
+  // 409 unresolved_purchase: same-plan returns resume without cancelling
+  const existingSamePlan = {
+    ...entrustPurchase,
+    id: 'same-plan-entrust',
+    plan_id: 'plus',
+    can_cancel: true,
+  };
+  cloud.cancelWechatPurchase.mockClear();
+  cloud.createWechatPurchase.mockRejectedValueOnce({
+    status: 409,
+    code: 'WECHAT_PURCHASE_CONFLICT',
+    details: { reason: 'unresolved_purchase', purchase_id: 'same-plan-entrust' },
+  });
+  cloud.getWechatPurchase.mockResolvedValueOnce(existingSamePlan);
+  await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
+    status: 'resume',
+    purchase: existingSamePlan,
+  });
+  expect(cloud.cancelWechatPurchase).not.toHaveBeenCalled();
+
+  // 409 unresolved_purchase: cross-plan cancels & retries cleanly
+  cloud.createWechatPurchase
+    .mockRejectedValueOnce({
+      status: 409,
+      code: 'WECHAT_PURCHASE_CONFLICT',
+      details: { reason: 'unresolved_purchase', purchase_id: 'old-entrust' },
+    })
+    .mockResolvedValueOnce(entrustPurchase);
+  cloud.getWechatPurchase.mockResolvedValueOnce({
+    ...entrustPurchase,
+    id: 'old-entrust',
+    plan_id: 'pro',
+    can_cancel: true,
+  });
+  cloud.cancelWechatPurchase.mockResolvedValueOnce({
+    ...entrustPurchase,
+    id: 'old-entrust',
+    plan_id: 'pro',
+    status: 'failed',
+    ended: true,
+  });
+  await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
+    status: 'opened',
+    purchase: entrustPurchase,
+  });
+  expect(cloud.cancelWechatPurchase).toHaveBeenCalledWith('old-entrust');
 });

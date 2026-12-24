@@ -2,8 +2,10 @@ import {
   CLOUD_AUTO_MODEL_ID,
   cloudModelUnavailable,
   CloudPlansSchema,
+  CloudPlanPendingPurchaseSchema,
   CloudPublicPlansSchema,
   type CloudState,
+  CloudWechatAppEntrustSchema,
   CloudWechatPurchaseSchema,
   CloudWechatQuoteSchema,
   getActiveCloudEntitlements,
@@ -443,5 +445,53 @@ describe('WeChat Pay schemas', () => {
     });
     expect(purchase.id).toBe('wx-order-2');
     expect(purchase.app_pay).toBeUndefined();
+  });
+
+  test('parses APP_ENTRUST awaiting_sign purchase payloads and plan pending_purchase metadata', () => {
+    const pendingId = '11111111-2222-4333-8444-555555555555';
+    expect(CloudPlanPendingPurchaseSchema.parse({ id: pendingId, method: 'wechat_app' })).toEqual({
+      id: pendingId,
+      method: 'wechat_app',
+    });
+
+    const publicPlans = CloudPublicPlansSchema.parse({
+      measured_at: '2026-12-24T00:00:00Z',
+      plans: [
+        {
+          id: 'plus',
+          display_name: 'Cherry Plus',
+          is_free: false,
+          pending_purchase: { id: pendingId, method: 'wechat_app' },
+          pending_purchase_id: pendingId,
+        },
+      ],
+    });
+    expect(publicPlans.available_plans[0]).not.toHaveProperty('pending_purchase');
+    expect(publicPlans.available_plans[0]).not.toHaveProperty('pending_purchase_id');
+
+    const entrust = CloudWechatAppEntrustSchema.parse({
+      appid: 'wxb1a6c820ef28b26b',
+      pre_entrustweb_id: 'pre-entrust-1',
+      miniprogram_username: 'gh_1234567890ab',
+      miniprogram_path: 'pages/index/index?sign_scene=app&pre_entrustweb_id=pre-entrust-1',
+    });
+    expect(entrust.miniprogram_type).toBe(0);
+
+    const purchase = CloudWechatPurchaseSchema.parse({
+      id: 'wx-entrust-1',
+      plan_id: 'plus',
+      status: 'awaiting_sign',
+      trade_type: 'APP_ENTRUST',
+      signed: false,
+      can_cancel: true,
+      can_refresh: true,
+      close_available_at: null,
+      app_entrust: entrust,
+    });
+    expect(purchase.status).toBe('awaiting_sign');
+    expect(purchase.can_cancel).toBe(true);
+    expect(purchase.can_refresh).toBe(true);
+    expect(purchase.close_available_at).toBeUndefined();
+    expect(purchase.app_entrust).toEqual(entrust);
   });
 });

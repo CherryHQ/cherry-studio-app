@@ -161,13 +161,22 @@ const DOMESTIC_BILLING_CHANNELS = {
     planNotPurchasableCode: 'WECHAT_PLAN_NOT_PURCHASABLE',
     parseQuote: (response) => CloudWechatQuoteSchema.parse(response),
     parsePurchase: (response) => CloudWechatPurchaseSchema.parse(response),
-    buildCreateBody: ({ planId, revision, amountFen, quoteVersion, offerType, agreementUrl }) => ({
+    buildCreateBody: ({
+      planId,
+      revision,
+      amountFen,
+      quoteVersion,
+      offerType,
+      agreementUrl,
+      checkoutMode,
+    }) => ({
       plan_id: planId,
       revision,
       amount_fen: amountFen,
       quote_version: quoteVersion,
       offer_type: offerType,
       agreement_url: agreementUrl,
+      ...(checkoutMode && { checkout_mode: checkoutMode }),
     }),
   } satisfies DomesticBillingChannelConfig<
     CloudWechatQuote,
@@ -635,6 +644,14 @@ export class CloudRuntime extends BaseService implements CloudModule {
 
   async checkWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
     return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'check');
+  }
+
+  async refreshWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'refresh');
+  }
+
+  async cancelWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'cancel');
   }
 
   private getDomesticQuote<TQuote, TPurchase extends DomesticBillingPurchaseSummary, TCreateInput>(

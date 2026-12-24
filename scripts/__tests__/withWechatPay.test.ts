@@ -101,24 +101,33 @@ test('declares com.tencent.mm query and WXPayEntryActivity idempotently while pr
         'android:theme': '@android:style/Theme.Translucent.NoTitleBar',
       },
     },
+    {
+      $: {
+        'android:name': 'com.cherryai.cherrystudio_app.wxapi.WXEntryActivity',
+        'android:exported': 'true',
+        'android:launchMode': 'singleTop',
+        'android:taskAffinity': 'com.cherryai.cherrystudio_app',
+        'android:theme': '@android:style/Theme.Translucent.NoTitleBar',
+      },
+    },
   ]);
 });
 
 test.each(['com.cherryai.cherrystudio_app', 'com.cherryai.cherrystudio_app.dev'])(
-  'generates WXPayEntryActivity.kt under the dynamic Android package %s',
+  'generates WXPayEntryActivity.kt and WXEntryActivity.kt under the dynamic Android package %s',
   async (packageName) => {
     const config = createConfig(packageName, tmpRoot);
     await withWechatPay(config);
 
-    const expectedFile = path.join(
-      tmpRoot,
-      'app/src/main/java',
-      ...packageName.split('.'),
-      'wxapi/WXPayEntryActivity.kt',
-    );
-    const source = await fs.readFile(expectedFile, 'utf8');
-    expect(source).toContain(`package ${packageName}.wxapi`);
-    expect(source).toContain('WechatPayBridge.handleEntryIntent(this, intent)');
-    expect(source).toContain('class WXPayEntryActivity : Activity()');
+    const wxapiDir = path.join(tmpRoot, 'app/src/main/java', ...packageName.split('.'), 'wxapi');
+    const paySource = await fs.readFile(path.join(wxapiDir, 'WXPayEntryActivity.kt'), 'utf8');
+    expect(paySource).toContain(`package ${packageName}.wxapi`);
+    expect(paySource).toContain('WechatPayBridge.handleEntryIntent(this, intent)');
+    expect(paySource).toContain('class WXPayEntryActivity : Activity()');
+
+    const entrySource = await fs.readFile(path.join(wxapiDir, 'WXEntryActivity.kt'), 'utf8');
+    expect(entrySource).toContain(`package ${packageName}.wxapi`);
+    expect(entrySource).toContain('class WXEntryActivity : Activity()');
+    expect(entrySource).toContain('finish()');
   },
 );

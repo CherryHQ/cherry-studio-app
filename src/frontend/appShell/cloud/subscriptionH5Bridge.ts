@@ -193,7 +193,8 @@ export function buildSubscriptionH5State({
       ...(storeDescription ? { storeDescription } : {}),
       canPurchase:
         plan.purchase_available !== false ||
-        (isSelected && Boolean(actionProps?.canResumePendingOrder)),
+        (isSelected &&
+          Boolean(actionProps?.canResumePendingOrder || actionProps?.hasSwitchablePendingOrder)),
     };
   });
 
