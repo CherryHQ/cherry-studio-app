@@ -289,9 +289,6 @@ export function useSavedProviderConfiguration(providerId: string) {
               capabilities,
               signedIn: oauthSignedIn,
               onBusyChange: setIsAccountBusy,
-              onKeysChanged: async () => {
-                await apiKeysQuery.refetch({ throwOnError: true });
-              },
             }
           : undefined,
         actions: {

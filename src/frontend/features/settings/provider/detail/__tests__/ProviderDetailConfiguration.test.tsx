@@ -200,7 +200,6 @@ function configValue(
     account: {
       capabilities: { apiKeys: true, balance: true, flow: 'interactive', signIn: true },
       onBusyChange: jest.fn(),
-      onKeysChanged: jest.fn().mockResolvedValue(undefined),
     },
     avatarUri: null,
     isBusy: false,

@@ -1,11 +1,10 @@
 import { Button, Section, RecoveryNotice, DisclosurePanel } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
-import { BackendProvider, queryKeys, useBackendModule } from '@/frontend/data';
+import { BackendProvider, useBackendModule } from '@/frontend/data';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
@@ -276,8 +275,15 @@ function ConfigAccountSection({
   value: ProviderConfigurationValue;
 }) {
   const providers = useBackendModule('providers');
-  const queryClient = useQueryClient();
-  const refreshKeys = useCommittedCallback(account.onKeysChanged);
+  const onStatusChange = useCommittedCallback((status: ProviderAccountStatus) => {
+    if (
+      !isConfigured &&
+      status.signedIn &&
+      isProviderConfigurationReady({ ...value, account: { ...account, signedIn: true } })
+    ) {
+      onSetupCommitted();
+    }
+  });
   const { providerId } = value;
   const [startedFromVirtualPreset] = useState(isVirtualPreset);
   const imported = useRef(false);
@@ -322,20 +328,8 @@ function ConfigAccountSection({
           account.onBusyChange(busy);
           if (!isConfigured) onSetupPendingChange(busy);
         },
-        onKeysChanged: async () => {
-          await refreshKeys();
-          const status = queryClient.getQueryData<ProviderAccountStatus>(
-            queryKeys.providers.account(providerId),
-          );
-          if (
-            !isConfigured &&
-            status?.signedIn &&
-            isProviderConfigurationReady({ ...value, account: { ...account, signedIn: true } })
-          ) {
-            onSetupCommitted();
-          }
-        },
       }}
+      onStatusChange={onStatusChange}
       providerId={providerId}
       providerName={value.name}
     />

@@ -78,12 +78,12 @@ describe('provider account interactions', () => {
   let interaction: ProviderSignInInteraction;
   let finishSignIn: (() => void) | undefined;
   let pendingLogin: Promise<void> | undefined;
-  const onKeysChanged = jest.fn(async () => {});
+  const onStatusChange = jest.fn();
   const onBusyChange = jest.fn();
   const clipboard = jest.mocked(setStringAsync);
 
   function AccountProbe() {
-    account = useProviderAccount('copilot', onKeysChanged, onBusyChange, true);
+    account = useProviderAccount('copilot', onStatusChange, onBusyChange, true);
     return null;
   }
 
@@ -207,6 +207,19 @@ describe('provider account interactions', () => {
     expect(account.error).toBeNull();
   });
 
+  it('delivers the confirmed status to the initiating editor without a second cache read', async () => {
+    await startLogin();
+    const confirmed = { ...signedOut, signedIn: true, updatedAt: 200 };
+    mockAccounts.getStatus.mockResolvedValue(confirmed);
+    await act(async () => {
+      finishSignIn?.();
+      await pendingLogin;
+    });
+    expect(onStatusChange).toHaveBeenCalledTimes(1);
+    expect(onStatusChange).toHaveBeenCalledWith(confirmed);
+    expect(queryClient.getQueryData(queryKeys.providers.account('copilot'))).toEqual(confirmed);
+  });
+
   it('synchronizes the account after logout finishes offscreen without calling the old editor', async () => {
     const logout = Promise.withResolvers<void>();
     const key = queryKeys.providers.account('copilot');
@@ -221,7 +234,7 @@ describe('provider account interactions', () => {
     logout.resolve();
     await pending;
     expect(queryClient.getQueryData(key)).toEqual(signedOut);
-    expect(onKeysChanged).not.toHaveBeenCalled();
+    expect(onStatusChange).not.toHaveBeenCalled();
     expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
   });
 

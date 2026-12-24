@@ -151,7 +151,6 @@ describe('isProviderConfigurationReady', () => {
               signIn: true,
             },
             onBusyChange: jest.fn(),
-            onKeysChanged: jest.fn(),
             signedIn: true,
           },
           address: { kind: 'none' },

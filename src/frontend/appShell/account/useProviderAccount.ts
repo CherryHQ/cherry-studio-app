@@ -14,6 +14,7 @@ import {
   ProviderAccountError,
   type ProviderAccountErrorReason,
   type ProviderAccountsModule,
+  type ProviderAccountStatus,
   type ProviderSignInEvent,
   type ProviderSignInPrompt,
 } from '@/shared/contracts';
@@ -23,15 +24,14 @@ export async function refreshAccountProvider(
   accounts: ProviderAccountsModule,
   providerId: string,
 ) {
-  queryClient.setQueryData(
-    queryKeys.providers.account(providerId),
-    await accounts.getStatus(providerId),
-  );
+  const status = await accounts.getStatus(providerId);
+  queryClient.setQueryData(queryKeys.providers.account(providerId), status);
+  return status;
 }
 
 export function useProviderAccount(
   providerId: string,
-  onKeysChanged: () => Promise<void>,
+  onStatusChange: ((status: ProviderAccountStatus) => void) | undefined,
   onBusyChange: (busy: boolean) => void,
   interactive = false,
 ) {
@@ -99,8 +99,8 @@ export function useProviderAccount(
       try {
         await action(signal);
         // Account state is shared. Only the editor callback is scoped to this run.
-        await refreshAccountProvider(queryClient, accounts, providerId);
-        if (isCurrent()) await onKeysChanged();
+        const confirmed = await refreshAccountProvider(queryClient, accounts, providerId);
+        if (isCurrent()) onStatusChange?.(confirmed);
       } catch (error) {
         const reason = error instanceof ProviderAccountError ? error.reason : 'request';
         if (isCurrent() && reason !== 'cancelled') setError(reason);
