@@ -1,5 +1,9 @@
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
+import {
+  type FileAttachmentIssue,
+  FileAttachmentIssueSchema,
+} from '@/shared/contracts/fileAttachment';
 import { PluginError } from '@/shared/contracts/plugins';
 import {
   PROVIDER_ACCOUNT_ERROR_DETAILS,
@@ -105,6 +109,11 @@ export function readProviderAccountErrorDetail(
     : undefined;
 }
 
+export function readAttachmentIssueCode(value: unknown): FileAttachmentIssue['code'] | undefined {
+  const parsed = FileAttachmentIssueSchema.shape.code.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
 export function readPiCompactionDecision(value: unknown): PiCompactionDecision | undefined {
   return PI_COMPACTION_DECISIONS.find((decision) => decision === value);
 }
@@ -151,6 +160,7 @@ export function sanitizeTraceAttributes(
       readProviderAccountErrorDetail(value) === undefined
     )
       continue;
+    if (key === 'attachment.issue.code' && readAttachmentIssueCode(value) === undefined) continue;
     if (
       (key === 'gen_ai.request.payload_bytes' || key === 'pi.compaction.keep_recent_bytes') &&
       readTraceByteCount(value) === undefined
@@ -249,6 +259,8 @@ export function traceErrorAttributes(error: unknown): TraceAttributes {
       'provider_account.error.reason':
         error instanceof ProviderAccountError ? error.reason : undefined,
       'provider_account.error.detail': accountDiagnostic?.detail,
+      'attachment.issue.code':
+        error instanceof AgentProtocolError ? error.view.attachmentIssue?.code : undefined,
       'http.status_code':
         typeof source.statusCode === 'number'
           ? source.statusCode

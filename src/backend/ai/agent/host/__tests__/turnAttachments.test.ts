@@ -541,6 +541,7 @@ describe('turn attachments', () => {
       'error.type': 'AgentProtocolError',
       'error.code': 'ATTACHMENT_UNAVAILABLE',
       'error.retryable': false,
+      'attachment.issue.code': 'unavailable',
     });
   });
 

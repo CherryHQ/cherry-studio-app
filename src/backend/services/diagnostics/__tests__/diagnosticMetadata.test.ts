@@ -156,6 +156,58 @@ test('retains admission rejection codes through log persistence and export witho
   expect(JSON.stringify(exported)).not.toMatch(/private|stack|view/);
 });
 
+test('records allowlisted attachment.issue.code on AgentProtocolError traces and logs without filenames or ids', () => {
+  const error = new AgentProtocolError({
+    code: 'ATTACHMENT_INVALID',
+    message: 'Attachment "private-recording.mp3" has unsupported media type.',
+    retryable: false,
+    attachmentIssue: {
+      code: 'unsupported-type',
+      fileEntryId: '11111111-1111-4111-8111-111111111111',
+      name: 'private-recording.mp3',
+      limit: 1024,
+    },
+  });
+  const attrs = traceErrorAttributes(error);
+  expect(attrs).toEqual({
+    'error.type': 'AgentProtocolError',
+    'error.code': 'ATTACHMENT_INVALID',
+    'error.retryable': false,
+    'attachment.issue.code': 'unsupported-type',
+  });
+  expect(
+    projectDiagnosticTrace({ ...trace, name: 'ai.admission', attributes: attrs })?.attributes,
+  ).toEqual(attrs);
+  const persisted = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { operation: 'ai.admission', error },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    operation: 'ai.admission',
+    ...attrs,
+  });
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toEqual(persisted);
+  expect(JSON.stringify(exported)).not.toMatch(/private|recording|11111111|1024/);
+
+  expect(sanitizeTraceAttributes({ 'attachment.issue.code': 'unknown-issue-code' })).toEqual({});
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      name: 'ai.admission',
+      attributes: {
+        'error.type': 'AgentProtocolError',
+        'error.code': 'ATTACHMENT_INVALID',
+        'attachment.issue.code': 'unknown-issue-code',
+      },
+    })?.attributes,
+  ).toEqual({
+    'error.type': 'AgentProtocolError',
+    'error.code': 'ATTACHMENT_INVALID',
+  });
+});
+
 test('retains useful error facts without free text, credentials, payloads or stack traces', () => {
   const error = Object.assign(
     new PluginError('quota', 'private upstream response', { statusCode: 429 }),
