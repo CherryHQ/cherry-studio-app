@@ -12,7 +12,7 @@ export type RuntimeCatalogEntry = RuntimePluginPin & {
 
 export type RuntimeInstallProgress =
   | { status: 'preparing' | 'probing' }
-  | ({ name: string; source: 'gitcode' | 'github' } & (
+  | ({ name: string } & (
       | { status: 'downloading'; receivedBytes: number; totalBytes: number | null }
       | { status: 'verifying' }
     ));
