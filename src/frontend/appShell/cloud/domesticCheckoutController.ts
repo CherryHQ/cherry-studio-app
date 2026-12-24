@@ -1,150 +1,64 @@
 import { loggerService } from '@logger';
 import { randomUUID } from 'expo-crypto';
 
+import type { openAlipayAppUrl } from '@/frontend/utils/openExternalUrl';
 import {
-  type CloudModule,
-  type CloudWechatPayParams,
+  type CloudAlipayPurchase,
+  type CloudAlipayQuote,
   type CloudWechatPurchase,
   type CloudWechatQuote,
   getActiveCloudEntitlements,
-  isWechatActiveConflictReason,
+  isAlipayActiveConflictReason,
 } from '@/shared/contracts/cloud';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
+import type { NativeWechatPay } from '../../../../modules/wechat-pay';
 import {
-  getNativeWechatPay,
-  type NativeWechatPay,
-  type WechatPayRequest,
-} from '../../../../modules/wechat-pay';
+  createAlipayCheckoutDriver,
+  createWechatCheckoutDriver,
+  type DomesticCheckoutCloud,
+  type DomesticCheckoutDriver,
+  type DomesticCheckoutLogFailure,
+  type DomesticCheckoutPurchase,
+  type DomesticCheckoutQuote,
+  type DomesticLaunchResult,
+  type DomesticLogPhase,
+  type DomesticNotInstalledStatus,
+} from './domesticCheckoutRegistry';
 
-const logger = loggerService.withContext('WechatCheckout');
-const WECHAT_CHECKOUT_FAILED = 'WeChat Pay checkout failed';
+export type { DomesticLaunchResult } from './domesticCheckoutRegistry';
+
 const CREATE_POLL_DELAYS_MS = [1_000, 2_000, 3_000] as const;
 const RETURN_POLL_DELAYS_MS = [1_500, 3_000, 5_000] as const;
 const UUID_V4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
 
-type WechatLogOperation =
-  | 'wechat.quote'
-  | 'wechat.purchase'
-  | 'wechat.launch'
-  | 'wechat.resume'
-  | 'wechat.return';
-type WechatLogPhase =
-  | 'load_quote'
-  | 'submit_purchase'
-  | 'resume_purchase'
-  | 'launch_from_purchase'
-  | 'refresh_purchase'
-  | 'invoke_sdk'
-  | 'settle_conflict'
-  | 'cancel_conflict'
-  | 'check_return';
-
-function classifyNonLaunchablePurchase(purchase: CloudWechatPurchase) {
-  if (purchase.status !== 'awaiting_payment') return 'status_not_launchable' as const;
-  if (!purchase.wechat_pay_params) return 'missing_pay_params' as const;
-  if (purchase.params_status === 'expired') return 'params_expired' as const;
-  if (purchase.params_status === 'unavailable') return 'params_unavailable' as const;
-  return 'not_launchable' as const;
-}
-
-function logWechatFailure({
-  operation,
-  phase,
-  reasonCode,
-  code,
-  status,
-  requestId,
-  outcome,
-}: {
-  operation: WechatLogOperation;
-  phase: WechatLogPhase;
-  reasonCode: string;
-  code?: string;
-  status?: number;
-  requestId?: string;
-  outcome?: string;
-}): void {
-  const safeCode = diagnosticIdentifier(code);
-  const safeRequestId = diagnosticIdentifier(requestId);
-  const safeOutcome = diagnosticIdentifier(outcome);
-  logger.warn(WECHAT_CHECKOUT_FAILED, {
-    serviceName: 'WechatCheckout',
-    operation,
-    phase,
-    reasonCode,
-    ...(safeCode && { code: safeCode }),
-    ...(typeof status === 'number' && Number.isFinite(status) && { status }),
-    ...(safeRequestId && { requestId: safeRequestId }),
-    ...(safeOutcome && { outcome: safeOutcome }),
-  });
-}
-
-function logCaughtWechatError({
-  error,
-  http,
-  fallbackCode,
-  operation,
-  phase,
-}: {
-  error: unknown;
-  http: ReturnType<typeof readWechatHttpError>;
-  fallbackCode?: string;
-  operation: WechatLogOperation;
-  phase: WechatLogPhase;
-}): void {
-  if (error instanceof Error && error.name === 'ZodError') return;
-  logWechatFailure({
-    operation,
-    phase,
-    reasonCode: http.status !== undefined ? 'http_error' : 'unexpected_error',
-    code: http.code ?? fallbackCode,
-    status: http.status,
-    requestId: http.requestId,
-  });
-}
-
-type WechatCloud = Pick<
-  CloudModule,
-  | 'getWechatQuote'
-  | 'createWechatPurchase'
-  | 'getWechatPurchase'
-  | 'checkWechatPurchase'
-  | 'refreshWechatPurchase'
-  | 'cancelWechatPurchase'
-  | 'refresh'
-  | 'refreshProvider'
-> &
-  Partial<Pick<CloudModule, 'getState'>>;
-
-export type WechatLaunchResult = Readonly<
-  | { status: 'opened'; purchase: CloudWechatPurchase }
-  | { status: 'sdk_succeeded'; purchase: CloudWechatPurchase }
-  | { status: 'resume'; purchase: CloudWechatPurchase }
-  | { status: 'cancelled' }
-  | { status: 'agreements_required' }
-  | { status: 'quote_expired' }
-  | { status: 'wechat_not_installed' }
-  | { status: 'already_active'; reason?: string }
-  | { status: 'paid' }
-  | { status: 'failed'; code?: string }
->;
-
-export type WechatReturnCheckResult = Readonly<
+export type DomesticReturnCheckResult<
+  TPurchase extends DomesticCheckoutPurchase = DomesticCheckoutPurchase,
+> = Readonly<
   | { status: 'paid' }
   | { status: 'already_active'; reason?: string }
-  | { status: 'awaiting_payment'; purchase: CloudWechatPurchase }
-  | { status: 'verification_pending'; purchase: CloudWechatPurchase }
+  | { status: 'awaiting_payment'; purchase: TPurchase }
+  | { status: 'verification_pending'; purchase: TPurchase }
   | { status: 'closed' }
   | { status: 'failed'; code?: string }
 >;
 
-export type WechatLoadQuoteResult = Readonly<
-  | { status: 'quote'; quote: CloudWechatQuote; flowId: string }
-  | { status: 'agreements_unavailable'; quote: CloudWechatQuote; flowId: string }
-  | { status: 'resume'; purchase: CloudWechatPurchase; flowId: string }
-  | { status: 'outcome'; result: WechatLaunchResult }
+export type DomesticLoadQuoteResult<
+  TQuote extends DomesticCheckoutQuote = DomesticCheckoutQuote,
+  TPurchase extends DomesticCheckoutPurchase = DomesticCheckoutPurchase,
+  TNotInstalled extends DomesticNotInstalledStatus = DomesticNotInstalledStatus,
+> = Readonly<
+  | { status: 'quote'; quote: TQuote; flowId: string }
+  | { status: 'agreements_unavailable'; quote: TQuote; flowId: string }
+  | { status: 'resume'; purchase: TPurchase; flowId: string }
+  | { status: 'outcome'; result: DomesticLaunchResult<TPurchase, TNotInstalled> }
 >;
+
+export function formatCnyFen(fen: number): string {
+  const remainder = fen % 100;
+  const yuan = (fen - remainder) / 100;
+  return remainder ? `¥${yuan}.${String(remainder).padStart(2, '0')}` : `¥${yuan}`;
+}
 
 function isHttpsUrl(url: string | undefined): boolean {
   if (!url) return false;
@@ -155,24 +69,24 @@ function isHttpsUrl(url: string | undefined): boolean {
   }
 }
 
-export function hasValidWechatAgreements(quote: CloudWechatQuote): boolean {
+export function hasValidDomesticAgreements(quote: DomesticCheckoutQuote): boolean {
   const agreements = quote.agreement_documents;
   return isHttpsUrl(agreements?.service_terms_url) && isHttpsUrl(agreements?.renewal_terms_url);
 }
 
-function isWechatTerminalStatus(status: string): boolean {
+function isTerminalStatus(status: string): boolean {
   return ['paid', 'closed', 'superseded', 'create_rejected'].includes(status);
 }
 
-function isWechatInProgressStatus(status: string): boolean {
+function isInProgressStatus(status: string): boolean {
   return ['reserved', 'creating', 'create_unknown', 'awaiting_customer'].includes(status);
 }
 
-function isWechatClosedForRetry(status: string): boolean {
+function isClosedForRetry(status: string): boolean {
   return status === 'closed' || status === 'create_rejected';
 }
 
-function shouldCheckConflictedPurchase(purchase: CloudWechatPurchase): boolean {
+function shouldCheckConflictedPurchase(purchase: DomesticCheckoutPurchase): boolean {
   return (
     purchase.status === 'create_unknown' ||
     purchase.status === 'creating' ||
@@ -180,15 +94,11 @@ function shouldCheckConflictedPurchase(purchase: CloudWechatPurchase): boolean {
   );
 }
 
-function failedResult(code?: string): WechatLaunchResult {
-  return code ? { status: 'failed', code } : { status: 'failed' };
-}
-
 function readString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
-export function readWechatHttpError(error: unknown) {
+export function readDomesticHttpError(error: unknown) {
   if (typeof error !== 'object' || error === null) return {};
   const fields = error as Record<string, unknown>;
   const { details } = fields;
@@ -226,11 +136,11 @@ function sleepUntilDelay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function replacementId(purchase: CloudWechatPurchase): string | undefined {
+function replacementId(purchase: DomesticCheckoutPurchase): string | undefined {
   return purchase.replacement_id === purchase.purchase_id ? undefined : purchase.replacement_id;
 }
 
-function isTransientReturnError(http: ReturnType<typeof readWechatHttpError>): boolean {
+function isTransientReturnError(http: ReturnType<typeof readDomesticHttpError>): boolean {
   return (
     http.code === 'NETWORK_ERROR' ||
     http.code === 'REQUEST_TIMEOUT' ||
@@ -238,41 +148,93 @@ function isTransientReturnError(http: ReturnType<typeof readWechatHttpError>): b
   );
 }
 
-function isPurchaseConflict(http: ReturnType<typeof readWechatHttpError>): boolean {
-  return http.status === 409 && http.code === 'WECHAT_PURCHASE_CONFLICT';
-}
-
-function toWechatPayRequest(params: CloudWechatPayParams): WechatPayRequest {
-  return {
-    appId: params.app_id,
-    partnerId: params.partner_id,
-    prepayId: params.prepay_id,
-    packageValue: params.package_value,
-    nonceStr: params.nonce_str,
-    timeStamp: params.timestamp,
-    sign: params.sign,
-  };
-}
-
-export function createWechatCheckoutController({
+export function createDomesticCheckoutController<
+  TQuote extends DomesticCheckoutQuote = DomesticCheckoutQuote,
+  TPurchase extends DomesticCheckoutPurchase = DomesticCheckoutPurchase,
+  TNotInstalled extends DomesticNotInstalledStatus = DomesticNotInstalledStatus,
+>({
+  driver,
   cloud,
-  getNativeWechatPay: resolveNativeWechatPay = getNativeWechatPay,
   markReturnPending,
   clearReturnPending,
   sleep = sleepUntilDelay,
   generateFlowId = randomUUID,
 }: {
-  cloud: WechatCloud;
-  getNativeWechatPay?: () => NativeWechatPay | null;
-  markReturnPending?: (purchase: CloudWechatPurchase) => unknown;
+  driver: DomesticCheckoutDriver<TQuote, TPurchase, TNotInstalled>;
+  cloud: DomesticCheckoutCloud;
+  markReturnPending?: (purchase: TPurchase) => unknown;
   clearReturnPending?: (token?: unknown) => void;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   generateFlowId?: () => string;
 }) {
+  const logger = loggerService.withContext(driver.serviceName);
+  const endpoints = driver.getEndpoints(cloud);
+  const opQuote = `${driver.operationPrefix}.quote`;
+  const opPurchase = `${driver.operationPrefix}.purchase`;
+  const opLaunch = `${driver.operationPrefix}.launch`;
+  const opResume = `${driver.operationPrefix}.resume`;
+  const opReturn = `${driver.operationPrefix}.return`;
+
+  const logFailure: DomesticCheckoutLogFailure = ({
+    operation,
+    phase,
+    reasonCode,
+    code,
+    status,
+    requestId,
+    outcome,
+  }) => {
+    const safeCode = diagnosticIdentifier(code);
+    const safeRequestId = diagnosticIdentifier(requestId);
+    const safeOutcome = diagnosticIdentifier(outcome);
+    logger.warn(driver.logFailedMessage, {
+      serviceName: driver.serviceName,
+      operation,
+      phase,
+      reasonCode,
+      ...(safeCode && { code: safeCode }),
+      ...(typeof status === 'number' && { status }),
+      ...(safeRequestId && { requestId: safeRequestId }),
+      ...(safeOutcome && { outcome: safeOutcome }),
+    });
+  };
+
+  function logCaughtError({
+    error,
+    http,
+    fallbackCode,
+    operation,
+    phase,
+  }: {
+    error: unknown;
+    http: ReturnType<typeof readDomesticHttpError>;
+    fallbackCode?: string;
+    operation: string;
+    phase: DomesticLogPhase;
+  }): void {
+    if (error instanceof Error && error.name === 'ZodError') return;
+    logFailure({
+      operation,
+      phase,
+      reasonCode: http.status !== undefined ? 'http_error' : 'unexpected_error',
+      code: http.code ?? fallbackCode,
+      status: http.status,
+      requestId: http.requestId,
+    });
+  }
+
+  function failedResult(code?: string): DomesticLaunchResult<TPurchase, TNotInstalled> {
+    return code ? { status: 'failed', code } : { status: 'failed' };
+  }
+
+  function isPurchaseConflict(http: ReturnType<typeof readDomesticHttpError>): boolean {
+    return http.status === 409 && http.code === driver.errorCodes.purchaseConflict;
+  }
+
   function newFlowId(): string {
     const flowId = generateFlowId().toLowerCase();
     if (flowId.length !== 36 || !UUID_V4.test(flowId))
-      throw new Error('Expected a UUIDv4 for WeChat Pay checkout');
+      throw new Error(`Expected a UUIDv4 for ${driver.uuidErrorLabel} checkout`);
     return flowId;
   }
 
@@ -284,116 +246,52 @@ export function createWechatCheckoutController({
     await (cloud.refreshProvider?.() ?? cloud.refresh('manual')).catch(() => {});
   }
 
-  async function alreadyActiveResult(reason?: string): Promise<WechatLaunchResult> {
+  async function alreadyActiveResult(
+    reason?: string,
+  ): Promise<DomesticLaunchResult<TPurchase, TNotInstalled>> {
     await refreshAccountState();
     return { status: 'already_active', reason };
   }
 
-  async function invokeWechatPay(
-    purchase: CloudWechatPurchase,
-    params: CloudWechatPayParams,
-    signal?: AbortSignal,
-  ): Promise<WechatLaunchResult> {
-    signal?.throwIfAborted();
-    const native = resolveNativeWechatPay();
-    if (!native) {
-      logWechatFailure({
-        operation: 'wechat.launch',
-        phase: 'invoke_sdk',
-        reasonCode: 'sdk_unavailable',
-        code: 'WECHAT_SDK_UNAVAILABLE',
-      });
-      return { status: 'failed', code: 'WECHAT_SDK_UNAVAILABLE' };
-    }
-
-    const pendingToken = markReturnPending?.(purchase);
-    try {
-      const sdkResult = await native.pay(toWechatPayRequest(params));
-      signal?.throwIfAborted();
-      switch (sdkResult.status) {
-        case 'ok':
-          return { status: 'sdk_succeeded', purchase };
-        case 'returned_without_callback':
-          return { status: 'opened', purchase };
-        case 'cancelled':
-          clearReturnPending?.(pendingToken);
-          return { status: 'cancelled' };
-        case 'not_installed':
-          clearReturnPending?.(pendingToken);
-          logWechatFailure({
-            operation: 'wechat.launch',
-            phase: 'invoke_sdk',
-            reasonCode: 'app_unavailable',
-          });
-          return { status: 'wechat_not_installed' };
-        case 'failed':
-          clearReturnPending?.(pendingToken);
-          logWechatFailure({
-            operation: 'wechat.launch',
-            phase: 'invoke_sdk',
-            reasonCode: 'sdk_failed',
-            code: 'WECHAT_LAUNCH_FAILED',
-            ...(typeof sdkResult.errCode === 'number' && {
-              outcome:
-                sdkResult.errCode < 0
-                  ? `err_neg_${Math.abs(sdkResult.errCode)}`
-                  : `err_${sdkResult.errCode}`,
-            }),
-          });
-          return { status: 'failed', code: 'WECHAT_LAUNCH_FAILED' };
-      }
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      clearReturnPending?.(pendingToken);
-      logWechatFailure({
-        operation: 'wechat.launch',
-        phase: 'invoke_sdk',
-        reasonCode: 'sdk_rejected',
-        code: 'WECHAT_LAUNCH_FAILED',
-      });
-      return { status: 'failed', code: 'WECHAT_LAUNCH_FAILED' };
-    }
-  }
-
-  function canResumePurchase(purchase: CloudWechatPurchase, planId: string): boolean {
+  function canResumePurchase(purchase: TPurchase, planId: string): boolean {
     return (
       purchase.plan_id === planId &&
       purchase.status === 'awaiting_payment' &&
       purchase.first_cycle_amount_fen !== undefined &&
       !purchase.recovery_pending &&
       purchase.reason !== 'payment_verification_pending' &&
-      (Boolean(purchase.wechat_pay_params && purchase.params_status !== 'expired') ||
-        Boolean(purchase.can_refresh && cloud.refreshWechatPurchase))
+      (driver.hasLaunchablePayload(purchase) ||
+        Boolean(purchase.can_refresh && endpoints.refreshPurchase))
     );
   }
 
-  async function mapCaughtWechatError(
+  async function mapCaughtError(
     error: unknown,
     {
       fallbackCode,
       operation,
       phase,
-    }: { fallbackCode?: string; operation: WechatLogOperation; phase: WechatLogPhase },
-  ): Promise<WechatLaunchResult> {
-    const http = readWechatHttpError(error);
-    if (isPurchaseConflict(http) && isWechatActiveConflictReason(http.reason)) {
+    }: { fallbackCode?: string; operation: string; phase: DomesticLogPhase },
+  ): Promise<DomesticLaunchResult<TPurchase, TNotInstalled>> {
+    const http = readDomesticHttpError(error);
+    if (isPurchaseConflict(http) && isAlipayActiveConflictReason(http.reason)) {
       return alreadyActiveResult(http.reason);
     }
-    logCaughtWechatError({ error, http, fallbackCode, operation, phase });
+    logCaughtError({ error, http, fallbackCode, operation, phase });
     return failedResult(http.code ?? fallbackCode);
   }
 
   async function settleConflictedPurchase(
-    initialPurchase: CloudWechatPurchase,
+    initialPurchase: TPurchase,
     {
       fallbackCode,
       signal,
       operation,
-    }: { fallbackCode?: string; signal?: AbortSignal; operation: WechatLogOperation },
+    }: { fallbackCode?: string; signal?: AbortSignal; operation: string },
   ): Promise<
-    | { kind: 'outcome'; result: WechatLaunchResult }
+    | { kind: 'outcome'; result: DomesticLaunchResult<TPurchase, TNotInstalled> }
     | { kind: 'retry' }
-    | { kind: 'active'; purchase: CloudWechatPurchase }
+    | { kind: 'active'; purchase: TPurchase }
   > {
     let purchase = initialPurchase;
     const visited = new Set<string>([purchase.purchase_id]);
@@ -406,15 +304,15 @@ export function createWechatCheckoutController({
       }
 
       const replacement = replacementId(purchase);
-      if (replacement && !visited.has(replacement) && cloud.getWechatPurchase) {
+      if (replacement && !visited.has(replacement) && endpoints.getPurchase) {
         visited.add(replacement);
         try {
-          purchase = await cloud.getWechatPurchase(replacement);
+          purchase = await endpoints.getPurchase(replacement);
         } catch (error) {
           signal?.throwIfAborted();
           return {
             kind: 'outcome',
-            result: await mapCaughtWechatError(error, {
+            result: await mapCaughtError(error, {
               fallbackCode,
               operation,
               phase: 'settle_conflict',
@@ -426,18 +324,18 @@ export function createWechatCheckoutController({
       }
 
       if (
-        cloud.checkWechatPurchase &&
+        endpoints.checkPurchase &&
         !checked.has(purchase.purchase_id) &&
         shouldCheckConflictedPurchase(purchase)
       ) {
         checked.add(purchase.purchase_id);
         try {
-          purchase = await cloud.checkWechatPurchase(purchase.purchase_id);
+          purchase = await endpoints.checkPurchase(purchase.purchase_id);
         } catch (error) {
           signal?.throwIfAborted();
           return {
             kind: 'outcome',
-            result: await mapCaughtWechatError(error, {
+            result: await mapCaughtError(error, {
               fallbackCode,
               operation,
               phase: 'settle_conflict',
@@ -448,7 +346,7 @@ export function createWechatCheckoutController({
         continue;
       }
 
-      if (isWechatClosedForRetry(purchase.status)) {
+      if (isClosedForRetry(purchase.status)) {
         return { kind: 'retry' };
       }
       if (purchase.recovery_pending || purchase.reason === 'payment_verification_pending') {
@@ -462,13 +360,13 @@ export function createWechatCheckoutController({
   }
 
   async function launchFromPurchase(
-    initialPurchase: CloudWechatPurchase,
+    initialPurchase: TPurchase,
     {
       planId,
       signal,
       reloadQuoteOnClosed = false,
     }: { planId: string; signal?: AbortSignal; reloadQuoteOnClosed?: boolean },
-  ): Promise<WechatLaunchResult> {
+  ): Promise<DomesticLaunchResult<TPurchase, TNotInstalled>> {
     let purchase = initialPurchase;
     const visited = new Set<string>([purchase.purchase_id]);
     let refreshed = false;
@@ -477,8 +375,8 @@ export function createWechatCheckoutController({
     while (true) {
       signal?.throwIfAborted();
       if (purchase.plan_id && purchase.plan_id !== planId) {
-        logWechatFailure({
-          operation: 'wechat.launch',
+        logFailure({
+          operation: opLaunch,
           phase: 'launch_from_purchase',
           reasonCode: 'plan_mismatch',
           outcome: purchase.status,
@@ -491,14 +389,14 @@ export function createWechatCheckoutController({
       }
 
       const replacement = replacementId(purchase);
-      if (replacement && !visited.has(replacement) && cloud.getWechatPurchase) {
+      if (replacement && !visited.has(replacement) && endpoints.getPurchase) {
         visited.add(replacement);
         try {
-          purchase = await cloud.getWechatPurchase(replacement);
+          purchase = await endpoints.getPurchase(replacement);
         } catch (error) {
           signal?.throwIfAborted();
-          return mapCaughtWechatError(error, {
-            operation: 'wechat.launch',
+          return mapCaughtError(error, {
+            operation: opLaunch,
             phase: 'launch_from_purchase',
           });
         }
@@ -506,53 +404,55 @@ export function createWechatCheckoutController({
         continue;
       }
 
-      if (
-        purchase.status === 'awaiting_payment' &&
-        purchase.params_status !== 'expired' &&
-        purchase.wechat_pay_params
-      ) {
-        return invokeWechatPay(purchase, purchase.wechat_pay_params, signal);
+      if (driver.hasLaunchablePayload(purchase)) {
+        return driver.triggerLaunch({
+          purchase,
+          signal,
+          markReturnPending,
+          clearReturnPending,
+          logFailure,
+        });
       }
 
       if (
         !refreshed &&
         purchase.can_refresh &&
-        cloud.refreshWechatPurchase &&
-        (purchase.status === 'awaiting_payment' || isWechatTerminalStatus(purchase.status))
+        endpoints.refreshPurchase &&
+        (purchase.status === 'awaiting_payment' || isTerminalStatus(purchase.status))
       ) {
         refreshed = true;
         try {
-          purchase = await cloud.refreshWechatPurchase(purchase.purchase_id);
+          purchase = await endpoints.refreshPurchase(purchase.purchase_id);
         } catch (error) {
           signal?.throwIfAborted();
-          const http = readWechatHttpError(error);
-          if (isPurchaseConflict(http) && isWechatActiveConflictReason(http.reason)) {
+          const http = readDomesticHttpError(error);
+          if (isPurchaseConflict(http) && isAlipayActiveConflictReason(http.reason)) {
             return alreadyActiveResult(http.reason);
           }
-          if (http.status === 409 && http.code === 'WECHAT_QUOTE_EXPIRED') {
+          if (http.status === 409 && http.code === driver.errorCodes.quoteExpired) {
             return { status: 'quote_expired' };
           }
-          const latestReader = cloud.checkWechatPurchase ?? cloud.getWechatPurchase;
+          const latestReader = endpoints.checkPurchase ?? endpoints.getPurchase;
           if (
             http.status === 409 &&
-            http.code === 'WECHAT_PURCHASE_NOT_REFRESHABLE' &&
+            http.code === driver.errorCodes.purchaseNotRefreshable &&
             latestReader
           ) {
-            let latest: CloudWechatPurchase;
+            let latest: TPurchase;
             try {
               latest = await latestReader(purchase.purchase_id);
             } catch (readError) {
               signal?.throwIfAborted();
-              return mapCaughtWechatError(readError, {
+              return mapCaughtError(readError, {
                 fallbackCode: http.code,
-                operation: 'wechat.launch',
+                operation: opLaunch,
                 phase: 'refresh_purchase',
               });
             }
             signal?.throwIfAborted();
             if (latest.plan_id && latest.plan_id !== planId) {
-              logWechatFailure({
-                operation: 'wechat.launch',
+              logFailure({
+                operation: opLaunch,
                 phase: 'refresh_purchase',
                 reasonCode: 'plan_mismatch',
                 code: http.code,
@@ -564,24 +464,22 @@ export function createWechatCheckoutController({
             if (latest.recovery_pending || latest.reason === 'payment_verification_pending') {
               return alreadyActiveResult('payment_verification_pending');
             }
-            if (reloadQuoteOnClosed && isWechatClosedForRetry(latest.status)) {
+            if (reloadQuoteOnClosed && isClosedForRetry(latest.status)) {
               return { status: 'quote_expired' };
             }
             const latestReplacement = replacementId(latest);
             if (
-              (latestReplacement && !visited.has(latestReplacement) && cloud.getWechatPurchase) ||
-              (latest.status === 'awaiting_payment' &&
-                latest.params_status !== 'expired' &&
-                latest.wechat_pay_params)
+              (latestReplacement && !visited.has(latestReplacement) && endpoints.getPurchase) ||
+              driver.hasLaunchablePayload(latest)
             ) {
               purchase = latest;
               continue;
             }
           }
-          logCaughtWechatError({
+          logCaughtError({
             error,
             http,
-            operation: 'wechat.launch',
+            operation: opLaunch,
             phase: 'refresh_purchase',
           });
           return failedResult(http.code);
@@ -591,11 +489,11 @@ export function createWechatCheckoutController({
       }
 
       const pollReader =
-        purchase.status === 'create_unknown' && cloud.checkWechatPurchase
-          ? cloud.checkWechatPurchase
-          : cloud.getWechatPurchase;
+        purchase.status === 'create_unknown' && endpoints.checkPurchase
+          ? endpoints.checkPurchase
+          : endpoints.getPurchase;
       if (
-        isWechatInProgressStatus(purchase.status) &&
+        isInProgressStatus(purchase.status) &&
         attempts < CREATE_POLL_DELAYS_MS.length &&
         pollReader
       ) {
@@ -605,8 +503,8 @@ export function createWechatCheckoutController({
           purchase = await pollReader(purchase.purchase_id);
         } catch (error) {
           signal?.throwIfAborted();
-          return mapCaughtWechatError(error, {
-            operation: 'wechat.launch',
+          return mapCaughtError(error, {
+            operation: opLaunch,
             phase: 'launch_from_purchase',
           });
         }
@@ -615,23 +513,23 @@ export function createWechatCheckoutController({
         continue;
       }
 
-      if (reloadQuoteOnClosed && isWechatClosedForRetry(purchase.status)) {
+      if (reloadQuoteOnClosed && isClosedForRetry(purchase.status)) {
         return { status: 'quote_expired' };
       }
       if (purchase.status === 'create_unknown' || purchase.support_required) {
-        logWechatFailure({
-          operation: 'wechat.launch',
+        logFailure({
+          operation: opLaunch,
           phase: 'launch_from_purchase',
           reasonCode: purchase.support_required ? 'support_required' : 'create_unknown',
-          code: 'WECHAT_PURCHASE_CONFLICT',
+          code: driver.errorCodes.purchaseConflict,
           outcome: purchase.status,
         });
-        return failedResult('WECHAT_PURCHASE_CONFLICT');
+        return failedResult(driver.errorCodes.purchaseConflict);
       }
-      logWechatFailure({
-        operation: 'wechat.launch',
+      logFailure({
+        operation: opLaunch,
         phase: 'launch_from_purchase',
-        reasonCode: classifyNonLaunchablePurchase(purchase),
+        reasonCode: driver.classifyNonLaunchablePurchase(purchase),
         code: purchase.reason,
         outcome: purchase.status,
       });
@@ -649,28 +547,28 @@ export function createWechatCheckoutController({
     onOutcome,
   }: {
     error: unknown;
-    operation: WechatLogOperation;
-    phase: WechatLogPhase;
+    operation: string;
+    phase: DomesticLogPhase;
     signal?: AbortSignal;
-    handleExisting?: (existing: CloudWechatPurchase) => Promise<T | undefined>;
+    handleExisting?: (existing: TPurchase) => Promise<T | undefined>;
     retryAfterCancel?: () => Promise<T>;
-    onOutcome: (result: WechatLaunchResult) => T;
+    onOutcome: (result: DomesticLaunchResult<TPurchase, TNotInstalled>) => T;
   }): Promise<T> {
-    const http = readWechatHttpError(error);
-    if (http.status === 409 && http.code === 'WECHAT_QUOTE_EXPIRED') {
+    const http = readDomesticHttpError(error);
+    if (http.status === 409 && http.code === driver.errorCodes.quoteExpired) {
       return onOutcome({ status: 'quote_expired' });
     }
-    if (isPurchaseConflict(http) && isWechatActiveConflictReason(http.reason)) {
+    if (isPurchaseConflict(http) && isAlipayActiveConflictReason(http.reason)) {
       return onOutcome(await alreadyActiveResult(http.reason));
     }
-    if (isPurchaseConflict(http) && http.purchaseId && cloud.getWechatPurchase) {
-      let existing: CloudWechatPurchase;
+    if (isPurchaseConflict(http) && http.purchaseId && endpoints.getPurchase) {
+      let existing: TPurchase;
       try {
-        existing = await cloud.getWechatPurchase(http.purchaseId);
+        existing = await endpoints.getPurchase(http.purchaseId);
       } catch (fetchError) {
         signal?.throwIfAborted();
         return onOutcome(
-          await mapCaughtWechatError(fetchError, {
+          await mapCaughtError(fetchError, {
             fallbackCode: http.code,
             operation,
             phase: 'settle_conflict',
@@ -687,7 +585,7 @@ export function createWechatCheckoutController({
       if (settled.kind === 'outcome') return onOutcome(settled.result);
       if (settled.kind === 'retry') {
         if (retryAfterClear) return await retryAfterClear();
-        logWechatFailure({
+        logFailure({
           operation,
           phase: 'settle_conflict',
           reasonCode: 'retry_unavailable',
@@ -702,15 +600,15 @@ export function createWechatCheckoutController({
       const handled = await handleExisting?.(activePurchase);
       if (handled !== undefined) return handled;
 
-      if (activePurchase.can_cancel && cloud.cancelWechatPurchase && retryAfterClear) {
-        let cancelled: CloudWechatPurchase;
+      if (activePurchase.can_cancel && endpoints.cancelPurchase && retryAfterClear) {
+        let cancelled: TPurchase;
         try {
-          cancelled = await cloud.cancelWechatPurchase(activePurchase.purchase_id);
+          cancelled = await endpoints.cancelPurchase(activePurchase.purchase_id);
           signal?.throwIfAborted();
         } catch (cancelError) {
           signal?.throwIfAborted();
           return onOutcome(
-            await mapCaughtWechatError(cancelError, {
+            await mapCaughtError(cancelError, {
               fallbackCode: http.code,
               operation,
               phase: 'cancel_conflict',
@@ -718,13 +616,13 @@ export function createWechatCheckoutController({
           );
         }
         if (cancelled.status === 'paid') return onOutcome({ status: 'paid' });
-        if (isWechatClosedForRetry(cancelled.status)) return await retryAfterClear();
+        if (isClosedForRetry(cancelled.status)) return await retryAfterClear();
         if (cancelled.recovery_pending || cancelled.reason === 'payment_verification_pending') {
           return onOutcome(await alreadyActiveResult('payment_verification_pending'));
         }
         const handledCancelled = await handleExisting?.(cancelled);
         if (handledCancelled !== undefined) return handledCancelled;
-        logWechatFailure({
+        logFailure({
           operation,
           phase: 'cancel_conflict',
           reasonCode: 'conflict_unresolved',
@@ -735,7 +633,7 @@ export function createWechatCheckoutController({
         });
         return onOutcome(failedResult(http.code));
       }
-      logWechatFailure({
+      logFailure({
         operation,
         phase: 'cancel_conflict',
         reasonCode: 'conflict_unresolved',
@@ -746,7 +644,7 @@ export function createWechatCheckoutController({
       });
       return onOutcome(failedResult(http.code));
     }
-    logCaughtWechatError({ error, http, operation, phase });
+    logCaughtError({ error, http, operation, phase });
     return onOutcome(failedResult(http.code));
   }
 
@@ -755,21 +653,21 @@ export function createWechatCheckoutController({
     flowId: string,
     signal: AbortSignal | undefined,
     allowCancelRetry: boolean,
-  ): Promise<WechatLoadQuoteResult> {
+  ): Promise<DomesticLoadQuoteResult<TQuote, TPurchase, TNotInstalled>> {
     signal?.throwIfAborted();
-    if (!cloud.getWechatQuote) {
-      logWechatFailure({
-        operation: 'wechat.quote',
+    if (!endpoints.getQuote) {
+      logFailure({
+        operation: opQuote,
         phase: 'load_quote',
         reasonCode: 'method_unavailable',
       });
       return { status: 'outcome', result: { status: 'failed' } };
     }
     try {
-      const quote = await cloud.getWechatQuote(planId, flowId);
+      const quote = await endpoints.getQuote(planId, flowId);
       signal?.throwIfAborted();
       return {
-        status: hasValidWechatAgreements(quote) ? 'quote' : 'agreements_unavailable',
+        status: hasValidDomesticAgreements(quote) ? 'quote' : 'agreements_unavailable',
         quote,
         flowId,
       };
@@ -777,7 +675,7 @@ export function createWechatCheckoutController({
       signal?.throwIfAborted();
       return resolveError({
         error,
-        operation: 'wechat.quote',
+        operation: opQuote,
         phase: 'load_quote',
         signal,
         handleExisting: async (existing) =>
@@ -801,20 +699,20 @@ export function createWechatCheckoutController({
       signal,
     }: {
       planId: string;
-      quote: CloudWechatQuote;
+      quote: TQuote;
       flowId?: string;
       agreementsAccepted: boolean;
       signal?: AbortSignal;
     },
     allowCancelRetry: boolean,
-  ): Promise<WechatLaunchResult> {
-    if (!agreementsAccepted || !hasValidWechatAgreements(quote)) {
+  ): Promise<DomesticLaunchResult<TPurchase, TNotInstalled>> {
+    if (!agreementsAccepted || !hasValidDomesticAgreements(quote)) {
       return { status: 'agreements_required' };
     }
     signal?.throwIfAborted();
-    if (!cloud.createWechatPurchase) {
-      logWechatFailure({
-        operation: 'wechat.purchase',
+    if (!endpoints.createPurchase) {
+      logFailure({
+        operation: opPurchase,
         phase: 'submit_purchase',
         reasonCode: 'method_unavailable',
       });
@@ -822,7 +720,7 @@ export function createWechatCheckoutController({
     }
 
     try {
-      const purchase = await cloud.createWechatPurchase({
+      const purchase = await endpoints.createPurchase({
         planId,
         quoteVersion: quote.quote_version,
         offerType: quote.offer_type,
@@ -834,7 +732,7 @@ export function createWechatCheckoutController({
       signal?.throwIfAborted();
       return resolveError({
         error,
-        operation: 'wechat.purchase',
+        operation: opPurchase,
         phase: 'submit_purchase',
         signal,
         handleExisting: async (existing) =>
@@ -858,12 +756,12 @@ export function createWechatCheckoutController({
     purchaseId: string;
     planId?: string;
     signal?: AbortSignal;
-  }): Promise<WechatReturnCheckResult> {
+  }): Promise<DomesticReturnCheckResult<TPurchase>> {
     signal?.throwIfAborted();
-    const reader = cloud.checkWechatPurchase ?? cloud.getWechatPurchase;
+    const reader = endpoints.checkPurchase ?? endpoints.getPurchase;
     if (!reader) {
-      logWechatFailure({
-        operation: 'wechat.return',
+      logFailure({
+        operation: opReturn,
         phase: 'check_return',
         reasonCode: 'method_unavailable',
       });
@@ -878,13 +776,13 @@ export function createWechatCheckoutController({
     while (checks < maxChecks) {
       signal?.throwIfAborted();
       checks += 1;
-      let purchase: CloudWechatPurchase;
+      let purchase: TPurchase;
       try {
         purchase = await reader(currentId);
       } catch (error) {
         signal?.throwIfAborted();
-        const http = readWechatHttpError(error);
-        if (isPurchaseConflict(http) && isWechatActiveConflictReason(http.reason)) {
+        const http = readDomesticHttpError(error);
+        if (isPurchaseConflict(http) && isAlipayActiveConflictReason(http.reason)) {
           await refreshAccountState();
           signal?.throwIfAborted();
           return { status: 'already_active', reason: http.reason };
@@ -893,10 +791,10 @@ export function createWechatCheckoutController({
           await sleep(RETURN_POLL_DELAYS_MS[checks - 1], signal);
           continue;
         }
-        logCaughtWechatError({
+        logCaughtError({
           error,
           http,
-          operation: 'wechat.return',
+          operation: opReturn,
           phase: 'check_return',
         });
         return http.code ? { status: 'failed', code: http.code } : { status: 'failed' };
@@ -904,8 +802,8 @@ export function createWechatCheckoutController({
 
       signal?.throwIfAborted();
       if (planId && purchase.plan_id && purchase.plan_id !== planId) {
-        logWechatFailure({
-          operation: 'wechat.return',
+        logFailure({
+          operation: opReturn,
           phase: 'check_return',
           reasonCode: 'plan_mismatch',
           outcome: purchase.status,
@@ -937,14 +835,14 @@ export function createWechatCheckoutController({
           : { status: 'awaiting_payment', purchase };
       }
 
-      if (isWechatClosedForRetry(purchase.status)) {
+      if (isClosedForRetry(purchase.status)) {
         return { status: 'closed' };
       }
 
       if (
         verificationPending ||
         purchase.status === 'awaiting_payment' ||
-        isWechatInProgressStatus(purchase.status)
+        isInProgressStatus(purchase.status)
       ) {
         if (checks < maxChecks) {
           await sleep(RETURN_POLL_DELAYS_MS[checks - 1], signal);
@@ -957,8 +855,8 @@ export function createWechatCheckoutController({
           : { status: 'awaiting_payment', purchase };
       }
 
-      logWechatFailure({
-        operation: 'wechat.return',
+      logFailure({
+        operation: opReturn,
         phase: 'check_return',
         reasonCode: 'unexpected_purchase_status',
         code: purchase.reason,
@@ -974,34 +872,34 @@ export function createWechatCheckoutController({
     loadQuote(
       planId: string,
       { flowId = newFlowId(), signal }: { flowId?: string; signal?: AbortSignal } = {},
-    ): Promise<WechatLoadQuoteResult> {
+    ): Promise<DomesticLoadQuoteResult<TQuote, TPurchase, TNotInstalled>> {
       return loadQuoteAttempt(planId, flowId, signal, true);
     },
     submitPurchase(params: {
       planId: string;
-      quote: CloudWechatQuote;
+      quote: TQuote;
       flowId?: string;
       agreementsAccepted: boolean;
       signal?: AbortSignal;
-    }): Promise<WechatLaunchResult> {
+    }): Promise<DomesticLaunchResult<TPurchase, TNotInstalled>> {
       return submitPurchaseAttempt(params, true);
     },
     checkPurchaseOnReturn,
     async resumePurchase(params: {
       planId: string;
-      purchase: CloudWechatPurchase;
+      purchase: TPurchase;
       signal?: AbortSignal;
-    }): Promise<WechatLaunchResult> {
+    }): Promise<DomesticLaunchResult<TPurchase, TNotInstalled>> {
       const { planId, purchase, signal } = params;
       signal?.throwIfAborted();
       let latestPurchase = purchase;
-      if (cloud.getWechatPurchase) {
+      if (endpoints.getPurchase) {
         try {
-          latestPurchase = await cloud.getWechatPurchase(purchase.purchase_id);
+          latestPurchase = await endpoints.getPurchase(purchase.purchase_id);
         } catch (error) {
           signal?.throwIfAborted();
-          return mapCaughtWechatError(error, {
-            operation: 'wechat.resume',
+          return mapCaughtError(error, {
+            operation: opResume,
             phase: 'resume_purchase',
           });
         }
@@ -1013,4 +911,64 @@ export function createWechatCheckoutController({
       });
     },
   };
+}
+
+export type DomesticCheckoutController = ReturnType<typeof createDomesticCheckoutController>;
+
+export function createAlipayCheckoutController({
+  cloud,
+  openAlipayUrl,
+  markReturnPending,
+  clearReturnPending,
+  sleep,
+  generateFlowId,
+}: {
+  cloud: DomesticCheckoutCloud;
+  openAlipayUrl?: typeof openAlipayAppUrl;
+  markReturnPending?: (purchase: CloudAlipayPurchase) => unknown;
+  clearReturnPending?: (token?: unknown) => void;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  generateFlowId?: () => string;
+}) {
+  return createDomesticCheckoutController<
+    CloudAlipayQuote,
+    CloudAlipayPurchase,
+    'alipay_not_installed'
+  >({
+    driver: createAlipayCheckoutDriver({ openAlipayUrl }),
+    cloud,
+    markReturnPending,
+    clearReturnPending,
+    sleep,
+    generateFlowId,
+  });
+}
+
+export function createWechatCheckoutController({
+  cloud,
+  getNativeWechatPay,
+  markReturnPending,
+  clearReturnPending,
+  sleep,
+  generateFlowId,
+}: {
+  cloud: DomesticCheckoutCloud;
+  getNativeWechatPay?: () => NativeWechatPay | null;
+  markReturnPending?: (purchase: CloudWechatPurchase) => unknown;
+  clearReturnPending?: (token?: unknown) => void;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  generateFlowId?: () => string;
+}) {
+  return createDomesticCheckoutController<
+    CloudWechatQuote,
+    CloudWechatPurchase,
+    'wechat_not_installed'
+  >({
+    driver: createWechatCheckoutDriver({ getNativeWechatPay }),
+    cloud,
+    markReturnPending,
+    clearReturnPending,
+    sleep,
+    generateFlowId,
+  });
 }

@@ -22,9 +22,10 @@ import {
   type CloudSubscriptionSummary,
   resolveCloudPlanDisplay,
 } from './cloudSubscriptionSummary';
+import type { DomesticCheckoutMethod } from './domesticCheckoutRegistry';
 import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
-export type SubscriptionPaymentMethodId = 'alipay_app' | 'wechat_app';
+export type SubscriptionPaymentMethodId = DomesticCheckoutMethod;
 
 export type SubscriptionPaymentMethodOption = Readonly<{
   id: SubscriptionPaymentMethodId;

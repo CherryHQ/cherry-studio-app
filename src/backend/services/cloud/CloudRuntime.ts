@@ -104,6 +104,54 @@ const ALIPAY_QUOTE_PATH = '/api/v1/account/billing/alipay/quote';
 const ALIPAY_PURCHASES_PATH = '/api/v1/account/billing/alipay/purchases';
 const WECHAT_QUOTE_PATH = '/api/v1/account/billing/wechat/quote';
 const WECHAT_PURCHASES_PATH = '/api/v1/account/billing/wechat/purchases';
+
+type DomesticBillingCreatePurchaseInput = Readonly<{
+  planId: string;
+  quoteVersion: string;
+  offerType: 'regular' | 'introductory';
+  flowId?: string;
+}>;
+
+type DomesticBillingPurchaseSummary = Readonly<{
+  status: string;
+}>;
+
+type DomesticBillingChannelConfig<TQuote, TPurchase extends DomesticBillingPurchaseSummary> = {
+  quotePath: string;
+  purchasesPath: string;
+  logMessage: string;
+  quoteOperation: string;
+  purchaseOperation: string;
+  checkoutUnavailableCode: string;
+  planNotPurchasableCode: string;
+  parseQuote: (response: unknown) => TQuote;
+  parsePurchaseEnvelope: (response: unknown) => { purchase: TPurchase };
+};
+
+const DOMESTIC_BILLING_CHANNELS = {
+  alipay: {
+    quotePath: ALIPAY_QUOTE_PATH,
+    purchasesPath: ALIPAY_PURCHASES_PATH,
+    logMessage: 'Alipay checkout failed',
+    quoteOperation: 'alipay.quote',
+    purchaseOperation: 'alipay.purchase',
+    checkoutUnavailableCode: 'ALIPAY_CHECKOUT_UNAVAILABLE',
+    planNotPurchasableCode: 'ALIPAY_PLAN_NOT_PURCHASABLE',
+    parseQuote: (response) => CloudAlipayQuoteSchema.parse(response),
+    parsePurchaseEnvelope: (response) => CloudAlipayPurchaseEnvelopeSchema.parse(response),
+  } satisfies DomesticBillingChannelConfig<CloudAlipayQuote, CloudAlipayPurchase>,
+  wechat: {
+    quotePath: WECHAT_QUOTE_PATH,
+    purchasesPath: WECHAT_PURCHASES_PATH,
+    logMessage: 'WeChat Pay checkout failed',
+    quoteOperation: 'wechat.quote',
+    purchaseOperation: 'wechat.purchase',
+    checkoutUnavailableCode: 'WECHAT_CHECKOUT_UNAVAILABLE',
+    planNotPurchasableCode: 'WECHAT_PLAN_NOT_PURCHASABLE',
+    parseQuote: (response) => CloudWechatQuoteSchema.parse(response),
+    parsePurchaseEnvelope: (response) => CloudWechatPurchaseEnvelopeSchema.parse(response),
+  } satisfies DomesticBillingChannelConfig<CloudWechatQuote, CloudWechatPurchase>,
+};
 const BILLING_METHODS_STALE_MS = 30_000;
 const ACCOUNT_PATH = '/api/v1/account';
 const WEB_ACCOUNT_CONFIG_PATH = '/api/v1/web-account/config';
@@ -527,146 +575,71 @@ export class CloudRuntime extends BaseService implements CloudModule {
   }
 
   async getAlipayQuote(planId: string, flowId?: string): Promise<CloudAlipayQuote> {
-    const query = new URLSearchParams({ plan_id: planId });
-    if (flowId) query.set('flow_id', flowId.toLowerCase());
-    return this.requestAlipay(async (session) => {
-      const response = await session.get(`${ALIPAY_QUOTE_PATH}?${query}`, {
-        logPath: ALIPAY_QUOTE_PATH,
-      });
-      try {
-        return { value: CloudAlipayQuoteSchema.parse(response) };
-      } catch (error) {
-        if (error instanceof z.ZodError) {
-          cloudRuntimeLogger.warn('Alipay checkout failed', {
-            serviceName: 'CloudRuntime',
-            operation: 'alipay.quote',
-            phase: 'parse_response',
-            reasonCode: 'invalid_response_schema',
-          });
-        }
-        throw error;
-      }
-    });
+    return this.getDomesticQuote(DOMESTIC_BILLING_CHANNELS.alipay, planId, flowId);
   }
 
-  async createAlipayPurchase({
-    planId,
-    quoteVersion,
-    offerType,
-    flowId,
-  }: CloudAlipayCreatePurchaseInput): Promise<CloudAlipayPurchase> {
-    return this.requestAlipayPurchase((session) =>
-      session.postJson(
-        ALIPAY_PURCHASES_PATH,
-        {
-          plan_id: planId,
-          quote_version: quoteVersion,
-          offer_type: offerType,
-          ...(flowId && { flow_id: flowId.toLowerCase() }),
-        },
-        { logPath: ALIPAY_PURCHASES_PATH },
-      ),
-    );
+  async createAlipayPurchase(input: CloudAlipayCreatePurchaseInput): Promise<CloudAlipayPurchase> {
+    return this.createDomesticPurchase(DOMESTIC_BILLING_CHANNELS.alipay, input);
   }
 
   async getAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
-    return this.alipayPurchaseRequest(purchaseId);
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.alipay, purchaseId);
   }
 
   async checkAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
-    return this.alipayPurchaseRequest(purchaseId, 'check');
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.alipay, purchaseId, 'check');
   }
 
   async refreshAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
-    return this.alipayPurchaseRequest(purchaseId, 'refresh');
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.alipay, purchaseId, 'refresh');
   }
 
   async cancelAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
-    return this.alipayPurchaseRequest(purchaseId, 'cancel');
-  }
-
-  private alipayPurchaseRequest(
-    purchaseId: string,
-    action?: 'check' | 'refresh' | 'cancel',
-  ): Promise<CloudAlipayPurchase> {
-    const path = `${ALIPAY_PURCHASES_PATH}/${encodeURIComponent(purchaseId)}`;
-    const logPath = `${ALIPAY_PURCHASES_PATH}/[purchase-id]`;
-    return this.requestAlipayPurchase((session) =>
-      action
-        ? session.postEmpty(`${path}/${action}`, { logPath: `${logPath}/${action}` })
-        : session.get(path, { logPath }),
-    );
-  }
-
-  private requestAlipayPurchase(
-    request: (session: CloudSession) => Promise<unknown>,
-  ): Promise<CloudAlipayPurchase> {
-    return this.requestAlipay(async (session) => {
-      const response = await request(session);
-      try {
-        const { purchase } = CloudAlipayPurchaseEnvelopeSchema.parse(response);
-        return { value: purchase, purchase };
-      } catch (error) {
-        if (error instanceof z.ZodError) {
-          cloudRuntimeLogger.warn('Alipay checkout failed', {
-            serviceName: 'CloudRuntime',
-            operation: 'alipay.purchase',
-            phase: 'parse_response',
-            reasonCode: 'invalid_response_schema',
-          });
-        }
-        throw error;
-      }
-    });
-  }
-
-  private async requestAlipay<T>(
-    request: (session: CloudSession) => Promise<{ value: T; purchase?: CloudAlipayPurchase }>,
-  ): Promise<T> {
-    const signal = this.lifetime.signal;
-    try {
-      const session = await this.getBillingSession(signal);
-      const { value, purchase } = await request(session);
-      signal.throwIfAborted();
-      if (purchase?.status === 'paid') {
-        await this.refreshProvider().catch(() => {});
-        signal.throwIfAborted();
-      }
-      return value;
-    } catch (error) {
-      if (!signal.aborted) {
-        const httpError = isHttpError(error) ? error : undefined;
-        const failure = error instanceof CloudGatewayRequestError ? error : undefined;
-        const status = httpError?.status ?? failure?.statusCode;
-        const code = httpError?.code ?? failure?.code;
-        if (status === 401) this.reportBillingError(error);
-        else if (
-          status === 404 &&
-          (code === 'ALIPAY_CHECKOUT_UNAVAILABLE' || code === 'PAYMENT_METHOD_UNAVAILABLE')
-        ) {
-          void this.refreshBillingMethods('manual').catch(() => {});
-        } else if (status === 404 && code === 'ALIPAY_PLAN_NOT_PURCHASABLE') {
-          void this.refresh('manual').catch(() => {});
-        }
-      }
-      throw error;
-    }
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.alipay, purchaseId, 'cancel');
   }
 
   async getWechatQuote(planId: string, flowId?: string): Promise<CloudWechatQuote> {
+    return this.getDomesticQuote(DOMESTIC_BILLING_CHANNELS.wechat, planId, flowId);
+  }
+
+  async createWechatPurchase(input: CloudWechatCreatePurchaseInput): Promise<CloudWechatPurchase> {
+    return this.createDomesticPurchase(DOMESTIC_BILLING_CHANNELS.wechat, input);
+  }
+
+  async getWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId);
+  }
+
+  async checkWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'check');
+  }
+
+  async refreshWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'refresh');
+  }
+
+  async cancelWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.domesticPurchaseRequest(DOMESTIC_BILLING_CHANNELS.wechat, purchaseId, 'cancel');
+  }
+
+  private getDomesticQuote<TQuote, TPurchase extends DomesticBillingPurchaseSummary>(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase>,
+    planId: string,
+    flowId?: string,
+  ): Promise<TQuote> {
     const query = new URLSearchParams({ plan_id: planId });
     if (flowId) query.set('flow_id', flowId.toLowerCase());
-    return this.requestWechat(async (session) => {
-      const response = await session.get(`${WECHAT_QUOTE_PATH}?${query}`, {
-        logPath: WECHAT_QUOTE_PATH,
+    return this.requestDomestic(channel, async (session) => {
+      const response = await session.get(`${channel.quotePath}?${query}`, {
+        logPath: channel.quotePath,
       });
       try {
-        return { value: CloudWechatQuoteSchema.parse(response) };
+        return { value: channel.parseQuote(response) };
       } catch (error) {
         if (error instanceof z.ZodError) {
-          cloudRuntimeLogger.warn('WeChat Pay checkout failed', {
+          cloudRuntimeLogger.warn(channel.logMessage, {
             serviceName: 'CloudRuntime',
-            operation: 'wechat.quote',
+            operation: channel.quoteOperation,
             phase: 'parse_response',
             reasonCode: 'invalid_response_schema',
           });
@@ -676,68 +649,52 @@ export class CloudRuntime extends BaseService implements CloudModule {
     });
   }
 
-  async createWechatPurchase({
-    planId,
-    quoteVersion,
-    offerType,
-    flowId,
-  }: CloudWechatCreatePurchaseInput): Promise<CloudWechatPurchase> {
-    return this.requestWechatPurchase((session) =>
+  private createDomesticPurchase<TQuote, TPurchase extends DomesticBillingPurchaseSummary>(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase>,
+    { planId, quoteVersion, offerType, flowId }: DomesticBillingCreatePurchaseInput,
+  ): Promise<TPurchase> {
+    return this.requestDomesticPurchase(channel, (session) =>
       session.postJson(
-        WECHAT_PURCHASES_PATH,
+        channel.purchasesPath,
         {
           plan_id: planId,
           quote_version: quoteVersion,
           offer_type: offerType,
           ...(flowId && { flow_id: flowId.toLowerCase() }),
         },
-        { logPath: WECHAT_PURCHASES_PATH },
+        { logPath: channel.purchasesPath },
       ),
     );
   }
 
-  async getWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
-    return this.wechatPurchaseRequest(purchaseId);
-  }
-
-  async checkWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
-    return this.wechatPurchaseRequest(purchaseId, 'check');
-  }
-
-  async refreshWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
-    return this.wechatPurchaseRequest(purchaseId, 'refresh');
-  }
-
-  async cancelWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
-    return this.wechatPurchaseRequest(purchaseId, 'cancel');
-  }
-
-  private wechatPurchaseRequest(
+  private domesticPurchaseRequest<TQuote, TPurchase extends DomesticBillingPurchaseSummary>(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase>,
     purchaseId: string,
     action?: 'check' | 'refresh' | 'cancel',
-  ): Promise<CloudWechatPurchase> {
-    const path = `${WECHAT_PURCHASES_PATH}/${encodeURIComponent(purchaseId)}`;
-    const logPath = `${WECHAT_PURCHASES_PATH}/[purchase-id]`;
-    return this.requestWechatPurchase((session) =>
+  ): Promise<TPurchase> {
+    const path = `${channel.purchasesPath}/${encodeURIComponent(purchaseId)}`;
+    const logPath = `${channel.purchasesPath}/[purchase-id]`;
+    return this.requestDomesticPurchase(channel, (session) =>
       action
         ? session.postEmpty(`${path}/${action}`, { logPath: `${logPath}/${action}` })
         : session.get(path, { logPath }),
     );
   }
 
-  private requestWechatPurchase(
+  private requestDomesticPurchase<TQuote, TPurchase extends DomesticBillingPurchaseSummary>(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase>,
     request: (session: CloudSession) => Promise<unknown>,
-  ): Promise<CloudWechatPurchase> {
-    return this.requestWechat(async (session) => {
+  ): Promise<TPurchase> {
+    return this.requestDomestic(channel, async (session) => {
       const response = await request(session);
       try {
-        const { purchase } = CloudWechatPurchaseEnvelopeSchema.parse(response);
+        const { purchase } = channel.parsePurchaseEnvelope(response);
         return { value: purchase, purchase };
       } catch (error) {
         if (error instanceof z.ZodError) {
-          cloudRuntimeLogger.warn('WeChat Pay checkout failed', {
+          cloudRuntimeLogger.warn(channel.logMessage, {
             serviceName: 'CloudRuntime',
-            operation: 'wechat.purchase',
+            operation: channel.purchaseOperation,
             phase: 'parse_response',
             reasonCode: 'invalid_response_schema',
           });
@@ -747,8 +704,9 @@ export class CloudRuntime extends BaseService implements CloudModule {
     });
   }
 
-  private async requestWechat<T>(
-    request: (session: CloudSession) => Promise<{ value: T; purchase?: CloudWechatPurchase }>,
+  private async requestDomestic<T, TQuote, TPurchase extends DomesticBillingPurchaseSummary>(
+    channel: DomesticBillingChannelConfig<TQuote, TPurchase>,
+    request: (session: CloudSession) => Promise<{ value: T; purchase?: TPurchase }>,
   ): Promise<T> {
     const signal = this.lifetime.signal;
     try {
@@ -769,10 +727,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
         if (status === 401) this.reportBillingError(error);
         else if (
           status === 404 &&
-          (code === 'WECHAT_CHECKOUT_UNAVAILABLE' || code === 'PAYMENT_METHOD_UNAVAILABLE')
+          (code === channel.checkoutUnavailableCode || code === 'PAYMENT_METHOD_UNAVAILABLE')
         ) {
           void this.refreshBillingMethods('manual').catch(() => {});
-        } else if (status === 404 && code === 'WECHAT_PLAN_NOT_PURCHASABLE') {
+        } else if (status === 404 && code === channel.planNotPurchasableCode) {
           void this.refresh('manual').catch(() => {});
         }
       }

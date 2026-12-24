@@ -1,17 +1,22 @@
-import type { CloudAlipayPurchase, CloudModule } from '@/shared/contracts/cloud';
-
 import {
-  type AlipayReturnCheckResult,
-  createAlipayCheckoutController,
-  readAlipayHttpError,
-} from './alipayCheckoutController';
+  createDomesticCheckoutController,
+  type DomesticReturnCheckResult,
+  readDomesticHttpError,
+} from './domesticCheckoutController';
+import {
+  type DomesticCheckoutCloud,
+  type DomesticCheckoutMethod,
+  type DomesticCheckoutPurchase,
+  getDomesticCheckoutDriver,
+} from './domesticCheckoutRegistry';
 
-export type AlipayReturnSnapshot = Readonly<{
+export type DomesticReturnSnapshot = Readonly<{
+  method: DomesticCheckoutMethod;
   apiOrigin: string;
   accountId: string;
   planId: string;
   planTitle: string;
-  purchase: CloudAlipayPurchase;
+  purchase: DomesticCheckoutPurchase;
   phase: 'waiting' | 'checking' | 'pending';
   verificationPending: boolean;
   panelVisible: boolean;
@@ -19,30 +24,17 @@ export type AlipayReturnSnapshot = Readonly<{
   token: symbol;
 }>;
 
-export type AlipayReturnOutcome = Readonly<
-  | { status: 'paid' }
-  | { status: 'already_active'; reason?: string }
-  | { status: 'verification_pending' }
-  | { status: 'failed'; code?: string }
->;
-
-type TrackerCloud = Pick<
-  CloudModule,
-  | 'getAlipayQuote'
-  | 'createAlipayPurchase'
-  | 'getAlipayPurchase'
-  | 'checkAlipayPurchase'
-  | 'refreshAlipayPurchase'
-  | 'cancelAlipayPurchase'
-  | 'refresh'
-  | 'refreshProvider'
-  | 'getState'
+export type DomesticReturnOutcome = Readonly<
+  | { method: DomesticCheckoutMethod; status: 'paid' }
+  | { method: DomesticCheckoutMethod; status: 'already_active'; reason?: string }
+  | { method: DomesticCheckoutMethod; status: 'verification_pending' }
+  | { method: DomesticCheckoutMethod; status: 'failed'; code?: string }
 >;
 
 const AUTH_ERROR_CODES = new Set(['AUTH_REQUIRED', 'SESSION_EXPIRED', 'REAUTH_REQUIRED']);
 
-export function createAlipayReturnTracker() {
-  let snapshot: AlipayReturnSnapshot | undefined;
+export function createDomesticReturnTracker() {
+  let snapshot: DomesticReturnSnapshot | undefined;
   let activeCheck: { key: string; abort: AbortController } | undefined;
   const listeners = new Set<() => void>();
 
@@ -50,13 +42,18 @@ export function createAlipayReturnTracker() {
     for (const listener of listeners) listener();
   }
 
-  function setSnapshot(next: AlipayReturnSnapshot | undefined) {
+  function setSnapshot(next: DomesticReturnSnapshot | undefined) {
     snapshot = next;
     emit();
   }
 
-  function orderKey(target: AlipayReturnSnapshot): string {
-    return JSON.stringify([target.apiOrigin, target.accountId, target.purchase.purchase_id]);
+  function orderKey(target: DomesticReturnSnapshot): string {
+    return JSON.stringify([
+      target.method,
+      target.apiOrigin,
+      target.accountId,
+      target.purchase.purchase_id,
+    ]);
   }
 
   function abortActiveCheck() {
@@ -75,23 +72,26 @@ export function createAlipayReturnTracker() {
       return snapshot;
     },
     markLaunched({
+      method,
       apiOrigin,
       accountId,
       planId,
       planTitle,
       purchase,
     }: {
+      method: DomesticCheckoutMethod;
       apiOrigin: string;
       accountId: string;
       planId: string;
       planTitle: string;
-      purchase: CloudAlipayPurchase;
+      purchase: DomesticCheckoutPurchase;
     }): symbol {
-      const nextKey = JSON.stringify([apiOrigin, accountId, purchase.purchase_id]);
+      const nextKey = JSON.stringify([method, apiOrigin, accountId, purchase.purchase_id]);
       if (activeCheck && activeCheck.key !== nextKey) abortActiveCheck();
       const token = Symbol();
       const keepingSameOrderCheck = activeCheck?.key === nextKey;
       setSnapshot({
+        method,
         apiOrigin,
         accountId,
         planId,
@@ -142,11 +142,12 @@ export function createAlipayReturnTracker() {
       cloud,
       onOutcome,
     }: {
-      cloud: TrackerCloud;
-      onOutcome: (outcome: AlipayReturnOutcome) => void;
+      cloud: DomesticCheckoutCloud;
+      onOutcome: (outcome: DomesticReturnOutcome) => void;
     }): boolean {
       const currentSnapshot = snapshot;
       if (!currentSnapshot) return false;
+      const { method } = currentSnapshot;
       const key = orderKey(currentSnapshot);
       if (activeCheck?.key === key) {
         if (currentSnapshot.leftForeground) {
@@ -164,8 +165,11 @@ export function createAlipayReturnTracker() {
         leftForeground: false,
       });
 
-      const controller = createAlipayCheckoutController({ cloud });
-      const applyResult = (result: AlipayReturnCheckResult) => {
+      const controller = createDomesticCheckoutController({
+        driver: getDomesticCheckoutDriver(method),
+        cloud,
+      });
+      const applyResult = (result: DomesticReturnCheckResult) => {
         if (signal.aborted || activeCheck !== current) return;
         activeCheck = undefined;
         const latest = snapshot;
@@ -174,11 +178,11 @@ export function createAlipayReturnTracker() {
         switch (result.status) {
           case 'paid':
             setSnapshot(undefined);
-            onOutcome({ status: 'paid' });
+            onOutcome({ method, status: 'paid' });
             return;
           case 'already_active':
             setSnapshot(undefined);
-            onOutcome({ status: 'already_active', reason: result.reason });
+            onOutcome({ method, status: 'already_active', reason: result.reason });
             return;
           case 'closed':
             setSnapshot(undefined);
@@ -194,7 +198,7 @@ export function createAlipayReturnTracker() {
                   }
                 : undefined,
             );
-            onOutcome({ status: 'verification_pending' });
+            onOutcome({ method, status: 'verification_pending' });
             return;
           case 'awaiting_payment':
             setSnapshot(
@@ -214,6 +218,7 @@ export function createAlipayReturnTracker() {
               !authError && keepVisible && latest ? { ...latest, phase: 'pending' } : undefined,
             );
             onOutcome({
+              method,
               status: 'failed',
               ...(result.code && { code: result.code }),
             });
@@ -230,14 +235,14 @@ export function createAlipayReturnTracker() {
         .then(applyResult, (error: unknown) => {
           if (signal.aborted || activeCheck !== current) return;
           activeCheck = undefined;
-          const code = readAlipayHttpError(error).code;
+          const code = readDomesticHttpError(error).code;
           const latest = snapshot;
           const keepVisible = Boolean(latest && orderKey(latest) === key && latest.panelVisible);
           const authError = Boolean(code && AUTH_ERROR_CODES.has(code));
           setSnapshot(
             !authError && keepVisible && latest ? { ...latest, phase: 'pending' } : undefined,
           );
-          onOutcome({ status: 'failed', ...(code && { code }) });
+          onOutcome({ method, status: 'failed', ...(code && { code }) });
         });
 
       return true;
@@ -248,4 +253,4 @@ export function createAlipayReturnTracker() {
   };
 }
 
-export type AlipayReturnTracker = ReturnType<typeof createAlipayReturnTracker>;
+export type DomesticReturnTracker = ReturnType<typeof createDomesticReturnTracker>;
