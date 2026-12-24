@@ -1504,6 +1504,11 @@ Use `Drawer.Body` with a header and optional virtual list. It provides one scrol
 visible branches in content coordinates. Pass the host header height to `Drawer.Header` and
 `Drawer.Body`. Omit body dock height only when the dock is absent. `Drawer.Footer` aligns its
 controls to the composer. Use `Drawer.Button` for taps in the pan gesture arena.
+Group the dock avatar and its adjacent actions in one `AvatarTrigger.Capsule`. Use
+`AvatarTrigger variant="dock"` for the menu anchor and `AvatarTrigger.CapsuleButton` for
+each direct action so they keep separate touch targets and accessibility states.
+Pair `Drawer.Button variant="dockAction"` with `Drawer.Glyph` and `Drawer.Caption role="dock"`
+for the standalone labeled action.
 
 Project an ordered tree into `Drawer.Branch` positions and pass selection and accessible toggle
 labels independently. Wrap anchors in the provided canvas so only content moves horizontally.

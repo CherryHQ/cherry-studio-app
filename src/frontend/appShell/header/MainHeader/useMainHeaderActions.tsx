@@ -1,4 +1,4 @@
-import NewConversationIcon from '@cherrystudio/app-icons/icons/new-conversation';
+import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
 import { useTranslation } from 'react-i18next';
 
 import type { HeaderToolbarAction } from '../components/HeaderAction';
@@ -18,7 +18,7 @@ export function useMainHeaderActions(
       ? [
           {
             accessibilityLabel: t('navigation.newChat'),
-            icon: NewConversationIcon,
+            icon: SquarePenIcon,
             key: 'new-chat',
             nativeIcon: require('@/assets/header-toolbar/new-chat.png'),
             onPress: openNewSession,

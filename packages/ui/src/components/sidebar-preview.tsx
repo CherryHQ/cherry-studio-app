@@ -1,7 +1,7 @@
 import CircleUserRoundIcon from '@cherrystudio/app-icons/icons/circle-user-round';
-import NewConversationIcon from '@cherrystudio/app-icons/icons/new-conversation';
 import SearchIcon from '@cherrystudio/app-icons/icons/search';
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
+import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,11 +10,19 @@ import { drawerMetrics, resolveSidebarHeaderTop } from '../layout/drawer-metrics
 import { resolveSidebarOverlayWidth } from '../layout/sidebar-column';
 import { windowRegionWidths } from '../layout/window-class';
 import { ConversationPhoto, type ConversationPhotoSource } from '../materials/conversation-photo';
+import { AvatarTrigger } from './avatar/avatar-trigger';
 import { BackgroundPreview, PreviewCanvas } from './background-preview';
 import { Button } from './button';
 import { DrawerHeader } from './drawer/frame';
+import { DrawerPressable } from './drawer/pressable';
 import { DrawerRow } from './drawer/row';
-import { DrawerGlyph, DrawerHeading, DrawerLabel, DrawerMode } from './drawer/section';
+import {
+  DrawerCaption,
+  DrawerGlyph,
+  DrawerHeading,
+  DrawerLabel,
+  DrawerMode,
+} from './drawer/section';
 import { DrawerTitle } from './drawer/title';
 import { useDockMetrics } from './drawer/use-dock-metrics';
 import { Surface } from './surface';
@@ -25,6 +33,7 @@ export type SidebarPreviewProps = {
     dark: string;
     brand: string;
     sessions: string;
+    newChat: string;
     rows: readonly string[];
     move: string;
     done: string;
@@ -122,25 +131,23 @@ function SidebarSample({
           style={{ paddingBottom: bottomPadding, paddingStart: insetStart, paddingEnd: insetEnd }}
         >
           {compact ? (
-            <>
-              <View className="flex-1 items-start">
-                <Surface shape="circle">
-                  <View className="size-11 items-center justify-center">
-                    <DrawerGlyph icon={CircleUserRoundIcon} />
-                  </View>
-                </Surface>
-              </View>
-              <Surface shape="circle">
-                <View className="size-11 items-center justify-center">
+            <View className="flex-1 items-start">
+              <AvatarTrigger.Capsule>
+                <View className="size-11 android:size-12 items-center justify-center">
+                  <DrawerGlyph icon={CircleUserRoundIcon} />
+                </View>
+                <View className="h-4 w-px bg-border-subtle" />
+                <View className="size-11 android:size-12 items-center justify-center">
                   <DrawerGlyph icon={SettingsIcon} />
                 </View>
-              </Surface>
-            </>
-          ) : null}
-          <Surface shape="circle">
-            <View className="size-11 items-center justify-center">
-              <DrawerGlyph icon={NewConversationIcon} />
+              </AvatarTrigger.Capsule>
             </View>
+          ) : null}
+          <Surface shape="pill">
+            <DrawerPressable variant="dockAction">
+              <DrawerGlyph icon={SquarePenIcon} />
+              <DrawerCaption role="dock">{labels.newChat}</DrawerCaption>
+            </DrawerPressable>
           </Surface>
         </View>
       </View>

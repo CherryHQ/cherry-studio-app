@@ -1,4 +1,4 @@
-import NewConversationIcon from '@cherrystudio/app-icons/icons/new-conversation';
+import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
@@ -42,7 +42,7 @@ export function DrawerAction({
             {label}
           </Typography.Body>
           <View className="w-5 shrink-0 items-center">
-            <NewConversationIcon accessible={false} className="size-4 text-muted-foreground" />
+            <SquarePenIcon accessible={false} className="size-4 text-muted-foreground" />
           </View>
         </DrawerRow>
       )}

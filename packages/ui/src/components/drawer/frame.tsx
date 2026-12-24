@@ -220,15 +220,7 @@ export function DrawerFooter({
               style={normalStyle}
             >
               {leading}
-              <View
-                className={
-                  isWideRail
-                    ? 'flex-row items-center gap-2'
-                    : 'min-w-0 flex-1 flex-row items-center justify-end gap-2'
-                }
-              >
-                {children}
-              </View>
+              <View className="min-w-0 shrink">{children}</View>
             </Animated.View>
             {selectionMounted ? (
               <Animated.View

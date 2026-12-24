@@ -118,6 +118,7 @@ export function DrawerInset({
 const captions = {
   selection: 'text-right text-sidebar-foreground text-sm',
   cancel: 'font-medium text-[15px] text-sidebar-foreground',
+  dock: 'min-w-0 shrink text-center text-sm font-medium text-sidebar-foreground tabular-nums',
   notice: 'px-5 text-muted-foreground text-sm',
   hint: 'px-3 pb-2 text-muted-foreground text-sm',
 };
@@ -128,6 +129,13 @@ export function DrawerCaption({
   children: ReactNode;
   role: keyof typeof captions;
 }) {
+  if (role === 'dock') {
+    return (
+      <Text adjustsFontSizeToFit className={captions.dock} minimumFontScale={0.9} numberOfLines={1}>
+        {children}
+      </Text>
+    );
+  }
   return <Text className={captions[role]}>{children}</Text>;
 }
 
