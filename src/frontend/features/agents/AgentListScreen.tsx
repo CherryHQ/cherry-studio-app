@@ -237,7 +237,7 @@ function AgentListScreenBody() {
   );
 
   const openCreateAgent = useCallback(() => {
-    router.push('/agents/new');
+    router.push(destinations.createAgent());
   }, [router]);
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [

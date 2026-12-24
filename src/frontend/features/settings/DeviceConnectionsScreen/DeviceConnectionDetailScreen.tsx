@@ -175,7 +175,7 @@ export function DeviceConnectionDetailScreen() {
                 router.push(
                   destinations.provider.desktop({
                     connectionId: connection.id,
-                    returnTo: `${baseRoute}/${encodeURIComponent(connection.id)}`,
+                    returnTo: destinations.deviceReturn(connection.id, baseRoute),
                   }),
                 )
               }

@@ -21,7 +21,7 @@ export function PaintingRedirectScreen() {
       href={
         paintingId
           ? destinations.painting({ paintingId, ...(fileEntryId ? { fileEntryId } : {}) })
-          : { pathname: '/paintings' }
+          : destinations.painting()
       }
     />
   );

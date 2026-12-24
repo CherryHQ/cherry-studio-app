@@ -73,7 +73,7 @@ export const providerRoutes = {
   returnTo(providerId: string) {
     return `/settings/provider/${encodeURIComponent(providerId)}`;
   },
-  configure(params: ConnectionTarget, firstUse?: FirstUseSetupIntent) {
+  configure(params: ConnectionTarget = {}, firstUse?: FirstUseSetupIntent) {
     return {
       pathname: firstUse === 'chat' ? '/onboarding/connection' : '/settings/provider/new',
       params,

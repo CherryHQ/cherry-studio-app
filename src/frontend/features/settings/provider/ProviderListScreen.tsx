@@ -229,7 +229,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
     }
 
     isNavigatingRef.current = true;
-    router.push('/settings/provider/new');
+    router.push(destinations.provider.configure());
   }, [router]);
   const openDesktopSync = useCallback(() => {
     if (isNavigatingRef.current) {

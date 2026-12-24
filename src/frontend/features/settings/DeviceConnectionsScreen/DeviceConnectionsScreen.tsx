@@ -32,7 +32,7 @@ export function DeviceConnectionsScreen() {
         icon: CameraIcon,
         key: 'scan-device',
         nativeIcon: require('@/assets/header-toolbar/camera.png'),
-        onPress: () => router.push(`${baseRoute}/scan`),
+        onPress: () => router.push(destinations.scan({}, baseRoute)),
         type: 'icon',
       },
     ],
@@ -71,7 +71,7 @@ export function DeviceConnectionsScreen() {
             }
             primaryAction={{
               children: t('settings.deviceConnections.scan.action'),
-              onPress: () => router.push(`${baseRoute}/scan`),
+              onPress: () => router.push(destinations.scan({}, baseRoute)),
             }}
             title={t('settings.deviceConnections.empty')}
           />

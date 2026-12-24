@@ -8,6 +8,7 @@ import {
   useConversationSourceState,
 } from '@/frontend/appShell/conversation';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 
 export const SidebarDesktopSource = memo(function SidebarDesktopSource({
@@ -82,7 +83,7 @@ export const SidebarDesktopSource = memo(function SidebarDesktopSource({
             description={t('settings.deviceConnections.emptyDescription')}
             primaryAction={{
               children: t('settings.deviceConnections.scan.action'),
-              onPress: () => router.push('/settings/device-connections/scan'),
+              onPress: () => router.push(destinations.scan()),
             }}
           />
         </Drawer.Inset>

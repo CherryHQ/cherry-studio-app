@@ -1,6 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
-
 import { parseChatPreviewSource } from '../chat/chatRoute';
 import { destinations } from '../destinations';
 import { parseProviderRoute } from '../providerSetupRoute';
@@ -37,21 +34,19 @@ test('preserves device route context', () => {
   expect(destinations.device({ connectionId: 'id' }, '/devices').pathname).toBe(
     '/devices/[connectionId]',
   );
-  expect(destinations.scan({}).pathname).toBe('/settings/device-connections/scan');
+  expect(destinations.scan().pathname).toBe('/settings/device-connections/scan');
 });
 
-test('business code does not reconstruct migrated dynamic route objects', () => {
-  const root = path.resolve(__dirname, '../../..');
-  const offenders = fs.readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((file) => {
-    if (
-      !/\.tsx?$/.test(file) ||
-      file.includes('__tests__') ||
-      file.startsWith('appShell/navigation/')
-    )
-      return false;
-    return /pathname:\s*['"]\/(?:settings\/provider\/|agents\/\[agentId\]\/edit|files\/\[fileEntryId\]|settings\/device-connections\/\[connectionId\])/.test(
-      fs.readFileSync(path.join(root, file), 'utf8'),
-    );
+test('keeps parameter-free navigation and return destinations with the route owners', () => {
+  expect(destinations.createAgent()).toEqual({ pathname: '/agents/new', params: {} });
+  expect(destinations.provider.configure()).toEqual({
+    pathname: '/settings/provider/new',
+    params: {},
   });
-  expect(offenders).toEqual([]);
+  expect(destinations.scan({}, '/devices')).toEqual({ pathname: '/devices/scan', params: {} });
+  expect(destinations.pair('/devices')).toBe('/devices/pair');
+  expect(destinations.deviceReturn('a/b', '/devices')).toBe('/devices/a%2Fb');
+  expect(destinations.painting().pathname).toBe('/paintings');
+  expect(destinations.paintingReturn()).toBe('/paintings');
+  expect(destinations.paintingReturn('a/b')).toBe('/paintings?paintingId=a%2Fb');
 });

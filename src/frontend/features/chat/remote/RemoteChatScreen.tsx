@@ -33,6 +33,7 @@ import {
   type RemoteChatRouteParams,
   type RemoteChatTarget,
 } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { type AgentPickerItem, AgentPickerSheet } from '@/frontend/components/AgentPicker';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -84,7 +85,7 @@ function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpair
             description={t('settings.deviceConnections.emptyDescription')}
             primaryAction={{
               children: t('settings.deviceConnections.scan.action'),
-              onPress: () => router.replace('/settings/device-connections/scan'),
+              onPress: () => router.replace(destinations.scan()),
             }}
             secondaryAction={returnToLocalAction}
           />

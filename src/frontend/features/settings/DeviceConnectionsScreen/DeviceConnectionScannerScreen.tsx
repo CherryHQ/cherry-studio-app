@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { useDesktopPairingInput } from '@/frontend/appShell/devicePairing';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { DesktopScanner } from '@/frontend/components/DesktopPairing';
 import { useBackendModule } from '@/frontend/data';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
@@ -31,7 +32,7 @@ export function DeviceConnectionScannerScreen() {
         capabilities: ['configuration', 'agent'],
         ...(connectionId ? { connectionId } : {}),
       });
-      router.replace(`${baseRoute}/pair`);
+      router.replace(destinations.pair(baseRoute));
     },
     onInvalidPaste: () =>
       toast.show({

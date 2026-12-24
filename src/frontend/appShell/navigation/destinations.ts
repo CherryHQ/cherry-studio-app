@@ -40,7 +40,7 @@ export const destinations = {
     startChat?: boolean;
     templateId?: string;
     templateLanguage?: string;
-  }) {
+  } = {}) {
     return {
       pathname: '/agents/new',
       params: { ...params, ...(startChat && { startChat: 'true' }) },
@@ -63,8 +63,20 @@ export const destinations = {
       },
     } as const;
   },
-  painting(params: { paintingId: string; fileEntryId?: string } | { boardId: string }) {
+  painting(params?: { paintingId: string; fileEntryId?: string } | { boardId: string }) {
     return { pathname: '/paintings', params } as const;
+  },
+  paintingReturn(paintingId?: string) {
+    const { pathname } = destinations.painting();
+    return paintingId === undefined
+      ? pathname
+      : `${pathname}?paintingId=${encodeURIComponent(paintingId)}`;
+  },
+  deviceReturn(connectionId: string, base: DeviceConnectionsBaseRoute) {
+    return `${base}/${encodeURIComponent(connectionId)}`;
+  },
+  pair(base: DeviceConnectionsBaseRoute) {
+    return `${base}/pair` as const;
   },
   device(
     params: { connectionId: string },
@@ -73,7 +85,7 @@ export const destinations = {
     return { pathname: `${base}/[connectionId]`, params } as const;
   },
   scan(
-    params: { connectionId?: string },
+    params: { connectionId?: string } = {},
     base: DeviceConnectionsBaseRoute = '/settings/device-connections',
   ) {
     return { pathname: `${base}/scan`, params } as const;
