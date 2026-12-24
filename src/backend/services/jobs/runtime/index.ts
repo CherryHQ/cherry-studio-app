@@ -581,7 +581,7 @@ export class JobRuntime extends BaseService {
       } while (this.pumpDirty && !this.disposed);
     } catch (error) {
       // Disposal fences in-flight writes by throwing; that is shutdown, not failure.
-      if (!this.disposed) logger.error('pump loop failed', error as Error);
+      if (!this.disposed) logger.error('pump loop failed', { error, operation: 'job.pump' });
     } finally {
       this.pumpRunning = false;
       this.currentLoop = null;
@@ -795,7 +795,8 @@ export class JobRuntime extends BaseService {
         return this.jobService.pruneTerminalOlderThanTx(tx, this.now() - GC_TERMINAL_TTL_MS);
       });
     } catch (error) {
-      if (!this.disposed) logger.warn('job GC (terminal TTL) failed', error as Error);
+      if (!this.disposed)
+        logger.warn('job GC (terminal TTL) failed', error as Error, { operation: 'job.gc.ttl' });
     }
     if (this.disposed) return;
     try {
@@ -804,7 +805,10 @@ export class JobRuntime extends BaseService {
         return this.jobService.pruneTerminalKeepLatestPerTypeTx(tx, GC_KEEP_PER_TYPE);
       });
     } catch (error) {
-      if (!this.disposed) logger.warn('job GC (keep latest per type) failed', error as Error);
+      if (!this.disposed)
+        logger.warn('job GC (keep latest per type) failed', error as Error, {
+          operation: 'job.gc.keep_latest',
+        });
     }
   }
 
@@ -815,6 +819,7 @@ export class JobRuntime extends BaseService {
       earliest = await this.jobService.earliestDelayedAt();
     } catch (error) {
       logger.warn('armDelayedTimer: failed to read delayed jobs — retrying', error as Error, {
+        operation: 'job.delayed_timer',
         retryMs: DELAYED_TIMER_READ_RETRY_MS,
       });
       if (this.delayedTimer) clearTimeout(this.delayedTimer);
@@ -1108,7 +1113,10 @@ export class JobRuntime extends BaseService {
     // leaves the row `running` for the next cold start's recovery.
     task.catch(async (leaked: unknown) => {
       if (this.executionWritesRetired) return;
-      logger.error('spawnExecute leaked past the job pipeline', leaked as Error);
+      logger.error('spawnExecute leaked past the job pipeline', {
+        error: leaked,
+        operation: 'job.execute.leak',
+      });
       await this.finalizeJob(
         row.id,
         'failed',
@@ -1228,10 +1236,10 @@ export class JobRuntime extends BaseService {
       });
     } catch (retryWriteError) {
       if (this.executionWritesRetired) return;
-      logger.error(
-        'scheduleRetry: persist failed — degrading to terminal failed',
-        retryWriteError as Error,
-      );
+      logger.error('scheduleRetry: persist failed — degrading to terminal failed', {
+        error: retryWriteError,
+        operation: 'job.retry.persist',
+      });
       await this.finalizeJob(
         jobId,
         'failed',

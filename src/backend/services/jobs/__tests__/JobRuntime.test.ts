@@ -5,7 +5,9 @@ import { uninstallTestHost } from '@/backend/core/testHost';
 import type { Database } from '@/backend/data/db/DbService';
 import { type InsertJobRow, jobTable } from '@/backend/data/db/schemas/job';
 import { JobService } from '@/backend/data/services/job';
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
 import type { KeepAliveTask } from '@/backend/services/keepAlive';
+import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
 import { JOB_ERROR_CODES, type JobProgress } from '@/shared/data/api/schemas/jobs';
 
 import { JobExecutionError } from '../JobExecutionError';
@@ -841,5 +843,38 @@ describe('JobRuntime', () => {
     // A throwing onSettled neither fails the job nor wedges the runtime.
     const grumpy = await enqueueTest(runtime, 'internal.grumpy', { message: 'still fine' });
     expect((await grumpy.finished).status).toBe('completed');
+  });
+
+  test('logs closed operation metadata when pump fails without expanding Sentry reporting', async () => {
+    sqlite = new DatabaseSync(':memory:');
+    ctx = await createTestRuntime(sqlite, []);
+    const reporter = jest.fn();
+    const writer = jest.fn(projectDiagnosticLog);
+    const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeWriter = installLogWriter(writer);
+    try {
+      const dbError = Object.assign(new Error('private SQL detail'), {
+        code: 'ERR_INTERNAL_SQLITE_ERROR',
+      });
+      jest.spyOn(ctx.jobService, 'promoteDelayedDueTx').mockRejectedValueOnce(dbError);
+      await ctx.runtime.pump({ reason: 'manual' });
+      expect(reporter).not.toHaveBeenCalled();
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          level: 'error',
+          module: 'JobRuntime',
+          message: 'pump loop failed',
+          facts: {
+            operation: 'job.pump',
+            'error.type': 'Error',
+            'error.code': 'ERR_INTERNAL_SQLITE_ERROR',
+          },
+        }),
+      );
+      expect(JSON.stringify(writer.mock.results)).not.toMatch(/private SQL detail/);
+    } finally {
+      removeWriter();
+      removeReporter();
+    }
   });
 });

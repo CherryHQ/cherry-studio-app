@@ -1108,3 +1108,23 @@ test('retains model limit provenance and output budget diagnostics through sanit
     })?.attributes,
   ).toEqual({});
 });
+
+test('retains JobRuntime failure messages and operation metadata without private fields', () => {
+  const error = Object.assign(new Error('private SQL text'), { code: 'ERR_INTERNAL_SQLITE_ERROR' });
+  const raw = createLogRecord('error', 'pump loop failed', 'JobRuntime', {}, [
+    { error, operation: 'job.pump', prompt: 'private prompt' },
+  ]);
+  const projected = projectDiagnosticLog(raw);
+  expect(projected).toMatchObject({
+    level: 'error',
+    module: 'JobRuntime',
+    message: 'pump loop failed',
+    facts: {
+      operation: 'job.pump',
+      'error.type': 'Error',
+      'error.code': 'ERR_INTERNAL_SQLITE_ERROR',
+    },
+  });
+  expect(JSON.stringify(projected)).not.toMatch(/private|SQL text/);
+  expect(projectDiagnosticLog({ ...raw, level: 'info' })).toBeUndefined();
+});
