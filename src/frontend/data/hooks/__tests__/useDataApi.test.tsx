@@ -31,7 +31,7 @@ describe('Data API hooks', () => {
     jest.clearAllMocks();
     queryClient = new QueryClient({
       defaultOptions: {
-        mutations: { retry: false },
+        mutations: { gcTime: Infinity, retry: false },
         queries: { gcTime: Infinity, retry: false },
       },
     });
@@ -89,6 +89,45 @@ describe('Data API hooks', () => {
     } finally {
       delete dataApi.subscribeChanges;
       jest.useRealTimers();
+    }
+  });
+
+  it('never reopens a credential editor with the previous account’s cached keys', async () => {
+    const path = '/providers/cherryin/api-keys';
+    const other = '/providers/other/api-keys';
+    let publish!: (paths: readonly string[]) => void;
+    dataApi.subscribeChanges = (listener) => {
+      publish = listener;
+      return () => {};
+    };
+    try {
+      await act(async () => {
+        renderer = create(<TestProviders>{null}</TestProviders>);
+      });
+      queryClient.setQueryData([path], ['old']);
+      queryClient.setQueryData([other], ['preserved']);
+      publish(['/providers', '/providers/cherryin', path]);
+      expect(queryClient.getQueryData([path])).toBeUndefined();
+      expect(queryClient.getQueryData([other])).toEqual(['preserved']);
+
+      function Editor() {
+        useQuery('/providers/:id/api-keys', { params: { id: 'cherryin' }, staleTime: Infinity });
+        return null;
+      }
+      queryClient.setQueryData([path], ['current']);
+      dataApi.get.mockResolvedValueOnce([] as never);
+      await act(async () => {
+        renderer!.update(
+          <TestProviders>
+            <Editor />
+          </TestProviders>,
+        );
+      });
+      await act(async () => publish(['/providers', '/providers/cherryin', path]));
+      expect(queryClient.getQueryData([path])).toEqual([]);
+      expect(dataApi.get).toHaveBeenCalledTimes(1);
+    } finally {
+      delete dataApi.subscribeChanges;
     }
   });
 

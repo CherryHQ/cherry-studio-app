@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useProviderAccount } from '@/frontend/appShell/account';
 import type { ProviderConfigurationAccount } from '@/frontend/types/providerConfiguration';
+import type { ProviderAccountStatus } from '@/shared/contracts';
 
 import { ProviderSignInPromptRow } from '../../ProviderAccount/ProviderSignInPromptRow';
 
@@ -15,21 +16,18 @@ import { ProviderSignInPromptRow } from '../../ProviderAccount/ProviderSignInPro
  */
 export function ProviderAccountSection({
   account,
+  onStatusChange,
   providerId,
   providerName,
 }: {
   account: ProviderConfigurationAccount;
+  onStatusChange?: (status: ProviderAccountStatus) => void;
   providerId: string;
   providerName: string;
 }) {
   const { t, i18n } = useTranslation();
   const interactive = account.capabilities.flow === 'interactive';
-  const state = useProviderAccount(
-    providerId,
-    account.onKeysChanged,
-    account.onBusyChange,
-    interactive,
-  );
+  const state = useProviderAccount(providerId, onStatusChange, account.onBusyChange, interactive);
   const status = state.status.data;
   const busyIndicator = state.busy ? (
     <Spinner accessibilityLabel={t('settings.provider.loading')} size="sm" />

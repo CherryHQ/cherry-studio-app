@@ -121,7 +121,6 @@ export function useProviderDetailConfiguration({
         ? {
             capabilities,
             onBusyChange: () => {},
-            onKeysChanged: async () => {},
             signedIn: false,
           }
         : undefined,

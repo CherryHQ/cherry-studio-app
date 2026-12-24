@@ -1,7 +1,8 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { DevicePermissionScope, PermissionStatuses } from '@/shared/contracts';
 
@@ -18,20 +19,21 @@ import type { DevicePermissionScope, PermissionStatuses } from '@/shared/contrac
 export function useDevicePermissionStatuses(scopes: readonly DevicePermissionScope[]) {
   const permissions = useBackendModule('permissions');
   const [statuses, setStatuses] = useState<PermissionStatuses>({});
-  const refreshVersion = useRef(0);
+  const { run, cancel } = useAsyncAction({ mode: 'replace', resetKey: scopes });
 
   const refresh = useCallback(async () => {
-    const version = ++refreshVersion.current;
-    const nextStatuses = await permissions
-      .getStatuses(scopes)
-      .catch(
-        () =>
-          Object.fromEntries(
-            scopes.map((scope) => [scope, { state: 'error', canAskAgain: false }]),
-          ) as PermissionStatuses,
-      );
-    if (version === refreshVersion.current) setStatuses(nextStatuses);
-  }, [permissions, scopes]);
+    await run(async ({ isCurrent }) => {
+      const nextStatuses = await permissions
+        .getStatuses(scopes)
+        .catch(
+          () =>
+            Object.fromEntries(
+              scopes.map((scope) => [scope, { state: 'error', canAskAgain: false }]),
+            ) as PermissionStatuses,
+        );
+      if (isCurrent()) setStatuses(nextStatuses);
+    });
+  }, [permissions, scopes, run]);
 
   useFocusEffect(
     useCallback(() => {
@@ -40,10 +42,10 @@ export function useDevicePermissionStatuses(scopes: readonly DevicePermissionSco
       const subscription = observeAppLifecycle({ onActive: () => void refresh() });
 
       return () => {
-        refreshVersion.current++;
+        cancel();
         subscription.remove();
       };
-    }, [refresh]),
+    }, [refresh, cancel]),
   );
 
   return { refresh, statuses };
