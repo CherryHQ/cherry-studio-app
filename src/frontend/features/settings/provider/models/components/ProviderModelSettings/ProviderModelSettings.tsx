@@ -3,16 +3,15 @@ import {
   Button,
   OptionPickerBottomSheet,
   Section,
-  useToast,
   Typography,
   SheetContent,
 } from '@cherrystudio/ui/components';
-import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { PolicySelectItem } from '@/frontend/components/Policy';
+import { useClipboard } from '@/frontend/hooks/useClipboard';
 
 import { ProviderValueSheet } from '../../../components/ProviderValueSheet';
 import type { ProviderModelAddEndpoint } from '../../utils/providerModelAdd';
@@ -42,19 +41,17 @@ const LIMIT_FIELDS: readonly ProviderModelLimitField[] = [
  */
 export function ProviderModelSettings({ value }: { value: ProviderModelSettingsValue }) {
   const { t } = useTranslation();
-  const { toast } = useToast();
+  const copyToClipboard = useClipboard();
   const { actions, capabilities, disabled } = value;
   const [textEdit, setTextEdit] = useState<TextEdit | null>(null);
   const [pricingEdit, setPricingEdit] = useState<PricingEdit | null>(null);
   const [isEndpointOpen, setIsEndpointOpen] = useState(false);
 
   const copyModelId = async (modelId: string) => {
-    try {
-      await Clipboard.setStringAsync(modelId);
-      toast.show({ label: t('settings.provider.models.detail.copied'), variant: 'success' });
-    } catch {
-      toast.show({ label: t('settings.provider.models.detail.copyFailed'), variant: 'danger' });
-    }
+    await copyToClipboard(modelId, {
+      success: t('settings.provider.models.detail.copied'),
+      failure: t('settings.provider.models.detail.copyFailed'),
+    });
   };
   const textSetting = (field: TextField) =>
     field === 'name'

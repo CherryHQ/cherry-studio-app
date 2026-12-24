@@ -1,9 +1,10 @@
-import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { useToast } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDeleteProvider } from '@/frontend/data/providers/useDeleteProvider';
+import { useConfirmRemoval } from '@/frontend/hooks/useConfirmRemoval';
 import type { Provider } from '@/shared/data/types/provider';
 
 type UseProviderDeletionOptions = {
@@ -22,12 +23,12 @@ export function useProviderDeletion({
 }: UseProviderDeletionOptions = {}) {
   const { t } = useTranslation();
   const router = useRouter();
-  const { alert } = useAlert();
+  const { confirmRemoval } = useConfirmRemoval();
   const { toast } = useToast();
   const { deleteProvider, isDeleting } = useDeleteProvider();
   const requestDelete = useCallback(
     (provider: Provider) => {
-      alert.confirm({
+      confirmRemoval({
         confirmLabel: t('common.delete'),
         description: t('settings.provider.delete.message', { name: provider.name }),
         onConfirm: () => {
@@ -38,7 +39,7 @@ export function useProviderDeletion({
             onBeforeDismiss?.();
             router.dismissTo('/settings/provider');
           }
-          void deletion
+          return deletion
             .then(() => {
               toast.show({ label: t('settings.provider.toast.deleted'), variant: 'success' });
             })
@@ -46,11 +47,10 @@ export function useProviderDeletion({
               toast.show({ label: t('settings.provider.toast.deleteFailed'), variant: 'danger' });
             });
         },
-        role: 'destructive',
         title: t('settings.provider.delete.title'),
       });
     },
-    [alert, deleteProvider, dismissOnDeleteRequest, onBeforeDismiss, router, t, toast],
+    [confirmRemoval, deleteProvider, dismissOnDeleteRequest, onBeforeDismiss, router, t, toast],
   );
 
   return {

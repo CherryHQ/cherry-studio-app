@@ -2,7 +2,6 @@ import { openFilePreview, useToast } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
-import { prepareSharedFile, useExportWatermark } from '@/frontend/appShell/fileExport';
 import {
   finishImagePreviewEditRequest,
   useImagePreviewEditRequest,
@@ -16,6 +15,7 @@ import {
 } from '@/frontend/appShell/navigation/chat';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useLibraryMasterDetail } from '@/frontend/appShell/pane/state';
+import { useFileActions } from '@/frontend/appShell/sharing';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { FilePreviewSource, ResolvedFile } from '@/shared/contracts/file';
 import type { FileExportOptions } from '@/shared/contracts/fileExport';
@@ -36,13 +36,13 @@ export function useOpenFileEntry(options: FileExportOptions = {}) {
   const params = useLocalSearchParams<ChatRouteParamsInput & { sourceChat?: string | string[] }>();
   const { t } = useTranslation();
   const { toast } = useToast();
-  const createWatermark = useExportWatermark(options.watermark);
+  const { exportFile } = useFileActions(options);
   const requestImageEdit = useImagePreviewEditRequest();
   const masterDetail = useLibraryMasterDetail();
 
   const openFileEntryWithSystem = async ({ entry, uri }: FilePreviewSource) => {
     try {
-      const exported = await prepareSharedFile({ entry, uri }, { watermark: createWatermark() });
+      const exported = await exportFile({ entry, uri });
       // The recipient may read after the chooser closes; the OS owns this cache copy's lifetime.
       await openFilePreview({
         file: toFilePreviewFile(

@@ -2,7 +2,7 @@ import { useToast } from '@cherrystudio/ui/components';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useShareFiles } from '@/frontend/appShell/sharing';
+import { useFileActions } from '@/frontend/appShell/sharing';
 import { useApiClient } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 
@@ -11,7 +11,7 @@ export function useSharePaintingBoards() {
   const api = useApiClient();
   const { t } = useTranslation();
   const { toast } = useToast();
-  const { share: shareFiles, isSharing } = useShareFiles();
+  const { share: shareFiles, isSharing } = useFileActions();
   const { run, isRunning: isLoading } = useAsyncAction();
   const share = useCallback(
     async (boardIds: readonly string[]) => {

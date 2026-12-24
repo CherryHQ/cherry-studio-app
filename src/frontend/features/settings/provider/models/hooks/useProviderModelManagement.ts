@@ -1,6 +1,6 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { usePreventRemove, useRouter } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -10,6 +10,7 @@ import {
 } from '@/frontend/components/ModelPicker';
 import { areAllSelected } from '@/frontend/components/Selection';
 import { useRemoveModels } from '@/frontend/data/providers/useCatalogMutations';
+import { useConfirmRemoval } from '@/frontend/hooks/useConfirmRemoval';
 import { MODELS_DELETE_MAX_IDS } from '@/shared/data/api/schemas/models';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
@@ -20,13 +21,12 @@ export function useProviderModelManagement(
   onDeleted?: () => void,
 ) {
   const { t } = useTranslation();
+  const { confirmRemoval, isRemoving: isDeleting, isPending } = useConfirmRemoval();
   const { alert } = useAlert();
   const { toast } = useToast();
   const router = useRouter();
   const { selections } = useModelSettingSelections();
   const removeModels = useRemoveModels();
-  const deleting = useRef(false);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [selection, setSelection] = useState<ReadonlySet<UniqueModelId> | null>(null);
   const isSelecting = selection !== null;
   const selectedIds = useMemo(
@@ -35,23 +35,29 @@ export function useProviderModelManagement(
   );
   const visibleIds = visibleModels.map((model) => model.id);
   const allSelected = areAllSelected(selectedIds, visibleIds);
-  const beginSelection = useCallback((model?: Model) => {
-    if (!deleting.current) setSelection(new Set(model ? [model.id] : []));
-  }, []);
+  const beginSelection = useCallback(
+    (model?: Model) => {
+      if (!isPending()) setSelection(new Set(model ? [model.id] : []));
+    },
+    [isPending],
+  );
   const finishSelection = useCallback(() => {
-    if (!deleting.current) setSelection(null);
-  }, []);
-  const toggleModel = useCallback((id: UniqueModelId) => {
-    if (deleting.current) return;
-    setSelection((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
+    if (!isPending()) setSelection(null);
+  }, [isPending]);
+  const toggleModel = useCallback(
+    (id: UniqueModelId) => {
+      if (isPending()) return;
+      setSelection((current) => {
+        const next = new Set(current);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    },
+    [isPending],
+  );
   const toggleAll = () => {
-    if (deleting.current) return;
+    if (isPending()) return;
     if (visibleModels.length > MODELS_DELETE_MAX_IDS) {
       toast.show({
         label: t('settings.provider.models.management.limit', { count: MODELS_DELETE_MAX_IDS }),
@@ -67,7 +73,7 @@ export function useProviderModelManagement(
 
   const requestDelete = (targetModels?: readonly Model[]) => {
     const targets = targetModels ?? models.filter((model) => selectedIds.has(model.id));
-    if (deleting.current || targets.length === 0) return;
+    if (isPending() || targets.length === 0) return;
     if (targets.length > MODELS_DELETE_MAX_IDS) {
       toast.show({
         label: t('settings.provider.models.management.limit', { count: MODELS_DELETE_MAX_IDS }),
@@ -91,16 +97,12 @@ export function useProviderModelManagement(
       });
       return;
     }
-    alert.confirm({
+    confirmRemoval({
       title: t('settings.provider.models.management.deleteTitle', { count: targets.length }),
       description: t('settings.provider.models.management.deleteDescription'),
       confirmLabel: t('common.delete'),
-      role: 'destructive',
       onConfirm: () => {
-        if (deleting.current) return;
-        deleting.current = true;
-        setIsDeleting(true);
-        void removeModels(targets.map((model) => model.id))
+        return removeModels(targets.map((model) => model.id))
           .then(() => {
             setSelection(null);
             toast.show({
@@ -120,10 +122,6 @@ export function useProviderModelManagement(
                   : t('settings.provider.models.management.deleteFailed'),
               variant: 'danger',
             });
-          })
-          .finally(() => {
-            deleting.current = false;
-            setIsDeleting(false);
           });
       },
     });

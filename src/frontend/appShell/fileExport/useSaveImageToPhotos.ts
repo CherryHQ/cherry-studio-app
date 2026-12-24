@@ -20,11 +20,6 @@ function photoSaveErrorMetadata(error: unknown) {
 }
 
 /** Shared add-only Photos permission flow for generated and managed images. */
-export function useSaveImageToPhotos({ uri }: { uri: string }) {
-  const save = useSaveImagesToPhotos();
-  return useCallback(() => save(async () => [{ uri }]), [save, uri]);
-}
-
 export function useSaveImagesToPhotos() {
   const { t } = useTranslation();
   const permissions = useDeviceAccess();

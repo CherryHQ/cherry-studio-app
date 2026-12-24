@@ -1,7 +1,7 @@
-import * as Clipboard from 'expo-clipboard';
 import { useRef, useState } from 'react';
 
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { readClipboard } from '@/frontend/hooks/useClipboard';
 import { waitForAppActive } from '@/frontend/utils/appLifecycle';
 import type { DesktopPairingQr } from '@/shared/data/api/schemas/desktopConnections';
 
@@ -39,7 +39,7 @@ export function usePairingInvitationInput({
 
   const paste = async () => {
     await pasteAction.run(async ({ signal }) => {
-      const invitation = parseDesktopPairingCode(await Clipboard.getStringAsync().catch(() => ''));
+      const invitation = parseDesktopPairingCode(await readClipboard().catch(() => ''));
       if (signal.aborted) return;
       if (invitation) {
         // iOS's paste consent alert leaves the app inactive when the read resolves.

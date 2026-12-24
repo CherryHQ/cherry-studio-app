@@ -3,7 +3,7 @@ import { type MenuItem } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 
 import { HeaderChrome, useRouteHeaderLeadingAction } from '@/frontend/appShell/header';
-import { useShareFile } from '@/frontend/appShell/sharing';
+import { useFileActions } from '@/frontend/appShell/sharing';
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 
 import type { FileViewerSource } from '../fileViewerSource';
@@ -21,7 +21,7 @@ export function FileViewerHeader({
   const { t } = useTranslation();
   const leadingAction = useRouteHeaderLeadingAction();
   const { openFileEntryWithSystem } = useOpenFileEntry();
-  const { isSharing, share } = useShareFile(file.kind === 'managed' ? file : undefined);
+  const { isSharing, share } = useFileActions();
   const saveToLibrary = useSaveFileToLibrary(file);
 
   const menuItems: MenuItem[] = [
@@ -42,7 +42,7 @@ export function FileViewerHeader({
             disabled: isSharing,
             id: 'share',
             label: t('fileViewer.share'),
-            onPress: () => void share(),
+            onPress: () => file.kind === 'managed' && void share([file]),
           },
         ]
       : []),

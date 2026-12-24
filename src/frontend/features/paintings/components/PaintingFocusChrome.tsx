@@ -3,14 +3,13 @@ import { MediaToolbar, type MenuItem } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useSaveImageToPhotos } from '@/frontend/appShell/fileExport';
 import {
   HeaderChrome,
   type HeaderToolbarAction,
   useRouteHeaderLeadingAction,
 } from '@/frontend/appShell/header';
 import { usePaneChrome } from '@/frontend/appShell/layout';
-import { useShareFile, useShareFiles } from '@/frontend/appShell/sharing';
+import { useFileActions } from '@/frontend/appShell/sharing';
 import { useResolvedFile } from '@/frontend/components/FileEntryPreview';
 import type { FileEntryId } from '@/shared/data/types/file';
 import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
@@ -49,9 +48,7 @@ export function PaintingFocusChrome({
   const isInPane = usePaneChrome() !== null;
   const leadingAction = useRouteHeaderLeadingAction(onBack);
   const file = useResolvedFile(image?.fileEntryId as FileEntryId | undefined);
-  const { isSharing, share } = useShareFile(file.data);
-  const { share: shareGroup, isSharing: isSharingGroup } = useShareFiles();
-  const save = useSaveImageToPhotos({ uri: image?.uri ?? '' });
+  const { isSharing, share, saveToPhotos } = useFileActions();
 
   const menuItems = useMemo<MenuItem[]>(() => {
     const items: MenuItem[] = [];
@@ -60,21 +57,21 @@ export function PaintingFocusChrome({
         items.push({
           id: 'save',
           label: t('painting.focus.save'),
-          onPress: () => void save(),
+          onPress: () => void saveToPhotos(image.uri),
         });
       }
       items.push({
         disabled: !file.data || isSharing,
         id: 'share',
         label: t('painting.focus.share'),
-        onPress: () => void share(),
+        onPress: () => file.data && void share([file.data]),
       });
       if (groupFileEntryIds && groupFileEntryIds.length > 1)
         items.push({
           id: 'share-group',
           label: t('sharing.imageGroup'),
-          disabled: isSharing || isSharingGroup,
-          onPress: () => void shareGroup(groupFileEntryIds),
+          disabled: isSharing,
+          onPress: () => void share(groupFileEntryIds),
         });
     }
     if (onUpscale) {
@@ -88,7 +85,7 @@ export function PaintingFocusChrome({
       items.push({
         id: 'select-images',
         label: t('sharing.selectImages'),
-        disabled: isSharing || isSharingGroup,
+        disabled: isSharing,
         onPress: onSelectImages,
       });
     if (onShowInfo) {
@@ -110,8 +107,6 @@ export function PaintingFocusChrome({
     return items;
   }, [
     file.data,
-    shareGroup,
-    isSharingGroup,
     groupFileEntryIds,
     image,
     isSharing,
@@ -119,7 +114,7 @@ export function PaintingFocusChrome({
     onSelectImages,
     onShowInfo,
     onUpscale,
-    save,
+    saveToPhotos,
     share,
     t,
   ]);
