@@ -69,8 +69,9 @@ const chart = () => z.object({ title, labels: z.array(value), values: z.array(z.
 export const cardComponents = {
   Card: {
     summary: 'group',
-    description: 'Inline group, empty title allowed',
-    props: z.object({ title, children }),
+    description:
+      'Inline by default, empty title allowed. Use "panel" only if the user asks for a separate background.',
+    props: z.object({ title, children, surface: z.enum(['inline', 'panel']).optional() }),
   },
   Stack: { summary: 'group', description: 'Vertical group', props: z.object({ children }) },
   Grid: {

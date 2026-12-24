@@ -145,6 +145,16 @@ test('every native renderer uses the shared positional schema and declared root'
   }
 });
 
+test('an explicit panel keeps the card controls and calculated values connected', () => {
+  const root = mount(`root = Card("Trip", [days, total], "panel")
+$days = 2
+days = Slider("Days", $days, 1, 7)
+total = Metric("Total", $days * 100)`);
+  expect(root.findByType(MockCard).props.surface).toBe('panel');
+  act(() => root.findByType('Slider').props.onValueChange(3));
+  expect(root.findByType('Result').props.children).toBe(300);
+});
+
 test('state declarations before the root still drive interactive results', () => {
   const root = mount(`$chapters = 200
 $enabled = false
@@ -227,6 +237,7 @@ test.each([
   'card = Card("Missing root", [Text("x")])',
   'root = Card("First", [Text("x")])\nroot = Card("Second", [Text("y")])',
   'root = Unknown("x")',
+  'root = Card("Bad",[Text("x")],"glass")',
   'root = Card("Bad",[missing])',
   'root = Card("Bad",[root])',
   coffee + '\nextra = Query("x")',

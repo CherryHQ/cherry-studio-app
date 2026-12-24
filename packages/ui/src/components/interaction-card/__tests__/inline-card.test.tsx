@@ -1,6 +1,7 @@
 import { ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { CardContainer } from '../../../layout/card-container';
 import { InlineCard } from '../frame';
 
 jest.mock('react-native', () => ({
@@ -22,6 +23,16 @@ jest.mock('../../typography', () => ({
 let renderer: ReactTestRenderer;
 
 afterEach(() => act(() => renderer.unmount()));
+
+test('only a requested panel uses the shared card surface without adding scrolling', () => {
+  act(() => {
+    renderer = create(<InlineCard surface="panel">Choices</InlineCard>);
+  });
+  expect(renderer.root.findAllByType(CardContainer)).toHaveLength(1);
+  expect(renderer.root.findAllByType(ScrollView)).toHaveLength(0);
+  act(() => renderer.update(<InlineCard surface="inline">Choices</InlineCard>));
+  expect(renderer.root.findAllByType(CardContainer)).toHaveLength(0);
+});
 
 test('the transcript keeps its surface, scrolling and accessible controls while siblings load', () => {
   const card = (busy = false) => (
