@@ -356,47 +356,18 @@ export class AgentSessionMessageService {
     signal?: AbortSignal,
   ): Promise<AgentTranscriptSelection> {
     const input = AgentTranscriptSelectionSchema.parse({ ids });
-    const rows = await this.dbService.withRead(
-      (sqlite) =>
-        this.readTranscriptRows(
-          sqlite,
-          sessionId,
-          sql`message.id IN (${sqlList(input.ids)})`,
-          signal,
-        ),
+    return this.dbService.withRead(
+      (sqlite) => this.readTranscriptSnapshot(sqlite, sessionId, input.ids, signal),
       signal,
     );
-    if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
-    const messages = rows.flatMap(({ message }) => (message ? [message] : []));
-    if (messages.length !== new Set(input.ids).size)
-      throw DataApiErrorFactory.notFound('AgentSessionMessage', sessionId);
-    if (messages.some((message) => message.role === 'system'))
-      throw DataApiErrorFactory.notFound('AgentSessionMessage', sessionId);
-    if (messages.some((message) => message.status === 'pending' || message.status === 'streaming'))
-      throw DataApiErrorFactory.validation({ ids: ['Only settled messages can be exported'] });
-    return {
-      assistantName: rows[0].assistantName ?? undefined,
-      assistantAvatar: rows[0].assistantAvatar ?? undefined,
-      session: toAgentSessionView(rows[0].session),
-      messages: toReadableAgentMessageViews(messages),
-    };
   }
 
   /** Read the selected path without the sharing selection limit. */
   async readTranscript(sessionId: string, signal?: AbortSignal): Promise<AgentTranscriptSelection> {
-    const rows = await this.dbService.withRead(
-      (sqlite) => this.readTranscriptRows(sqlite, sessionId, undefined, signal),
+    return this.dbService.withRead(
+      (sqlite) => this.readTranscriptSnapshot(sqlite, sessionId, undefined, signal),
       signal,
     );
-    if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
-    return {
-      assistantName: rows[0].assistantName ?? undefined,
-      assistantAvatar: rows[0].assistantAvatar ?? undefined,
-      session: toAgentSessionView(rows[0].session),
-      messages: toReadableAgentMessageViews(
-        rows.flatMap(({ message }) => (message && message.role !== 'system' ? [message] : [])),
-      ),
-    };
   }
 
   /** Read the selected path and all its resources in one SQLite snapshot. */
@@ -522,12 +493,13 @@ export class AgentSessionMessageService {
     };
   }
 
-  private async readTranscriptRows(
+  private async readTranscriptSnapshot(
     sqlite: SQLiteDatabase,
     sessionId: string,
-    selection: SQL | undefined,
+    ids: readonly string[] | undefined,
     signal?: AbortSignal,
-  ) {
+  ): Promise<AgentTranscriptSelection> {
+    const selection = ids && sql`message.id IN (${sqlList(ids)})`;
     const rows = await readSqliteRows<TranscriptSqlRow>(
       sqlite,
       sql`
@@ -564,22 +536,27 @@ export class AgentSessionMessageService {
       `,
       signal,
     );
-    const messages = await attachAgentSessionMessagePartsAsync(
-      sqlite,
-      rows.flatMap((row) =>
-        row.id === null ? [] : [fromAgentMessageViewSqlRow(row as AgentMessageViewSqlRow)],
-      ),
-      FULL_MESSAGE_PARTS,
-      signal,
+    const visible = rows.flatMap((row) =>
+      row.id === null || row.role === 'system'
+        ? []
+        : [fromAgentMessageViewSqlRow(row as AgentMessageViewSqlRow)],
+    );
+    if (ids) {
+      if (visible.length !== new Set(ids).size)
+        throw DataApiErrorFactory.notFound('AgentSessionMessage', sessionId);
+      if (visible.some((message) => message.status === 'pending' || message.status === 'streaming'))
+        throw DataApiErrorFactory.validation({ ids: ['Only settled messages can be exported'] });
+    }
+    const messages = toReadableAgentMessageViews(
+      await attachAgentSessionMessagePartsAsync(sqlite, visible, FULL_MESSAGE_PARTS, signal),
     );
     await recoverCards(sqlite, messages, signal);
-    const byId = new Map(messages.map((message) => [message.id, message]));
-    return rows.map((row) => ({
-      session: toSessionRow(row),
-      assistantName: row.assistantName,
-      assistantAvatar: row.assistantAvatar,
-      message: row.id === null ? null : (byId.get(row.id) ?? null),
-    }));
+    return {
+      assistantName: rows[0].assistantName ?? undefined,
+      assistantAvatar: rows[0].assistantAvatar ?? undefined,
+      session: toAgentSessionView(toSessionRow(rows[0])),
+      messages,
+    };
   }
 
   private async readAround(
