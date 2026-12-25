@@ -201,8 +201,9 @@ existing [Sentry integration](../../../frontend/appShell/observability/README.md
 
 The process-owned logger and JS exception/rejection observer are installed before router imports.
 They preserve React Native's existing handlers and persist projected warning/error metadata plus
-the fixed `Startup` / `Startup stage` and `PiDurableObserver` / `Pi durable context compaction`
-info events. Other info logs remain excluded. Lifecycle events
+allowlisted lifecycle `info` events (`Startup`, `ConversationImport`, `Office`,
+`PiDurableObserver`, `DurableAgentHost`, `IosBackgroundExecution`, and `LiveActivityPresenter`).
+Other info logs remain excluded. Lifecycle events
 use the same local retention and submission path; they do not add an external reporting channel.
 Logs live under `Diagnostics/logs-v1`, rotate at 1 MiB and retain at most 7 days / 20 MiB.
 The files are shared across the installation. Feedback collection and each AI log read pin the
