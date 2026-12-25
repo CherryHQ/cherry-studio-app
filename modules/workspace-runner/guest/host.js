@@ -1,6 +1,26 @@
 import { runGuest } from './bridge.js';
 import { packageNetwork } from './network.js';
 
+function parse(input) {
+  return typeof input === 'string' ? JSON.parse(input) : input;
+}
+
+// Never keep the operation, its file contents or its arguments in the session key.
+function identity({ reuse, mode, operation, installation, systemLength }) {
+  if (!reuse || mode !== 'execute' || operation.kind !== 'run' || !installation.systemDigest)
+    return null;
+  return JSON.stringify([
+    installation.scope,
+    operation.project,
+    installation.key,
+    installation.systemDigest,
+    installation.host.sha256,
+    installation.kernel.sha256,
+    installation.rootfs.sha256,
+    systemLength,
+  ]);
+}
+
 // Entry point for a separately produced and authenticated plugin, never imported by Metro.
 export function installWorkspaceHost(sdk, seed, scope = globalThis) {
   const transport = {
@@ -12,22 +32,42 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
   };
   const network = (manager, registry) => packageNetwork(manager, registry, transport);
   const handles = { read: scope.workspaceRead, write: scope.workspaceWrite };
+  // Native keeps this realm only after it has published the matching journal cursor.
+  const session = {};
   let response = '';
   let started = false;
-  scope.workspaceStart = (input) => {
-    if (started) throw new Error('Duplicate workspace call');
-    started = true;
-    const request = typeof input === 'string' ? JSON.parse(input) : input;
-    runGuest(sdk, seed, network, handles, request, new AbortController().signal)
+  let checkpoint;
+  function start(request, key) {
+    checkpoint = undefined;
+    const signal = new AbortController().signal;
+    runGuest(sdk, seed, network, handles, request, signal, key ? session : undefined)
       .then((value) => {
         response = JSON.stringify(value);
+        if (value.reusable) checkpoint = { key, length: value.length };
       })
       .catch(() => {
         response = JSON.stringify({ error: 'operation' });
       });
+  }
+  scope.workspaceStart = (input) => {
+    if (started) throw new Error('Duplicate workspace call');
+    started = true;
+    const request = parse(input);
+    start(request, identity(request));
+  };
+  // Only a clean mismatch permits a cold start. Never replay a started command on error.
+  scope.workspaceResume = (input) => {
+    if (!checkpoint || response) throw new Error('No idle workspace');
+    const request = parse(input);
+    if (checkpoint.length !== request.projectLength || checkpoint.key !== identity(request))
+      return false;
+    start(request, checkpoint.key);
+    return true;
   };
   scope.workspaceTick = () => {
-    scope.workspaceTimers();
-    return response;
+    if (!response) scope.workspaceTimers();
+    const value = response;
+    response = '';
+    return value;
   };
 }
