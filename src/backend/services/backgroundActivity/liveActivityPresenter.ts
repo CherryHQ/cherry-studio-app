@@ -75,7 +75,8 @@ export function createLiveActivityPresenter<Props extends BackgroundActivityBase
           try {
             boundedProps = fitLiveActivityProps(endProps, deepLinkUrl);
           } catch (error) {
-            logger.warn('Live Activity lifecycle', {
+            // Lifecycle records stay info-level; BackgroundActivityManager owns the failure warning.
+            logger.info('Live Activity lifecycle', {
               operation: 'background.live_activity.end',
               outcome: 'invalid_props',
               ...phaseFact,
@@ -92,7 +93,7 @@ export function createLiveActivityPresenter<Props extends BackgroundActivityBase
               ...phaseFact,
             });
           } catch (error) {
-            logger.warn('Live Activity lifecycle', {
+            logger.info('Live Activity lifecycle', {
               operation: 'background.live_activity.end',
               outcome: 'failed',
               ...phaseFact,

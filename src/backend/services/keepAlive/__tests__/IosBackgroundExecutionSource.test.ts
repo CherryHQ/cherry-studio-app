@@ -719,7 +719,11 @@ describe('IosBackgroundExecutionSource', () => {
       const observedOrder: string[] = [];
       source.systemActivities.onChange(() => observedOrder.push('change'));
       writer.mockImplementation((record) => {
-        if (record.message === 'Continued processing state changed') observedOrder.push('log');
+        if (
+          record.message === 'Continued processing state changed' ||
+          record.message === 'Continued processing expired'
+        )
+          observedOrder.push('log');
         return projectDiagnosticLog(record);
       });
       const lease = source.acquire('chat', jest.fn(), task);
@@ -813,6 +817,43 @@ describe('IosBackgroundExecutionSource', () => {
         }),
       );
       expect(JSON.stringify(writer.mock.results)).not.toMatch(/private cleanup error/);
+
+      // 5. System expiry logs before synchronous activityChanges notification.
+      writer.mockClear();
+      mockBeginContinued.mockResolvedValueOnce(true);
+      const expiringLease = source.acquire('chat', jest.fn(), task);
+      await flushOperations();
+      const expiringId = mockBeginContinued.mock.calls.at(-1)![0];
+      observedOrder.length = 0;
+      mockContinuedState({ id: expiringId, state: 'expired' });
+      await flushOperations();
+      expect(observedOrder).toEqual(['log', 'change']);
+      expiringLease.release();
+      await flushOperations();
+
+      // 6. App-initiated interruption while still starting logs the first native end request before release.
+      writer.mockClear();
+      mockBegin.mockResolvedValueOnce(false);
+      mockBeginContinued.mockResolvedValueOnce(true);
+      const interruptedLease = source.acquire('chat', jest.fn(), task);
+      await flushOperations();
+      changeState('background');
+      await flushOperations();
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          level: 'info',
+          module: 'IosBackgroundExecution',
+          message: 'Continued processing retired',
+          facts: {
+            operation: 'background.continued_processing',
+            outcome: 'interrupted_end_requested',
+            reasonCode: 'starting',
+          },
+        }),
+      );
+      interruptedLease.release();
+      changeState('active');
+      await flushOperations();
       await source._doStop();
     } finally {
       removeWriter();

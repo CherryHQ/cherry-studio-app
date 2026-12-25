@@ -1,8 +1,9 @@
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
 import {
   BACKGROUND_ACTIVITY_LINGER_MS,
   type BackgroundActivityBaseProps,
 } from '@/shared/backgroundActivity/types';
-import { loggerService, LoggerService } from '@/shared/core/logger/LoggerService';
+import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
 
 import { createLiveActivityPresenter } from '../liveActivityPresenter';
 
@@ -162,17 +163,19 @@ describe('createLiveActivityPresenter', () => {
   });
 
   it('logs closed lifecycle metadata on start and end without deep links or untrusted props', async () => {
-    const infoSpy = jest.spyOn(LoggerService.prototype, 'info').mockImplementation(() => {});
-    const warnSpy = jest.spyOn(LoggerService.prototype, 'warn').mockImplementation(() => {});
     const reporter = jest.fn();
+    const writer = jest.fn(projectDiagnosticLog);
     const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeWriter = installLogWriter(writer);
     try {
       const end = jest.fn(async () => undefined);
       const factory = {
         getInstances: jest.fn(() => []),
         start: jest.fn(() => ({ end, update: jest.fn(async () => undefined) })),
       };
-      const presenter = createLiveActivityPresenter<TestProps>(() => factory as never);
+      const presenter = createLiveActivityPresenter<TestProps & { customId?: string }>(
+        () => factory as never,
+      );
       const handle = presenter.start(
         { detail: 'private text', startedAtEpochMs: 100 },
         'cherrystudio://private-session',
@@ -189,39 +192,77 @@ describe('createLiveActivityPresenter', () => {
         finishedAtEpochMs: 12_345,
         startedAtEpochMs: 100,
       });
-      expect(infoSpy).toHaveBeenCalledWith('Live Activity lifecycle', {
-        operation: 'background.live_activity.start',
-        outcome: 'started',
-      });
-      expect(infoSpy).toHaveBeenCalledWith('Live Activity lifecycle', {
-        operation: 'background.live_activity.end',
-        outcome: 'deferred',
-        phase: 'failed',
-      });
-      expect(infoSpy).toHaveBeenCalledWith('Live Activity lifecycle', {
-        operation: 'background.live_activity.end',
-        outcome: 'deferred',
-      });
-      expect(JSON.stringify(infoSpy.mock.calls)).not.toMatch(/private|cherrystudio/);
+      await expect(
+        handle.end('default', {
+          detail: 'private oversized',
+          customId: 'x'.repeat(4096),
+          phase: 'completed',
+          finishedAtEpochMs: 12_345,
+          startedAtEpochMs: 100,
+        }),
+      ).rejects.toThrow('Live Activity metadata exceeds its payload budget');
 
-      end.mockRejectedValueOnce(new Error('native failure'));
+      end.mockRejectedValueOnce(new Error('private native failure'));
       await expect(
         handle.end('immediate', {
           detail: 'private fail',
-          phase: 'completed',
+          phase: 'cancelled',
           startedAtEpochMs: 100,
         }),
-      ).rejects.toThrow('native failure');
-      expect(warnSpy).toHaveBeenCalledWith('Live Activity lifecycle', {
-        operation: 'background.live_activity.end',
-        outcome: 'failed',
-        phase: 'completed',
-      });
+      ).rejects.toThrow('private native failure');
+
+      const projected = writer.mock.results
+        .map((result) => result.value)
+        .filter((value) => value?.module === 'LiveActivityPresenter');
+      expect(projected).toEqual([
+        expect.objectContaining({
+          level: 'info',
+          module: 'LiveActivityPresenter',
+          message: 'Live Activity lifecycle',
+          facts: { operation: 'background.live_activity.start', outcome: 'started' },
+        }),
+        expect.objectContaining({
+          level: 'info',
+          module: 'LiveActivityPresenter',
+          message: 'Live Activity lifecycle',
+          facts: {
+            operation: 'background.live_activity.end',
+            outcome: 'deferred',
+            phase: 'failed',
+          },
+        }),
+        expect.objectContaining({
+          level: 'info',
+          module: 'LiveActivityPresenter',
+          message: 'Live Activity lifecycle',
+          facts: { operation: 'background.live_activity.end', outcome: 'deferred' },
+        }),
+        expect.objectContaining({
+          level: 'info',
+          module: 'LiveActivityPresenter',
+          message: 'Live Activity lifecycle',
+          facts: {
+            operation: 'background.live_activity.end',
+            outcome: 'invalid_props',
+            phase: 'completed',
+          },
+        }),
+        expect.objectContaining({
+          level: 'info',
+          module: 'LiveActivityPresenter',
+          message: 'Live Activity lifecycle',
+          facts: {
+            operation: 'background.live_activity.end',
+            outcome: 'failed',
+            phase: 'cancelled',
+          },
+        }),
+      ]);
+      expect(JSON.stringify(projected)).not.toMatch(/private|cherrystudio|xxxx/);
       expect(reporter).not.toHaveBeenCalled();
     } finally {
+      removeWriter();
       removeReporter();
-      infoSpy.mockRestore();
-      warnSpy.mockRestore();
     }
   });
 

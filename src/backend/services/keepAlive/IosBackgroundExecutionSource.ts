@@ -111,12 +111,12 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
           return;
         continued.state = event.state;
         if (event.state === 'expired') {
-          this.activityChanges.fire(continued.deepLinkUrl);
           logger.info('Continued processing expired', {
             operation: 'background.continued_processing',
             reasonCode: 'continued-processing-expired',
             appState: AppState.currentState,
           });
+          this.activityChanges.fire(continued.deepLinkUrl);
           this.interruptHolder(
             continued.holder,
             new KeepAliveInterruptionError('continued-processing-expired'),
@@ -295,8 +295,14 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
         await this.retireContinuedTask(id, continued, continued.success);
       } else if (continued.holder.isInterrupted) {
         if (continued.state !== 'expired' && continued.state !== 'unavailable') {
+          const previousState = continued.state;
           continued.state = 'expired';
           await this.native?.endContinuedProcessingTask?.(id, false);
+          logger.info('Continued processing retired', {
+            operation: 'background.continued_processing',
+            outcome: 'interrupted_end_requested',
+            reasonCode: previousState,
+          });
         }
       } else if (!continued.submitted) {
         continued.submitted = true;
@@ -398,6 +404,7 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
           });
         }
       } catch (error) {
+        // Pass error in context so cleanup failures stay local and do not expand Sentry reporting.
         logger.error('Continued processing cleanup failed', {
           error,
           operation: 'background.continued_processing',

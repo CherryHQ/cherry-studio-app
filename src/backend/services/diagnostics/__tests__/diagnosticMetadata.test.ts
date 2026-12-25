@@ -1219,16 +1219,20 @@ test('retains iOS continued processing and Live Activity lifecycle metadata with
   expect(JSON.stringify(liveActivity)).not.toMatch(/private|cherrystudio/);
   expect(projectDiagnosticLog({ ...liveActivityRaw, module: 'UnlistedModule' })).toBeUndefined();
 
-  const startFailed = projectDiagnosticLog(
-    createLogRecord('warn', 'Background activity failed to start', 'BackgroundActivity', {}, [
-      new Error('private native error'),
-    ]),
-  );
-  expect(startFailed).toMatchObject({
-    level: 'warn',
-    module: 'BackgroundActivity',
-    message: 'Background activity failed to start',
-    facts: { 'error.type': 'Error' },
-  });
-  expect(JSON.stringify(startFailed)).not.toMatch(/private native error/);
+  for (const [level, module, message] of [
+    ['warn', 'BackgroundActivity', 'Background activity failed to start'],
+    ['warn', 'BackgroundActivity', 'Background activity cleanup failed'],
+    ['error', 'IosBackgroundExecution', 'Background execution cleanup failed'],
+  ] as const) {
+    const projected = projectDiagnosticLog(
+      createLogRecord(level, message, module, {}, [new Error('private native error')]),
+    );
+    expect(projected).toMatchObject({
+      level,
+      module,
+      message,
+      facts: { 'error.type': 'Error' },
+    });
+    expect(JSON.stringify(projected)).not.toMatch(/private native error/);
+  }
 });

@@ -84,9 +84,14 @@ const LOG_MESSAGES = new Set([
   'Continued processing unavailable; using fallback',
   'Continued processing cleanup failed',
   'Background execution admission failed',
+  'Background execution cleanup failed',
   'Background audio unavailable; using the finite window',
   'Background interruption cleanup failed',
   'Background activity failed to start',
+  'Background activity update failed',
+  'Background activity state lookup failed',
+  'Background activity cleanup failed',
+  'Background activity dismissal failed',
   'Live Activity lifecycle',
 ]);
 const LOG_STRING_FIELDS = new Set([
