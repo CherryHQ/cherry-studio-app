@@ -25,6 +25,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
     Trigger: 'Trigger',
     Content: 'Content',
   }),
+  DateRangePicker: 'DateRangePicker',
   Drawing: 'Drawing',
   Analytics: { Columns: 'Columns', Value: 'Value', Table: 'Table' },
   CapacityMeter: { Arc: 'Arc' },
@@ -692,8 +693,9 @@ done = $page == 1 ? Button("Recommend", @ToAssistant("Recommend", {days: $days})
   await press('Next');
   await press('Recommend');
   expect(send).toHaveBeenCalledTimes(1);
-  expect(send).toHaveBeenCalledWith(expect.stringContaining('Days = 4'));
-  expect(send).toHaveBeenCalledWith(expect.stringContaining('{"days":4}'));
+  // The last page displays a derived metric. The previous field and its
+  // context expression are both outside the submitted branch.
+  expect(send).toHaveBeenCalledWith('Recommend');
 });
 
 test('uses OpenUI validation on text before a continuation', async () => {
@@ -731,7 +733,8 @@ save = Mutation("copyText", {text:"Visible text"})
 copy = Button("Copy", @Run(save))
 refresh = Button("Refresh", @Run(data))`;
   expect(readProgram(source)).not.toBeNull();
-  const { root, press } = await interactive(source);
+  const { root, press, button } = await interactive(source);
+  expect(button('chat.interactive.refresh')).toBeUndefined();
   expect(host.usage).toHaveBeenCalledWith(2);
   expect(root.findByType('Result').props.children).toBe(50);
   await act(async () => root.findByType('Slider').props.onValueChange(1));
@@ -845,6 +848,27 @@ test('streaming does not run queries or enable writes', async () => {
   expect(host.usage).not.toHaveBeenCalled();
 });
 
+test('a closed card cannot send until its original message succeeds', async () => {
+  const card = (confirmed: boolean) =>
+    withContinuation(
+      <GenerativeUI
+        scope="unconfirmed"
+        source={cardExamples.preferences}
+        host={{ ...host, confirmed }}
+        fallback={<>Original</>}
+      />,
+    );
+  act(() => {
+    renderer = create(card(false));
+  });
+  const button = () => renderer.root.findByType('Button').props;
+  expect(button().disabled).toBe(true);
+  await act(async () => button().onPress());
+  expect(send).not.toHaveBeenCalled();
+  act(() => renderer.update(card(true)));
+  expect(button().disabled).toBe(false);
+});
+
 test('an incremental update can remove a control and its stale state', () => {
   const previous = () => ({
     scope: 'base-delete',
@@ -865,7 +889,7 @@ test('an incremental update can remove a control and its stale state', () => {
   expect(renderer.root.findByType(Renderer).props.response).not.toContain('$days');
 });
 
-test('a button with only a label uses the official default submit event', async () => {
+test('a button with only a label sends the previewed fields', async () => {
   const { press, root } = await interactive(
     'root = Card("Trip", [Slider("Days", $days, 1, 5), Button("Submit")])\n$days = 3',
   );
@@ -949,7 +973,38 @@ test('failed reads can retry without losing the inputs or re-running writes', as
   await press('common.retry');
   expect(root.findByType('Result').props.children).toBe(50);
   expect(root.findByType('Slider').props.value).toBe(2);
+  await press('chat.interactive.refresh');
+  expect(host.usage).toHaveBeenCalledTimes(3);
   expect(host.copy).not.toHaveBeenCalled();
+});
+
+test('only a visible query-only action replaces the card refresh button', async () => {
+  const { root, button, press } = await interactive(`root = Card("Usage",[total,pages])
+$page = "Summary"
+data = Query("usage",{limit:1},{totals:[]})
+total = Metric("Total", @Sum(data.totals))
+pages = Pages("Page",$page,["Summary","Details"],[Text("Today"),reload])
+reload = Button("Reload totals",Action([@Run(data)]))`);
+  expect(button('chat.interactive.refresh')).toBeDefined();
+  act(() => root.findByType('PageControls').props.onNext());
+  expect(button('chat.interactive.refresh')).toBeUndefined();
+  await press('Reload totals');
+  expect(host.usage).toHaveBeenCalledTimes(2);
+  act(() => root.findByType('PageControls').props.onPrevious());
+  await press('chat.interactive.refresh');
+  expect(host.usage).toHaveBeenCalledTimes(3);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('keeps a refresh for queries without a dedicated button', async () => {
+  const { press } = await interactive(`root = Card("Usage",[totals,Button("Latest",@Run(latest))])
+latest = Query("usage",{limit:1},{totals:[]})
+recent = Query("usage",{limit:3},{totals:[]})
+totals = Metric("Total",@Sum(latest.totals) + @Sum(recent.totals))`);
+  host.usage.mockClear();
+  await press('chat.interactive.refresh');
+  expect(host.usage).toHaveBeenCalledWith(1);
+  expect(host.usage).toHaveBeenCalledWith(3);
 });
 
 test('a chart can start empty, refresh and shrink after the last bar was selected', async () => {
@@ -1410,7 +1465,7 @@ detail = Metric("Current",{amount:@At(weeks,costs,$week),currency:"GBP",precisio
 });
 
 test('an indirect text draft or a usage query can never become a selection action', async () => {
-  const { root } = await interactive(`root = Card("",[note,plot,usage])
+  const { root, button, press } = await interactive(`root = Card("",[note,plot,usage])
 $note = "Local"
 note = TextField("Draft",$note)
 $month = "Jan"
@@ -1420,7 +1475,13 @@ plot = Trend("Budget",$month,["Jan","Feb"],["Rent"],[[4,5]],{unit:units,ask:"Pla
 data = Query("usage",{limit:1},{totals:[1]})
 usage = Trend("Usage",$day,["Yesterday","Today"],["Cost"],[[0,@Sum(data.totals)]],{ask:"Share usage"})`);
   expect(root.findAllByType('LineChart')).toHaveLength(2);
-  expect(root.findAllByType('Button')).toHaveLength(0);
+  expect(button('Plan')).toBeUndefined();
+  expect(button('Share usage')).toBeUndefined();
+  await press('chat.interactive.refresh');
+  expect(host.usage).toHaveBeenCalledTimes(2);
+  expect(host.share).not.toHaveBeenCalled();
+  expect(host.copy).not.toHaveBeenCalled();
+  expect(host.open).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -1480,4 +1541,134 @@ test.each([
   'Diagram("Order",$x,["Mon","Tue"],["a"])',
 ])('rejects ambiguous or mismatched records before rendering %s', (element) => {
   expect(readProgram('root = Card("",[entry])\n$x = "Mon"\nentry = ' + element)).toBeNull();
+});
+
+test('the preview and continuation both exclude a hidden multiline draft', async () => {
+  const { root, press } = await interactive(`root = Card("",[toggle,note,go])
+$show = true
+$note = ""
+toggle = Switch("Include note",$show)
+note = $show ? TextField("Note",$note,{},true) : null
+go = Button("Send",@ToAssistant("Send",{note:$note}))`);
+  expect(root.findByType('Input').props.multiline).toBe(true);
+  act(() => root.findByType('Input').props.onChangeText('Private draft'));
+  act(() => root.findByType('Switch').props.onValueChange(false));
+  const preview = 'Send\n• Include note = chat.interactive.off';
+  expect(root.findAllByType('Description').some((item) => item.props.children === preview)).toBe(
+    true,
+  );
+  await press('Send');
+  expect(send).toHaveBeenCalledWith(preview);
+});
+
+test('choice search retains the original option index', async () => {
+  const { root, press } = await interactive(`root = Card("",[options,Button("Choose")])
+$items = []
+options = CheckboxGroup("Extras",$items,["Tea","Water","Lunch","Coffee"])`);
+  act(() => root.findByType('Input').props.onChangeText('cof'));
+  expect(root.findByType('Option').props.index).toBe(3);
+  act(() => root.findByType('Option').props.onPress());
+  await press('Choose');
+  expect(send).toHaveBeenCalledWith('Choose\n• Extras = Coffee');
+});
+
+test('a partial range blocks submission until both local dates are selected', async () => {
+  const { root, press, button } = await interactive(
+    'root = Card("",[DateRange("Trip",$dates),Button("Plan"),Button("Copy",@Run(save))])\n$dates = ""\nsave = Mutation("copyText",{text:$dates})',
+  );
+  const picker = () => root.findByType('DateRangePicker').props;
+  const startDate = new Date(2028, 1, 29);
+  act(() => picker().onValueChange({ startDate }));
+  expect(button('Plan')?.disabled).toBe(true);
+  await press('Plan');
+  await press('common.copy');
+  expect(host.copy).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  act(() => picker().onValueChange({ startDate, endDate: new Date(2028, 2, 1) }));
+  await press('common.copy');
+  expect(host.copy).toHaveBeenCalledWith('2028-02-29/2028-03-01');
+  await press('Plan');
+  expect(send).toHaveBeenCalledWith('Plan\n• Trip = 2028-02-29/2028-03-01');
+});
+
+test('a new start date replaces the old range across page changes until reset', async () => {
+  const { root, press, button } = await interactive(`root = Card("",[pages,reset,Button("Plan")])
+$page = "Dates"
+$dates = "2028-03-01/2028-03-03"
+pages = Pages("Page",$page,["Dates","Info"],[DateRange("Trip",$dates),Text("Info")])
+reset = Button("Reset",@Reset($dates))`);
+  const picker = () => root.findByType('DateRangePicker').props;
+  const startDate = new Date(2028, 3, 1);
+  act(() => picker().onValueChange({ startDate }));
+  act(() => root.findByType('PageControls').props.onNext());
+  expect(root.findAllByType('DateRangePicker')).toHaveLength(0);
+  act(() => root.findByType('PageControls').props.onPrevious());
+  expect(picker().value).toEqual({ startDate });
+  expect(button('Plan')?.disabled).toBe(true);
+  await press('Plan');
+  expect(send).not.toHaveBeenCalled();
+  await press('Reset');
+  expect(picker().value).toEqual({
+    startDate: new Date(2028, 2, 1),
+    endDate: new Date(2028, 2, 3),
+  });
+  await press('Plan');
+  expect(send).toHaveBeenCalledWith('Plan\n• Trip = 2028-03-01/2028-03-03');
+});
+
+test('a partial date survives a card remount and can be cleared without submitting the old range', async () => {
+  const source =
+    'root = Card("",[DateRange("Trip",$dates),Button("Plan")])\n$dates = "2028-03-01/2028-03-03"';
+  const initial = await interactive(source);
+  const startDate = new Date(2028, 3, 1);
+  act(() => initial.root.findByType('DateRangePicker').props.onValueChange({ startDate }));
+  act(() => renderer.unmount());
+  const { root, button, press } = await interactive(source);
+  expect(root.findByType('DateRangePicker').props.value).toEqual({ startDate });
+  expect(button('Plan')?.disabled).toBe(true);
+  await press('common.clear');
+  expect(root.findByType('DateRangePicker').props.value).toEqual({});
+  await press('Plan');
+  expect(send).toHaveBeenCalledWith('Plan\n• Trip = ');
+});
+
+test.each(['2027-02-29/2027-03-01', '2028-03-01/2028-02-29', '2028-01-01'])(
+  'rejects an invalid or unordered range %s',
+  (range) => {
+    expect(
+      readProgram('root = Card("",[DateRange("Trip",$dates)])\n$dates = "' + range + '"'),
+    ).toBeNull();
+  },
+);
+
+test.each(['Button($note)', 'Button("Send",@ToAssistant($note))'])(
+  'prevents the outgoing message itself from embedding a hidden field in %s',
+  (button) => {
+    expect(
+      readProgram(
+        'root = Card("",[note,' +
+          button +
+          '])\n$note = ""\nnote = false ? TextField("Note",$note) : null',
+      ),
+    ).toBeNull();
+  },
+);
+
+test('a legacy partial answer cannot inherit unsent free text', async () => {
+  const source =
+    'root = Card("",[note,heading])\n$note = ""\nnote = TextField("Note",$note)\nheading = Text("Before")';
+  const { root } = await interactive(source);
+  act(() => root.findByType('Input').props.onChangeText('Private'));
+  const previous = () => ({ scope: source, source });
+  act(() =>
+    renderer.update(
+      <GenerativeUI
+        scope="legacy-note"
+        source={'heading = Text("After")'}
+        host={{ ...host, previous }}
+        fallback={<>Original</>}
+      />,
+    ),
+  );
+  expect(renderer.root.findByType('Input').props.value).toBe('');
 });

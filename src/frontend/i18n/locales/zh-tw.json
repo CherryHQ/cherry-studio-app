@@ -765,6 +765,7 @@
   "chat.interactive.outgoing": "後續節點",
   "chat.interactive.previous": "上一頁",
   "chat.interactive.quote": "引用目前結果",
+  "chat.interactive.refresh": "重新整理資料",
   "chat.interactive.submitted": "已送出",
   "chat.interactive.zoom": "局部放大",
   "chat.mcpTool.approvalRequested": "請求審批",

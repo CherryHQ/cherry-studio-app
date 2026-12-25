@@ -765,6 +765,7 @@
   "chat.interactive.outgoing": "后续节点",
   "chat.interactive.previous": "上一页",
   "chat.interactive.quote": "引用当前结果",
+  "chat.interactive.refresh": "刷新数据",
   "chat.interactive.submitted": "已提交",
   "chat.interactive.zoom": "局部放大",
   "chat.mcpTool.approvalRequested": "请求审批",

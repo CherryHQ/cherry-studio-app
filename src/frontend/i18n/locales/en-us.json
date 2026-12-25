@@ -769,6 +769,7 @@
   "chat.interactive.outgoing": "Leads to",
   "chat.interactive.previous": "Previous page",
   "chat.interactive.quote": "Quote current result",
+  "chat.interactive.refresh": "Refresh data",
   "chat.interactive.submitted": "Submitted",
   "chat.interactive.zoom": "Zoom in",
   "chat.mcpTool.approvalRequested": "Approval requested",

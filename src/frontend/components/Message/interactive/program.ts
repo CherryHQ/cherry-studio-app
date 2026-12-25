@@ -8,6 +8,7 @@ import {
   tokenize,
   walkAST,
 } from '@openuidev/lang-core';
+import { z } from 'zod';
 
 import {
   cardComponents,
@@ -24,7 +25,7 @@ export type Field = {
   options?: string[];
   // These keys are for browsing. Only an explicit selection action may submit them.
   inspection?: 'Trend' | 'Diagram' | 'Pages';
-  accepts: (value: unknown) => value is FieldValue;
+  accepts: (value: unknown, mode?: 'draft') => value is FieldValue;
 };
 
 export function isTextDraft(field: Field) {
@@ -74,6 +75,17 @@ function number(node: ASTNode, resolve: Resolver = identity, depth = 0) {
   return resolved.v;
 }
 
+const calendarDay = z.iso.date();
+function validDateRange(value: unknown, mode?: 'draft'): value is string {
+  if (value === '') return true;
+  if (typeof value !== 'string') return false;
+  // A single local day is an unfinished edit, never a default or submission.
+  if (mode === 'draft' && value.length === 10) return calendarDay.safeParse(value).success;
+  if (value.length !== 21) return false;
+  const [start, end] = value.split('/');
+  return start <= end && calendarDay.safeParse(start).success && calendarDay.safeParse(end).success;
+}
+
 function field(
   name: string,
   args: ASTNode[],
@@ -103,7 +115,12 @@ function field(
       accepts: (v): v is string => typeof v === 'string' && ids.includes(v),
     };
   }
+  if (name === 'DateRange') {
+    check(node.k === 'Str');
+    return { ...base, initial: node.v, accepts: validDateRange };
+  }
   if (name === 'TextField') {
+    if (upper) check(resolve(upper, depth).node.k === 'Bool');
     check(node.k === 'Str' && node.v.length <= 512);
     if (lower) {
       const resolved = resolve(lower, depth);
@@ -411,6 +428,8 @@ export function readProgram(source: string, streaming = false) {
           return maxDepth;
         }
         if (name === 'Button') {
+          // Outbound messages cannot interpolate a draft hidden by a later step.
+          if (!args[1]) label(args[0], resolve, depth + 1);
           let maxDepth = data(args[0]);
           if (args[1]) {
             check(args[1].k === 'Comp' || args[1].k === 'Ref');
@@ -556,6 +575,7 @@ export function readProgram(source: string, streaming = false) {
           case 'BinOp':
             return check(child.left.k !== 'Null' && child.right.k !== 'Null');
           case 'Comp':
+            if (child.name === 'ToAssistant') label(child.args[0], resolve, depth + 1);
             if (child.name === 'At') {
               check(child.args.length === 3);
               const [keys, values] = child.args;

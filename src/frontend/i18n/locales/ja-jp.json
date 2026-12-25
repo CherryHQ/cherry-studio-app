@@ -765,6 +765,7 @@
   "chat.interactive.outgoing": "接続先",
   "chat.interactive.previous": "前のページ",
   "chat.interactive.quote": "現在の結果を引用",
+  "chat.interactive.refresh": "データを更新",
   "chat.interactive.submitted": "送信済み",
   "chat.interactive.zoom": "拡大",
   "chat.mcpTool.approvalRequested": "承認が要求されました",
