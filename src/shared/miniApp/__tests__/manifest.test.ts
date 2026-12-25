@@ -4,6 +4,7 @@ import {
   expandPermissions,
   isValidMiniAppId,
   isValidNetworkHost,
+  normalizeLocalizedManifestField,
   normalizePackagePath,
   parseMiniAppDistributionManifest,
   parseMiniAppManifest,
@@ -61,11 +62,22 @@ describe('miniApp manifest validation', () => {
     ).toThrow(/overlaps/i);
   });
 
-  it('resolves localized names and compares semver dispositions accurately', () => {
+  it('resolves localized names deterministically across Simplified/Traditional Chinese and compares semver', () => {
     const text = { en: 'Six Hats', 'zh-CN': '六顶思考帽' };
     expect(resolveLocalizedText(text, 'zh-CN')).toBe('六顶思考帽');
     expect(resolveLocalizedText(text, 'zh-Hans')).toBe('六顶思考帽');
+    expect(resolveLocalizedText(text, 'zh-TW')).toBe('六顶思考帽');
     expect(resolveLocalizedText(text, 'ja-JP')).toBe('Six Hats');
+
+    // Deterministic script precedence regardless of object key insertion order
+    const mixedOrder = { 'zh-HK': '六頂思考帽（港）', 'zh-CN': '六顶思考帽', en: 'Six Hats' };
+    expect(resolveLocalizedText(mixedOrder, 'zh-CN')).toBe('六顶思考帽');
+    expect(resolveLocalizedText(mixedOrder, 'zh-Hans-HK')).toBe('六顶思考帽');
+    expect(resolveLocalizedText(mixedOrder, 'zh-TW')).toBe('六頂思考帽（港）');
+
+    const withSharedZh = { zh: '六顶思考帽', 'zh-TW': '六頂思考帽', en: 'Six Hats' };
+    expect(resolveLocalizedText(withSharedZh, 'zh-CN')).toBe('六顶思考帽');
+    expect(resolveLocalizedText(withSharedZh, 'zh-HK')).toBe('六頂思考帽');
 
     expect(compareSemver('1.0.0', '1.0.1')).toBe(-1);
     expect(compareSemver('1.0.0-beta.1', '1.0.0')).toBe(-1);
@@ -74,7 +86,46 @@ describe('miniApp manifest validation', () => {
     expect(resolveInstallDisposition('2.0.0', '1.9.9')).toBe('downgrade');
   });
 
-  it('enforces same-origin package.url in distribution manifests', () => {
+  it('normalizes authored localized manifest fields to Desktop-compatible en/zh keys', () => {
+    expect(
+      normalizeLocalizedManifestField(
+        { 'zh-CN': '习惯打卡', 'en-US': 'Habit Tracker' },
+        'name',
+        64,
+        true,
+      ),
+    ).toEqual({ en: 'Habit Tracker', zh: '习惯打卡' });
+
+    expect(
+      normalizeLocalizedManifestField(
+        { 'zh-CN': '记账本', 'zh-TW': '記帳本', en: 'Ledger' },
+        'name',
+        64,
+        true,
+      ),
+    ).toEqual({ en: 'Ledger', zh: '记账本', 'zh-TW': '記帳本' });
+
+    expect(normalizeLocalizedManifestField({ 'zh-CN': '仅中文名称' }, 'name', 64, true)).toEqual({
+      zh: '仅中文名称',
+    });
+
+    expect(() =>
+      normalizeLocalizedManifestField({ ja: '習慣トラッカー' }, 'name', 64, true),
+    ).toThrow(/at least "en" or "zh"/i);
+
+    expect(() =>
+      parseMiniAppManifest({
+        id: 'com.example.notes',
+        name: 'Notes',
+        description: 'Notes app',
+        version: '1.0.0',
+        entry: 'index.html',
+        releaseNotes: 'x'.repeat(501),
+      }),
+    ).toThrow(/500 characters/i);
+  });
+
+  it('enforces same-origin package.url, urlCn pairing, and iconUrl verification requirements', () => {
     const valid = parseMiniAppDistributionManifest(
       {
         id: 'com.example.council',
@@ -82,16 +133,24 @@ describe('miniApp manifest validation', () => {
         description: 'Debate council',
         version: '1.2.0',
         entry: 'index.html',
+        icon: { path: 'icon.png', sha256: 'b'.repeat(64) },
         permissions: ['ai.chat', 'storage.*'],
+        update: {
+          url: 'https://apps.example.com/council/manifest.json',
+          urlCn: 'https://apps.example.cn/council/manifest.json',
+        },
         package: {
           url: 'https://apps.example.com/council/council-1.2.0.miniapp',
+          urlCn: 'https://apps.example.cn/council/council-1.2.0.miniapp',
+          iconUrl: 'https://apps.example.cn/council/icon.png',
           sha256: 'a'.repeat(64),
           size: 4096,
         },
       },
-      'https://apps.example.com/council/manifest.json',
+      'https://apps.example.cn/council/manifest.json',
     );
     expect(valid.manifest.package.size).toBe(4096);
+    expect(valid.manifest.package.iconUrl).toBe('https://apps.example.cn/council/icon.png');
     expect(valid.requiredPermissions).toContain('ai.chat');
 
     expect(() =>
@@ -111,6 +170,45 @@ describe('miniApp manifest validation', () => {
         'https://apps.example.com/council/manifest.json',
       ),
     ).toThrow(/same origin/i);
+
+    expect(() =>
+      parseMiniAppDistributionManifest(
+        {
+          id: 'com.example.council',
+          name: 'Council',
+          description: 'Debate council',
+          version: '1.2.0',
+          entry: 'index.html',
+          package: {
+            url: 'https://apps.example.com/council/council.miniapp',
+            iconUrl: 'https://apps.example.com/council/icon.png',
+            sha256: 'a'.repeat(64),
+            size: 4096,
+          },
+        },
+        'https://apps.example.com/council/manifest.json',
+      ),
+    ).toThrow(/manifest\.icon/i);
+
+    expect(() =>
+      parseMiniAppDistributionManifest(
+        {
+          id: 'com.example.council',
+          name: 'Council',
+          description: 'Debate council',
+          version: '1.2.0',
+          entry: 'index.html',
+          icon: { path: 'icon.png', sha256: 'b'.repeat(64) },
+          package: {
+            url: 'https://apps.example.com/council/council.miniapp',
+            iconUrl: 'https://cdn.other.net/council/icon.png',
+            sha256: 'a'.repeat(64),
+            size: 4096,
+          },
+        },
+        'https://apps.example.com/council/manifest.json',
+      ),
+    ).toThrow(/declared origin/i);
   });
 
   it('rejects duplicate network hosts and enforces network <-> network.fetch consistency', () => {

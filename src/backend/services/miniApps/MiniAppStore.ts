@@ -10,13 +10,23 @@ import {
   MINI_APP_LIMITS,
   MiniAppError,
   isMiniAppDataFilename,
+  normalizePackagePath,
   type MiniAppRecord,
   type MiniAppUsageSnapshot,
 } from '@/shared/miniApp';
+import { generatedImageExtension } from '@/shared/utils/imageFileTypes';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
-import { inspectMiniAppFileUri, miniAppContentHash, writeMiniAppZipFile } from './miniAppArchive';
+import {
+  inspectMiniAppFileUri,
+  miniAppContentHash,
+  verifyMiniAppIconBytes,
+  writeMiniAppZipFile,
+} from './miniAppArchive';
 
 const logger = loggerService.withContext('MiniAppStore');
+const STORED_ICON_KEY_PATTERN = /^icons\/[A-Za-z0-9._-]+$/;
+const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
 type Path = readonly string[];
 
 function assertSafeAppDataFilename(name: string) {
@@ -129,6 +139,46 @@ export class MiniAppStore {
   private dataPath(key: string) {
     return [...this.root(), 'data', key];
   }
+  private isStoredIconPath(value: string | null | undefined): value is string {
+    return typeof value === 'string' && STORED_ICON_KEY_PATTERN.test(value);
+  }
+  private iconPathFromStored(storedKey: string) {
+    return [...this.root(), 'icons', storedKey.slice('icons/'.length)];
+  }
+  private resolveIconUri(storedValue: string | null | undefined): string | null {
+    if (!storedValue) return null;
+    if (storedValue.startsWith('data:')) return storedValue;
+    if (this.isStoredIconPath(storedValue)) {
+      const path = this.iconPathFromStored(storedValue);
+      return this.fs.exists(path) ? this.fs.uri(path) : null;
+    }
+    return null;
+  }
+  private resolveRecord(record: MiniAppRecord): MiniAppRecord {
+    return { ...record, iconDataUrl: this.resolveIconUri(record.iconDataUrl) };
+  }
+  private extractPackagedIcon(files: ReadonlyMap<string, Uint8Array>): {
+    bytes: Uint8Array;
+    extension: string;
+  } | null {
+    const manifestBytes = files.get('manifest.json');
+    if (!manifestBytes) return null;
+    const parsed = safeParseJson(utf8Decoder.decode(manifestBytes));
+    if (
+      !parsed.ok ||
+      !parsed.value ||
+      typeof parsed.value !== 'object' ||
+      Array.isArray(parsed.value)
+    )
+      return null;
+    const icon = (parsed.value as { icon?: { path?: unknown } }).icon;
+    const iconPath = typeof icon?.path === 'string' ? normalizePackagePath(icon.path) : null;
+    if (!iconPath) return null;
+    const bytes = files.get(iconPath);
+    if (!bytes) return null;
+    const mediaType = verifyMiniAppIconBytes(bytes, iconPath);
+    return { bytes, extension: generatedImageExtension(mediaType) };
+  }
   private async directory(appId: string) {
     return this.dataPath((await this.data.requireInstallation(appId)).dataKey);
   }
@@ -140,23 +190,28 @@ export class MiniAppStore {
     }
   }
 
-  listRecords() {
-    return this.data.listRecords();
+  async listRecords() {
+    return (await this.data.listRecords()).map((record) => this.resolveRecord(record));
   }
-  getRecord(appId: string) {
-    return this.data.getRecord(appId);
+  async getRecord(appId: string) {
+    const record = await this.data.getRecord(appId);
+    return record ? this.resolveRecord(record) : null;
   }
   async requireInstallation(appId: string) {
     // Read permissions after any preceding install, revocation or data reset.
     await this.writes.get(appId)?.catch(() => {});
     if (this.stopped) throw new MiniAppError('Cancelled', 'MiniApp storage closed.');
-    return this.data.requireInstallation(appId);
+    const installed = await this.data.requireInstallation(appId);
+    return { ...installed, record: this.resolveRecord(installed.record) };
   }
   updateRecord(appId: string, updater: (record: MiniAppRecord) => MiniAppRecord) {
-    return this.write(
-      appId,
-      async () => (await this.data.publish(appId, (current) => updater(current!))).next,
-    );
+    return this.write(appId, async () => {
+      const { next } = await this.data.publish(appId, (current) => {
+        const updated = updater(this.resolveRecord(current!));
+        return { ...updated, iconDataUrl: current!.iconDataUrl };
+      });
+      return this.resolveRecord(next);
+    });
   }
 
   async commitPackageInstall(input: {
@@ -173,22 +228,43 @@ export class MiniAppStore {
         throw new MiniAppError('PermissionDenied', 'Package contents changed since review.');
       const packageKey = uuid();
       const path = this.packagePath(packageKey);
+      const packagedIcon = this.extractPackagedIcon(input.files);
+      const storedIconKey = packagedIcon ? `icons/${packageKey}.${packagedIcon.extension}` : null;
+      const stagedIconPath = storedIconKey ? this.iconPathFromStored(storedIconKey) : null;
       const clear = input.clearExistingData === true;
       this.fs.mkdir(path.slice(0, -1));
       try {
         await this.fs.writePackage(path, input.files);
+        if (packagedIcon && stagedIconPath) {
+          this.fs.mkdir(stagedIconPath.slice(0, -1));
+          await this.fs.write(stagedIconPath, packagedIcon.bytes);
+        }
         const { next, old } = await this.data.publish(
           input.appId,
-          (current) => ({ ...input.buildRecord(current), packageSizeBytes: this.fs.size(path) }),
+          (current) => {
+            const built = input.buildRecord(current ? this.resolveRecord(current) : null);
+            const fallbackInlineIcon = built.iconDataUrl?.startsWith('data:')
+              ? built.iconDataUrl
+              : null;
+            return {
+              ...built,
+              iconDataUrl: storedIconKey ?? fallbackInlineIcon,
+              packageSizeBytes: this.fs.size(path),
+            };
+          },
           { packageKey, contentHash, dataKey: uuid(), clear, oneTap: input.oneTap === true },
         );
         if (old) {
           this.discard(this.packagePath(old.packageKey));
+          if (this.isStoredIconPath(old.record.iconDataUrl)) {
+            this.discard(this.iconPathFromStored(old.record.iconDataUrl));
+          }
           if (clear) this.discard(this.dataPath(old.dataKey));
         }
-        return next;
+        return this.resolveRecord(next);
       } catch (error) {
         this.discard(path);
+        if (stagedIconPath) this.discard(stagedIconPath);
         throw error;
       }
     });
@@ -215,6 +291,9 @@ export class MiniAppStore {
       if (current) {
         this.discard(this.packagePath(current.packageKey));
         this.discard(this.dataPath(current.dataKey));
+        if (this.isStoredIconPath(current.record.iconDataUrl)) {
+          this.discard(this.iconPathFromStored(current.record.iconDataUrl));
+        }
       }
     });
   }

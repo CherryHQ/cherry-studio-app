@@ -41,6 +41,10 @@ const platformImportExemptions: Record<string, Record<string, string>> = {
     '@shopify/react-native-skia':
       'file editing gateway: renders and encodes the edited image at source resolution',
   },
+  'src/backend/services/miniApps/miniAppIconRasterizer.ts': {
+    '@shopify/react-native-skia':
+      'mini-app packaging gateway: rasterizes static SVG icons into offscreen PNG bytes',
+  },
   'src/frontend/appShell/fileExport/prepareImageExport.ts': {
     '@shopify/react-native-skia':
       'image export gateway: composites the export signature into an offscreen bitmap',

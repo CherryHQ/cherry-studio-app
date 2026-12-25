@@ -14,6 +14,8 @@ import {
   evaluateMiniAppUpdateEligibility,
   expandPermissions,
   isPermissionToken,
+  resolveLocalizedText,
+  type MiniAppLocalizedText,
 } from '@/shared/miniApp';
 
 import { MiniAppIcon } from '../MiniAppIcon';
@@ -32,8 +34,8 @@ type PackedMiniAppOutput = {
   iconDataUrl: string | null;
   manifest: {
     id: string;
-    name: string;
-    description: string;
+    name: MiniAppLocalizedText;
+    description: MiniAppLocalizedText;
     version: string;
     permissions: string[];
     network: string[];
@@ -44,14 +46,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function parseLocalizedOutputText(value: unknown): MiniAppLocalizedText | null {
+  if (typeof value === 'string') return value;
+  if (!isRecord(value)) return null;
+  const out: Record<string, string> = {};
+  for (const [key, text] of Object.entries(value)) {
+    if (typeof text === 'string' && text.trim()) {
+      out[key] = text;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function parsePackedOutput(output: unknown): PackedMiniAppOutput | null {
   if (!isRecord(output) || output.status !== 'packed') return null;
   if (typeof output.fileEntryId !== 'string' || typeof output.filename !== 'string') return null;
   if (!isRecord(output.manifest)) return null;
   const manifest = output.manifest;
+  const parsedName = parseLocalizedOutputText(manifest.name);
   if (
     typeof manifest.id !== 'string' ||
-    typeof manifest.name !== 'string' ||
+    parsedName === null ||
     typeof manifest.version !== 'string'
   ) {
     return null;
@@ -63,8 +78,8 @@ function parsePackedOutput(output: unknown): PackedMiniAppOutput | null {
     iconDataUrl: typeof output.iconDataUrl === 'string' ? output.iconDataUrl : null,
     manifest: {
       id: manifest.id,
-      name: manifest.name,
-      description: typeof manifest.description === 'string' ? manifest.description : '',
+      name: parsedName,
+      description: parseLocalizedOutputText(manifest.description) ?? '',
       version: manifest.version,
       permissions: Array.isArray(manifest.permissions)
         ? manifest.permissions.filter((p): p is string => typeof p === 'string')
@@ -77,7 +92,7 @@ function parsePackedOutput(output: unknown): PackedMiniAppOutput | null {
 }
 
 export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const fileModule = useBackendModule('file');
   const installer = useMiniAppInstaller(t);
@@ -166,6 +181,11 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
     );
   }
 
+  const appName = packed
+    ? resolveLocalizedText(packed.manifest.name, locale) || packed.manifest.id
+    : '';
+  const appDescription = packed ? resolveLocalizedText(packed.manifest.description, locale) : '';
+
   return (
     <>
       <MessagePart.Tool
@@ -178,19 +198,19 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
           <Inline align="center" gap="item">
             <MiniAppIcon
               iconDataUrl={packed.iconDataUrl ?? installed?.iconDataUrl}
-              name={packed.manifest.name}
+              name={appName}
               variant="row"
             />
             <ContentStack gap="compact" size="remaining">
               <Inline align="center" gap="compact" wrap>
-                <Typography.Body emphasis="strong">{packed.manifest.name}</Typography.Body>
+                <Typography.Body emphasis="strong">{appName}</Typography.Body>
                 <Badge label={`v${packed.manifest.version}`} />
                 {isAlreadyApplied ? (
                   <Badge label={t('miniApps.install.upToDate')} tone="positive" />
                 ) : null}
               </Inline>
-              {packed.manifest.description ? (
-                <Typography.Description>{packed.manifest.description}</Typography.Description>
+              {appDescription ? (
+                <Typography.Description>{appDescription}</Typography.Description>
               ) : null}
             </ContentStack>
           </Inline>

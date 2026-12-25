@@ -13,8 +13,11 @@ import {
   type MiniAppManifest,
   type MiniAppPermissionLeaf,
 } from '@/shared/miniApp';
+import { imageMediaTypeFromHeader } from '@/shared/utils/imageFileTypes';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 import { sha256Hex, sha256HexChunks } from '@/shared/utils/sha256';
+
+const SUPPORTED_RASTER_ICON_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 export type InspectedMiniAppArchive = {
   manifest: MiniAppManifest;
@@ -187,6 +190,38 @@ export async function inspectMiniAppZipSource(
   return validateMiniAppFiles(files, source.size);
 }
 
+export function verifyMiniAppIconBytes(iconBytes: Uint8Array, iconPath?: string): string {
+  if (iconBytes.byteLength === 0 || iconBytes.byteLength > MINI_APP_LIMITS.maxIconBytes) {
+    throw new MiniAppError('QuotaExceeded', 'MiniApp icon exceeds the 5 MiB limit.');
+  }
+  const declaredMediaType = iconPath ? mediaTypeForMiniAppAsset(iconPath) : undefined;
+  if (declaredMediaType === 'image/svg+xml') {
+    if (!isStaticDownloadedSvg(iconBytes)) {
+      throw new MiniAppError(
+        'InvalidArgument',
+        'MiniApp SVG icon must be a valid static SVG (xmlns="http://www.w3.org/2000/svg", without scripts or external references).',
+      );
+    }
+    return 'image/svg+xml';
+  }
+  const detectedRaster = imageMediaTypeFromHeader(iconBytes);
+  if (detectedRaster && SUPPORTED_RASTER_ICON_MEDIA_TYPES.has(detectedRaster)) {
+    return detectedRaster;
+  }
+  if (!iconPath && isStaticDownloadedSvg(iconBytes)) {
+    return 'image/svg+xml';
+  }
+  throw new MiniAppError(
+    'InvalidArgument',
+    'MiniApp icon must be a PNG, JPEG, WebP, or static SVG image.',
+  );
+}
+
+export function inlineMiniAppIconDataUrl(iconBytes: Uint8Array, mediaType: string): string | null {
+  if (iconBytes.byteLength > MINI_APP_LIMITS.maxInlineImageBytes) return null;
+  return `data:${mediaType};base64,${encodeBytesToBase64(iconBytes)}`;
+}
+
 /** Validates an already-materialized MiniApp file map (from ZIP, HTML wrap, or Agent tool). */
 export function validateMiniAppFiles(
   files: ReadonlyMap<string, Uint8Array>,
@@ -256,18 +291,8 @@ export function validateMiniAppFiles(
         'MiniApp icon SHA-256 digest does not match manifest.',
       );
     }
-    if (
-      mediaTypeForMiniAppAsset(parsed.manifest.icon.path) === 'image/svg+xml' &&
-      !isStaticDownloadedSvg(iconBytes)
-    ) {
-      throw new MiniAppError(
-        'InvalidArgument',
-        'MiniApp SVG icon must be a valid static SVG (xmlns="http://www.w3.org/2000/svg", without scripts or external references).',
-      );
-    }
-    if (iconBytes.byteLength <= MINI_APP_LIMITS.maxInlineImageBytes) {
-      iconDataUrl = `data:${mediaTypeForMiniAppAsset(parsed.manifest.icon.path)};base64,${encodeBytesToBase64(iconBytes)}`;
-    }
+    const iconMediaType = verifyMiniAppIconBytes(iconBytes, parsed.manifest.icon.path);
+    iconDataUrl = inlineMiniAppIconDataUrl(iconBytes, iconMediaType);
   }
 
   return {

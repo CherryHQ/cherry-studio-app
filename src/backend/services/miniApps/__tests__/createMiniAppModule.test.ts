@@ -277,4 +277,53 @@ describe('createMiniAppModule', () => {
     guest.available_features = ['chat'];
     await expect(capabilities()).resolves.toEqual({ available: false });
   });
+
+  it('fetches and verifies package.iconUrl during previewFromUrl and degrades to null on hash mismatch', async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 8, 7, 6]);
+    const iconHash = sha256Hex(pngBytes);
+    const manifest = {
+      id: 'com.example.with-icon',
+      name: { zh: '带图标应用', en: 'Icon App' },
+      description: { zh: '预览图标校验', en: 'Preview icon check' },
+      version: '1.0.0',
+      entry: 'index.html',
+      icon: { path: 'icon.png', sha256: iconHash },
+    };
+    const { store } = createStore();
+    let servedIcon = pngBytes;
+
+    const module = createMiniAppModule({
+      hostVersion: '0.9.0',
+      store,
+      ai: {
+        ai: { generateText: jest.fn() },
+        cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
+        ...enabledModelAccess,
+        models: { getById: async () => null },
+        preference: { get: async () => null },
+        locale: () => 'zh-CN',
+      },
+      fetchUrlJson: async () => ({
+        ...manifest,
+        package: {
+          url: 'https://apps.example.com/with-icon/app.miniapp',
+          iconUrl: 'https://apps.example.com/with-icon/icon.png',
+          sha256: 'a'.repeat(64),
+          size: 2048,
+        },
+      }),
+      fetchUrlBytes: async () => servedIcon,
+    });
+
+    const okPreview = await module.previewFromUrl({
+      url: 'https://apps.example.com/with-icon/manifest.json',
+    });
+    expect(okPreview.iconDataUrl).toContain('data:image/png;base64,');
+
+    servedIcon = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const badHashPreview = await module.previewFromUrl({
+      url: 'https://apps.example.com/with-icon/manifest.json',
+    });
+    expect(badHashPreview.iconDataUrl).toBeNull();
+  });
 });

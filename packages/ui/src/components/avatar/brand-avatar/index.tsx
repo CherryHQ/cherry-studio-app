@@ -1,5 +1,5 @@
 import type { LucideIconComponent } from '@cherrystudio/app-icons';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
@@ -219,7 +219,71 @@ function InlineMark({
   );
 }
 
+export type BrandAppIconProps = {
+  accessibilityLabel?: string;
+  fallbackIcon?: LucideIconComponent;
+  label: string;
+  size?: number;
+  testID?: string;
+  uri?: string | null;
+};
+
+function BrandAppIcon({
+  accessibilityLabel,
+  fallbackIcon: FallbackIcon,
+  label,
+  size = 36,
+  testID,
+  uri,
+}: BrandAppIconProps) {
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const trimmed = label.trim();
+  const showImage = Boolean(uri && failedUri !== uri);
+  const radius = Math.round(size * 0.25);
+  const fallback = getBrandAvatarFallback(trimmed);
+  const glyph = trimmed
+    ? /^[a-z]$/i.test(fallback.initial)
+      ? fallback.initial.toUpperCase()
+      : fallback.initial
+    : null;
+
+  return (
+    <Avatar
+      accessibilityLabel={accessibilityLabel ?? (trimmed || 'App')}
+      className="bg-card"
+      radius={radius}
+      shape="rounded"
+      size={size}
+      testID={testID}
+    >
+      {showImage && uri ? (
+        <Avatar.Image
+          cachePolicy="memory-disk"
+          contentFit="cover"
+          onError={() => setFailedUri(uri)}
+          recyclingKey={uri}
+          source={{ uri }}
+        />
+      ) : (
+        <Avatar.Fallback
+          style={{ backgroundColor: fallback.backgroundColor }}
+          textProps={{
+            className: `font-semibold ${fallback.textClass}`,
+            style: { fontSize: Math.round(size * 0.44) },
+          }}
+        >
+          {glyph ??
+            (FallbackIcon ? (
+              <FallbackIcon className={fallback.textClass} size={Math.round(size * 0.5)} />
+            ) : null)}
+        </Avatar.Fallback>
+      )}
+    </Avatar>
+  );
+}
+
 export const BrandAvatar = Object.assign(BrandFrame, {
+  App: BrandAppIcon,
   InlineMark,
   Tile: BrandTile,
   Logo,

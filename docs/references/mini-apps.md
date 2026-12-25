@@ -19,10 +19,13 @@ authoring tools. Each running document can only use the grants held by its insta
     `network`, `clipboard`, `notification`, `on`), package-relative `fetch('./...')` bridge shim,
     reload generation guards, and runtime error forwarding.
 - **Backend workflow** (`src/backend/services/miniApps/`):
-  - `miniAppArchive.ts`: Reuses shared `zipReader`, `zipWriter`, `sha256`, and
+  - `miniAppArchive.ts`: Reuses shared `zipReader`, `zipWriter`, `sha256`, `imageFileTypes`, and
     `isStaticDownloadedSvg` to enforce Desktop archive limits, single wrapper-folder descent, icon
-    SHA-256 verification, and static SVG icon safety (`xmlns="http://www.w3.org/2000/svg"`, no
-    scripts or external references).
+    SHA-256 and raster magic-byte verification, and static SVG icon safety
+    (`xmlns="http://www.w3.org/2000/svg"`, no scripts or external references).
+  - `miniAppIconRasterizer.ts`: Rasterizes static `icon.svg` files into universal `128x128`
+    `icon.png` assets via offscreen Skia when active so packages authored on Mobile display crisp
+    icons on both Mobile and Desktop while keeping `icon.svg` for future edits.
   - `MiniAppStore.ts` serializes changes for each app and publishes packages through
     `MiniAppService`. A new archive is written under a fresh key before the database transaction.
     The previous archive is removed after commit. A failed commit leaves the previous app usable.
@@ -90,11 +93,12 @@ package resources. Replacing the archive or clearing private data invalidates th
 Queued writes recheck the current grants and document identity before executing. Cancellation
 can roll back pending writes. A committed write returns its result even if the app loses focus.
 
-Program bytes live in `Data/MiniApps/packages/<package_key>.miniapp` and private files in
-`Data/MiniApps/data/<data_key>/`. Updates preserve user data by default. Clearing data deletes KV
-and record rows and rotates the private file key. Uninstall cascades to all child rows. Exporting a
-package shares only the program. Full backup v4 includes the database, current packages and private
-files. Restore keeps app-private grants and requires new consent for external access.
+Program bytes live in `Data/MiniApps/packages/<package_key>.miniapp`, packaged icons in
+`Data/MiniApps/icons/<package_key>.<ext>`, and private files in `Data/MiniApps/data/<data_key>/`.
+Updates preserve user data by default. Clearing data deletes KV and record rows and rotates the
+private file key. Uninstall cascades to all child rows. Exporting a package shares only the program.
+Full backup v4 includes the database, current packages, icons and private files. Restore keeps
+app-private grants and requires new consent for external access.
 
 ## Mobile capabilities
 
