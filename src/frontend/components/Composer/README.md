@@ -43,17 +43,20 @@ plus `allowEmptySend` and `isSendEnabled` — see `canSend` below.
   is `children`.
   - `canSend` — omit for "there is text or there is an attachment". Pass a
     boolean when the screen has its own conditions, as painting does.
-  - `allowFollowUp` — lets local chat queue messages during a reply. The button follows the
-    rendered draft, while keyboard submission uses the text captured by the native editor.
+  - `allowFollowUp` — lets a session accept another draft during a reply. Local chat supports
+    this by default. Remote chat uses the current session and action availability. With text or
+    attachments, `ComposerSurface` requests Stop beside Send. An upload or a pending interaction
+    can still disable Send. CherryUI owns the buttons, labels, test IDs and resting field space.
   - `getSendErrorLabel` — a message for a failure the caller recognises.
   - `dismissKeyboardOnSend` — defaults to blurring the input, ending editing, and dismissing the
     keyboard with its native transition when submitting. The dock follows that transition, just
     as it follows keyboard opening, then detaches when closing finishes. If the keyboard is
     already hidden, it detaches immediately. A keyboard opening for this field reconnects it. Local
     chat, remote chat, and painting surfaces retain the default so sending dismisses the keyboard.
-- `useComposerSubmit` — returns a guarded entry to that same send protocol for field Return
-  submission with the native Markdown snapshot. It respects sendability and pending submissions, and never invokes Stop. Chat admits
-  drafted follow-ups through the ordinary queue path while the current answer streams.
+- `useComposerSurface` — exposes the session's `streaming` flag to dictation and context controls
+  even while Stop sits beside Send. Its `submit` function handles Return with the native editor's
+  latest Markdown. It checks follow-up eligibility, sendability and pending submissions, and
+  never invokes Stop.
 - `ComposerField` — the text field, plus pasting images into attachments. Focus registers the field for explicit blur. It forwards `layout`, `style`, `onLayout`, `onFocus`, and `onBlur`; native blur alone does not
   end editing, since a composer control may be taking over the interaction.
   It also forwards `submitOnReturn` and `onReturnSubmit`; `ComposerEditor` exposes the same props.
@@ -136,17 +139,17 @@ walk to verify it.
 
 ## Organization
 
-- `components/ComposerSurface.tsx`: the root and the send protocol.
-- `components/ComposerField.tsx`, `components/ComposerAttachments.tsx`,
-  `components/ComposerModelPill.tsx`: the parts.
-- `components/ComposerMenu.tsx`: the anchored ＋ menu used by painting.
+- [`components/ComposerSurface/index.tsx`](./components/ComposerSurface/index.tsx) owns the send protocol.
+- [`components/ComposerField/index.tsx`](./components/ComposerField/index.tsx), [`components/ComposerAttachments/index.tsx`](./components/ComposerAttachments/index.tsx),
+  [`components/ComposerModelPill/index.tsx`](./components/ComposerModelPill/index.tsx) render the input, attachments and model selection.
+- [`components/ComposerMenu/index.tsx`](./components/ComposerMenu/index.tsx) opens the anchored ＋ menu used by painting.
   `hooks/useComposerMediaActions.ts` shares camera and photo-library handoffs with the chat tools
   sheet, retaining permission and input-replacement behavior through `expo-image-picker`. Files use the caller's destination when supplied and
   otherwise use the shared file-upload picker through the Composer adapter.
-- `components/ComposerAttachmentStrip.tsx`: internal to `ComposerAttachments`;
-  shows import progress, then delegates ready files to `FileEntryPreview`.
-- `components/ComposerSessionProvider.tsx` and
-  `hooks/useManagedComposerAttachments.ts`: own one composer session and import
+- [`components/ComposerAttachmentStrip/index.tsx`](./components/ComposerAttachmentStrip/index.tsx) shows import progress inside `ComposerAttachments`
+  and delegates ready files to `FileEntryPreview`.
+- [`components/ComposerSessionProvider/index.tsx`](./components/ComposerSessionProvider/index.tsx) and
+  `hooks/useManagedComposerAttachments.ts` own one composer session and import
   transient picker results into My Files before exposing their references to
   Chat or Painting. Every import belongs to the library as soon as it completes.
   Removing a draft reference, leaving the screen, or failing a send never
@@ -154,12 +157,12 @@ walk to verify it.
   removed, but cannot restore that stale tile. Only explicit library deletion
   removes the file. Managed-file storage announces committed writes and the
   app-wide `DataApiProvider` refreshes shared file lists after unmount too.
-- `context/ComposerProvider.tsx`: the session's private draft, attachments, and
-  field-ref contexts, plus the input-presentation transition. Its contexts are
+- [`context/ComposerProvider/index.tsx`](./context/ComposerProvider/index.tsx) owns the private draft, attachment and
+  field-ref contexts and the input-presentation transition. Its contexts are
   split so dispatch-only components and the dock skip keystroke re-renders.
 - `useComposerPresentation` from `@cherrystudio/ui/layout`: the shared editing state and keyboard handoff.
   Native keyboard transitions update the frame without issuing another blur.
-- `components/ComposerDock.tsx`: pins or reconnects CherryUI's keyboard-tracking
+- [`components/ComposerDock/index.tsx`](./components/ComposerDock/index.tsx) pins or reconnects CherryUI's keyboard-tracking
   dock according to the current input context.
 - `utils/composerAttachments.ts`: attachment drafts and the message parts they
   turn into, with tests.

@@ -3,9 +3,9 @@ import { createStandardRouterNavigator, type NavigatorContentProps, TabRouter } 
 import type { ParamListBase, TabNavigationState } from 'expo-router/react-navigation';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { resolveDockTabs } from '../dockTabs';
+import { getNavStackRoute, resolveDockTabs } from '../dockTabs';
 import { mainTabsRouterOverride } from '../mainTabsRouter';
-import { getNavStackRoute, NAV_ROUTE_MANIFEST } from '../navRouteManifest';
+import { MAIN_TAB_ROUTES } from '../manifest';
 import {
   useHasLocalEdgeBack,
   useNavigationShellActions,
@@ -182,16 +182,9 @@ const IosMainTabs = createStandardRouterNavigator(IosMainTabsContent, TabRouter,
 export function MainTabsNavigator() {
   return (
     <IosMainTabs backBehavior="history" UNSTABLE_router={mainTabsRouterOverride}>
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.chat.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.agents.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.marketplace.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.miniApps.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.drawings.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.files.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.plugins.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.builtinTools.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.devices.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.more.stackRoute} />
+      {MAIN_TAB_ROUTES.map((name) => (
+        <IosMainTabs.Screen key={name} name={name} />
+      ))}
     </IosMainTabs>
   );
 }

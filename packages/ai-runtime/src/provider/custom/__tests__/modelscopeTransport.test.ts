@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createModelscopeTransport } from '../modelscope/modelscopeTransport';
+import { createModelscopeTransport } from '../modelscope/transport';
 
 afterEach(() => {
   vi.useRealTimers();

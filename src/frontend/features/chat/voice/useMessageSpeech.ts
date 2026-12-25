@@ -3,9 +3,9 @@ import { haptics } from '@cherrystudio/ui/haptics';
 import { resolveScheme } from 'expo-linking';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule, usePreference } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import { createBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
 import {
@@ -40,7 +40,7 @@ export function useMessageSpeech(
   getContext?: () => SpeechContext | undefined,
   source?: SpeechSourceRef,
 ) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const voice = useBackendModule('voice');
   // A primitive phase snapshot re-renders only the toolbars whose own phase changed.

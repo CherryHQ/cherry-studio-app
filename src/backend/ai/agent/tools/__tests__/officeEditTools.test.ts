@@ -1,9 +1,9 @@
-import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { OFFICE_MEDIA_TYPES } from '@/backend/services/office';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
-import { createOfficeEditTools } from '../officeEditTools';
+import { createOfficeEditTools } from '../office/edit';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
 import { fakeOfficeFiles, fakeOfficeSandbox } from './_officeFiles';
 

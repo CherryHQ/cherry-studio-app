@@ -1,0 +1,61 @@
+import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
+import { ContentState, Typography, Section } from '@cherrystudio/ui/components';
+import { useRouter } from 'expo-router';
+
+import { PluginIcon } from '@/frontend/components/PluginIcon';
+import { useBackendModule } from '@/frontend/data';
+import { useSshProfiles } from '@/frontend/hooks/ssh';
+import { useI18n } from '@/frontend/i18n';
+
+import { PluginRow } from '../PluginRow';
+
+export function SshConnectionGroup() {
+  const { t } = useI18n();
+  const router = useRouter();
+  const profiles = useSshProfiles();
+  const ssh = useBackendModule('ssh');
+  const add = () => router.push('/plugins/ssh/new');
+  return (
+    <Section title={t('ssh.title')} testID="plugins-ssh">
+      {!ssh.isAvailable() ? (
+        <Typography.Description>{t('ssh.error.unavailable')}</Typography.Description>
+      ) : null}
+      {profiles.isLoading ? <ContentState.Loading title={t('ssh.loading')} /> : null}
+      {profiles.error ? (
+        <ContentState.Error
+          title={t('ssh.loadFailed')}
+          primaryAction={{ children: t('common.retry'), onPress: () => void profiles.refetch() }}
+        />
+      ) : null}
+      {profiles.data?.map((profile) => (
+        <PluginRow
+          key={profile.id}
+          title={profile.name}
+          description={`${profile.username}@${profile.host}:${profile.port} · ${profile.remoteDirectory}`}
+          icon={<PluginIcon glyph={TerminalIcon} />}
+          status={
+            !profile.isEnabled
+              ? { label: t('ssh.disabled'), tone: 'default' }
+              : profile.fingerprint
+                ? undefined
+                : { label: t('ssh.untrusted'), tone: 'default' }
+          }
+          onPress={() =>
+            router.push({
+              pathname: '/plugins/ssh/[profileId]',
+              params: { profileId: profile.id },
+            })
+          }
+          testID={`plugins-ssh-${profile.id}`}
+        />
+      ))}
+      <PluginRow
+        title={t('ssh.add')}
+        icon={<PluginIcon glyph={TerminalIcon} />}
+        addAction={{ accessibilityLabel: t('ssh.add'), onPress: add }}
+        onPress={add}
+        testID="plugins-ssh-create"
+      />
+    </Section>
+  );
+}

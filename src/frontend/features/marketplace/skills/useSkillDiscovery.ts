@@ -1,9 +1,9 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { useDebouncedValue } from '@/frontend/hooks/useDebouncedValue';
+import { useI18n } from '@/frontend/i18n';
 import type { CherryinSkill } from '@/shared/contracts/skillMarketplace';
 import type { SkillListing } from '@/shared/contracts/skills';
 import {
@@ -12,7 +12,7 @@ import {
   parseCherryinSkillUrl,
 } from '@/shared/utils/cherryinSkills';
 
-import type { MarketplaceEntry } from '../components/MarketplaceRow';
+import type { MarketplaceEntry } from '../renderMarketplaceEntry';
 
 export type SkillDiscoverySource = 'cherryin' | 'skills-sh';
 
@@ -50,10 +50,10 @@ export function useSettledQuery(query: string) {
  * resolves to its package whichever source is asked. CherryIN pages on demand.
  */
 export function useSkillDiscovery(source: SkillDiscoverySource, search: string) {
-  const { i18n } = useTranslation();
+  const { locale } = useI18n();
   const router = useRouter();
   const skills = useBackendModule('skills');
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const language = locale;
 
   const fromCherryin = (item: CherryinSkill): DiscoveryResult => ({
     name: marketplaceText(item.name, language),

@@ -4,16 +4,16 @@ Status: as-built.
 
 ## Choose an entry point
 
-Start from the operation. [Bootstrap](../../bootstrap/composition/createBackend.ts) supplies
+Start from the operation. [Bootstrap](../../bootstrap/composition/workflows/index.ts) supplies
 the narrow dependency a service needs. Frontend callers use [workflow contracts](../../shared/contracts/README.md).
 
 | Operation | Entry point | Scope and result |
 | --- | --- | --- |
 | Chat and tools | [MobileAgentHost](./agent/host/MobileAgentHost.ts) through `Backend.agent` | Cherry owns the complete transcript. Pi maintains the resumable working copy and tool loop. |
-| Translate, name a Session, auto-configure an Agent or stream MiniApp text | [RuntimeTextGenerator.generateText](./agent/runtime/types.ts) → [generatePiText](./agent/runtime/pi/generatePiText.ts) | One language invocation with the bound provider and account. No stored conversation or tools. The caller handles output and usage. |
-| Check a chat model | [Backend.models](../services/models/createModelsModule.ts) → [checkChatModel](./agent/modelCheck/checkChatModel.ts) | `checkHealth` and `checkChat` open an isolated probe through `AgentRuntime.open()`. An explicit test key disables key switching. |
-| Discover models | [ModelsModule.pull](../services/models/createModelsModule.ts) | Bootstrap first asks [the bound runtime](./agent/runtime/pi/PiRuntimeService.ts) for an authenticated catalog. Otherwise [AiService.listModels](./AiService.ts) uses the provider ID to select registry or remote discovery. |
-| Generate or edit images | [AiService.generateImage](./AiService.ts) | Accepts an explicit model ID. The [painting job](../services/paintings/tasks/paintingGenerateJobHandler.ts) or calling capability owns output import and recovery. |
+| Translate, name a Session, auto-configure an Agent or stream MiniApp text | [RuntimeTextGenerator.generateText](./agent/runtime/types.ts) → [generatePiText](./agent/runtime/pi/generatePiText.ts) | One language invocation with the bound provider and account. No stored conversation or tools. [Workflow language](./createWorkflowLanguage.ts) records each reported invocation for translation, Agent configuration and MiniApps. The Host owns Session naming usage. |
+| Check a chat model | [Backend.models](../services/models/index.ts) → [checkChatModel](./agent/modelCheck/checkChatModel.ts) | `checkHealth` and `checkChat` open an isolated probe through `AgentRuntime.open()`. An explicit test key disables key switching. |
+| Discover models | [ModelsModule.pull](../services/models/index.ts) | Bootstrap first asks [the bound runtime](./agent/runtime/pi/PiRuntimeService.ts) for an authenticated catalog. Otherwise [AiService.listModels](./AiService.ts) uses the provider ID to select registry or remote discovery. |
+| Generate or edit images | [AiService.generateImage](./AiService.ts) | Accepts an explicit model ID. The [painting job](../services/paintings/tasks/generate/index.ts) or calling capability owns output import and recovery. |
 
 For an endpoint or adapter change, start with [Provider Integration](../../../docs/references/ai/provider-integration.md).
 The [vendor package](../../../packages/ai-runtime/README.md) supplies portable connection,
@@ -42,7 +42,7 @@ owns managed Cloud admission and inference requests.
   capture; incomplete output leaves the temporary title intact.
 - `agent/modelCheck/` runs a bounded, cancellable chat connection probe through that same bound
   Runtime, without a persisted Session, history, or tools. Bootstrap injects it into the models
-  workflow and records usage; only a closed failure category reaches the setup UI.
+  workflow with the workflow language usage callback; only a closed failure category reaches the setup UI.
 - `agent/diagnostics/` runs one transient diagnostic turn with explicitly supplied read-only tools.
   Pi owns the model/tool loop in memory; no ordinary Agent tools or conversation storage are used.
 - `agent/sessionStore/`, `agent/resources/`, and `agent/tools/` respectively own transcript

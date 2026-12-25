@@ -5,7 +5,7 @@ import { PluginSecretReferenceSchema, type PluginSecretReference } from '@/backe
 import {
   pluginAuthorizationService,
   type PluginAuthorizationService,
-} from '@/backend/data/services/PluginAuthorizationService';
+} from '@/backend/data/services/pluginAuthorization';
 import { PluginError } from '@/shared/contracts/plugins';
 import { profileScopedName } from '@/shared/data/activeProfile';
 

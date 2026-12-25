@@ -181,47 +181,72 @@ export function expandPermissions(
   return [...leaves];
 }
 
+const TRADITIONAL_ZH = ['zh-tw', 'zh-hant', 'zh-hk', 'zh-mo', 'zh', 'zh-cn', 'zh-hans', 'zh-sg'];
+const SIMPLIFIED_ZH = ['zh-cn', 'zh-hans', 'zh', 'zh-sg', 'zh-tw', 'zh-hant', 'zh-hk', 'zh-mo'];
+const ENGLISH_TAGS = ['en', 'en-us', 'en-gb'];
+
+function normalizeLocaleKey(tag: string): string {
+  return tag.trim().toLowerCase().replaceAll('_', '-');
+}
+
+function pickLocalizedEntry(
+  byTag: ReadonlyMap<string, string>,
+  candidates: readonly string[],
+  prefix?: string,
+): string | undefined {
+  for (const tag of candidates) {
+    const hit = byTag.get(tag);
+    if (hit) return hit;
+  }
+  if (prefix) {
+    for (const [key, text] of byTag) {
+      if (key.startsWith(prefix)) return text;
+    }
+  }
+  return undefined;
+}
+
 export function resolveLocalizedText(
   value: MiniAppLocalizedText | undefined,
   locale = 'en',
 ): string {
   if (typeof value === 'string') return value.trim();
   if (!value || typeof value !== 'object') return '';
-  const normalized = locale.toLowerCase().replace(/_/g, '-');
-  const exact = findCaseInsensitiveKey(value, normalized);
-  if (exact) return exact.trim();
-  const base = normalized.split('-')[0];
-  if (base) {
-    const baseMatch = findCaseInsensitiveKey(value, base);
-    if (baseMatch) return baseMatch.trim();
-    for (const [key, entry] of Object.entries(value)) {
-      if (key.toLowerCase().replace(/_/g, '-').startsWith(`${base}-`) && entry.trim()) {
-        return entry.trim();
-      }
-    }
-  }
-  const english = findCaseInsensitiveKey(value, 'en') ?? findCaseInsensitiveKey(value, 'en-us');
-  if (english) return english.trim();
-  for (const entry of Object.values(value)) {
-    if (typeof entry === 'string' && entry.trim()) return entry.trim();
-  }
-  return '';
-}
 
-function findCaseInsensitiveKey(
-  record: Readonly<Record<string, string>>,
-  target: string,
-): string | undefined {
-  for (const [key, value] of Object.entries(record)) {
-    if (
-      key.toLowerCase().replace(/_/g, '-') === target &&
-      typeof value === 'string' &&
-      value.trim()
-    ) {
-      return value;
-    }
+  const sortedEntries = Object.entries(value)
+    .filter((e): e is [string, string] => typeof e[1] === 'string' && Boolean(e[1].trim()))
+    .map(([key, text]) => [normalizeLocaleKey(key), text.trim()] as const)
+    .filter(([key]) => Boolean(key))
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (sortedEntries.length === 0) return '';
+
+  const byTag = new Map<string, string>();
+  for (const [key, text] of sortedEntries) {
+    if (!byTag.has(key)) byTag.set(key, text);
   }
-  return undefined;
+
+  const normalized = normalizeLocaleKey(locale);
+  const exact = byTag.get(normalized);
+  if (exact) return exact;
+
+  const parts = normalized.split('-');
+  const base = parts[0];
+  if (base === 'zh') {
+    const traditional =
+      !parts.includes('hans') &&
+      (parts.includes('hant') || parts.some((p) => p === 'tw' || p === 'hk' || p === 'mo'));
+    const zhHit = pickLocalizedEntry(byTag, traditional ? TRADITIONAL_ZH : SIMPLIFIED_ZH, 'zh-');
+    if (zhHit) return zhHit;
+  } else if (base) {
+    const baseHit = pickLocalizedEntry(byTag, [base], `${base}-`);
+    if (baseHit) return baseHit;
+  }
+
+  return (
+    pickLocalizedEntry(byTag, ENGLISH_TAGS, 'en-') ??
+    pickLocalizedEntry(byTag, SIMPLIFIED_ZH) ??
+    sortedEntries[0]![1]
+  );
 }
 
 function parseLocalizedField(
@@ -265,6 +290,12 @@ function parseLocalizedField(
       }
       if (trimmed) out[lang.trim()] = trimmed;
     }
+    if (Object.keys(out).length > MINI_APP_LIMITS.maxLocaleEntries) {
+      throw new MiniAppError(
+        'InvalidArgument',
+        `manifest.${field} exceeds ${MINI_APP_LIMITS.maxLocaleEntries} locales.`,
+      );
+    }
     if (required && Object.keys(out).length === 0) {
       throw new MiniAppError(
         'InvalidArgument',
@@ -277,6 +308,58 @@ function parseLocalizedField(
     'InvalidArgument',
     `manifest.${field} must be a string or localized string map.`,
   );
+}
+
+/**
+ * Normalizes an authored localized manifest field so packages created on Mobile satisfy
+ * Desktop's strict schema (`en` or `zh` required, <= 20 locales) without losing regional overrides.
+ */
+export function normalizeLocalizedManifestField(
+  raw: unknown,
+  field: string,
+  maxLength: number,
+  required: boolean,
+): MiniAppLocalizedText | undefined {
+  const parsed = parseLocalizedField(raw, field, maxLength, required);
+  if (parsed === undefined || typeof parsed === 'string') return parsed;
+
+  const byLower = new Map<string, string>();
+  const originalKeys = new Map<string, string>();
+  for (const [rawKey, text] of Object.entries(parsed)) {
+    const canonical = rawKey.trim().replaceAll('_', '-');
+    const lower = canonical.toLowerCase();
+    if (!byLower.has(lower)) {
+      byLower.set(lower, text);
+      originalKeys.set(lower, canonical);
+    }
+  }
+
+  const zhValue = pickLocalizedEntry(byLower, SIMPLIFIED_ZH);
+  const enValue = pickLocalizedEntry(byLower, ENGLISH_TAGS, 'en-');
+  if (!enValue && !zhValue) {
+    throw new MiniAppError(
+      'InvalidArgument',
+      `manifest.${field} localized map must provide at least "en" or "zh".`,
+    );
+  }
+
+  const normalized: Record<string, string> = {
+    ...(enValue ? { en: enValue } : {}),
+    ...(zhValue ? { zh: zhValue } : {}),
+  };
+  for (const [lower, text] of byLower) {
+    if (lower === 'en' || lower === 'zh') continue;
+    if ((lower === 'en-us' || lower === 'en-gb') && text === enValue) continue;
+    if ((lower === 'zh-cn' || lower === 'zh-hans') && text === zhValue) continue;
+    normalized[originalKeys.get(lower)!] = text;
+  }
+  if (Object.keys(normalized).length > MINI_APP_LIMITS.maxLocaleEntries) {
+    throw new MiniAppError(
+      'InvalidArgument',
+      `manifest.${field} exceeds ${MINI_APP_LIMITS.maxLocaleEntries} locales.`,
+    );
+  }
+  return normalized;
 }
 
 function parsePermissionsField(
@@ -386,7 +469,12 @@ export function parseMiniAppManifest(raw: unknown): ParsedMiniAppManifest {
     icon = { path: iconPath, sha256 };
   }
 
-  const releaseNotes = parseLocalizedField(obj.releaseNotes, 'releaseNotes', 2000, false);
+  const releaseNotes = parseLocalizedField(
+    obj.releaseNotes,
+    'releaseNotes',
+    MINI_APP_LIMITS.maxReleaseNotesLength,
+    false,
+  );
   const permissions = parsePermissionsField(obj.permissions, 'permissions');
   const optionalPermissionTokens = parsePermissionsField(
     obj.optionalPermissions,

@@ -1,8 +1,8 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
+import { useI18n } from '@/frontend/i18n';
 import { AccountError, type AccountErrorCode } from '@/shared/contracts/account';
 
 const ACCOUNT_ERROR_KEYS = {
@@ -17,7 +17,7 @@ const ACCOUNT_ERROR_KEYS = {
 } as const satisfies Record<AccountErrorCode, string>;
 
 export function useAccountErrorReporter(context: string) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   return useCallback(
     (error: unknown, operation = 'account.action') => {

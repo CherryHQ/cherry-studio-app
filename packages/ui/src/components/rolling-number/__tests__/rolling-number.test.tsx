@@ -1,8 +1,8 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { RollingNumber, type RollingNumberProps } from '..';
 import { duration, easing, spring } from '../../../motion';
-import { RollingNumber, type RollingNumberProps } from '../index';
 
 let mockReducedMotion = false;
 const mockWithSpring = jest.fn((target: number, _config: object) => target);

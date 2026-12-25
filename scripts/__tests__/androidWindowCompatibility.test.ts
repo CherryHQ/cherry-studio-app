@@ -14,7 +14,7 @@ jest.mock('expo/config-plugins', () => ({
   withDangerousMod: (config: ManifestMod) => config,
 }));
 
-const withTabletOrientation = require('../withTabletOrientation') as (
+const withTabletOrientation = require('../../plugins/withTabletOrientation') as (
   mod: ManifestMod,
 ) => ManifestMod;
 

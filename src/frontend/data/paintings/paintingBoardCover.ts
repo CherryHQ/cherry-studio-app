@@ -1,4 +1,4 @@
-import type { ResolvedFile } from '@/shared/contracts';
+import type { ResolvedFile } from '@/shared/contracts/file';
 import type { Painting } from '@/shared/data/types/painting';
 
 export const PAINTING_BOARD_COVER_CELLS = 4;

@@ -41,7 +41,7 @@ import { AxiosError } from 'axios';
 import { v7 as uuid } from 'uuid';
 import { ZodError } from 'zod';
 
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
 import {
   callableCloudModels,
@@ -49,9 +49,9 @@ import {
 } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { HttpError } from '@/backend/services/http';
 import { mapAxiosError } from '@/backend/services/http/mapAxiosError';
+import { WebSearchService } from '@/backend/services/webSearch';
 import { downloadWebPage } from '@/backend/services/webSearch/http/downloadWebPage';
 import { mobileWebSearchTransport } from '@/backend/services/webSearch/transport';
-import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import {
   AgentProtocolError,
   AgentUserAnswersSchema,
@@ -82,11 +82,11 @@ import { toAgentErrorView } from '../../../host/runtimeProjection';
 import type { SkillTurnEntry, SkillTurnScope } from '../../../host/skillScope';
 import { formatMessageQuote, toRuntimeHistory } from '../../../host/turnRuntimeInput';
 import { createSqliteStoreHarness } from '../../../sessionStore/__tests__/_sqliteStoreHarness';
-import { createAskUserQuestionTool } from '../../../tools/askUserQuestionTool';
-import { createRunJsTool } from '../../../tools/runJsTool';
+import { createAskUserQuestionTool } from '../../../tools/askUserQuestion';
+import { createRunJsTool } from '../../../tools/runJs';
 import { createSkillTools } from '../../../tools/skill/skillTools';
 import { createWebTools } from '../../../tools/web/webTools';
-import { createLoadWorkflowTool, getPluginWorkflows } from '../../../tools/workflowTool';
+import { createLoadWorkflowTool, getPluginWorkflows } from '../../../tools/workflow';
 import type {
   RuntimeConversationEvent,
   RuntimeDurableSubmission,

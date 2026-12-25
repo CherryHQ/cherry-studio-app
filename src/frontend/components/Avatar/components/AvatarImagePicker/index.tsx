@@ -1,0 +1,110 @@
+import { ActionMenu, type MenuItem, AvatarTrigger } from '@cherrystudio/ui/components';
+import * as ImagePicker from 'expo-image-picker';
+import { type ReactElement, useCallback, useMemo, useRef } from 'react';
+
+import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
+import { useI18n } from '@/frontend/i18n';
+
+type AvatarImagePickerProps = {
+  accessibilityLabel: string;
+  children: ReactElement;
+  extraMenuItems?: readonly MenuItem[];
+  onBeforeOpen?: () => void;
+  onError: (error: unknown) => void;
+  onSelect: (sourceUri: string) => Promise<void> | void;
+  /**
+   * Pins the trigger to a square of this size, so an avatar that has not
+   * loaded yet still presents a full-size tap target. Omit it when the trigger
+   * is a composed block — an avatar with a caption under it — and should size
+   * itself to its content.
+   */
+  size?: number;
+};
+
+type PickerSource = 'camera' | 'photos';
+
+/**
+ * Shared camera/library entry point for user-customizable avatars. This owns
+ * acquisition and square cropping only; the receiving domain owns persistence.
+ */
+export function AvatarImagePicker({
+  accessibilityLabel,
+  children,
+  extraMenuItems,
+  onBeforeOpen,
+  onError,
+  onSelect,
+  size,
+}: AvatarImagePickerProps) {
+  const { t } = useI18n();
+  const isSelectingRef = useRef(false);
+  const requestCameraAccess = useCameraAccess();
+
+  const selectImage = useCallback(
+    async (source: PickerSource) => {
+      if (isSelectingRef.current) {
+        return;
+      }
+
+      isSelectingRef.current = true;
+      try {
+        if (source === 'camera' && !(await requestCameraAccess())) return;
+
+        const commonOptions = {
+          allowsEditing: true,
+          aspect: [1, 1] as [number, number],
+          mediaTypes: ['images'] as ImagePicker.MediaType[],
+          quality: 1,
+        };
+        const result =
+          source === 'camera'
+            ? await ImagePicker.launchCameraAsync(commonOptions)
+            : await ImagePicker.launchImageLibraryAsync({
+                ...commonOptions,
+                selectionLimit: 1,
+              });
+        const assetUri = result.canceled ? undefined : result.assets[0]?.uri;
+
+        if (assetUri) {
+          await onSelect(assetUri);
+        }
+      } catch (error) {
+        onError(error);
+      } finally {
+        isSelectingRef.current = false;
+      }
+    },
+    [onError, onSelect, requestCameraAccess],
+  );
+  const menuItems = useMemo<readonly MenuItem[]>(
+    () => [
+      ...(extraMenuItems ?? []),
+      {
+        id: 'camera',
+        label: t('chat.media.camera'),
+        onPress: () => void selectImage('camera'),
+      },
+      {
+        id: 'photos',
+        label: t('chat.media.photos'),
+        onPress: () => void selectImage('photos'),
+      },
+    ],
+    [extraMenuItems, selectImage, t],
+  );
+
+  return (
+    <ActionMenu items={menuItems}>
+      <AvatarTrigger.Target
+        accessibilityLabel={accessibilityLabel}
+        onStartShouldSetResponderCapture={() => {
+          onBeforeOpen?.();
+          return false;
+        }}
+        size={size}
+      >
+        {children}
+      </AvatarTrigger.Target>
+    </ActionMenu>
+  );
+}

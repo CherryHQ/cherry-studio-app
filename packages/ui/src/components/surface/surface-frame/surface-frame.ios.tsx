@@ -1,23 +1,11 @@
 import { GlassView } from 'expo-glass-effect';
 import { useMemo } from 'react';
-import { StyleSheet, View, type ViewStyle } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
-import { supportsLiquidGlass } from '../../../materials/glass-capability';
-import { useLiveReducedTransparency } from '../../../transparency-preferences';
+import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
 import type { SurfaceMaterial } from '../surface.types';
+import { FallbackSurfaceFrame, getShapeStyle } from './surface-frame-base';
 import type { SurfaceFrameProps } from './surface-frame.types';
-
-const shapeCache = new Map<number, Readonly<Pick<ViewStyle, 'borderRadius' | 'overflow'>>>();
-
-function getShapeStyle(cornerRadius: number) {
-  let cached = shapeCache.get(cornerRadius);
-  if (!cached) {
-    cached = { borderRadius: cornerRadius, overflow: 'hidden' } as const;
-    shapeCache.set(cornerRadius, cached);
-  }
-  return cached;
-}
 
 type GlassSurfaceFrameProps = Pick<
   SurfaceFrameProps,
@@ -80,8 +68,8 @@ export function SurfaceFrame({
   tintClassName,
   tintColor,
 }: SurfaceFrameProps) {
-  const reducedTransparency = useLiveReducedTransparency();
-  if (supportsLiquidGlass() && !reducedTransparency) {
+  const usesNativeLiquidGlass = useNativeLiquidGlass();
+  if (usesNativeLiquidGlass) {
     const glassProps = { children, cornerRadius, interactive, material, style, testID };
     return tintClassName !== undefined && tintColor === undefined ? (
       <TintedGlassSurfaceFrame {...glassProps} tintClassName={tintClassName} />
@@ -90,47 +78,15 @@ export function SurfaceFrame({
     );
   }
 
-  const {
-    alignContent,
-    alignItems,
-    columnGap,
-    flexDirection,
-    flexWrap,
-    gap,
-    justifyContent,
-    overflow: _overflow,
-    rowGap,
-    ...geometry
-  } = StyleSheet.flatten(style) ?? {};
-  const outerStyle: ViewStyle = { borderRadius: cornerRadius, ...geometry };
-  const innerClipStyle: ViewStyle = {
-    alignContent,
-    alignItems,
-    borderCurve: geometry.borderCurve,
-    borderRadius: outerStyle.borderRadius,
-    columnGap,
-    flexDirection,
-    flexGrow: 1,
-    flexShrink: 1,
-    flexWrap,
-    gap,
-    justifyContent,
-    overflow: 'hidden',
-    rowGap,
-  };
-
   return (
-    <View className={className} style={outerStyle} testID={testID}>
-      <View style={innerClipStyle}>
-        {fallbackOverlayClassName ? (
-          <View
-            className={fallbackOverlayClassName}
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
-          />
-        ) : null}
-        {children}
-      </View>
-    </View>
+    <FallbackSurfaceFrame
+      className={className}
+      cornerRadius={cornerRadius}
+      fallbackOverlayClassName={fallbackOverlayClassName}
+      style={style}
+      testID={testID}
+    >
+      {children}
+    </FallbackSurfaceFrame>
   );
 }

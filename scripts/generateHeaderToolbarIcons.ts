@@ -14,12 +14,12 @@ const folder =
   'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z';
 
 // Native-only derivatives of the existing header glyphs. Keep geometry in sync with
-// `SidebarExpandIcon`, `NewConversationIcon` and the matching `@cherrystudio/app-icons` adapters.
+// `SidebarExpandIcon`, `SquarePenIcon` and the matching `@cherrystudio/app-icons` adapters.
 const GLYPHS: Record<string, string> = {
   sidebar: `<rect x="3.5" y="4" width="17" height="16" rx="4" ${stroke} stroke-width="1.7"/><path d="M9.5 5v14" ${stroke} stroke-width="1.7"/>`,
   folder: `<path d="${folder}" ${stroke} stroke-width="2"/>`,
   'folder-check': `<path d="${folder}" ${stroke} stroke-width="2"/><path d="m9 13 2 2 4-4" ${stroke} stroke-width="2"/>`,
-  'new-chat': `<g transform="translate(12 12) scale(1.1) translate(-12 -12)" ${stroke} stroke-width="1.8"><path d="M13 4H6a2 2 0 0 0-2 2v13l4-3h10a2 2 0 0 0 2-2v-3"/><path d="M18 3.5v5"/><path d="M15.5 6h5"/></g>`,
+  'new-chat': `<g ${stroke} stroke-width="2"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></g>`,
   'audio-lines': `<path d="M2 10v3" ${stroke} stroke-width="2"/><path d="M6 6v11" ${stroke} stroke-width="2"/><path d="M10 3v18" ${stroke} stroke-width="2"/><path d="M14 8v7" ${stroke} stroke-width="2"/><path d="M18 5v13" ${stroke} stroke-width="2"/><path d="M22 10v3" ${stroke} stroke-width="2"/>`,
   'arrow-left': `<path d="m12 19-7-7 7-7" ${stroke} stroke-width="2"/><path d="M19 12H5" ${stroke} stroke-width="2"/>`,
   x: `<path d="M18 6 6 18" ${stroke} stroke-width="2"/><path d="m6 6 12 12" ${stroke} stroke-width="2"/>`,

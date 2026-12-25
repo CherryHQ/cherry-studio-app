@@ -1,4 +1,3 @@
-import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 
 import {
@@ -6,6 +5,7 @@ import {
   CloudModelTag,
   getCloudModelLockLabelKey,
 } from '@/frontend/components/CloudModelLock';
+import type { Translate } from '@/frontend/i18n';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 
 import { getModelPickerBadges } from './modelPickerBadges';
@@ -28,7 +28,7 @@ export function buildLocalModelPickerList(
     cloudHeader?: ReactNode;
     cloudPlanNames?: ReadonlyMap<string, string>;
     showBadges?: boolean;
-    t: TFunction;
+    t: Translate;
   },
 ) {
   const byKey = new Map<string, LocalModelPickerGroup['items'][number]>();

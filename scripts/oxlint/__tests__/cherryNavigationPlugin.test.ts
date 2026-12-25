@@ -93,6 +93,35 @@ const layoutAppearanceAllowed = [
   'const appearance = useStackAppearance(); const getOptions = useCallback(() => appearance.tabs, [appearance]); <Tabs screenOptions={getOptions} />;',
 ];
 
+const rawDestinations = [
+  "router.push('/agents/new')",
+  "router.replace('/settings/device-connections/scan')",
+  "router.navigate({ pathname: '/settings/provider/new' })",
+  "router.dismissTo('/settings/provider/catalog')",
+  'router.push(`/agents/${agentId}/edit`)',
+  'router.push(`${baseRoute}/scan`)',
+  'router.replace(`${baseRoute}/pair`)',
+  'const params = {returnTo: `${baseRoute}/${encodeURIComponent(id)}`}',
+  'const href = `/settings/provider/${id}/model`',
+  "const href = { pathname: '/files/[fileEntryId]' }",
+  "router.push('/files/' + entryId)",
+  '<Redirect href="/paintings" />',
+  'const fallback = `/paintings?paintingId=${id}`',
+  "const href = { pathname: '/devices/[connectionId]' }",
+  "router.push('/onboarding/connection')",
+];
+const allowedDestinations = [
+  'router.push(destinations.createAgent())',
+  'router.push(destinations.scan({}, baseRoute))',
+  "router.push('/agents')",
+  "router.replace('/settings/provider')",
+  "useMutation('DELETE', '/paintings')",
+  'const key = `/files/entries/${id}`',
+  "const route = pathname === '/paintings'",
+  "router.push('/settings/appearance')",
+  'items.push(`${folder}/${filename}`)',
+];
+
 const caseKey = (filePath: string, source: string) => `${filePath}\0${source}`;
 let cached = new Map<string, LintDiagnostic[]>();
 
@@ -102,6 +131,7 @@ beforeAll(() => {
     const id = caseKey(filePath, source);
     if (!unique.has(id)) unique.set(id, { id, filePath, source });
   };
+  for (const code of [...rawDestinations, ...allowedDestinations]) add(screenFile, code);
   for (const [code] of rawTransitionBlocked) add(screenFile, code);
   for (const code of rawTransitionAllowed) add(screenFile, code);
   for (const code of layoutAppearanceBlocked) add(layoutFile, code);
@@ -152,4 +182,19 @@ describe('cherry-navigation/require-layout-appearance', () => {
       expect(violations(code, rule, layoutFile)).toHaveLength(0);
     },
   );
+});
+
+describe('cherry-navigation/no-raw-destination', () => {
+  const rule = 'cherry-navigation/no-raw-destination';
+  it.each(rawDestinations)('rejects hand-built destination in %s', (source) => {
+    expect(violations(source, rule, screenFile)).toHaveLength(1);
+  });
+  it.each(allowedDestinations)('allows existing data reads and other routes in %s', (source) => {
+    expect(violations(source, rule, screenFile)).toHaveLength(0);
+  });
+  it('allows the destination owner to construct paths', () => {
+    expect(
+      violations(rawDestinations[0], rule, 'src/frontend/appShell/navigation/destinations.ts'),
+    ).toHaveLength(0);
+  });
 });

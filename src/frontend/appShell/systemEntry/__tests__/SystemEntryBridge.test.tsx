@@ -3,7 +3,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
-import type { PendingSystemShare, SystemAction } from '@/shared/contracts';
+import type { PendingSystemShare, SystemAction } from '@/shared/contracts/systemEntry';
 
 import { SystemEntryBridge, useSystemShareDestination } from '../SystemEntryBridge';
 import { useSystemEntryClaims } from '../useSystemEntryClaims';

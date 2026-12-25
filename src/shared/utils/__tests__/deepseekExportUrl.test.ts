@@ -39,21 +39,21 @@ test.each([
   'https://chat.deepseek.com/',
   'https://chat.deepseek.com',
 ])('rejects a link that is not a valid HTTPS export link: %s', (input) => {
-  expect(() => parseDeepseekExportUrl(input, 0)).toThrow('DeepSeek import: invalid-link');
+  expect(() => parseDeepseekExportUrl(input, 0)).toThrow('Conversation import: invalid-link');
 });
 
 test.each(['/share', '/share/example', '/a/chat', '/a/chat/s/example'])(
   'recognizes the DeepSeek chat or share route %s',
   (path) => {
     expect(() => parseDeepseekExportUrl(`https://chat.deepseek.com${path}`, 0)).toThrow(
-      'DeepSeek import: share-link',
+      'Conversation import: share-link',
     );
   },
 );
 
 test('rejects SigV2 and SigV4 expiration at the boundary and ignores malformed expiry values', () => {
   expect(() => parseDeepseekExportUrl(url, 4102444800 * 1000)).toThrow(
-    'DeepSeek import: expired-link',
+    'Conversation import: expired-link',
   );
   const unknown = url.replace('Expires=4102444800', 'Expires=later');
   expect(parseDeepseekExportUrl(unknown, 4102444800 * 1000)).toBe(unknown);
@@ -63,7 +63,7 @@ test('rejects SigV2 and SigV4 expiration at the boundary and ignores malformed e
   const signedAt = Date.UTC(2026, 11, 1, 0, 0, 0);
   expect(parseDeepseekExportUrl(sigV4, signedAt + 3599 * 1000)).toBe(sigV4);
   expect(() => parseDeepseekExportUrl(sigV4, signedAt + 3600 * 1000)).toThrow(
-    'DeepSeek import: expired-link',
+    'Conversation import: expired-link',
   );
 });
 

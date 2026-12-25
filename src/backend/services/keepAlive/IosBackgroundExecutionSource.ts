@@ -11,7 +11,7 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import type { BackgroundExecutionStatus } from '@/shared/contracts/backgroundExecution';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
@@ -19,8 +19,8 @@ import {
   getSystemIntegration,
   type SystemIntegrationNativeModule,
 } from '../../../../modules/system-integration';
-import type { KeepAliveLease, KeepAliveSource, KeepAliveTask } from './KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from './KeepAliveInterruptionError';
+import type { KeepAliveLease, KeepAliveSource, KeepAliveTask } from './types';
 
 type Holder = {
   onInterrupt?: (reason: Error) => void | Promise<void>;
@@ -110,17 +110,23 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
         )
           return;
         continued.state = event.state;
-        this.activityChanges.fire(continued.deepLinkUrl);
         if (event.state === 'expired') {
           logger.info('Continued processing expired', {
             operation: 'background.continued_processing',
             reasonCode: 'continued-processing-expired',
             appState: AppState.currentState,
           });
+          this.activityChanges.fire(continued.deepLinkUrl);
           this.interruptHolder(
             continued.holder,
             new KeepAliveInterruptionError('continued-processing-expired'),
           );
+        } else {
+          logger.info('Continued processing state changed', {
+            operation: 'background.continued_processing',
+            outcome: event.state,
+          });
+          this.activityChanges.fire(continued.deepLinkUrl);
         }
         // A failed request can use fallback. A revoked running task cannot.
         this.publishStatus();
@@ -289,20 +295,37 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
         await this.retireContinuedTask(id, continued, continued.success);
       } else if (continued.holder.isInterrupted) {
         if (continued.state !== 'expired' && continued.state !== 'unavailable') {
+          const previousState = continued.state;
           continued.state = 'expired';
           await this.native?.endContinuedProcessingTask?.(id, false);
+          logger.info('Continued processing retired', {
+            operation: 'background.continued_processing',
+            outcome: 'interrupted_end_requested',
+            reasonCode: previousState,
+          });
         }
       } else if (!continued.submitted) {
         continued.submitted = true;
         continued.sent = task;
         let submitted: boolean | undefined;
+        let submissionThrew = false;
         try {
           submitted = task && (await this.native?.beginContinuedProcessingTask?.(id, task));
-        } catch (error) {
-          logger.warn('Continued processing unavailable; using fallback', { error });
+        } catch {
+          submissionThrew = true;
+          logger.warn('Continued processing unavailable; using fallback', {
+            operation: 'background.continued_processing',
+            reasonCode: 'submission-error',
+          });
         }
         // A launch or expiry event may already describe a newer state.
         if (!submitted && !continued.retirement && continued.state === 'starting') {
+          if (!submissionThrew) {
+            logger.warn('Continued processing unavailable; using fallback', {
+              operation: 'background.continued_processing',
+              reasonCode: 'submission-rejected',
+            });
+          }
           continued.state = 'unavailable';
           this.activityChanges.fire(continued.deepLinkUrl);
         }
@@ -372,9 +395,20 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
   private retireContinuedTask(id: string, task: ContinuedTask, success: boolean): Promise<void> {
     return (task.retirement ??= Promise.resolve().then(async () => {
       try {
-        if (task.submitted) await this.native?.endContinuedProcessingTask?.(id, success);
+        if (task.submitted) {
+          await this.native?.endContinuedProcessingTask?.(id, success);
+          logger.info('Continued processing retired', {
+            operation: 'background.continued_processing',
+            outcome: success ? 'completion_requested' : 'incomplete_requested',
+            reasonCode: task.state,
+          });
+        }
       } catch (error) {
-        logger.error('Continued processing cleanup failed', error as Error);
+        // Pass error in context so cleanup failures stay local and do not expand Sentry reporting.
+        logger.error('Continued processing cleanup failed', {
+          error,
+          operation: 'background.continued_processing',
+        });
       } finally {
         this.continuedTasks.delete(id);
         this.activityChanges.fire(task.deepLinkUrl);

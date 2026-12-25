@@ -3,7 +3,7 @@ import type { Agent } from '@/shared/data/types/agent';
 import { AgentToolRecordSchema } from '@/shared/data/types/agentManagementTool';
 
 import type { RuntimeJsonValue } from '../../runtime';
-import { createAgentManagementTools, type AgentManagementData } from '../agentManagementTools';
+import { createAgentManagementTools, type AgentManagementData } from '../agent/management';
 
 const agent: Agent = {
   defaultWorkspaceFolderId: null,

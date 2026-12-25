@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { Agent } from '@/shared/data/types/agent';
 
-import { AgentMenu } from '../AgentMenu';
+import { AgentMenu } from '..';
 
 const mockPush = jest.fn();
 const mockUseAgentsApi = jest.fn();
@@ -53,7 +53,7 @@ describe('AgentMenu', () => {
 
     expect(items.map((item) => item.label)).toEqual(['agent.create.title']);
     act(() => items[0]!.onPress());
-    expect(mockPush).toHaveBeenCalledWith('/agents/new');
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/agents/new', params: {} });
     expect(onSelect).not.toHaveBeenCalled();
   });
 

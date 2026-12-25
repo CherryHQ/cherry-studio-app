@@ -260,6 +260,16 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   ),
   {
+    description: 'Module ownership and initialization order',
+    matches: (file) => file.startsWith('scripts/checks/organization/'),
+    tests: ['scripts/__tests__/moduleOrganization.test.ts'],
+  },
+  {
+    description: 'Atomic writes for bundled worklets',
+    matches: (file) => file === 'babel.config.js' || file === 'metro.config.js',
+    tests: ['scripts/__tests__/workletPublication.test.ts'],
+  },
+  {
     description: 'Check selection and CI wiring',
     matches: (file) =>
       file === 'scripts/changedChecks.ts' || file === '.github/workflows/pr-ci.yml',
@@ -268,7 +278,7 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
   {
     description: 'iOS share extension prebuild',
     matches: (file) =>
-      file === 'scripts/withSystemIntegration.js' ||
+      file === 'plugins/withSystemIntegration/index.js' ||
       /^modules\/system-integration\/ios\/(?:Core|ShareExtension)\/.+\.swift$/.test(file),
     tests: ['scripts/__tests__/shareExtensionSources.test.ts'],
   },
@@ -316,9 +326,9 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     description: 'Composer layout and keyboard motion contract',
     matches: (file) =>
       [
-        'packages/ui/src/components/composer/components/composer-dock.tsx',
-        'packages/ui/src/components/composer/components/composer-editor.tsx',
-        'packages/ui/src/components/composer/components/composer-expansion.tsx',
+        'packages/ui/src/components/composer/components/composer-dock/index.tsx',
+        'packages/ui/src/components/composer/components/composer-editor/index.tsx',
+        'packages/ui/src/components/composer/components/composer-expansion/index.tsx',
       ].includes(file),
     tests: [
       'packages/ui/src/components/composer/__tests__/composer-dock.test.tsx',
@@ -328,7 +338,7 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
   },
   {
     description: 'DockedPanel GPU handle and lazy popover clip contract',
-    matches: (file) => file === 'packages/ui/src/components/docked-panel/docked-panel.tsx',
+    matches: (file) => file === 'packages/ui/src/components/docked-panel/index.tsx',
     tests: ['packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx'],
   },
   {
@@ -346,10 +356,10 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     matches: (file) =>
       [
         'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
-        'src/frontend/appShell/sidebar/components/Sidebar.tsx',
-        'src/frontend/appShell/sidebar/components/SidebarRecents.tsx',
-        'src/frontend/appShell/sidebar/components/SidebarDesktopSource.tsx',
-        'src/frontend/appShell/sidebar/components/SidebarConversationList.tsx',
+        'src/frontend/appShell/sidebar/components/Sidebar/index.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarRecents/index.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarDesktopSource/index.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarConversationList/index.tsx',
       ].includes(file),
     tests: ['src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts'],
   },
@@ -364,7 +374,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'packages/mobile-skills/src/__tests__/files.test.ts',
       'src/backend/ai/agent/tools/skill/__tests__/skillTools.test.ts',
       'src/backend/services/office/__tests__/cherryOffice.test.ts',
-      'src/backend/services/skill/__tests__/cherryHtml.test.ts',
+      'src/backend/services/skills/__tests__/cherryHtml.test.ts',
     ],
   },
   {
@@ -467,7 +477,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   ),
   patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
   patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
-  patchRule(['react-native-worklets'], ['scripts/__tests__/workletPublication.test.ts']),
   patchRule(
     ['react-native-enriched-markdown'],
     [
@@ -1236,7 +1245,10 @@ export function planChangedChecks(
       forcedFull ||
       paths.some(
         (p) =>
-          p === 'scripts/checkCodeOrganization.ts' ||
+          p.startsWith('scripts/checks/organization/') ||
+          (/^(?:src|packages\/(?:ui|ai-runtime)\/src)\//.test(p) &&
+            TSX_OR_TS_RE.test(p) &&
+            !isTestPath(p)) ||
           p === 'jest.config.js' ||
           p === 'packages/ui/jest-adapters.cjs' ||
           p === 'tsconfig.json' ||
@@ -1246,25 +1258,11 @@ export function planChangedChecks(
       forcedFull ||
       paths.some(
         (p) =>
-          p === 'scripts/checkRegistries.ts' ||
+          p.startsWith('scripts/checks/registries/') ||
           p.startsWith('packages/mobile-skills/') ||
           p === 'src/frontend/i18n/locales/en-us.json' ||
-          p === 'src/shared/data/types/builtInTool.ts' ||
-          p === 'src/shared/data/types/builtInToolNames.ts' ||
-          p === 'src/shared/data/types/builtInToolTitles.ts' ||
-          p === 'src/shared/data/preference/preferenceSchema.ts' ||
-          p === 'src/shared/data/preference/preferenceNormalizers.ts' ||
-          p === 'src/shared/data/types/agentAvatar.ts' ||
-          p === 'src/shared/contracts/agent/textReferences.ts' ||
-          p === 'src/backend/ai/agent/host/builtInSkillOffers.ts' ||
-          p === 'src/backend/ai/agent/tools/builtInToolRegistry.ts' ||
-          p === 'src/backend/data/storage/storageResources.ts' ||
-          p === 'src/shared/contracts/diagnostics.ts' ||
-          p === 'src/backend/services/backup/backupResources.ts' ||
-          p === 'src/backend/services/backup/backupFormat.ts' ||
-          p === 'src/frontend/components/Message/parts/artifactRegistry.tsx' ||
-          p === 'src/frontend/components/Message/parts/tools/builtInTool/definitions.ts' ||
-          p === 'src/frontend/components/FileEntryPreview/utils/fileEntryPresentation.ts' ||
+          (p.startsWith('src/') && TSX_OR_TS_RE.test(p) && !isTestPath(p)) ||
+          p.startsWith('src/shared/contracts/') ||
           p.startsWith('src/frontend/appShell/navigationShell/') ||
           p.startsWith('src/frontend/features/'),
       ),
@@ -1542,14 +1540,14 @@ export function buildExecutionCommands(
     lintCommands.push({
       label: 'Code organization check',
       command: 'node',
-      args: ['scripts/checkCodeOrganization.ts'],
+      args: ['scripts/checks/organization/index.ts'],
     });
   }
   if (specialized.registries) {
     lintCommands.push({
       label: 'Registry integrity check',
       command: 'node',
-      args: ['scripts/checkRegistries.ts'],
+      args: ['scripts/checks/registries/index.ts'],
     });
   }
   if (specialized.migrations) {

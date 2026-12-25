@@ -1,7 +1,7 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef } from 'react';
-import { AppState } from 'react-native';
 
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { SkillsModule } from '@/shared/contracts/skills';
 import type { ApiClient } from '@/shared/data/api/types';
 
@@ -38,16 +38,18 @@ export function useSkillQueryRefresh(
 
   useEffect(() => {
     if (!skills) return;
-    let backgroundedAt: number | null = AppState.currentState === 'active' ? null : Date.now();
+    let backgroundedAt: number | null = getAppState() === 'active' ? null : Date.now();
     const unsubscribe = skills.subscribeChanges(refresh);
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') {
-        backgroundedAt ??= Date.now();
-        return;
-      }
-      const elapsed = backgroundedAt === null ? 0 : Date.now() - backgroundedAt;
-      backgroundedAt = null;
-      if (elapsed >= SKILL_BACKGROUND_REFRESH_MS) refresh();
+    const subscription = observeAppLifecycle({
+      onChange: (state) => {
+        if (state !== 'active') {
+          backgroundedAt ??= Date.now();
+          return;
+        }
+        const elapsed = backgroundedAt === null ? 0 : Date.now() - backgroundedAt;
+        backgroundedAt = null;
+        if (elapsed >= SKILL_BACKGROUND_REFRESH_MS) refresh();
+      },
     });
     return () => {
       unsubscribe();

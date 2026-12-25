@@ -9,6 +9,8 @@ import {
   supportsVertexImageEndpoint,
 } from '@cherrystudio/universal/utils/model';
 
+import type { TextKey } from '@/frontend/i18n';
+import { providerModelAddEndpointOptions } from '@/frontend/utils/providerEndpointLabels';
 import type { CreateModelDto } from '@/shared/data/api/schemas/models';
 import {
   createUniqueModelId,
@@ -52,20 +54,11 @@ export type ProviderModelAddFormState = {
 
 type NumberField = 'contextWindow' | 'maxInputTokens' | 'maxOutputTokens';
 export type ProviderModelAddBuildResult = {
-  errors: Partial<Record<NumberField | 'modelId' | 'endpointType' | 'pricing', string>>;
+  errors: Partial<Record<NumberField | 'modelId' | 'endpointType' | 'pricing', TextKey>>;
   input?: CreateModelDto;
 };
 
 export type ProviderModelChatEndpointType = (typeof CHAT_ENDPOINT_TYPES)[number];
-
-export const providerModelAddEndpointOptions = [
-  { id: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, labelKey: 'endpoint_type.openai' },
-  { id: ENDPOINT_TYPE.OPENAI_RESPONSES, labelKey: 'endpoint_type.openai-response' },
-  { id: ENDPOINT_TYPE.ANTHROPIC_MESSAGES, labelKey: 'endpoint_type.anthropic' },
-  { id: ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT, labelKey: 'endpoint_type.gemini' },
-  { id: ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION, labelKey: 'endpoint_type.image-generation' },
-  { id: ENDPOINT_TYPE.OPENAI_IMAGE_EDIT, labelKey: 'endpoint_type.image-edit' },
-] as const satisfies readonly { id: EndpointType; labelKey: string }[];
 
 export function createInitialProviderModelAddFormState(): ProviderModelAddFormState {
   return {
@@ -110,7 +103,7 @@ export function getDefaultProviderModelGroupName(id: string, providerId?: string
 export function getProviderModelAddIdError(
   providerId: string,
   modelId: string,
-): string | undefined {
+): TextKey | undefined {
   if (!modelId) return 'settings.provider.models.addModelIdRequired';
   if (/[,，\r\n]/.test(modelId)) return 'settings.provider.models.addSingleModelOnly';
   if (!UniqueModelIdSchema.safeParse(`${providerId}::${modelId}`).success) {
@@ -131,13 +124,6 @@ export function getProviderChatEndpointTypes(
       endpointTypes.push(type);
   }
   return endpointTypes;
-}
-
-export function getProviderModelEndpointLabelKey(endpointType: EndpointType): string {
-  return (
-    providerModelAddEndpointOptions.find((option) => option.id === endpointType)?.labelKey ??
-    endpointType
-  );
 }
 
 export function isProviderModelImageEndpoint(
@@ -404,7 +390,7 @@ export function buildProviderModelCapabilityFields(
   const imageEndpoint = endpoints?.some(isProviderModelImageEndpoint) ?? false;
   const drawing = imageEndpoint || (drawingOverride ?? inheritedDrawing);
   const vision = getProviderModelAddCapabilities(form, baseline).vision;
-  let endpointError: string | undefined;
+  let endpointError: TextKey | undefined;
 
   if (explicitEndpoint) fields.endpointTypes = [explicitEndpoint];
   if (
@@ -543,3 +529,8 @@ export function buildProviderModelCapabilityFields(
   }
   return { fields, drawing, endpointError };
 }
+
+export {
+  getProviderModelEndpointLabel,
+  providerModelAddEndpointOptions,
+} from '@/frontend/utils/providerEndpointLabels';

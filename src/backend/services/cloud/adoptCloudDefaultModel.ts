@@ -12,7 +12,7 @@ import {
   userModelTable,
   userProviderTable,
 } from '@/backend/data/db/schemas';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { createUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';

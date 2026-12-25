@@ -1,5 +1,5 @@
-import type { ProviderCatalogEntry } from '@/shared/contracts';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import type { ProviderCatalogEntry } from '@/shared/contracts/providers';
 import type { Provider } from '@/shared/data/types/provider';
 
 import { buildProviderListModel } from '../providerListItems';

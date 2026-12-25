@@ -16,7 +16,7 @@ the app, so these declarations stay outside `src` while the runtime needs them.
 
 ## Ownership And Imports
 
-The [code organization contract](../../scripts/checkCodeOrganization.ts)
+The [code organization contract](../../scripts/checks/organization/index.ts)
 requires the production `.ts` and `.tsx` paths to match `frozenUniversalFiles` exactly.
 Remove the file and its allowlist entry together. A stale entry fails the same check as an
 unexpected file. Place new code

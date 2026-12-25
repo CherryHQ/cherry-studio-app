@@ -5,13 +5,13 @@ import { getActiveProfile } from '@/shared/data/activeProfile';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { getBackupStorage } from '../../../../modules/backup-storage';
+import { LEGACY_CLEANUP_STORAGE_SUBDIRS } from './manifest';
 import {
   selectBootStorage,
   StorageControlSchema,
   StorageIdSchema,
   type StorageControl,
 } from './storageControl';
-import { LEGACY_CLEANUP_STORAGE_SUBDIRS } from './storageResources';
 
 let boot: ReturnType<typeof selectBootStorage> | undefined;
 let cleanedProcessId: string | undefined;

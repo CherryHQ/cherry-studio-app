@@ -40,11 +40,13 @@ const LOG_MESSAGES = new Set([
   'Provider account HTTP request failed',
   'Failed to save image to Photos',
   'Alipay checkout failed',
+  'WeChat Pay checkout failed',
   'APK update transfer failed',
   'APK installation package validation failed',
   'DeepSeek import failed',
   'DeepSeek import skipped archive entries',
   'DeepSeek import completed with skips',
+  'Conversation import',
   'MCP tools() failed, reconnecting once',
   'Trace storage operation failed',
   'Device tool failed',
@@ -67,6 +69,30 @@ const LOG_MESSAGES = new Set([
   'Pi durable generation retry scheduled',
   'Pi durable tool execution interrupted',
   'Pi durable context compaction',
+  'pump loop failed',
+  'startup recovery failed',
+  'job GC (terminal TTL) failed',
+  'job GC (keep latest per type) failed',
+  'armDelayedTimer: failed to read delayed jobs — retrying',
+  'failed to force terminal state after handler timeout',
+  'spawnExecute leaked past the job pipeline',
+  'finalizeJob: terminal write failed — synthesizing snapshot',
+  'scheduleRetry: persist failed — degrading to terminal failed',
+  'Continued processing expired',
+  'Continued processing state changed',
+  'Continued processing retired',
+  'Continued processing unavailable; using fallback',
+  'Continued processing cleanup failed',
+  'Background execution admission failed',
+  'Background execution cleanup failed',
+  'Background audio unavailable; using the finite window',
+  'Background interruption cleanup failed',
+  'Background activity failed to start',
+  'Background activity update failed',
+  'Background activity state lookup failed',
+  'Background activity cleanup failed',
+  'Background activity dismissal failed',
+  'Live Activity lifecycle',
 ]);
 const LOG_STRING_FIELDS = new Set([
   'code',
@@ -293,9 +319,15 @@ function projectRepetition(value: unknown, timestamp: string) {
 export function projectDiagnosticLog(record: Record<string, unknown>) {
   const isLifecycle =
     (record.module === 'Startup' && record.message === 'Startup stage') ||
+    (record.module === 'ConversationImport' && record.message === 'Conversation import') ||
     (record.module === 'Office' && record.message === 'Office stage') ||
     (record.module === 'PiDurableObserver' && record.message === 'Pi durable context compaction') ||
-    (record.module === 'DurableAgentHost' && record.message === 'Agent cancellation requested');
+    (record.module === 'DurableAgentHost' && record.message === 'Agent cancellation requested') ||
+    (record.module === 'IosBackgroundExecution' &&
+      (record.message === 'Continued processing expired' ||
+        record.message === 'Continued processing state changed' ||
+        record.message === 'Continued processing retired')) ||
+    (record.module === 'LiveActivityPresenter' && record.message === 'Live Activity lifecycle');
   if (
     record.level !== 'warn' &&
     record.level !== 'error' &&

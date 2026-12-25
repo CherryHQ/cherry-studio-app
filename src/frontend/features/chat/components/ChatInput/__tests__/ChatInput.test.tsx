@@ -15,10 +15,10 @@ import type { AgentMode } from '@/shared/data/types/agent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
+import { ChatInput } from '..';
 import type { ChatSubscriptionModelChoice } from '../../../chatSubscriptionRecovery';
 import { createQuoteMention, readQuoteMentions } from '../../../quotes/quoteMentions';
-import { ChatInput } from '../ChatInput';
-import { ChatInputSshSheet } from '../components/ChatInputSsh';
+import { ChatInputSshSheet } from '../components/ChatInputSshSheet';
 import { createPluginMentionUrl } from '../utils/pluginMentions';
 import { createSelectionMention } from '../utils/selectionMentions';
 import { createSkillMentionUrl } from '../utils/skillMentions';
@@ -70,7 +70,15 @@ let mockAgentModel: UniqueModelId | null | undefined;
 let mockAgentMode: AgentMode = 'standard';
 let mockDefaultWorkspaceFolderId: string | null;
 let mockHasLoadedCatalog = false;
-let mockSubscriptionCloud: CloudState | undefined;
+const mockSignedOut: CloudState = {
+  phase: 'signed_out',
+  isRefreshing: false,
+  account: null,
+  plans: null,
+  models: [],
+};
+const mockCloudState = createComposerValue<CloudState>(mockSignedOut);
+const mockCloud = { getState: mockCloudState.get, subscribe: mockCloudState.subscribe };
 const mockCloudProviderId = CLOUD_PROVIDER_ID;
 let mockCatalogModels = new Set<string>(['p::m']);
 let mockSession: Pick<AgentSessionEntity, 'model' | 'updatedAt'>;
@@ -148,7 +156,7 @@ jest.mock('../../../quotes/ChatQuoteContext', () => ({
 jest.mock('../../../runtime', () => ({ useAgentChatImageResult: () => undefined }));
 jest.mock('@/frontend/data', () => ({
   useApiClient: () => ({}),
-  useBackendModule: () => mockSsh,
+  useBackendModule: (key: string) => (key === 'cloud' ? mockCloud : mockSsh),
 }));
 jest.mock('expo-router', () => ({
   useFocusEffect: jest.fn(),
@@ -216,11 +224,14 @@ const mockUseModelPickerDataCalls: unknown[] = [];
 const mockUseSelectedModelItemCalls: unknown[] = [];
 
 jest.mock('@/frontend/components/ModelPicker', () => ({
-  useModelPickerData: (options: { providerId?: string }) => {
+  getSubscriptionModelIds: jest.requireActual(
+    '@/frontend/components/ModelPicker/utils/modelPickerData',
+  ).getSubscriptionModelIds,
+  useModelPickerData: (options: { enabled?: boolean; providerId?: string }) => {
     mockUseModelPickerDataCalls.push(options);
     return {
       hasLoadedCatalog: mockHasLoadedCatalog,
-      cloudState: mockSubscriptionCloud,
+      cloudState: options.enabled === false ? mockSignedOut : mockCloudState.get(),
       modelItems:
         options.providerId === mockCloudProviderId
           ? [
@@ -246,8 +257,13 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
           : undefined,
     };
   },
-  useSelectedModelItem: ({ enabled, modelId }: { enabled?: boolean; modelId: string | null }) => {
-    mockUseSelectedModelItemCalls.push({ enabled, modelId });
+  useSelectedModelItem: (options: {
+    enabled?: boolean;
+    modelId: string | null;
+    purpose: string;
+  }) => {
+    mockUseSelectedModelItemCalls.push(options);
+    const { enabled, modelId } = options;
     return {
       error: undefined,
       hasResolved: true,
@@ -273,6 +289,7 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
   ModelPickerIcon: () => null,
 }));
 jest.mock('@/shared/utils/modelPurpose', () => ({
+  ...jest.requireActual('@/shared/utils/modelPurpose'),
   isImageGenerationModel: () => mockImageMode,
   isTextGenerationModel: () => !mockImageMode,
 }));
@@ -335,7 +352,7 @@ beforeEach(() => {
   mockDefaultWorkspaceFolderId = null;
   mockSession = { model: 'p::m', updatedAt: '2026-11-18T00:00:00.000Z' };
   mockHasLoadedCatalog = false;
-  mockSubscriptionCloud = undefined;
+  mockCloudState.set(mockSignedOut);
   mockCatalogModels = new Set(['p::m']);
   mockEditing = null;
   mockSshProfiles = [];
@@ -391,7 +408,7 @@ test.each(['s', undefined])(
   async (sessionId) => {
     const paidModelId = 'cherryai-subscription::paid';
     mockAgentModel = 'p::m';
-    mockSubscriptionCloud = {
+    const paid: CloudState = {
       phase: 'ready',
       isRefreshing: false,
       plans: null,
@@ -415,6 +432,9 @@ test.each(['s', undefined])(
         />,
       );
     });
+    expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, purpose: 'chat' });
+    expect(source.get()).toBeUndefined();
+    act(() => mockCloudState.set(paid));
     expect(source.get()?.modelId).toBe('p::m');
     act(() => source.get()?.open());
     const subscriptionDrawer = () =>
@@ -425,6 +445,8 @@ test.each(['s', undefined])(
     await act(async () => subscriptionDrawer()?.props.onSelect({ modelId: paidModelId }));
     expect(subscriptionDrawer()?.props.open).toBe(false);
     expect(source.get()?.modelId).toBe(paidModelId);
+    act(() => mockCloudState.set(mockSignedOut));
+    expect(source.get()).toBeUndefined();
     if (sessionId)
       expect(mockUpdateAgentSession).toHaveBeenCalledWith(sessionId, { model: paidModelId });
     else expect(mockUpdateAgentSession).not.toHaveBeenCalled();
@@ -577,7 +599,11 @@ test('pure mode hides attachments for text-only models and exposes image-only me
   let surface = renderer.root.findByType('TextSurface' as never);
   expect(surface.props.attachmentMode).toBe('text-only');
   expect(surface.props.leadingAction).toBeUndefined();
-  expect(renderer.root.findByType('ModelPickerDrawer' as never).props.modelType).toBe('text');
+  expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, purpose: 'textChat' });
+  expect(mockUseSelectedModelItemCalls).toContainEqual(
+    expect.objectContaining({ enabled: true, purpose: 'textChat' }),
+  );
+  expect(renderer.root.findByType('ModelPickerDrawer' as never).props.purpose).toBe('textChat');
 
   act(() => renderer.unmount());
   mockModelCapabilities = [MODEL_CAPABILITY.FUNCTION_CALL];
@@ -1165,8 +1191,12 @@ test('keeps full model catalog disabled on initial single-model mount until user
     renderer = create(<ChatInput agentId="a" controls={mockControls as never} />);
   });
 
-  expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, modelType: 'all' });
-  expect(mockUseSelectedModelItemCalls).toContainEqual({ enabled: true, modelId: 'p::m' });
+  expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, purpose: 'chat' });
+  expect(mockUseSelectedModelItemCalls).toContainEqual({
+    enabled: true,
+    modelId: 'p::m',
+    purpose: 'chat',
+  });
   expect(renderer.root.findByType('TextComposer' as never).props.canSend).toBe(true);
 });
 

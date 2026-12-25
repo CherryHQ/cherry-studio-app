@@ -1,5 +1,5 @@
-import type { ModelService } from '@/backend/data/services/ModelService';
-import type { ProviderService } from '@/backend/data/services/ProviderService';
+import type { ModelService } from '@/backend/data/services/model';
+import type { ProviderService } from '@/backend/data/services/provider';
 import { createHttpClient, isHttpError } from '@/backend/services/http';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
@@ -10,6 +10,7 @@ import {
   type DiagnosticFeedbackContext,
 } from '@/shared/contracts/diagnostics';
 import {
+  DIAGNOSTIC_PLUGIN_LIMIT,
   DiagnosticSessionError,
   type DiagnosticSession,
   type DiagnosticCheck,
@@ -19,6 +20,8 @@ import {
   type DiagnosticEndpointCheck,
   type DiagnosticPlugins,
 } from '@/shared/contracts/diagnosticSession';
+import type { McpServerRuntimeSummary } from '@/shared/contracts/mcp';
+import type { McpServer } from '@/shared/data/types/mcpServer';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import type { AuthConfig, Provider } from '@/shared/data/types/provider';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
@@ -35,13 +38,30 @@ type Dependencies = {
   provider: Pick<ProviderService, 'getByProviderId' | 'listApiKeys' | 'getAuthConfig'>;
   language(): string;
   oauthSignedIn(provider: Provider): Promise<boolean>;
-  plugins(): Promise<DiagnosticPlugins>;
+  listServers(query: { isEnabled: boolean }): Promise<{ items: McpServer[] }>;
+  getCachedConnectionStates(
+    servers: readonly McpServer[],
+  ): Record<string, McpServerRuntimeSummary['state']>;
   applicationData(
     context: DiagnosticFeedbackContext,
     signal: AbortSignal,
   ): Promise<{ missingCount: number }>;
   runtimeStorage(signal: AbortSignal): Promise<'ready' | 'not_initialized' | 'failed'>;
 };
+
+async function readPluginFacts(deps: Dependencies): Promise<DiagnosticPlugins> {
+  const { items } = await deps.listServers({ isEnabled: true });
+  const selected = items.slice(0, DIAGNOSTIC_PLUGIN_LIMIT);
+  const states = deps.getCachedConnectionStates(selected);
+  const connections = selected.map((server) => ({ state: states[server.id] ?? 'disabled' }));
+  return {
+    enabledCount: items.length,
+    connectedCount: connections.filter((entry) => entry.state === 'connected').length,
+    truncated: selected.length < items.length,
+    connections,
+  };
+}
+
 type Target = {
   model: Model;
   provider: Provider;
@@ -341,7 +361,7 @@ function createSession(
             endpoint: endpointCheck,
             plugins: async (toolSignal) => {
               toolSignal.throwIfAborted();
-              return deps.plugins();
+              return readPluginFacts(deps);
             },
             logs: (toolSignal) => readDiagnosticLogSummary(context, toolSignal),
           },

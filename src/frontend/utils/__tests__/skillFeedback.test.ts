@@ -1,5 +1,6 @@
 import { createInstance } from 'i18next';
 
+import { formatForLocale } from '@/frontend/i18n/format';
 import en from '@/frontend/i18n/locales/en-us.json';
 import zh from '@/frontend/i18n/locales/zh-cn.json';
 import { SkillsError } from '@/shared/contracts/skills';
@@ -37,16 +38,16 @@ test.each<[number, string]>([
   [67_108_864, '64 MB'],
   [1_073_741_824, '1 GB'],
 ])('formats %i bytes as %s, including exact limits in ceiling mode', (bytes, expected) => {
-  expect(formatByteSize(bytes, 'en-US')).toBe(expected);
-  expect(formatByteSize(bytes, 'en-US', { rounding: 'ceil' })).toBe(expected);
+  expect(formatByteSize(bytes, formatForLocale('en-US'))).toBe(expected);
+  expect(formatByteSize(bytes, formatForLocale('en-US'), { rounding: 'ceil' })).toBe(expected);
 });
 
 test.each<[number, string, string]>([
   [2_097_153, '2 MB', '2.01 MB'],
   [8_388_609, '8 MB', '8.01 MB'],
 ])('rounds %i bytes up for an actual measurement', (bytes, nearest, ceil) => {
-  expect(formatByteSize(bytes, 'en-US')).toBe(nearest);
-  expect(formatByteSize(bytes, 'en-US', { rounding: 'ceil' })).toBe(ceil);
+  expect(formatByteSize(bytes, formatForLocale('en-US'))).toBe(nearest);
+  expect(formatByteSize(bytes, formatForLocale('en-US'), { rounding: 'ceil' })).toBe(ceil);
 });
 
 test.each([
@@ -78,7 +79,7 @@ test('matches only the current localized built-in descriptions for library queri
 });
 
 test('uses the active language for decimal separators', () => {
-  expect(formatByteSize(1_572_864, 'fr-FR')).toBe('1,5 MB');
+  expect(formatByteSize(1_572_864, formatForLocale('fr-FR'))).toBe('1,5 MB');
 });
 
 test.each<[SkillPackageIssue, string, string, string]>([
@@ -124,16 +125,16 @@ test.each<[SkillPackageIssue, string, string, string]>([
     const error = toSkillErrorSummary(
       new SkillsError('package-invalid', 'Validation failed', { issues: [issue] }),
     );
-    expect(formatSkillIssue(issue, i18n.t, 'en-US')).toEqual({
+    expect(formatSkillIssue(issue, i18n.t, formatForLocale('en-US'))).toEqual({
       title,
       description,
       subject: issue.subject ?? undefined,
     });
-    expect(formatSkillError(error, i18n.t, 'en-US')).toEqual({
+    expect(formatSkillError(error, i18n.t, formatForLocale('en-US'))).toEqual({
       title,
       description: issue.subject ? `${issue.subject} · ${description}` : description,
     });
-    expect(formatSkillErrorToast(error, i18n.t, 'en-US')).toBe(toast);
+    expect(formatSkillErrorToast(error, i18n.t, formatForLocale('en-US'))).toBe(toast);
   },
 );
 
@@ -163,8 +164,11 @@ test.each([
       new SkillsError('package-too-large', 'Too large', { details }),
     );
     expect(summary.details).toEqual(details);
-    expect(formatSkillError(summary, i18n.t, 'en-US')).toEqual({ title, description });
-    expect(formatSkillErrorToast(summary, i18n.t, 'en-US')).toBe(toast);
+    expect(formatSkillError(summary, i18n.t, formatForLocale('en-US'))).toEqual({
+      title,
+      description,
+    });
+    expect(formatSkillErrorToast(summary, i18n.t, formatForLocale('en-US'))).toBe(toast);
   },
 );
 
@@ -180,11 +184,11 @@ test('summarizes secondary issues beneath the primary reason', () => {
   const summary = toSkillErrorSummary(new SkillsError('package-invalid', 'Invalid', { issues }));
 
   expect(summary.issues).toEqual(issues);
-  expect(formatSkillError(summary, i18n.t, 'en-US')).toEqual({
+  expect(formatSkillError(summary, i18n.t, formatForLocale('en-US'))).toEqual({
     title: 'File too large',
     description: 'notes/SKILL.md · Limit 2 MB\n1 more issue',
   });
-  expect(formatSkillErrorToast(summary, i18n.t, 'en-US')).toBe(
+  expect(formatSkillErrorToast(summary, i18n.t, formatForLocale('en-US'))).toBe(
     'File too large · notes/SKILL.md · Limit 2 MB',
   );
 });
@@ -195,7 +199,7 @@ test('formats the Chinese title and limits as separate text', () => {
     code: 'package-too-large',
     details: { actual: 8_388_609, limit: 8_388_608, unit: 'bytes' },
   } as const;
-  expect(formatSkillError(summary, t, 'zh-CN')).toEqual({
+  expect(formatSkillError(summary, t, formatForLocale('zh-CN'))).toEqual({
     title: '技能包过大',
     description: '当前 8.01 MB · 上限 8 MB',
   });
@@ -205,6 +209,6 @@ test('falls back to operation-failed for an unknown error', () => {
   const summary = toSkillErrorSummary(new Error('Internal failure'));
   const title = 'The Skill request could not be completed. Try again.';
   expect(summary).toEqual({ code: 'operation-failed' });
-  expect(formatSkillError(summary, i18n.t, 'en-US')).toEqual({ title });
-  expect(formatSkillErrorToast(summary, i18n.t, 'en-US')).toBe(title);
+  expect(formatSkillError(summary, i18n.t, formatForLocale('en-US'))).toEqual({ title });
+  expect(formatSkillErrorToast(summary, i18n.t, formatForLocale('en-US'))).toBe(title);
 });

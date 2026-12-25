@@ -10,12 +10,22 @@ const SESSION: ActiveGuideSession = {
     {
       guideId: 'g1',
       guideVersion: '0.8.0',
-      step: { id: 's1', targetId: 'chat.composer_plus', titleKey: 't1', bodyKey: 'b1' },
+      step: {
+        id: 's1',
+        targetId: 'chat.composer_plus',
+        titleKey: 'featureGuide.t1.title',
+        bodyKey: 'featureGuide.b1.body',
+      },
     },
     {
       guideId: 'g2',
       guideVersion: '0.9.0',
-      step: { id: 's2', targetId: 'chat.agent_header', titleKey: 't2', bodyKey: 'b2' },
+      step: {
+        id: 's2',
+        targetId: 'chat.agent_header',
+        titleKey: 'featureGuide.t2.title',
+        bodyKey: 'featureGuide.b2.body',
+      },
     },
   ],
 };

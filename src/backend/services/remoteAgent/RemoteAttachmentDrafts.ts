@@ -8,7 +8,7 @@ import { randomUUID } from 'expo-crypto';
 import { File } from 'expo-file-system';
 import * as z from 'zod';
 
-import type { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
+import type { RemoteAgentCommandJournal } from '@/backend/data/services/remoteAgentCommandJournal';
 import type {
   RemoteAttachment,
   RemoteAttachmentDraftTarget,

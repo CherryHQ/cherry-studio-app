@@ -1,29 +1,15 @@
 import { useMemo } from 'react';
-import { StyleSheet, View, type ViewStyle } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
-import {
-  ACTIVE_LIQUID_BACKDROP_ID,
-  LiquidGlassSurfaceView,
-  liquidMaterialCapabilities,
-} from '../../../../../../modules/liquid-material';
+import { ACTIVE_LIQUID_BACKDROP_ID } from '../../../../../../modules/liquid-material';
 import {
   useIsInsideLiquidBackdropTarget,
   useLiquidBackdropId,
 } from '../../../utils/liquid-backdrop-context';
 import type { SurfaceMaterial } from '../surface.types';
+import { resolveAndroidGlassSurface } from './android-glass-surface';
+import { FallbackSurfaceFrame, getShapeStyle } from './surface-frame-base';
 import type { SurfaceFrameProps } from './surface-frame.types';
-
-const shapeCache = new Map<number, Readonly<Pick<ViewStyle, 'borderRadius' | 'overflow'>>>();
-
-function getShapeStyle(cornerRadius: number) {
-  let cached = shapeCache.get(cornerRadius);
-  if (!cached) {
-    cached = { borderRadius: cornerRadius, overflow: 'hidden' } as const;
-    shapeCache.set(cornerRadius, cached);
-  }
-  return cached;
-}
 
 const MATERIAL_SPECS: Record<
   SurfaceMaterial,
@@ -64,11 +50,11 @@ type AndroidLiquidGlassSurfaceFrameProps = Pick<
   | 'testID'
   | 'tintClassName'
   | 'tintColor'
-> & {
-  backdropId: string;
-};
+> &
+  NonNullable<ReturnType<typeof resolveAndroidGlassSurface>>;
 
 function AndroidLiquidGlassSurfaceFrame({
+  NativeGlassSurface,
   backdropId,
   children,
   cornerRadius,
@@ -93,8 +79,6 @@ function AndroidLiquidGlassSurfaceFrame({
     () => [shape, { backgroundColor: resolvedTint }, style],
     [shape, resolvedTint, style],
   );
-  const NativeGlassSurface = LiquidGlassSurfaceView!;
-
   return (
     <NativeGlassSurface
       backdropId={backdropId}
@@ -113,34 +97,6 @@ function AndroidLiquidGlassSurfaceFrame({
     >
       {children}
     </NativeGlassSurface>
-  );
-}
-
-function FallbackSurfaceFrame({
-  children,
-  className,
-  cornerRadius,
-  fallbackOverlayClassName,
-  style,
-  testID,
-}: Pick<
-  SurfaceFrameProps,
-  'children' | 'className' | 'cornerRadius' | 'fallbackOverlayClassName' | 'style' | 'testID'
->) {
-  const shape = getShapeStyle(cornerRadius);
-  const frameStyle = useMemo(() => (style ? [shape, style] : shape), [shape, style]);
-
-  return (
-    <View className={className} style={frameStyle} testID={testID}>
-      {fallbackOverlayClassName ? (
-        <View
-          className={fallbackOverlayClassName}
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        />
-      ) : null}
-      {children}
-    </View>
   );
 }
 
@@ -168,14 +124,11 @@ export function SurfaceFrame({
     scopedBackdropId ??
     (backdropSampling === 'active' && !isInsideTarget ? ACTIVE_LIQUID_BACKDROP_ID : undefined);
 
-  if (
-    effectiveBackdropId !== undefined &&
-    LiquidGlassSurfaceView !== null &&
-    liquidMaterialCapabilities.supportsAndroidGpuMaterial
-  ) {
+  const glass = resolveAndroidGlassSurface(effectiveBackdropId);
+  if (glass) {
     return (
       <AndroidLiquidGlassSurfaceFrame
-        backdropId={effectiveBackdropId}
+        {...glass}
         cornerRadius={cornerRadius}
         interactive={interactive}
         material={material}

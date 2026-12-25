@@ -1,10 +1,11 @@
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/CacheService';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
+import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/cache';
+import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ErrorCode } from '@/shared/data/api/errors';
 
 import { createServiceTestDatabase } from '../../serviceTestDatabase';
-import { ProviderService } from '../ProviderService';
+import { ProviderService } from '../provider';
 
 describe('ProviderService integration', () => {
   let testDatabase: ReturnType<typeof createServiceTestDatabase>;
@@ -24,6 +25,28 @@ describe('ProviderService integration', () => {
   afterEach(async () => {
     await uninstallTestHost();
     testDatabase.sqlite.close();
+  });
+
+  it('publishes the newly readable key list even for a preset created without keys', async () => {
+    const id = 'ollama';
+    const keyPath = `/providers/${id}/api-keys`;
+    await expect(service.listApiKeys(id)).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
+
+    const changes = jest.fn();
+    const unsubscribe = subscribeDataApiChanges(changes);
+    try {
+      await service.create({ providerId: id, presetProviderId: id, name: 'Ollama' });
+      expect(changes).toHaveBeenCalledWith(
+        expect.arrayContaining([keyPath, `/providers/${id}/auth`]),
+      );
+      await expect(service.listApiKeys(id)).resolves.toEqual({ keys: [] });
+
+      changes.mockClear();
+      await service.update(id, { name: 'Local' });
+      expect(changes).not.toHaveBeenCalledWith(expect.arrayContaining([keyPath]));
+    } finally {
+      unsubscribe();
+    }
   });
 
   it('reads provider lists and pages through async SQLite', async () => {

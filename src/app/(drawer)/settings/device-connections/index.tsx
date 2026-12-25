@@ -1,1 +1,1 @@
-export { DeviceConnectionsScreen as default } from '@/frontend/features/settings/DeviceConnectionsScreen';
+export { DeviceConnectionsScreen as default } from '@/frontend/features/deviceConnections';

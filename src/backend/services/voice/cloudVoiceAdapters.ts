@@ -22,8 +22,8 @@ import { discoverVoiceVoices } from '@cherrystudio/voice-runtime/discovery';
 import { File } from 'expo-file-system';
 import { fetch as expoFetch } from 'expo/fetch';
 
-import type { ModelService } from '@/backend/data/services/ModelService';
-import type { ProviderService } from '@/backend/data/services/ProviderService';
+import type { ModelService } from '@/backend/data/services/model';
+import type { ProviderService } from '@/backend/data/services/provider';
 import { VoiceError, type SpeechVoice, type VoiceEngineStatus } from '@/shared/contracts/voice';
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import { ENDPOINT_TYPE, type UniqueModelId } from '@/shared/data/types/model';

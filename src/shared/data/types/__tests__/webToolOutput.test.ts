@@ -1,4 +1,4 @@
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '../builtInToolNames';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '../../builtInTools/names';
 import { webSearchOutputSchema } from '../webToolOutput';
 
 describe('web tool contracts', () => {

@@ -5,21 +5,21 @@ import {
   extractPdfText,
   type ExtractResult,
 } from '../../../../../modules/pdf-text-extractor';
-import { readFileTextCache, writeFileTextCache } from '../fileTextCache';
 import {
   configureFileOcrLanguage,
   linkFileOcr,
   observeFileOcr,
   readPdfText,
   readImageText,
-} from '../fileTextExtraction';
+} from '../textExtraction';
+import { readFileTextCache, writeFileTextCache } from '../textExtraction/cache';
 
 jest.mock('expo-file-system', () => ({ File: jest.fn() }));
 jest.mock('../../../../../modules/pdf-text-extractor', () => ({
   extractPdfText: jest.fn(),
   extractImageText: jest.fn(),
 }));
-jest.mock('../fileTextCache', () => ({
+jest.mock('../textExtraction/cache', () => ({
   fileTextCacheFile: (source: File, language: string) => ({
     uri: `${source.uri}.${language}.cache`,
   }),

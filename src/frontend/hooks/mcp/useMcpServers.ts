@@ -1,4 +1,8 @@
-import { useQueryClient, useQuery as useTanStackQuery } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  useQueryClient,
+  useQuery as useTanStackQuery,
+} from '@tanstack/react-query';
 import { useCallback, useEffect } from 'react';
 
 import { queryKeys, useBackendModule, useMutation, useQuery } from '@/frontend/data';
@@ -8,7 +12,8 @@ import {
   restoreQuerySnapshot,
   updateQueriesOptimistically,
 } from '@/frontend/data/utils/optimisticQueryUpdate';
-import type { McpPromptEntry, McpServerRuntimeSummary } from '@/shared/contracts';
+import type { McpPromptEntry, McpServerRuntimeSummary } from '@/shared/contracts/mcp';
+import { mcpServerPaths } from '@/shared/data/api/mcpServerPaths';
 import type { CreateMcpServerDto, UpdateMcpServerDto } from '@/shared/data/api/schemas/mcpServers';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 
@@ -19,7 +24,7 @@ const EMPTY_MCP_PROMPTS: Readonly<Record<string, readonly McpPromptEntry[]>> = O
 type McpServerListData = { items: McpServer[]; total: number };
 
 export function useMcpServersApi(options?: { enabled?: boolean }) {
-  const query = useQuery('/mcp-servers', { enabled: options?.enabled });
+  const query = useQuery(mcpServerPaths.list, { enabled: options?.enabled });
 
   return {
     servers: query.data?.items ?? EMPTY_MCP_SERVERS,
@@ -32,7 +37,7 @@ export function useMcpServersApi(options?: { enabled?: boolean }) {
 }
 
 export function useMcpServerApiById(id: string | undefined) {
-  const query = useQuery('/mcp-servers/:id', {
+  const query = useQuery(mcpServerPaths.byId, {
     enabled: Boolean(id),
     params: { id: id ?? '' },
   });
@@ -89,30 +94,48 @@ export function useCachedMcpPrompts(options?: { enabled?: boolean }) {
   return query.data ?? EMPTY_MCP_PROMPTS;
 }
 
+// Hydrate the committed row before leaving the editor. OAuth also waits for
+// tool discovery, while ordinary edits only block on the refreshed list.
+async function applyServerChange(
+  queryClient: QueryClient,
+  server: McpServer,
+  tools: 'keep' | 'refresh' | 'await',
+) {
+  queryClient.setQueryData(queryKeys.mcpServers.detail(server.id), server);
+  const list = queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.all() });
+  if (tools !== 'keep') {
+    const discovery = queryClient.invalidateQueries({
+      queryKey: queryKeys.mcpServers.tools(server.id),
+    });
+    if (tools === 'await') await discovery;
+  }
+  await list;
+}
+
+export function useApplyMcpOAuthChange() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (server: McpServer) => applyServerChange(queryClient, server, 'await'),
+    [queryClient],
+  );
+}
+
 export function useMcpServerMutations() {
   const queryClient = useQueryClient();
-  const createMutation = useMutation('POST', '/mcp-servers', {
-    refresh: ['/mcp-servers'],
-    onSuccess: (server) => {
-      queryClient.setQueryData(queryKeys.mcpServers.detail(server.id), server);
-    },
+  const createMutation = useMutation('POST', mcpServerPaths.list, {
+    onSuccess: (server) => applyServerChange(queryClient, server, 'keep'),
   });
-  const updateMutation = useMutation('PATCH', '/mcp-servers/:id', {
-    refresh: ['/mcp-servers'],
-    onSuccess: ({ server, toolsChanged }) => {
-      queryClient.setQueryData(queryKeys.mcpServers.detail(server.id), server);
-      if (toolsChanged) {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.tools(server.id) });
-      }
-    },
+  const updateMutation = useMutation('PATCH', mcpServerPaths.byId, {
+    onSuccess: ({ server, toolsChanged }) =>
+      applyServerChange(queryClient, server, toolsChanged ? 'refresh' : 'keep'),
   });
-  const deleteMutation = useMutation('DELETE', '/mcp-servers/:id', {
+  const deleteMutation = useMutation('DELETE', mcpServerPaths.byId, {
     onMutate: async (variables) => {
       const serverId = variables?.params.id;
       const serverIds = new Set(serverId ? [serverId] : []);
       const servers = await updateQueriesOptimistically<McpServerListData>(
         queryClient,
-        dataApiCollectionFilters('/mcp-servers'),
+        dataApiCollectionFilters(mcpServerPaths.list),
         (current) => removeItemsFromCountedList(current, serverIds),
       );
 
@@ -139,6 +162,7 @@ export function useMcpServerMutations() {
     async (id: string) => {
       await deleteServerRequest({ params: { id } });
       queryClient.removeQueries({ queryKey: queryKeys.mcpServers.detail(id) });
+      queryClient.removeQueries({ queryKey: queryKeys.mcpServers.tools(id) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.all() });
     },
     [deleteServerRequest, queryClient],

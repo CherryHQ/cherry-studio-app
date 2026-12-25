@@ -8,7 +8,7 @@ import {
   IMPORTED_IMAGE_MAX_BYTES,
   normalizeImportedImage,
   withExtension,
-} from '../importedImageNormalization';
+} from '../importFile/normalization';
 
 jest.mock('expo-file-system', () => {
   const files = new Map<string, number>();

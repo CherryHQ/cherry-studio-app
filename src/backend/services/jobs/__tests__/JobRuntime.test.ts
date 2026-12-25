@@ -1,15 +1,18 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
-import { uninstallTestHost } from '@/backend/core/application/testHost';
+import { installLogWriter, loggerService } from '@logger';
+
+import { uninstallTestHost } from '@/backend/core/testHost';
 import type { Database } from '@/backend/data/db/DbService';
 import { type InsertJobRow, jobTable } from '@/backend/data/db/schemas/job';
-import { JobService } from '@/backend/data/services/JobService';
-import type { KeepAliveTask } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import { JobService } from '@/backend/data/services/job';
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
+import type { KeepAliveTask } from '@/backend/services/keepAlive';
 import { JOB_ERROR_CODES, type JobProgress } from '@/shared/data/api/schemas/jobs';
 
 import { JobExecutionError } from '../JobExecutionError';
-import { JobRuntime } from '../JobRuntime';
+import { JobRuntime } from '../runtime';
 import { GC_TERMINAL_TTL_MS, type JobHandler, MAX_INPUT_BYTES } from '../types';
 import {
   createTestDb,
@@ -841,5 +844,95 @@ describe('JobRuntime', () => {
     // A throwing onSettled neither fails the job nor wedges the runtime.
     const grumpy = await enqueueTest(runtime, 'internal.grumpy', { message: 'still fine' });
     expect((await grumpy.finished).status).toBe('completed');
+  });
+
+  test('logs closed operation metadata across runtime failure paths without expanding Sentry reporting', async () => {
+    const { jobService, runtime } = await setup([['internal.flaky', makeFlakyHandler(1)]]);
+    const reporter = jest.fn();
+    const writer = jest.fn(projectDiagnosticLog);
+    const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeWriter = installLogWriter(writer);
+    try {
+      const dbError = Object.assign(new Error('private SQL detail'), {
+        code: 'ERR_INTERNAL_SQLITE_ERROR',
+      });
+      jest.spyOn(jobService, 'promoteDelayedDueTx').mockRejectedValueOnce(dbError);
+      await runtime.pump({ reason: 'manual' });
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          level: 'error',
+          module: 'JobRuntime',
+          message: 'pump loop failed',
+          facts: {
+            operation: 'job.pump',
+            'error.type': 'Error',
+            'error.code': 'ERR_INTERNAL_SQLITE_ERROR',
+          },
+        }),
+      );
+
+      jest.spyOn(jobService, 'pruneTerminalOlderThanTx').mockRejectedValueOnce(dbError);
+      jest.spyOn(jobService, 'pruneTerminalKeepLatestPerTypeTx').mockRejectedValueOnce(dbError);
+      jest.spyOn(jobService, 'earliestDelayedAt').mockRejectedValueOnce(dbError);
+      await runtime.pump({ reason: 'cold-start' });
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          level: 'warn',
+          module: 'JobRuntime',
+          message: 'job GC (terminal TTL) failed',
+          facts: {
+            operation: 'job.gc.ttl',
+            'error.type': 'Error',
+            'error.code': 'ERR_INTERNAL_SQLITE_ERROR',
+          },
+        }),
+      );
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          level: 'warn',
+          module: 'JobRuntime',
+          message: 'job GC (keep latest per type) failed',
+          facts: {
+            operation: 'job.gc.keep_latest',
+            'error.type': 'Error',
+            'error.code': 'ERR_INTERNAL_SQLITE_ERROR',
+          },
+        }),
+      );
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          level: 'warn',
+          module: 'JobRuntime',
+          message: 'armDelayedTimer: failed to read delayed jobs — retrying',
+          facts: {
+            operation: 'job.delayed_timer',
+            'error.type': 'Error',
+            'error.code': 'ERR_INTERNAL_SQLITE_ERROR',
+          },
+        }),
+      );
+
+      jest.spyOn(jobService, 'setDelayedRetryTx').mockRejectedValueOnce(dbError);
+      const handle = await enqueueTest(runtime, 'internal.flaky', {}, { maxAttempts: 2 });
+      expect((await handle.finished).status).toBe('failed');
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          level: 'error',
+          module: 'JobRuntime',
+          message: 'scheduleRetry: persist failed — degrading to terminal failed',
+          facts: {
+            operation: 'job.retry.persist',
+            'error.type': 'Error',
+            'error.code': 'ERR_INTERNAL_SQLITE_ERROR',
+          },
+        }),
+      );
+
+      expect(reporter).not.toHaveBeenCalled();
+      expect(JSON.stringify(writer.mock.results)).not.toMatch(/private SQL detail/);
+    } finally {
+      removeWriter();
+      removeReporter();
+    }
   });
 });

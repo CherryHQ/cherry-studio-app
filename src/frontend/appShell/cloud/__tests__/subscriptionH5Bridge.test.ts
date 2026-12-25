@@ -1,5 +1,6 @@
 import { createInstance } from 'i18next';
 
+import { formatForLocale } from '@/frontend/i18n/format';
 import en from '@/frontend/i18n/locales/en-us.json';
 
 import type { CloudSubscriptionSummary } from '../cloudSubscriptionSummary';
@@ -127,6 +128,18 @@ describe('subscriptionH5Bridge', () => {
       type: 'select_plan',
       planId: 'plus',
     });
+    expect(
+      parseSubscriptionH5Command('{"type":"select_payment_method","paymentMethod":"wechat_app"}'),
+    ).toEqual({
+      type: 'select_payment_method',
+      paymentMethod: 'wechat_app',
+    });
+    expect(
+      parseSubscriptionH5Command('{"type":"select_payment_method","paymentMethod":"apple_pay"}'),
+    ).toBeUndefined();
+    expect(
+      parseSubscriptionH5Command('{"type":"select_payment_method","paymentMethod":""}'),
+    ).toBeUndefined();
     expect(parseSubscriptionH5Command('{"type":"sign_in","planId":"pro"}')).toEqual({
       type: 'sign_in',
       planId: 'pro',
@@ -141,6 +154,21 @@ describe('subscriptionH5Bridge', () => {
       planId: 'plus',
       agreed: true,
     });
+    expect(
+      parseSubscriptionH5Command(
+        '{"type":"subscribe","planId":"plus","paymentMethod":"wechat_app","agreed":true}',
+      ),
+    ).toEqual({
+      type: 'subscribe',
+      planId: 'plus',
+      paymentMethod: 'wechat_app',
+      agreed: true,
+    });
+    expect(
+      parseSubscriptionH5Command(
+        '{"type":"subscribe","planId":"plus","paymentMethod":"apple_pay","agreed":true}',
+      ),
+    ).toBeUndefined();
     expect(parseSubscriptionH5Command('{"type":"open_legal_link","kind":"quota_details"}')).toEqual(
       {
         type: 'open_legal_link',
@@ -198,6 +226,38 @@ describe('subscriptionH5Bridge', () => {
     ).toBe('subscribe');
   });
 
+  test('keeps plan.canPurchase true when switching away from a cancellable pending order', () => {
+    const plusPlan = {
+      id: 'plus',
+      display_name: 'Cherry Plus',
+      is_free: false,
+      purchase_available: false,
+    };
+    const state = buildSubscriptionH5State({
+      summary: {
+        isEligible: true,
+        isSubscribed: false,
+        availablePaidPlans: [plusPlan],
+        featuredAvailablePlan: plusPlan,
+        planAllowanceGroups: [],
+      } as unknown as CloudSubscriptionSummary,
+      actionProps: {
+        hasSwitchablePendingOrder: true,
+        onPrimaryAction: jest.fn(),
+      },
+      selectedPlan: plusPlan,
+      request: null,
+      language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
+      t: ((key: string) => key) as never,
+      theme: 'light',
+      platform: 'android',
+      safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+      isSignedIn: true,
+    });
+    expect(state.plans[0]?.canPurchase).toBe(true);
+  });
+
   test('builds state snapshot with store pricing override and escapes dispatch script safely', () => {
     const plusPlan = {
       id: 'plus',
@@ -240,6 +300,7 @@ describe('subscriptionH5Bridge', () => {
         onRestore: jest.fn(),
       },
       language: 'en-US',
+      format: formatForLocale('en-US'),
       t: i18n.t,
       theme: 'dark',
       platform: 'ios',
@@ -322,6 +383,7 @@ describe('subscriptionH5Bridge', () => {
         onPrimaryAction: jest.fn(),
       },
       language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
       t: i18n.t,
       theme: 'light',
       platform: 'android',
@@ -362,6 +424,7 @@ describe('subscriptionH5Bridge', () => {
         onPrimaryAction: jest.fn(),
       },
       language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
       t: i18n.t,
       theme: 'light',
       platform: 'ios',
@@ -374,5 +437,69 @@ describe('subscriptionH5Bridge', () => {
     expect(state.justSubscribed).toBe(false);
     expect(state).not.toHaveProperty('requiresSignIn');
     expect(state).not.toHaveProperty('initialAgreed');
+    expect(state).not.toHaveProperty('paymentMethods');
+    expect(state).not.toHaveProperty('selectedPaymentMethod');
+  });
+
+  test('includes domestic paymentMethods and defaults selectedPaymentMethod to the first option', () => {
+    const plusPlan = {
+      id: 'plus',
+      display_name: 'Cherry Plus',
+      is_free: false,
+    };
+    const summary: CloudSubscriptionSummary = {
+      isEligible: true,
+      isSubscribed: false,
+      availablePaidPlans: [plusPlan],
+      featuredAvailablePlan: plusPlan,
+      activeQuotaWindows: [],
+      includedModels: [],
+      planAllowanceGroups: [],
+      freeModels: [],
+    };
+    const paymentMethods = [
+      { id: 'alipay_app' as const, label: 'Alipay' },
+      { id: 'wechat_app' as const, label: 'WeChat Pay' },
+    ];
+    const defaulted = buildSubscriptionH5State({
+      summary,
+      selectedPlan: plusPlan,
+      request: { source: 'settings' },
+      actionProps: {
+        region: 'cn',
+        paymentMethods,
+        onPrimaryAction: jest.fn(),
+      },
+      language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
+      t: i18n.t,
+      theme: 'light',
+      platform: 'android',
+      safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+      isSignedIn: true,
+    });
+    expect(defaulted.paymentMethods).toEqual(paymentMethods);
+    expect(defaulted.selectedPaymentMethod).toBe('alipay_app');
+
+    const selected = buildSubscriptionH5State({
+      summary,
+      selectedPlan: plusPlan,
+      request: { source: 'settings' },
+      actionProps: {
+        region: 'cn',
+        paymentMethods,
+        selectedPaymentMethod: 'wechat_app',
+        onPrimaryAction: jest.fn(),
+      },
+      language: 'zh-CN',
+      format: formatForLocale('zh-CN'),
+      t: i18n.t,
+      theme: 'light',
+      platform: 'android',
+      safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+      isSignedIn: true,
+    });
+    expect(selected.paymentMethods).toEqual(paymentMethods);
+    expect(selected.selectedPaymentMethod).toBe('wechat_app');
   });
 });

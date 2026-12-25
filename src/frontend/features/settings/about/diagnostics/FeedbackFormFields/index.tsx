@@ -1,0 +1,297 @@
+import BoxesIcon from '@cherrystudio/app-icons/icons/boxes';
+import CloudIcon from '@cherrystudio/app-icons/icons/cloud';
+import DatabaseIcon from '@cherrystudio/app-icons/icons/database';
+import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
+import FolderIcon from '@cherrystudio/app-icons/icons/folder';
+import MessageCircleIcon from '@cherrystudio/app-icons/icons/message-circle';
+import MousePointerClickIcon from '@cherrystudio/app-icons/icons/mouse-pointer-click';
+import NetworkIcon from '@cherrystudio/app-icons/icons/network';
+import PaletteIcon from '@cherrystudio/app-icons/icons/palette';
+import {
+  BottomSheet,
+  OptionPickerBottomSheet,
+  Section,
+  Switch,
+  Typography,
+  FormPage,
+  Glyph,
+  type GlyphProps,
+} from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { useMemo, useState } from 'react';
+
+import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
+import { ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
+import { useI18n, type Translate, type LocaleFormat } from '@/frontend/i18n';
+import {
+  DiagnosticFeedbackFeatureSchema,
+  DiagnosticFeedbackProblemSchema,
+  type DiagnosticFeedbackContext,
+  type DiagnosticFeedbackFeature,
+  type DiagnosticFeedbackProblem,
+} from '@/shared/contracts/diagnostics';
+import type { DiagnosticFeedbackSummary } from '@/shared/contracts/diagnosticSession';
+
+/** Icons match the sidebar and settings entries for the same feature. */
+const FEATURES = {
+  chat: [MessageCircleIcon, 'settings.about.feedback.form.features.chat'],
+  agents: [MousePointerClickIcon, 'settings.about.feedback.form.features.agents'],
+  providers: [CloudIcon, 'settings.about.feedback.form.features.providers'],
+  plugins: [BoxesIcon, 'settings.about.feedback.form.features.plugins'],
+  paintings: [PaletteIcon, 'settings.about.feedback.form.features.paintings'],
+  files: [FolderIcon, 'settings.about.feedback.form.features.files'],
+  desktop: [NetworkIcon, 'settings.about.feedback.form.features.desktop'],
+  backup: [DatabaseIcon, 'settings.about.feedback.form.features.backup'],
+  other: [EllipsisIcon, 'settings.about.feedback.form.features.other'],
+} as const satisfies Record<DiagnosticFeedbackFeature, readonly [GlyphProps['icon'], string]>;
+const PROBLEMS = {
+  error: [
+    'settings.about.feedback.form.problems.error',
+    'settings.about.feedback.form.hints.error',
+  ],
+  performance: [
+    'settings.about.feedback.form.problems.performance',
+    'settings.about.feedback.form.hints.performance',
+  ],
+  interface: [
+    'settings.about.feedback.form.problems.interface',
+    'settings.about.feedback.form.hints.interface',
+  ],
+  unexpected_result: [
+    'settings.about.feedback.form.problems.unexpectedResult',
+    'settings.about.feedback.form.hints.unexpectedResult',
+  ],
+  suggestion: [
+    'settings.about.feedback.form.problems.suggestion',
+    'settings.about.feedback.form.hints.suggestion',
+  ],
+  other: ['settings.about.feedback.form.problems.other', undefined],
+} as const satisfies Record<DiagnosticFeedbackProblem, readonly [string, string | undefined]>;
+
+export type FeedbackFormValue = {
+  feature?: DiagnosticFeedbackFeature;
+  problem?: DiagnosticFeedbackProblem;
+  description: string;
+  includeContext: boolean;
+};
+
+export function FeedbackFormFields({
+  diagnosis,
+  attempted,
+  captureFailed,
+  context,
+  isDescriptionTooLong,
+  isScreenshotIncluded,
+  onChange,
+  onScreenshotIncludedChange,
+  screenshot,
+  value,
+}: {
+  diagnosis?: DiagnosticFeedbackSummary;
+  attempted: boolean;
+  captureFailed: boolean;
+  context?: DiagnosticFeedbackContext;
+  isDescriptionTooLong: boolean;
+  isScreenshotIncluded: boolean;
+  onChange: (value: FeedbackFormValue) => void;
+  onScreenshotIncludedChange: (included: boolean) => void;
+  screenshot?: { uri: string };
+  value: FeedbackFormValue;
+}) {
+  const { t, format } = useI18n();
+  const [picker, setPicker] = useState<'feature' | 'problem' | 'screenshot'>();
+  const isDescriptionInvalid = isDescriptionTooLong || (attempted && !value.description.trim());
+  // The description re-renders the form on every keystroke; the summary depends only on the context.
+  const contextSummary = useMemo(
+    () => (context ? feedbackContextSummary(context, t, format) : undefined),
+    [context, format, t],
+  );
+  const placeholder = (
+    <Typography.Body tone="muted">{t('settings.select.placeholder')}</Typography.Body>
+  );
+  return (
+    <>
+      <ContentStack gap="compact">
+        <Section>
+          <Section.SelectItem
+            label={t('settings.about.feedback.form.feature')}
+            onPress={() => setPicker('feature')}
+            testID="feedback-feature"
+            value={value.feature ? t(FEATURES[value.feature][1]) : placeholder}
+          />
+          <Section.SelectItem
+            label={t('settings.about.feedback.form.problem')}
+            onPress={() => setPicker('problem')}
+            testID="feedback-problem"
+            value={value.problem ? t(PROBLEMS[value.problem][0]) : placeholder}
+          />
+        </Section>
+        {attempted && (!value.feature || !value.problem) ? (
+          <FormPage.Error>
+            {t(
+              value.feature
+                ? 'settings.about.feedback.form.problemRequired'
+                : value.problem
+                  ? 'settings.about.feedback.form.featureRequired'
+                  : 'settings.about.feedback.form.selectRequired',
+            )}
+          </FormPage.Error>
+        ) : null}
+      </ContentStack>
+      <ContentStack gap="compact">
+        <Section title={t('settings.about.feedback.form.description')}>
+          <FormPage.TextArea
+            accessibilityLabel={t('settings.about.feedback.form.description')}
+            onChangeText={(description) => onChange({ ...value, description })}
+            placeholder={t('settings.about.diagnostics.descriptionPlaceholder')}
+            testID="feedback-description"
+            value={value.description}
+          />
+        </Section>
+        {isDescriptionInvalid ? (
+          <FormPage.Error>
+            {t(
+              isDescriptionTooLong
+                ? 'settings.about.feedback.form.descriptionTooLong'
+                : 'settings.about.feedback.form.descriptionRequired',
+            )}
+          </FormPage.Error>
+        ) : null}
+      </ContentStack>
+      {context || diagnosis || screenshot || captureFailed ? (
+        <Section title={t('settings.about.feedback.attachments')}>
+          {context || diagnosis ? (
+            <Section.SwitchItem
+              description={diagnosis ? t('diagnosis.attachmentDescription') : contextSummary}
+              label={t(diagnosis ? 'diagnosis.attach' : 'settings.about.feedback.context.title')}
+              onValueChange={(includeContext) => onChange({ ...value, includeContext })}
+              testID="feedback-include-context"
+              value={value.includeContext}
+            />
+          ) : null}
+          {screenshot ? (
+            <Section.Item
+              description={t('settings.about.feedback.screenshotConsent')}
+              label={t('settings.about.feedback.screenshot')}
+              trailing={
+                <Inline gap="item">
+                  <FormPage.Preview
+                    accessibilityLabel={t('settings.about.feedback.previewScreenshot')}
+                    onPress={() => setPicker('screenshot')}
+                    testID="feedback-preview-screenshot"
+                    source={{ uri: screenshot.uri }}
+                  />
+                  <Switch
+                    accessibilityLabel={t('settings.about.feedback.includeScreenshot')}
+                    onValueChange={onScreenshotIncludedChange}
+                    testID="feedback-include-screenshot"
+                    value={isScreenshotIncluded}
+                  />
+                </Inline>
+              }
+            />
+          ) : captureFailed ? (
+            <Section.Item
+              description={t('settings.about.feedback.screenshotFailed')}
+              label={t('settings.about.feedback.screenshot')}
+            />
+          ) : null}
+        </Section>
+      ) : null}
+      <OptionPickerBottomSheet<DiagnosticFeedbackFeature | ''>
+        onClose={() => setPicker(undefined)}
+        onValueChange={(feature) => {
+          if (feature) onChange({ ...value, feature });
+        }}
+        open={picker === 'feature'}
+        options={DiagnosticFeedbackFeatureSchema.options.map((feature) => {
+          const [Icon, labelKey] = FEATURES[feature];
+          return {
+            value: feature,
+            label: t(labelKey),
+            leading: <Glyph icon={Icon} />,
+          };
+        })}
+        selectedValue={value.feature ?? ''}
+        size="large"
+        testID="feedback-feature-options"
+        title={t('settings.about.feedback.form.feature')}
+      />
+      <OptionPickerBottomSheet<DiagnosticFeedbackProblem | ''>
+        onClose={() => setPicker(undefined)}
+        onValueChange={(problem) => {
+          if (problem) onChange({ ...value, problem });
+        }}
+        open={picker === 'problem'}
+        options={DiagnosticFeedbackProblemSchema.options.map((problem) => {
+          const [labelKey, hintKey] = PROBLEMS[problem];
+          return {
+            value: problem,
+            label: t(labelKey),
+            description: hintKey ? t(hintKey) : undefined,
+          };
+        })}
+        selectedValue={value.problem ?? ''}
+        size="large"
+        testID="feedback-problem-options"
+        title={t('settings.about.feedback.form.problem')}
+      />
+      {screenshot && picker === 'screenshot' ? (
+        <BottomSheet
+          onClose={() => setPicker(undefined)}
+          open
+          size="large"
+          testID="feedback-screenshot-preview"
+          title={t('settings.about.feedback.screenshot')}
+        >
+          <ContentStack size="fill">
+            <ArtifactImageViewer
+              accessibilityLabel={t('settings.about.feedback.screenshot')}
+              uri={screenshot.uri}
+            />
+          </ContentStack>
+        </BottomSheet>
+      ) : null}
+    </>
+  );
+}
+
+/** One line of app-owned facts; the user can turn the whole association off. */
+function feedbackContextSummary(
+  context: DiagnosticFeedbackContext,
+  t: Translate,
+  format: LocaleFormat,
+): string {
+  const reasonKey = aiFailureReasonTitleKey(context.error?.reason);
+  const time = format.date(
+    new Date(context.occurredAt ?? context.messageCreatedAt ?? context.capturedAt),
+    {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    },
+  );
+  return [
+    reasonKey ? t(reasonKey) : undefined,
+    context.executionSource
+      ? t(
+          context.executionSource === 'desktop'
+            ? 'settings.about.feedback.context.desktop'
+            : 'settings.about.feedback.context.local',
+        )
+      : undefined,
+    context.modelId,
+    t(
+      context.occurredAt
+        ? 'settings.about.feedback.context.occurredAt'
+        : context.messageCreatedAt
+          ? 'settings.about.feedback.context.messageCreatedAt'
+          : 'settings.about.feedback.context.capturedAt',
+      { time },
+    ),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}

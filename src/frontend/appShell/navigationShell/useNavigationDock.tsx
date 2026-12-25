@@ -1,9 +1,9 @@
 import { NavigationDock } from '@cherrystudio/ui/components';
 import type { DockFeedback, NavigationDockProps } from '@cherrystudio/ui/components';
 import { memo, type ReactNode, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { FeatureGuideTarget } from '@/frontend/appShell/featureGuide';
+import { useI18n, type Translate } from '@/frontend/i18n';
 import {
   parseMiniAppDockTabId,
   type NavigationDockPinId,
@@ -49,7 +49,7 @@ function wrapVerticalRailItem(id: NavTabId, children: ReactNode) {
 function getFeedback(
   drag: NavDragState | null,
   preview: DockDragPreviewState,
-  t: (key: string) => string,
+  t: Translate,
 ): DockFeedback | undefined {
   if (!drag) return undefined;
   const tray =
@@ -72,8 +72,7 @@ export function useNavigationDock(
   shell: ReturnType<typeof useNavigationShell>,
   visible: boolean,
 ): NavigationDockProps<NavTabId> {
-  const { t, i18n } = useTranslation();
-  const locale = i18n?.resolvedLanguage ?? i18n?.language ?? 'en';
+  const { t, locale } = useI18n();
   const { dragState } = useNavigationShellInteraction();
   const { pinnedTabs, activeDockTab, isAtRoot, navigateToDestination, registerDockRect } = shell;
   const metaIds = useMemo(

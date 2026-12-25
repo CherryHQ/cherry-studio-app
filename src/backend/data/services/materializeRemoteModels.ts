@@ -2,7 +2,7 @@ import {
   enforceDisallowedChatImageInput,
   mergePresetModel,
   providerRegistryService,
-} from '@/backend/data/services/ProviderRegistryService';
+} from '@/backend/data/services/providerRegistry';
 import {
   createUniqueModelId,
   MODEL_CAPABILITY,

@@ -1,0 +1,140 @@
+import { BottomSheet, Section, useToast, Picker } from '@cherrystudio/ui/components';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+
+import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
+import { isDeepseekSpeechVoiceId, type VoiceSelectionId } from '@/shared/contracts/voice';
+import { isUniqueModelId } from '@/shared/data/types/model';
+
+import { useSpeechVoicePreview } from '../../hooks/useSpeechVoicePreview';
+import { speechVoiceOptions } from '../speechVoiceOptions';
+
+/** Lists voices for the effective speech engine and auditions without saving. */
+export function SpeechVoiceSetting({ engine }: { engine: VoiceSelectionId }) {
+  const { t, locale } = useI18n();
+  const { toast } = useToast();
+  const voice = useBackendModule('voice');
+  const [systemVoice, setSystemVoice] = usePreference('feature.voice.system_voice');
+  const [deepseekVoice, setDeepseekVoice] = usePreference('feature.voice.deepseek_voice');
+  const [cloudVoice, setCloudVoice] = usePreference('feature.voice.speech_voice_id');
+  const isCloud = isUniqueModelId(engine);
+  const selected = isCloud ? cloudVoice : engine === 'deepseek' ? deepseekVoice : systemVoice;
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const { activeVoice, stop, toggle } = useSpeechVoicePreview(engine);
+  const closePicker = () => {
+    stop();
+    setIsPickerOpen(false);
+  };
+  const status = useQuery({
+    queryKey: queryKeys.voice.engineStatus('speech', engine),
+    queryFn: ({ signal }) => voice.getEngineStatus('speech', engine, { signal }),
+  });
+  const unavailable = status.data === 'unsupported' || status.data === 'needs-service';
+  const voices = useQuery({
+    queryKey: queryKeys.voice.voices(engine, locale),
+    queryFn: ({ signal }) => voice.listVoices(engine, { signal }),
+    enabled: status.data === 'ready',
+  });
+  const options: ReturnType<typeof speechVoiceOptions> = [
+    ...(engine === 'deepseek'
+      ? []
+      : [
+          {
+            value: '',
+            label: t(isCloud ? 'settings.voice.cloud.defaultVoice' : 'settings.voice.defaultVoice'),
+            description: undefined,
+            language: undefined,
+          },
+        ]),
+    ...speechVoiceOptions(voices.data ?? []),
+  ];
+  const change = (value: string) => {
+    if (isCloud) {
+      void setCloudVoice(value).catch(() => {
+        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+      });
+      return;
+    }
+    if (engine === 'deepseek') {
+      if (!isDeepseekSpeechVoiceId(value)) {
+        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+        return;
+      }
+      void setDeepseekVoice(value).catch(() => {
+        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+      });
+      return;
+    }
+    void setSystemVoice(value).catch(() => {
+      toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+    });
+  };
+  const invalid = Boolean(
+    selected && voices.data && !options.some((option) => option.value === selected),
+  );
+  return (
+    <>
+      <Section.SelectItem
+        label={t('settings.voice.voice')}
+        description={
+          status.data === 'needs-service'
+            ? t(isCloud ? 'settings.voice.cloud.unavailable' : 'deepseek.setupRequired')
+            : unavailable
+              ? t(
+                  isCloud
+                    ? 'settings.voice.engine.unavailable'
+                    : 'settings.voice.speech.systemUnavailable',
+                )
+              : status.isError || voices.isError
+                ? t('settings.voice.loadVoicesFailed')
+                : invalid
+                  ? t('voice.error.invalidVoice')
+                  : undefined
+        }
+        disabled={status.isPending || voices.isLoading || unavailable}
+        onPress={() => {
+          if (status.isError) void status.refetch();
+          else if (voices.isError) void voices.refetch();
+          else setIsPickerOpen(true);
+        }}
+        testID="settings-voice-speech-voice"
+        value={options.find((option) => option.value === selected)?.label ?? selected}
+      />
+      <BottomSheet
+        onClose={closePicker}
+        open={isPickerOpen}
+        size="medium"
+        title={t('settings.voice.voice')}
+      >
+        <Picker.AudioOptions
+          options={options.map(({ value, label, description, language }) => {
+            const isPreviewing = activeVoice === value;
+            const name = description ? `${label}, ${description}` : label;
+            return {
+              id: value,
+              label,
+              description,
+              accessibilityLabel: name,
+              previewLabel: t(
+                isPreviewing
+                  ? 'settings.voice.preview.stopVoice'
+                  : 'settings.voice.preview.playVoice',
+                { name },
+              ),
+              isPreviewing,
+              selected: selected === value,
+              previewDisabled: !isPreviewing && status.data !== 'ready',
+              onPreview: () => void toggle(value, language),
+              previewTestID: `settings-voice-preview-${value || 'default'}`,
+              onSelect: () => {
+                closePicker();
+                if (selected !== value) change(value);
+              },
+            };
+          })}
+        />
+      </BottomSheet>
+    </>
+  );
+}

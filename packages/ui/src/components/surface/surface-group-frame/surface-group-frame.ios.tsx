@@ -2,8 +2,7 @@ import { GlassContainer } from 'expo-glass-effect';
 import { View } from 'react-native';
 import { withUniwind } from 'uniwind';
 
-import { supportsLiquidGlass } from '../../../materials/glass-capability';
-import { useLiveReducedTransparency } from '../../../transparency-preferences';
+import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
 import type { SurfaceGroupFrameProps } from './surface-group-frame.types';
 
 const StyledGlassContainer =
@@ -23,9 +22,9 @@ export function SurfaceGroupFrame({
   style,
   testID,
 }: SurfaceGroupFrameProps) {
-  const reducedTransparency = useLiveReducedTransparency();
+  const usesNativeLiquidGlass = useNativeLiquidGlass();
 
-  if (StyledGlassContainer && supportsLiquidGlass() && !reducedTransparency) {
+  if (StyledGlassContainer && usesNativeLiquidGlass) {
     return (
       <StyledGlassContainer
         className={className}

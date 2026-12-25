@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import { VoiceError, type VoiceErrorCode } from '@/shared/contracts/voice';
 
 const VOICE_ERROR_KEYS = {
@@ -18,15 +19,15 @@ const VOICE_ERROR_KEYS = {
   'audio-too-long': 'voice.error.audioTooLong',
   'file-too-large': 'voice.error.fileTooLarge',
   'file-unavailable': 'filePreview.unavailable',
-} satisfies Record<VoiceErrorCode, string>;
+} as const satisfies Record<VoiceErrorCode, string>;
 
 /** Labels come from closed codes; backend messages are diagnostics only. */
-export function voiceErrorLabelKey(error: unknown): string {
+export function voiceErrorLabelKey(error: unknown): TextKey {
   return voiceErrorCodeLabelKey(error instanceof VoiceError ? error.code : undefined);
 }
 
 /** Persisted tool outcomes carry a code, not an Error instance. */
-export function voiceErrorCodeLabelKey(code: unknown): string {
+export function voiceErrorCodeLabelKey(code: unknown): TextKey {
   return typeof code === 'string' && Object.hasOwn(VOICE_ERROR_KEYS, code)
     ? VOICE_ERROR_KEYS[code as VoiceErrorCode]
     : VOICE_ERROR_KEYS.failed;

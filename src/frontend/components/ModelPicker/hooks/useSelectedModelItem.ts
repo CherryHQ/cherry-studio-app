@@ -1,21 +1,15 @@
 import { useMemo } from 'react';
 
-import { useModels, useProviders } from '@/frontend/hooks/chat';
-import { useCloud } from '@/frontend/hooks/useCloud';
-import { CLOUD_PROVIDER_ID, cloudModelUnavailable } from '@/shared/contracts/cloud';
-import { isEnterpriseProfile } from '@/shared/data/activeProfile';
-import {
-  parseUniqueModelId,
-  type UniqueModelId,
-  UniqueModelIdSchema,
-} from '@/shared/data/types/model';
+import type { PaintingModelListItem } from '@/shared/data/api/schemas/models';
+import { type UniqueModelId, UniqueModelIdSchema } from '@/shared/data/types/model';
+import type { ModelSelectionPurpose } from '@/shared/utils/modelPurpose';
 
-import { getModelPickerModelItem, type ModelPickerModelItem } from '../utils/modelPickerData';
-import type { ModelTypeFilter } from '../utils/modelTypeFilter';
+import { getModelPickerModelItem } from '../utils/modelPickerData';
+import { useModelAvailability } from './useModelAvailability';
 
 type UseSelectedModelItemOptions = {
   modelId: UniqueModelId | string | null | undefined;
-  modelType?: ModelTypeFilter;
+  purpose: ModelSelectionPurpose;
   enabled?: boolean;
 };
 
@@ -25,86 +19,40 @@ type UseSelectedModelItemOptions = {
  */
 export function useSelectedModelItem({
   modelId,
-  modelType = 'all',
+  purpose,
   enabled = true,
-}: UseSelectedModelItemOptions): {
-  error: Error | undefined;
-  hasResolved: boolean;
-  isLoading: boolean;
-  item: ModelPickerModelItem | undefined;
-} {
-  const hasValidModelId =
-    typeof modelId === 'string' && UniqueModelIdSchema.safeParse(modelId).success;
-  const active = enabled && hasValidModelId;
-  const queryId = active ? (modelId as UniqueModelId) : undefined;
-  const isCloudModelCandidate = Boolean(
-    active && !isEnterpriseProfile() && queryId?.startsWith(`${CLOUD_PROVIDER_ID}::`),
-  );
-  const { state: cloud } = useCloud({ enabled: isCloudModelCandidate });
-  const {
-    isLoading: isModelsLoading,
-    models,
-    modelsQuery,
-  } = useModels(
-    {
-      enabled: true,
-      id: queryId,
-      isSystemSupported: true,
-    },
-    { enabled: active },
-  );
-  const {
-    isLoading: isProvidersLoading,
-    providers,
-    providersQuery,
-  } = useProviders({ enabled: true }, { enabled: active });
-  const error = modelsQuery.error ?? providersQuery.error;
-  const isCloudModelSelected = Boolean(
-    active &&
-    !isEnterpriseProfile() &&
-    queryId?.startsWith(`${CLOUD_PROVIDER_ID}::`) &&
-    providers.some((provider) => provider.id === CLOUD_PROVIDER_ID),
-  );
-  const cloudSettledError = cloud.guestCatalog === 'error' || cloud.phase === 'error';
-  const selectedCloudModelId =
-    isCloudModelSelected && queryId ? parseUniqueModelId(queryId).modelId : undefined;
-  const isSelectedCloudModelListed = Boolean(
-    selectedCloudModelId && !cloudModelUnavailable(cloud, selectedCloudModelId, 'agent'),
-  );
-  const hasProjectedSelectedCloudModel = Boolean(
-    queryId && models.some((model) => model.id === queryId),
-  );
-  const isCloudCatalogPending =
-    isCloudModelSelected &&
-    !cloudSettledError &&
-    (cloud.phase === 'loading' ||
-      (cloud.phase === 'signed_out' && cloud.guestCatalog !== 'ready') ||
-      (isSelectedCloudModelListed && !hasProjectedSelectedCloudModel));
-  const hasResolved =
-    (enabled && Boolean(modelId) && !hasValidModelId) ||
-    (active &&
-      !error &&
-      modelsQuery.data !== undefined &&
-      providersQuery.data !== undefined &&
-      !isCloudCatalogPending);
-  const isLoading =
-    active && (isModelsLoading || isProvidersLoading || (!error && isCloudCatalogPending));
-  const canResolveModel = active && (!isCloudModelSelected || isSelectedCloudModelListed);
+}: UseSelectedModelItemOptions) {
+  const requested = enabled && Boolean(modelId);
+  const id = requested ? UniqueModelIdSchema.safeParse(modelId).data : undefined;
+  const { error, hasLoadedCatalog, isLoading, selectableModels, models, providers, reason } =
+    useModelAvailability({
+      enabled: !!id,
+      id,
+      purpose,
+    });
+  const hasResolved = requested && (!id || hasLoadedCatalog);
   const item = useMemo(
     () =>
-      canResolveModel
-        ? getModelPickerModelItem(queryId ?? null, { modelType, models, providers })
+      id
+        ? getModelPickerModelItem(id, { purpose, models: selectableModels, providers })
         : undefined,
-    [canResolveModel, modelType, models, providers, queryId],
+    [id, purpose, selectableModels, providers],
   );
-
-  return useMemo(
-    () => ({
-      error,
-      hasResolved,
-      isLoading,
-      item,
-    }),
-    [error, hasResolved, isLoading, item],
-  );
+  return useMemo(() => {
+    const snapshot = { error, hasResolved, isLoading, item };
+    if (!requested) return { ...snapshot, status: 'idle' } as const;
+    if (error) return { ...snapshot, status: 'error', error } as const;
+    if (!hasResolved) return { ...snapshot, status: 'loading' } as const;
+    if (item) return { ...snapshot, status: 'available', item } as const;
+    if (reason) return { ...snapshot, status: 'unavailable', reason } as const;
+    const model: PaintingModelListItem | undefined = id
+      ? models.find((row) => row.id === id)
+      : undefined;
+    if (!model) return { ...snapshot, status: 'missing' } as const;
+    return {
+      ...snapshot,
+      status: 'unavailable',
+      reason: model.paintingIssue ?? 'not_selectable',
+    } as const;
+  }, [requested, error, hasResolved, isLoading, item, id, models, reason]);
 }

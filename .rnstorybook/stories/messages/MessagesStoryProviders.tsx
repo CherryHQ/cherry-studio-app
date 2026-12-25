@@ -10,7 +10,8 @@ import { DataApiProvider } from '@/frontend/data/DataApiProvider';
 import { PreferenceProvider } from '@/frontend/data/PreferenceProvider';
 import enUS from '@/frontend/i18n/locales/en-us.json';
 import type { Backend } from '@/shared/contracts';
-import type { ApiClient } from '@/shared/data/api/types';
+import type { ResponseForPath } from '@/shared/data/api/paths';
+import type { ApiClient, PathsForMethod } from '@/shared/data/api/types';
 import {
   getDefaultValue,
   type PreferenceClient,
@@ -73,15 +74,24 @@ void storyI18n.use(initReactI18next).init({
   resources: { 'en-US': { translation: enUS } },
 });
 
-const storyDataApi = {
-  get: async (path: string) => {
+async function unsupportedStoryWrite(): Promise<never> {
+  throw new Error('The message stories only support file reads');
+}
+
+const storyDataApi: ApiClient = {
+  delete: unsupportedStoryWrite,
+  patch: unsupportedStoryWrite,
+  post: unsupportedStoryWrite,
+  put: unsupportedStoryWrite,
+  async get<Path extends PathsForMethod<'GET'>>(path: Path, options?: { signal?: AbortSignal }) {
+    options?.signal?.throwIfAborted();
     const entry = storyFileEntries.get(path.replace('/files/entries/', ''));
     if (entry) {
-      return entry;
+      return entry as ResponseForPath<Path, 'GET'>;
     }
     throw new Error(`Story Data API received an unsupported GET: ${path}`);
   },
-} as ApiClient;
+};
 
 const storyBackend = {
   file: {

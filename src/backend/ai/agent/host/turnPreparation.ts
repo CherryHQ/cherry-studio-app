@@ -10,14 +10,15 @@
 
 import { BUILT_IN_SKILL_NAMES, type BuiltInSkillName } from '@cherrystudio/mobile-skills';
 
-import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
-import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import {
   estimateAutoTextTokens,
   hasEligibleAutoModelCandidate,
   mapReasoningEffortToAutoPreference,
-} from '@/backend/services/cloud/autoModelRouter';
-import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
+} from '@/backend/ai/agent/autoModel';
+import type { AutoModelRoutingInput } from '@/backend/ai/agent/autoModel';
+import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
+import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
+import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skills';
 import {
   AgentProtocolError,
   type AgentErrorView,
@@ -29,10 +30,9 @@ import {
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
-import type { AutoModelRoutingInput } from '@/shared/contracts/cloudAutoRouter';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/builtInTools/names';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
@@ -66,14 +66,14 @@ import type {
   StoredRuntimeTurnContext,
   SubagentStore,
 } from '../sessionStore/AgentSessionStore';
-import type { AskUserQuestion } from '../tools/askUserQuestionTool';
-import type { SystemCapabilitySource } from '../tools/builtInToolSource';
-import type { AgentRuntimeToolResolver } from '../tools/runtimeTools';
+import type { AgentRuntimeToolResolver } from '../tools';
+import type { AskUserQuestion } from '../tools/askUserQuestion';
 import {
   createSkillTools,
   createSkillManagementTools,
   createSkillCreationTool,
 } from '../tools/skill';
+import type { SystemCapabilitySource } from '../tools/source';
 import {
   createLoadWorkflowTool,
   getOpenUIWorkflow,
@@ -81,7 +81,7 @@ import {
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
   type PluginWorkflow,
-} from '../tools/workflowTool';
+} from '../tools/workflow';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
 import type { CloudAutoPolicyPort } from './agentHostTypes';
 import type { AgentImageGenerationPlan, AgentImageGenerationPort } from './agentImageGeneration';
@@ -111,7 +111,12 @@ import {
   resolveRuntimeContentAttachments,
 } from './turnAttachments';
 import type { RuntimeAttachmentContents } from './turnRuntimeInput';
-import { resolveTurnToolPolicy, resolveTurnWebTools, selectTurnTools } from './turnToolPolicy';
+import {
+  deferResourceTools,
+  resolveTurnToolPolicy,
+  resolveTurnWebTools,
+  selectTurnTools,
+} from './turnToolPolicy';
 
 const logger = loggerService.withContext('AgentTurnPreparation');
 
@@ -1263,6 +1268,20 @@ export async function prepareResolvedTurn(
     policy.canUseSubagents && dependencies.store.subagents?.list
       ? (await raceAbort(dependencies.store.subagents.list(parsed.sessionId), signal)).length > 0
       : false;
+  if (
+    !scope.delegated &&
+    !scope.readOnlyTools &&
+    policy.canUseStandardTools &&
+    !session.workspaceFolderId &&
+    !mergedAvailableFiles.size &&
+    !parsed.skillAction &&
+    !skills.selected.length &&
+    !skills.active?.size &&
+    !workflowInstructions.length &&
+    parsed.parts.every((part) => part.type === 'text')
+  ) {
+    tools = deferResourceTools(tools);
+  }
   // Prime explicitly requested deferred tools after every policy filter so priming never widens access.
   if (scope.primedTools?.length) {
     const primed = new Set(scope.primedTools);

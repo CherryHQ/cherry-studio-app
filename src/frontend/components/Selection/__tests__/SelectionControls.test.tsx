@@ -37,7 +37,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('../SelectionToolbar/SelectionToolbar', () => {
+jest.mock('../SelectionToolbar', () => {
   const { Pressable: MockPressable } = jest.requireActual('react-native');
 
   return {
@@ -65,9 +65,9 @@ function SelectionSourceRegistration() {
   const source = useMemo<SelectionSource>(
     () => ({
       copy: {
-        deleteFailed: 'delete.failed',
-        deleteMessage: 'delete.message',
-        deleteTitle: 'delete',
+        deleteFailed: 'library.selection.deleteFailed',
+        deleteMessage: 'library.selection.deleteMessage',
+        deleteTitle: 'library.selection.deleteTitle',
       },
       deleteSelected: (ids) => mockDeleteSelected(ids),
       getAllIds: () => ['topic-1', 'topic-2'],
@@ -147,7 +147,10 @@ describe('SelectionControls', () => {
       await deletion.promise.catch(() => undefined);
     });
 
-    expect(mockToastShow).toHaveBeenCalledWith({ label: 'delete.failed', variant: 'danger' });
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: 'library.selection.deleteFailed',
+      variant: 'danger',
+    });
     expect(currentState).toMatchObject({ isDeletionPending: false, isEditing: false });
     expect(currentPendingIds).toEqual(new Set());
   });

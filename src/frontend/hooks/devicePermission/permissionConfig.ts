@@ -1,3 +1,4 @@
+import type { TextKey } from '@/frontend/i18n';
 import {
   canRequestDevicePermission,
   type DevicePermission,
@@ -6,7 +7,7 @@ import {
   HEALTH_PERMISSION_SCOPES,
   type PermissionStatuses,
   summarizeDevicePermissions,
-} from '@/shared/contracts';
+} from '@/shared/contracts/permissions';
 
 export const permissionKinds = ['location', 'calendar', 'reminders', 'health', 'camera'] as const;
 export type PermissionKind = (typeof permissionKinds)[number];
@@ -76,7 +77,7 @@ export function getPermissionAction(
 export function getPermissionStatusKey(
   kind: PermissionKind,
   status: DevicePermissionStatus,
-): string {
+): TextKey {
   if (status.reason) return `settings.permissions.reason.${status.reason}`;
   if (kind === 'calendar' && status.state === 'limited')
     return 'settings.permissions.calendar.addOnly';

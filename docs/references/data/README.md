@@ -65,8 +65,8 @@ frontend and backend cache adapters stay with their respective data owners.
 
 `src/backend/data` is the mobile counterpart of Cherry Desktop's `src/main/data`:
 
-- `CacheService.ts` owns backend memory and loseable persisted cache state.
-- `PreferenceService.ts` owns cached access to SQLite-backed preferences.
+- [`CacheService`](../../../src/backend/data/cache/index.ts) owns backend memory and disposable persisted cache state.
+- [`PreferenceService`](../../../src/backend/data/preference/index.ts) owns cached access to SQLite-backed preferences.
 - `db` owns the connection, schemas, migrations, custom SQL, and seeders.
 - `services` owns entity persistence and data-specific transformations.
 - `fixtures` owns development data consumed by seeders and tests.
@@ -94,7 +94,7 @@ user-triggered deletion use the mobile `FileModule` through `BackendProvider`, w
 adaptation of Cherry Desktop's filesystem-backed File IPC boundary. [File Model](file-model.md) has
 the ownership and lifecycle rules those operations follow.
 
-`src/shared/contracts/backend.ts` aggregates workflow-only modules. Multi-step behavior belongs in
+`src/shared/contracts/index.ts` aggregates workflow-only modules. Multi-step behavior belongs in
 its owning backend domain, including:
 
 - the app-owned Mobile Agent Host under `src/backend/ai`;
@@ -110,8 +110,10 @@ clients may use their concrete SDK dependencies when those dependencies are part
 Painting and Provider Data API handlers call the desktop-aligned `PaintingService` and
 `ProviderService` directly; their workflow modules do not repeat CRUD. Model CRUD and the
 `models:resolve` endpoint remain Data API concerns. Provider model reconciliation is exposed only
-through `Backend.models.reconcile()`, which refreshes registry defaults before persistence. MCP mutations use the same module object through
-a private mutation interface so persistence changes still warm or invalidate runtime state.
+through `Backend.models.reconcile()`, which refreshes registry defaults before persistence. The MCP handlers and Agent tools use
+`createMcpServerMutations` from the MCP service. Version checks stay in the database transaction.
+After commit, the operation releases affected runtime connections and publishes changed resources.
+OAuth owns token exchange and reuses the same change publisher.
 
 ## Database
 
@@ -194,7 +196,7 @@ coordinator needed by Data API handlers.
 `PreferenceService` only through the `PreferenceClient` interface. The concrete graph and caches are
 never exposed to frontend code.
 
-Lifecycle-owned services are declared once in `src/backend/core/application/serviceRegistry.ts` and
+Lifecycle-owned services are declared once in `src/backend/core/application/serviceRegistry/index.ts` and
 instantiated per `ApplicationHost` generation; `MobileAgentHost` is among them, and
 `createBackend()` exposes the instances rather than constructing them. See
 [Lifecycle](../lifecycle/README.md).

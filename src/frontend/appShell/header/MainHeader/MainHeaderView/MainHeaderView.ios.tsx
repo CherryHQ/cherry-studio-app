@@ -3,9 +3,9 @@ import { Toolbar } from '@cherrystudio/ui/components';
 import { routeOptions, toolbarMetrics } from '@cherrystudio/ui/layout';
 import { Stack, useIsPreview } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useReportChatHeaderHeight } from '@/frontend/appShell/layout';
+import { useI18n } from '@/frontend/i18n';
 
 import { renderHeaderToolbarItem } from '../../components/HeaderAction';
 import { MainHeaderAgentLabel, MainHeaderAgentSwitch } from '../MainHeaderAgentLabel';
@@ -29,7 +29,7 @@ export function MainHeaderView({
   actions,
   selection,
 }: MainHeaderViewProps) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const isPreview = useIsPreview();
   const { leadingAction, rightActions } = useMainHeaderActions(onNewChat, actions);
   const [headerPressed, setHeaderPressed] = useState(false);

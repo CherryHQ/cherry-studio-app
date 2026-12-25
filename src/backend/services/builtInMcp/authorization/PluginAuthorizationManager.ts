@@ -1,11 +1,11 @@
-import { pluginAuthorizationService } from '@/backend/data/services/PluginAuthorizationService';
+import { pluginAuthorizationService } from '@/backend/data/services/pluginAuthorization';
 import type { TraceRecorder } from '@/backend/utils/diagnosticTrace';
 import { PluginError } from '@/shared/contracts/plugins';
 import type { PluginConnectionStatus } from '@/shared/data/types/plugin';
 
 import type { PluginDefinition } from '../pluginDefinition';
 import { recordPluginOperation, type PluginDiagnosticStage } from '../pluginDiagnostics';
-import { getPluginDefinition, requirePluginAuthMethod } from '../pluginRegistry';
+import { getPluginDefinition, requirePluginAuthMethod } from '../registry';
 import { createAuthorizationObserver } from './createAuthorizationObserver';
 import type { PluginAuthorizationStore, PluginAuthorizationRuntime } from './pluginAuthorization';
 import { PluginCredentialStore } from './PluginCredentialStore';

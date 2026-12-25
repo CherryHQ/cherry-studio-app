@@ -1,11 +1,11 @@
 import { haptics } from '@cherrystudio/ui/haptics';
 import { usePreventRemove } from 'expo-router';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { useProviderModelPull } from '@/frontend/data/providers/useProviderModelPull';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useI18n } from '@/frontend/i18n';
 
 import { useConfirmModelSyncRemoval } from '../../models/hooks/useConfirmModelSyncRemoval';
 import { useProviderModelPullSelection } from '../../models/hooks/useProviderModelPullSelection';
@@ -24,7 +24,7 @@ export function useProviderInlineModelSync({
   onExit: () => void;
   providerId: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const confirmRemoval = useConfirmModelSyncRemoval();
   const [isSyncMode, setIsSyncMode] = useState(initialOpen);
   const [hasClosedSync, setHasClosedSync] = useState(false);

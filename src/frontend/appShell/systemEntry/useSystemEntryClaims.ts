@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { AppState } from 'react-native';
 
-import type { PendingSystemShare, SystemEntryModule } from '@/shared/contracts';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
+import type { PendingSystemShare, SystemEntryModule } from '@/shared/contracts/systemEntry';
 
 type StartupShareCheck = 'checking' | 'clear' | 'excluded';
 
@@ -37,7 +37,7 @@ export function useSystemEntryClaims({
     if (!isReady) return;
 
     const claim = async () => {
-      if (AppState.currentState !== 'active') return;
+      if (getAppState() !== 'active') return;
       if (isClaiming.current) {
         isClaimRequested.current = true;
         return;
@@ -71,9 +71,7 @@ export function useSystemEntryClaims({
       setStartupShareCheck((previous) => (previous === 'excluded' ? previous : 'checking'));
       void claim();
     });
-    const foreground = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void claim();
-    });
+    const foreground = observeAppLifecycle({ onActive: () => void claim() });
     void claim();
 
     return () => {

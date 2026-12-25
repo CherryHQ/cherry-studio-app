@@ -11,7 +11,7 @@ import {
   localConversationFailure,
 } from '@/frontend/appShell/conversation';
 import { isVoiceOnlyAgentMessageParts, type AgentMessageView } from '@/shared/contracts/agent';
-import { isHealthToolRef } from '@/shared/data/types/builtInTool';
+import { isHealthToolRef } from '@/shared/data/builtInTools/catalog';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import { editableReplyParts } from '@/shared/utils/assistantReply';
 

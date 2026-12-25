@@ -77,7 +77,7 @@ describe('useSelectedModelItem', () => {
     mockProviders = [openaiProvider];
 
     const [first, second] = renderHookTwice(() =>
-      useSelectedModelItem({ modelId: 'openai::gpt-4o', modelType: 'all' }),
+      useSelectedModelItem({ purpose: 'chat', modelId: 'openai::gpt-4o' }),
     );
 
     expect(mockModelCalls[0]).toEqual({
@@ -88,6 +88,7 @@ describe('useSelectedModelItem', () => {
       query: { enabled: true },
       options: { enabled: true },
     });
+    expect(first?.status).toBe('available');
     expect(first?.hasResolved).toBe(true);
     expect(first?.item?.modelId).toBe('openai::gpt-4o');
     expect(second).toBe(first);
@@ -95,8 +96,9 @@ describe('useSelectedModelItem', () => {
 
   test('disables underlying queries when disabled or when modelId is missing', () => {
     const [whenDisabled] = renderHookTwice(() =>
-      useSelectedModelItem({ modelId: 'openai::gpt-4o', enabled: false }),
+      useSelectedModelItem({ purpose: 'chat', modelId: 'openai::gpt-4o', enabled: false }),
     );
+    expect(whenDisabled?.status).toBe('idle');
     expect(whenDisabled?.hasResolved).toBe(false);
     expect(whenDisabled?.item).toBeUndefined();
     expect(mockModelCalls[0]?.options).toEqual({ enabled: false });
@@ -104,13 +106,17 @@ describe('useSelectedModelItem', () => {
 
     mockModelCalls = [];
     mockProviderCalls = [];
-    const [whenNull] = renderHookTwice(() => useSelectedModelItem({ modelId: null }));
+    const [whenNull] = renderHookTwice(() =>
+      useSelectedModelItem({ purpose: 'chat', modelId: null }),
+    );
     expect(whenNull?.hasResolved).toBe(false);
     expect(mockModelCalls[0]?.options).toEqual({ enabled: false });
   });
 
   test('resolves an invalid non-empty modelId immediately without querying', () => {
-    const [result] = renderHookTwice(() => useSelectedModelItem({ modelId: 'not-a-unique-id' }));
+    const [result] = renderHookTwice(() =>
+      useSelectedModelItem({ purpose: 'chat', modelId: 'not-a-unique-id' }),
+    );
     expect(result?.hasResolved).toBe(true);
     expect(result?.item).toBeUndefined();
     expect(mockModelCalls[0]?.options).toEqual({ enabled: false });
@@ -132,20 +138,56 @@ describe('useSelectedModelItem', () => {
     };
 
     const [localResult] = renderHookTwice(() =>
-      useSelectedModelItem({ modelId: 'openai::gpt-4o' }),
+      useSelectedModelItem({ purpose: 'chat', modelId: 'openai::gpt-4o' }),
     );
+    expect(localResult?.status).toBe('missing');
     expect(localResult?.hasResolved).toBe(true);
 
     const [cloudResult] = renderHookTwice(() =>
-      useSelectedModelItem({ modelId: `${CLOUD_PROVIDER_ID}::guest-model` }),
+      useSelectedModelItem({ purpose: 'chat', modelId: `${CLOUD_PROVIDER_ID}::guest-model` }),
     );
+    expect(cloudResult?.status).toBe('loading');
     expect(cloudResult?.hasResolved).toBe(false);
 
     const [delistedCloudResult] = renderHookTwice(() =>
-      useSelectedModelItem({ modelId: `${CLOUD_PROVIDER_ID}::delisted-model` }),
+      useSelectedModelItem({ purpose: 'chat', modelId: `${CLOUD_PROVIDER_ID}::delisted-model` }),
     );
+    expect(delistedCloudResult?.status).toBe('unavailable');
     expect(delistedCloudResult?.hasResolved).toBe(true);
     expect(delistedCloudResult?.item).toBeUndefined();
+  });
+
+  test('resolves cloud entitlement for the requested purpose even with a cached row', () => {
+    const id = `${CLOUD_PROVIDER_ID}::guest`;
+    mockProviders = [cloudProvider];
+    mockModels = [
+      {
+        id,
+        modelId: 'guest',
+        providerId: CLOUD_PROVIDER_ID,
+        isEnabled: true,
+        capabilities: [],
+      } as unknown as Model,
+    ];
+    mockCloudState = {
+      ...signedOut,
+      guestCatalog: 'ready',
+      models: [
+        CloudModelSchema.parse({
+          id: 'guest',
+          available_features: ['agent'],
+          requires_login: false,
+          requires_plan: false,
+        }),
+      ],
+    };
+    const [agent] = renderHookTwice(() => useSelectedModelItem({ purpose: 'chat', modelId: id }));
+    const [translate] = renderHookTwice(() =>
+      useSelectedModelItem({ purpose: 'translate', modelId: id }),
+    );
+    expect(agent?.status).toBe('available');
+    expect(translate?.status).toBe('unavailable');
+    expect(translate?.item).toBeUndefined();
   });
 
   test('does not resolve a previously selected paid model from a stale enabled row', () => {
@@ -169,7 +211,8 @@ describe('useSelectedModelItem', () => {
       models: [CloudModelSchema.parse({ id: 'paid', available_features: ['chat'] })],
     };
 
-    const [result] = renderHookTwice(() => useSelectedModelItem({ modelId: id }));
+    const [result] = renderHookTwice(() => useSelectedModelItem({ purpose: 'chat', modelId: id }));
+    expect(result?.status).toBe('unavailable');
     expect(result?.hasResolved).toBe(true);
     expect(result?.item).toBeUndefined();
   });

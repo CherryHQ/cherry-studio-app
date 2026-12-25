@@ -1,24 +1,23 @@
-import type { TFunction } from 'i18next';
-
 import { formatStorageSize } from '@/frontend/appShell/backup';
+import type { Translate, LocaleFormat } from '@/frontend/i18n';
 
 const KIBIBYTE = 1024;
 const MEBIBYTE = KIBIBYTE * 1024;
 const GIBIBYTE = MEBIBYTE * 1024;
 
 /** Formats byte counts using localized B / KB / MB / GB units, reporting `0 B` for empty or invalid values. */
-export function formatLocalStorageSize(bytes: number, t: TFunction, language: string): string {
+export function formatLocalStorageSize(bytes: number, t: Translate, format: LocaleFormat): string {
   const safeBytes = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
 
   if (safeBytes < KIBIBYTE) {
     return t('settings.data.localStorage.sizeBytes', {
-      size: Math.round(safeBytes).toLocaleString(language),
+      size: format.number(Math.round(safeBytes)),
     });
   }
 
-  if (safeBytes < GIBIBYTE) return formatStorageSize(safeBytes, t, language);
+  if (safeBytes < GIBIBYTE) return formatStorageSize(safeBytes, t, format);
 
   return t('settings.data.localStorage.sizeGb', {
-    size: (safeBytes / GIBIBYTE).toLocaleString(language, { maximumFractionDigits: 2 }),
+    size: format.number(safeBytes / GIBIBYTE, { maximumFractionDigits: 2 }),
   });
 }

@@ -249,25 +249,22 @@ test('retains useful error facts without free text, credentials, payloads or sta
 });
 
 test.each([
-  ['DeepSeek import failed', { phase: 'link', code: 'share-link' }],
-  ['DeepSeek import failed', { phase: 'download', code: 'download', statusCode: 403 }],
-  [
-    'DeepSeek import failed',
-    { phase: 'archive', code: 'invalid', reasonCode: 'missing-directory' },
-  ],
-  ['DeepSeek import skipped archive entries', { phase: 'archive', skippedEntries: 2 }],
-  [
-    'DeepSeek import completed with skips',
-    { importedConversations: 9, skippedConversations: 1, missingAttachments: 3 },
-  ],
-])('exports the fixed %s summary without the link, filename or chat content', (message, facts) => {
-  const raw = createLogRecord('warn', message, 'DeepseekImport', {}, [
+  ['info', 'completed'],
+  ['info', 'cancelled'],
+  ['warn', 'failed'],
+] as const)('exports only the %s import summary for %s', (level, outcome) => {
+  const facts = { operation: 'claude', outcome, durationMs: 1234 };
+  const raw = createLogRecord(level, 'Conversation import', 'ConversationImport', {}, [
     { ...facts, url: 'private-signed-link', filename: 'private.zip', body: 'private chat' },
   ]);
   const persisted = projectDiagnosticLog(raw);
   const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
-  expect(exported).toMatchObject({ module: 'DeepseekImport', message });
-  expect(exported?.facts).toMatchObject(facts);
+  expect(exported).toMatchObject({
+    module: 'ConversationImport',
+    message: 'Conversation import',
+    level,
+  });
+  expect(exported?.facts).toEqual(facts);
   expect(JSON.stringify(exported)).not.toContain('private');
 });
 
@@ -905,6 +902,50 @@ test('retains Alipay checkout diagnostic facts through persistence and export wh
   );
 });
 
+test('retains WeChat Pay checkout diagnostic facts through persistence and export while dropping payment secrets', () => {
+  const persisted = projectDiagnosticLog(
+    createLogRecord('warn', 'WeChat Pay checkout failed', 'WechatCheckout', {}, [
+      {
+        serviceName: 'WechatCheckout',
+        operation: 'wechat.launch',
+        phase: 'invoke_sdk',
+        reasonCode: 'sdk_failed',
+        code: 'WECHAT_LAUNCH_FAILED',
+        outcome: 'err_neg_1',
+        status: 200,
+        requestId: 'req-wechat-1',
+        app_pay: { prepayid: 'secret-prepay', sign: 'secret-sign' },
+        app_entrust: {
+          pre_entrustweb_id: 'secret-entrust-id',
+          miniprogram_path: 'pages/index/index?pre_entrustweb_id=secret-entrust-id',
+        },
+        prepayid: 'secret-prepay',
+        pre_entrustweb_id: 'secret-entrust-id',
+        miniprogram_path: 'pages/index/index?secret=1',
+        sign: 'secret-sign',
+        id: 'secret-wechat-purchase',
+      },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    serviceName: 'WechatCheckout',
+    operation: 'wechat.launch',
+    phase: 'invoke_sdk',
+    reasonCode: 'sdk_failed',
+    code: 'WECHAT_LAUNCH_FAILED',
+    'error.code': 'WECHAT_LAUNCH_FAILED',
+    outcome: 'err_neg_1',
+    status: 200,
+    'http.status_code': 200,
+    requestId: 'req-wechat-1',
+  });
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toEqual(persisted);
+  expect(JSON.stringify(exported)).not.toMatch(
+    /secret-prepay|secret-entrust-id|secret-sign|secret-wechat-purchase|app_pay|app_entrust|prepayid|pre_entrustweb_id|miniprogram_path|"id"/,
+  );
+});
+
 test.each([
   ['APK installation package validation failed', 'apk.install', 'incompatiblePackage'],
   ['APK update transfer failed', 'apk.download', 'verification'],
@@ -1021,7 +1062,7 @@ test.each([
   'rate-limited',
 ] as const)('persists and re-exports DeepSeek import reasonCode %s', (reasonCode) => {
   const persisted = projectDiagnosticLog(
-    createLogRecord('warn', 'DeepSeek import failed', 'DeepseekImport', {}, [
+    createLogRecord('warn', 'DeepSeek import failed', 'DeepSeekImport', {}, [
       { phase: 'conversation', code: 'invalid', reasonCode, skippedConversations: 2 },
     ]),
   );
@@ -1066,4 +1107,132 @@ test('retains model limit provenance and output budget diagnostics through sanit
       attributes: invalidAttributes,
     })?.attributes,
   ).toEqual({});
+});
+
+test('retains JobRuntime failure messages and operation metadata without private fields', () => {
+  const error = Object.assign(new Error('private SQL text'), { code: 'ERR_INTERNAL_SQLITE_ERROR' });
+  const raw = createLogRecord('error', 'pump loop failed', 'JobRuntime', {}, [
+    { error, operation: 'job.pump', prompt: 'private prompt' },
+  ]);
+  const projected = projectDiagnosticLog({ ...raw, environment: { profileId: 'local' } });
+  const exported = projectDiagnosticLine(
+    { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(projected)) },
+    'logs',
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
+  );
+  if (!exported || exported === 'malformed') throw new Error('Expected JobRuntime log metadata');
+  const roundTripped = JSON.parse(new TextDecoder().decode(exported.data));
+  expect(roundTripped).toMatchObject({
+    level: 'error',
+    module: 'JobRuntime',
+    message: 'pump loop failed',
+    facts: {
+      operation: 'job.pump',
+      'error.type': 'Error',
+      'error.code': 'ERR_INTERNAL_SQLITE_ERROR',
+    },
+  });
+  expect(JSON.stringify(roundTripped)).not.toMatch(/private|SQL text/);
+  expect(projectDiagnosticLog({ ...raw, level: 'info' })).toBeUndefined();
+});
+
+test('retains iOS continued processing and Live Activity lifecycle metadata without private fields', () => {
+  const continuedRaw = createLogRecord(
+    'info',
+    'Continued processing state changed',
+    'IosBackgroundExecution',
+    {},
+    [
+      {
+        operation: 'background.continued_processing',
+        outcome: 'active',
+        deepLinkUrl: 'cherrystudio://private-session',
+        title: 'private chat title',
+      },
+    ],
+  );
+  const continued = projectDiagnosticLog(continuedRaw);
+  expect(continued).toMatchObject({
+    level: 'info',
+    module: 'IosBackgroundExecution',
+    message: 'Continued processing state changed',
+    facts: {
+      operation: 'background.continued_processing',
+      outcome: 'active',
+    },
+  });
+  expect(JSON.stringify(continued)).not.toMatch(/private|cherrystudio/);
+
+  const expired = projectDiagnosticLog(
+    createLogRecord('info', 'Continued processing expired', 'IosBackgroundExecution', {}, [
+      {
+        operation: 'background.continued_processing',
+        reasonCode: 'continued-processing-expired',
+      },
+    ]),
+  );
+  expect(expired).toMatchObject({
+    level: 'info',
+    module: 'IosBackgroundExecution',
+    message: 'Continued processing expired',
+    facts: {
+      operation: 'background.continued_processing',
+      reasonCode: 'continued-processing-expired',
+    },
+  });
+
+  const liveActivityRaw = createLogRecord(
+    'info',
+    'Live Activity lifecycle',
+    'LiveActivityPresenter',
+    {},
+    [
+      {
+        operation: 'background.live_activity.end',
+        outcome: 'deferred',
+        phase: 'failed',
+        deepLinkUrl: 'cherrystudio://private-session',
+      },
+    ],
+  );
+  const persisted = projectDiagnosticLog({
+    ...liveActivityRaw,
+    environment: { profileId: 'local' },
+  });
+  const exported = projectDiagnosticLine(
+    { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(persisted)) },
+    'logs',
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
+  );
+  if (!exported || exported === 'malformed') throw new Error('Expected Live Activity metadata');
+  const liveActivity = JSON.parse(new TextDecoder().decode(exported.data));
+  expect(liveActivity).toMatchObject({
+    level: 'info',
+    module: 'LiveActivityPresenter',
+    message: 'Live Activity lifecycle',
+    facts: {
+      operation: 'background.live_activity.end',
+      outcome: 'deferred',
+      phase: 'failed',
+    },
+  });
+  expect(JSON.stringify(liveActivity)).not.toMatch(/private|cherrystudio/);
+  expect(projectDiagnosticLog({ ...liveActivityRaw, module: 'UnlistedModule' })).toBeUndefined();
+
+  for (const [level, module, message] of [
+    ['warn', 'BackgroundActivity', 'Background activity failed to start'],
+    ['warn', 'BackgroundActivity', 'Background activity cleanup failed'],
+    ['error', 'IosBackgroundExecution', 'Background execution cleanup failed'],
+  ] as const) {
+    const projected = projectDiagnosticLog(
+      createLogRecord(level, message, module, {}, [new Error('private native error')]),
+    );
+    expect(projected).toMatchObject({
+      level,
+      module,
+      message,
+      facts: { 'error.type': 'Error' },
+    });
+    expect(JSON.stringify(projected)).not.toMatch(/private native error/);
+  }
 });

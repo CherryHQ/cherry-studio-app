@@ -11,7 +11,7 @@ import {
 import { randomUUID } from 'expo-crypto';
 import * as z from 'zod';
 
-import type { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
+import type { RemoteAgentCommandJournal } from '@/backend/data/services/remoteAgentCommandJournal';
 import { JsonValueSchema } from '@/shared/contracts/agent';
 import type { InteractionResponse } from '@/shared/contracts/interaction';
 import type {

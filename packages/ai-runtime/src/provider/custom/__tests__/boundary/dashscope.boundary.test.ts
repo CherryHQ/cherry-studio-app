@@ -2,11 +2,8 @@ import type { ImageGenerationMode } from '@cherrystudio/universal/data/types/mod
 import { describe, expect, it, vi } from 'vitest';
 import * as z from 'zod';
 
-import {
-  buildDashScopeTransport,
-  createDashScopeProvider,
-} from '../../dashscope/dashscopeProvider';
-import { createDashScopeTransport } from '../../dashscope/dashscopeTransport';
+import { buildDashScopeTransport, createDashScopeProvider } from '../../dashscope';
+import { createDashScopeTransport } from '../../dashscope/transport';
 import type { ImageGenerationSubmitInput } from '../../imageGenerationModel';
 import { captureImageRequest } from './captureRequest';
 

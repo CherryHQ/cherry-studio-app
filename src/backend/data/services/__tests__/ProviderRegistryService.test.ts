@@ -5,7 +5,7 @@ import {
   REASONING_FORMAT_PROFILES,
 } from '@cherrystudio/provider-registry';
 
-import { MobileRegistryLoader } from '@/backend/data/services/MobileRegistryLoader';
+import { MobileRegistryLoader } from '@/backend/data/services/mobileRegistryLoader';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 
 import {
@@ -15,7 +15,7 @@ import {
   projectRuntimeReasoning,
   providerRegistryService,
   resolveReasoningProfileFromRegistry,
-} from '../ProviderRegistryService';
+} from '../providerRegistry';
 
 beforeEach(installProviderRegistryTestSnapshot);
 

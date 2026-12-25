@@ -6,12 +6,12 @@ import {
   SSH_PROFILE_BACKUP_PATH,
   SSH_PROFILE_SNAPSHOT_MAX_BYTES,
   sshProfileService,
-} from '@/backend/data/services/SshProfileService';
+} from '@/backend/data/services/sshProfile';
 import {
   BACKUP_FLAT_RESOURCE_DIRECTORIES,
   BACKUP_SCANNED_FLAT_PREFIXES,
   DURABLE_STORAGE_RESOURCES,
-} from '@/backend/data/storage/storageResources';
+} from '@/backend/data/storage/manifest';
 import { BackupError } from '@/shared/contracts/backup';
 import { AGENT_MANAGED_AVATAR_CODECS } from '@/shared/data/types/agentAvatar';
 import { FileEntryIdSchema, filenameExtension } from '@/shared/data/types/file';
@@ -71,7 +71,7 @@ function packagePath(app: BackupInstallation) {
 
 async function validatePackage(app: BackupInstallation, file: File, signal?: AbortSignal) {
   if (file.size !== app.packageSizeBytes) throw new BackupError('invalid');
-  const { inspectMiniAppFileUri, miniAppContentHash } = await import('@/backend/services/miniApp');
+  const { inspectMiniAppFileUri, miniAppContentHash } = await import('@/backend/services/miniApps');
   try {
     const archive = await inspectMiniAppFileUri(file.uri, signal);
     if (

@@ -1,7 +1,12 @@
 import { Platform, TextInput, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { SearchField } from '../search-field';
+import { SearchField } from '..';
+
+jest.mock('uniwind', () => ({
+  ...jest.requireActual('uniwind'),
+  useCSSVariable: (names: string[]) => names,
+}));
 
 function MockIcon() {
   return <View testID="custom-leading-icon" />;
@@ -13,6 +18,7 @@ describe('SearchField', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    jest.restoreAllMocks();
   });
 
   function findGroup(tree: ReactTestRenderer) {
@@ -92,6 +98,33 @@ describe('SearchField', () => {
     act(() => focusPressable.props.onPress());
     expect(focusSpy).toHaveBeenCalledTimes(1);
   });
+
+  test.each([
+    ['android', '--color-selection-highlight'],
+    ['ios', '--color-muted-foreground'],
+    ['web', '--color-secondary'],
+  ] as const)(
+    'uses the shared %s selection colors without changing the cursor or handles',
+    (platform, selectionColor) => {
+      jest.replaceProperty(Platform, 'OS', platform);
+      act(() => {
+        renderer = create(
+          <SearchField
+            accessibilityLabel="Search"
+            clearAccessibilityLabel="Clear"
+            onChangeText={jest.fn()}
+            value="Cherry"
+          />,
+        );
+      });
+      expect(renderer!.root.findByType(TextInput).props).toMatchObject({
+        cursorColor: '--color-muted-foreground',
+        placeholderTextColor: '--color-muted-foreground',
+        selectionColor,
+        selectionHandleColor: '--color-muted-foreground',
+      });
+    },
+  );
 
   test('renders subtle variant as a 44pt capsule with focus indicator', () => {
     act(() => {

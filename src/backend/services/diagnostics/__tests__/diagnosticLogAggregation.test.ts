@@ -99,23 +99,29 @@ test('writes every fatal exception immediately', () => {
   expect(jest.getTimerCount()).toBe(0);
 });
 
-test('keeps every startup attempt and duration instead of collapsing repeated stages', () => {
-  const write = jest.fn();
-  const record = createDiagnosticLogAggregator(write);
-  for (const durationMs of [10, 20]) {
-    record(
-      projectDiagnosticLog({
-        capture: 'metadata',
-        timestamp: new Date(1000 + durationMs).toISOString(),
-        level: 'info',
-        module: 'Startup',
-        message: 'Startup stage',
-        facts: { operation: 'startup.host', outcome: 'completed', durationMs },
-      })!,
-    );
-  }
-  record.flush();
-  expect(write.mock.calls.map(([entry]) => entry.facts.durationMs)).toEqual([10, 20]);
-  expect(write.mock.calls.every(([entry]) => entry.repetition === undefined)).toBe(true);
-  expect(jest.getTimerCount()).toBe(0);
-});
+test.each([
+  ['info', 'Startup', 'Startup stage', 'startup.host', 'completed'],
+  ['warn', 'ConversationImport', 'Conversation import', 'chatgpt', 'failed'],
+] as const)(
+  'keeps each %s attempt and duration for %s',
+  (level, module, message, operation, outcome) => {
+    const write = jest.fn();
+    const record = createDiagnosticLogAggregator(write);
+    for (const durationMs of [10, 20]) {
+      record(
+        projectDiagnosticLog({
+          capture: 'metadata',
+          timestamp: new Date(1000 + durationMs).toISOString(),
+          level,
+          module,
+          message,
+          facts: { operation, outcome, durationMs },
+        })!,
+      );
+    }
+    record.flush();
+    expect(write.mock.calls.map(([entry]) => entry.facts.durationMs)).toEqual([10, 20]);
+    expect(write.mock.calls.every(([entry]) => entry.repetition === undefined)).toBe(true);
+    expect(jest.getTimerCount()).toBe(0);
+  },
+);

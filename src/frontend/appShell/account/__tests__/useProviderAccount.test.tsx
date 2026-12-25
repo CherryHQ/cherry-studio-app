@@ -11,7 +11,7 @@ import {
   type ProviderAccountStatus,
   type ProviderSignInEvent,
   type ProviderSignInInteraction,
-} from '@/shared/contracts';
+} from '@/shared/contracts/providerAccounts';
 
 import { useProviderAccount } from '../useProviderAccount';
 
@@ -78,12 +78,17 @@ describe('provider account interactions', () => {
   let interaction: ProviderSignInInteraction;
   let finishSignIn: (() => void) | undefined;
   let pendingLogin: Promise<void> | undefined;
-  const onKeysChanged = jest.fn(async () => {});
+  const onSignedIn = jest.fn();
   const onBusyChange = jest.fn();
   const clipboard = jest.mocked(setStringAsync);
 
   function AccountProbe() {
-    account = useProviderAccount('copilot', onKeysChanged, onBusyChange, true);
+    account = useProviderAccount({
+      providerId: 'copilot',
+      onSignedIn,
+      onBusyChange,
+      interactive: true,
+    });
     return null;
   }
 
@@ -205,6 +210,45 @@ describe('provider account interactions', () => {
     });
     expect(account.status.data?.signedIn).toBe(false);
     expect(account.error).toBeNull();
+  });
+
+  it('notifies the initiating editor only after confirming sign-in', async () => {
+    await startLogin();
+    const confirmed = { ...signedOut, signedIn: true, updatedAt: 200 };
+    mockAccounts.getStatus.mockResolvedValue(confirmed);
+    await act(async () => {
+      finishSignIn?.();
+      await pendingLogin;
+    });
+    expect(onSignedIn).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(queryKeys.providers.account('copilot'))).toEqual(confirmed);
+  });
+
+  it('does not complete sign-in if the stored account is signed out after authorization', async () => {
+    await startLogin();
+    await act(async () => {
+      finishSignIn?.();
+      await pendingLogin;
+    });
+    expect(onSignedIn).not.toHaveBeenCalled();
+  });
+
+  it('synchronizes the account after logout finishes offscreen without calling the old editor', async () => {
+    const logout = Promise.withResolvers<void>();
+    const key = queryKeys.providers.account('copilot');
+    mockAccounts.logout.mockReturnValueOnce(logout.promise);
+    let pending!: Promise<void>;
+    await act(async () => {
+      queryClient.setQueryData(key, { ...signedOut, signedIn: true });
+      pending = account.logout();
+    });
+    expect(mockAccounts.logout).toHaveBeenCalled();
+    act(() => renderer.unmount());
+    logout.resolve();
+    await pending;
+    expect(queryClient.getQueryData(key)).toEqual(signedOut);
+    expect(onSignedIn).not.toHaveBeenCalled();
+    expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
   });
 
   it('does not start a focus refresh while logout is clearing the account', async () => {

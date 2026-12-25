@@ -16,12 +16,12 @@ import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-s
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { File } from 'expo-file-system';
 
-import { application } from '@/backend/core/application/Application';
-import { getMobileRegistryLoader } from '@/backend/data/services/MobileRegistryLoader';
+import { application } from '@/backend/core/application';
+import { getMobileRegistryLoader } from '@/backend/data/services/mobileRegistryLoader';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { buildRuntimeEndpointConfigs } from '@/backend/data/services/providerRegistryProjection';
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { fileContent } from '@/backend/services/file/fileContent';
+import { fileContent } from '@/backend/services/file';
 import { createTranslationModule } from '@/backend/services/translation';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';

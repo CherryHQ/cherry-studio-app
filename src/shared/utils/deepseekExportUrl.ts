@@ -1,4 +1,4 @@
-import { DeepseekImportError } from '@/shared/contracts/deepseekImport';
+import { ConversationImportError } from '@/shared/contracts/conversationImport';
 
 const URL_TOKEN_RE = /https?:\/\/[^\s<>'"`（）【】《》「」『』，。；！？、]+/i;
 const TRAILING_PUNCTUATION_RE = /[.,;!?）)】》」』"'<>]+$/;
@@ -70,10 +70,10 @@ export function parseDeepseekExportUrl(input: string, now = Date.now()): string 
   try {
     url = new URL(original);
   } catch {
-    throw new DeepseekImportError('invalid-link');
+    throw new ConversationImportError('invalid-link');
   }
   if (url.protocol !== 'https:' || url.username || url.password || !url.hostname)
-    throw new DeepseekImportError('invalid-link');
+    throw new ConversationImportError('invalid-link');
   if (/^chat\.deepseek\.com\.?$/i.test(url.hostname)) {
     if (
       url.pathname === '/share' ||
@@ -81,14 +81,15 @@ export function parseDeepseekExportUrl(input: string, now = Date.now()): string 
       url.pathname === '/a/chat' ||
       url.pathname.startsWith('/a/chat/')
     )
-      throw new DeepseekImportError('share-link');
-    if (url.pathname === '' || url.pathname === '/') throw new DeepseekImportError('invalid-link');
+      throw new ConversationImportError('share-link');
+    if (url.pathname === '' || url.pathname === '/')
+      throw new ConversationImportError('invalid-link');
   }
   // Signed object-storage links carry their expiry in SigV2 `Expires` or SigV4 `X-Amz-*` params.
   const expires = url.searchParams.get('Expires');
   if (expires && /^\d{1,12}$/.test(expires) && Number(expires) * 1000 <= now)
-    throw new DeepseekImportError('expired-link');
-  if (isSigV4Expired(url, now)) throw new DeepseekImportError('expired-link');
+    throw new ConversationImportError('expired-link');
+  if (isSigV4Expired(url, now)) throw new ConversationImportError('expired-link');
   // Do not reserialize a signed query: keep its original ordering and percent encoding.
   return original;
 }

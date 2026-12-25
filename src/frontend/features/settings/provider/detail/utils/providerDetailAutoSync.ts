@@ -1,44 +1,14 @@
 import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 
+import { isVertexAuthConfigured } from '@/frontend/components/ProviderConfiguration/validation';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
-import { ModelPullError, ProviderSetupError } from '@/shared/contracts';
-import type { Model } from '@/shared/data/types/model';
-import { isTextGenerationModel } from '@/shared/utils/modelPurpose';
-
-import { isVertexAuthConfigured } from '../../components/ProviderConfiguration/utils/providerVertexAuth';
+import { ModelPullError } from '@/shared/contracts/models';
+import { ProviderSetupError } from '@/shared/contracts/providers';
 
 /** Cooldown for passive background model-list checks per provider (bypassed on credential change). */
 export const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 
-/** Small/medium provider catalogs auto-add all returned models; huge catalogs cap to a curated batch. */
-export const AUTO_ADD_FULL_THRESHOLD = 25;
-export const AUTO_ADD_CURATED_LIMIT = 20;
-
 export type AutoSyncErrorClassification = 'authentication' | 'configuration' | 'quiet';
-
-/**
- * Selects which newly discovered remote models to auto-add on first-time provider setup.
- * Small/medium catalogs (<= 25) add everything so the user can chat immediately; huge aggregator
- * catalogs prefer text/chat models and cap to a curated first batch.
- */
-export function selectInitialModelsToAutoAdd(added: readonly Model[]): Model[] {
-  if (added.length === 0) return [];
-  if (added.length <= AUTO_ADD_FULL_THRESHOLD) {
-    return [...added];
-  }
-
-  const chatModels: Model[] = [];
-  const otherModels: Model[] = [];
-  for (const model of added) {
-    if (isTextGenerationModel(model)) {
-      chatModels.push(model);
-    } else {
-      otherModels.push(model);
-    }
-  }
-
-  return [...chatModels, ...otherModels].slice(0, AUTO_ADD_CURATED_LIMIT);
-}
 
 /**
  * Classifies errors from background `models.pull`:

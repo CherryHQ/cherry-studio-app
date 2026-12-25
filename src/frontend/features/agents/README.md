@@ -6,9 +6,9 @@ surfaces.
 
 ## Public Interface
 
-- `AgentListScreen` is the root page. `edit/AgentEditScreen` adapts existing edits and template
+- `AgentListScreen` is the root page. [`edit`](./edit/index.tsx) adapts existing edits and template
   creation to `AgentEditor`, and routes blank creation (`/agents/new`) through
-  `create/AgentCreateScreen` (the animated auto-create wizard with a header Manual fallback into
+  [`create`](./create/index.tsx) (the animated auto-create wizard with a header Manual fallback into
   `AgentEditor`). The chat header uses its sheet presentation.
 - When an authenticated enterprise Team context is available, `AgentListScreen` exposes a Team
   Agents pill tab alongside My Agents; selecting a Team Agent opens `/team` for that Agent.
@@ -66,7 +66,7 @@ surfaces.
 
 ## Organization
 
-- `edit/AgentEditScreen.tsx` parses route parameters and resolves template content before mounting
+- [`edit/index.tsx`](./edit/index.tsx) parses route parameters and resolves template content before mounting
   the shared editor. Once selected, template content and source language belong to the draft;
   background refreshes or removals cannot replace user edits. First-use failures offer Retry
   before the form opens.

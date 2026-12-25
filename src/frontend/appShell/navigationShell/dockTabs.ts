@@ -2,6 +2,7 @@ import {
   isMiniAppDockTabId,
   MAX_NAVIGATION_PINNED_TABS,
   normalizeNavigationPinnedTabs as normalizePinnedTabs,
+  parseMiniAppDockTabId,
   toMiniAppDockTabId,
   type NavigationDockPinId,
   type NavigationPinTabId,
@@ -9,31 +10,27 @@ import {
 
 import {
   CHAT_ROOT_ROUTE_NAMES,
-  getNavHref,
-  getNavStackRoute,
-  getNavTitleKey,
   type MoreModuleId,
+  MORE_MODULE_IDS,
+  WIDE_RAIL_DESTINATIONS,
   NAV_DESTINATION_IDS,
   NAV_ROUTE_MANIFEST,
   type NavDestinationId,
   type NavRouteSpec,
   type NavTabId,
-  parsePinnedMiniAppPathname,
   type StaticNavDestinationId,
-} from './navRouteManifest';
+} from './manifest';
 
 export {
   CHAT_ROOT_ROUTE_NAMES,
-  getNavHref,
-  getNavStackRoute,
-  getNavTitleKey,
+  MORE_MODULE_IDS,
+  WIDE_RAIL_DESTINATIONS,
   NAV_DESTINATION_IDS,
   NAV_ROUTE_MANIFEST,
   type MoreModuleId,
   type NavDestinationId,
   type NavRouteSpec,
   type NavTabId,
-  parsePinnedMiniAppPathname,
   type StaticNavDestinationId,
 };
 
@@ -57,21 +54,35 @@ export const MAX_MIDDLE_TABS = MAX_NAVIGATION_PINNED_TABS;
 export const MAX_DOCK_TABS = MAX_MIDDLE_TABS + 2;
 export { normalizePinnedTabs };
 
-export const MORE_MODULE_IDS: readonly MoreModuleId[] = [
-  'marketplace',
-  'miniApps',
-  'drawings',
-  'files',
-  'plugins',
-  'builtinTools',
-  'devices',
-] as const;
+const MINI_APP_PINNED_PATH_PREFIX = '/mini-apps/pinned/';
 
-export const WIDE_RAIL_DESTINATIONS: readonly ('chat' | NavigationPinTabId)[] = [
-  'chat',
-  'agents',
-  ...MORE_MODULE_IDS,
-] as const;
+export function parsePinnedMiniAppPathname(pathname: string): string | null {
+  if (!pathname.startsWith(MINI_APP_PINNED_PATH_PREFIX)) return null;
+  const segment = pathname.slice(MINI_APP_PINNED_PATH_PREFIX.length);
+  if (!segment || segment.includes('/')) return null;
+  try {
+    const decoded = decodeURIComponent(segment);
+    return parseMiniAppDockTabId(toMiniAppDockTabId(decoded));
+  } catch {
+    return null;
+  }
+}
+
+export function getNavHref(id: NavDestinationId): string {
+  const appId = parseMiniAppDockTabId(id);
+  if (appId) return `${MINI_APP_PINNED_PATH_PREFIX}${encodeURIComponent(appId)}`;
+  return NAV_ROUTE_MANIFEST[id as StaticNavDestinationId].href;
+}
+
+export function getNavTitleKey(id: NavDestinationId) {
+  if (parseMiniAppDockTabId(id)) return NAV_ROUTE_MANIFEST.miniApps.titleKey;
+  return NAV_ROUTE_MANIFEST[id as StaticNavDestinationId].titleKey;
+}
+
+export function getNavStackRoute(id: NavDestinationId): string {
+  if (parseMiniAppDockTabId(id)) return NAV_ROUTE_MANIFEST.miniApps.stackRoute;
+  return NAV_ROUTE_MANIFEST[id as StaticNavDestinationId].stackRoute;
+}
 
 const REQUIRED_MIDDLE_TABS = new Set<NavigationDockPinId>(['agents']);
 

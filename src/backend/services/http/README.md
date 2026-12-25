@@ -189,7 +189,7 @@ The [Oxlint configuration](../../../../oxlint.config.mts) grants Expo fetch acce
 | [AiService](../../ai/AiService.ts) | Supplies native fetch for SDK image requests with local input images |
 | [CloudRuntime](../cloud/CloudRuntime.ts) | Signs inference bytes and links account cancellation to body completion. Account and catalog reads use the shared client. |
 | [MCP protocol](../../ai/mcp/mcpProtocolClient.ts) and [official plugin client](../builtInMcp/transport/createOfficialMcpClient.ts) | The protocol SDK consumes Streamable HTTP responses |
-| [MCP authorization](../mcp/McpOAuthRuntime.ts) | Inspects challenge headers and cancels the potentially open event stream. OAuth metadata and token calls use the bridge. |
+| [MCP authorization](../mcp/index.ts) | Inspects challenge headers and cancels the potentially open event stream. OAuth metadata and token calls use the bridge. |
 | [Team Agent](../enterprise/teamAgent/createEnterpriseTeamAdapter.ts) | Reads server-sent events incrementally |
 | [Document export](../documentExport/resolveDocumentAssets.ts) | Reads remote image chunks under the export byte limit and cancels the reader |
 | [Cloud voice adapters](../voice/cloudVoiceAdapters.ts) | Injects native fetch into `@cherrystudio/voice-runtime` adapters for streaming TTS responses and multipart STT uploads |

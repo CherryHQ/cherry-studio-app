@@ -3,19 +3,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { type LintDiagnostic, lintFilesInWaves, lintSingleFile } from '../oxlint/testHarness';
+import {
+  type LintDiagnostic,
+  lintFilesInWaves,
+  lintSingleFile,
+  runOxlintBatch,
+} from '../oxlint/testHarness';
 
 const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
   [
-    'src/bootstrap/composition/createBackend.ts',
+    'src/bootstrap/composition/workflows/index.ts',
     "function createBackend() { deferModule(() => { const ui: typeof import('@/frontend/data') = require('@/frontend/data'); }); }",
   ],
-  ['src/frontend/utils/probe.ts', "import '@/backend/data/services/ModelService';"],
-  ['src/frontend/utils/probe.ts', "import '../../backend/data/services/ModelService';"],
-  ['src/frontend/utils/probe.ts', "export * from '../../backend/data/services/ModelService';"],
-  ['src/frontend/utils/probe.ts', "void import('../../backend/data/services/ModelService');"],
-  ['src/frontend/utils/probe.ts', "require('../../backend/data/services/ModelService');"],
-  ['src/backend/data/probe.ts', "import '../services/models/createModelsModule';"],
+  ['src/frontend/utils/probe.ts', "import '@/backend/data/services/model';"],
+  ['src/frontend/utils/probe.ts', "import '../../backend/data/services/model';"],
+  ['src/frontend/utils/probe.ts', "export * from '../../backend/data/services/model';"],
+  ['src/frontend/utils/probe.ts', "void import('../../backend/data/services/model');"],
+  ['src/frontend/utils/probe.ts', "require('../../backend/data/services/model');"],
+  ['src/backend/data/probe.ts', "import '../services/models';"],
   [
     'src/bootstrap/composition/probe.ts',
     "import '@/backend/ai/agent/diagnostics/createDiagnosticAgent';",
@@ -30,6 +35,7 @@ const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
   ['src/frontend/hooks/probe.ts', "import '../features/plugin';"],
   ['src/frontend/features/chat/probe.ts', "import '@/frontend/data/DataApiProvider';"],
   ['src/frontend/hooks/probe.ts', "import '../data/DataApiProvider';"],
+  ['src/frontend/hooks/probe.ts', "import '../data/BackendProvider';"],
   ['src/frontend/hooks/probe.ts', "void import('@/frontend/data/DataApiProvider');"],
   [
     'src/frontend/features/settings/probe.ts',
@@ -49,19 +55,17 @@ const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     'src/frontend/appShell/header/probe.ts',
-    "import '@/frontend/components/AgentEditor/AgentEditor';",
+    "import '@/frontend/components/AgentEditor/components/AgentToolsSection';",
   ],
   [
     'src/frontend/appShell/sidebar/probe.ts',
-    "import '@/frontend/appShell/navigationShell/navRouteManifest';",
+    "import '@/frontend/appShell/navigationShell/manifest';",
   ],
   ['src/frontend/features/more/probe.ts', "import '@/frontend/appShell/navigationShell/dockTabs';"],
   ['src/app/probe.ts', "import '@/frontend/appShell/navigationShell/FloatingNavDock';"],
-  [
-    'src/bootstrap/runtime/probe.ts',
-    "import '@/frontend/appShell/navigationShell/navRouteManifest';",
-  ],
+  ['src/bootstrap/runtime/probe.ts', "import '@/frontend/appShell/navigationShell/manifest';"],
   ['src/shared/utils/probe.ts', "import '../../frontend/data';"],
+  ['src/shared/miniApp/probe.ts', "import 'react-native';"],
   ['src/shared/featureGuide/probe.ts', "import 'react';"],
   ['src/shared/featureGuide/probe.ts', "import 'react-native';"],
   [
@@ -202,14 +206,14 @@ const permittedDependencyCases: ReadonlyArray<readonly [string, string]> = [
     "void import('@earendil-works/pi-ai/api/openai-completions');",
   ],
   [
-    'src/backend/core/application/serviceRegistry.ts',
+    'src/backend/core/application/serviceRegistry/index.ts',
     "import '@/backend/ai/agent/runtime/pi/PiRuntimeService';",
   ],
-  ['src/backend/core/application/serviceRegistry.ts', "void import('@earendil-works/pi-ai');"],
   [
-    'src/backend/ai/agent/runtime/pi/piModelResolver.ts',
-    "import '@/backend/data/services/ModelService';",
+    'src/backend/core/application/serviceRegistry/index.ts',
+    "void import('@earendil-works/pi-ai');",
   ],
+  ['src/backend/ai/agent/runtime/pi/piModelResolver.ts', "import '@/backend/data/services/model';"],
   ['src/backend/ai/agent/runtime/pi/piModelResolver.ts', "void import('expo/fetch');"],
   ['src/bootstrap/profile/probe.ts', "import '../runtime/diagnosticContext';"],
 ];
@@ -314,8 +318,8 @@ const enterpriseLoadForms = (moduleId: string): string[] => [
 
 const enterpriseAllowedCases: ReadonlyArray<readonly [string, string]> = [
   ['src/bootstrap/profile/installationAccount.ts', '@/backend/services/enterprise'],
-  ['src/bootstrap/runtime/createAppBootstrapRuntime.ts', '@/backend/services/enterprise'],
-  ['src/backend/core/application/serviceRegistry.ts', '@/backend/services/enterprise'],
+  ['src/bootstrap/runtime/index.ts', '@/backend/services/enterprise'],
+  ['src/backend/core/application/serviceRegistry/index.ts', '@/backend/services/enterprise'],
   ['src/backend/services/enterprise/sync/probe.ts', '../enterpriseApi'],
 ];
 
@@ -491,7 +495,7 @@ const mandatoryDirectiveCases = [
   {
     file: 'src/frontend/utils/disableBoundary.ts',
     source:
-      "// oxlint-disable-next-line cherry-boundaries/no-restricted-paths -- bypass\nimport '@/backend/data/services/ModelService';",
+      "// oxlint-disable-next-line cherry-boundaries/no-restricted-paths -- bypass\nimport '@/backend/data/services/model';",
     blocked: ['cherry-boundaries/no-restricted-paths'],
   },
   {
@@ -538,11 +542,11 @@ const oxlintRegressionCases = {
   ] as const,
   tsExtensionAliasZone: [
     'src/frontend/features/chat/probeExtAlias.ts',
-    "import type { NavTabId } from '@/frontend/appShell/navigationShell/navRouteManifest.js'; export type ProbeTab = NavTabId;",
+    "import type { NavTabId } from '@/frontend/appShell/navigationShell/manifest/index.js'; export type ProbeTab = NavTabId;",
   ] as const,
   tsxExtensionAliasZone: [
     'src/frontend/features/chat/probeJsxExtAlias.ts',
-    "import type { NavTabId } from '@/frontend/appShell/navigationShell/navRouteManifest.jsx'; export type ProbeTab = NavTabId;",
+    "import type { NavTabId } from '@/frontend/appShell/navigationShell/manifest/index.jsx'; export type ProbeTab = NavTabId;",
   ] as const,
   tsImportTypePi: [
     'src/backend/ai/agent/runtime/probeImportType.ts',
@@ -614,16 +618,234 @@ const oxlintRegressionCases = {
   ] as const,
 };
 
-const backend = 'src/bootstrap/composition/createBackend.ts';
-const dataServices = 'src/bootstrap/composition/createDataServices.ts';
-const apiHandlers = 'src/backend/data/api/handlers/apiHandlers.ts';
+const backend = 'src/bootstrap/composition/workflows/index.ts';
+const dataServices = 'src/bootstrap/composition/dataServices/index.ts';
+const apiHandlers = 'src/backend/data/api/registry/index.ts';
 const lazyLoad = "const { open }: typeof import('./files') = require('./files');";
 const directPrompts = `import { requestPermissionsAsync } from 'expo-notifications';
 import { PermissionsAndroid } from 'react-native';
 requestPermissionsAsync();
 PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE);`;
-const dataAccess = "import { application as app } from '@/backend/core/application/Application';";
+const dataAccess = "import { application as app } from '@/backend/core/application';";
 const organizationCases = [
+  ['src/frontend/components/quiet.tsx', 'export const Quiet = () => null;', 'component-entry', 1],
+  [
+    'src/frontend/components/small/index.tsx',
+    'export function Small(){return null}',
+    'component-entry',
+    1,
+  ],
+  [
+    'packages/ui/src/components/BadCase/index.tsx',
+    'export function BadCase(){return null}',
+    'component-entry',
+    1,
+  ],
+  [
+    'src/frontend/components/Probe.tsx',
+    'export function Probe() {return null}',
+    'component-entry',
+    1,
+  ],
+  [
+    'src/frontend/components/Probe/index.tsx',
+    'export function Probe() {return null}',
+    'component-entry',
+    0,
+  ],
+  [
+    'src/frontend/components/OldName/index.tsx',
+    'export type Props = {}; export const ChangedName = () => null;',
+    'component-entry',
+    1,
+  ],
+  [
+    'src/frontend/features/top/index.tsx',
+    'export function TopScreen() {return null}',
+    'component-entry',
+    0,
+  ],
+  [
+    'src/frontend/components/Probe/hooks/useProbe.tsx',
+    'export function useProbe() {return null}',
+    'component-entry',
+    0,
+  ],
+  ['src/app/home/Probe.tsx', 'export function Probe() {return null}', 'component-entry', 0],
+  [
+    'packages/ui/src/components/loose-control.tsx',
+    'export function LooseControl() {return null}',
+    'component-entry',
+    1,
+  ],
+  [
+    'packages/ui/src/components/probe/index.tsx',
+    'export function Probe() {return null}',
+    'component-entry',
+    0,
+  ],
+  [
+    'src/frontend/features/chat/Actions.tsx',
+    `import * as Clipboard from 'expo-clipboard';
+     import { AppState as state } from 'react-native';
+     import { useBackendModule as backend } from '@/frontend/data';
+     import { prepareSharedFile } from '@/frontend/appShell/fileExport';
+     backend('permissions');
+     api.previewFromHtml(html);
+     api['installFromFile'](file);`,
+    'frontend-capability-owners',
+    6,
+  ],
+  [
+    'src/frontend/features/settings/provider/Setup.tsx',
+    `import { useMutation as write } from '@/frontend/data';
+     import { useProviderAccount as account } from '@/frontend/appShell/account';
+     write('POST', '/providers');
+     write('DELETE', '/models/:id');
+     setup.provisionProvider(id);
+     accounts.begin(id);
+     accounts.signIn(id);`,
+    'frontend-capability-owners',
+    6,
+  ],
+  [
+    'src/frontend/components/ProviderConfiguration/hooks/useSignIn.ts',
+    `function start(accounts, id, interaction) {
+       accounts.begin(id);
+       accounts.signIn(id, interaction);
+       accounts.getStatus(id);
+     }
+     function startFromProps(props, id) {
+       props.accounts.begin(id);
+       props.session.begin(id);
+     }`,
+    'frontend-capability-owners',
+    3,
+  ],
+  [
+    'src/frontend/features/settings/provider/AccountActions.ts',
+    `import { useBackendModule as useApi } from '@/frontend/data';
+     const provider = useApi('providers');
+     const auth = provider.accounts;
+     auth.begin(id);
+     const { signIn: start } = auth;
+     start(id);
+     const accounts = useApi('providers').accounts;
+     accounts.signIn(id);
+     auth.getStatus(id);
+     auth.receiveRedirect(url);`,
+    'frontend-capability-owners',
+    3,
+  ],
+  [
+    'src/frontend/features/catalog/DirectWrites.ts',
+    `const providers = useBackendModule('providers');
+     providers.enable(id);
+     const { importPreset: load } = providers;
+     load(id);
+     useOptionalBackendModule('models')?.reconcile(id, changes);
+     useBackendModule('providers').accounts.begin(id);
+     useBackendModule('models').getById(id);`,
+    'frontend-capability-owners',
+    4,
+  ],
+  [
+    'src/frontend/features/chat/Allowed.ts',
+    `const providers = useBackendModule('providers');
+     providers.accounts.getStatus(id);
+     function update(providers) { providers.enable(id); }
+     store.reconcile(messages);
+     useProviderActions().importPreset(id);
+     useModelActions().reconcile(id, changes);
+     session.begin(id);`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/data/providers/useCatalogActions.ts',
+    `useBackendModule('providers').enable(id);
+     useBackendModule('providers').importPreset(id);
+     useBackendModule('models').reconcile(id, changes);`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/appShell/account/useProviderAccount.ts',
+    `const accounts = useBackendModule('providers').accounts;
+     accounts.begin(id);
+     accounts.signIn(id);`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/features/miniApps/Picker.tsx',
+    `import { MODEL_SELECTIONS, cloudUseForModel as route, matchesModelTypeFilter } from '@/shared/utils/modelPurpose';
+     import { ModelPickerDrawer as Drawer } from '@/frontend/components/ModelPicker';
+     const wrong = <Drawer purpose="chat" />;
+     const allowed = <Drawer purpose="miniApp" />;`,
+    'frontend-capability-owners',
+    4,
+  ],
+  [
+    'src/frontend/features/aiUsage/Probe.ts',
+    `import { useProviderAccount } from '@/frontend/appShell/account';
+     void import('expo-clipboard');`,
+    'frontend-capability-owners',
+    2,
+  ],
+  [
+    'src/frontend/hooks/devicePermission/useDeviceAccess.ts',
+    "useBackendModule('permissions');",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/features/settings/provider/detail/hooks/useProviderAutoSync.ts',
+    'setup.provisionProvider(id);',
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/hooks/useClipboard.ts',
+    "export { getStringAsync as readClipboard } from 'expo-clipboard';",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/utils/appLifecycle.ts',
+    "import { AppState } from 'react-native';",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/hooks/miniApps/useMiniAppInstaller.ts',
+    'api.previewFromFile(file); api.installFromUrl(url);',
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/features/settings/provider/Read.ts',
+    `import { useBackendModule } from '@/frontend/data';
+     const accounts = useBackendModule('providers').accounts;
+     accounts.getStatus(id);
+     useMutation('POST', '/sessions');
+     previewFromFile(file);
+     const label = "api.installFromUrl(url)";`,
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/data/providers/useCatalogMutations.ts',
+    "useMutation('PATCH', '/providers/:id');",
+    'frontend-capability-owners',
+    0,
+  ],
+  [
+    'src/frontend/features/sharing/components/FileShareSheet/index.tsx',
+    "import { prepareSharedFile } from '@/frontend/appShell/fileExport';",
+    'frontend-capability-owners',
+    0,
+  ],
   [
     'src/backend/data/services/probe.ts',
     `${dataAccess} app.get('ProviderCatalogRuntime'); app.get('ProviderRegistryUpdaterService'); app['get']('CloudRuntime');`,
@@ -632,14 +854,14 @@ const organizationCases = [
   ],
   [
     'src/backend/data/services/aliases.ts',
-    `import { application } from '../../core/application/Application';
+    `import { application } from '../../core/application/index';
     const { get } = application; application.current?.container.get('CloudRuntime'); application.get(name);`,
     'data-service-access',
     3,
   ],
   [
     'src/backend/data/services/indirect.ts',
-    "const { application } = require('@/backend/core/application/Application');",
+    "const { application } = require('@/backend/core/application');",
     'data-service-access',
     1,
   ],
@@ -662,12 +884,7 @@ const organizationCases = [
     'no-direct-system-prompt',
     2,
   ],
-  [
-    'src/backend/services/permissions/DevicePermissions.ts',
-    directPrompts,
-    'no-direct-system-prompt',
-    0,
-  ],
+  ['src/backend/services/permissions/index.ts', directPrompts, 'no-direct-system-prompt', 0],
   ['src/frontend/utils/__tests__/fixture.ts', directPrompts, 'no-direct-system-prompt', 0],
   ['src/frontend/utils/probe.test.tsx', directPrompts, 'no-direct-system-prompt', 0],
   ['modules/backup-storage/probe.ts', directPrompts, 'no-direct-system-prompt', 2],
@@ -764,10 +981,28 @@ function unrelated(notifications, PermissionsAndroid) {
     0,
   ],
   [
+    'src/frontend/components/AgentEditor/components/probe.ts',
+    "import '..'; import type { AgentEditor } from '@/frontend/components/AgentEditor';",
+    'no-self-index',
+    2,
+  ],
+  [
     'src/frontend/components/ModelPicker/helpers/probe.ts',
     "import '..'; import Self = require('..'); export { Foo } from '@/frontend/components/ModelPicker'; void import('../index'); type T = typeof import('..'); require(`..`);",
     'no-self-index',
     6,
+  ],
+  [
+    'packages/ui/src/components/loading/spinner/spinner-control/probe.ts',
+    "import type { SpinnerProps } from '..';",
+    'no-self-index',
+    1,
+  ],
+  [
+    'modules/agent-browser/view/probe.ts',
+    "import { getBrowserDriver } from '..';",
+    'no-self-index',
+    1,
   ],
   [
     'src/frontend/components/ModelPicker/probe.ts',
@@ -1132,6 +1367,37 @@ describe('resolved architecture boundaries', () => {
         [`${runner}/no-focused-tests`, 'error'],
         [`${runner}/no-identical-title`, 'error'],
       ]);
+    });
+
+    it('keeps a platform component and its directory entry together', () => {
+      const files = {
+        'src/frontend/components/Probe/index.ts': "export { Probe } from './Probe';",
+        'src/frontend/components/Probe/Probe.tsx': 'export const Probe = () => null;',
+        'src/frontend/components/Probe/Probe.ios.tsx': 'export const Probe = () => null;',
+        'src/frontend/components/Loose.ios.tsx': 'export const Loose = () => null;',
+      };
+      const results = runOxlintBatch(files);
+      for (const file of Object.keys(files)) {
+        const errors = results
+          .get(file)
+          ?.filter(({ ruleId }) => ruleId === 'cherry-boundaries/component-entry');
+        expect(errors).toHaveLength(file.endsWith('Loose.ios.tsx') ? 1 : 0);
+      }
+    });
+
+    it('detects shadowing from either side and duplicate entries in one directory', () => {
+      const files = {
+        'src/frontend/features/probe/View.tsx': 'export const View = 1;',
+        'src/frontend/features/probe/View/index.tsx': 'export const View = 2;',
+        'src/backend/services/probe/index.ts': 'export const value = 1;',
+        'src/backend/services/probe/index.tsx': 'export const value = 2;',
+      };
+      const results = runOxlintBatch(files);
+      for (const file of Object.keys(files)) {
+        expect(results.get(file)).toContainEqual(
+          expect.objectContaining({ ruleId: 'cherry-boundaries/unique-module-entry' }),
+        );
+      }
     });
 
     it('blocks import = require() bypassing Pi isolation', () => {

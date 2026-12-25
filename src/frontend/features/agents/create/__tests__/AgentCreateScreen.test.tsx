@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { AgentCreateScreen } from '../AgentCreateScreen';
+import { AgentCreateScreen } from '..';
 
 const mockDismissTo = jest.fn();
 const mockReplace = jest.fn();

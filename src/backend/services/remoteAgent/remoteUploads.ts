@@ -13,7 +13,7 @@ import { randomUUID } from 'expo-crypto';
 import { File } from 'expo-file-system';
 import * as z from 'zod';
 
-import type { fileContent } from '@/backend/services/file/fileContent';
+import type { fileContent } from '@/backend/services/file';
 import type { RemoteAttachment } from '@/shared/contracts/remoteAgent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { FileEntryIdSchema } from '@/shared/data/types/file';

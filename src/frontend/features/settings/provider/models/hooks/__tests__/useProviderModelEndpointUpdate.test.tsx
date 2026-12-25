@@ -8,9 +8,8 @@ import { useProviderModelEndpointUpdate } from '../useProviderModelEndpointUpdat
 
 type ModelEndpointUpdate = ReturnType<typeof useProviderModelEndpointUpdate>;
 
-const mockQueryClient = {};
+const mockQueryClient = { setQueryData: jest.fn() };
 const mockUpdateModel = jest.fn();
-const mockRefreshProviderModelQueries = jest.fn();
 const mockToastShow = jest.fn();
 
 jest.mock('@tanstack/react-query', () => ({
@@ -25,13 +24,8 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));
 
-jest.mock('@/frontend/data', () => ({
+jest.mock('@/frontend/data/hooks/useDataApi', () => ({
   useMutation: () => ({ trigger: mockUpdateModel }),
-}));
-
-jest.mock('@/frontend/data/providers/refreshProviderModelQueries', () => ({
-  refreshProviderModelQueries: (queryClient: unknown) =>
-    mockRefreshProviderModelQueries(queryClient),
 }));
 
 const model = {
@@ -66,7 +60,6 @@ describe('useProviderModelEndpointUpdate', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUpdateModel.mockResolvedValue(undefined);
-    mockRefreshProviderModelQueries.mockResolvedValue(undefined);
     act(() => {
       renderer = create(<Probe />);
     });
@@ -78,7 +71,7 @@ describe('useProviderModelEndpointUpdate', () => {
     endpointUpdate = undefined;
   });
 
-  it('patches an explicit endpoint and refreshes every model consumer', async () => {
+  it('patches an explicit endpoint', async () => {
     let didUpdate: boolean | undefined;
 
     await act(async () => {
@@ -90,7 +83,6 @@ describe('useProviderModelEndpointUpdate', () => {
       body: { endpointTypes: [ENDPOINT_TYPE.ANTHROPIC_MESSAGES] },
       params: { uniqueModelId: model.id },
     });
-    expect(mockRefreshProviderModelQueries).toHaveBeenCalledWith(mockQueryClient);
   });
 
   it('stores an empty endpoint list when the model follows the provider default', async () => {
@@ -113,7 +105,6 @@ describe('useProviderModelEndpointUpdate', () => {
     });
 
     expect(didUpdate).toBe(false);
-    expect(mockRefreshProviderModelQueries).not.toHaveBeenCalled();
     expect(mockToastShow).toHaveBeenCalledWith({
       label: 'settings.provider.models.endpoint.updateFailed',
       variant: 'danger',

@@ -13,9 +13,9 @@ import {
   ServicePhase,
 } from '@/backend/core/lifecycle';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import { agentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
+import { agentToolBindingService } from '@/backend/data/services/agentToolBinding';
 import { denyUnless } from '@/backend/data/services/managedResources';
-import { mcpServerService } from '@/backend/data/services/McpServerService';
+import { mcpServerService } from '@/backend/data/services/mcpServer';
 import {
   createBuiltInMcpClient,
   getBuiltInMcpToolEffect,
@@ -24,15 +24,14 @@ import {
   type PluginToolCatalog,
 } from '@/backend/services/builtInMcp';
 import { McpOAuthRuntime } from '@/backend/services/mcp';
+import { publishMcpServerChange } from '@/backend/services/mcp/mcpServerMutations';
 import { raceAbort } from '@/backend/utils/raceAbort';
-import type {
-  McpConnectionConfig,
-  McpModule,
-  McpServerInfo,
-  McpServerRuntimeSummary,
-  McpToolSummary,
-} from '@/shared/contracts';
 import {
+  type McpConnectionConfig,
+  type McpModule,
+  type McpServerInfo,
+  type McpServerRuntimeSummary,
+  type McpToolSummary,
   McpAuthorizationError,
   McpLegacyFallbackError,
   type McpOAuthStartInput,
@@ -382,6 +381,7 @@ export class McpRuntimeService extends BaseService implements McpModule {
       if (completed.previous?.origin !== 'builtin' && completed.previous?.oauth) {
         await this.forgetOAuthAuthorization(completed.previous.oauth.authorizationId);
       }
+      publishMcpServerChange(server.id, { toolsChanged: true });
       return server;
     } catch (error) {
       await this.forgetOAuthAuthorization(completed.authorizationId);
@@ -399,6 +399,7 @@ export class McpRuntimeService extends BaseService implements McpModule {
     this.invalidateServer(serverId);
     if (previous.origin !== 'builtin' && previous.oauth)
       await this.forgetOAuthAuthorization(previous.oauth.authorizationId);
+    publishMcpServerChange(serverId, { toolsChanged: true });
     return server;
   }
 

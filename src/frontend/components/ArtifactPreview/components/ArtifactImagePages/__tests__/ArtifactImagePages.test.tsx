@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ArtifactImagePages } from '../ArtifactImagePages';
+import { ArtifactImagePages } from '..';
 
 jest.mock('@legendapp/list/react-native', () => ({ LegendList: 'LegendList' }));
 jest.mock('uniwind', () => ({ withUniwind: (component: unknown) => component }));

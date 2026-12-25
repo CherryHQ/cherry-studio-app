@@ -2,7 +2,7 @@
   "expo": {
     "name": "Cherry Studio",
     "slug": "cherry-studio",
-    "version": "0.7.2",
+    "version": "0.7.3",
     "locales": {
       "de": "./assets/permissions/locales/de.json",
       "el": "./assets/permissions/locales/el.json",
@@ -170,10 +170,10 @@
           "icon": "./assets/notification-icon.png"
         }
       ],
-      "./scripts/withAndroidBackgroundGeneration.js",
-      "./scripts/withWebRtcDataChannel.js",
-      "./scripts/withSystemIntegration.js",
-      "./scripts/withTabletOrientation.js",
+      "./plugins/withAndroidBackgroundGeneration",
+      "./plugins/withWebRtcDataChannel",
+      "./plugins/withSystemIntegration",
+      "./plugins/withTabletOrientation",
       [
         "@sentry/react-native/expo",
         {
@@ -220,7 +220,7 @@
           "barcodeScannerEnabled": true
         }
       ],
-      "./scripts/withEmbeddedBarcodeScanner.js",
+      "./plugins/withEmbeddedBarcodeScanner",
       [
         "expo-calendar",
         {
@@ -287,8 +287,9 @@
         }
       ],
       "expo-web-browser",
-      "./scripts/withUuRemote.js",
-      "./scripts/withAlipayQueries.js",
+      "./plugins/withUuRemote",
+      "./plugins/withAlipayQueries",
+      "./plugins/withWechatPay",
       [
         "expo-build-properties",
         {

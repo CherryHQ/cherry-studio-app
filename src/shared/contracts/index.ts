@@ -1,302 +1,72 @@
-export {
-  AgentAdditionalRepliesSchema,
-  AgentAdditionalReplySchema,
-  AgentApprovalViewSchema,
-  AgentCancelSubmissionInputSchema,
-  AgentCancelTurnInputSchema,
-  AgentCapabilitiesSchema,
-  AgentContextUsageSchema,
-  AgentDeleteSessionInputSchema,
-  AgentDeleteTurnInputSchema,
-  AgentEditMessageInputSchema,
-  AgentEditUserMessageInputSchema,
-  AgentErrorViewSchema,
-  AgentEventSchema,
-  AgentFailureReasonSchema,
-  AgentFailureSnapshotSchema,
-  AgentForkSessionInputSchema,
-  AgentImageGenerationSchema,
-  AgentInferenceSnapshotSchema,
-  AgentInferenceSnapshotV1Schema,
-  AgentInferenceSnapshotViewSchema,
-  AgentInputPartSchema,
-  AgentInputPartsSchema,
-  AgentMessageDeltaSchema,
-  AgentMessagePartSchema,
-  AgentMessageSiblingSchema,
-  AgentMessageToolRefSchema,
-  AgentMessageViewSchema,
-  AgentPendingQuestionSchema,
-  AgentProtocolError,
-  AgentQueuedInputSchema,
-  AgentReadReasoningInputSchema,
-  AgentReadToolOutputInputSchema,
-  AgentReasoningDetailSchema,
-  AgentToolOutputDetailSchema,
-  AgentRenameSessionInputSchema,
-  AgentRespondApprovalInputSchema,
-  AgentRespondQuestionSchema,
-  AgentRetryMessageInputSchema,
-  AgentSelectMessageInputSchema,
-  AgentSessionSnapshotSchema,
-  AgentSessionStatusSchema,
-  AgentSessionViewSchema,
-  AgentStartSessionInputSchema,
-  AgentSubmitMessageInputSchema,
-  AgentToolInputPreviewSchema,
-  AgentToolRefSchema,
-  AgentToolResultSchema,
-  DeferredToolOutputSchema,
-  DeferredToolOutputSummarySchema,
-  DeferredToolResultRefSchema,
-  isDeferredToolOutput,
-  AgentTurnViewSchema,
-  AgentUserAnswerSchema,
-  AgentUserAnswersSchema,
-  AgentUserPartsSchema,
-  AgentUserQuestionsSchema,
-  AgentViewSchema,
-  JsonValueSchema,
-  MAX_PARALLEL_ANSWERS,
-  MessageQuoteSchema,
-  QuoteAuthorSchema,
-  invalidQuoteCarriers,
-  readAgentInferenceSnapshot,
-  validateUserAnswers,
-} from './agent';
-export type {
-  AgentAdditionalReply,
-  AgentApprovalView,
-  AgentCapabilities,
-  AgentContextUsage,
-  AgentDeleteTurnInput,
-  AgentEditMessageInput,
-  AgentEditUserMessageInput,
-  AgentErrorView,
-  AgentEvent,
-  AgentFailureReason,
-  AgentFailureSnapshot,
-  AgentForkSessionInput,
-  AgentImageGeneration,
-  AgentInferenceSnapshot,
-  AgentInferenceSnapshotV1,
-  AgentInferenceSnapshotView,
-  AgentInputPart,
-  AgentMessageDelta,
-  AgentMessagePart,
-  AgentMessageSibling,
-  AgentMessageToolRef,
-  AgentMessageView,
-  AgentPendingQuestion,
-  AgentProtocol,
-  AgentQueuedInput,
-  AgentReadReasoningInput,
-  AgentReadToolOutputInput,
-  AgentReasoningDetail,
-  AgentToolOutputDetail,
-  AgentReplyPartEdit,
-  AgentRespondQuestionInput,
-  AgentRetryMessageInput,
-  AgentSelectMessageInput,
-  AgentSessionObservation,
-  AgentSessionSnapshot,
-  AgentSessionStatus,
-  AgentSessionView,
-  AgentStartSessionInput,
-  AgentSubmitMessageInput,
-  AgentToolInputPreview,
-  AgentToolProgress,
-  AgentToolRef,
-  AgentTurnView,
-  AgentUserAnswer,
-  AgentUserAnswers,
-  AgentUserQuestion,
-  AgentUserQuestions,
-  AgentView,
-  DeferredToolOutput,
-  DeferredToolOutputSummary,
-  DeferredToolResultRef,
-  JsonValue,
-  MessageQuote,
-  QuoteAuthor,
-  QuoteFields,
-} from './agent';
-export type { AgentTemplatesModule } from './agentTemplates';
-export type { Backend, BackendModule, BackendModuleKey } from './backend';
-export type { DesktopConnectionsModule, DesktopPairingProgress } from './desktopConnections';
-export {
-  DIAGNOSTIC_API_ORIGIN,
-  DIAGNOSTIC_DESCRIPTION_MAX_BYTES,
-  DIAGNOSTIC_SCREENSHOT_DIRECTORY,
-  DIAGNOSTIC_SCREENSHOT_MAX_BYTES,
-  DIAGNOSTIC_SOURCE_LIMIT_BYTES,
-  DiagnosticError,
-  DiagnosticFeedbackContextSchema,
-  DiagnosticFeedbackFeatureSchema,
-  DiagnosticFeedbackProblemSchema,
-  DiagnosticFeedbackRecordSchema,
-  DiagnosticProcessingStatusSchema,
-  DiagnosticReportIdSchema,
-  DiagnosticReportInputSchema,
-  diagnosticDescriptionByteLength,
-  diagnosticReportDescription,
-  diagnosticStatusPageUrl,
-  normalizeDiagnosticDescription,
-} from './diagnostics';
-export type {
-  DiagnosticFeedbackContext,
-  DiagnosticFeedbackFeature,
-  DiagnosticFeedbackProblem,
-  DiagnosticFeedbackRecord,
-  DiagnosticProcessingStatus,
-  DiagnosticReportInput,
-  DiagnosticReportStatusResult,
-  DiagnosticUploadFailureReason,
-  DiagnosticUploadResult,
-  DiagnosticsModule,
-} from './diagnostics';
-export type {
-  CreateInternalEntryInput,
-  FileModule,
-  FileOcrState,
-  FilePreviewSource,
-  PrepareFileAttachmentsInput,
-  PreparedFile,
-  ResolvedFile,
-  ResolvedFileUris,
-  TemporaryFilePreview,
-} from './file';
-export {
-  DEFAULT_DOCUMENT_PARSER_MODE,
-  FileAttachmentError,
-  FileAttachmentIssueSchema,
-  FileAttachmentReportSchema,
-} from './fileAttachment';
-export type {
-  DocumentAsset,
-  DocumentAssetDelivery,
-  DocumentJsonValue,
-  DocumentParserMode,
-  FileAttachmentContent,
-  FileAttachmentFact,
-  FileAttachmentIssue,
-  FileAttachmentReport,
-  FileAttachmentTarget,
-  OcrEngine,
-} from './fileAttachment';
-export { McpAuthorizationError, McpLegacyFallbackError, McpRedirectError } from './mcp';
-export type {
-  McpConnectionConfig,
-  McpContentEntry,
-  McpContentPreview,
-  McpModule,
-  McpOAuthAttempt,
-  McpOAuthStartInput,
-  McpPromptEntry,
-  McpProtocolInfo,
-  McpServerInfo,
-  McpServerRuntimeSummary,
-  McpToolSummary,
-} from './mcp';
-export type { MiniAppHostCallbacks, MiniAppInstallOptions, MiniAppModule } from './miniApp';
-export { ModelPullError, ModelPullTimeoutError, isModelPullTimeoutError } from './models';
-export type {
-  ChatModelCheckFailure,
-  ChatModelCheckResult,
-  CheckModelsHealthInput,
-  ModelHealthResult,
-  ModelHealthStatus,
-  ModelPullPreview,
-  ModelPullResult,
-  ModelsModule,
-  ReconcileModelsInput,
-  ReconcileModelsResult,
-} from './models';
-export type {
-  PaintingGenerationInput,
-  PaintingGenerationOutput,
-  PaintingGenerationResult,
-  PaintingGenerationStart,
-  PaintingsModule,
-  ResolvedPaintingFiles,
-} from './paintings';
-export {
-  HEALTH_DATA_TYPES,
-  HEALTH_PERMISSION_SCOPES,
-  canRequestDevicePermission,
-  canUseDevicePermission,
-  healthPermissionScope,
-  summarizeDevicePermissions,
-} from './permissions';
-export type {
-  DevicePermission,
-  DevicePermissionScope,
-  DevicePermissionStatus,
-  HealthDataType,
-  HealthPermissionScope,
-  PermissionStatuses,
-  PermissionsModule,
-  SystemPermissionState,
-} from './permissions';
-export type { ProfileModule } from './profile';
-export { ProviderConfigurationIssueSchema, ProviderSetupError } from './providers';
-export type {
-  ProviderCatalogEntry,
-  ProviderConfigurationIssue,
-  ProviderRegistryUpdateEvent,
-  ProviderRegistryUpdateResult,
-  ProviderSetupStatus,
-  ProvidersModule,
-} from './providers';
-export type { WebSearchModule } from './webSearch';
-export { ConnectPluginSchema, PluginError, getPluginErrorDiagnostic } from './plugins';
-export type {
-  PluginAuthorizationObservation,
-  PluginAuthorizationState,
-  PluginDisconnectResult,
-  PluginErrorReason,
-  PluginsModule,
-} from './plugins';
-export { SkillsError, isSkillsError } from './skills';
-export type {
-  AdaptSkillInput,
-  InstallSkillInput,
-  SkillAdaptationPreview,
-  SkillInspectedPackage,
-  SkillInspection,
-  SkillListing,
-  SkillTextChange,
-  SkillUpdateResult,
-  SkillsErrorCode,
-  SkillsModule,
-} from './skills';
-export { ProviderAccountError } from './providerAccounts';
-export type {
-  ProviderAccountBalance,
-  ProviderAccountCapabilities,
-  ProviderAccountErrorReason,
-  ProviderAccountIdentity,
-  ProviderAccountStatus,
-  ProviderAccountsModule,
-  ProviderAuthorizationRequest,
-  ProviderSignInEvent,
-  ProviderSignInInteraction,
-  ProviderSignInPrompt,
-} from './providerAccounts';
-export type {
-  PendingSystemShare,
-  SystemAction,
-  SystemEntryModule,
-  SystemSharedFile,
-} from './systemEntry';
-export { STORAGE_CATEGORY_IDS, StorageError } from './storage';
-export type {
-  ClearTempCacheResult,
-  StorageBreakdownSnapshot,
-  StorageCategoryBreakdown,
-  StorageCategoryId,
-  StorageErrorCode,
-  StorageLeaseKind,
-  StorageModule,
-  StorageRequestOptions,
-} from './storage';
+import type { AccountModule } from './account';
+import type { AgentProtocol } from './agent';
+import type { AgentAutoConfigureModule } from './agentAutoConfigure';
+import type { AgentTemplatesModule } from './agentTemplates';
+import type { AppUpdateModule } from './appUpdate';
+import type { BackgroundExecutionModule } from './backgroundExecution';
+import type { BackupModule } from './backup';
+import type { BrowserModule } from './browser';
+import type { CloudModule } from './cloud';
+import type { ConversationImportModule } from './conversationImport';
+import type { DesktopConnectionsModule } from './desktopConnections';
+import type { DiagnosticsModule } from './diagnostics';
+import type { DocumentExportModule } from './documentExport';
+import type { FileModule } from './file';
+import type { McpModule } from './mcp';
+import type { MiniAppModule } from './miniApps';
+import type { ModelsModule } from './models';
+import type { ModelSetupModule } from './modelSetup';
+import type { PaintingsModule } from './paintings';
+import type { PermissionsModule } from './permissions';
+import type { PluginsModule } from './plugins';
+import type { ProfileModule } from './profile';
+import type { ProvidersModule } from './providers';
+import type { RemoteAgentModule } from './remoteAgent';
+import type { SkillsModule } from './skills';
+import type { SshModule } from './ssh';
+import type { StorageModule } from './storage';
+import type { SystemEntryModule } from './systemEntry';
+import type { TeamAgentModule } from './teamAgent';
+import type { TranslationModule } from './translation';
+import type { UuRemoteModule } from './uuRemote';
+import type { VoiceModule } from './voice';
+import type { WebSearchModule } from './webSearch';
+
+export interface Backend {
+  readonly account: AccountModule;
+  readonly teamAgent: TeamAgentModule;
+  readonly cloud: CloudModule;
+  readonly browser: BrowserModule;
+  readonly ssh: SshModule;
+  readonly backgroundExecution: BackgroundExecutionModule;
+  readonly appUpdate: AppUpdateModule;
+  readonly backup: BackupModule;
+  readonly conversationImport: ConversationImportModule;
+  readonly systemEntry: SystemEntryModule;
+  readonly agent: AgentProtocol;
+  readonly agentAutoConfigure: AgentAutoConfigureModule;
+  readonly agentTemplates: AgentTemplatesModule;
+  readonly remoteAgent: RemoteAgentModule;
+  readonly desktopConnections: DesktopConnectionsModule;
+  readonly uuRemote: UuRemoteModule;
+  readonly diagnostics: DiagnosticsModule;
+  readonly documentExport: DocumentExportModule;
+  readonly file: FileModule;
+  readonly mcp: McpModule;
+  readonly miniApps: MiniAppModule;
+  readonly models: ModelsModule;
+  readonly modelSetup: ModelSetupModule;
+  readonly paintings: PaintingsModule;
+  readonly permissions: PermissionsModule;
+  readonly plugins: PluginsModule;
+  readonly profile: ProfileModule;
+  readonly providers: ProvidersModule;
+  readonly skills: SkillsModule;
+  readonly storage: StorageModule;
+  readonly translation: TranslationModule;
+  readonly webSearch: WebSearchModule;
+  readonly voice: VoiceModule;
+}
+
+export type BackendModuleKey = keyof Backend;
+export type BackendModule<TKey extends BackendModuleKey> = Backend[TKey];

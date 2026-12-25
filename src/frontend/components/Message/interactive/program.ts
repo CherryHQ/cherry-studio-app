@@ -359,6 +359,8 @@ export function readProgram(source: string, streaming = false) {
         if (childrenIndex >= 0) {
           if (name === cardRoot) {
             check(depth === 0);
+            if (args[2])
+              cardComponents.Card.props.shape.surface.parse(label(args[2], resolve, depth + 1));
             cardTitle =
               args[0].k === 'Str' && args[0].v === '' ? '' : label(args[0], resolve, depth + 1);
           }

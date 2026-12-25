@@ -2,11 +2,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ModelPullError } from '@/shared/contracts';
+import { ModelPullError } from '@/shared/contracts/models';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
 
-import ProviderDetailSettingsScreen from '../ProviderDetailScreen';
+import { ProviderDetailScreen as ProviderDetailSettingsScreen } from '..';
 
 const mockRefetch = jest.fn();
 const mockRequestClose = jest.fn();
@@ -147,8 +147,8 @@ jest.mock('@/frontend/data', () => ({
     refetch: jest.fn(),
   }),
 }));
-jest.mock('../../apiService', () => ({
-  useProviderApiServiceSheetClose: () => ({
+jest.mock('@/frontend/components/ProviderConfiguration/editing', () => ({
+  useProviderEditGuard: () => ({
     allowNavigation: jest.fn(),
     requestClose: mockRequestClose,
   }),

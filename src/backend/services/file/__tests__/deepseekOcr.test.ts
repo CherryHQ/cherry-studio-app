@@ -1,8 +1,8 @@
 import { requestDeepseekJson } from '@/backend/services/providers/deepseekHttp';
 
 import type { ExtractResult } from '../../../../../modules/pdf-text-extractor';
-import { readDeepseekOcr } from '../deepseekOcr';
-import { readFileTextCache, writeFileTextCache } from '../fileTextCache';
+import { readFileTextCache, writeFileTextCache } from '../textExtraction/cache';
+import { readDeepseekOcr } from '../textExtraction/deepseekOcr';
 
 jest.mock('expo-file-system', () => ({
   File: jest.fn((uri: string) => ({ uri, exists: true, size: 10 })),
@@ -14,8 +14,8 @@ jest.mock('@/backend/services/providers/deepseekHttp', () => ({
   deepseekUpload: jest.fn(),
   requestDeepseekJson: jest.fn(),
 }));
-jest.mock('../fileHash', () => ({ hashLocalFile: async () => 'file-hash' }));
-jest.mock('../fileTextCache', () => ({
+jest.mock('../hash', () => ({ hashLocalFile: async () => 'file-hash' }));
+jest.mock('../textExtraction/cache', () => ({
   fileTextCacheFile: jest.fn(),
   readFileTextCache: jest.fn(),
   writeFileTextCache: jest.fn(),

@@ -5,9 +5,9 @@ import * as MediaLibrary from 'expo-media-library';
 import * as Notifications from 'expo-notifications';
 import { PermissionsAndroid, Platform } from 'react-native';
 
-import type { DevicePermissionStatus, HealthDataType } from '@/shared/contracts';
+import type { DevicePermissionStatus, HealthDataType } from '@/shared/contracts/permissions';
 
-import { DevicePermissions } from '../DevicePermissions';
+import { DevicePermissions } from '..';
 
 jest.mock('expo-calendar', () => ({
   getCalendarPermissions: jest.fn(),

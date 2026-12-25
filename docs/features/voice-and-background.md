@@ -10,11 +10,11 @@ and Android background generation).
 - iOS progress display: Settings → Notifications → Dynamic Island & Live Activities.
 - With dictation enabled and an empty draft, tap `testID:chat-composer-dictation` in
   `testID:chat-composer`. The editor stays mounted. Look for the recording controls in the
-  separate full-screen [dictation overlay](../../src/frontend/features/chat/voice/DictationVoiceOverlay.tsx).
+  separate full-screen [dictation overlay](../../src/frontend/features/chat/voice/DictationVoiceOverlay/index.tsx).
 - With a cloud Realtime voice model configured in Voice Settings (`testID:settings-voice-realtime-model`),
   tap `testID:chat-header-realtime` in the top-right chat header beside New Chat for a local Agent
   session to open the full-screen
-  [realtime voice overlay](../../src/frontend/features/chat/voice/RealtimeVoiceOverlay.tsx)
+  [realtime voice overlay](../../src/frontend/features/chat/voice/RealtimeVoiceOverlay/index.tsx)
   (`testID:realtime-voice-overlay`). Minimizing collapses into `testID:realtime-voice-floating-pill`;
   spoken user and assistant turns stream into the chat timeline and persist per turn (isolated from
   `pi-durable`), while delegated tasks are extracted into separate `submit_work` user messages.

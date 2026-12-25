@@ -4,7 +4,7 @@ import {
   STORED_NAME_UUID_FRAGMENT,
   type UserContentImageStorage,
   type UserContentImageStorageConfig,
-} from '@/backend/services/file/userContentImageStorage';
+} from '@/backend/services/file/storage/userImages';
 
 const logger = loggerService.withContext('UserAvatarStorage');
 /**

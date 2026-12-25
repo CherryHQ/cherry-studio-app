@@ -173,7 +173,7 @@ function renderStackLayout(
     jest.doMock('@/frontend/appShell/navigationShell/state', () => ({
       useOptionalNavigationShellLayout: () => ({ shellMode }),
     }));
-    jest.doMock('@/frontend/features/settings/DeviceConnectionsScreen', () => ({
+    jest.doMock('@/frontend/features/deviceConnections', () => ({
       DesktopPairingProvider: ({ children }: PropsWithChildren) => children,
     }));
 

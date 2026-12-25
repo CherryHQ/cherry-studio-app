@@ -1,15 +1,7 @@
 import { useCallback, useMemo } from 'react';
 
-import { useModels, useProviders } from '@/frontend/hooks/chat';
-import { useCloud } from '@/frontend/hooks/useCloud';
-import {
-  CLOUD_AUTO_MODEL_ID,
-  CLOUD_PROVIDER_ID,
-  cloudModelUnavailable,
-  isCloudModelListed,
-  type CloudModelUse,
-} from '@/shared/contracts/cloud';
-import { isEnterpriseProfile } from '@/shared/data/activeProfile';
+import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import type { ModelSelectionPurpose } from '@/shared/utils/modelPurpose';
 
 import {
   buildModelPickerGroups,
@@ -17,93 +9,40 @@ import {
   type ModelPickerGroup,
   type ModelPickerModelItem,
 } from '../utils/modelPickerData';
-import type { ModelTypeFilter } from '../utils/modelTypeFilter';
+import { useModelAvailability } from './useModelAvailability';
 
 const EMPTY_GROUPS: ModelPickerGroup[] = [];
 const EMPTY_ITEMS: ModelPickerModelItem[] = [];
 
 type UseModelPickerDataOptions = {
-  modelType: ModelTypeFilter;
+  purpose: ModelSelectionPurpose;
   providerId?: string;
   searchText?: string;
-  cloudUse?: CloudModelUse;
   enabled?: boolean;
 };
 
 export function useModelPickerData({
-  modelType,
+  purpose,
   providerId,
   searchText = '',
-  cloudUse = 'agent',
   enabled = true,
 }: UseModelPickerDataOptions) {
-  const { state: cloud } = useCloud();
   const {
-    isLoading: isModelsLoading,
+    cloud,
+    error,
+    hasLoadedCatalog,
+    isLoading,
     models,
-    modelsQuery,
-    refetch: refetchModels,
-  } = useModels(
-    {
-      enabled: true,
-      ...(modelType === 'image' ? { forPainting: true } : { isSystemSupported: true }),
-      providerId,
-    },
-    { enabled },
-  );
-  const {
-    isLoading: isProvidersLoading,
-    providers: enabledProviders,
-    providersQuery,
-    refetch: refetchProviders,
-  } = useProviders({ enabled: true }, { enabled });
-  const error = modelsQuery.error ?? providersQuery.error;
-  const providers = useMemo(
-    () =>
-      providerId
-        ? enabledProviders.filter((provider) => provider.id === providerId)
-        : enabledProviders,
-    [enabledProviders, providerId],
-  );
-  const isCloudIncluded =
-    enabled &&
-    !isEnterpriseProfile() &&
-    (!providerId || providerId === CLOUD_PROVIDER_ID) &&
-    providers.some((provider) => provider.id === CLOUD_PROVIDER_ID);
-  const cloudSettledError = cloud.guestCatalog === 'error' || cloud.phase === 'error';
-  const hasListedCloudModels =
-    isCloudModelListed(cloud, CLOUD_AUTO_MODEL_ID) ||
-    cloud.models.some((model) => isCloudModelListed(cloud, model.id));
-  const hasProjectedCloudModels = models.some((model) => model.providerId === CLOUD_PROVIDER_ID);
-  // Cloud publishes its catalog before the invalidated /models query refetches.
-  const isCloudCatalogPending =
-    modelType !== 'image' &&
-    isCloudIncluded &&
-    !cloudSettledError &&
-    (cloud.phase === 'loading' ||
-      (cloud.phase === 'signed_out' && cloud.guestCatalog !== 'ready') ||
-      (hasListedCloudModels && !hasProjectedCloudModels));
-  const hasLoadedCatalog =
-    enabled &&
-    !error &&
-    modelsQuery.data !== undefined &&
-    providersQuery.data !== undefined &&
-    !isCloudCatalogPending;
-  const isLoading =
-    enabled && (isModelsLoading || isProvidersLoading || (!error && isCloudCatalogPending));
-  const selectableModels = useMemo(() => {
-    if (!enabled || !hasProjectedCloudModels) return models;
-    return models.filter(
-      (model) =>
-        model.providerId !== CLOUD_PROVIDER_ID ||
-        !cloudModelUnavailable(cloud, model.modelId, cloudUse),
-    );
-  }, [cloud, cloudUse, enabled, hasProjectedCloudModels, models]);
+    providers,
+    refetchModels,
+    refetchProviders,
+    selectableModels,
+  } = useModelAvailability({ enabled, purpose, providerId });
   const groups = useMemo(
     () =>
       enabled
         ? buildModelPickerGroups({
-            modelType,
+            purpose,
             models: selectableModels,
             providers,
             searchText,
@@ -136,7 +75,7 @@ export function useModelPickerData({
             return { ...group, items };
           })
         : EMPTY_GROUPS,
-    [enabled, modelType, selectableModels, providers, searchText, cloud.models, cloud.autoPolicy],
+    [enabled, purpose, selectableModels, providers, searchText, cloud.models, cloud.autoPolicy],
   );
   const modelItems = useMemo<ModelPickerModelItem[]>(
     () =>
@@ -148,9 +87,9 @@ export function useModelPickerData({
   const getModelItem = useCallback(
     (modelId: string | null) =>
       enabled
-        ? getModelPickerModelItem(modelId, { modelType, models: selectableModels, providers })
+        ? getModelPickerModelItem(modelId, { purpose, models: selectableModels, providers })
         : undefined,
-    [enabled, modelType, selectableModels, providers],
+    [enabled, purpose, selectableModels, providers],
   );
   const refresh = useCallback(
     () => Promise.all([refetchModels(), refetchProviders()]),

@@ -1,14 +1,14 @@
 import { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { Database } from '@/backend/data/db/DbService';
-import type { PaintingsModule } from '@/shared/contracts';
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
+import type { PaintingsModule } from '@/shared/contracts/paintings';
 import { type FileEntry, type FileEntryId, FileEntrySchema } from '@/shared/data/types/file';
 import type { Model } from '@/shared/data/types/model';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { Painting } from '@/shared/data/types/painting';
 
-import { createPaintingsModule, type PaintingsModuleDependencies } from '../createPaintingsModule';
+import { createPaintingsModule, type PaintingsModuleDependencies } from '..';
 
 const modelId = createUniqueModelId('openai', 'image-1');
 const inputFileId = '00000000-0000-4000-8000-000000000001' as FileEntryId;
@@ -77,7 +77,7 @@ function createSubject() {
     jobs: {
       cancelGenerate: jest.fn(async () => undefined),
       enqueueGenerateTx: jest.fn(async () => ({ id: 'job-1' })),
-      findActiveForPaintingTx: jest.fn(async () => null),
+      listActiveGenerateTx: jest.fn(async () => []),
       findActiveGenerateTx: jest.fn(async () => null),
     },
     paintings: {
@@ -306,16 +306,19 @@ describe('createPaintingsModule', () => {
 
   it('rejects retrying a paintingId that already has an active job under another signature', async () => {
     const { backend, dependencies } = createSubject();
-    jest.mocked(dependencies.jobs.findActiveForPaintingTx).mockResolvedValue({
-      id: 'job-running',
-      input: { paintingId: 'painting-7', boardId: 'board-1' },
-    });
+    jest
+      .mocked(dependencies.jobs.listActiveGenerateTx)
+      .mockResolvedValue([
+        { input: null },
+        { input: { paintingId: 'another', boardId: 'board-1' } },
+        { input: { paintingId: 'painting-7', boardId: 'board-1' } },
+      ]);
 
     await expect(
       backend.startGeneration({ ...generationInput, paintingId: 'painting-7' }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
 
-    expect(dependencies.jobs.findActiveForPaintingTx).toHaveBeenCalledWith(tx, 'painting-7');
+    expect(dependencies.jobs.listActiveGenerateTx).toHaveBeenCalledWith(tx);
     expect(dependencies.paintings.resetForRetryTx).not.toHaveBeenCalled();
     expect(dependencies.jobs.enqueueGenerateTx).not.toHaveBeenCalled();
   });

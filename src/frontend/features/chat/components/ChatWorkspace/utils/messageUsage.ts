@@ -1,5 +1,4 @@
-import type { TFunction } from 'i18next';
-
+import type { Translate, LocaleFormat } from '@/frontend/i18n';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
 import type { AiUsageRecordEntry } from '@/shared/data/types/aiUsageRecord';
 import type { MessageRuntimeTiming, MessageStats } from '@/shared/data/types/message';
@@ -19,8 +18,8 @@ function knownCount(value: number | null | undefined): number | undefined {
  */
 export function formatReplyDuration(
   durationMs: number | undefined,
-  locale: string | undefined,
-  t: TFunction,
+  format: LocaleFormat,
+  t: Translate,
 ): string | undefined {
   const validMs = knownCount(durationMs);
   if (validMs === undefined) return undefined;
@@ -28,14 +27,14 @@ export function formatReplyDuration(
   const roundedTenths = Math.round(validMs / 100);
   if (roundedTenths < 600) {
     const seconds = roundedTenths / 10;
-    const formattedSeconds = new Intl.NumberFormat(locale, {
+    const formattedSeconds = format.number(seconds, {
       maximumFractionDigits: 1,
-    }).format(seconds);
+    });
     return t('chat.messageUsage.durationSeconds', { seconds: formattedSeconds });
   }
 
   const totalSeconds = Math.round(validMs / 1000);
-  const integerFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+  const integerFormat = format.numberFormatter({ maximumFractionDigits: 0 });
   if (totalSeconds < 3600) {
     const minutes = Math.floor(totalSeconds / 60);
     const seconds = totalSeconds % 60;
@@ -68,13 +67,13 @@ export type MessageUsageSummaryDisplay = {
 export function buildMessageUsageSummaryDisplay({
   totalTokens,
   durationMs,
-  locale,
+  format,
   t,
 }: {
   totalTokens?: number;
   durationMs?: number;
-  locale: string | undefined;
-  t: TFunction;
+  format: LocaleFormat;
+  t: Translate;
 }): MessageUsageSummaryDisplay {
   const validTokens = knownCount(totalTokens);
   const compactTokens =
@@ -83,7 +82,7 @@ export function buildMessageUsageSummaryDisplay({
     compactTokens === undefined
       ? undefined
       : t('chat.messageUsage.tokensValue', { value: compactTokens });
-  const duration = formatReplyDuration(durationMs, locale, t);
+  const duration = formatReplyDuration(durationMs, format, t);
   const accessibilityLabel =
     [tokensWithUnit, duration].filter(Boolean).join(' · ') || t('chat.messageUsage.title');
 

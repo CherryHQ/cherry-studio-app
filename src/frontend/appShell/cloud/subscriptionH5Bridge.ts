@@ -1,11 +1,15 @@
-import type { TFunction } from 'i18next';
 import * as z from 'zod';
 
+import type { Translate, LocaleFormat } from '@/frontend/i18n';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { formatSubscriptionPrice } from './cloudQuotaFormatting';
 import type { CloudPlanSummary, CloudSubscriptionSummary } from './cloudSubscriptionSummary';
-import type { SubscriptionSheetActionProps } from './SubscriptionSheet';
+import type {
+  SubscriptionPaymentMethodId,
+  SubscriptionPaymentMethodOption,
+  SubscriptionSheetActionProps,
+} from './SubscriptionSheet';
 import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 export const SUBSCRIPTION_H5_BRIDGE_VERSION = 1 as const;
@@ -56,6 +60,8 @@ export type SubscriptionH5State = Readonly<{
   activeExpiresAt?: string;
   plans: readonly SubscriptionH5PlanSnapshot[];
   selectedPlanId?: string;
+  paymentMethods?: readonly SubscriptionPaymentMethodOption[];
+  selectedPaymentMethod?: SubscriptionPaymentMethodId;
   contextualModelName?: string;
   primaryActionMode: SubscriptionH5PrimaryActionMode;
   primaryCtaLabel?: string;
@@ -71,14 +77,20 @@ export type SubscriptionH5State = Readonly<{
 }>;
 
 const PlanIdSchema = z.string().trim().min(1).max(128);
+const PaymentMethodSchema = z.enum(['alipay_app', 'wechat_app']);
 
 export const SubscriptionH5CommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready') }),
   z.object({ type: z.literal('select_plan'), planId: PlanIdSchema }),
+  z.object({
+    type: z.literal('select_payment_method'),
+    paymentMethod: PaymentMethodSchema,
+  }),
   z.object({ type: z.literal('sign_in'), planId: PlanIdSchema.optional() }),
   z.object({
     type: z.literal('subscribe'),
     planId: PlanIdSchema.optional(),
+    paymentMethod: PaymentMethodSchema.optional(),
     agreed: z.boolean(),
   }),
   z.object({ type: z.literal('retry_store') }),
@@ -130,6 +142,7 @@ export function buildSubscriptionH5State({
   selectedPlan,
   request,
   language,
+  format,
   t,
   theme,
   platform,
@@ -144,7 +157,8 @@ export function buildSubscriptionH5State({
   selectedPlan?: CloudPlanSummary;
   request: SubscriptionSheetRequest | null;
   language: string;
-  t: TFunction;
+  format: LocaleFormat;
+  t: Translate;
   theme: 'light' | 'dark';
   platform: 'ios' | 'android';
   safeArea: SubscriptionH5SafeArea;
@@ -163,7 +177,7 @@ export function buildSubscriptionH5State({
         : undefined;
     const fallbackPrice =
       allowPlanFallback && plan.subscription_price
-        ? formatSubscriptionPrice(plan.subscription_price, language, t).combinedLabel
+        ? formatSubscriptionPrice(plan.subscription_price, format, t).combinedLabel
         : undefined;
     const priceLabel = isSelected
       ? actionProps?.isBillingLoading
@@ -181,7 +195,8 @@ export function buildSubscriptionH5State({
       ...(storeDescription ? { storeDescription } : {}),
       canPurchase:
         plan.purchase_available !== false ||
-        (isSelected && Boolean(actionProps?.canResumePendingOrder)),
+        (isSelected &&
+          Boolean(actionProps?.canResumePendingOrder || actionProps?.hasSwitchablePendingOrder)),
     };
   });
 
@@ -208,6 +223,13 @@ export function buildSubscriptionH5State({
     ...(summary.activeExpiresAt ? { activeExpiresAt: summary.activeExpiresAt } : {}),
     plans,
     ...(selectedPlan?.id ? { selectedPlanId: selectedPlan.id } : {}),
+    ...(actionProps?.paymentMethods && actionProps.paymentMethods.length > 0
+      ? {
+          paymentMethods: actionProps.paymentMethods,
+          selectedPaymentMethod:
+            actionProps.selectedPaymentMethod ?? actionProps.paymentMethods[0].id,
+        }
+      : {}),
     ...(request?.modelName ? { contextualModelName: request.modelName } : {}),
     primaryActionMode,
     ...(actionProps?.primaryCtaLabel ? { primaryCtaLabel: actionProps.primaryCtaLabel } : {}),

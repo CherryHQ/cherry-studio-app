@@ -1,4 +1,4 @@
-import { DocumentTextError } from '@/backend/services/file/documentText';
+import { DocumentTextError } from '@/backend/services/file/readers/document';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import {
   AgentProtocolError,

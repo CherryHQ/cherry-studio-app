@@ -201,8 +201,9 @@ existing [Sentry integration](../../../frontend/appShell/observability/README.md
 
 The process-owned logger and JS exception/rejection observer are installed before router imports.
 They preserve React Native's existing handlers and persist projected warning/error metadata plus
-the fixed `Startup` / `Startup stage` and `PiDurableObserver` / `Pi durable context compaction`
-info events. Other info logs remain excluded. Lifecycle events
+allowlisted lifecycle `info` events (`Startup`, `ConversationImport`, `Office`,
+`PiDurableObserver`, `DurableAgentHost`, `IosBackgroundExecution`, and `LiveActivityPresenter`).
+Other info logs remain excluded. Lifecycle events
 use the same local retention and submission path; they do not add an external reporting channel.
 Logs live under `Diagnostics/logs-v1`, rotate at 1 MiB and retain at most 7 days / 20 MiB.
 The files are shared across the installation. Feedback collection and each AI log read pin the
@@ -319,7 +320,7 @@ The local Expo module, including the upload-configuration capability, requires r
 development client; an OTA JS update alone cannot add it. The module is discovered from Expo's
 default `modules/` directory.
 
-`plugins/withDiagnostics.js` provisions the same Cherry client credential from the build
+`plugins/withDiagnostics/index.js` provisions the same Cherry client credential from the build
 environment variable `CHERRYAI_CLIENT_SECRET`, with `MAIN_VITE_CHERRYAI_CLIENT_SECRET` accepted
 for Desktop build-environment parity. It places the value in native application resources, not
 Expo's public `extra` configuration. The client ID, secret suffix, and signature field ordering

@@ -1,5 +1,5 @@
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/CacheService';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
+import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/cache';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { agentSessionTable, agentTable } from '@/backend/data/db/schemas';
 import type { UserProviderRow } from '@/backend/data/db/schemas/userProvider';
@@ -8,8 +8,8 @@ import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import type { ApiKeyEntry, ProviderSettings } from '@/shared/data/types/provider';
 
 import { configureEnterpriseSessionAdmission } from '../managedResources';
-import { providerRegistryService } from '../ProviderRegistryService';
-import { batchUpsertProviders, ProviderService } from '../ProviderService';
+import { batchUpsertProviders, ProviderService } from '../provider';
+import { providerRegistryService } from '../providerRegistry';
 
 jest.mock('uuid', () => ({
   v4: jest.fn(() => '00000000-0000-4000-8000-000000000000'),
@@ -20,7 +20,7 @@ jest.mock('../utils/orderKey', () => ({
   insertManyWithOrderKey: jest.fn(),
   insertWithOrderKey: jest.fn(),
 }));
-jest.mock('../ProviderRegistryService', () => ({
+jest.mock('../providerRegistry', () => ({
   providerRegistryService: {
     getProviderDisplayMetadata: jest.fn(() => ({})),
     getExcludedProviderIds: jest.fn(() => []),
@@ -589,7 +589,7 @@ function createDeleteTransaction(input: { providerId: string }) {
       })),
     })),
     update: jest.fn((_table: typeof agentSessionTable | typeof agentTable) => ({
-      set: jest.fn(() => ({ where: jest.fn(async () => undefined) })),
+      set: jest.fn(() => ({ where: jest.fn(() => ({ returning: async () => [] })) })),
     })),
   };
 }

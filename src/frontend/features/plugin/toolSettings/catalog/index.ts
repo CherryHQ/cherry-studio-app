@@ -1,0 +1,53 @@
+import type { LucideIconComponent } from '@cherrystudio/app-icons';
+import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
+import ImageIcon from '@cherrystudio/app-icons/icons/image';
+import LinkIcon from '@cherrystudio/app-icons/icons/link';
+import SearchIcon from '@cherrystudio/app-icons/icons/search';
+
+import type { WebSearchCapability } from '@/shared/data/types/webSearch';
+
+type BuiltinTool = {
+  capability?: WebSearchCapability;
+  glyph: LucideIconComponent;
+  nameKey: `plugins.builtinTools.${string}.name`;
+  pathname: '/tools/fetch-urls' | '/tools/web-search' | '/tools/document-parser' | '/tools/ocr';
+  providerLabelKey?:
+    | 'settings.websearch.fetchUrlsProvider'
+    | 'settings.websearch.provider.selection';
+  summaryKey: `plugins.builtinTools.${string}.summary`;
+};
+
+/** Application-owned capability settings listed as Built-in Tools. */
+export const BUILTIN_TOOLS = {
+  webSearch: {
+    capability: 'searchKeywords',
+    glyph: SearchIcon,
+    nameKey: 'plugins.builtinTools.webSearch.name',
+    pathname: '/tools/web-search',
+    providerLabelKey: 'settings.websearch.provider.selection',
+    summaryKey: 'plugins.builtinTools.webSearch.summary',
+  },
+  fetchUrls: {
+    capability: 'fetchUrls',
+    glyph: LinkIcon,
+    nameKey: 'plugins.builtinTools.fetchUrls.name',
+    pathname: '/tools/fetch-urls',
+    providerLabelKey: 'settings.websearch.fetchUrlsProvider',
+    summaryKey: 'plugins.builtinTools.fetchUrls.summary',
+  },
+  documentParser: {
+    glyph: FileTextIcon,
+    nameKey: 'plugins.builtinTools.documentParser.name',
+    pathname: '/tools/document-parser',
+    summaryKey: 'plugins.builtinTools.documentParser.summary',
+  },
+  ocr: {
+    glyph: ImageIcon,
+    nameKey: 'plugins.builtinTools.ocr.name',
+    pathname: '/tools/ocr',
+    summaryKey: 'plugins.builtinTools.ocr.summary',
+  },
+} as const satisfies Record<string, BuiltinTool>;
+
+export type BuiltinToolId = keyof typeof BUILTIN_TOOLS;
+export const BUILTIN_TOOL_IDS = Object.keys(BUILTIN_TOOLS) as readonly BuiltinToolId[];

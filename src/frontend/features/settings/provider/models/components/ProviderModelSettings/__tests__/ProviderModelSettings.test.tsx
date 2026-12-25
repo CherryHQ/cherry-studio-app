@@ -3,14 +3,16 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { managedResourcePolicy, OPEN_POLICY } from '@/shared/data/managedPolicy';
 
-import { ProviderModelSettings } from '../ProviderModelSettings';
+import { ProviderModelSettings } from '..';
 import type { ProviderModelSettingsValue } from '../types';
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('react-native-keyboard-controller', () => ({ KeyboardAvoidingView: () => null }));
 jest.mock('@cherrystudio/app-icons/icons/lock', () => () => null);
-jest.mock('../../../../components/ProviderValueSheet', () => ({ ProviderValueSheet: () => null }));
+jest.mock('@/frontend/components/ProviderConfiguration/components/ProviderValueSheet', () => ({
+  ProviderValueSheet: () => null,
+}));
 jest.mock('../../ProviderModelPricingEditor', () => ({ ProviderModelPricingEditor: () => null }));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');

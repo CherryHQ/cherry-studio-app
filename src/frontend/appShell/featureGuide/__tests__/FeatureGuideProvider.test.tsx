@@ -45,7 +45,14 @@ const TEST_CATALOG: readonly GuideDefinition[] = [
     scope: 'chat',
     minVersion: '0.8.0',
     priority: 80,
-    steps: [{ id: 's2', targetId: 'chat.agent_header', titleKey: 't2', bodyKey: 'b2' }],
+    steps: [
+      {
+        id: 's2',
+        targetId: 'chat.agent_header',
+        titleKey: 'featureGuide.t2.title',
+        bodyKey: 'featureGuide.b2.body',
+      },
+    ],
   },
   {
     id: 'release.0_9_0.plus',
@@ -54,7 +61,14 @@ const TEST_CATALOG: readonly GuideDefinition[] = [
     scope: 'chat',
     minVersion: '0.9.0',
     priority: 90,
-    steps: [{ id: 's3', targetId: 'chat.composer_plus', titleKey: 't3', bodyKey: 'b3' }],
+    steps: [
+      {
+        id: 's3',
+        targetId: 'chat.composer_plus',
+        titleKey: 'featureGuide.t3.title',
+        bodyKey: 'featureGuide.b3.body',
+      },
+    ],
   },
 ];
 
