@@ -1,54 +1,133 @@
 import BotIcon from '@cherrystudio/app-icons/icons/bot';
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import MicIcon from '@cherrystudio/app-icons/icons/mic';
 import MicOffIcon from '@cherrystudio/app-icons/icons/mic-off';
-import PhoneIcon from '@cherrystudio/app-icons/icons/phone';
-import PhoneOffIcon from '@cherrystudio/app-icons/icons/phone-off';
-import SlidersHorizontalIcon from '@cherrystudio/app-icons/icons/sliders-horizontal';
 import SquareIcon from '@cherrystudio/app-icons/icons/square';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
+import Volume1Icon from '@cherrystudio/app-icons/icons/volume-1';
 import Volume2Icon from '@cherrystudio/app-icons/icons/volume-2';
+import XIcon from '@cherrystudio/app-icons/icons/x';
+import type { ReactNode } from 'react';
 import { Modal, Pressable, View } from 'react-native';
+import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { haptics } from '../../haptics';
-import { useThemeColor } from '../../utils/use-theme-color';
+import { useLiveReducedMotion } from '../../motion-preferences';
 import { Button } from '../button';
-import { Spinner } from '../loading/spinner';
 import { ShimmerText } from '../shimmer-text';
 import { TactilePressable } from '../tactile-pressable';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
-import {
-  VoiceVisualizerBackdrop,
-  VoiceVisualizerRoot,
-  VoiceVisualizerStage,
-} from '../voice-visualizer/voice-visualizer-slots';
+import { RealtimeVoiceEdgeGlow } from './realtime-voice-edge-glow';
 import type { RealtimeVoiceCallOverlayProps } from './realtime-voice.types';
 
 const TOP_PADDING_OFFSET = 12;
-const BOTTOM_PADDING_OFFSET = 28;
-const STAGE_HEIGHT = 200;
-const BACKDROP_HEIGHT = 320;
+const BOTTOM_PADDING_OFFSET = 24;
+
+function CallDockAction({
+  accessibilityLabel,
+  active,
+  destructive = false,
+  disabled,
+  icon,
+  label,
+  onPress,
+  testID,
+}: {
+  accessibilityLabel: string;
+  active?: boolean;
+  destructive?: boolean;
+  disabled?: boolean;
+  icon: ReactNode;
+  label: string;
+  onPress: () => void;
+  testID: string;
+}) {
+  const circleClass = destructive ? 'bg-destructive' : active ? 'bg-foreground' : 'bg-secondary/85';
+
+  return (
+    <View className="w-20 items-center gap-2">
+      <TactilePressable
+        accessibilityLabel={accessibilityLabel}
+        accessibilityRole="button"
+        accessibilityState={active !== undefined ? { selected: active } : undefined}
+        contentClassName={`size-15 items-center justify-center rounded-full ${circleClass}`}
+        disabled={disabled}
+        onPress={onPress}
+        testID={testID}
+      >
+        {icon}
+      </TactilePressable>
+      <Typography.Caption
+        align="center"
+        emphasis={active ? 'medium' : undefined}
+        numberOfLines={1}
+        tone={active ? 'default' : 'muted'}
+      >
+        {label}
+      </Typography.Caption>
+    </View>
+  );
+}
+
+/**
+ * Gentle UI-thread breathing pedestal around the centered Agent avatar.
+ * Purpose: tie vocal energy subtly to the central character while the perimeter edge glow carries main motion.
+ * Trigger & owner: `RealtimeVoiceCallOverlay` `rawLevel` & `muted`.
+ * Interruption: reads instantaneous `rawLevel` directly on the UI thread without queued springs.
+ * Reduced-motion result: remains at fixed `scale: 1`.
+ */
+function VoiceAvatarAnchor({
+  children,
+  muted,
+  rawLevel,
+}: {
+  children: ReactNode;
+  muted: boolean;
+  rawLevel: SharedValue<number>;
+}) {
+  const reducedMotion = useLiveReducedMotion();
+  const breathStyle = useAnimatedStyle(() => {
+    if (reducedMotion || muted) {
+      return { opacity: muted ? 0.68 : 1, transform: [{ scale: 1 }] };
+    }
+    const level = Math.min(Math.max(rawLevel.get(), 0), 1);
+    return {
+      opacity: 1,
+      transform: [{ scale: 1 + level * 0.055 }],
+    };
+  });
+
+  return (
+    <Animated.View
+      className="size-28 items-center justify-center rounded-full bg-secondary/55"
+      style={breathStyle}
+    >
+      {children}
+    </Animated.View>
+  );
+}
 
 export function RealtimeVoiceCallOverlay({
   agentName,
-  modelName,
+  avatar,
   phase,
   phaseLabel,
-  visualPhase,
   rawLevel,
   muted,
   route,
   ready,
+  captionsEnabled,
   durationLabel,
   subtitle,
   work,
   errorMessage,
   labels,
   onMinimize,
-  onOpenSettings,
+  onToggleCaptions,
   onToggleMute,
   onToggleRoute,
   onInterrupt,
@@ -57,17 +136,14 @@ export function RealtimeVoiceCallOverlay({
   onRetry,
 }: RealtimeVoiceCallOverlayProps) {
   const insets = useSafeAreaInsets();
-  const mutedColor = useThemeColor('muted-foreground');
   const isClosed = phase === 'closed';
   const isConnecting = phase === 'connecting' || phase === 'reconnecting';
   const isEnding = phase === 'ending';
+  const isBusyPhase = isConnecting || phase === 'thinking' || isEnding;
   const canInterrupt =
     ready && Boolean(onInterrupt) && (phase === 'speaking' || phase === 'thinking');
-  const headerMeta = durationLabel
-    ? modelName
-      ? `${modelName} · ${durationLabel}`
-      : durationLabel
-    : modelName;
+  const headerSubline = durationLabel ?? (phaseLabel || undefined);
+  const speakerActive = route === 'speaker';
 
   const handleRequestClose = () => {
     if (isClosed) {
@@ -96,20 +172,21 @@ export function RealtimeVoiceCallOverlay({
         }}
         testID="realtime-voice-overlay"
       >
-        <VoiceVisualizerRoot paused={isClosed || muted} phase={visualPhase} rawLevel={rawLevel}>
-          <View className="absolute inset-x-0 bottom-0" pointerEvents="none">
-            <VoiceVisualizerBackdrop height={BACKDROP_HEIGHT} testID="realtime-voice-backdrop" />
-          </View>
+        {/* Edge-to-Edge Cool Glacier & Mint Perimeter Breathing Glow */}
+        {!isClosed ? (
+          <RealtimeVoiceEdgeGlow muted={muted} phase={phase} rawLevel={rawLevel} />
+        ) : null}
 
-          {/* Top Bar: Minimize | Agent + Meta/Timer | Settings */}
-          <View className="flex-row items-center justify-between px-5">
-            {isClosed ? (
-              <View className="size-11" />
-            ) : (
+        {/* Top Bar: Minimize | Agent + Clean Timer/Status | Instant Captions Toggle */}
+        <View className="flex-row items-center justify-between px-5">
+          {isClosed ? (
+            <View className="w-24" />
+          ) : (
+            <View className="w-24 items-start">
               <TactilePressable
                 accessibilityLabel={labels.minimize}
                 accessibilityRole="button"
-                contentClassName="size-11 items-center justify-center rounded-full border border-border bg-card"
+                contentClassName="size-10 items-center justify-center rounded-full bg-secondary/85"
                 onPress={() => {
                   haptics.light();
                   onMinimize();
@@ -118,216 +195,221 @@ export function RealtimeVoiceCallOverlay({
               >
                 <Glyph icon={ChevronDownIcon} size="control" />
               </TactilePressable>
-            )}
+            </View>
+          )}
 
-            <View className="min-w-0 flex-1 items-center px-3">
-              <Typography.SectionTitle emphasis="strong" numberOfLines={1}>
-                {agentName}
-              </Typography.SectionTitle>
-              {headerMeta ? (
+          <View className="min-w-0 flex-1 items-center gap-0.5 px-2">
+            <Typography.Body emphasis="strong" numberOfLines={1}>
+              {agentName}
+            </Typography.Body>
+            {headerSubline ? (
+              isBusyPhase && !durationLabel ? (
+                <ShimmerText className="text-xs" numberOfLines={1}>
+                  {headerSubline}
+                </ShimmerText>
+              ) : (
                 <Typography.Caption
                   format="numeric"
                   numberOfLines={1}
                   testID="realtime-call-clock"
                   tone="muted"
                 >
-                  {headerMeta}
+                  {headerSubline}
                 </Typography.Caption>
-              ) : null}
-            </View>
-
-            {!isClosed && onOpenSettings ? (
-              <TactilePressable
-                accessibilityLabel={labels.settings}
-                accessibilityRole="button"
-                contentClassName="size-11 items-center justify-center rounded-full border border-border bg-card"
-                onPress={() => {
-                  haptics.light();
-                  onOpenSettings();
-                }}
-                testID="realtime-voice-settings"
-              >
-                <Glyph icon={SlidersHorizontalIcon} size="control" />
-              </TactilePressable>
-            ) : (
-              <View className="size-11" />
-            )}
+              )
+            ) : null}
           </View>
 
           {isClosed ? (
-            <View className="flex-1 items-center justify-center gap-5 px-8">
-              <View className="size-16 items-center justify-center rounded-full bg-destructive/10">
-                <Glyph icon={TriangleAlertIcon} size="action" tone="destructive" />
-              </View>
-              {errorMessage ? (
-                <Typography.Body align="center" accessibilityRole="alert">
-                  {errorMessage}
-                </Typography.Body>
+            <View className="w-24" />
+          ) : (
+            <View className="w-24 items-end">
+              <TactilePressable
+                accessibilityLabel={captionsEnabled ? labels.captionsOff : labels.captionsOn}
+                accessibilityRole="button"
+                accessibilityState={{ selected: captionsEnabled }}
+                contentClassName={`h-10 flex-row items-center gap-1.5 rounded-full px-3.5 ${
+                  captionsEnabled ? 'bg-secondary/90' : 'bg-secondary/45'
+                }`}
+                onPress={() => {
+                  haptics.selection();
+                  onToggleCaptions();
+                }}
+                testID="realtime-voice-captions"
+              >
+                <Glyph
+                  icon={MessageSquareTextIcon}
+                  size="inline"
+                  tone={captionsEnabled ? 'default' : 'subtle'}
+                />
+                <Typography.Caption
+                  emphasis={captionsEnabled ? 'medium' : undefined}
+                  tone={captionsEnabled ? 'default' : 'subtle'}
+                >
+                  {labels.captions}
+                </Typography.Caption>
+              </TactilePressable>
+            </View>
+          )}
+        </View>
+
+        {isClosed ? (
+          <View className="flex-1 items-center justify-center gap-5 px-8">
+            <View className="size-16 items-center justify-center rounded-full bg-destructive/10">
+              <Glyph icon={TriangleAlertIcon} size="action" tone="destructive" />
+            </View>
+            {errorMessage ? (
+              <Typography.Body accessibilityRole="alert" align="center">
+                {errorMessage}
+              </Typography.Body>
+            ) : null}
+            <View className="flex-row items-center gap-3 pt-2">
+              {onDismiss ? (
+                <Button
+                  onPress={onDismiss}
+                  size="default"
+                  testID="realtime-voice-close"
+                  variant="secondary"
+                >
+                  {labels.close}
+                </Button>
               ) : null}
-              <View className="flex-row items-center gap-3 pt-2">
-                {onDismiss ? (
-                  <Button
-                    onPress={onDismiss}
-                    size="default"
-                    testID="realtime-voice-close"
-                    variant="secondary"
-                  >
-                    {labels.close}
-                  </Button>
+              {onRetry ? (
+                <Button
+                  onPress={onRetry}
+                  size="default"
+                  testID="realtime-voice-retry"
+                  variant="default"
+                >
+                  {labels.retry}
+                </Button>
+              ) : null}
+            </View>
+          </View>
+        ) : (
+          <>
+            {/* Serene Center Stage: Agent Avatar + Rolling Fade Captions */}
+            <View className="flex-1 items-center justify-center px-7">
+              <Pressable
+                accessibilityLabel={canInterrupt ? labels.interrupt : phaseLabel}
+                accessibilityRole={canInterrupt ? 'button' : 'none'}
+                className="items-center"
+                disabled={!canInterrupt}
+                onPress={() => {
+                  if (!canInterrupt) return;
+                  haptics.medium();
+                  onInterrupt?.();
+                }}
+                testID="realtime-interrupt"
+              >
+                {avatar ? (
+                  <VoiceAvatarAnchor muted={muted} rawLevel={rawLevel}>
+                    {avatar}
+                  </VoiceAvatarAnchor>
                 ) : null}
-                {onRetry ? (
-                  <Button
-                    onPress={onRetry}
-                    size="default"
-                    testID="realtime-voice-retry"
-                    variant="default"
-                  >
-                    {labels.retry}
-                  </Button>
-                ) : null}
+              </Pressable>
+
+              <View className="mt-7 min-h-24 w-full max-w-88 items-center justify-start px-2">
+                {subtitle}
               </View>
             </View>
-          ) : (
-            <>
-              {/* Center Doubao-style Hero Stage: Audio-Reactive Visualizer + Live Subtitles */}
-              <View className="flex-1 items-center justify-center px-6">
-                <Pressable
-                  accessibilityLabel={canInterrupt ? labels.interrupt : phaseLabel}
-                  accessibilityRole={canInterrupt ? 'button' : 'none'}
-                  className="w-full items-center"
-                  disabled={!canInterrupt}
-                  onPress={() => {
-                    if (!canInterrupt) return;
-                    haptics.medium();
-                    onInterrupt?.();
-                  }}
-                  testID="realtime-interrupt"
-                >
-                  <View className="w-full items-center">
-                    <VoiceVisualizerStage height={STAGE_HEIGHT} testID="realtime-voice-stage" />
-                  </View>
 
-                  <View className="mt-2 min-h-8 flex-row items-center gap-2 rounded-full border border-border bg-card px-4 py-1.5">
-                    {isConnecting || phase === 'thinking' || isEnding ? (
-                      <Spinner color={mutedColor} size="sm" />
+            {/* Non-blocking Background Agent Work Pill */}
+            {work ? (
+              <View className="mb-5 px-6">
+                <View className="flex-row items-center gap-2 self-center rounded-full bg-secondary/90 py-1.5 pr-2 pl-3.5">
+                  <Pressable
+                    accessibilityRole="button"
+                    className="flex-row items-center gap-2 active:opacity-75"
+                    onPress={() => {
+                      haptics.light();
+                      work.onInspect();
+                    }}
+                    testID="realtime-work-banner"
+                  >
+                    <Glyph fixed icon={BotIcon} size="inline" tone="muted" />
+                    {work.running ? (
+                      <ShimmerText className="font-medium text-xs" numberOfLines={1}>
+                        {work.label}
+                      </ShimmerText>
                     ) : (
-                      <View
-                        className={`size-2 rounded-full ${muted ? 'bg-destructive' : 'bg-success'}`}
-                      />
+                      <Typography.Caption emphasis="medium" numberOfLines={1}>
+                        {work.label}
+                      </Typography.Caption>
                     )}
-                    <Typography.Caption emphasis="medium" tone="muted">
-                      {phaseLabel}
-                    </Typography.Caption>
-                  </View>
-                </Pressable>
-
-                <View className="mt-6 max-h-44 w-full items-center justify-center px-2">
-                  {subtitle}
+                    <Glyph fixed icon={ChevronRightIcon} size="caption" tone="subtle" />
+                  </Pressable>
+                  {work.running && work.onStop ? (
+                    <Button
+                      accessibilityLabel={work.stopLabel ?? work.label}
+                      haptic="light"
+                      icon={<SquareIcon className="text-foreground" size={12} />}
+                      onPress={work.onStop}
+                      shape="pill"
+                      size="xs"
+                      testID="realtime-stop-agent"
+                      variant="secondary"
+                    />
+                  ) : null}
                 </View>
               </View>
+            ) : null}
 
-              {/* Non-blocking Dual-Brain Agent Work Banner */}
-              {work ? (
-                <View className="mb-5 px-6">
-                  <View className="flex-row items-center gap-2 self-center rounded-full border border-border bg-card py-1.5 pr-2 pl-3.5 shadow-sm">
-                    <Pressable
-                      accessibilityRole="button"
-                      className="flex-row items-center gap-2 active:opacity-75"
-                      onPress={() => {
-                        haptics.light();
-                        work.onInspect();
-                      }}
-                      testID="realtime-work-banner"
-                    >
-                      <Glyph icon={BotIcon} size="inline" tone="muted" fixed />
-                      {work.running ? (
-                        <ShimmerText className="font-medium text-xs" numberOfLines={1}>
-                          {work.label}
-                        </ShimmerText>
-                      ) : (
-                        <Typography.Caption emphasis="medium" numberOfLines={1}>
-                          {work.label}
-                        </Typography.Caption>
-                      )}
-                      <Glyph icon={ChevronRightIcon} size="caption" tone="subtle" fixed />
-                    </Pressable>
-                    {work.running && work.onStop ? (
-                      <Button
-                        accessibilityLabel={work.stopLabel ?? work.label}
-                        haptic="light"
-                        icon={<SquareIcon className="text-foreground" size={12} />}
-                        onPress={work.onStop}
-                        shape="pill"
-                        size="xs"
-                        testID="realtime-stop-agent"
-                        variant="secondary"
-                      />
-                    ) : null}
-                  </View>
-                </View>
-              ) : null}
-
-              {/* Bottom Doubao 3-Button Circular Action Dock */}
-              <View className="flex-row items-center justify-center gap-8 px-6">
-                <TactilePressable
-                  accessibilityLabel={muted ? labels.unmute : labels.mute}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: muted }}
-                  contentClassName={`size-14 items-center justify-center rounded-full ${
-                    muted ? 'bg-destructive' : 'border border-border bg-card'
-                  }`}
-                  disabled={!ready}
-                  onPress={() => {
-                    haptics.light();
-                    onToggleMute();
-                  }}
-                  testID="realtime-mute"
-                >
-                  {muted ? (
-                    <MicOffIcon className="text-destructive-foreground" size={22} />
+            {/* Bottom Labeled Controls: Mute | Speaker/Earpiece | End (X) */}
+            <View className="flex-row items-start justify-center gap-8 px-6">
+              <CallDockAction
+                accessibilityLabel={muted ? labels.unmute : labels.mute}
+                active={muted}
+                disabled={!ready}
+                icon={
+                  muted ? (
+                    <Glyph icon={MicOffIcon} size="control" tone="inverse" />
                   ) : (
                     <Glyph icon={MicIcon} size="control" />
-                  )}
-                </TactilePressable>
+                  )
+                }
+                label={muted ? labels.muted : labels.mute}
+                onPress={() => {
+                  haptics.light();
+                  onToggleMute();
+                }}
+                testID="realtime-mute"
+              />
 
-                <TactilePressable
-                  accessibilityLabel={labels.end}
-                  accessibilityRole="button"
-                  contentClassName="size-16 items-center justify-center rounded-full bg-destructive shadow-md"
-                  disabled={isEnding}
-                  onPress={() => {
-                    haptics.medium();
-                    onEnd();
-                  }}
-                  testID="realtime-end"
-                >
-                  <PhoneOffIcon className="text-destructive-foreground" size={24} />
-                </TactilePressable>
-
-                <TactilePressable
-                  accessibilityLabel={route === 'speaker' ? labels.earpiece : labels.speaker}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: route === 'speaker' }}
-                  contentClassName={`size-14 items-center justify-center rounded-full ${
-                    route === 'speaker' ? 'bg-foreground' : 'border border-border bg-card'
-                  }`}
-                  disabled={!ready}
-                  onPress={() => {
-                    haptics.light();
-                    onToggleRoute();
-                  }}
-                  testID="realtime-route"
-                >
-                  {route === 'speaker' ? (
+              <CallDockAction
+                accessibilityLabel={speakerActive ? labels.earpiece : labels.speaker}
+                active={speakerActive}
+                disabled={!ready}
+                icon={
+                  speakerActive ? (
                     <Glyph icon={Volume2Icon} size="control" tone="inverse" />
                   ) : (
-                    <Glyph icon={PhoneIcon} size="control" />
-                  )}
-                </TactilePressable>
-              </View>
-            </>
-          )}
-        </VoiceVisualizerRoot>
+                    <Glyph icon={Volume1Icon} size="control" />
+                  )
+                }
+                label={speakerActive ? labels.speaker : labels.earpiece}
+                onPress={() => {
+                  haptics.light();
+                  onToggleRoute();
+                }}
+                testID="realtime-route"
+              />
+
+              <CallDockAction
+                accessibilityLabel={labels.end}
+                destructive
+                disabled={isEnding}
+                icon={<XIcon className="text-destructive-foreground" size={22} />}
+                label={labels.endShort}
+                onPress={() => {
+                  haptics.medium();
+                  onEnd();
+                }}
+                testID="realtime-end"
+              />
+            </View>
+          </>
+        )}
       </View>
     </Modal>
   );

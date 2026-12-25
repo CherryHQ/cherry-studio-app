@@ -20,6 +20,7 @@ const GLYPHS: Record<string, string> = {
   folder: `<path d="${folder}" ${stroke} stroke-width="2"/>`,
   'folder-check': `<path d="${folder}" ${stroke} stroke-width="2"/><path d="m9 13 2 2 4-4" ${stroke} stroke-width="2"/>`,
   'new-chat': `<g transform="translate(12 12) scale(1.1) translate(-12 -12)" ${stroke} stroke-width="1.8"><path d="M13 4H6a2 2 0 0 0-2 2v13l4-3h10a2 2 0 0 0 2-2v-3"/><path d="M18 3.5v5"/><path d="M15.5 6h5"/></g>`,
+  'audio-lines': `<path d="M2 10v3" ${stroke} stroke-width="2"/><path d="M6 6v11" ${stroke} stroke-width="2"/><path d="M10 3v18" ${stroke} stroke-width="2"/><path d="M14 8v7" ${stroke} stroke-width="2"/><path d="M18 5v13" ${stroke} stroke-width="2"/><path d="M22 10v3" ${stroke} stroke-width="2"/>`,
   'arrow-left': `<path d="m12 19-7-7 7-7" ${stroke} stroke-width="2"/><path d="M19 12H5" ${stroke} stroke-width="2"/>`,
   x: `<path d="M18 6 6 18" ${stroke} stroke-width="2"/><path d="m6 6 12 12" ${stroke} stroke-width="2"/>`,
   ellipsis: `<circle cx="12" cy="12" r="1" ${stroke} stroke-width="2"/><circle cx="19" cy="12" r="1" ${stroke} stroke-width="2"/><circle cx="5" cy="12" r="1" ${stroke} stroke-width="2"/>`,

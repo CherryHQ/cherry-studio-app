@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react';
 import type { SharedValue } from 'react-native-reanimated';
 
-import type { VoiceVisualPhase } from '../voice-visualizer';
-
 export type RealtimeVoiceCallPhase =
   | 'connecting'
   | 'reconnecting'
@@ -25,12 +23,16 @@ export type RealtimeVoiceWorkBanner = {
 
 export type RealtimeVoiceCallOverlayLabels = {
   minimize: string;
-  settings: string;
+  captions: string;
+  captionsOn: string;
+  captionsOff: string;
   mute: string;
+  muted: string;
   unmute: string;
   speaker: string;
   earpiece: string;
   end: string;
+  endShort: string;
   interrupt: string;
   close: string;
   retry: string;
@@ -38,17 +40,18 @@ export type RealtimeVoiceCallOverlayLabels = {
 
 export type RealtimeVoiceCallOverlayProps = {
   agentName: string;
-  modelName?: string;
+  /** Centered Agent avatar rendered inside the serene central stage. */
+  avatar?: ReactNode;
   phase: RealtimeVoiceCallPhase;
   phaseLabel: string;
-  visualPhase: VoiceVisualPhase;
   rawLevel: SharedValue<number>;
   muted: boolean;
   route: RealtimeVoiceAudioRoute;
   ready: boolean;
+  captionsEnabled: boolean;
   /** Connected duration label (`MM:SS`), omitted before the call connects. */
   durationLabel?: string;
-  /** Isolated leaf node for live streaming captions so updates never re-render the visualizer. */
+  /** Isolated leaf node for live streaming captions so updates never re-render the edge shader. */
   subtitle?: ReactNode;
   /** Optional status banner when the background Agent has delegated work. */
   work?: RealtimeVoiceWorkBanner;
@@ -56,7 +59,7 @@ export type RealtimeVoiceCallOverlayProps = {
   errorMessage?: string;
   labels: RealtimeVoiceCallOverlayLabels;
   onMinimize: () => void;
-  onOpenSettings?: () => void;
+  onToggleCaptions: () => void;
   onToggleMute: () => void;
   onToggleRoute: () => void;
   onInterrupt?: () => void;

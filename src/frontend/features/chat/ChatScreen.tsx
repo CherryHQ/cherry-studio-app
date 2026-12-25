@@ -37,6 +37,7 @@ import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
+import { ChatRealtimeHeaderScope } from '@/frontend/hooks/useChatRealtimeHeader';
 import { citationIds, collectCitationSources } from '@/frontend/utils/messageCitations';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 import { agentPolicy } from '@/shared/data/managedPolicy';
@@ -87,9 +88,11 @@ const renderLocalUsage = (message: MessageListItem) => <AssistantMessageUsage me
 
 export function ChatScreen() {
   return (
-    <ChatScreenFrame header={ChatHeader}>
-      <ChatRouteContent />
-    </ChatScreenFrame>
+    <ChatRealtimeHeaderScope>
+      <ChatScreenFrame header={ChatHeader}>
+        <ChatRouteContent />
+      </ChatScreenFrame>
+    </ChatRealtimeHeaderScope>
   );
 }
 

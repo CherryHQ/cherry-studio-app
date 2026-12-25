@@ -9,7 +9,9 @@ import { MainHeader } from '@/frontend/appShell/header';
 import { type ChatRouteParamsInput, parseChatRoute } from '@/frontend/appShell/navigation/chat';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
+import { useChatRealtimeHeaderAvailability } from '@/frontend/hooks/useChatRealtimeHeader';
 
+import { useChatRealtimeHeaderAction } from '../voice/chatRealtimeHeader';
 import { FileWorkspaceSheet } from './FileWorkspaceSheet';
 
 /** Chats without an Agent retain workspace access even though they have no composer. */
@@ -21,12 +23,27 @@ export function ChatHeader(props: ComponentProps<typeof MainHeader>) {
       : undefined;
   const { data: session } = useAgentSession(sessionId);
   const { agent, isLoading } = useAgentApiById(session?.agentId);
+  const realtimeAvailability = useChatRealtimeHeaderAvailability();
 
-  return sessionId && session && !isLoading && !agent ? (
-    <ReadOnlyChatHeader {...props} key={sessionId} sessionId={sessionId} />
+  if (sessionId && session && !isLoading && !agent) {
+    return <ReadOnlyChatHeader {...props} key={sessionId} sessionId={sessionId} />;
+  }
+
+  return realtimeAvailability !== 'hidden' ? (
+    <RealtimeChatHeader {...props} disabled={realtimeAvailability === 'disabled'} />
   ) : (
     <MainHeader {...props} />
   );
+}
+
+function RealtimeChatHeader({
+  actions,
+  disabled,
+  ...props
+}: ComponentProps<typeof MainHeader> & { disabled: boolean }) {
+  const realtimeAction = useChatRealtimeHeaderAction(disabled);
+  const mergedActions = realtimeAction ? [...(actions ?? []), realtimeAction] : actions;
+  return <MainHeader {...props} actions={mergedActions} />;
 }
 
 function ReadOnlyChatHeader({

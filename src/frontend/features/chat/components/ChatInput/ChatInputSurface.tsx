@@ -41,7 +41,6 @@ type ChatInputSurfaceProps = {
   leadingAction?: ReactNode;
   secondaryAction?: ReactNode;
   trailingAction?: ReactNode;
-  realtimeAction?: ReactNode;
   streaming: boolean;
   onLinkPress?: ComposerInputProps['onLinkPress'];
   placeholder?: string;
@@ -102,7 +101,6 @@ function ChatInputLayout({
   leadingAction,
   secondaryAction,
   trailingAction,
-  realtimeAction,
   streaming,
   onLinkPress,
   placeholder,
@@ -145,9 +143,6 @@ function ChatInputLayout({
       <Composer.EditorTrailing>
         {trailingAction ? (
           <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
-        ) : null}
-        {realtimeAction ? (
-          <Composer.EditorSecondary>{realtimeAction}</Composer.EditorSecondary>
         ) : null}
         {ring ? <Composer.EditorSecondary>{ring}</Composer.EditorSecondary> : null}
         {standaloneStop ? (

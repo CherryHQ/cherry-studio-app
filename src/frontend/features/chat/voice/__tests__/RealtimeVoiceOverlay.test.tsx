@@ -59,16 +59,18 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
   conversationHref: ({ sessionId }: { sessionId: string }) => `/chat/${sessionId}`,
   useConversationTarget: () => ({ sessionId: mockSessionId }),
 }));
+jest.mock('@/frontend/components/Avatar', () => ({
+  AgentAvatar: (props: Record<string, unknown>) =>
+    jest.requireActual('react').createElement('AgentAvatar', props),
+}));
 jest.mock('@/frontend/data', () => ({
   useBackendModule: () => ({ realtime: mockRealtime }),
-  useMultiplePreferences: () => [
-    { language: '', vad: 'auto', noiseReduction: 'near_field' },
-    jest.fn(async () => undefined),
-  ],
 }));
 jest.mock('@/frontend/hooks/agent', () => ({
   useAgentSession: () => ({ data: { id: 'session-1', agentId: 'agent-1' } }),
-  useAgentApiById: () => ({ agent: { id: 'agent-1', name: 'Cherry Assistant' } }),
+  useAgentApiById: () => ({
+    agent: { id: 'agent-1', name: 'Cherry Assistant', avatar: null, avatarUri: null },
+  }),
 }));
 jest.mock('@cherrystudio/ui/layout', () => ({
   ContentStack: ({ children }: { children: ReactNode }) => children,
@@ -76,20 +78,12 @@ jest.mock('@cherrystudio/ui/layout', () => ({
 jest.mock('@cherrystudio/ui/components', () => {
   const mockReact = require('react') as typeof import('react');
   return {
-    BottomSheet: ({ children, open }: { children: ReactNode; open: boolean }) =>
-      open ? mockReact.createElement('BottomSheet', null, children) : null,
-    Button: (props: Record<string, unknown>) => mockReact.createElement('Button', props),
-    Input: (props: Record<string, unknown>) => mockReact.createElement('Input', props),
-    OptionPickerBottomSheet: () => null,
-    Section: Object.assign(({ children }: { children: ReactNode }) => children, {
-      SelectItem: (props: Record<string, unknown>) => mockReact.createElement('SelectItem', props),
-    }),
     Typography: {
       Body: (props: Record<string, unknown>) => mockReact.createElement('TypographyBody', props),
       Caption: (props: Record<string, unknown>) =>
         mockReact.createElement('TypographyCaption', props),
-      SectionTitle: (props: Record<string, unknown>) =>
-        mockReact.createElement('TypographySectionTitle', props),
+      Compact: (props: Record<string, unknown>) =>
+        mockReact.createElement('TypographyCompact', props),
     },
     useRecordingLevel: () => ({
       level: { get: () => 0, set: mockUpdateLevel },
@@ -99,7 +93,12 @@ jest.mock('@cherrystudio/ui/components', () => {
     RealtimeVoice: {
       CallOverlay: (props: Record<string, unknown>) => {
         mockCallOverlayRender(props);
-        return mockReact.createElement('CallOverlay', props, props.subtitle as ReactNode);
+        return mockReact.createElement(
+          'CallOverlay',
+          props,
+          props.avatar as ReactNode,
+          props.subtitle as ReactNode,
+        );
       },
       FloatingPill: (props: Record<string, unknown>) => {
         mockFloatingPillRender(props);
@@ -141,7 +140,7 @@ function baseCall(overrides: Partial<RealtimeVoiceCall> = {}): RealtimeVoiceCall
   };
 }
 
-test('renders Doubao full-screen call overlay without a pre-connect clock, transitions to minimized floating pill, and dismisses cleanly on hang-up', () => {
+test('renders edge-glow call overlay with centered AgentAvatar, rolling two-turn captions, immediate caption collapse, and floating pill minimize', () => {
   mockCall = baseCall({ phase: 'connecting', startedAt: null });
   act(() => {
     renderer = create(<RealtimeVoiceOverlay />);
@@ -149,19 +148,54 @@ test('renders Doubao full-screen call overlay without a pre-connect clock, trans
   expect(mockCallOverlayRender).toHaveBeenCalledTimes(1);
   expect(mockCallOverlayRender.mock.calls[0]?.[0]).toMatchObject({
     agentName: 'Cherry Assistant',
-    modelName: 'GPT Realtime',
+    captionsEnabled: true,
     durationLabel: undefined,
     ready: false,
   });
+  expect(renderer!.root.findAllByProps({ testID: 'realtime-voice-avatar' })).toHaveLength(1);
+  expect(renderer!.root.findAllByProps({ testID: 'realtime-voice-hint' })).toHaveLength(1);
 
-  // Connect the call: duration starts and controls unlock.
+  // Connect the call with two spoken turns (rolling previous + active turn).
   act(() => {
-    emitCall(baseCall({ phase: 'listening', startedAt: Date.now() }));
+    emitCall(
+      baseCall({
+        phase: 'speaking',
+        startedAt: Date.now(),
+        transcript: [
+          {
+            id: 't0',
+            role: 'user',
+            text: '今天有什么安排？',
+            isDraft: false,
+          },
+          {
+            id: 't1',
+            role: 'assistant',
+            text: '下午三点有一场设计评审。',
+            isDraft: true,
+          },
+        ],
+      }),
+    );
   });
   expect(mockCallOverlayRender.mock.calls.at(-1)?.[0]).toMatchObject({
+    captionsEnabled: true,
     durationLabel: '00:00',
     ready: true,
   });
+  expect(renderer!.root.findAllByProps({ testID: 'realtime-voice-subtitle' })).toHaveLength(1);
+
+  // Toggling captions off hides both subtitle and idle hint cleanly.
+  act(() => {
+    (
+      mockCallOverlayRender.mock.calls.at(-1)?.[0] as { onToggleCaptions: () => void }
+    ).onToggleCaptions();
+  });
+  expect(mockCallOverlayRender.mock.calls.at(-1)?.[0]).toMatchObject({
+    captionsEnabled: false,
+  });
+  expect(renderer!.root.findAllByProps({ testID: 'realtime-voice-subtitle' })).toHaveLength(0);
+  expect(renderer!.root.findAllByProps({ testID: 'realtime-voice-hint' })).toHaveLength(0);
 
   // Minimize transitions to global floating pill.
   act(() => {

@@ -1,22 +1,13 @@
-import {
-  BottomSheet,
-  Button,
-  Input,
-  OptionPickerBottomSheet,
-  RealtimeVoice,
-  Section,
-  Typography,
-  useToast,
-  type VoiceVisualPhase,
-} from '@cherrystudio/ui/components';
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
+import { RealtimeVoice, Typography, useToast } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { getRealtimeCapabilities } from '@cherrystudio/voice-runtime/catalog';
 import { usePathname, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { conversationHref, useConversationTarget } from '@/frontend/appShell/navigation/chat';
-import { useBackendModule, useMultiplePreferences } from '@/frontend/data';
+import { AgentAvatar } from '@/frontend/components/Avatar';
+import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 import {
   useRealtimeAudioLevel,
@@ -26,14 +17,11 @@ import {
 import { voiceErrorCodeLabelKey, voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import type {
   RealtimeAudioRoute,
-  RealtimeNoiseReduction,
-  RealtimeVadEagerness,
   RealtimeVoiceCall,
   RealtimeVoiceModule,
   RealtimeVoicePhase,
   RealtimeVoiceWork,
 } from '@/shared/contracts/voice';
-import { APP_LANGUAGES } from '@/shared/utils/languages';
 
 import { useRealtimeCall } from './useRealtimeCall';
 
@@ -61,30 +49,22 @@ const WORK_LABEL = {
   interrupted: 'voice.realtime.work.interrupted',
 } as const;
 
-const IN_CALL_PREFERENCES = {
-  language: 'feature.voice.realtime_language',
-  vad: 'feature.voice.realtime_vad_eagerness',
-  noiseReduction: 'feature.voice.realtime_noise_reduction',
-} as const;
-
-const CALL_LANGUAGES = [...new Set(APP_LANGUAGES.map(({ value }) => value.split('-')[0] ?? value))];
-
 function selectCall(call: RealtimeVoiceCall | null) {
   return call;
 }
 
-function toVisualPhase(phase: RealtimeVoicePhase): VoiceVisualPhase {
+function toAvatarState(phase: RealtimeVoicePhase, muted: boolean): CherryIpState {
+  if (muted) return 'paused';
   switch (phase) {
     case 'connecting':
     case 'reconnecting':
-      return 'starting';
-    case 'listening':
-    case 'speaking':
-    case 'interrupted':
-      return 'listening';
     case 'thinking':
+      return 'thinking';
+    case 'speaking':
+      return 'running';
+    case 'listening':
+    case 'interrupted':
     case 'ending':
-      return 'finishing';
     case 'closed':
       return 'idle';
   }
@@ -99,44 +79,74 @@ function isWorkRunning(work: RealtimeVoiceWork) {
   );
 }
 
-/** Isolated leaf subscriber so rapid streaming captions never re-render the visualizer. */
-function RealtimeVoiceSubtitle({ realtime }: { realtime: RealtimeVoiceModule }) {
+/**
+ * Isolated leaf subscriber rendering rolling two-turn fade captions when enabled,
+ * or collapsing cleanly when captions are turned off so the toggle has immediate visual effect.
+ */
+function RealtimeVoiceSubtitle({
+  agentName,
+  captionsEnabled,
+  realtime,
+}: {
+  agentName: string;
+  captionsEnabled: boolean;
+  realtime: RealtimeVoiceModule;
+}) {
   const { t } = useTranslation();
   const call = useRealtimeCall(realtime, selectCall);
   if (!call || call.phase === 'closed') return null;
 
-  const latest = call.transcript.at(-1);
-  if (latest?.text.trim()) {
+  if (!captionsEnabled) {
+    return call.muted ? (
+      <Typography.Compact align="center" testID="realtime-voice-hint" tone="muted">
+        {t('voice.realtime.hint.muted')}
+      </Typography.Compact>
+    ) : null;
+  }
+
+  const turns = call.transcript.filter((turn) => turn.text.trim().length > 0);
+  const latest = turns.at(-1);
+  const previous = turns.length > 1 ? turns.at(-2) : undefined;
+
+  if (latest) {
+    const speakerOf = (role: 'user' | 'assistant') =>
+      role === 'user' ? t('voice.realtime.you') : agentName;
     return (
-      <ContentStack align="center" gap="tight">
-        <Typography.Caption tone="subtle">
-          {t(latest.role === 'user' ? 'voice.realtime.you' : 'voice.realtime.assistant')}
-        </Typography.Caption>
-        <Typography.SectionTitle
-          align="center"
-          emphasis="medium"
-          numberOfLines={4}
-          testID="realtime-voice-subtitle"
-        >
-          {latest.text}
-        </Typography.SectionTitle>
+      <ContentStack align="center" gap="snug">
+        {previous ? (
+          <Typography.Caption align="center" numberOfLines={1} tone="subtle">
+            {`${speakerOf(previous.role)}：${previous.text.trim()}`}
+          </Typography.Caption>
+        ) : null}
+        <ContentStack align="center" gap="tight">
+          <Typography.Caption tone="muted">{speakerOf(latest.role)}</Typography.Caption>
+          <Typography.Body
+            align="center"
+            emphasis="medium"
+            numberOfLines={3}
+            testID="realtime-voice-subtitle"
+          >
+            {latest.text.trim()}
+          </Typography.Body>
+        </ContentStack>
       </ContentStack>
     );
   }
 
   const hintKey = call.muted
     ? 'voice.realtime.hint.muted'
-    : call.phase === 'speaking' || call.phase === 'thinking'
-      ? 'voice.realtime.hint.tapToInterrupt'
-      : call.startedAt !== null
-        ? 'voice.realtime.hint.listening'
-        : undefined;
+    : call.phase === 'thinking'
+      ? 'voice.realtime.phase.thinking'
+      : call.phase === 'speaking'
+        ? 'voice.realtime.hint.tapToInterrupt'
+        : call.startedAt !== null
+          ? 'voice.realtime.hint.listening'
+          : 'voice.realtime.phase.connecting';
 
-  if (!hintKey) return null;
   return (
-    <Typography.Body align="center" testID="realtime-voice-hint" tone="muted">
+    <Typography.Compact align="center" testID="realtime-voice-hint" tone="muted">
       {t(hintKey)}
-    </Typography.Body>
+    </Typography.Compact>
   );
 }
 
@@ -152,11 +162,7 @@ function ActiveRealtimeVoiceCall({
   const pathname = usePathname();
   const router = useRouter();
   const level = useRealtimeAudioLevel(realtime);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [subPicker, setSubPicker] = useState<'language' | 'vad' | 'noise' | null>(null);
-  const [manualPrompt, setManualPrompt] = useState('');
-  const [sendingPrompt, setSendingPrompt] = useState(false);
-  const [preferences, savePreferences] = useMultiplePreferences(IN_CALL_PREFERENCES);
+  const [captionsEnabled, setCaptionsEnabled] = useState(true);
 
   const { data: session } = useAgentSession(call.sessionId);
   const { agent } = useAgentApiById(session?.agentId);
@@ -176,7 +182,6 @@ function ActiveRealtimeVoiceCall({
   }, [call.sessionId, pathname, router, target.sessionId]);
 
   const handleMinimize = useCallback(() => {
-    setSettingsOpen(false);
     realtime.setMinimized(true);
   }, [realtime]);
 
@@ -186,34 +191,9 @@ function ActiveRealtimeVoiceCall({
   }, [navigateToCallSession, realtime]);
 
   const handleInspectWork = useCallback(() => {
-    setSettingsOpen(false);
     realtime.setMinimized(true);
     navigateToCallSession();
   }, [navigateToCallSession, realtime]);
-
-  const handleSendWork = useCallback(async () => {
-    const trimmed = manualPrompt.trim();
-    if (!trimmed || sendingPrompt) return;
-    setSendingPrompt(true);
-    try {
-      await realtime.sendToSession(trimmed);
-      setManualPrompt('');
-      setSettingsOpen(false);
-    } catch {
-      toast.show({ label: t('voice.realtime.work.sendFailed'), variant: 'danger' });
-    } finally {
-      setSendingPrompt(false);
-    }
-  }, [manualPrompt, realtime, sendingPrompt, t, toast]);
-
-  const savePreference = useCallback(
-    (patch: Parameters<typeof savePreferences>[0]) => {
-      void savePreferences(patch).catch(() => {
-        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
-      });
-    },
-    [savePreferences, t, toast],
-  );
 
   const agentName = agent?.name?.trim() || t('voice.realtime.transcript');
   const phaseLabel =
@@ -222,33 +202,6 @@ function ActiveRealtimeVoiceCall({
       : call.muted && call.phase === 'listening'
         ? t('voice.realtime.hint.muted')
         : t(PHASE_LABEL[call.phase]);
-  const capabilities = call.vendorId
-    ? getRealtimeCapabilities(call.vendorId, call.modelId)
-    : undefined;
-  const hasVendorPrefs = Boolean(
-    capabilities &&
-    (capabilities.supportsLanguage ||
-      capabilities.supportsVadEagerness ||
-      capabilities.supportsNoiseReduction),
-  );
-
-  const languageOptions = [
-    { value: '', label: t('settings.voice.followAppLanguage') },
-    { value: 'auto', label: t('settings.voice.realtime.languageAuto') },
-    ...CALL_LANGUAGES.map((code) => ({
-      value: code,
-      label: APP_LANGUAGES.find((item) => item.value.startsWith(`${code}-`))?.label ?? code,
-    })),
-  ];
-  const vadOptions: { value: RealtimeVadEagerness; label: string }[] = [
-    { value: 'low', label: t('settings.voice.realtime.vadLow') },
-    { value: 'auto', label: t('settings.voice.realtime.vadAuto') },
-    { value: 'high', label: t('settings.voice.realtime.vadHigh') },
-  ];
-  const noiseOptions: { value: RealtimeNoiseReduction; label: string }[] = [
-    { value: 'near_field', label: t('settings.voice.realtime.nearField') },
-    { value: 'far_field', label: t('settings.voice.realtime.farField') },
-  ];
 
   const handleToggleRoute = () => {
     const nextRoute: RealtimeAudioRoute = call.route === 'speaker' ? 'earpiece' : 'speaker';
@@ -278,164 +231,84 @@ function ActiveRealtimeVoiceCall({
   }
 
   return (
-    <>
-      <RealtimeVoice.CallOverlay
-        agentName={agentName}
-        durationLabel={durationLabel}
-        errorMessage={call.error ? t(voiceErrorCodeLabelKey(call.error)) : undefined}
-        labels={{
-          minimize: t('voice.realtime.minimize'),
-          settings: t('voice.realtime.settings'),
-          mute: t('voice.realtime.mute'),
-          unmute: t('voice.realtime.unmute'),
-          speaker: t('settings.voice.realtime.speaker'),
-          earpiece: t('settings.voice.realtime.earpiece'),
-          end: t('voice.realtime.end'),
-          interrupt: t('voice.realtime.interrupt'),
-          close: t('common.close'),
-          retry: t('common.retry'),
-        }}
-        modelName={call.modelName}
-        muted={call.muted}
-        onDismiss={() => realtime.dismiss()}
-        onEnd={() => void realtime.end()}
-        onInterrupt={() => void realtime.interrupt()}
-        onMinimize={handleMinimize}
-        onOpenSettings={call.phase === 'closed' ? undefined : () => setSettingsOpen(true)}
-        onRetry={() =>
-          void realtime.reconnect().catch((error: unknown) => {
-            toast.show({ label: t(voiceErrorLabelKey(error)), variant: 'danger' });
-          })
-        }
-        onToggleMute={() => void realtime.setMuted(!call.muted)}
-        onToggleRoute={handleToggleRoute}
-        phase={call.phase}
-        phaseLabel={phaseLabel}
-        rawLevel={level}
-        ready={ready}
-        route={call.route}
-        subtitle={<RealtimeVoiceSubtitle realtime={realtime} />}
-        visualPhase={toVisualPhase(call.phase)}
-        work={
-          call.work
-            ? {
-                label: t(WORK_LABEL[call.work.status]),
-                running: isWorkRunning(call.work),
-                onInspect: handleInspectWork,
-                stopLabel: t('voice.realtime.work.stop'),
-                onStop: () =>
-                  void realtime.stopWork().catch(() => {
-                    toast.show({
-                      label: t('voice.realtime.work.stopFailed'),
-                      variant: 'danger',
-                    });
-                  }),
-              }
-            : undefined
-        }
-      />
-
-      <BottomSheet
-        onClose={() => setSettingsOpen(false)}
-        open={settingsOpen}
-        size="medium"
-        testID="realtime-voice-settings-sheet"
-        title={t('voice.realtime.settings')}
-      >
-        <ContentStack gap="section">
-          {hasVendorPrefs ? (
-            <ContentStack gap="group">
-              <Section title={t('settings.voice.realtime.title')} variant="plain">
-                {capabilities?.supportsLanguage ? (
-                  <Section.SelectItem
-                    label={t('settings.voice.realtime.language')}
-                    onPress={() => setSubPicker('language')}
-                    value={
-                      languageOptions.find((item) => item.value === preferences.language)?.label ??
-                      preferences.language
-                    }
-                  />
-                ) : null}
-                {capabilities?.supportsVadEagerness ? (
-                  <Section.SelectItem
-                    label={t('settings.voice.realtime.vadSensitivity')}
-                    onPress={() => setSubPicker('vad')}
-                    value={vadOptions.find((item) => item.value === preferences.vad)?.label}
-                  />
-                ) : null}
-                {capabilities?.supportsNoiseReduction ? (
-                  <Section.SelectItem
-                    label={t('settings.voice.realtime.noiseReduction')}
-                    onPress={() => setSubPicker('noise')}
-                    value={
-                      noiseOptions.find((item) => item.value === preferences.noiseReduction)?.label
-                    }
-                  />
-                ) : null}
-              </Section>
-              <Typography.Caption tone="muted">
-                {t('settings.voice.realtime.nextCall')}
-              </Typography.Caption>
-            </ContentStack>
-          ) : null}
-
-          {ready ? (
-            <Section title={t('voice.realtime.work.send')} variant="plain">
-              <ContentStack gap="group">
-                <Input
-                  accessibilityLabel={t('voice.realtime.text')}
-                  onChangeText={setManualPrompt}
-                  placeholder={t('voice.realtime.text')}
-                  testID="realtime-send-session-input"
-                  value={manualPrompt}
-                />
-                <Button
-                  disabled={!manualPrompt.trim()}
-                  loading={sendingPrompt}
-                  onPress={() => void handleSendWork()}
-                  size="sm"
-                  testID="realtime-send-to-session"
-                >
-                  {t('voice.realtime.work.send')}
-                </Button>
-              </ContentStack>
-            </Section>
-          ) : null}
-        </ContentStack>
-      </BottomSheet>
-
-      <OptionPickerBottomSheet<string>
-        onClose={() => setSubPicker(null)}
-        onValueChange={(language) => savePreference({ language })}
-        open={subPicker === 'language'}
-        options={languageOptions}
-        selectedValue={preferences.language}
-        size="medium"
-        title={t('settings.voice.realtime.language')}
-      />
-      <OptionPickerBottomSheet<RealtimeVadEagerness>
-        onClose={() => setSubPicker(null)}
-        onValueChange={(vad) => savePreference({ vad })}
-        open={subPicker === 'vad'}
-        options={vadOptions}
-        selectedValue={preferences.vad}
-        size="compact"
-        title={t('settings.voice.realtime.vadSensitivity')}
-      />
-      <OptionPickerBottomSheet<RealtimeNoiseReduction>
-        onClose={() => setSubPicker(null)}
-        onValueChange={(noiseReduction) => savePreference({ noiseReduction })}
-        open={subPicker === 'noise'}
-        options={noiseOptions}
-        selectedValue={preferences.noiseReduction}
-        size="compact"
-        title={t('settings.voice.realtime.noiseReduction')}
-      />
-    </>
+    <RealtimeVoice.CallOverlay
+      agentName={agentName}
+      avatar={
+        <AgentAvatar
+          avatar={agent?.avatar}
+          cherryState={toAvatarState(call.phase, call.muted)}
+          name={agentName}
+          testID="realtime-voice-avatar"
+          uri={agent?.avatarUri}
+          variant="detail"
+        />
+      }
+      captionsEnabled={captionsEnabled}
+      durationLabel={durationLabel}
+      errorMessage={call.error ? t(voiceErrorCodeLabelKey(call.error)) : undefined}
+      labels={{
+        minimize: t('voice.realtime.minimize'),
+        captions: t('voice.realtime.captions'),
+        captionsOn: t('voice.realtime.captionsOn'),
+        captionsOff: t('voice.realtime.captionsOff'),
+        mute: t('voice.realtime.mute'),
+        muted: t('voice.realtime.muted'),
+        unmute: t('voice.realtime.unmute'),
+        speaker: t('settings.voice.realtime.speaker'),
+        earpiece: t('settings.voice.realtime.earpiece'),
+        end: t('voice.realtime.end'),
+        endShort: t('voice.realtime.endShort'),
+        interrupt: t('voice.realtime.interrupt'),
+        close: t('common.close'),
+        retry: t('common.retry'),
+      }}
+      muted={call.muted}
+      onDismiss={() => realtime.dismiss()}
+      onEnd={() => void realtime.end()}
+      onInterrupt={() => void realtime.interrupt()}
+      onMinimize={handleMinimize}
+      onRetry={() =>
+        void realtime.reconnect().catch((error: unknown) => {
+          toast.show({ label: t(voiceErrorLabelKey(error)), variant: 'danger' });
+        })
+      }
+      onToggleCaptions={() => setCaptionsEnabled((current) => !current)}
+      onToggleMute={() => void realtime.setMuted(!call.muted)}
+      onToggleRoute={handleToggleRoute}
+      phase={call.phase}
+      phaseLabel={phaseLabel}
+      rawLevel={level}
+      ready={ready}
+      route={call.route}
+      subtitle={
+        <RealtimeVoiceSubtitle
+          agentName={agentName}
+          captionsEnabled={captionsEnabled}
+          realtime={realtime}
+        />
+      }
+      work={
+        call.work
+          ? {
+              label: t(WORK_LABEL[call.work.status]),
+              running: isWorkRunning(call.work),
+              onInspect: handleInspectWork,
+              stopLabel: t('voice.realtime.work.stop'),
+              onStop: () =>
+                void realtime.stopWork().catch(() => {
+                  toast.show({
+                    label: t('voice.realtime.work.stopFailed'),
+                    variant: 'danger',
+                  });
+                }),
+            }
+          : undefined
+      }
+    />
   );
 }
 
-/** App-wide single-instance Realtime Voice overlay (full-screen Doubao stage + floating minimized pill). */
+/** App-wide single-instance Realtime Voice overlay (perimeter glacier-mint edge glow + floating minimized pill). */
 export function RealtimeVoiceOverlay() {
   const { t } = useTranslation();
   const { toast } = useToast();
