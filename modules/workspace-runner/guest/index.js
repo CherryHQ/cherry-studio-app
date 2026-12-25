@@ -63,8 +63,7 @@ export async function installTools(vm, packages, signal) {
   }
 }
 
-/** Run in a fresh engine. The signed host owns image handles, the seed and optional networking. */
-export async function withWorkspace(sdk, options, task) {
+async function boot(sdk, options) {
   const { checkSupport, createKernel, CowDisk, BaseDisk, decodeKwsparse, SparseBase } = sdk;
   if (!(await checkSupport()).ok) throw new Error('Unsupported workspace engine');
   const module = new WebAssembly.Module(options.kernel());
@@ -92,17 +91,56 @@ export async function withWorkspace(sdk, options, task) {
     jit: false,
     net: options.net,
   });
+  return { vm, disk, store };
+}
+
+// A command can exit successfully while a detached child still owns its credentials.
+// Alpine also starts a console shell. Compare user processes against that clean boot.
+async function userProcesses(vm, signal) {
+  const result = await vm.exec(
+    '/bin/busybox',
+    [
+      'sh',
+      '-ec',
+      'test -r /proc/self/status; test -O /proc/$$; for dir in /proc/[0-9]*; do ' +
+        'if [ "$dir" != "/proc/$$" ] && [ -O "$dir" ]; then echo "$dir"; fi; done',
+    ],
+    { user: 'user', signal, maxBuffer: 131072 },
+  );
+  return result.exitCode === 0 ? result.stdout : null;
+}
+
+/** Each successful run has a durable boundary, even when the next command reuses Linux. */
+export async function withWorkspace(sdk, options, task, session) {
+  const machine = session?.current ?? (await boot(sdk, options));
+  const { vm, disk, store } = machine;
+  if (session) session.current = undefined;
   let result;
   try {
+    if (session && machine.baseline === undefined)
+      machine.baseline = await userProcesses(vm, options.signal);
     result = await task(vm);
+    const reusable =
+      session &&
+      result.exitCode === 0 &&
+      machine.baseline !== null &&
+      (await userProcesses(vm, options.signal)) === machine.baseline;
     // The SDK can acknowledge a pending block flush before Linux writes the last file pages.
     // Wait for the guest's own barrier before requesting the host disk barrier.
     const sync = await vm.exec('sync', [], { user: 'user', signal: options.signal });
     if (sync.exitCode !== 0 || !(await vm.sync({ timeout: 90000 })))
       throw new Error('Workspace sync failed');
+    options.signal.throwIfAborted();
+    if (reusable && disk.persistent && !disk.stats.saveErrors) {
+      const length = store.finish();
+      session.current = machine;
+      return { result, length, reusable: true };
+    }
   } finally {
-    await vm.stop();
-    await vm.exited;
+    if (!session?.current) {
+      await vm.stop();
+      await vm.exited;
+    }
   }
   if (!disk.persistent || disk.stats.saveErrors) throw new Error('Workspace storage failure');
   return { result, length: store.finish() };

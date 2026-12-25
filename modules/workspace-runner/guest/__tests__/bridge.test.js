@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { runGuest } from '../bridge.js';
+import { installWorkspaceHost } from '../host.js';
 import { packageNetwork } from '../network.js';
 
 function fixture(syncCode) {
@@ -51,6 +52,9 @@ function fixture(syncCode) {
     projectLength: 0,
   };
   return {
+    sdk,
+    handles,
+    vm,
     steps,
     run: () =>
       runGuest(
@@ -96,3 +100,140 @@ test('only the chosen package service and its download host are reachable', asyn
   assert.equal((await pip.lookup('files.pythonhosted.org')).length, 1);
   assert.deepEqual(await pip.lookup('registry.npmjs.org'), []);
 });
+
+function hostFixture() {
+  const { sdk, handles, vm, steps } = fixture(0);
+  const footer = new TextEncoder().encode(
+    JSON.stringify({ format: 1, identity: 'linux', gen: 1, entries: [] }),
+  );
+  const system = new Uint8Array([...footer, footer.length, 0, 0, 0]);
+  const scope = {
+    workspaceRead: (name, offset, length) =>
+      name === 'system' ? system.slice(offset, offset + length) : handles.read(),
+    workspaceWrite: handles.write,
+    workspaceTimers() {},
+  };
+  installWorkspaceHost(sdk, () => null, scope);
+  const request = {
+    reuse: true,
+    mode: 'execute',
+    installation: {
+      scope: 'profile',
+      key: 'linux',
+      systemDigest: 'disk',
+      host: { sha256: 'host' },
+      kernel: { sha256: 'kernel' },
+      rootfs: { sha256: 'base' },
+    },
+    systemLength: system.length,
+    projectLength: 0,
+    operation: { kind: 'run', project: 'orders', argv: ['node'], files: [] },
+  };
+  const boot = sdk.createKernel;
+  sdk.createKernel = async (options) => {
+    steps.push('boot');
+    return boot(options);
+  };
+  const execute = vm.exec;
+  vm.exec = async (program) => {
+    if (program === '/bin/busybox') return { exitCode: 0, stdout: 'console' };
+    return execute(program);
+  };
+  async function result() {
+    for (;;) {
+      const response = scope.workspaceTick();
+      if (response) return JSON.parse(response);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+  return { vm, scope, steps, request, result };
+}
+
+test('one kernel, fresh input mounts and a separate checkpoint per successful command', async () => {
+  const { scope, request, result, steps, vm } = hostFixture();
+  vm.mount = async (_, files) => {
+    steps.push(files.input);
+    return { unmount: () => steps.push('unmount') };
+  };
+  request.operation.files = [{ name: 'input', text: 'first' }];
+  scope.workspaceStart(request);
+  assert.throws(() => scope.workspaceStart(request), /Duplicate/);
+  assert.throws(() => scope.workspaceResume(request), /No idle/);
+  const first = await result();
+  assert.equal(first.reusable, true);
+  request.projectLength = first.length;
+  request.operation.files[0].text = 'second';
+  assert.equal(scope.workspaceResume(JSON.stringify(request)), true);
+  const second = await result();
+  assert.ok(second.length > first.length);
+  assert.deepEqual(steps, [
+    'boot',
+    'first',
+    'node',
+    'unmount',
+    'sync',
+    'flush',
+    'append',
+    'append',
+    'second',
+    'node',
+    'unmount',
+    'sync',
+    'flush',
+    'append',
+    'append',
+  ]);
+  assert.equal(scope.workspaceResume(request), false);
+});
+
+test('a mismatched checkpoint never starts work or reuses an online or foreign environment', async () => {
+  const { scope, request, result, steps } = hostFixture();
+  scope.workspaceStart(JSON.stringify(request));
+  request.projectLength = (await result()).length;
+  const { installation, operation } = request;
+  for (const change of [
+    { reuse: false },
+    { mode: 'probe' },
+    { mode: 'prepare' },
+    { systemLength: 2 },
+    { projectLength: 0 },
+    { operation: { ...operation, project: 'other' } },
+    { operation: { ...operation, kind: 'install' } },
+    ...['scope', 'key', 'systemDigest', 'host', 'kernel', 'rootfs'].map((name) => ({
+      installation: {
+        ...installation,
+        [name]: typeof installation[name] === 'string' ? 'other' : { sha256: 'other' },
+      },
+    })),
+  ]) {
+    assert.equal(scope.workspaceResume({ ...request, ...change }), false);
+  }
+  assert.deepEqual(steps, ['boot', 'node', 'sync', 'flush', 'append', 'append']);
+});
+
+test.each(['exit', 'interrupted', 'orphan', 'sync', 'legacy'])(
+  '%s never leaves an eligible instance behind',
+  async (reason) => {
+    const { scope, request, result, steps, vm } = hostFixture();
+    request.reuse = reason !== 'legacy';
+    const run = vm.exec;
+    let child = false;
+    vm.exec = async (program) => {
+      if (program === 'node') {
+        if (reason === 'exit') return { exitCode: 5 };
+        if (reason === 'interrupted') throw new Error('cancelled');
+        child = reason === 'orphan';
+      }
+      if (program === '/bin/busybox' && child) return { exitCode: 0, stdout: 'console and orphan' };
+      if (program === 'sync' && reason === 'sync') return { exitCode: 1 };
+      return run(program);
+    };
+    scope.workspaceStart(request);
+    const outcome = await result();
+    assert.ok(!outcome.reusable);
+    if (reason === 'interrupted' || reason === 'sync') assert.equal(outcome.error, 'operation');
+    else assert.equal(outcome.result.exitCode, reason === 'exit' ? 5 : 0);
+    assert.ok(steps.includes('stop'));
+    assert.throws(() => scope.workspaceResume(request), /No idle/);
+  },
+);

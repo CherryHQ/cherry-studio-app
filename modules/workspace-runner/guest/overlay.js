@@ -116,7 +116,7 @@ export function createOverlay(system, project, systemDigest) {
     async clear() {
       throw new Error('Refusing to reset the workspace');
     },
-    // Only a successful sync and teardown may advance the native owner's durable cursor.
+    // Close this checkpoint. The native owner publishes it only after a successful durable write.
     finish() {
       const index = encoder.encode(
         JSON.stringify({
