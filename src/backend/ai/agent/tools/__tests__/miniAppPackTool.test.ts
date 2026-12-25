@@ -1,3 +1,5 @@
+import { Skia } from '@shopify/react-native-skia';
+
 import { createMiniAppPackTool, MINI_APP_MEDIA_TYPE } from '../miniApp/pack';
 
 jest.mock('expo-file-system', () => {
@@ -436,5 +438,79 @@ describe('mini_app_pack tool', () => {
       status: 'error',
     });
     expect(result.artifacts).toEqual([]);
+  });
+
+  it('normalizes localized manifest maps and rasterizes icon.svg to icon.png when Skia is active', async () => {
+    const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7, 7]);
+    const skiaRecord = Skia as unknown as Record<string, unknown>;
+    skiaRecord.SVG = {
+      MakeFromString: jest.fn(() => ({ dispose: jest.fn() })),
+    };
+    skiaRecord.Surface = {
+      Make: jest.fn(() => ({
+        getCanvas: () => ({ clear: jest.fn(), drawSvg: jest.fn() }),
+        flush: jest.fn(),
+        makeImageSnapshot: () => ({
+          encodeToBytes: () => fakePng,
+          dispose: jest.fn(),
+        }),
+        dispose: jest.fn(),
+      })),
+    };
+
+    try {
+      const createFileEntry = jest.fn(async (input) => ({
+        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        filename: input.name,
+        mediaType: input.mediaType,
+        size: 1500,
+        provenance: input.provenance,
+        createdAt: 1,
+        updatedAt: 1,
+      }));
+      const tool = createMiniAppPackTool({ createFileEntry } as never, null);
+      const result = await tool.execute({
+        toolCallId: 'call-skia',
+        turnId: 'turn-1',
+        signal: new AbortController().signal,
+        input: {
+          files: [
+            {
+              path: 'manifest.json',
+              content: JSON.stringify({
+                id: 'local.cherry.bilingual',
+                name: { 'zh-CN': '双语记账', 'en-US': 'Bilingual Ledger' },
+                description: {
+                  'zh-CN': '支持双端图标与双语',
+                  'en-US': 'Cross-platform icon & i18n',
+                },
+                version: '1.0.0',
+                entry: 'index.html',
+              }),
+            },
+            { path: 'index.html', content: '<!doctype html><html><body>Ledger</body></html>' },
+            {
+              path: 'icon.svg',
+              content:
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#4F46E5"/><circle cx="32" cy="32" r="16" fill="#FFFFFF"/></svg>',
+            },
+          ],
+        },
+      });
+
+      expect(result.value).toMatchObject({
+        status: 'packed',
+        fileCount: 4, // manifest.json + index.html + icon.svg + rasterized icon.png
+        iconDataUrl: expect.stringContaining('data:image/png;base64,'),
+        manifest: {
+          id: 'local.cherry.bilingual',
+          name: { zh: '双语记账', en: 'Bilingual Ledger' },
+          description: { zh: '支持双端图标与双语', en: 'Cross-platform icon & i18n' },
+        },
+      });
+    } finally {
+      delete skiaRecord.SVG;
+      delete skiaRecord.Surface;
+    }
   });
 });

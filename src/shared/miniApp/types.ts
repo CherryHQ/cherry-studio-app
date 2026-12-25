@@ -350,6 +350,8 @@ export const MINI_APP_LIMITS = {
   maxIdLength: 120,
   maxNameLength: 64,
   maxDescriptionLength: 200,
+  maxReleaseNotesLength: 500,
+  maxLocaleEntries: 20,
   maxVersionLength: 32,
   recordCountLimit: 50000,
   recordBytesLimit: 50 * 1024 * 1024,

@@ -113,6 +113,23 @@ describe('miniAppArchive', () => {
       'icon.svg': noXmlnsSvg,
     });
     await expect(inspectMiniAppBytes(noXmlnsZip)).rejects.toThrow(/static SVG/i);
+
+    const fakePngBytes = enc.encode('not-a-real-png');
+    const fakePngZip = zipSync({
+      'manifest.json': enc.encode(
+        JSON.stringify({
+          id: 'com.example.fakepng',
+          name: 'Fake PNG',
+          description: 'Invalid magic header',
+          version: '1.0.0',
+          entry: 'index.html',
+          icon: { path: 'icon.png', sha256: sha256Hex(fakePngBytes) },
+        }),
+      ),
+      'index.html': enc.encode('<html></html>'),
+      'icon.png': fakePngBytes,
+    });
+    await expect(inspectMiniAppBytes(fakePngZip)).rejects.toThrow(/PNG, JPEG, WebP/i);
   });
 });
 
