@@ -26,13 +26,22 @@ export const IMAGE_CONTEXT_TOKEN_RESERVE = 4_096;
 export const MIN_TEXT_CONTEXT_TOKEN_RESERVE = 1_024;
 
 export function fileAttachmentMode(
-  file: Pick<FileAttachmentFact, 'mediaType' | 'name'>,
+  file: Pick<FileAttachmentFact, 'mediaType' | 'name'> & { size?: number },
   target?: FileAttachmentTarget,
 ) {
   if (isAiSupportedImageMediaType(file.mediaType)) return 'image';
   if (documentFileTypeFromMediaType(file.mediaType)) return 'document';
   if (isAudioMediaType(file.mediaType)) return 'audio';
-  if (isSupportedTextAttachment(file)) return 'text';
+  if (isSupportedTextAttachment(file)) {
+    if (
+      target?.purpose === 'chat' &&
+      target.canReferenceUnsupportedFiles &&
+      file.size !== undefined &&
+      file.size > MAX_TEXT_ATTACHMENT_BYTES
+    )
+      return 'reference';
+    return 'text';
+  }
   return target?.purpose === 'chat' && target.canReferenceUnsupportedFiles
     ? 'reference'
     : undefined;

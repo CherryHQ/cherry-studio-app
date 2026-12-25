@@ -41,9 +41,20 @@ describe('attachment source byte limits', () => {
     );
   });
 
+  test('large text is a reference only for standard chat', () => {
+    const file = { ...imageFact(0, 5 * 1024 * 1024), name: 'notes.txt', mediaType: 'text/plain' };
+    expect(fileAttachmentMode(file, MODEL)).toBe('text');
+    file.size++;
+    expect(fileAttachmentMode(file, MODEL)).toBe('reference');
+    expect(() => validateFileAttachments([file], MODEL)).not.toThrow();
+    expect(() =>
+      validateFileAttachments([file], { ...MODEL, canReferenceUnsupportedFiles: false }),
+    ).toThrow(FileAttachmentError);
+  });
+
   test.each([
     ['recording.mp3', 'audio/mpeg', 100 * 1024 * 1024],
-    ['notes.txt', 'text/plain', 5 * 1024 * 1024],
+
     ['report.pdf', 'application/pdf', 50 * 1024 * 1024],
     [
       'report.docx',
