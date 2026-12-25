@@ -2,6 +2,7 @@ import { v4 as uuidv4, v7 as uuid } from 'uuid';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
 import {
   projectDiagnosticLog,
@@ -21,6 +22,7 @@ import {
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import { BackupError } from '@/shared/contracts/backup';
 import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
+import type { FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
 
@@ -54,6 +56,8 @@ import {
   type SqliteStoreHarness,
 } from '../../sessionStore/__tests__/_sqliteStoreHarness';
 import { createAskUserQuestionTool } from '../../tools/askUserQuestion';
+import { createFileLibraryTools } from '../../tools/file/library';
+import { FileScopeError, WorkspaceFileAccess } from '../../tools/workspaceFileAccess';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import { DurableAgentHost } from '../DurableAgentHost';
 import type { MobileAgentHostPorts } from '../MobileAgentHost';
@@ -2726,6 +2730,254 @@ describe('durable tool diagnostics', () => {
       ).rejects.toBeInstanceOf(RuntimeToolUnavailableError);
       expect(resolveRuntimeTools).toHaveBeenCalledTimes(2);
       expect(capturedResources?.fileEntryIds.has(grantedId)).toBe(true);
+    } finally {
+      await observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  test('preserves library_authorize_file grants across consecutive respondApproval refreshes for multi-file processing without leaking across turns', async () => {
+    const fileAId = uuid();
+    const entryAId = uuid() as FileEntryId;
+    const fileBId = uuid();
+    const entryBId = uuid() as FileEntryId;
+    const logicalFiles = new Map([
+      [
+        fileAId,
+        {
+          id: fileAId,
+          name: 'A.jpg',
+          nameKey: 'a.jpg',
+          folderId: null,
+          currentEntryId: entryAId,
+          deletedAt: null,
+        },
+      ],
+      [
+        fileBId,
+        {
+          id: fileBId,
+          name: 'B.jpg',
+          nameKey: 'b.jpg',
+          folderId: null,
+          currentEntryId: entryBId,
+          deletedAt: null,
+        },
+      ],
+    ]);
+    const entryToFile = new Map([
+      [entryAId, logicalFiles.get(fileAId)!],
+      [entryBId, logicalFiles.get(fileBId)!],
+    ]);
+    const library = {
+      contains: jest.fn(async () => false),
+      folder: jest.fn(async () => null),
+      file: jest.fn(async (id: string) => logicalFiles.get(id)!),
+      fileForEntry: jest.fn(async (id: string) => entryToFile.get(id as FileEntryId) ?? null),
+    };
+    const fileFacts = new Map([
+      [
+        entryAId,
+        { fileEntryId: entryAId, name: 'A.jpg', mediaType: 'image/jpeg', size: 100, revision: 1 },
+      ],
+      [
+        entryBId,
+        { fileEntryId: entryBId, name: 'B.jpg', mediaType: 'image/jpeg', size: 200, revision: 2 },
+      ],
+    ]);
+    const resolver = {
+      resolveAvailable: jest.fn(async (ids: readonly FileEntryId[]) => {
+        const result = new Map();
+        for (const id of ids) {
+          const fact = fileFacts.get(id);
+          if (fact) result.set(id, fact);
+        }
+        return result;
+      }),
+      readAsBytes: jest.fn(async () => undefined),
+      readDocumentText: jest.fn(async () => undefined),
+      readImageText: jest.fn(async () => undefined),
+      readAsDataUrl: jest.fn(async () => undefined),
+    };
+
+    let latestAccess: WorkspaceFileAccess | undefined;
+    let latestResources: { fileEntryIds: ReadonlySet<string> } | undefined;
+    const getTools = jest.fn(
+      async ({ resources, approvedOperationReads, approvedLibraryReads }) => {
+        latestResources = resources;
+        const access = new WorkspaceFileAccess(
+          null,
+          resources,
+          library as unknown as FileLibraryService,
+          undefined,
+          resolver,
+          approvedOperationReads,
+          'interactive',
+          approvedLibraryReads,
+        );
+        latestAccess = access;
+        const libraryTools = createFileLibraryTools(access, resolver, 'anydoc');
+        const combineTool: RuntimeTool = {
+          ref: { source: 'builtin', capabilityId: 'process_pdf' },
+          providerName: 'process_pdf',
+          displayName: 'Process PDF',
+          description: 'Combine images into PDF.',
+          inputSchema: { type: 'object' },
+          approval: 'auto',
+          async execute({ input }) {
+            const sources = (input as { sources: { file_entry_id: string }[] }).sources;
+            const resolved = await Promise.all(
+              sources.map((source) =>
+                access.resolveOperationRead({ file_entry_id: source.file_entry_id }),
+              ),
+            );
+            return {
+              value: { status: 'created', resolvedIds: resolved.map((item) => item.id) },
+              artifacts: [],
+            };
+          },
+        };
+        return [...libraryTools, combineTool];
+      },
+    );
+
+    const f = fixture({ tools: { getTools }, files: resolver });
+    f.conversations.respondApproval = jest.fn(async () => true);
+    await f.reserve('completed');
+    await f.host.initialize();
+
+    const submitted = await f.host.submitMessage({
+      sessionId: f.sessionId,
+      userMessageId: uuid(),
+      assistantMessageId: uuid(),
+      parts: [{ type: 'text', text: 'Merge A.jpg and B.jpg into PDF' }],
+    });
+    const turn = f.copies.get(f.sessionId)!.turns.at(-1)!;
+    const authRef = { source: 'builtin' as const, capabilityId: 'library_authorize_file' };
+    const pdfRef = { source: 'builtin' as const, capabilityId: 'process_pdf' };
+    const observation = await f.host.observeSession(f.sessionId, () => undefined);
+    try {
+      // Simulate an earlier library_read_file grant for A.jpg in the same turn.
+      latestAccess!.approveLibraryRead(entryAId);
+
+      const approvalA: RuntimePendingApproval = {
+        id: 'pi:1:authA',
+        turnId: submitted.turnId,
+        requestId: turn.identity.requestId,
+        toolCallId: 'auth-a',
+        toolRef: authRef,
+        providerName: 'library_authorize_file',
+        displayName: 'Authorize library file',
+        input: { name: 'A.jpg', file_id: fileAId, file_entry_id: entryAId, revision: 1 },
+        requestedAt: 1,
+      };
+      f.listeners.get(f.sessionId)?.({ type: 'approvals.updated', approvals: [approvalA] });
+      expect(f.reply.setInteraction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'approval',
+          id: approvalA.id,
+          requiresApp: true,
+        }),
+      );
+      await f.host.respondApproval({
+        sessionId: f.sessionId,
+        turnId: submitted.turnId,
+        approvalId: approvalA.id,
+        decision: 'approve',
+      });
+      const authToolA = await f
+        .execution()!
+        .resolveTool(turn.identity, authRef, new AbortController().signal);
+      await expect(
+        authToolA.execute({
+          input: { name: 'A.jpg', file_id: fileAId, file_entry_id: entryAId, revision: 1 },
+          signal: new AbortController().signal,
+          toolCallId: 'auth-a',
+          turnId: submitted.turnId,
+        }),
+      ).resolves.toMatchObject({ value: { status: 'authorized', fileEntryId: entryAId } });
+
+      const approvalB: RuntimePendingApproval = {
+        id: 'pi:2:authB',
+        turnId: submitted.turnId,
+        requestId: turn.identity.requestId,
+        toolCallId: 'auth-b',
+        toolRef: authRef,
+        providerName: 'library_authorize_file',
+        displayName: 'Authorize library file',
+        input: { name: 'B.jpg', file_id: fileBId, file_entry_id: entryBId, revision: 2 },
+        requestedAt: 2,
+      };
+      f.listeners.get(f.sessionId)?.({ type: 'approvals.updated', approvals: [approvalB] });
+      await f.host.respondApproval({
+        sessionId: f.sessionId,
+        turnId: submitted.turnId,
+        approvalId: approvalB.id,
+        decision: 'approve',
+      });
+      const authToolB = await f
+        .execution()!
+        .resolveTool(turn.identity, authRef, new AbortController().signal);
+      await expect(
+        authToolB.execute({
+          input: { name: 'B.jpg', file_id: fileBId, file_entry_id: entryBId, revision: 2 },
+          signal: new AbortController().signal,
+          toolCallId: 'auth-b',
+          turnId: submitted.turnId,
+        }),
+      ).resolves.toMatchObject({ value: { status: 'authorized', fileEntryId: entryBId } });
+
+      // Both approvals cleared `prepared` and rebuilt fresh WorkspaceFileAccess instances,
+      // yet both A.jpg and B.jpg remain authorized for local processing in this request.
+      expect(getTools).toHaveBeenCalledTimes(3);
+      const pdfTool = await f
+        .execution()!
+        .resolveTool(turn.identity, pdfRef, new AbortController().signal);
+      await expect(
+        pdfTool.execute({
+          input: { sources: [{ file_entry_id: entryAId }, { file_entry_id: entryBId }] },
+          signal: new AbortController().signal,
+          toolCallId: 'pdf-1',
+          turnId: submitted.turnId,
+        }),
+      ).resolves.toMatchObject({
+        value: { status: 'created', resolvedIds: [entryAId, entryBId] },
+      });
+
+      // Earlier library_read_file edit eligibility for A.jpg survives approval refreshes independently,
+      // while B.jpg (authorized only for processing) cannot be edited and neither widens resolveRead.
+      await expect(latestAccess!.resolveEdit({ file_entry_id: entryAId })).resolves.toBe(entryAId);
+      await expect(latestAccess!.resolveEdit({ file_entry_id: entryBId })).rejects.toThrow();
+      expect(latestResources?.fileEntryIds.has(entryAId)).toBe(false);
+      expect(latestResources?.fileEntryIds.has(entryBId)).toBe(false);
+      await expect(latestAccess!.resolveRead({ file_entry_id: entryAId })).rejects.toThrow();
+      await expect(latestAccess!.resolveRead({ file_entry_id: entryBId })).rejects.toThrow();
+
+      // Completing turn 1 clears request-local grants; turn 2 does not inherit A.jpg or B.jpg.
+      f.emit({ ...turn, status: 'completed' });
+      await settle();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Next turn' }],
+      });
+      const turn2 = f.copies.get(f.sessionId)!.turns.at(-1)!;
+      const pdfToolTurn2 = await f
+        .execution()!
+        .resolveTool(turn2.identity, pdfRef, new AbortController().signal);
+      await expect(
+        pdfToolTurn2.execute({
+          input: { sources: [{ file_entry_id: entryAId }] },
+          signal: new AbortController().signal,
+          toolCallId: 'pdf-2',
+          turnId: turn2.identity.turnId,
+        }),
+      ).rejects.toBeInstanceOf(FileScopeError);
+      await expect(latestAccess!.resolveOperationRead({ file_entry_id: entryBId })).rejects.toThrow(
+        FileScopeError,
+      );
+      await expect(latestAccess!.resolveEdit({ file_entry_id: entryAId })).rejects.toThrow();
     } finally {
       await observation.unsubscribe();
       await f.host.close();

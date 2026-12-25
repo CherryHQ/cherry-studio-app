@@ -6,11 +6,20 @@ import { type CreateSkillInput, CreateSkillInputSchema } from '@/shared/data/typ
 
 import type { PendingToolApproval } from './types';
 
+export type LibraryAuthorizeFileApprovalInput = {
+  readonly name: string;
+  readonly scope?: string;
+  readonly revision?: number;
+  readonly file_id?: string;
+  readonly file_entry_id?: string;
+};
+
 export type LocalApprovalPresentation =
   | { kind: 'desktopDispatch'; input: DesktopDispatchApprovalInput }
   | { kind: 'invalidDesktopDispatch' }
   | { kind: 'createSkill'; input: CreateSkillInput }
   | { kind: 'installSkill'; url: string }
+  | { kind: 'libraryAuthorizeFile'; input: LibraryAuthorizeFileApprovalInput }
   | { kind: 'generic'; input: unknown };
 
 /**
@@ -42,6 +51,29 @@ export function parseLocalApprovalPresentation(
     typeof approval.input.url === 'string'
   ) {
     return { kind: 'installSkill', url: approval.input.url };
+  }
+
+  if (
+    approval.toolName === 'library_authorize_file' &&
+    typeof approval.input === 'object' &&
+    approval.input !== null &&
+    'name' in approval.input &&
+    typeof approval.input.name === 'string' &&
+    approval.input.name.trim().length > 0
+  ) {
+    const record = approval.input as Record<string, unknown>;
+    return {
+      kind: 'libraryAuthorizeFile',
+      input: {
+        name: record.name as string,
+        ...(typeof record.scope === 'string' ? { scope: record.scope } : {}),
+        ...(typeof record.revision === 'number' ? { revision: record.revision } : {}),
+        ...(typeof record.file_id === 'string' ? { file_id: record.file_id } : {}),
+        ...(typeof record.file_entry_id === 'string'
+          ? { file_entry_id: record.file_entry_id }
+          : {}),
+      },
+    };
   }
 
   return { kind: 'generic', input: approval.input };

@@ -48,7 +48,7 @@ import {
   WEB_SEARCH_DEFAULT_PROVIDER_PREFERENCE_KEYS,
 } from '@/shared/data/presets/webSearchProviders';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
-import { FileEntryIdSchema } from '@/shared/data/types/file';
+import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
@@ -71,7 +71,11 @@ import {
 import { collectRegisteredBuiltInTools } from '../registry';
 import type { SshToolAccess } from '../ssh/terminal';
 import { createWebTools, type WebSearchToolDependencies } from '../web';
-import { WorkspaceFileAccess } from '../workspaceFileAccess';
+import {
+  type ApprovedOperationRead,
+  type OperationScopeMode,
+  WorkspaceFileAccess,
+} from '../workspaceFileAccess';
 
 const logger = loggerService.withContext('BuiltInToolSource');
 
@@ -114,6 +118,12 @@ export type SystemCapabilitySource = {
     agentId?: string;
     /** Delegated subagents omit main-conversation capabilities without querying their backends. */
     delegated?: boolean;
+    /** Read-only turns omit approval-gated built-ins such as `library_authorize_file`. */
+    readOnlyTools?: boolean;
+    /** Request-local outside-library file grants preserved across approval refreshes. */
+    approvedOperationReads?: Map<FileEntryId, ApprovedOperationRead>;
+    /** Request-local `library_read_file` edit grants preserved across approval refreshes. */
+    approvedLibraryReads?: Set<string>;
     /** The Host's response channel for `ask_user_question`. */
     askUser: AskUserQuestion;
     documentParserMode: DocumentParserMode;
@@ -198,6 +208,9 @@ export function createSystemCapabilitySource(
       sessionId,
       agentId,
       delegated,
+      readOnlyTools,
+      approvedOperationReads,
+      approvedLibraryReads,
       askUser,
       model,
       acceptsImages,
@@ -214,7 +227,21 @@ export function createSystemCapabilitySource(
       }
 
       const scope = await resolveScope(deps);
-      const fileAccess = new WorkspaceFileAccess(workspaceFolderId ?? null, resources);
+      const operationScopeMode: OperationScopeMode = delegated
+        ? 'delegated'
+        : readOnlyTools
+          ? 'readonly'
+          : 'interactive';
+      const fileAccess = new WorkspaceFileAccess(
+        workspaceFolderId ?? null,
+        resources,
+        undefined,
+        undefined,
+        undefined,
+        approvedOperationReads,
+        operationScopeMode,
+        approvedLibraryReads,
+      );
       const workspaceName = workspaceFolderId
         ? (await fileAccess.library.folder(workspaceFolderId))?.name
         : undefined;

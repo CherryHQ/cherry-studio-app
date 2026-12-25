@@ -9,6 +9,8 @@ https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559c
 | **Bulk data** in or out | Read `XLSX.read(inputs[id].bytes, { type: 'array' })` once, then compute locally. Preserve keys, including leading zeroes, and keep imported text literal. |
 | **Quick look** at a sheet | `inspect_office_file` for sheet names, dimensions, errors and missing caches. |
 | **Read** a model (formulas *and* values) | `read_office_content` for exact A1 ranges or inspect both `f` and `v` on cells in the script. |
+| **Filter or aggregate** flat tables locally | `query_data` filters and aggregates CSV/TSV/JSONL/JSON/XLSX/SQLite using cached values. Compare `rows.length` against `total` and `matched` (default 20, max 100 rows) before summarizing. |
+| **Compare** two workbooks by key | `compare_workbooks` reconciles added, removed and changed rows by a unique key column using cached values. Keep `inspect_office_file` (`against_file_entry_id`) for package checks. |
 
 ## Requirements for every output
 

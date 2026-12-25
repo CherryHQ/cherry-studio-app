@@ -473,6 +473,43 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).not.toContain('Line numbers are display prefixes only.');
     expect(prompt).not.toContain('draft_updated');
     expect(prompt).not.toContain('Use Office tools for Office packages');
+    expect(prompt).not.toContain('process_pdf');
+  });
+
+  test('adds the image-to-PDF routing hint in Managed Files only when process_pdf is available and active', () => {
+    const withPdfAndImage = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('write_file'),
+        { ...tool('process_pdf'), deferred: true },
+        { ...tool('process_image'), deferred: true },
+      ],
+    });
+    expect(withPdfAndImage).toContain(
+      'Use `process_pdf` (`operation: "images"`) to convert JPG/PNG images to PDF, and `process_image` to resize, crop, stack or watermark images.',
+    );
+
+    const withPdfOnly = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('write_file'), { ...tool('process_pdf'), deferred: true }],
+    });
+    expect(withPdfOnly).toContain(
+      'Use `process_pdf` (`operation: "images"`) to convert JPG/PNG images to PDF.',
+    );
+    expect(withPdfOnly).not.toContain('process_image');
+
+    const withDeniedPdf = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('write_file'),
+        { ...tool('process_pdf'), deferred: true, approval: 'deny' },
+        { ...tool('process_image'), deferred: true },
+      ],
+    });
+    expect(withDeniedPdf).not.toContain('process_pdf');
   });
 
   test('states the create-skill workflow only when the user selected it', () => {

@@ -40,7 +40,7 @@ const restoreSchema = z.strictObject({
 });
 
 async function versions(access: FileAccess, id: string) {
-  const current = await localSource(access, id);
+  const current = await localSource(access, id, 'strict');
   const file = await fileLibraryService.fileForEntry(id);
   if (!file || file.currentEntryId !== id || current.revision === undefined)
     throw new FileOperationError('Use the current version of an active library file.');
