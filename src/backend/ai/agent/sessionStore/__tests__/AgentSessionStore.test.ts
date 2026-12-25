@@ -1132,6 +1132,28 @@ describe('SqliteAgentSessionStore conformance', () => {
         userParts: [{ id: 'input-0', type: 'text', text: 'Missing agent.', state: 'done' }],
       }),
     ).rejects.toMatchObject({ view: { code: 'AGENT_NOT_FOUND' } });
+
+    const allowedVoiceSession = await store.createSession({
+      sessionId: uuidv7(),
+      agentId: managedAgentId,
+      sessionModelId: MODEL_ID,
+    });
+    expect(allowedVoiceSession.model).toBe(MODEL_ID);
+
+    await expect(
+      store.createSession({
+        sessionId: uuidv7(),
+        agentId: managedAgentId,
+        sessionModelId: 'mock-provider::disallowed',
+      }),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+
+    const droppedVoiceSession = await store.createSession({
+      sessionId: uuidv7(),
+      agentId: unmanagedAgentId,
+      sessionModelId: 'mock-provider::unregistered',
+    });
+    expect(droppedVoiceSession.model).toBeUndefined();
   });
 
   test('rejects a prepared reply withdrawn before the reservation commits', async () => {

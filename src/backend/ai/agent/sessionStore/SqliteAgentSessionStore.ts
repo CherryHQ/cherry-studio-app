@@ -262,7 +262,9 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         .values({
           id: input.sessionId,
           agentId: input.agentId,
-          model: input.sessionModelId,
+          ...(input.sessionModelId
+            ? { model: sql`(SELECT id FROM user_model WHERE id = ${input.sessionModelId})` }
+            : {}),
           workspaceFolderId: input.workspaceFolderId,
         })
         .returning();
