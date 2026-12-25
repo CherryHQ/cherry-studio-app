@@ -543,10 +543,10 @@ and the Metro Runtime patch for module access and Fast Refresh on worklet runtim
 Babel. Keep those settings when updating Hermes. Reanimated 4.7 supports Worklets 0.13.x.
 Removing Bundle Mode requires a separate change to streaming Markdown processing.
 
-The Uniwind 1.6.5 patch also forwards React Native's `AssetRegistry` through its native styling
-entry. Expo Asset 58 resolves bundled resources through that public export; without it, Office
-preview fails before loading its HTML page. Keep the forwarding until Uniwind includes it upstream.
-`scripts/__tests__/uniwindAssetRegistry.test.ts` guards the installed entry and patch registration.
+Uniwind 1.13+ forwards React Native's `AssetRegistry` (and remaining native exports) upstream
+through its native styling entry; the local `AssetRegistry` patch hunk has been retired, while
+`patches/uniwind@1.14.1.patch` retains only the `react-native-worklets` Metro resolver exclusion.
+`scripts/__tests__/uniwindAssetRegistry.test.ts` continues to guard the installed entry.
 
 Android builds compile `expo-app-metrics` and `expo-observe` from source through
 `expo.autolinking.android.buildFromSource` in `package.json`, so their native patches are included

@@ -234,8 +234,8 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
   patchRule(
     ['@legendapp/list'],
     [
-      'scripts/__tests__/legendListDragCancelPatch.test.ts',
       'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
+      'src/frontend/components/Message/list/__tests__/legendListTailTotalSize.test.tsx',
     ],
   ),
   patchRule(
@@ -537,7 +537,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     ['scripts/__tests__/gestureHandlerPressablePatch.test.ts'],
   ),
   patchRule(
-    ['@noble/hashes', 'metro', 'metro-runtime', 'multiformats'],
+    ['metro', 'metro-runtime', 'multiformats'],
     ['scripts/__tests__/metroPackageExports.test.ts'],
   ),
   patchRule(['uniwind'], ['scripts/__tests__/uniwindAssetRegistry.test.ts']),

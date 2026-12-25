@@ -1,4 +1,4 @@
-import mermaid from 'mermaid';
+import { initialize, render } from 'mermaid';
 
 import {
   MERMAID_SOURCE_LIMIT,
@@ -50,7 +50,7 @@ function configure(dark: boolean) {
   // Monochrome outlined themes match the app's neutral surfaces in both appearances.
   const theme = dark ? 'redux-dark' : 'redux';
   if (configuredTheme === theme) return;
-  mermaid.initialize({
+  initialize({
     fontFamily: FONT_FAMILY,
     // Gantt otherwise lays out its time axis at the hidden WebView's narrow width.
     // Diagram-level configuration can override this default before rendering.
@@ -83,7 +83,7 @@ async function renderOne({ id, source, dark }: MermaidPageRequest) {
   try {
     if (source.length > MERMAID_SOURCE_LIMIT) throw new Error('Source is too large');
     configure(dark);
-    const { svg } = await mermaid.render(elementId, source);
+    const { svg } = await render(elementId, source);
     const size = readViewBox(svg);
     if (!size || svg.length > MERMAID_SVG_LIMIT) throw new Error('Unusable SVG');
     post({ type: 'rendered', id, svg, ...size });

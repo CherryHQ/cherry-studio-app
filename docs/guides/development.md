@@ -189,20 +189,19 @@ Babel plugin now writes a temporary file and renames it into place atomically.
 `workletPublication.test.ts` checks that the published module stays readable during both
 successful and failed rewrites.
 
-### LegendList User-Drag Scroll Cancellation Patch
+### LegendList Item-Type Average And Prefix-Sum Patch
 
-`patches/@legendapp__list@3.3.3.patch` cancels queued (`pendingScrollToEnd` / `runWhenReady`) and
-in-flight non-initial imperative scrolls when `onScrollBeginDrag` fires, resolving
-`pendingScrollResolve` so awaiting callers do not leak. Without it, a `scrollToEnd()` queued just
-before the user starts dragging during streaming fires mid-drag and pulls the viewport back to the
-bottom. The patch changes only all four published `./react-native` JavaScript entry paths
-(`react-native.mjs`, `react-native.js`, `react-native.web.mjs`, `react-native.web.js`); it does not
-change native inputs.
+`patches/@legendapp__list@3.10.0.patch` preserves per-type average item sizes across type changes,
+noise-filtered measurements, fixed/dynamic transitions, and cache clears, and forwards
+`preferCachedSize` through multi-column `prepareColumnStartState` across all four published
+`./react-native` JavaScript entry paths (`react-native.mjs`, `react-native.js`,
+`react-native.web.mjs`, `react-native.web.js`). It does not change native inputs. (The earlier
+user-drag scroll cancellation patch was retired on `3.10.0`, where upstream `cancelScroll` covers
+`legendListDragCancel.test.tsx`.)
 
-Remove it when upstream cancels queued and in-flight imperative scrolls on user drag and the real
-component regression in `legendListDragCancel.test.tsx` passes without the patch.
-`legendListDragCancelPatch.test.ts` and `patchReapplication.test.ts` guard installation and all
-published entry paths.
+Remove it when upstream preserves item-type averages and prefix-sum totals and
+`legendListTailTotalSize.test.tsx` passes without the patch. `patchReapplication.test.ts` guards
+patch reapplication across all published entry paths.
 
 ### Android Offline Model Storage Patch
 

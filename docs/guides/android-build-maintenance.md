@@ -160,20 +160,20 @@ podspec follows Cocoa 9.32.0 automatically. Consent, reporting gates, and enable
 unchanged. This upgrade requires new native clients; build 195's successful uploads do not validate
 the upgraded SDK.
 
-Metro 0.87.1 applies legacy `browser` redirects before checking `exports`:
+Metro applies legacy `browser` redirects before checking `exports`:
 
-- `@noble/hashes@1.8.0` redirects `./crypto` to `./crypto.js`, which its exports omit. The patch
-  exports exactly `./crypto.js` as that same CommonJS browser file.
 - `multiformats@14.0.5` redirects `./hashes/sha2` to `./dist/src/hashes/sha2-browser.js`, which its
   exports omit. The patch exports exactly that existing file. The importing dependencies are
-  `@libp2p/peer-id` and `@libp2p/crypto`'s browser secp256k1 implementation.
+  `@libp2p/peer-id` and `@libp2p/crypto`'s browser secp256k1 implementation. (The earlier
+  `@noble/hashes@1.8.0` patch was retired on `@noble/hashes@2.5.1`, which publishes explicit `.js`
+  subpath exports.)
 
-Both patches change package metadata only. They preserve the browser files previously selected by
-fallback, canonical Node entries, and hash implementations. Remove them when compatible upstream
-metadata or Metro's export/browser ordering handles these imports without warnings while preserving
-the selected platform files. Do not replace the browser targets with `node:crypto` implementations.
-`scripts/__tests__/metroPackageExports.test.ts` guards the actual resolver targets and absence of
-fallback warnings; `patchReapplication.test.ts` covers the new patches automatically.
+The patch changes package metadata only. It preserves the browser file previously selected by
+fallback, canonical Node entries, and hash implementations. Remove it when compatible upstream
+metadata or Metro's export/browser ordering handles this import without warnings while preserving
+the selected platform file. Do not replace the browser target with a `node:crypto` implementation.
+`scripts/__tests__/metroPackageExports.test.ts` guards the actual resolver target and absence of
+fallback warnings; `patchReapplication.test.ts` covers the patch automatically.
 
 The native source review did not establish a behavior defect in the remaining cast/overload warnings:
 

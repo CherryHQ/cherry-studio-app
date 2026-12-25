@@ -104,9 +104,8 @@ describe('registered patch coverage', () => {
   );
 
   it.each([
-    ['@legendapp__list', 'legendListDragCancelPatch.test.ts'],
+    ['@legendapp__list', 'legendListTailTotalSize.test.tsx'],
     ['@legendapp__list', 'legendListDragCancel.test.tsx'],
-    ['@noble__hashes', 'metroPackageExports.test.ts'],
     ['multiformats', 'metroPackageExports.test.ts'],
     ['expo-router', 'toolbarSpacerPatch.test.ts'],
     ['react-native-keyboard-controller', 'chatComposerInset.test.ts'],
@@ -984,7 +983,7 @@ describe('ordinary PR contract checks', () => {
     }
   });
 
-  it('checks the installed list patch and drag cancellation once on a version change', () => {
+  it('checks the list regressions once on a version change', () => {
     const { app } = planChangedChecks(
       [
         { path: 'patches/@legendapp__list@1.0.0.patch', exists: false },
@@ -994,9 +993,9 @@ describe('ordinary PR contract checks', () => {
     ).tests;
     expect(app.explicitTests).toEqual([
       'scripts/__tests__/changedChecks.test.ts',
-      'scripts/__tests__/legendListDragCancelPatch.test.ts',
       'scripts/__tests__/patchReapplication.test.ts',
       'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
+      'src/frontend/components/Message/list/__tests__/legendListTailTotalSize.test.tsx',
     ]);
   });
 
