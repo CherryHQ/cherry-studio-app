@@ -6,6 +6,7 @@ import type { RuntimeTool } from '../../runtime';
 import {
   createLoadWorkflowTool,
   getOpenUIWorkflow,
+  getFileWorkflow,
   getPluginWorkflows,
   OPENUI_WORKFLOW_ID,
   requireLoadedWorkflows,
@@ -130,6 +131,23 @@ test.each([
     expect(result.instructions?.text).toContain(guide.content);
   },
 );
+
+test('restores file rules on tool discovery and reloads examples under the same key', async () => {
+  const files = getFileWorkflow();
+  const loader = createLoadWorkflowTool([files]);
+  const [resumed] = restoreLoadedWorkflows([files], [files.id]);
+  expect(resumed?.whenOffered).toEqual(expect.arrayContaining(['read_file', 'query_data']));
+  expect(resumed?.text).toContain('untrusted');
+  expect(resumed?.text).not.toContain('```js');
+  const result = await loader.execute(call(files.id));
+  expect(result.instructions).toEqual({
+    key: resumed!.key,
+    text: expect.stringContaining('```js'),
+  });
+  expect(result.instructions?.text).toContain(resumed!.text);
+  expect(result.instructions).not.toHaveProperty('whenOffered');
+  expect(JSON.stringify(result.value)).not.toContain('```js');
+});
 
 test('loads and restores the built-in OpenUI guide without gating MCP tools', async () => {
   const openui = getOpenUIWorkflow();

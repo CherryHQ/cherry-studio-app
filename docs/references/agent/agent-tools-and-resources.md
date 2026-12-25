@@ -305,15 +305,15 @@ name search, and subfolder creation use `list_workspace`, `find_workspace_files`
 `create_workspace_folder`. Writes remain in the captured workspace; the commit transaction checks
 live destination ancestry. Without a workspace, new outputs use the library root.
 
-Audio attachments are managed references, with no audio bytes in model input. When the native
-file decoder and selected offline transcription engine are ready, `transcribe_audio` accepts a conversation
-file reference or workspace-relative path. It creates a plain-text artifact in the captured workspace
-(or library root) and the Host grants it before the next `read_file` call. Like `write_file`, it is
-auto-approved. It uses the shared voice runtime and never uploads audio. SenseVoice needs no
-recognition permission; the optional system engine uses platform speech permissions, including
-Android’s required `RECORD_AUDIO` permission for file input.
-Limits are 100 MiB and two hours; unsupported/corrupt audio, unavailable models and cancellation do
-not produce partial documents. See [Voice Input And Speech](../voice.md#audio-file-transcription).
+Audio attachments are managed references with no audio bytes in the initial model input.
+`transcribe_audio` accepts an authorized recording up to 100 MiB and two hours. The selected
+engine owns recognition. SenseVoice and the on-device system engine run locally. The system
+engine uses platform speech permissions, including Android's `RECORD_AUDIO` for file input.
+Selecting DeepSeek sends audio windows to its cloud service. The tool describes the active route.
+The voice runtime publishes a separate plain-text file, or a draft SRT with `subtitles: true`.
+Each nonempty cue spans the corresponding recognition window of up to 30 seconds. Times are
+relative to the input clip. Cancellation discards partial work.
+See [Voice Input And Speech](../voice.md#audio-file-transcription).
 
 The `fileLibrary` capability adds library search/read and management tools, enabled by default
 through the Agent's deny-list model. They follow the shared approval rule: reads
@@ -381,6 +381,32 @@ An MCP payload or model-produced string never joins the ledger merely because it
 validates its bytes, creates a managed entry, and records the new id. The ledger never grants access
 to the whole file library or app sandbox. Independently, `edit_file` validates a supplied UUID
 against active managed storage because its explicit policy treats knowledge of an id as authority.
+
+## On-demand file processing
+
+On a Standard, non-delegated turn, `load_workflow` can load `builtin:files` for multi-file tasks.
+The Session records the workflow ID. An explicit load supplies the full guide and examples for
+the current turn. Later eligible turns restore its current rules alongside offered file tools,
+including tools discovered mid-turn. Reloading replaces that section with the complete guide. Tool
+discovery, workspace access and user approvals remain independent of the guide. A script has only
+the capabilities offered in its turn. Finish a creation round before reading its new artifacts.
+
+The file operations resolve managed IDs against the current conversation or workspace, serialize
+expensive jobs, check source revisions and return bounded results. Version history and ZIP directory
+listings share a separate slot. Previews, searches and restores still wait for processing. A published output has its
+own library entry. An interrupted temporary output has no usable file ID.
+
+| User operation | Tools and limits |
+| --- | --- |
+| Find events in large logs | `scan_text` reads UTF-8 in 128 KiB blocks with a 1 MiB per-line limit. Literal queries count through the requested range. Suffix reads return relative lines and absolute byte offsets. Sparse line indexes are in-memory hints scoped to an entry revision. |
+| Inspect a ZIP | `read_archive` lists, searches or previews selected members. Follow `nextOffset` and report skips. `extract_archive` verifies an exact member before publishing it. No archive path becomes a device path. |
+| Rank or reconcile rows | `query_data` filters and aggregates CSV, TSV, JSONL, JSON arrays up to 5 MiB, and XLSX or standalone SQLite up to 20 MiB. Use `create_workbook` for a report. Workbooks use cached values. Imported databases use isolated query-only connections. |
+| Compare versions | `diff_files` compares UTF-8 text up to 5 MiB per file. `compare_documents` compares extracted text, excluding layout and signatures. `compare_workbooks` requires unique keys. `file_history` and `restore_version` require individual approval. Restoration checks the expected current version and appends a copy. |
+| Prepare PDFs | `process_pdf` combines or reorders pages, converts images, renders pages, extracts direct embedded images or compresses a flattened copy. An unmet byte target returns an error. `read_pdf_page` runs local OCR. Verify delimiter-based table candidates against the page. |
+| Prepare media | `process_image` takes a frame or transforms images. Crop coordinates refer to each resized input and masks to the final canvas. `process_media` joins audio or video clips into a 16 kHz mono WAV of up to two hours. Split long inputs before transcription to respect its byte limit. |
+
+PDF and media operations require matching native modules. Older clients omit unavailable tools from
+discovery. When a model needs a tool result, the selected excerpts or aggregates can leave the device.
 
 ## Tool Results And Artifacts
 

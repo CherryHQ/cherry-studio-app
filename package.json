@@ -30,6 +30,7 @@
           "@cherrystudio/design-tokens",
           "@cherrystudio/device-location",
           "@cherrystudio/diagnostics",
+          "@cherrystudio/file-media",
           "@cherrystudio/file-preview-webview",
           "@cherrystudio/health-access",
           "@cherrystudio/image-drop-target",

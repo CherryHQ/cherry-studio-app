@@ -2837,19 +2837,26 @@ describe('Skill turn preparation', () => {
     expect(rebuiltAfterCompaction.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
   });
 
-  test('exposes progressive OpenUI workflow loading on standard non-delegated turns and restores prior loads', async () => {
+  test('exposes progressive built-in workflow loading on standard non-delegated turns and restores prior loads', async () => {
     const harness = createHarness();
-    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui']);
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui', 'builtin:files']);
     const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
-    expect(plan.tools.some((item) => item.providerName === 'load_workflow')).toBe(true);
+    expect(plan.tools.find((item) => item.providerName === 'load_workflow')?.description).toContain(
+      'builtin:files',
+    );
     expect(plan.workflowInstructions).toEqual([
       {
         key: 'workflow:builtin:openui',
         text: expect.stringContaining('### Components'),
       },
+      {
+        key: 'workflow:builtin:files',
+        text: expect.stringContaining('query_data'),
+        whenOffered: expect.arrayContaining(['read_file', 'query_data', 'process_pdf']),
+      },
     ]);
 
-    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui']);
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui', 'builtin:files']);
     const delegated = await prepareTurn(
       harness.dependencies,
       textInput(),
@@ -2859,6 +2866,16 @@ describe('Skill turn preparation', () => {
     );
     expect(delegated.tools.some((item) => item.providerName === 'load_workflow')).toBe(false);
     expect(delegated.workflowInstructions).toEqual([]);
+  });
+
+  test('a restored file guide alone keeps plain chat resource tools deferred', async () => {
+    const harness = createHarness();
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:files', 'builtin:files']);
+    harness.getSystemTools.mockResolvedValueOnce([tool('read_file', 'auto')]);
+    const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
+    expect(plan.tools.find((item) => item.providerName === 'read_file')?.deferred).toBe(true);
+    expect(plan.workflowInstructions).toHaveLength(1);
+    expect(plan.workflowInstructions[0]!.text).not.toContain('```js');
   });
 
   test('applies progressive Skill tool exposure tiers and detects existing subagent history', async () => {
