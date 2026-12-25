@@ -1,7 +1,8 @@
 diff --git a/android/src/main/java/expo/modules/fetch/NativeRequest.kt b/android/src/main/java/expo/modules/fetch/NativeRequest.kt
+index 062f19d..b972c11 100644
 --- a/android/src/main/java/expo/modules/fetch/NativeRequest.kt
 +++ b/android/src/main/java/expo/modules/fetch/NativeRequest.kt
-@@ -12,6 +12,8 @@
+@@ -12,6 +12,8 @@ import okhttp3.OkHttpClient
  import okhttp3.Request
  import okhttp3.RequestBody
  import okhttp3.RequestBody.Companion.toRequestBody
@@ -10,7 +11,7 @@ diff --git a/android/src/main/java/expo/modules/fetch/NativeRequest.kt b/android
  import java.net.URL
  
  private data class RequestHolder(var request: Request?)
-@@ -19,7 +21,18 @@
+@@ -19,7 +21,18 @@ private data class RequestHolder(var request: Request?)
  internal val METHODS_REQUIRING_BODY = arrayOf("POST", "PUT", "PATCH")
  
  internal fun buildRequestBody(method: String, requestBody: ByteArray?, mediaType: MediaType?): RequestBody? {
@@ -31,9 +32,10 @@ diff --git a/android/src/main/java/expo/modules/fetch/NativeRequest.kt b/android
      // (zero-length) body to match it, not `byteArrayOf(0)`, which sends a single 0x00 byte.
      // Ref: https://github.com/expo/expo/issues/46668
 diff --git a/android/src/test/java/expo/modules/fetch/NativeRequestTest.kt b/android/src/test/java/expo/modules/fetch/NativeRequestTest.kt
+index b0e3d81..71f8f8e 100644
 --- a/android/src/test/java/expo/modules/fetch/NativeRequestTest.kt
 +++ b/android/src/test/java/expo/modules/fetch/NativeRequestTest.kt
-@@ -4,6 +4,9 @@
+@@ -4,6 +4,9 @@ package expo.modules.fetch
  
  import com.google.common.truth.Truth.assertThat
  import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -43,7 +45,7 @@ diff --git a/android/src/test/java/expo/modules/fetch/NativeRequestTest.kt b/and
  import org.junit.Test
  
  class NativeRequestTest {
-@@ -30,4 +33,29 @@
+@@ -30,4 +33,29 @@ class NativeRequestTest {
      assertThat(body).isNotNull()
      assertThat(body!!.contentLength()).isEqualTo(5L)
    }

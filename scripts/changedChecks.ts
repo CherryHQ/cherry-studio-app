@@ -252,13 +252,6 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       'scripts/__tests__/patchReapplication.test.ts',
     ],
   ),
-  patchRule(
-    ['react-native-reanimated'],
-    [
-      'scripts/__tests__/reanimatedRefPatch.test.ts',
-      'scripts/__tests__/patchReapplication.test.ts',
-    ],
-  ),
   {
     description: 'Module ownership and initialization order',
     matches: (file) => file.startsWith('scripts/checks/organization/'),
@@ -526,13 +519,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   ),
   patchRule(['@siteed/sherpa-onnx.rn'], ['scripts/__tests__/sherpaPrebuiltCache.test.ts']),
   patchRule(
-    ['react-native-nitro-modules', 'nitrogen'],
-    [
-      'scripts/__tests__/nitroIosCompatibility.test.ts',
-      'packages/ui/src/components/menu/__tests__/nitro-view-props-patch.test.ts',
-    ],
-  ),
-  patchRule(
     ['react-native-gesture-handler'],
     ['scripts/__tests__/gestureHandlerPressablePatch.test.ts'],
   ),
@@ -572,10 +558,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   patchRule(
     ['react-native-anydoc'],
     ['src/backend/services/file/__tests__/anydocNativePatch.test.ts'],
-  ),
-  patchRule(
-    ['@preeternal/react-native-file-hash'],
-    ['src/backend/services/file/__tests__/fileHashNativePatch.test.ts'],
   ),
   patchRule(
     ['expo-calendar'],

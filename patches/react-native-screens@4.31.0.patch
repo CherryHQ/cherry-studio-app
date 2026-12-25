@@ -134,25 +134,11 @@ index 68b8d85..da6a094 100644
              onUpdate()
          }
      }
-diff --git a/ios/RNSScreenStackHeaderConfig.mm b/ios/RNSScreenStackHeaderConfig.mm
-index e217b24..27c3a3c 100644
---- a/ios/RNSScreenStackHeaderConfig.mm
-+++ b/ios/RNSScreenStackHeaderConfig.mm
-@@ -212,7 +212,8 @@ - (void)updateHeaderStateInShadowTreeInContextOfNavigationBar:(nullable UINaviga
-   [self updateShadowStateWithSize:navigationBar.frame.size
-                        edgeInsets:[self computeEdgeInsetsOfNavigationBar:navigationBar]
-                       frameOrigin:navBarFrameInScreenView.origin];
--  for (RNSScreenStackHeaderSubview *subview in self.reactSubviews) {
-+  // Synchronous state updates can mount/unmount header subviews while this loop runs.
-+  for (RNSScreenStackHeaderSubview *subview in [self.reactSubviews copy]) {
-     [subview updateShadowStateInContextOfAncestorView:navigationBar];
-   }
- }
 diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
-index 049fd22..13afc78 100644
+index 088fb68..22ae8ae 100644
 --- a/ios/RNSScreen.mm
 +++ b/ios/RNSScreen.mm
-@@ -1872,7 +1872,13 @@ - (void)notifyTransitionProgress:(double)progress closing:(BOOL)closing goingFor
+@@ -2001,7 +2001,13 @@ - (void)notifyTransitionProgress:(double)progress closing:(BOOL)closing goingFor
  // so if it was asked by parent, it will fallback to parent's option, or use default option if it is the top Screen
  - (UIViewController *)findChildVCForConfigAndTrait:(RNSWindowTrait)trait includingModals:(BOOL)includingModals
  {
@@ -167,7 +153,7 @@ index 049fd22..13afc78 100644
    if ([self.presentedViewController isKindOfClass:[RNSScreen class]]) {
      lastViewController = self.presentedViewController;
  
-@@ -2079,12 +2085,23 @@ - (void)presentViewController:(UIViewController *)viewControllerToPresent
+@@ -2208,12 +2214,23 @@ - (void)presentViewController:(UIViewController *)viewControllerToPresent
  
  - (RNSOrientation)evaluateOrientation
  {

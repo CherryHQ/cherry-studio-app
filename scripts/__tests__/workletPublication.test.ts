@@ -59,8 +59,14 @@ test.each(['succeeds', 'fails'])(
       if (outcome === 'fails') expect(rewrite).toThrow('injected write failure');
       else rewrite();
 
+      const stripSourceMap = (code: string) => code.replace(/^\/\/# workletSourceMap=.*$/m, '');
       expect(during).toBe(before);
-      expect(read()).toBe(before);
+      if (outcome === 'fails') {
+        expect(read()).toBe(before);
+      } else {
+        // Worklets 0.14 embeds per-file //# workletSourceMap metadata; the published code body stays intact.
+        expect(stripSourceMap(read())).toBe(stripSourceMap(before));
+      }
       await cleanup;
       expect(fs.readdirSync(dir)).toEqual([file]);
     } finally {

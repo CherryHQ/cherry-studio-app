@@ -117,7 +117,6 @@ describe('registered patch coverage', () => {
     ['@react-native-masked-view__masked-view', 'nativePlatformPatches.test.ts'],
     ['expo', 'nativePlatformPatches.test.ts'],
     ['expo-widgets', 'nativePlatformPatches.test.ts'],
-    ['react-native-reanimated', 'reanimatedRefPatch.test.ts'],
     ['expo-widgets', 'patchReapplication.test.ts'],
   ])('selects the %s regression suite %s', (pkg, suite) => {
     const { app } = planChangedChecks([{ path: `patches/${pkg}@1.0.0.patch`, exists: true }]).tests;
@@ -528,7 +527,7 @@ describe('planChangedChecks', () => {
 
   it('maps specific patches to their guard suites without triggering full tests', () => {
     const screensPlan = planChangedChecks([
-      { path: 'patches/react-native-screens@4.30.1.patch', exists: true },
+      { path: 'patches/react-native-screens@4.31.0.patch', exists: true },
     ]);
     expect(screensPlan.tests.aiRuntime.mode).toBe('skip');
     expect(screensPlan.tests.app).toEqual({
@@ -915,7 +914,7 @@ describe('ordinary PR contract checks', () => {
     const mixed = plan(
       'src/frontend/Screen.tsx',
       'scripts/oxlint/plugins/cherry-boundaries.cjs',
-      'patches/expo-widgets@58.0.26.patch',
+      'patches/expo-widgets@58.0.35.patch',
       'scripts/changedChecks.ts',
     );
     expect(mixed.outputs.run_test).toBe(true);

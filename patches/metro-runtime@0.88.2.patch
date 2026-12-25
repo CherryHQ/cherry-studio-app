@@ -1,22 +1,22 @@
 diff --git a/src/modules/HMRClient.js b/src/modules/HMRClient.js
-index 534ac87..5773985 100644
+index effc212..ab73342 100644
 --- a/src/modules/HMRClient.js
 +++ b/src/modules/HMRClient.js
-@@ -3,6 +3,9 @@
- const EventEmitter = require("./vendor/eventemitter3");
- const HEARTBEAT_INTERVAL_MS = 20_000;
- const inject = ({ module: [id, code], sourceURL }) => {
+@@ -20,6 +20,9 @@ const inject = (hmrModule) => {
+     module: [id, code],
+     sourceURL,
+   } = hmrModule;
 +  if (global.__workletsModuleProxy?.propagateModuleUpdate) {
 +    global.__workletsModuleProxy.propagateModuleUpdate(code, sourceURL);
 +  }
-   if (global.globalEvalWithSourceUrl) {
-     global.globalEvalWithSourceUrl(code, sourceURL);
-   } else {
+   Array.from(moduleUpdateRegistry.listeners).forEach(({ listener }) => {
+     try {
+       listener(code, sourceURL);
 diff --git a/src/polyfills/require.js b/src/polyfills/require.js
-index e5a1123..ec0ecc4 100644
+index 17307d4..30b0f39 100644
 --- a/src/polyfills/require.js
 +++ b/src/polyfills/require.js
-@@ -334,14 +334,14 @@ function unknownModuleError(id) {
+@@ -338,14 +338,14 @@ function unknownModuleError(id) {
    }
    return Error(message);
  }

@@ -1,5 +1,5 @@
 diff --git a/android/build.gradle b/android/build.gradle
-index 6c2b8d5a2a..bf323460a6 100644
+index a0d72e8..49a580a 100644
 --- a/android/build.gradle
 +++ b/android/build.gradle
 @@ -11,9 +11,19 @@ buildscript {
@@ -43,18 +43,7 @@ index 6c2b8d5a2a..bf323460a6 100644
        }
      }
    }
-@@ -64,7 +70,9 @@ dependencies {
-   //noinspection GradleDynamicVersion
-   implementation "com.facebook.react:react-android:+"
-   //noinspection GradleDynamicVersion
--  implementation "com.facebook.fbjni:fbjni:+"
-+  // Match React Native's fbjni. A dynamic version resolves to the newest release,
-+  // which wins conflict resolution and breaks React Native's native libraries.
-+  implementation "com.facebook.fbjni:fbjni:0.7.0"
- }
- 
- // Nitrogen's generated Kotlin sources + the "boosted by nitro" banner.
-@@ -82,21 +90,145 @@ def anydocLibsUrl = project.hasProperty("anydocLibsUrl")
+@@ -87,21 +93,145 @@ def anydocLibsUrl = project.hasProperty("anydocLibsUrl")
  
  tasks.register("downloadAnydocPrebuilt") {
    def libsRoot = file("libs")
@@ -213,7 +202,7 @@ index 6c2b8d5a2a..bf323460a6 100644
        }
      }
 diff --git a/scripts/install-anydoc-core.js b/scripts/install-anydoc-core.js
-index 3442d7bee2..c010f4e668 100644
+index 3c91fb7..3de58c3 100644
 --- a/scripts/install-anydoc-core.js
 +++ b/scripts/install-anydoc-core.js
 @@ -20,6 +20,7 @@
@@ -224,7 +213,7 @@ index 3442d7bee2..c010f4e668 100644
  const fs = require('fs');
  const os = require('os');
  const path = require('path');
-@@ -36,35 +37,107 @@ if (process.env.ANYDOC_SKIP_IOS_CORE === '1') {
+@@ -36,12 +37,17 @@ if (process.env.ANYDOC_SKIP_IOS_CORE === '1') {
    log('ANYDOC_SKIP_IOS_CORE=1 — skipping iOS core download.');
    process.exit(0);
  }
@@ -243,8 +232,9 @@ index 3442d7bee2..c010f4e668 100644
 +  }
 +}
  
- const { version } = require(path.join(root, 'package.json'));
- const url =
+ // The native core has its own release line: a package release that changes no Rust (0.4.2 only
+ // fixed Gradle) reuses the previous core instead of needing a rebuilt archive per version.
+@@ -51,23 +57,90 @@ const url =
    process.env.ANYDOC_IOS_CORE_URL ||
    `https://github.com/tulaafrica/anydoc/releases/download/rn-v${version}/AnydocCore.xcframework-${version}.zip`;
  

@@ -1,4 +1,5 @@
 diff --git a/build/module.js b/build/module.js
+index a0a10cb..fb12f77 100644
 --- a/build/module.js
 +++ b/build/module.js
 @@ -1,4 +1,8 @@
@@ -8,9 +9,8 @@ diff --git a/build/module.js b/build/module.js
 +let mainSession;
 +const getMainSession = AppMetrics.getMainSession.bind(AppMetrics);
 +AppMetrics.getMainSession = () => (mainSession ??= getMainSession());
-+
+ 
 +export default AppMetrics;
--
  //# sourceMappingURL=module.js.map
 diff --git a/src/module.ts b/src/module.ts
 index 9f994b2..378dfa4 100644

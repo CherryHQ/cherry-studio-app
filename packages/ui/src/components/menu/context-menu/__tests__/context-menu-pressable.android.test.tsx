@@ -156,30 +156,27 @@ describe('Android context-menu Pressable event ordering', () => {
   });
 
   it.each([
-    { path: 'button touch cancel', buttonCancels: true, pressOutCount: 1 },
-    { path: 'canceled finalize alone', buttonCancels: false, pressOutCount: 0 },
-  ])(
-    'cancels an Android mouse click through $path and rearms',
-    ({ buttonCancels, pressOutCount }) => {
-      mount();
-      down();
-      cancelTouches(mockTouch);
-      expect(opacity()).toBe(0.5);
-      if (buttonCancels) cancelTouches(mockButton);
-      finalize(true);
-      expect(onPress).not.toHaveBeenCalled();
-      expect(onPressOut).toHaveBeenCalledTimes(pressOutCount);
-      expect(opacity()).toBe(1);
+    { path: 'button touch cancel', buttonCancels: true },
+    { path: 'canceled finalize alone', buttonCancels: false },
+  ])('cancels an Android mouse click through $path and rearms', ({ buttonCancels }) => {
+    mount();
+    down();
+    cancelTouches(mockTouch);
+    expect(opacity()).toBe(0.5);
+    if (buttonCancels) cancelTouches(mockButton);
+    finalize(true);
+    expect(onPress).not.toHaveBeenCalled();
+    expect(onPressOut).toHaveBeenCalledTimes(1);
+    expect(opacity()).toBe(1);
 
-      down();
-      expect(opacity()).toBe(0.5);
-      cancelTouches(mockTouch);
-      finalize();
-      expect(onPress).toHaveBeenCalledTimes(1);
-      expect(onPressOut).toHaveBeenCalledTimes(pressOutCount + 1);
-      expect(opacity()).toBe(1);
-    },
-  );
+    down();
+    expect(opacity()).toBe(0.5);
+    cancelTouches(mockTouch);
+    finalize();
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(onPressOut).toHaveBeenCalledTimes(2);
+    expect(opacity()).toBe(1);
+  });
 
   it.each([
     {
@@ -278,16 +275,16 @@ describe('Android context-menu Pressable event ordering', () => {
     },
   );
 
-  it('retains the ordinary Android release fallback without a failure dependency', () => {
+  it('delivers a tap without a failure dependency when UP arrives before finalize', () => {
     mount(false);
     down();
     up();
     finalize();
-    expect(onPress).not.toHaveBeenCalled();
+    expect(onPress).toHaveBeenCalledTimes(1);
     down();
     finalize();
     up();
-    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(onPress).toHaveBeenCalledTimes(2);
   });
 
   it('retains accessibility activation without touch callbacks', () => {

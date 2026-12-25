@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-test('pins the Android deferred-press patch in both published JavaScript entry paths', () => {
+test('pins the Android mouse-cancel Pressable patch in both published JavaScript entry paths', () => {
   const { dependencies } = JSON.parse(readFileSync('package.json', 'utf8')) as {
     dependencies: Record<string, string>;
   };
@@ -12,8 +12,8 @@ test('pins the Android deferred-press patch in both published JavaScript entry p
   const patch = readFileSync(patchPath, 'utf8');
   const hash = createHash('sha256').update(patch).digest('hex');
 
-  expect(version).toBe('3.3.0');
-  expect(dependencies['react-native-gesture-handler']).toBe('~3.3.0');
+  expect(version).toBe('3.5.2');
+  expect(dependencies['react-native-gesture-handler']).toBe('3.5.2');
   expect(readFileSync('pnpm-workspace.yaml', 'utf8')).toContain(
     `react-native-gesture-handler@${version}: ${patchPath}`,
   );
@@ -26,9 +26,6 @@ test('pins the Android deferred-press patch in both published JavaScript entry p
   ]) {
     expect(patch).toContain(`+++ b/${path}`);
     const source = readFileSync(`node_modules/react-native-gesture-handler/${path}`, 'utf8');
-    expect(source).toMatch(
-      /Platform\.OS === 'android' &&\s*!isScreenReaderEnabled &&\s*requireToFail == null/,
-    );
     const pressAndTouchGesture = source.match(
       /^  const pressAndTouchGesture = useLongPressGesture\(\{[\s\S]*?^  \}\);/m,
     )?.[0];

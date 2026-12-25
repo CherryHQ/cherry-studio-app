@@ -1,8 +1,8 @@
 diff --git a/QuickCrypto.podspec b/QuickCrypto.podspec
-index 72abe7ee49..a5753574c6 100644
+index d3dad1c..f52ce83 100644
 --- a/QuickCrypto.podspec
 +++ b/QuickCrypto.podspec
-@@ -40,22 +40,39 @@ Pod::Spec.new do |s|
+@@ -41,22 +41,39 @@ Pod::Spec.new do |s|
        raise "[QuickCrypto] openssl_sha256 is unset — publish the openssl-apple-#{openssl_version} release and paste its checksum into QuickCrypto.podspec"
      end
  

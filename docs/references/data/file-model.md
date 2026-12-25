@@ -202,7 +202,7 @@ image formats are not converted. Asset delivery descriptors state whether pixels
 unsupported by the model/type, or omitted for budget. Reports persist only delivery facts and
 omission reasons, never IR or image bytes.
 
-AnyDoc uses published native libraries with Nitro/Nitrogen 0.36.4. A new development client is
+AnyDoc uses published native libraries with Nitro/Nitrogen 0.37.2. A new development client is
 required; installing JavaScript dependencies alone does not register the native module. The
 package's permitted postinstall downloads the iOS XCFramework; Android obtains its library during
 the native build. Native conversion has no hard cancellation; aborted reads discard late results.
