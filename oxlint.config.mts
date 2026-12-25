@@ -302,6 +302,7 @@ const expoFetchOwners = [
   'src/backend/services/documentExport/resolveDocumentAssets.ts',
   'src/backend/services/enterprise/teamAgent/createEnterpriseTeamAdapter.ts',
   'src/backend/services/mcp/index.ts',
+  'src/backend/services/voice/cloudVoiceAdapters.ts',
 ];
 
 type BoundaryPattern = {

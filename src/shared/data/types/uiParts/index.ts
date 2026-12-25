@@ -8,7 +8,6 @@
  * addresses files by path and has none of this. The rest of the part
  * vocabulary still parallels desktop's uiParts.ts.
  */
-
 import * as z from 'zod';
 
 import type { CherryMessagePart } from '../message';
@@ -79,6 +78,15 @@ export interface CodePartData {
   language: string;
 }
 
+/** Metadata attached to text parts created by realtime voice turns (excluded from pi-durable history). */
+export const CherryVoiceTurnMetaSchema = z.strictObject({
+  callId: z.string().min(1),
+  turnId: z.string().min(1),
+  modelName: z.string().min(1).optional(),
+  interrupted: z.boolean().optional(),
+});
+export type CherryVoiceTurnMeta = z.infer<typeof CherryVoiceTurnMetaSchema>;
+
 export type CherryDataPartTypes = {
   'search-suggestions': { html: string };
   code: CodePartData;
@@ -110,6 +118,8 @@ export interface CherryTextMeta {
     reference?: { label: string; offset: number };
   }[];
   quoteAuthor?: { role: 'assistant'; name?: string };
+  /** Marks a realtime voice user/assistant turn persisted in the timeline (never fed to pi-durable). */
+  voiceTurn?: CherryVoiceTurnMeta;
 }
 
 /** Cherry metadata on a ReasoningUIPart. */
@@ -193,6 +203,7 @@ export const CherryTextMetaSchema: z.ZodType<CherryTextMeta> = z.object({
     .min(1)
     .optional(),
   quoteAuthor: z.object({ role: z.literal('assistant'), name: z.string().optional() }).optional(),
+  voiceTurn: CherryVoiceTurnMetaSchema.optional(),
 });
 
 export const CherryReasoningMetaSchema: z.ZodType<CherryReasoningMeta> = z.object({
@@ -280,4 +291,18 @@ export function withCherryMeta<P extends CherryMessagePart>(
       cherry: { ...existingCherry, ...(patch as Record<string, unknown>) },
     },
   } as P;
+}
+
+export function readVoiceTurnMeta(part: CherryMessagePart): CherryVoiceTurnMeta | undefined {
+  if (part.type !== 'text') return undefined;
+  return readCherryMeta(part)?.voiceTurn;
+}
+
+export function isVoiceTurnPart(part: CherryMessagePart): boolean {
+  return readVoiceTurnMeta(part) !== undefined;
+}
+
+export function isVoiceOnlyMessageParts(parts: readonly CherryMessagePart[] | undefined): boolean {
+  if (!parts?.length) return false;
+  return parts.every((part) => isVoiceTurnPart(part));
 }

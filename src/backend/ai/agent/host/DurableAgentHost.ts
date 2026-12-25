@@ -14,6 +14,8 @@ import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import {
   AgentCancelSubmissionInputSchema,
   AgentCancelTurnInputSchema,
+  AgentCreateSessionInputSchema,
+  AgentRecordVoiceTurnInputSchema,
   AgentDeleteSessionInputSchema,
   AgentDeleteTurnInputSchema,
   AgentEditUserMessageInputSchema,
@@ -26,6 +28,7 @@ import {
   AgentReadReasoningInputSchema,
   AgentReadToolOutputInputSchema,
   isDeferredToolOutput,
+  isVoiceOnlyAgentMessageParts,
   AgentToolOutputDetailSchema,
   AgentReasoningDetailSchema,
   AgentRenameSessionInputSchema,
@@ -1464,6 +1467,39 @@ export class DurableAgentHost implements AgentProtocol {
     };
   }
 
+  createSession(input: Parameters<AgentProtocol['createSession']>[0]) {
+    const parsed = AgentCreateSessionInputSchema.parse(input);
+    return this.admit(parsed.sessionId, 'command', async () => {
+      if (await this.store.getSession(parsed.sessionId))
+        fail('SESSION_BUSY', 'This session already exists.');
+      return this.store.createSession(parsed);
+    });
+  }
+
+  async recordVoiceTurn(input: Parameters<AgentProtocol['recordVoiceTurn']>[0]) {
+    const parsed = AgentRecordVoiceTurnInputSchema.parse(input);
+    const { sessionId } = parsed;
+    // Let a reservation already in flight set the tree's head before appending the voice turn.
+    let admission = this.admissions.get(sessionId);
+    while (admission) {
+      await admission.promise.catch(() => undefined);
+      admission = this.admissions.get(sessionId);
+    }
+    const save = async () => {
+      storageMutationGate.assertWritable();
+      if (this.deleting.has(sessionId)) fail('SESSION_NOT_FOUND', 'The session is being deleted.');
+      const { session, message } = await this.store.recordVoiceTurn(parsed);
+      this.publishFinalizedMessage(sessionId, message);
+      this.publish(sessionId, { type: 'session.updated', session });
+      this.ports.durableStorage?.notifyTranscript(sessionId);
+      return message;
+    };
+    // Backgrounded or suspended Agents still have a writable transcript.
+    return this.isAccepting() && !this.recoveryFailures.has(sessionId)
+      ? this.admit(sessionId, 'command', save)
+      : save();
+  }
+
   startSession(input: AgentStartSessionInput, ownerSignal?: AbortSignal) {
     const parsed = AgentStartSessionInputSchema.parse(input);
     if (parsed.parts.some((part) => part.type === 'text' && part.quotes))
@@ -1698,20 +1734,35 @@ export class DurableAgentHost implements AgentProtocol {
     return { ...choice, plan, input };
   }
 
-  private chooseLanes(
+  /** Walk past timeline-only voice turns so pi-durable lanes match their last runtime answer. */
+  private async resolveRuntimeParent(
+    sessionId: string,
+    parent: string | null,
+  ): Promise<string | null> {
+    let cursor = parent;
+    while (cursor) {
+      const message = await this.store.getMessage(sessionId, cursor);
+      if (!message || !isVoiceOnlyAgentMessageParts(message.parts)) return cursor;
+      cursor = message.parentId ?? null;
+    }
+    return null;
+  }
+
+  private async chooseLanes(
     sessionId: string,
     parent: string | null,
     count: number,
     current: readonly RuntimeLane[],
   ) {
+    const runtimeParent = await this.resolveRuntimeParent(sessionId, parent);
     return chooseLanes(
       {
         tail: (lane) => this.laneTail(lane),
-        hinted: (lane) => this.live.get(laneKey(lane))?.lastAnswerId === parent,
+        hinted: (lane) => this.live.get(laneKey(lane))?.lastAnswerId === runtimeParent,
         isBusy: (lane) => this.isBusy(lane),
         answerBoundary: (lanes, answerId) => this.answerBoundary(lanes, answerId),
       },
-      { sessionId, parent, count, current },
+      { sessionId, parent: runtimeParent, count, current },
     );
   }
 
@@ -2518,6 +2569,8 @@ export class DurableAgentHost implements AgentProtocol {
       if (
         !assistant ||
         assistant.role !== 'assistant' ||
+        !assistant.turnId ||
+        isVoiceOnlyAgentMessageParts(assistant.parts) ||
         user?.role !== 'user' ||
         user.turnId !== assistant.turnId
       )
@@ -2660,7 +2713,7 @@ export class DurableAgentHost implements AgentProtocol {
       const current = await this.syncSession(parsed.sessionId, true);
       const session = await this.requireSession(parsed.sessionId);
       const edited = await this.store.getMessage(session.id, parsed.messageId);
-      if (!edited || edited.role !== 'user')
+      if (!edited || edited.role !== 'user' || isVoiceOnlyAgentMessageParts(edited.parts))
         fail('MESSAGE_NOT_FOUND', 'The edited question is unavailable.');
       const parts = editedUserInput(edited.parts, parsed.text);
       // Question editing is a normal new submission from an explicit parent.
@@ -2705,6 +2758,7 @@ export class DurableAgentHost implements AgentProtocol {
         message.role !== 'assistant' ||
         message.status !== 'success' ||
         !message.turnId ||
+        isVoiceOnlyAgentMessageParts(message.parts) ||
         !applyReplyEdits(message.parts, parsed.parts)
       )
         fail('MESSAGE_CONFLICT', 'Only unchanged text of a successful answer can be edited.');
@@ -2861,7 +2915,6 @@ export class DurableAgentHost implements AgentProtocol {
         await this.retireDeletedSessionCopy(sessionId);
         return;
       }
-
       const lockedChildren = new Set<string>();
       try {
         await this.subagents?.stopOwned(sessionId);

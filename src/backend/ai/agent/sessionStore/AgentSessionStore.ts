@@ -1,5 +1,5 @@
 import type {
-  SubagentTask,
+  AgentCreateSessionInput,
   AgentErrorView,
   AgentEditMessageInput,
   AgentInferenceSnapshotV1,
@@ -7,7 +7,9 @@ import type {
   AgentMessageSibling,
   AgentMessageView,
   AgentReadToolOutputInput,
+  AgentRecordVoiceTurnInput,
   AgentSessionView,
+  SubagentTask,
 } from '@/shared/contracts/agent';
 import type { CloudAutoModelStickyChoice } from '@/shared/contracts/cloud';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
@@ -221,10 +223,15 @@ export interface SubagentStore {
  * state (`running`/`awaiting-approval`/`cancelling`) and pending approvals are
  * process-local Host state by design, and terminal turn facts live on the
  * assistant message row. Multi-record operations are atomic at this boundary,
- * and the only Session creation operation reserves the first message pair with it.
+ * and an empty Session can be created explicitly for external context.
  */
 export interface AgentSessionStore {
   readonly subagents?: SubagentStore;
+  createSession(input: AgentCreateSessionInput): Promise<AgentSessionView>;
+  recordVoiceTurn(input: AgentRecordVoiceTurnInput): Promise<{
+    session: AgentSessionView;
+    message: AgentMessageView;
+  }>;
   getSession(sessionId: string): Promise<AgentSessionView | null>;
   getRuntimeRevision(sessionId: string): Promise<number | null>;
   renameSession(sessionId: string, name: string): Promise<AgentSessionView | null>;

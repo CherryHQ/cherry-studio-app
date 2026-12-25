@@ -161,26 +161,34 @@ function toDisplayPart(
     case 'data-compaction-anchor':
     case 'data-scheduled-run-report':
       return part;
-    case 'text':
-      return hasTextReferences(part) ||
-        part.skillSelections?.length ||
-        part.skillAction ||
-        part.quotes
+    case 'text': {
+      const hasReferences = Boolean(
+        hasTextReferences(part) || part.skillSelections?.length || part.skillAction,
+      );
+      return hasReferences || part.quotes || part.voiceTurn
         ? withCherryMeta(
             { type: 'text', text: part.text, state: part.state },
             {
               ...(part.quotes ? { quotes: part.quotes, quoteAuthor: part.quoteAuthor } : {}),
-              references: [
-                ...collectTextReferences(part),
-                ...(part.skillAction ? [{ type: 'skill-action', action: part.skillAction }] : []),
-                ...(part.skillSelections ?? []).map((activation) => ({
-                  type: 'skill',
-                  ...activation,
-                })),
-              ],
+              ...(part.voiceTurn ? { voiceTurn: part.voiceTurn } : {}),
+              ...(hasReferences
+                ? {
+                    references: [
+                      ...collectTextReferences(part),
+                      ...(part.skillAction
+                        ? [{ type: 'skill-action', action: part.skillAction }]
+                        : []),
+                      ...(part.skillSelections ?? []).map((activation) => ({
+                        type: 'skill',
+                        ...activation,
+                      })),
+                    ],
+                  }
+                : {}),
             },
           )
         : { type: 'text', text: part.text, state: part.state };
+    }
     case 'reasoning':
       return {
         type: part.type,

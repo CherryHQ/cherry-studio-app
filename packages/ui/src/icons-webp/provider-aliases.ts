@@ -7,4 +7,6 @@ export const PROVIDER_ID_ALIASES: Readonly<Record<string, string>> = {
   'cherryai-subscription': 'cherry',
   // AMD GPU Cloud Global reuses the AMD GPU Cloud artwork until the next `pnpm design:sync`.
   'amd-tokenlab': 'radeon-cloud',
+  // Volcengine Speech reuses the Volcengine artwork until the next `pnpm design:sync`.
+  'volcengine-speech': 'volcengine',
 };

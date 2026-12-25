@@ -10,7 +10,7 @@ import {
   ConversationReadError,
   localConversationFailure,
 } from '@/frontend/appShell/conversation';
-import type { AgentMessageView } from '@/shared/contracts/agent';
+import { isVoiceOnlyAgentMessageParts, type AgentMessageView } from '@/shared/contracts/agent';
 import { isHealthToolRef } from '@/shared/data/builtInTools/catalog';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import { editableReplyParts } from '@/shared/utils/assistantReply';
@@ -162,7 +162,8 @@ export function createLocalConversationProjector(input: {
         cached.switchingModelName === switchingModelName
       )
         return cached.message;
-      const canModify = isSettled && !retrying && message.role !== 'system';
+      const isVoiceTurn = isVoiceOnlyAgentMessageParts(message.parts);
+      const canModify = isSettled && !retrying && message.role !== 'system' && !isVoiceTurn;
       const { turnId } = message;
       const transcript = projectLocalTranscriptMessage(
         retrying ? { ...message, status: 'pending', parts: [], stats: null } : message,
@@ -176,7 +177,8 @@ export function createLocalConversationProjector(input: {
         // Stop withholding a partial citation without inventing a terminal runtime message.
         display: switchingModelName ? { ...display, switchingModelName } : display,
         actions: {
-          ...(message.role === 'assistant' &&
+          ...(!isVoiceTurn &&
+          message.role === 'assistant' &&
           message.status === 'success' &&
           editableReplyParts(message.parts).length > 0
             ? {

@@ -33,6 +33,7 @@ import { cacheService } from '@/frontend/data/CacheService';
 import { useDraftSshTarget } from '@/frontend/hooks/ssh/useDraftSshTarget';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import {
+  type AgentCreateSessionInput,
   type AgentMessageView,
   AgentProtocolError,
   type AgentQueuedInput,
@@ -75,6 +76,8 @@ type AgentChatContextValue = {
   /** Session metadata changed outside an observed event, such as a fork creating a new Session. */
   onSessionChanged: (sessionId: string) => void;
   sendMessage: (input: AgentChatSendInput) => Promise<void>;
+  createVoiceSession: (input: AgentCreateSessionInput) => Promise<void>;
+  handoffCreatedSession: (created: AgentChatDraftHandoff) => void;
 };
 
 const EMPTY_AGENT_SESSION_STATE: AgentSessionChatState = Object.freeze({
@@ -201,6 +204,22 @@ export function ChatProvider({ children }: PropsWithChildren) {
 
   useConversationClientLifecycle(client);
 
+  const handoffCreatedSession = useCallback(
+    (created: AgentChatDraftHandoff) => {
+      cacheService.setPersist('chat.last_agent_id', created.agentId);
+      cacheService.setPersist('chat.interrupted_session_id', created.sessionId);
+      draftHandoff.handoffToSession(created, openSession);
+    },
+    [draftHandoff, openSession],
+  );
+  const createVoiceSession = useCallback(
+    async (input: AgentCreateSessionInput) => {
+      await agent.createSession(input);
+      onSessionChanged(input.sessionId);
+    },
+    [agent, onSessionChanged],
+  );
+
   const sendMessage = useCallback(
     async ({
       agentId,
@@ -232,16 +251,14 @@ export function ChatProvider({ children }: PropsWithChildren) {
           );
         }
         if (isCurrent()) {
-          cacheService.setPersist('chat.last_agent_id', agentId);
-          cacheService.setPersist('chat.interrupted_session_id', session.id);
-          draftHandoff.handoffToSession({ agentId, sessionId: session.id }, openSession);
+          handoffCreatedSession({ agentId, sessionId: session.id });
         }
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentSessions.all() });
         return;
       }
       await client.submitMessage(submission);
     },
-    [client, draftHandoff, openSession, queryClient],
+    [client, handoffCreatedSession, queryClient],
   );
   const value = useMemo(
     () => ({
@@ -251,8 +268,18 @@ export function ChatProvider({ children }: PropsWithChildren) {
       getDraftHandoff: draftHandoff.get,
       onSessionChanged,
       sendMessage,
+      createVoiceSession,
+      handoffCreatedSession,
     }),
-    [client, composers, draftHandoff, onSessionChanged, sendMessage],
+    [
+      client,
+      composers,
+      createVoiceSession,
+      draftHandoff,
+      handoffCreatedSession,
+      onSessionChanged,
+      sendMessage,
+    ],
   );
 
   return (
@@ -353,7 +380,8 @@ export function useAgentChatControls(
     focusSource?: FocusSource;
   } & ComposerSeed,
 ) {
-  const { client, composers, sendMessage } = useAgentChatContext();
+  const { client, composers, sendMessage, createVoiceSession, handoffCreatedSession } =
+    useAgentChatContext();
   const {
     agentId,
     composerKey,
@@ -465,6 +493,54 @@ export function useAgentChatControls(
       ? Promise.resolve()
       : client.cancelTurn(cancellationSessionId);
   }, [cancellationSessionId, client, isAdmitting, isSubmitting, pendingSend]);
+  const voiceCreation = useRef<Promise<string | undefined> | undefined>(undefined);
+  const [isCreatingVoiceSession, setIsCreatingVoiceSession] = useState(false);
+  const ensureRealtimeSession = useCallback(
+    (sessionModelId?: UniqueModelId) => {
+      if (sessionId) return Promise.resolve(sessionId);
+      if (voiceCreation.current) return voiceCreation.current;
+      if (!agentId || !client.isHostAccepting() || composer.submission.get()?.isSubmitting)
+        return Promise.resolve(undefined);
+      const epoch = getLocalDraftNavigationEpoch();
+      const isCurrent = () =>
+        mountedComposer.current === composer && epoch === getLocalDraftNavigationEpoch();
+      const id = uuidv7();
+      const operation = (async () => {
+        const folderId = defaultWorkspaceFolderId
+          ? (await api.get(`/files/folders/${defaultWorkspaceFolderId}`))?.id
+          : workspaceFolderId;
+        if (!isCurrent()) return undefined;
+        await createVoiceSession({
+          agentId,
+          sessionId: id,
+          ...(folderId ? { workspaceFolderId: folderId } : {}),
+          ...(sessionModelId ? { sessionModelId } : {}),
+        });
+        if (!isCurrent()) return undefined;
+        composers.set(id, composer);
+        handoffCreatedSession({ agentId, sessionId: id });
+        return id;
+      })().finally(() => {
+        voiceCreation.current = undefined;
+        setIsCreatingVoiceSession(false);
+      });
+      voiceCreation.current = operation;
+      setIsCreatingVoiceSession(true);
+      return operation;
+    },
+    [
+      agentId,
+      api,
+      client,
+      composer,
+      composers,
+      createVoiceSession,
+      defaultWorkspaceFolderId,
+      handoffCreatedSession,
+      sessionId,
+      workspaceFolderId,
+    ],
+  );
   const send = useCallback(
     async ({
       additionalModelIds,
@@ -480,7 +556,7 @@ export function useAgentChatControls(
       sessionModelId?: UniqueModelId;
     }) => {
       // A tap can arrive before React commits a readiness change. Keep the draft in that case.
-      if (!client.isHostAccepting())
+      if (!client.isHostAccepting() || (!sessionId && voiceCreation.current))
         throw Object.assign(new Error('The Agent Host is not accepting submissions.'), {
           name: 'AbortError',
         });
@@ -636,6 +712,7 @@ export function useAgentChatControls(
     !isHostAccepting ||
     isAdmitting ||
     isSubmitting ||
+    isCreatingVoiceSession ||
     (isSessionExecuting && !isComposerBusy) ||
     (pendingSend && sessionId && observationStatus !== 'ready')
       ? false
@@ -655,6 +732,7 @@ export function useAgentChatControls(
       canSend,
       isApprovalPending,
       editMessage,
+      ensureRealtimeSession,
       isBusy,
       sendMessage: send,
     }),
@@ -664,6 +742,7 @@ export function useAgentChatControls(
       compactContext,
       composer,
       editMessage,
+      ensureRealtimeSession,
       enteringUserMessageId,
       isApprovalPending,
       isBusy,

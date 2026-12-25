@@ -33,6 +33,7 @@ import {
 } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { deepEqual } from '@/shared/utils/deepEqual';
+import { projectRealtimeVoiceModel } from '@/shared/utils/voiceModelSupport';
 
 import { assertUserOwnedProvider, guardMethods, providerSettingsChecks } from '../managedResources';
 import { touchModelReferences } from '../modelReferences';
@@ -622,16 +623,19 @@ export class ModelService {
     options?: { allowStoredFallback?: boolean },
   ): Promise<Model[]> {
     if (rows.length === 0) return [];
-    if (!providerRegistryService.isReady()) {
-      if (options?.allowStoredFallback) {
-        const configs = await this.getProviderConfigs(rows.map((row) => row.providerId));
-        return rows.map((row) => materializeStoredModel(row, configs.get(row.providerId)));
-      }
+    const useStored = options?.allowStoredFallback && !providerRegistryService.isReady();
+    if (!useStored && !providerRegistryService.isReady()) {
       await this.prepareRegistry?.();
       providerRegistryService.assertReady();
     }
     const configs = await this.getProviderConfigs(rows.map((row) => row.providerId));
-    return rows.map((row) => enrichModelFromRegistry(row, configs.get(row.providerId)));
+    return rows.map((row) => {
+      const config = configs.get(row.providerId);
+      const model = useStored
+        ? materializeStoredModel(row, config)
+        : enrichModelFromRegistry(row, config);
+      return projectRealtimeVoiceModel(model, config?.presetProviderId ?? row.providerId);
+    });
   }
 
   async resolveRegistryModels(providerId: string, modelIds: string[]): Promise<Model[]> {

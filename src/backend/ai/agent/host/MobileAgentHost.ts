@@ -96,6 +96,8 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
     this.host.subscribeSessionStatus(sessionId, listener);
   getSessionStatusIds = () => this.host.getSessionStatusIds();
   subscribeSessionStatuses = (listener: () => void) => this.host.subscribeSessionStatuses(listener);
+  createSession: AgentProtocol['createSession'] = (input) => this.host.createSession(input);
+  recordVoiceTurn: AgentProtocol['recordVoiceTurn'] = (input) => this.host.recordVoiceTurn(input);
   startSession: AgentProtocol['startSession'] = (input) => this.host.startSession(input);
   submitMessage: AgentProtocol['submitMessage'] = (input) => this.host.submitMessage(input);
   forkSession: AgentProtocol['forkSession'] = (input) => this.host.forkSession(input);

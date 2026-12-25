@@ -20,6 +20,7 @@ import {
   SkillActivationSchema,
   SkillTextReferenceSchema,
 } from '@/shared/data/types/skill';
+import { CherryVoiceTurnMetaSchema } from '@/shared/data/types/uiParts';
 import { TEXT_PREVIEW_MAX_CHARACTERS } from '@/shared/utils/textPreview';
 
 import { AiFailureSnapshotSchema as AgentFailureSnapshotSchema } from '../aiFailure';
@@ -460,6 +461,7 @@ export const AgentMessagePartSchema = z.discriminatedUnion('type', [
       ...textReferenceFields,
       skillSelections: z.array(SkillActivationSchema).max(8).optional(),
       skillAction: SkillActionSchema.optional(),
+      voiceTurn: CherryVoiceTurnMetaSchema.optional(),
       state: z.enum(['streaming', 'done']),
     })
     .refine(hasQuotePair, { message: 'Quote and author must occur together.' }),
@@ -493,6 +495,15 @@ export const AgentMessagePartSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type AgentMessagePart = z.infer<typeof AgentMessagePartSchema>;
+
+/** True when every part is a timeline-only realtime voice turn (excluded from pi-durable). */
+export function isVoiceOnlyAgentMessageParts(
+  parts: readonly AgentMessagePart[] | undefined,
+): boolean {
+  return Boolean(
+    parts?.length && parts.every((part) => part.type === 'text' && part.voiceTurn !== undefined),
+  );
+}
 
 /** Full text for one consecutive reasoning phase, requested outside status-only list messages. */
 export const AgentReasoningDetailSchema = z.strictObject({

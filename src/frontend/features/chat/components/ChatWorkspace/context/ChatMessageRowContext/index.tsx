@@ -29,6 +29,7 @@ export type ChatMessageRowState = Readonly<
     /** Answers that can be regenerated or retried with the model previously used. */
     canRetry?: boolean;
     canAnswerWith?: boolean;
+    canFork?: boolean;
     /** Successful answers that can be edited in place. */
     canEditAnswer?: boolean;
     /** Sent questions the reader can branch and send again with edited text. */
@@ -81,6 +82,7 @@ function isSameRow(left: ChatMessageRowState, right: ChatMessageRowState) {
   return (
     left.canRetry === right.canRetry &&
     left.canAnswerWith === right.canAnswerWith &&
+    left.canFork === right.canFork &&
     left.canEditAnswer === right.canEditAnswer &&
     left.canEditQuestion === right.canEditQuestion &&
     left.isEditAnswerUnavailable === right.isEditAnswerUnavailable &&
@@ -130,6 +132,7 @@ function reconcileRows(
       canAnswerWith: actionPolicy
         ? canAnswerWithModel(message, actionPolicy)
         : Boolean(actions.answerWith),
+      canFork: Boolean(actions.fork),
       canEditAnswer: Boolean(actions.editAnswer),
       canEditQuestion: Boolean(actions.editQuestion),
       isEditAnswerUnavailable: Boolean(

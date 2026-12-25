@@ -95,6 +95,99 @@ describe('SqliteAgentSessionStore conformance', () => {
     harness.cleanup();
   });
 
+  test('appends and idempotently updates per-turn voice messages without reserving an answer', async () => {
+    const session = await store.createSession({ agentId, sessionId: uuidv7() });
+    expect(await store.listMessages(session.id)).toEqual([]);
+    const first = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId: session.id,
+      userParts: [{ id: 'question', type: 'text', text: 'Question', state: 'done' }],
+    });
+    const userInput = {
+      sessionId: session.id,
+      messageId: 'voice:call-1:u1',
+      callId: 'call-1',
+      turnId: 'u1',
+      role: 'user' as const,
+      text: 'The voice question',
+    };
+    const savedUser = await store.recordVoiceTurn(userInput);
+    expect(savedUser.message).toMatchObject({
+      id: userInput.messageId,
+      parentId: first.assistantMessage.id,
+      turnId: null,
+      role: 'user',
+      status: 'success',
+      parts: [
+        {
+          type: 'text',
+          text: 'The voice question',
+          state: 'done',
+          voiceTurn: { callId: 'call-1', turnId: 'u1' },
+        },
+      ],
+    });
+    expect(savedUser.session.activeNodeId).toBe(userInput.messageId);
+    await expect(store.recordVoiceTurn(userInput)).resolves.toEqual(savedUser);
+
+    const assistantInput = {
+      sessionId: session.id,
+      messageId: 'voice:call-1:a1',
+      callId: 'call-1',
+      turnId: 'a1',
+      role: 'assistant' as const,
+      text: 'Partial voice reply',
+      modelName: 'GPT Realtime',
+    };
+    const savedAssistant = await store.recordVoiceTurn(assistantInput);
+    expect(savedAssistant.message).toMatchObject({
+      id: assistantInput.messageId,
+      parentId: userInput.messageId,
+      role: 'assistant',
+      parts: [
+        {
+          type: 'text',
+          text: 'Partial voice reply',
+          voiceTurn: { callId: 'call-1', turnId: 'a1', modelName: 'GPT Realtime' },
+        },
+      ],
+    });
+
+    const updatedAssistant = await store.recordVoiceTurn({
+      ...assistantInput,
+      text: 'Final voice reply',
+      interrupted: true,
+    });
+    expect(updatedAssistant.message.parts).toEqual([
+      {
+        id: 'voice:call-1:a1:0',
+        type: 'text',
+        text: 'Final voice reply',
+        state: 'done',
+        voiceTurn: {
+          callId: 'call-1',
+          turnId: 'a1',
+          modelName: 'GPT Realtime',
+          interrupted: true,
+        },
+      },
+    ]);
+    expect((await store.listMessages(session.id)).map((message) => message.id)).toEqual([
+      first.userMessage.id,
+      first.assistantMessage.id,
+      userInput.messageId,
+      assistantInput.messageId,
+    ]);
+    expect(await store.listUnsettledAssistantMessages()).toEqual([
+      {
+        sessionId: session.id,
+        turnId: first.turnId,
+        assistantMessageId: first.assistantMessage.id,
+      },
+    ]);
+  });
+
   test('saves sparse completed parts without indexing or changing recency until settlement', async () => {
     const session = await harness.createEmptySession({ agentId });
     const { turnId, assistantMessage } = await store.reserveSubmission({
@@ -1039,6 +1132,28 @@ describe('SqliteAgentSessionStore conformance', () => {
         userParts: [{ id: 'input-0', type: 'text', text: 'Missing agent.', state: 'done' }],
       }),
     ).rejects.toMatchObject({ view: { code: 'AGENT_NOT_FOUND' } });
+
+    const allowedVoiceSession = await store.createSession({
+      sessionId: uuidv7(),
+      agentId: managedAgentId,
+      sessionModelId: MODEL_ID,
+    });
+    expect(allowedVoiceSession.model).toBe(MODEL_ID);
+
+    await expect(
+      store.createSession({
+        sessionId: uuidv7(),
+        agentId: managedAgentId,
+        sessionModelId: 'mock-provider::disallowed',
+      }),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+
+    const droppedVoiceSession = await store.createSession({
+      sessionId: uuidv7(),
+      agentId: unmanagedAgentId,
+      sessionModelId: 'mock-provider::unregistered',
+    });
+    expect(droppedVoiceSession.model).toBeUndefined();
   });
 
   test('rejects a prepared reply withdrawn before the reservation commits', async () => {

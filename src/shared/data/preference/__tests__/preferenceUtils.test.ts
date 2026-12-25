@@ -169,6 +169,17 @@ test('toolbar ordering is a portable, inheritable preference with the standard d
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).not.toContain(key);
 });
 
+test('new cloud speech and realtime preferences preserve opt-in on existing installs', () => {
+  expect(getDefaultValue('feature.voice.speech_voice_id')).toBe('');
+  expect(getDefaultValue('feature.voice.realtime_model_id')).toBeNull();
+  expect(getDefaultValue('feature.voice.realtime_voice_id')).toBe('');
+  expect(getDefaultValue('feature.voice.realtime_audio_route')).toBe('speaker');
+  expect(getDefaultValue('feature.voice.realtime_delegate_work')).toBe(false);
+  expect(getDefaultValue('feature.voice.realtime_language')).toBe('');
+  expect(getDefaultValue('feature.voice.realtime_vad_eagerness')).toBe('auto');
+  expect(getDefaultValue('feature.voice.realtime_noise_reduction')).toBe('near_field');
+});
+
 test.each(['ui.chat.background', 'ui.sidebar.background'] as const)(
   '%s stays local to its device and profile',
   (key) => {

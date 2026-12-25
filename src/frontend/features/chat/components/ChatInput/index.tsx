@@ -70,6 +70,7 @@ import {
   type useAgentChatControls,
   useAgentChatImageResult,
 } from '../../runtime';
+import { usePublishChatRealtimeTrigger } from '../../voice/chatRealtimeHeaderContext';
 import { ChatInputAccessories, ChatInputComposer, ChatInputSurface } from './ChatInputSurface';
 import { AudioAttachmentNotice } from './components/AudioAttachmentNotice';
 import {
@@ -345,6 +346,30 @@ export const ChatInput = memo(function ChatInput({
     () => ({ ...controls, sendMessage: submitMessage }),
     [controls, submitMessage],
   );
+  const ensureRealtimeSession = useCallback(
+    () => controls.ensureRealtimeSession(draftModelId),
+    [controls, draftModelId],
+  );
+  const realtimeTrigger = useMemo(
+    () =>
+      agentId
+        ? {
+            disabled: Boolean(
+              editing || controls.isApprovalPending || (!sessionId && controls.canSend === false),
+            ),
+            ensureSession: ensureRealtimeSession,
+          }
+        : null,
+    [
+      agentId,
+      controls.canSend,
+      controls.isApprovalPending,
+      editing,
+      ensureRealtimeSession,
+      sessionId,
+    ],
+  );
+  usePublishChatRealtimeTrigger(realtimeTrigger);
   const isPaintingMode = Boolean(
     mode === 'standard' &&
     !replyModels &&

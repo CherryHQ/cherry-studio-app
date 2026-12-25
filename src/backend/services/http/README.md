@@ -192,6 +192,7 @@ The [Oxlint configuration](../../../../oxlint.config.mts) grants Expo fetch acce
 | [MCP authorization](../mcp/index.ts) | Inspects challenge headers and cancels the potentially open event stream. OAuth metadata and token calls use the bridge. |
 | [Team Agent](../enterprise/teamAgent/createEnterpriseTeamAdapter.ts) | Reads server-sent events incrementally |
 | [Document export](../documentExport/resolveDocumentAssets.ts) | Reads remote image chunks under the export byte limit and cancels the reader |
+| [Cloud voice adapters](../voice/cloudVoiceAdapters.ts) | Injects native fetch into `@cherrystudio/voice-runtime` adapters for streaming TTS responses and multipart STT uploads |
 
 The [SDK provider configuration](../../ai/generation/providerConfig.ts) separately permits
 `globalThis.fetch` as the fallback for injected Ark and DashScope request hooks.

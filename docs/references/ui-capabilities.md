@@ -34,7 +34,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Conversation history, answer branches and selection | `TranscriptList`, `AnswerCarousel`, `TranscriptSelection` |
 | Message content and live task status | `MessageBubble`, `MessagePart`, `MarkdownText`, `TaskCard` |
 | Draft, attachments, queued sends and failed runs | `Composer`, `AttachmentTray`, `InputQueue`, `ComposerNotice` |
-| Dictation, voice feedback and playback | `RecordingControl`, `VoiceVisualizer`, `PlaybackBar` |
+| Dictation, voice feedback, playback and realtime call stage | `RecordingControl`, `VoiceVisualizer`, `PlaybackBar`, `RealtimeVoice` |
 | Browse files, select folders or read documents | `FileCollection`, `FileTree`, `DocumentReader`, `FilePreview` |
 | Still image, zoom, annotation or crop | `Image`, `AttachmentImage`, `ZoomableImage`, `AnnotatedImage`, `ImageEditor` |
 | Inline answer (`InteractionCard.Inline`) or vector illustration | `InteractionCard`, `Drawing` |

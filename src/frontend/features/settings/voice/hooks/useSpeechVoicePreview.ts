@@ -6,9 +6,9 @@ import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useI18n } from '@/frontend/i18n';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
-import type { VoiceEngineId } from '@/shared/contracts/voice';
+import type { VoiceSelectionId } from '@/shared/contracts/voice';
 
-export function useSpeechVoicePreview(engine: VoiceEngineId) {
+export function useSpeechVoicePreview(engine: VoiceSelectionId) {
   const voice = useBackendModule('voice');
   const { t, locale } = useI18n();
   const { toast } = useToast();

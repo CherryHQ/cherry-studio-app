@@ -8,6 +8,7 @@ import {
 import { getPiOAuthProviderId } from '@/shared/data/providerOAuth';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
+import { isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
 import { isPiLanguageEndpointType, type PiLanguageEndpointType } from './piApiAdapters';
 
@@ -126,8 +127,9 @@ export function resolvePiLanguageBinding(
 /** Whether Pi can serve one configured model. The language half of system model support. */
 export function supportsPiLanguageModel(provider: Provider, model: Model): boolean {
   return (
+    isTextGenerationModel(model) &&
     resolvePiLanguageBinding(provider, resolveProviderConnection(provider, model)).status ===
-    'supported'
+      'supported'
   );
 }
 

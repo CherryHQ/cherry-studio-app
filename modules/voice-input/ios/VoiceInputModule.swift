@@ -13,14 +13,23 @@ struct PlaybackRequest: Record {
   @Field var deepLinkUrl: String? = nil
 }
 
+private struct DuplexAudioOptions: Record {
+  @Field var id: String = ""
+  @Field var mode: String = "playback"
+  @Field var playbackSampleRate: Int? = nil
+  @Field var route: String? = nil
+}
+
 public class VoiceInputModule: Module {
   private var capture: VoiceCapture?
   private var transcription: SystemAudioTranscription?
   private let playback = SpeechPlaybackControls()
+  private let duplexLock = NSLock()
+  private var duplexAudio: DuplexAudioEngine?
 
   public func definition() -> ModuleDefinition {
     Name("VoiceInput")
-    Events("finished", "level", "playbackCommand")
+    Events("finished", "level", "playbackCommand", "duplexPcm", "duplexEvent")
 
     AsyncFunction("beginPlayback") { (request: PlaybackRequest) in
       self.playback.begin(
@@ -39,6 +48,54 @@ public class VoiceInputModule: Module {
 
     AsyncFunction("endPlayback") { (id: String) in
       self.playback.end(id: id)
+    }.runOnQueue(.main)
+
+    AsyncFunction("startDuplexAudio") { (options: DuplexAudioOptions) in
+      guard self.capture == nil, self.duplexLock.withLock({ self.duplexAudio == nil }) else {
+        throw DuplexAudioError.busy
+      }
+      let audio = try DuplexAudioEngine(
+        id: options.id, mode: options.mode, playbackSampleRate: options.playbackSampleRate ?? 24000
+      ) { [weak self] event, body in self?.sendEvent(event, body) }
+      do { try audio.start(route: options.route) }
+      catch {
+        audio.stop()
+        throw error
+      }
+      self.duplexLock.withLock { self.duplexAudio = audio }
+    }.runOnQueue(.main)
+
+    AsyncFunction("writePlaybackPcm") { (id: String, generation: Int, pcmBase64: String) in
+      try self.activeDuplexAudio(id: id)?.writePlayback(generation: generation, pcmBase64: pcmBase64)
+    }.runOnQueue(.main)
+
+    AsyncFunction("flushPlayback") { (id: String) -> Int in
+      guard let audio = self.activeDuplexAudio(id: id) else { throw DuplexAudioError.inactive }
+      return audio.flushPlayback()
+    }.runOnQueue(.main)
+
+    Function("getPlaybackProgress") { (id: String, generation: Int) -> [String: Int] in
+      self.activeDuplexAudio(id: id)?.playbackProgress(generation: generation)
+        ?? ["playedFrames": 0, "pendingFrames": 0]
+    }
+
+    AsyncFunction("setPlaybackGain") { (id: String, gain: Double) in
+      self.activeDuplexAudio(id: id)?.setGain(gain)
+    }.runOnQueue(.main)
+
+    AsyncFunction("setAudioRoute") { (id: String, route: String) in
+      try self.activeDuplexAudio(id: id)?.setRoute(route)
+    }.runOnQueue(.main)
+
+    AsyncFunction("setCaptureMuted") { (id: String, muted: Bool) in
+      self.activeDuplexAudio(id: id)?.setMuted(muted)
+    }.runOnQueue(.main)
+
+    AsyncFunction("stopDuplexAudio") { (id: String) in
+      if let audio = self.activeDuplexAudio(id: id) {
+        audio.stop()
+        self.duplexLock.withLock { self.duplexAudio = nil }
+      }
     }.runOnQueue(.main)
 
     AsyncFunction("modelDirectory") { () -> String in
@@ -81,7 +138,7 @@ public class VoiceInputModule: Module {
     }.runOnQueue(.main)
 
     AsyncFunction("start") { (id: String) in
-      guard self.capture == nil else { throw VoiceCaptureError.busy }
+      guard self.capture == nil, self.duplexLock.withLock({ self.duplexAudio == nil }) else { throw VoiceCaptureError.busy }
       let capture = try VoiceCapture(id: id) { [weak self] event, body in
         if event == "finished" { self?.capture = nil }
         self?.sendEvent(event, body)
@@ -112,8 +169,17 @@ public class VoiceInputModule: Module {
         self.capture?.cancel()
         self.capture = nil
         self.transcription?.cancel()
+        let audio = self.duplexLock.withLock { () -> DuplexAudioEngine? in
+          defer { self.duplexAudio = nil }
+          return self.duplexAudio
+        }
+        audio?.stop()
       }
     }
+  }
+
+  private func activeDuplexAudio(id: String) -> DuplexAudioEngine? {
+    duplexLock.withLock { duplexAudio?.id == id ? duplexAudio : nil }
   }
 }
 

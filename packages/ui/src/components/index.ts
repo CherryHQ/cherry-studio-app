@@ -676,6 +676,15 @@ export type {
   VoiceVisualRendererProps,
   VoiceVisualTokens,
 } from './voice-visualizer';
+export { RealtimeVoice } from './realtime-voice';
+export type {
+  RealtimeVoiceAudioRoute,
+  RealtimeVoiceCallOverlayLabels,
+  RealtimeVoiceCallOverlayProps,
+  RealtimeVoiceCallPhase,
+  RealtimeVoiceFloatingPillProps,
+  RealtimeVoiceWorkBanner,
+} from './realtime-voice';
 export {
   computeSegmentShares,
   STORAGE_BREAKDOWN_TONES,

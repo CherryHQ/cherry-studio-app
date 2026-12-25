@@ -1,6 +1,8 @@
+import AudioLinesIcon from '@cherrystudio/app-icons/icons/audio-lines';
 import {
   BackgroundPressExclusion,
   Button,
+  Glyph,
   Typography,
   MessageAuthor,
   MessageActions,
@@ -94,7 +96,16 @@ function AssistantMessageHeader({
                 model: model.name,
               }),
             }
-          : undefined
+          : message.modelName
+            ? {
+                text: message.modelName,
+                icon: <Glyph icon={AudioLinesIcon} size="caption" tone="muted" fixed />,
+                accessibilityLabel: t('chat.message.answeredBy', {
+                  agent: presentation.name,
+                  model: message.modelName,
+                }),
+              }
+            : undefined
       }
     />
   );

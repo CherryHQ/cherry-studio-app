@@ -60,6 +60,10 @@ export function matchesModelTypeFilter(model: Model, filter: ModelTypeFilter): b
   }
 }
 
+export function isRealtimeModel(model: Model): boolean {
+  return model.capabilities.includes(MODEL_CAPABILITY.REALTIME);
+}
+
 export function isTextGenerationModel(model: Model): boolean {
   return !isNonTextGenerationModel(model);
 }
@@ -116,6 +120,7 @@ function isNonTextGenerationModel(model: Model): boolean {
     isImageGenerationModel(model) ||
     isVideoGenerationModel(model) ||
     isAudioGenerationModel(model) ||
+    isRealtimeModel(model) ||
     isSpeechToTextModel(model)
   );
 }

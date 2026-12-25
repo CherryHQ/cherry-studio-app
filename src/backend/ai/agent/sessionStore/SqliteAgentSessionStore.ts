@@ -75,6 +75,9 @@ import {
   type SubagentTask,
   AgentMessageSiblingSchema,
   AgentProtocolError,
+  type AgentCreateSessionInput,
+  type AgentRecordVoiceTurnInput,
+  type AgentMessagePart,
   type AgentMessageSibling,
   type AgentMessageView,
   type AgentReadToolOutputInput,
@@ -250,7 +253,159 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     );
   }
 
-  /** @internal Test and legacy-state fixture; product creation uses reserveInitialSubmission. */
+  async createSession(input: AgentCreateSessionInput): Promise<AgentSessionView> {
+    const session = await this.dbService.withWriteTx(async (tx) => {
+      if (input.workspaceFolderId) await requireActiveFolder(tx, input.workspaceFolderId);
+      await assertReservationModelsAllowed(tx, input);
+      const [row] = await tx
+        .insert(agentSessionTable)
+        .values({
+          id: input.sessionId,
+          agentId: input.agentId,
+          ...(input.sessionModelId
+            ? { model: sql`(SELECT id FROM user_model WHERE id = ${input.sessionModelId})` }
+            : {}),
+          workspaceFolderId: input.workspaceFolderId,
+        })
+        .returning();
+      return toAgentSessionView(row);
+    });
+    publishDataApiChanges(['/agent-sessions', `/agent-sessions/${session.id}`]);
+    return session;
+  }
+
+  async recordVoiceTurn(input: AgentRecordVoiceTurnInput) {
+    const trimmedText = input.text.trim();
+    const parts: AgentMessagePart[] = [
+      {
+        id: `${input.messageId}:0`,
+        type: 'text',
+        text: trimmedText,
+        state: 'done',
+        voiceTurn: {
+          callId: input.callId,
+          turnId: input.turnId,
+          ...(input.role === 'assistant' && input.modelName ? { modelName: input.modelName } : {}),
+          ...(input.interrupted ? { interrupted: true } : {}),
+        },
+      },
+    ];
+    const result = await this.dbService.withWriteTx(async (tx) => {
+      const [session] = await tx
+        .select()
+        .from(agentSessionTable)
+        .where(and(eq(agentSessionTable.id, input.sessionId), isNull(agentSessionTable.deletedAt)));
+      if (!session)
+        throw new AgentProtocolError({
+          code: 'SESSION_NOT_FOUND',
+          message: 'The session no longer exists.',
+          retryable: false,
+        });
+
+      const [existing] = await tx
+        .select(agentMessageViewColumns)
+        .from(agentSessionMessageTable)
+        .where(
+          and(
+            eq(agentSessionMessageTable.sessionId, session.id),
+            eq(agentSessionMessageTable.id, input.messageId),
+          ),
+        );
+      if (existing) {
+        const [assembled] = await attachAgentSessionMessagePartsTx(
+          tx,
+          [existing],
+          FULL_MESSAGE_PARTS,
+        );
+        const existingMessage = toAgentMessageView(assembled!);
+        const existingPart =
+          existingMessage.parts.length === 1 && existingMessage.parts[0]?.type === 'text'
+            ? existingMessage.parts[0]
+            : undefined;
+        if (
+          existingMessage.role !== input.role ||
+          existingPart?.voiceTurn?.callId !== input.callId ||
+          existingPart.voiceTurn.turnId !== input.turnId
+        ) {
+          throw new Error('The voice turn identity is already in use.');
+        }
+        const unchanged =
+          existingPart.text === trimmedText &&
+          Boolean(existingPart.voiceTurn.interrupted) === Boolean(input.interrupted) &&
+          existingPart.voiceTurn.modelName ===
+            (input.role === 'assistant' ? input.modelName : undefined);
+        if (unchanged) {
+          return { session: toAgentSessionView(session), message: existingMessage };
+        }
+        const searchableText = toSearchableText(parts);
+        const [updatedRow] = await tx
+          .update(agentSessionMessageTable)
+          .set({
+            searchableText,
+            updatedAt: monotonicUpdateTimestamp(agentSessionMessageTable.updatedAt),
+          })
+          .where(eq(agentSessionMessageTable.id, existing.id))
+          .returning(agentMessageViewColumns);
+        await writeAgentSessionMessagePartsTx(tx, {
+          sessionId: session.id,
+          messageId: existing.id,
+          parts,
+          timestampMs: updatedRow.updatedAt,
+          updateSearchableText: false,
+        });
+        return {
+          session: toAgentSessionView(session),
+          message: toAgentMessageView({ ...updatedRow, parts }),
+        };
+      }
+
+      const [position] = await advanceAgentSessionPositionTx(tx, session.id, 1);
+      const [row] = await tx
+        .insert(agentSessionMessageTable)
+        .values({
+          id: input.messageId,
+          sessionId: session.id,
+          parentId: session.activeNodeId,
+          pos: position!,
+          role: input.role,
+          status: 'success',
+          ...(input.role === 'assistant' && input.modelId
+            ? { modelId: sql`(SELECT id FROM user_model WHERE id = ${input.modelId})` }
+            : {}),
+          data: {},
+          searchableText: toSearchableText(parts),
+        })
+        .returning(agentMessageViewColumns);
+      await writeAgentSessionMessagePartsTx(tx, {
+        sessionId: session.id,
+        messageId: row.id,
+        parts,
+        timestampMs: row.createdAt,
+        updateSearchableText: false,
+      });
+      const [updated] = await tx
+        .update(agentSessionTable)
+        .set({
+          activeNodeId: row.id,
+          lastActivityAt: sql`max(${agentSessionTable.lastActivityAt}, ${row.createdAt})`,
+          updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+        })
+        .where(eq(agentSessionTable.id, session.id))
+        .returning();
+      return {
+        session: toAgentSessionView(updated),
+        message: toAgentMessageView({ ...row, parts }),
+      };
+    });
+    publishDataApiChanges([
+      '/agent-sessions',
+      `/agent-sessions/${input.sessionId}`,
+      `/agent-sessions/${input.sessionId}/messages`,
+    ]);
+    return result;
+  }
+
+  /** @internal Test and legacy-state fixture. */
   async createEmptySession(input: { agentId: string; name?: string }): Promise<AgentSessionView> {
     return this.dbService.withWriteTx(async (tx) => {
       const [row] = await tx
@@ -1968,7 +2123,8 @@ async function clearCheckpointsFrom(
 /** Sync and reservation share the write queue, so a prepared model must still be allowed here. */
 async function assertReservationModelsAllowed(
   tx: Database,
-  input: Pick<ReserveSubmissionInput, 'sessionId' | 'modelId' | 'additionalReplies'> &
+  input: Pick<ReserveSubmissionInput, 'sessionId' | 'additionalReplies'> &
+    Partial<Pick<ReserveSubmissionInput, 'modelId'>> &
     Pick<Partial<ReserveInitialSubmissionInput>, 'agentId' | 'sessionModelId'>,
 ): Promise<void> {
   const owner = input.agentId

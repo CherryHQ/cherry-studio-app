@@ -21,15 +21,20 @@ import {
   DEFAULT_DEEPSEEK_SPEECH_VOICE,
   DEFAULT_SPEECH_PLAYBACK_RATE,
   type DeepseekSpeechVoiceId,
+  type RealtimeAudioRoute,
+  type RealtimeNoiseReduction,
+  type RealtimeVadEagerness,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
   type SpeechPlaybackRate,
   type VoiceEngineId,
+  type VoiceSelectionId,
 } from '@/shared/contracts/voice';
 import {
   type AssistantMessageToolbarConfig,
   DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
 } from '@/shared/data/types/assistantMessageToolbar';
 import type { DesktopDispatchLastTarget } from '@/shared/data/types/desktopDispatchTool';
+import type { UniqueModelId } from '@/shared/data/types/model';
 import type {
   WebSearchCompressionMethod,
   WebSearchProviderId,
@@ -164,12 +169,21 @@ export interface PreferenceSchema {
   'feature.paintings.default_model_id': string | null;
   'feature.translate.model_id': string | null;
   /** Null disables voice input and keeps the composer's send action. */
-  'feature.voice.dictation_engine': VoiceEngineId | null;
+  'feature.voice.dictation_engine': VoiceSelectionId | null;
   /** Null follows the app language. */
   'feature.voice.dictation_language': LanguageVarious | null;
   /** Null uses the first engine this device supports. */
-  'feature.voice.speech_engine': VoiceEngineId | null;
+  'feature.voice.speech_engine': VoiceSelectionId | null;
+  'feature.voice.speech_voice_id': string;
   [SPEECH_PLAYBACK_RATE_PREFERENCE]: SpeechPlaybackRate;
+  'feature.voice.realtime_model_id': UniqueModelId | null;
+  'feature.voice.realtime_voice_id': string;
+  'feature.voice.realtime_audio_route': RealtimeAudioRoute;
+  'feature.voice.realtime_delegate_work': boolean;
+  /** Empty follows the app language; `'auto'` lets the provider detect. */
+  'feature.voice.realtime_language': string;
+  'feature.voice.realtime_vad_eagerness': RealtimeVadEagerness;
+  'feature.voice.realtime_noise_reduction': RealtimeNoiseReduction;
   /** Device-local background read-aloud toggle; migrated once from legacy audio consent on upgrade. */
   'feature.voice.background_reading': boolean;
   /** Audio files use SenseVoice unless the user selects the system's offline recognizer. */
@@ -243,7 +257,15 @@ export const PreferenceDefaults = {
   'feature.voice.dictation_engine': null,
   'feature.voice.dictation_language': null,
   'feature.voice.speech_engine': null,
+  'feature.voice.speech_voice_id': '',
   [SPEECH_PLAYBACK_RATE_PREFERENCE]: DEFAULT_SPEECH_PLAYBACK_RATE,
+  'feature.voice.realtime_model_id': null,
+  'feature.voice.realtime_voice_id': '',
+  'feature.voice.realtime_audio_route': 'speaker',
+  'feature.voice.realtime_delegate_work': false,
+  'feature.voice.realtime_language': '',
+  'feature.voice.realtime_vad_eagerness': 'auto',
+  'feature.voice.realtime_noise_reduction': 'near_field',
   'feature.voice.background_reading': false,
   'feature.voice.system_voice': '',
   'feature.voice.deepseek_voice': DEFAULT_DEEPSEEK_SPEECH_VOICE,
@@ -320,7 +342,15 @@ export const PREFERENCE_LIFECYCLE = {
   'feature.voice.dictation_engine': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.dictation_language': { inherit: 'never', restore: 'portable' },
   'feature.voice.speech_engine': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.speech_voice_id': { inherit: 'never', restore: 'keepDeviceValue' },
   [SPEECH_PLAYBACK_RATE_PREFERENCE]: { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_model_id': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_voice_id': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_audio_route': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_delegate_work': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_language': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_vad_eagerness': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.realtime_noise_reduction': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.background_reading': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.transcription_engine': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.transcription_language': { inherit: 'never', restore: 'portable' },

@@ -4,19 +4,22 @@ import { useState } from 'react';
 
 import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
-import { isDeepseekSpeechVoiceId, type VoiceEngineId } from '@/shared/contracts/voice';
+import { isDeepseekSpeechVoiceId, type VoiceSelectionId } from '@/shared/contracts/voice';
+import { isUniqueModelId } from '@/shared/data/types/model';
 
 import { useSpeechVoicePreview } from '../../hooks/useSpeechVoicePreview';
 import { speechVoiceOptions } from '../speechVoiceOptions';
 
-/** Lists installed system voices for the app language. */
-export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
+/** Lists voices for the effective speech engine and auditions without saving. */
+export function SpeechVoiceSetting({ engine }: { engine: VoiceSelectionId }) {
   const { t, locale } = useI18n();
   const { toast } = useToast();
   const voice = useBackendModule('voice');
   const [systemVoice, setSystemVoice] = usePreference('feature.voice.system_voice');
   const [deepseekVoice, setDeepseekVoice] = usePreference('feature.voice.deepseek_voice');
-  const selected = engine === 'deepseek' ? deepseekVoice : systemVoice;
+  const [cloudVoice, setCloudVoice] = usePreference('feature.voice.speech_voice_id');
+  const isCloud = isUniqueModelId(engine);
+  const selected = isCloud ? cloudVoice : engine === 'deepseek' ? deepseekVoice : systemVoice;
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const { activeVoice, stop, toggle } = useSpeechVoicePreview(engine);
   const closePicker = () => {
@@ -39,7 +42,7 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
       : [
           {
             value: '',
-            label: t('settings.voice.defaultVoice'),
+            label: t(isCloud ? 'settings.voice.cloud.defaultVoice' : 'settings.voice.defaultVoice'),
             description: undefined,
             language: undefined,
           },
@@ -47,6 +50,12 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
     ...speechVoiceOptions(voices.data ?? []),
   ];
   const change = (value: string) => {
+    if (isCloud) {
+      void setCloudVoice(value).catch(() => {
+        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+      });
+      return;
+    }
     if (engine === 'deepseek') {
       if (!isDeepseekSpeechVoiceId(value)) {
         toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
@@ -70,9 +79,13 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
         label={t('settings.voice.voice')}
         description={
           status.data === 'needs-service'
-            ? t('deepseek.setupRequired')
+            ? t(isCloud ? 'settings.voice.cloud.unavailable' : 'deepseek.setupRequired')
             : unavailable
-              ? t('settings.voice.speech.systemUnavailable')
+              ? t(
+                  isCloud
+                    ? 'settings.voice.engine.unavailable'
+                    : 'settings.voice.speech.systemUnavailable',
+                )
               : status.isError || voices.isError
                 ? t('settings.voice.loadVoicesFailed')
                 : invalid

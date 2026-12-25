@@ -1,8 +1,69 @@
+import type { AgentSessionStatus } from '@/shared/contracts/agent';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
+import type { UniqueModelId } from '@/shared/data/types/model';
 
 /** Engines a capability can run on. Each engine is one adapter under `backend/services/voice`. */
 export const VOICE_ENGINES = ['system', 'sensevoice', 'deepseek'] as const;
 export type VoiceEngineId = (typeof VOICE_ENGINES)[number];
+export type VoiceSelectionId = VoiceEngineId | UniqueModelId;
+export type RealtimeAudioRoute = 'earpiece' | 'speaker';
+export type RealtimeVadEagerness = 'low' | 'auto' | 'high';
+export type RealtimeNoiseReduction = 'near_field' | 'far_field';
+
+export type RealtimeVoicePhase =
+  | 'connecting'
+  | 'reconnecting'
+  | 'listening'
+  | 'thinking'
+  | 'speaking'
+  | 'interrupted'
+  | 'ending'
+  | 'closed';
+
+export type RealtimeVoiceTurn = {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  interrupted?: boolean;
+};
+
+export type RealtimeVoiceWork = {
+  turnId: string;
+  status: AgentSessionStatus['status'] | 'queued';
+};
+
+export type RealtimeVoiceCall = {
+  id: string;
+  sessionId: string;
+  phase: RealtimeVoicePhase;
+  startedAt: number | null;
+  muted: boolean;
+  minimized: boolean;
+  route: RealtimeAudioRoute;
+  modelName?: string;
+  transcript: readonly (RealtimeVoiceTurn & { isDraft: boolean })[];
+  work: RealtimeVoiceWork | null;
+  error?: VoiceErrorCode;
+  persistFailed?: true;
+};
+
+export type RealtimeAudioLevels = { input: number; output: number };
+
+export interface RealtimeVoiceModule {
+  start(sessionId: string): Promise<void>;
+  end(): Promise<void>;
+  reconnect(): Promise<void>;
+  dismiss(): void;
+  setMinimized(minimized: boolean): void;
+  setMuted(muted: boolean): Promise<void>;
+  setRoute(route: RealtimeAudioRoute): Promise<void>;
+  interrupt(): Promise<void>;
+  stopWork(): Promise<void>;
+  getCall(): RealtimeVoiceCall | null;
+  subscribe(listener: () => void): () => void;
+  getLevels(): RealtimeAudioLevels;
+  subscribeLevels(listener: (levels: RealtimeAudioLevels) => void): () => void;
+}
 
 /** Dictation captures speech; transcription reads audio files; speech reads text aloud. */
 export type VoiceCapability = 'dictation' | 'speech' | 'transcription';
@@ -129,13 +190,13 @@ export type AudioTranscriptionOptions = VoiceRequestOptions & {
   /** Caller identity, such as the Agent tool call, for live progress presentation. */
   key?: string;
   /** Reject execution if the engine advertised by the caller is no longer selected. */
-  expectedEngine?: VoiceEngineId;
+  expectedEngine?: VoiceSelectionId;
   onProgress?: (progress: AudioTranscriptionProgress) => void;
 };
 export type AudioTranscriptionResult = { entry: FileEntry; durationSeconds: number };
 
 export type DictationOptions = VoiceRequestOptions & {
-  expectedEngine?: VoiceEngineId;
+  expectedEngine?: VoiceSelectionId;
   /** The whole transcript so far; engines without live results call it once with the final text. */
   onText?: (text: string) => void;
   /** Input level from 0 to 1 while capturing. */
@@ -183,13 +244,13 @@ export type SpeakSystemLabels = {
 };
 
 export type SpeakOptions = VoiceRequestOptions & {
-  expectedEngine?: VoiceEngineId;
+  expectedEngine?: VoiceSelectionId;
   /** Caller identity of the text being read, for example a message id. */
   key?: string;
   /** Defaults to Markdown. Use plainText for prose that has already been extracted. */
   inputFormat?: 'markdown' | 'plainText';
   /** Foreground settings audition with a request-scoped voice. Empty voiceId means system default. */
-  preview?: { engine: VoiceEngineId; voiceId: string };
+  preview?: { engine: VoiceSelectionId; voiceId: string };
   /** In-app conversation and agent presentation for the reading capsule. */
   metadata?: SpeechMetadata;
   /** Localized system media controls for an opted-in background reading. */
@@ -212,6 +273,7 @@ export function isSameSpeechSource(
 export type VoiceActivity =
   | { kind: 'idle' }
   | { kind: 'dictating' }
+  | { kind: 'realtime'; sessionId: string }
   | {
       kind: 'transcribing';
       fileEntryId: FileEntryId | null;
@@ -231,6 +293,7 @@ export type VoiceErrorCode =
   | 'unsupported'
   | 'not-configured'
   | 'service-not-configured'
+  | 'provider-not-configured'
   | 'recognition-not-configured'
   | 'offline-recognition-unavailable'
   | 'model-not-downloaded'
@@ -263,6 +326,7 @@ export class VoiceError extends Error {
  */
 export interface VoiceModule {
   readonly localModel: VoiceModelModule;
+  readonly realtime: RealtimeVoiceModule;
   getTranscriptionStatus(options?: VoiceRequestOptions): Promise<VoiceEngineStatus>;
   getReadyTranscriptionEngine(options?: VoiceRequestOptions): Promise<VoiceEngineId | null>;
   /** Creates a managed text document; an explicitly selected cloud engine uploads audio windows. */
@@ -272,15 +336,18 @@ export interface VoiceModule {
   ): Promise<AudioTranscriptionResult>;
   getEngineStatus(
     capability: VoiceCapability,
-    engine: VoiceEngineId,
+    engine: VoiceSelectionId,
     options?: VoiceRequestOptions,
   ): Promise<VoiceEngineStatus>;
   /** Dictation requires a choice; transcription defaults to SenseVoice; speech finds support. */
   getEffectiveEngine(
     capability: VoiceCapability,
     options?: VoiceRequestOptions,
-  ): Promise<VoiceEngineId | null>;
-  listVoices(engine: VoiceEngineId, options?: VoiceRequestOptions): Promise<SpeechVoice[]>;
+  ): Promise<VoiceSelectionId | null>;
+  listVoices(
+    engine: VoiceSelectionId,
+    options?: VoiceRequestOptions & { capability?: 'speech' | 'realtime' },
+  ): Promise<SpeechVoice[]>;
   /** Resolves once capture has started; a running speech stops first. Rejects `busy` when dictating. */
   startDictation(options?: DictationOptions): Promise<DictationSession>;
   /**

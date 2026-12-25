@@ -16,6 +16,7 @@ import {
   useNavigationShellLayout,
   WideNavRail,
 } from '@/frontend/appShell/navigationShell';
+import { RealtimeVoiceOverlay } from '@/frontend/appShell/realtimeVoice';
 import {
   DockedSidebar,
   SidebarColumnProvider,
@@ -68,6 +69,7 @@ function DrawerShell() {
                     />
                   </Stack>
                   <SpeechPlaybackOverlay />
+                  <RealtimeVoiceOverlay />
                 </ContentStack>
               </SpeechPlaybackInsetProvider>
             </Inline>

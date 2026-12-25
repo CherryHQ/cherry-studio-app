@@ -58,6 +58,7 @@ import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import { DurableAgentHost } from '../DurableAgentHost';
 import type { MobileAgentHostPorts } from '../MobileAgentHost';
 import type { SkillTurnScope } from '../skillScope';
+import { toRuntimeHistory } from '../turnRuntimeInput';
 
 const inferenceSnapshot: AgentInferenceSnapshotV1 = {
   version: 1,
@@ -11462,4 +11463,82 @@ describe('quoted requests through durable execution', () => {
       await f.host.close();
     }
   });
+});
+
+test('records timeline-only voice turns isolated from pi-durable and preserves warm lane matching', async () => {
+  const f = fixture();
+  const running = await f.reserve('running');
+  await f.host.initialize();
+  const events = jest.fn();
+  const observation = await f.host.observeSession(f.sessionId, events);
+  const voiceUserId = 'voice:call-1:u1';
+  const voiceAssistantId = 'voice:call-1:a1';
+  try {
+    const userVoice = await f.host.recordVoiceTurn({
+      sessionId: f.sessionId,
+      messageId: voiceUserId,
+      callId: 'call-1',
+      turnId: 'u1',
+      role: 'user',
+      text: 'Voice chatter that stays out of pi-durable',
+    });
+    const assistantVoice = await f.host.recordVoiceTurn({
+      sessionId: f.sessionId,
+      messageId: voiceAssistantId,
+      callId: 'call-1',
+      turnId: 'a1',
+      role: 'assistant',
+      text: 'Voice reply',
+      modelName: 'GPT Realtime',
+    });
+    expect(userVoice.parentId).toBe(running.assistantMessageId);
+    expect(assistantVoice.parentId).toBe(voiceUserId);
+    expect(events).toHaveBeenCalledWith({ type: 'message.finalized', message: userVoice });
+    expect(events).toHaveBeenCalledWith({ type: 'message.finalized', message: assistantVoice });
+    expect(f.conversations.submit).not.toHaveBeenCalled();
+    expect(f.conversations.stop).not.toHaveBeenCalled();
+
+    // A queued follow-up submitted while running walks past voice-only rows to match the busy lane.
+    const followUp = await f.host.submitMessage({
+      sessionId: f.sessionId,
+      userMessageId: uuid(),
+      assistantMessageId: uuid(),
+      parts: [{ type: 'text', text: 'Extracted task' }],
+    });
+    expect(f.conversations.submit).toHaveBeenCalledTimes(1);
+    const followUpMessage = await f.store.getMessage(f.sessionId, followUp.userMessageId);
+    expect(followUpMessage?.parentId).toBe(voiceAssistantId);
+
+    f.emit({ ...running, status: 'completed' });
+    await settle();
+
+    // Voice-only turns are never editable or retryable through Agent mutations.
+    await expect(
+      f.host.editUserMessage({
+        sessionId: f.sessionId,
+        messageId: voiceUserId,
+        text: 'Edited',
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.host.retryMessage({
+        sessionId: f.sessionId,
+        messageId: voiceAssistantId,
+      }),
+    ).rejects.toThrow();
+
+    // Rebuilding runtime history omits voice-only turns completely.
+    const stored = await f.store.loadRuntimeTurnContext(f.sessionId, null);
+    const historyTexts = toRuntimeHistory(stored.history).flatMap((turn) =>
+      turn.messages.flatMap((msg) =>
+        msg.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])),
+      ),
+    );
+    expect(historyTexts).not.toContain('Voice chatter that stays out of pi-durable');
+    expect(historyTexts).not.toContain('Voice reply');
+    expect(historyTexts).toContain('Extracted task');
+  } finally {
+    observation.unsubscribe();
+    await f.host.close();
+  }
 });

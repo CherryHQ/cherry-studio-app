@@ -11,6 +11,7 @@ import {
   AgentMessagePartSchema,
   AgentInputPartSchema,
   AgentToolResultSchema,
+  isVoiceOnlyAgentMessageParts,
   pickTextReferenceFields,
   type AgentInputPart,
   type AgentMessagePart,
@@ -104,6 +105,8 @@ export function toRuntimeHistory(
   const history: RuntimeHistoryTurn[] = [];
   const anchor = contextAnchor(messages, anchorModelId);
   for (const message of messages) {
+    // Realtime voice turns are timeline-only and must never enter pi-durable model history.
+    if (isVoiceOnlyAgentMessageParts(message.parts)) continue;
     const nestedToolParents = collectNestedToolParents(message.parts);
     const parts: RuntimeMessagePart[] = [];
     for (const part of message.parts) {
@@ -234,7 +237,9 @@ function contextAnchor(
   messages: readonly AgentMessageView[],
   modelId: string | undefined,
 ): { message?: AgentMessageView; contextTokens?: number } {
-  const newest = messages.findLast((message) => message.role === 'assistant');
+  const newest = messages.findLast(
+    (message) => message.role === 'assistant' && !isVoiceOnlyAgentMessageParts(message.parts),
+  );
   const contextTokens = newest?.stats?.contextTokens;
   if (!newest || modelId === undefined || newest.modelId !== modelId) return {};
   if (typeof contextTokens !== 'number' || !Number.isFinite(contextTokens) || contextTokens <= 0) {

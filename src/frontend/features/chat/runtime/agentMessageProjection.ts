@@ -83,6 +83,13 @@ export function toAgentMessageListItem(
   }
 
   const model = resolveMessageModel(message);
+  const voiceModelName =
+    !model && message.role === 'assistant'
+      ? message.parts.find(
+          (part): part is Extract<AgentMessagePart, { type: 'text' }> =>
+            part.type === 'text' && Boolean(part.voiceTurn?.modelName),
+        )?.voiceTurn?.modelName
+      : undefined;
   const item = {
     agentSessionId: message.sessionId,
     createdAt: message.createdAt,
@@ -105,6 +112,7 @@ export function toAgentMessageListItem(
       ? { imageGeneration: message.inferenceSnapshot.snapshot.imageGeneration }
       : {}),
     ...(model ? { model } : {}),
+    ...(voiceModelName ? { modelName: voiceModelName } : {}),
     // Only answers are switched in the transcript; a question has one answer path to follow.
     ...(message.siblings && message.role === 'assistant'
       ? {

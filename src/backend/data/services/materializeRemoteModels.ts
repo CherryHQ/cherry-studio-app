@@ -3,7 +3,12 @@ import {
   mergePresetModel,
   providerRegistryService,
 } from '@/backend/data/services/providerRegistry';
-import { createUniqueModelId, type Model, type UniqueModelId } from '@/shared/data/types/model';
+import {
+  createUniqueModelId,
+  MODEL_CAPABILITY,
+  type Model,
+  type UniqueModelId,
+} from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 export function materializeRemoteModels(
@@ -83,11 +88,18 @@ function enrichFromRegistry(model: Model, provider: Provider): Model {
     presetId,
   );
 
+  const hasDiscoveredVoiceCapability = model.capabilities.some(
+    (capability) =>
+      capability === MODEL_CAPABILITY.AUDIO_TRANSCRIPT ||
+      capability === MODEL_CAPABILITY.AUDIO_GENERATION ||
+      capability === MODEL_CAPABILITY.REALTIME,
+  );
   return enforceDisallowedChatImageInput(
     {
       ...model,
-      capabilities:
-        registryData.registryOverride?.capabilities?.force !== undefined
+      capabilities: hasDiscoveredVoiceCapability
+        ? model.capabilities
+        : registryData.registryOverride?.capabilities?.force !== undefined
           ? merged.capabilities
           : (preferRegistryArray(merged.capabilities, model.capabilities) ?? model.capabilities),
       contextWindow: merged.contextWindow ?? model.contextWindow,
@@ -98,11 +110,15 @@ function enrichFromRegistry(model: Model, provider: Provider): Model {
       family: merged.family ?? model.family,
       group: merged.group ?? model.group,
       imageGeneration: merged.imageGeneration ?? model.imageGeneration,
-      inputModalities: preferRegistryArray(merged.inputModalities, model.inputModalities),
+      inputModalities: hasDiscoveredVoiceCapability
+        ? (model.inputModalities ?? merged.inputModalities)
+        : preferRegistryArray(merged.inputModalities, model.inputModalities),
       maxInputTokens: merged.maxInputTokens ?? model.maxInputTokens,
       maxOutputTokens: merged.maxOutputTokens ?? model.maxOutputTokens,
       name: merged.name,
-      outputModalities: preferRegistryArray(merged.outputModalities, model.outputModalities),
+      outputModalities: hasDiscoveredVoiceCapability
+        ? (model.outputModalities ?? merged.outputModalities)
+        : preferRegistryArray(merged.outputModalities, model.outputModalities),
       ownedBy: merged.ownedBy ?? model.ownedBy,
       parameters: merged.parameters ?? model.parameters,
       presetModelId: registryData.presetModel.id,

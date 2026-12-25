@@ -72,14 +72,18 @@ import { ChatShareComposerGuard, ChatShareSelectionControls } from './share/Chat
 import { useIsChatShareSelecting } from './share/chatShareSelection';
 import { ChatShareSelectionProvider } from './share/ChatShareSelectionProvider';
 import { localChatShareTarget } from './share/localChatShareTarget';
+import { ChatRealtimeHeaderScope } from './voice/chatRealtimeHeaderContext';
+import { useRealtimeVoiceMessages } from './voice/useRealtimeVoiceMessages';
 
 const renderLocalUsage = (message: MessageListItem) => <AssistantMessageUsage message={message} />;
 
 export function ChatScreen() {
   return (
-    <ChatScreenFrame header={ChatHeader}>
-      <ChatRouteContent />
-    </ChatScreenFrame>
+    <ChatRealtimeHeaderScope>
+      <ChatScreenFrame header={ChatHeader}>
+        <ChatRouteContent />
+      </ChatScreenFrame>
+    </ChatRealtimeHeaderScope>
   );
 }
 
@@ -242,12 +246,22 @@ function ResolvedChatContent({
     sessionId,
     target.kind === 'session' ? target.messageRequestId : undefined,
   );
-  const { snapshot, messages, messageWindow, contextUsages, liveResourceMessages } =
-    useLocalConversation({
-      sessionId,
-      title: session.data?.name,
-      navigation: quoteNavigation.navigation ?? (target.kind === 'session' ? target : undefined),
-    });
+  const {
+    snapshot,
+    messages: conversationMessages,
+    messageWindow,
+    contextUsages,
+    liveResourceMessages,
+  } = useLocalConversation({
+    sessionId,
+    title: session.data?.name,
+    navigation: quoteNavigation.navigation ?? (target.kind === 'session' ? target : undefined),
+  });
+  const messages = useRealtimeVoiceMessages(
+    sessionId,
+    conversationMessages,
+    !messageWindow.hasNewerMessages,
+  );
   // With several answers to the last question, the next message continues the one shown.
   const continuesShownAnswer =
     !messageWindow.hasNewerMessages &&

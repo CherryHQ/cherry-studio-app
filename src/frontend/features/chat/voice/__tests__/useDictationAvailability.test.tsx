@@ -1,10 +1,10 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { VoiceEngineId, VoiceEngineStatus } from '@/shared/contracts/voice';
+import type { VoiceEngineStatus, VoiceSelectionId } from '@/shared/contracts/voice';
 
 import { useDictationAvailability } from '../useDictationAvailability';
 
-let mockEngine: VoiceEngineId | null;
+let mockEngine: VoiceSelectionId | null;
 let mockSystemStatus: VoiceEngineStatus | undefined;
 let mockQueryFailed: boolean;
 
@@ -58,4 +58,17 @@ test('does not reuse stale availability after a query fails', () => {
 test('keeps the enabled action available to guide a missing system default', () => {
   mockSystemStatus = 'needs-setup';
   expect(available()).toBe(true);
+});
+
+test('supports cloud dictation model selections', () => {
+  mockEngine = 'openai::gpt-4o-transcribe';
+  mockSystemStatus = 'ready';
+  expect(available()).toBe(true);
+  mockSystemStatus = 'needs-service';
+  expect(available()).toBe(true);
+  mockSystemStatus = 'unsupported';
+  expect(available()).toBe(false);
+  mockSystemStatus = 'ready';
+  mockQueryFailed = true;
+  expect(available()).toBe(false);
 });
