@@ -35,6 +35,7 @@ import { createFileLibraryTools, createSearchFileContentTool } from '../file/lib
 import { createFileLibraryManagementTools } from '../file/manage';
 import { createFileRangeTools } from '../file/ranges';
 import { type createReadFileContentReader, createReadFileTool } from '../file/read';
+import { createVersionTools } from '../file/versions';
 import { createWriteFileTool } from '../file/write';
 import { createFilePartHandler } from '../file/writeParts';
 import { createHttpRequestTool } from '../httpRequest';
@@ -165,6 +166,17 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'dataTools',
     capabilities: ['query_data'],
     create: (ctx) => createDataTools(ctx.fileAccess),
+  },
+  {
+    id: 'versionTools',
+    capabilities: [
+      'diff_files',
+      'compare_documents',
+      'compare_workbooks',
+      'file_history',
+      'restore_version',
+    ],
+    create: (ctx) => createVersionTools(ctx.fileAccess),
   },
   {
     id: 'writeFile',

@@ -9,7 +9,7 @@ import {
   BUILT_IN_TOOL_CATALOG,
   type BuiltInToolCapabilityId,
 } from '@/shared/data/builtInTools/catalog';
-import { SafeNameSchema } from '@/shared/data/types/file';
+import { type FileEntry, SafeNameSchema } from '@/shared/data/types/file';
 
 import type { ManagedFileFact } from '../../resources/managedFileResolver';
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
@@ -143,23 +143,27 @@ export async function publishFile(
       },
       signal,
     );
-    return {
-      value: {
-        status: 'created',
-        fileEntryId: entry.id,
-        filename: entry.filename,
-        size: entry.size,
-      },
-      artifacts: [
-        {
-          ref: { kind: 'managed-file', fileEntryId: entry.id },
-          name: entry.filename,
-          mediaType: entry.mediaType,
-          kind: 'created',
-        },
-      ],
-    };
+    return createdFile(entry);
   } finally {
     managedFiles.discard(uri);
   }
+}
+
+export function createdFile(entry: FileEntry): RuntimeToolResult {
+  return {
+    value: {
+      status: 'created',
+      fileEntryId: entry.id,
+      filename: entry.filename,
+      size: entry.size,
+    },
+    artifacts: [
+      {
+        ref: { kind: 'managed-file', fileEntryId: entry.id },
+        name: entry.filename,
+        mediaType: entry.mediaType,
+        kind: 'created',
+      },
+    ],
+  };
 }
