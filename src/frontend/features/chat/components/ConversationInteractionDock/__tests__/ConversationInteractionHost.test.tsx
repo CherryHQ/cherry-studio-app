@@ -220,13 +220,11 @@ function fixture() {
     operationId: 'command' as never,
   }));
   const cancel = jest.fn(async () => ({ state: 'applied' as const, value: undefined }));
-  const read = jest.fn(
-    async (_signal: AbortSignal): Promise<ResourceValue> => ({
-      kind: 'json' as const,
-      complete: true as const,
-      value: { command: 'pnpm test' },
-    }),
-  );
+  const read = jest.fn(async (_signal: AbortSignal): Promise<ResourceValue> => ({
+    kind: 'json' as const,
+    complete: true as const,
+    value: { command: 'pnpm test' },
+  }));
   let snapshot: ConversationSnapshot = {
     title: '',
     freshness: { state: 'current' },

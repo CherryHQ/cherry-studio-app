@@ -234,8 +234,8 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
   patchRule(
     ['@legendapp/list'],
     [
-      'scripts/__tests__/legendListDragCancelPatch.test.ts',
       'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
+      'src/frontend/components/Message/list/__tests__/legendListTailTotalSize.test.tsx',
     ],
   ),
   patchRule(
@@ -249,13 +249,6 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ['@react-native-masked-view/masked-view', 'expo', 'expo-widgets'],
     [
       'scripts/__tests__/nativePlatformPatches.test.ts',
-      'scripts/__tests__/patchReapplication.test.ts',
-    ],
-  ),
-  patchRule(
-    ['react-native-reanimated'],
-    [
-      'scripts/__tests__/reanimatedRefPatch.test.ts',
       'scripts/__tests__/patchReapplication.test.ts',
     ],
   ),
@@ -526,18 +519,11 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   ),
   patchRule(['@siteed/sherpa-onnx.rn'], ['scripts/__tests__/sherpaPrebuiltCache.test.ts']),
   patchRule(
-    ['react-native-nitro-modules', 'nitrogen'],
-    [
-      'scripts/__tests__/nitroIosCompatibility.test.ts',
-      'packages/ui/src/components/menu/__tests__/nitro-view-props-patch.test.ts',
-    ],
-  ),
-  patchRule(
     ['react-native-gesture-handler'],
     ['scripts/__tests__/gestureHandlerPressablePatch.test.ts'],
   ),
   patchRule(
-    ['@noble/hashes', 'metro', 'metro-runtime', 'multiformats'],
+    ['metro', 'metro-runtime', 'multiformats'],
     ['scripts/__tests__/metroPackageExports.test.ts'],
   ),
   patchRule(['uniwind'], ['scripts/__tests__/uniwindAssetRegistry.test.ts']),
@@ -572,10 +558,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   patchRule(
     ['react-native-anydoc'],
     ['src/backend/services/file/__tests__/anydocNativePatch.test.ts'],
-  ),
-  patchRule(
-    ['@preeternal/react-native-file-hash'],
-    ['src/backend/services/file/__tests__/fileHashNativePatch.test.ts'],
   ),
   patchRule(
     ['expo-calendar'],

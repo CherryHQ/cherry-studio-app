@@ -75,23 +75,21 @@ export function uiRuleOverrides(files: string[]): OxlintOverride[] {
   return Object.entries(namespaces).flatMap(([namespace, names]) =>
     names
       .filter((name) => isProduct || !productOnlyRules.has(name))
-      .map(
-        (name): OxlintOverride => ({
-          files:
-            namespace === 'cherry-ui' &&
-            !productOnlyRules.has(name) &&
-            !['no-raw-black-white', 'no-arbitrary-pixel-size'].includes(name)
-              ? frontendOnlyFiles
-              : files,
-          excludeFiles:
-            !isProduct && name === 'no-layout-animated-style'
-              ? [...uiIgnores, ...cherryUiLayoutClipPrimitives]
-              : !isProduct && name === 'no-keyboard-layout-animated-style'
-                ? [...uiIgnores, ...cherryUiKeyboardLayoutPrimitives]
-                : uiIgnores,
-          rules: { [`${namespace}/${name}`]: 'error' },
-        }),
-      ),
+      .map((name): OxlintOverride => ({
+        files:
+          namespace === 'cherry-ui' &&
+          !productOnlyRules.has(name) &&
+          !['no-raw-black-white', 'no-arbitrary-pixel-size'].includes(name)
+            ? frontendOnlyFiles
+            : files,
+        excludeFiles:
+          !isProduct && name === 'no-layout-animated-style'
+            ? [...uiIgnores, ...cherryUiLayoutClipPrimitives]
+            : !isProduct && name === 'no-keyboard-layout-animated-style'
+              ? [...uiIgnores, ...cherryUiKeyboardLayoutPrimitives]
+              : uiIgnores,
+        rules: { [`${namespace}/${name}`]: 'error' },
+      })),
   );
 }
 

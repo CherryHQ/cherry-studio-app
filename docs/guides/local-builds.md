@@ -502,7 +502,7 @@ is resolved.
 
 ### Android Edge-To-Edge Compatibility
 
-The Screens 4.30.1 patch raises its Material dependency to
+The Screens 4.31.0 patch raises its Material dependency to
 [1.14.0](https://github.com/material-components/material-components-android/releases/tag/1.14.0).
 That release routes `BottomSheetDialog`, `SheetDialog`, and `EdgeToEdgeUtils` through helpers which
 only read/write legacy system-bar colors below Android 15. Its minimum SDK 23 and AGP 8.11.1 baseline
@@ -525,28 +525,30 @@ enabled; use comparable build settings when attributing changes to the dependenc
 
 ## Expo 58 Dependency Baseline
 
-The project uses Expo 58.0.22 and React Native 0.88.1 with Hermes V1 260318099.0.5. SDK 58 builds
+The project uses Expo 58.1.5 and React Native 0.88.2 with Hermes V1 260318099.0.5. SDK 58 builds
 against the iOS 27 SDK and its iOS template adopts the UIKit scene lifecycle, so
 `expo-build-properties` no longer needs `enableSceneSupport`. See the
 [Expo SDK 58 release notes](https://expo.dev/changelog/sdk-58). Existing development clients must
 be rebuilt for the new native runtime.
 
-Keep the version-specific patches for Expo Router, Calendar, Notifications, App Metrics, Observe,
-Widgets, React Native, Screens, Reanimated, Drawer Layout, Keyboard Controller, Masked View, Metro,
+Keep the version-specific patches for Expo, Expo Modules Core, Expo Router, Calendar, App Metrics,
+Observe, Widgets, React Native, Screens, Drawer Layout, Keyboard Controller, Masked View, Metro,
 and Metro Runtime when updating dependencies. The upgraded patched direct dependencies use exact
 versions so an unrelated install cannot select a newer unpatched release.
-Expo selects Metro 0.87.1. Worklets 0.13.3 publishes generated modules atomically, but Metro
+Expo selects Metro 0.88.2. Worklets 0.14.3 publishes generated modules atomically, but Metro
 can request a module before its file watcher indexes it. Keep the Metro patch for those lookups
 and the Metro Runtime patch for module access and Fast Refresh on worklet runtimes.
 
 `react-native-streamdown` requires Bundle Mode and the `remend` import forwarding configured in
-Babel. Keep those settings when updating Hermes. Reanimated 4.7 supports Worklets 0.13.x.
+Babel. Keep those settings when updating Hermes. Reanimated 4.8.1 supports Worklets 0.14.x and
+upstreamed the Fabric `findHostInstance.native` `Component` check, retiring our local Reanimated
+patch (`scripts/__tests__/reanimatedRefPatch.test.ts` continues to guard the installed runtime).
 Removing Bundle Mode requires a separate change to streaming Markdown processing.
 
-The Uniwind 1.6.5 patch also forwards React Native's `AssetRegistry` through its native styling
-entry. Expo Asset 58 resolves bundled resources through that public export; without it, Office
-preview fails before loading its HTML page. Keep the forwarding until Uniwind includes it upstream.
-`scripts/__tests__/uniwindAssetRegistry.test.ts` guards the installed entry and patch registration.
+Uniwind 1.13+ forwards React Native's `AssetRegistry` (and remaining native exports) upstream
+through its native styling entry; the local `AssetRegistry` patch hunk has been retired, while
+`patches/uniwind@1.14.1.patch` retains only the `react-native-worklets` Metro resolver exclusion.
+`scripts/__tests__/uniwindAssetRegistry.test.ts` continues to guard the installed entry.
 
 Android builds compile `expo-app-metrics` and `expo-observe` from source through
 `expo.autolinking.android.buildFromSource` in `package.json`, so their native patches are included
@@ -566,23 +568,24 @@ Android private-storage patch remains.
 source in PR CI. A new iOS build with the affected toolchain is required
 to verify compilation; source guards alone do not establish compiler or runtime compatibility.
 
-### iOS 17 Nitro Exception Compatibility Patch
+### iOS 17 Nitro Exception Compatibility
 
 Build 46 (`0.4.0`) terminates at launch on iOS 17 with `DYLD 4 Symbol missing` for
 `std::exception_ptr::__from_native_exception_pointer(void*)`
-([#1442](https://github.com/CherryHQ/cherry-studio-app/issues/1442)). Nitro Modules 0.36.4's patch
-backports [Nitro #1824](https://github.com/margelo/nitro/pull/1824): `makeException()` and the inline
-pending `Promise<T>` destructor create exceptions through throw/catch and `std::current_exception()`.
-This avoids Xcode 27's Swift/C++ interop emitting references to iOS 18-only libc++ symbols while
-preserving the existing error messages and rejection behavior. Keep the iOS deployment target at
-17.0 and retain this patch until the installed Nitro version includes the upstream fix.
+([#1442](https://github.com/CherryHQ/cherry-studio-app/issues/1442)). Nitro Modules 0.37.2 includes
+[Nitro #1824](https://github.com/margelo/nitro/pull/1824) upstream (`makeException()` and the inline
+pending `Promise<T>` destructor create exceptions through throw/catch and `std::current_exception()`),
+retiring our local Nitro Modules patch. Nitrogen 0.37.2 likewise includes
+[Nitro #1506](https://github.com/margelo/nitro/pull/1506) natively, retiring the local Nitrogen
+patch. Keep the iOS deployment target at 17.0.
 
-`scripts/__tests__/nitroIosCompatibility.test.ts` guards the pinned version, patch registration/hash,
-and installed Swift-visible source paths in PR CI. These source guards do not establish binary or
-runtime compatibility. Before release, inspect a new iOS build for strong imports of
-`__ZNSt13exception_ptr31__from_native_exception_pointerEPv` and `___cxa_init_primary_exception`,
-then confirm startup on iOS 17 and a current iOS version, exception-message conversion, and pending
-promise rejection. A new native build is required; an OTA update cannot deliver this patch.
+`scripts/__tests__/nitroIosCompatibility.test.ts` continues to guard the installed Swift-visible
+source paths (`apple/core/utils/RuntimeError.hpp` and `cpp/core/core/Promise.hpp`) in PR CI. These
+source guards do not establish binary or runtime compatibility. Before release, inspect a new iOS
+build for strong imports of `__ZNSt13exception_ptr31__from_native_exception_pointerEPv` and
+`___cxa_init_primary_exception`, then confirm startup on iOS 17 and a current iOS version,
+exception-message conversion, and pending promise rejection. A new native build is required; an OTA
+update cannot deliver native upgrades.
 
 ### iOS Text Measurement Cache Patch
 
@@ -591,7 +594,7 @@ including text-input measurement. A concurrent JS-thread measurement may wait fo
 delivery while creating `NSTextStorage`. Holding the measurement-cache mutex across that native
 work can block the main thread and create a circular wait if delivery needs it.
 
-React Native 0.88.1's patched iOS text and line measurement caches use
+React Native 0.88.2's patched iOS text and line measurement caches use
 `SimpleThreadSafeCache::getWithGeneratorOutsideLock` to compute misses outside the mutex, so native
 text notifications cannot hold the measurement cache lock while waiting for another thread
 ([#1182](https://github.com/CherryHQ/cherry-studio-app/issues/1182)). Lookup, insertion, LRU
@@ -624,15 +627,15 @@ clang++ -std=c++20 -fsanitize=thread -I"$GTEST/include" -I"$GTEST" -I"$RN/ReactC
 
 ### iOS Build 26 Crash Patches
 
-- Screens 4.30.1's patch iterates over a copy of the header subviews. Synchronous shadow-state updates
-  can mount or unmount children during this loop, invalidating an enumeration of the live array.
-- React Native 0.88.1 clears pending renderer callbacks on fatal JS task errors. Normal bridgeless
-  instance invalidation takes a separate path. The React Native patch backports
-  [upstream #59754](https://github.com/react/react-native/pull/59754) for that path. The iOS
-  instance holds the renderer scheduler across surface suspension, removes its run-loop observer
-  on main, and releases the scheduler on the JS thread just before destroying the runtime. Drop
-  these hunks when the pinned release includes the upstream fix.
-- Widgets 58.0.26's patch reads `isActivityFullscreen` only on iOS 18 and newer, returning `false` on older
+- Screens 4.31.0 upstreamed the header-subview copy fix
+  (`software-mansion/react-native-screens#4811`), retiring our local `RNSScreenStackHeaderConfig.mm`
+  hunk.
+- React Native 0.88.2 upstreamed [react/react-native#59754](https://github.com/react/react-native/pull/59754)
+  (retaining the renderer scheduler across surface suspension, stopping its run-loop observer on
+  main, and releasing it on the JS thread before destroying the runtime), retiring all five iOS
+  shutdown hunks from our local React Native patch. `scripts/__tests__/reactNativeRendererShutdown.test.ts`
+  continues to guard the installed source.
+- Widgets 58.0.35's patch reads `isActivityFullscreen` only on iOS 18 and newer, returning `false` on older
   systems. Build 26's five iOS 17.6.1 widget samples all return to binary offset `0x24bf98` after
   calling this missing weak-linked WidgetKit getter. Although the SDK declares it available earlier,
   [Apple's developer forum](https://developer.apple.com/forums/thread/763594) also reports the missing

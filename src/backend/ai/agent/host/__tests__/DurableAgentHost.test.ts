@@ -2578,12 +2578,10 @@ describe('durable tool diagnostics', () => {
         execute: async () => ({ value: 'Current result', artifacts: [] }),
       };
       const getTools = jest.fn(async () => [{ ...builtin, execute: mcpTool.execute }]);
-      const resolve = jest.fn(
-        async (): Promise<{ tools: RuntimeTool[]; pluginGuides: [] }> => ({
-          tools: [mcpTool],
-          pluginGuides: [],
-        }),
-      );
+      const resolve = jest.fn(async (): Promise<{ tools: RuntimeTool[]; pluginGuides: [] }> => ({
+        tools: [mcpTool],
+        pluginGuides: [],
+      }));
       const f = fixture({ runtimeTools: { resolve }, tools: { getTools } });
       const first = await f.reserve('running');
       jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
@@ -3791,14 +3789,12 @@ describe('durable tool diagnostics', () => {
   });
 
   test('stores Code Mode outputs in the workspace the turn captured', async () => {
-    const writeToolOutput = jest.fn(
-      async (): Promise<RuntimeArtifact> => ({
-        ref: { kind: 'managed-file', fileEntryId: uuid() },
-        name: 'result.csv',
-        mediaType: 'text/plain',
-        kind: 'created',
-      }),
-    );
+    const writeToolOutput = jest.fn(async (): Promise<RuntimeArtifact> => ({
+      ref: { kind: 'managed-file', fileEntryId: uuid() },
+      name: 'result.csv',
+      mediaType: 'text/plain',
+      kind: 'created',
+    }));
     const state = fixture({ writeToolOutput });
     const workspaceFolderId = state.seedFolder();
     const turn = await state.reserve('running', undefined, workspaceFolderId);
@@ -3845,14 +3841,12 @@ describe('durable tool diagnostics', () => {
       let interrupt!: (reason: Error) => void | Promise<void>;
       const getTools = jest.fn(async () => []);
       const resolveTools = jest.fn(async () => ({ tools: [], pluginGuides: [] }));
-      const writeToolOutput = jest.fn(
-        async (): Promise<RuntimeArtifact> => ({
-          ref: { kind: 'managed-file', fileEntryId: uuid() },
-          name: 'result.csv',
-          mediaType: 'text/plain',
-          kind: 'created',
-        }),
-      );
+      const writeToolOutput = jest.fn(async (): Promise<RuntimeArtifact> => ({
+        ref: { kind: 'managed-file', fileEntryId: uuid() },
+        name: 'result.csv',
+        mediaType: 'text/plain',
+        kind: 'created',
+      }));
       const state = fixture({
         executionLease: (onInterrupt) => {
           interrupt = onInterrupt;
@@ -3984,22 +3978,20 @@ describe('durable tool diagnostics', () => {
   test('serializes MCP writes per agent and server while other servers run concurrently', async () => {
     const starts: string[] = [];
     const release = Promise.withResolvers<void>();
-    const tools = ['one', 'two'].map(
-      (serverId): RuntimeTool => ({
-        ref: { source: 'mcp', serverId, rawToolName: 'update' },
-        providerName: 'mcp_' + serverId + '_update',
-        displayName: 'Update',
-        description: '',
-        inputSchema: { type: 'object' },
-        approval: 'auto',
-        effect: 'write',
-        async execute({ toolCallId }) {
-          starts.push(toolCallId);
-          if (toolCallId === 'first') await release.promise;
-          return { value: true, artifacts: [] };
-        },
-      }),
-    );
+    const tools = ['one', 'two'].map((serverId): RuntimeTool => ({
+      ref: { source: 'mcp', serverId, rawToolName: 'update' },
+      providerName: 'mcp_' + serverId + '_update',
+      displayName: 'Update',
+      description: '',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      effect: 'write',
+      async execute({ toolCallId }) {
+        starts.push(toolCallId);
+        if (toolCallId === 'first') await release.promise;
+        return { value: true, artifacts: [] };
+      },
+    }));
     const state = fixture({
       runtimeTools: {
         resolve: async () => ({ tools, pluginGuides: [], unavailableServerIds: [] }),

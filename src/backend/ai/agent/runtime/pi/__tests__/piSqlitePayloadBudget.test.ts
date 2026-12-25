@@ -579,14 +579,12 @@ describe('SqliteStorage payload byte budget', () => {
       ...Array.from({ length: 33 }, () => 9000),
       ...Array.from({ length: 7 }, () => 150_000),
       budget + 1,
-    ].map(
-      (characters, index): EntryRecord => ({
-        id: (index + 3) as EntryId,
-        conversationId,
-        kind: 'test.large',
-        data: '界'.repeat(characters),
-      }),
-    );
+    ].map((characters, index): EntryRecord => ({
+      id: (index + 3) as EntryId,
+      conversationId,
+      kind: 'test.large',
+      data: '界'.repeat(characters),
+    }));
     try {
       await commitWrites(
         storage,

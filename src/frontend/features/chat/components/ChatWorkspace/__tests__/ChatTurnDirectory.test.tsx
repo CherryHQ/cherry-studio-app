@@ -708,17 +708,16 @@ describe('ChatTurnDirectory', () => {
     expect(localScrollProgress.get()).toBe(1);
 
     const revision = 'rev-1' as HistoryVersion;
-    const remoteRead = jest.fn(
-      async (position?: HistoryPosition): Promise<ChatTurnPage> =>
-        position?.cursor === 'older-cursor'
-          ? { items: [{ id: 'turn-older', preview: 'Older remote question' }] }
-          : {
-              items: [
-                { id: 'turn-newest', preview: 'Newest remote question' },
-                { id: 'turn-prev', preview: 'Previous remote question' },
-              ],
-              next: { revision, cursor: 'older-cursor' },
-            },
+    const remoteRead = jest.fn(async (position?: HistoryPosition): Promise<ChatTurnPage> =>
+      position?.cursor === 'older-cursor'
+        ? { items: [{ id: 'turn-older', preview: 'Older remote question' }] }
+        : {
+            items: [
+              { id: 'turn-newest', preview: 'Newest remote question' },
+              { id: 'turn-prev', preview: 'Previous remote question' },
+            ],
+            next: { revision, cursor: 'older-cursor' },
+          },
     );
     const remoteNavigator: ChatTurnNavigator = {
       scope: 'remote:ordered',
@@ -789,14 +788,13 @@ describe('ChatTurnDirectory', () => {
       id: `turn-s${8 - idx}`,
       preview: `Scrollable question ${8 - idx}`,
     }));
-    const scrollableRead = jest.fn(
-      async (position?: HistoryPosition): Promise<ChatTurnPage> =>
-        position?.cursor === 'older-scrollable'
-          ? { items: [{ id: 'turn-s0', preview: 'Older scrollable question' }] }
-          : {
-              items: scrollableItems,
-              next: { revision, cursor: 'older-scrollable' },
-            },
+    const scrollableRead = jest.fn(async (position?: HistoryPosition): Promise<ChatTurnPage> =>
+      position?.cursor === 'older-scrollable'
+        ? { items: [{ id: 'turn-s0', preview: 'Older scrollable question' }] }
+        : {
+            items: scrollableItems,
+            next: { revision, cursor: 'older-scrollable' },
+          },
     );
     const scrollableNavigator: ChatTurnNavigator = {
       scope: 'remote:scrollable',

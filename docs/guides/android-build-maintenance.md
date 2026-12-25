@@ -28,20 +28,27 @@ builds still increment the remote build number, including failures before native
 
 ## Dependency Alignment And Patch Migration
 
-The native baseline is Expo 58.0.22 / React Native 0.88.1, using Expo 58.0.22's
-`bundledNativeModules.json` recommendations for the 29 reported direct dependencies. React Native's
-Jest/Metro tooling follows 0.88.1. The lockfile is deduplicated after changing dependencies.
-The existing Keyboard Controller compatibility exception remains; no new version-check exclusion
-is used to hide the patch-version mismatches.
+The native baseline is Expo 58.1.5 / React Native 0.88.2, using Expo 58.1.5's
+`bundledNativeModules.json` recommendations for the Expo package suite. React Native's
+Jest/Metro tooling follows 0.88.2 (Metro 0.88.2). The lockfile is deduplicated after changing
+dependencies. The existing Keyboard Controller compatibility exception remains; no new version-check
+exclusion is used to hide patch-version mismatches.
 
 | Dependency | Migration | Retained behavior / upstream evidence |
 | --- | --- | --- |
-| Expo Router | 58.0.26 → 58.0.29 | Retain Gesture Handler 3's legacy pan type and native toolbar spacer indices; the patched locations remain unchanged upstream. |
-| Expo Widgets | 58.0.23 → 58.0.26 | Retain the iOS 18 availability guard for `isActivityFullscreen`; upstream still reads the getter unconditionally. |
-| Expo Observe | 58.0.16 → 58.0.17 | Retain worker-thread scheduling to avoid main-thread WorkManager initialization. Upstream also updates WorkManager to 2.10.5 for minified-build input-merger retention. |
-| React Native | 0.88.0 → 0.88.1 | Retain iOS text-cache generation outside the mutex and its native regression cases; the affected upstream source is unchanged. |
-| React Native Screens | 4.30.0 → 4.30.1 | Retain Material 1.14.0, Android screen/header behavior, and iOS copied-subview enumeration. Upstream's additional cancelled-zoom navigation-bar fix remains intact. |
-| Expo Modules Core | 58.0.26 → 58.0.29 | Retain Android `noBackupFilesDir` permissions. Remove only the Swift cast hunk now supplied by [Expo #52631](https://github.com/expo/expo/pull/52631), retaining its source regression guard. |
+| Expo | 58.0.22 → 58.1.5 | Retain Okio streaming `NativeRequest` body patch and its unit test. |
+| Expo Modules Core | 58.0.29 → 58.2.4 | Retain Android `noBackupFilesDir` permissions; Swift consuming-result fix ([Expo #52631](https://github.com/expo/expo/pull/52631)) stays upstream and guarded. |
+| Expo Router | 58.0.29 → 58.1.2 | Retain Gesture Handler 3's legacy pan type and native toolbar spacer indices; the patched locations remain unchanged upstream. |
+| Expo Widgets | 58.0.26 → 58.0.35 | Retain the iOS 18 availability guard for `isActivityFullscreen`; upstream still reads the getter unconditionally. |
+| Expo Observe | 58.0.17 → 58.1.2 | Retain worker-thread scheduling to avoid main-thread WorkManager initialization; preserve upstream `internal const val WORK_NAME` and consent revocation cleanup. |
+| React Native | 0.88.1 → 0.88.2 | Retain iOS text-cache generation outside the mutex and its native regression cases; retire all five iOS renderer shutdown hunks now upstream in 0.88.2. |
+| React Native Screens | 4.30.1 → 4.31.0 | Retain Material 1.14.0, Android screen/header removal guards, and iOS orientation traversal; retire `RNSScreenStackHeaderConfig.mm` copied-subview hunk now upstream in 4.31.0. |
+| React Native Reanimated | 4.7.1 → 4.8.1 | Retire entire patch; upstream `findHostInstance.native` checks `componentRef instanceof Component`. |
+| Nitro Modules / Nitrogen | 0.36.4 → 0.37.2 | Retire both patches; Nitro #1824 (iOS 17 exception compatibility) and Nitro #1506 (`defaultSharedProps`) are upstream. Regenerated `packages/ui/nitrogen/generated/`. |
+| React Native File Hash | 3.0.1 → 3.0.3 | Retire entire patch; upstream `FileHashStreamSupport.forEachChunk` checks cancellation per chunk and propagates read errors. |
+| React Native Gesture Handler | 3.3.0 → 3.5.2 | Retire Android `onTouchesUp` hunk (upstream fixed); retain only Android `PointerType.MOUSE` `onTouchesCancel` guard. |
+| React Native WebRTC | 155.0.1 → 155.0.2 | Retire `consumer-rules.pro` Dav1d hunk (upstream ships `-dontwarn org.webrtc.**`); retain `BaseReactPackage` lazy registration. |
+| React Native AnyDoc | 0.4.1 → 0.6.0 | Retire `fbjni:0.7.0` pin (upstream removed `fbjni:+` cleanly); retain NDK/16 KB page alignment and XDG download cache hunks. |
 
 Other registered patches remain in place. Patch application and source inspection are not native
 runtime acceptance. Rebuild both native development clients before accepting the upgraded baseline.
@@ -160,20 +167,20 @@ podspec follows Cocoa 9.32.0 automatically. Consent, reporting gates, and enable
 unchanged. This upgrade requires new native clients; build 195's successful uploads do not validate
 the upgraded SDK.
 
-Metro 0.87.1 applies legacy `browser` redirects before checking `exports`:
+Metro applies legacy `browser` redirects before checking `exports`:
 
-- `@noble/hashes@1.8.0` redirects `./crypto` to `./crypto.js`, which its exports omit. The patch
-  exports exactly `./crypto.js` as that same CommonJS browser file.
 - `multiformats@14.0.5` redirects `./hashes/sha2` to `./dist/src/hashes/sha2-browser.js`, which its
   exports omit. The patch exports exactly that existing file. The importing dependencies are
-  `@libp2p/peer-id` and `@libp2p/crypto`'s browser secp256k1 implementation.
+  `@libp2p/peer-id` and `@libp2p/crypto`'s browser secp256k1 implementation. (The earlier
+  `@noble/hashes@1.8.0` patch was retired on `@noble/hashes@2.5.1`, which publishes explicit `.js`
+  subpath exports.)
 
-Both patches change package metadata only. They preserve the browser files previously selected by
-fallback, canonical Node entries, and hash implementations. Remove them when compatible upstream
-metadata or Metro's export/browser ordering handles these imports without warnings while preserving
-the selected platform files. Do not replace the browser targets with `node:crypto` implementations.
-`scripts/__tests__/metroPackageExports.test.ts` guards the actual resolver targets and absence of
-fallback warnings; `patchReapplication.test.ts` covers the new patches automatically.
+The patch changes package metadata only. It preserves the browser file previously selected by
+fallback, canonical Node entries, and hash implementations. Remove it when compatible upstream
+metadata or Metro's export/browser ordering handles this import without warnings while preserving
+the selected platform file. Do not replace the browser target with a `node:crypto` implementation.
+`scripts/__tests__/metroPackageExports.test.ts` guards the actual resolver target and absence of
+fallback warnings; `patchReapplication.test.ts` covers the patch automatically.
 
 The native source review did not establish a behavior defect in the remaining cast/overload warnings:
 

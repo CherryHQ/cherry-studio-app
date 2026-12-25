@@ -393,12 +393,10 @@ describe('queued turn preparation', () => {
   test('prepares an image follow-up under the active model and rejects a switch back to chat', async () => {
     const harness = createHarness();
     const settings = { mode: 'generate' as const, paramValues: {} };
-    const prepare = jest.fn(
-      async (): Promise<AgentImageGenerationPlan | null> => ({
-        settings,
-        execute: async () => [],
-      }),
-    );
+    const prepare = jest.fn(async (): Promise<AgentImageGenerationPlan | null> => ({
+      settings,
+      execute: async () => [],
+    }));
     harness.dependencies.imageGeneration = { prepare };
     const active = { ...ACTIVE_CONFIGURATION, kind: 'image' as const };
     const signal = new AbortController().signal;

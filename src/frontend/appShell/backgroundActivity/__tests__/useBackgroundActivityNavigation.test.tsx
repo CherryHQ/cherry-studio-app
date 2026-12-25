@@ -121,6 +121,7 @@ function response(
           categoryIdentifier: null,
           threadIdentifier: null,
           sound: null,
+          image: null,
           data: { owner, url, terminal },
         },
       },

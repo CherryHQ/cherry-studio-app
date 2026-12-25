@@ -970,15 +970,11 @@ export class RemoteAgentScope implements RemoteAgentSource {
           parts.push(
             ...(await Promise.all(
               page.items.map(async (part): Promise<AgentPart> => {
-                if (
-                  !(
-                    (part.kind === 'text' ||
-                      part.kind === 'reasoning' ||
-                      isPresentationData(part)) &&
-                    'content' in part &&
-                    'ref' in part.content
-                  )
-                )
+                if (!(
+                  (part.kind === 'text' || part.kind === 'reasoning' || isPresentationData(part)) &&
+                  'content' in part &&
+                  'ref' in part.content
+                ))
                   return part;
                 try {
                   return {

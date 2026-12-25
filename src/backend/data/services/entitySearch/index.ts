@@ -105,15 +105,13 @@ export class EntitySearchService {
         ORDER BY ${desc(agentTable.updatedAt)}, ${asc(agentTable.id)} LIMIT ${limit}`,
       ),
     );
-    return rows.map(
-      (row): Extract<EntitySearchItem, { type: 'agent' }> => ({
-        id: row.id,
-        target: { agentId: row.id },
-        title: row.name,
-        type: 'agent',
-        updatedAt: timestampToISO(row.updatedAt),
-      }),
-    );
+    return rows.map((row): Extract<EntitySearchItem, { type: 'agent' }> => ({
+      id: row.id,
+      target: { agentId: row.id },
+      title: row.name,
+      type: 'agent',
+      updatedAt: timestampToISO(row.updatedAt),
+    }));
   }
 
   private async searchSessions(q: string, limit: number, updatedAtFrom?: number, agentId?: string) {
@@ -146,17 +144,15 @@ export class EntitySearchService {
         ORDER BY ${desc(agentSessionTable.lastActivityAt)}, ${asc(agentSessionTable.id)} LIMIT ${limit}`,
       ),
     );
-    return rows.map(
-      (row): Extract<EntitySearchItem, { type: 'session' }> => ({
-        id: row.id,
-        lastActivityAt: timestampToISO(row.lastActivityAt),
-        subtitle: row.agentName ?? undefined,
-        target: { agentId: row.agentId, sessionId: row.id },
-        title: row.title,
-        type: 'session',
-        updatedAt: timestampToISO(row.updatedAt),
-      }),
-    );
+    return rows.map((row): Extract<EntitySearchItem, { type: 'session' }> => ({
+      id: row.id,
+      lastActivityAt: timestampToISO(row.lastActivityAt),
+      subtitle: row.agentName ?? undefined,
+      target: { agentId: row.agentId, sessionId: row.id },
+      title: row.title,
+      type: 'session',
+      updatedAt: timestampToISO(row.updatedAt),
+    }));
   }
 }
 

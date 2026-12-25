@@ -1662,20 +1662,19 @@ function createImageTurnPlan(
     workflowInstructions: [],
     skills: EMPTY_TURN_SKILL_PLAN,
     toolDiscoveryWarnings: [],
-    userParts: basePlan.inputParts.map(
-      (part, index): AgentMessagePart =>
-        part.type === 'text'
-          ? { ...part, id: `input-${index}`, state: 'done' }
-          : {
-              ...part,
-              id: `input-${index}`,
-              purpose: 'input-attachment',
-              attachmentReport: {
-                mode: 'image',
-                sourceTruncated: false,
-                requestTruncated: false,
-              },
+    userParts: basePlan.inputParts.map((part, index): AgentMessagePart =>
+      part.type === 'text'
+        ? { ...part, id: `input-${index}`, state: 'done' }
+        : {
+            ...part,
+            id: `input-${index}`,
+            purpose: 'input-attachment',
+            attachmentReport: {
+              mode: 'image',
+              sourceTruncated: false,
+              requestTruncated: false,
             },
+          },
     ),
   };
 }

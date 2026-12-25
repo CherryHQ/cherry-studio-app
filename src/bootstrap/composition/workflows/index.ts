@@ -144,19 +144,17 @@ export function createBackend(
           infrastructure.languageServing.supportsLanguageModel(provider, model)),
     });
   });
-  const getSystemModelSupport = deferModule(
-    (): SystemModelSupportFilter => ({
-      forPainting: async (models) =>
-        getModelSupport().listPaintingModels(models, await services.provider.list(), (id) =>
-          services.provider.getAuthConfig(id),
-        ),
-      filter: async (candidateModels) =>
-        getModelSupport().filterModelsSupportedBySystem(
-          candidateModels,
-          await services.provider.list(),
-        ),
-    }),
-  );
+  const getSystemModelSupport = deferModule((): SystemModelSupportFilter => ({
+    forPainting: async (models) =>
+      getModelSupport().listPaintingModels(models, await services.provider.list(), (id) =>
+        services.provider.getAuthConfig(id),
+      ),
+    filter: async (candidateModels) =>
+      getModelSupport().filterModelsSupportedBySystem(
+        candidateModels,
+        await services.provider.list(),
+      ),
+  }));
   const getModels = deferModule(() => {
     const {
       checkChatModel,

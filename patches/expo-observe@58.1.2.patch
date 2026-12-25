@@ -1,10 +1,10 @@
 diff --git a/android/src/main/java/expo/modules/observe/ObservabilityBackgroundWorker.kt b/android/src/main/java/expo/modules/observe/ObservabilityBackgroundWorker.kt
-index fc533bc..6ef892a 100644
+index 16fc0a9..d49efba 100644
 --- a/android/src/main/java/expo/modules/observe/ObservabilityBackgroundWorker.kt
 +++ b/android/src/main/java/expo/modules/observe/ObservabilityBackgroundWorker.kt
-@@ -16,6 +16,10 @@ import androidx.work.WorkManager
- import androidx.work.WorkerParameters
+@@ -18,6 +18,10 @@ import androidx.work.await
  import androidx.work.workDataOf
+ import expo.modules.appmetrics.ObserveConsent
  import expo.modules.appmetrics.storage.SessionManager
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.Dispatchers
@@ -13,9 +13,9 @@ index fc533bc..6ef892a 100644
  
  /**
   * Background worker that dispatches stored metrics, logs, and spans to EAS Observe.
-@@ -85,10 +89,38 @@ class ObservabilityBackgroundWorker(
-   companion object {
-     private const val WORK_NAME = "eas-observe-dispatch"
+@@ -94,10 +98,38 @@ class ObservabilityBackgroundWorker(
+       WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME).await()
+     }
  
 +    /**
 +     * `scheduleBackgroundDispatch` is called from `OnActivityEntersBackground`, which Expo

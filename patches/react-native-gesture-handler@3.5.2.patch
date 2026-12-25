@@ -1,5 +1,5 @@
 diff --git a/lib/module/v3/components/StatefulPressable.js b/lib/module/v3/components/StatefulPressable.js
-index 3304d79f5c3c49a340cb83d40989e051d3d5dd5d..558975f9ee649e8a5f0dd4cc4498a4a65838499d 100644
+index 10ad9cc..3eb0b8f 100644
 --- a/lib/module/v3/components/StatefulPressable.js
 +++ b/lib/module/v3/components/StatefulPressable.js
 @@ -7,6 +7,7 @@ import { PressableStateMachine } from '../../components/Pressable/StateMachine';
@@ -10,22 +10,10 @@ index 3304d79f5c3c49a340cb83d40989e051d3d5dd5d..558975f9ee649e8a5f0dd4cc4498a4a6
  import { useIsScreenReaderEnabled } from '../../useIsScreenReaderEnabled';
  import { INT32_MAX, isTestEnv } from '../../utils';
  import { GestureDetector } from '../detectors';
-@@ -200,13 +201,25 @@ const StatefulPressable = props => {
-       stateMachine.handleEvent(StateMachineEvent.LONG_PRESS_TOUCHES_DOWN, pressableEvent);
-     },
-     onTouchesUp: () => {
--      if (Platform.OS === 'android' && !isScreenReaderEnabled) {
--        // Prevents potential soft-locks
-+      if (Platform.OS === 'android' && !isScreenReaderEnabled && requireToFail == null) {
-+        // Prevent potential soft-locks only when no failure dependency can
-+        // defer Native.onFinalize past this UP. Otherwise that terminal
-+        // callback (or cancellation) must consume the pending press first.
-         stateMachine.reset();
-         handleFinalize();
-       }
+@@ -213,6 +214,16 @@ const StatefulPressable = props => {
      },
      onTouchesCancel: event => {
-+      const pressableEvent = gestureTouchToPressableEvent(event);
+       const pressableEvent = gestureTouchToPressableEvent(event);
 +      const cancelledTouch = pressableEvent.nativeEvent.changedTouches.at(-1);
 +      if (
 +        Platform.OS === 'android' &&
@@ -36,11 +24,11 @@ index 3304d79f5c3c49a340cb83d40989e051d3d5dd5d..558975f9ee649e8a5f0dd4cc4498a4a6
 +      ) {
 +        return;
 +      }
--      const pressableEvent = gestureTouchToPressableEvent(event);
        stateMachine.reset();
        handlePressOut(pressableEvent, false);
+     },
 diff --git a/src/v3/components/StatefulPressable.tsx b/src/v3/components/StatefulPressable.tsx
-index 5be685f22edd7fd7a2d3324d537a1dce9d9b4e09..09d18154eb58a8a78ab9a7c969bbb85e55b16740 100644
+index b87f6fc..4dbb80e 100644
 --- a/src/v3/components/StatefulPressable.tsx
 +++ b/src/v3/components/StatefulPressable.tsx
 @@ -34,6 +34,7 @@ import {
@@ -51,26 +39,10 @@ index 5be685f22edd7fd7a2d3324d537a1dce9d9b4e09..09d18154eb58a8a78ab9a7c969bbb85e
  import { useIsScreenReaderEnabled } from '../../useIsScreenReaderEnabled';
  import { INT32_MAX, isTestEnv } from '../../utils';
  import { GestureDetector } from '../detectors';
-@@ -307,13 +308,29 @@ const StatefulPressable = (props: PressableProps) => {
-       );
-     },
-     onTouchesUp: () => {
--      if (Platform.OS === 'android' && !isScreenReaderEnabled) {
--        // Prevents potential soft-locks
-+      if (
-+        Platform.OS === 'android' &&
-+        !isScreenReaderEnabled &&
-+        requireToFail == null
-+      ) {
-+        // Prevent potential soft-locks only when no failure dependency can
-+        // defer Native.onFinalize past this UP. Otherwise that terminal
-+        // callback (or cancellation) must consume the pending press first.
-         stateMachine.reset();
-         handleFinalize();
-       }
+@@ -321,6 +322,16 @@ const StatefulPressable = (props: PressableProps) => {
      },
      onTouchesCancel: (event) => {
-+      const pressableEvent = gestureTouchToPressableEvent(event);
+       const pressableEvent = gestureTouchToPressableEvent(event);
 +      const cancelledTouch = pressableEvent.nativeEvent.changedTouches.at(-1);
 +      if (
 +        Platform.OS === 'android' &&
@@ -81,6 +53,6 @@ index 5be685f22edd7fd7a2d3324d537a1dce9d9b4e09..09d18154eb58a8a78ab9a7c969bbb85e
 +      ) {
 +        return;
 +      }
--      const pressableEvent = gestureTouchToPressableEvent(event);
        stateMachine.reset();
        handlePressOut(pressableEvent, false);
+     },

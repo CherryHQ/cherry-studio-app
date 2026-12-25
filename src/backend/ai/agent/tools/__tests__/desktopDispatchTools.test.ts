@@ -100,19 +100,17 @@ function fixture(initialDispatchedSessions: DesktopDispatchSessionRef[] = []) {
   const unobserve = jest.fn();
   const source = {
     getState: jest.fn((): RemoteSourceState => ({ status: 'ready', attachments: true })),
-    listAgents: jest.fn(
-      async (): ReturnType<RemoteAgentSource['listAgents']> => ({
-        items: [
-          {
-            id: 'agent',
-            name: 'Desktop Agent',
-            emoji: '🍒',
-            model: { modelId: 'model', providerId: 'provider', name: 'Model' },
-          },
-        ],
-        next: 'agent-next',
-      }),
-    ),
+    listAgents: jest.fn(async (): ReturnType<RemoteAgentSource['listAgents']> => ({
+      items: [
+        {
+          id: 'agent',
+          name: 'Desktop Agent',
+          emoji: '🍒',
+          model: { modelId: 'model', providerId: 'provider', name: 'Model' },
+        },
+      ],
+      next: 'agent-next',
+    })),
     listWorkspaces: jest.fn(async () => ({
       items: [{ id: 'repo', name: 'Repository' }],
       systemWorkspace: true,
@@ -130,12 +128,10 @@ function fixture(initialDispatchedSessions: DesktopDispatchSessionRef[] = []) {
     ),
     readSession: jest.fn(async () => SESSION),
     history: jest.fn(async (): ReturnType<RemoteAgentSource['history']> => ({ items: [] })),
-    readResource: jest.fn(
-      async (): ReturnType<RemoteAgentSource['readResource']> => ({
-        kind: 'text',
-        text: `prefix ${'x'.repeat(2000)}`,
-      }),
-    ),
+    readResource: jest.fn(async (): ReturnType<RemoteAgentSource['readResource']> => ({
+      kind: 'text',
+      text: `prefix ${'x'.repeat(2000)}`,
+    })),
     observe: jest.fn((_id: string, listener: (snapshot: RemoteSessionSnapshot) => void) => {
       listener(LIVE_SNAPSHOT);
       return unobserve;
