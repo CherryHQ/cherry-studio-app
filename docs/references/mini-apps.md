@@ -93,12 +93,11 @@ package resources. Replacing the archive or clearing private data invalidates th
 Queued writes recheck the current grants and document identity before executing. Cancellation
 can roll back pending writes. A committed write returns its result even if the app loses focus.
 
-Program bytes live in `Data/MiniApps/packages/<package_key>.miniapp`, packaged icons in
-`Data/MiniApps/icons/<package_key>.<ext>`, and private files in `Data/MiniApps/data/<data_key>/`.
-Updates preserve user data by default. Clearing data deletes KV and record rows and rotates the
-private file key. Uninstall cascades to all child rows. Exporting a package shares only the program.
-Full backup v4 includes the database, current packages, icons and private files. Restore keeps
-app-private grants and requires new consent for external access.
+Program bytes live in `Data/MiniApps/packages/<package_key>.miniapp` and private files in
+`Data/MiniApps/data/<data_key>/`. Updates preserve user data by default. Clearing data deletes KV
+and record rows and rotates the private file key. Uninstall cascades to all child rows. Exporting a
+package shares only the program. Full backup v4 includes the database, current packages and private
+files. Restore keeps app-private grants and requires new consent for external access.
 
 ## Mobile capabilities
 

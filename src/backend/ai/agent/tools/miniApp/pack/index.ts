@@ -323,14 +323,13 @@ export function createMiniAppPackTool(
               );
             }
             if (obj.releaseNotes !== undefined) {
-              const normalizedNotes = normalizeLocalizedManifestField(
+              obj.releaseNotes = normalizeLocalizedManifestField(
                 obj.releaseNotes,
                 'releaseNotes',
                 MINI_APP_LIMITS.maxReleaseNotesLength,
                 false,
               );
-              if (normalizedNotes === undefined) delete obj.releaseNotes;
-              else obj.releaseNotes = normalizedNotes;
+              if (obj.releaseNotes === undefined) delete obj.releaseNotes;
             }
           } catch (error) {
             return invalid(
@@ -343,38 +342,33 @@ export function createMiniAppPackTool(
             obj.icon && typeof obj.icon === 'object' && !Array.isArray(obj.icon)
               ? (obj.icon as Record<string, unknown>)
               : null;
-          const declaredIconPath =
+          const declaredPath =
             rawIcon && typeof rawIcon.path === 'string' ? normalizePackagePath(rawIcon.path) : null;
-
-          const updatedSvgOverlay = overlaidPaths.has('icon.svg') && !overlaidPaths.has('icon.png');
-          const svgCandidatePath =
-            updatedSvgOverlay &&
-            (obj.icon === undefined ||
-              declaredIconPath === 'icon.svg' ||
-              (Boolean(parsed.data.base_app_id) && declaredIconPath === 'icon.png'))
+          const freshSvg = overlaidPaths.has('icon.svg') && !overlaidPaths.has('icon.png');
+          const svgPath =
+            freshSvg &&
+            (!declaredPath ||
+              declaredPath === 'icon.svg' ||
+              (Boolean(parsed.data.base_app_id) && declaredPath === 'icon.png'))
               ? 'icon.svg'
-              : declaredIconPath?.toLowerCase().endsWith('.svg') && !overlaidPaths.has('icon.png')
-                ? declaredIconPath
+              : declaredPath?.toLowerCase().endsWith('.svg') && !overlaidPaths.has('icon.png')
+                ? declaredPath
                 : obj.icon === undefined && fileMap.has('icon.svg')
                   ? 'icon.svg'
                   : null;
 
-          if (svgCandidatePath) {
-            const svgBytes = fileMap.get(svgCandidatePath);
-            if (svgBytes) {
-              const rasterizedPng = rasterizeMiniAppSvgIconToPng(svgBytes);
-              if (rasterizedPng) {
-                fileMap.set('icon.png', rasterizedPng);
-                obj.icon = { path: 'icon.png', sha256: sha256Hex(rasterizedPng) };
-              } else {
-                obj.icon = { path: svgCandidatePath, sha256: sha256Hex(svgBytes) };
-              }
+          const svgBytes = svgPath ? fileMap.get(svgPath) : undefined;
+          if (svgPath && svgBytes) {
+            const pngBytes = rasterizeMiniAppSvgIconToPng(svgBytes);
+            if (pngBytes) {
+              fileMap.set('icon.png', pngBytes);
+              obj.icon = { path: 'icon.png', sha256: sha256Hex(pngBytes) };
+            } else {
+              obj.icon = { path: svgPath, sha256: sha256Hex(svgBytes) };
             }
-          } else if (declaredIconPath) {
-            const iconBytes = fileMap.get(declaredIconPath);
-            if (iconBytes) {
-              obj.icon = { path: declaredIconPath, sha256: sha256Hex(iconBytes) };
-            }
+          } else if (declaredPath) {
+            const iconBytes = fileMap.get(declaredPath);
+            if (iconBytes) obj.icon = { path: declaredPath, sha256: sha256Hex(iconBytes) };
           }
 
           fileMap.set('manifest.json', utf8Encoder.encode(`${JSON.stringify(obj, null, 2)}\n`));

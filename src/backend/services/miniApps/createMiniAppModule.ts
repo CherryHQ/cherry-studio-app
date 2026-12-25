@@ -24,7 +24,6 @@ import {
   resolveRelativePackagePath,
   wrapSingleHtmlAsMiniApp,
   type MiniAppCapabilityMethod,
-  type MiniAppDistributionManifest,
   type MiniAppModelSlots,
   type MiniAppPackageAsset,
   type MiniAppPreview,
@@ -37,12 +36,10 @@ import { sha256Hex } from '@/shared/utils/sha256';
 
 import { MiniAppAiRunner, type MiniAppAiRunnerDependencies } from './miniAppAiRunner';
 import {
-  inlineMiniAppIconDataUrl,
   inspectMiniAppBytes,
   miniAppContentHash,
   inspectMiniAppFileUri,
   validateMiniAppFiles,
-  verifyMiniAppIconBytes,
   writeMiniAppZipFile,
   type InspectedMiniAppArchive,
 } from './miniAppArchive';
@@ -240,26 +237,6 @@ export function createMiniAppModule(
     return record;
   }
 
-  async function loadDistributionPreviewIcon(
-    manifest: MiniAppDistributionManifest,
-    signal?: AbortSignal,
-  ): Promise<string | null> {
-    if (!manifest.package.iconUrl || !manifest.icon) return null;
-    try {
-      const iconBytes = await fetchBytes(
-        manifest.package.iconUrl,
-        MINI_APP_LIMITS.maxIconBytes,
-        signal,
-      );
-      if (sha256Hex(iconBytes) !== manifest.icon.sha256) return null;
-      const mediaType = verifyMiniAppIconBytes(iconBytes, manifest.icon.path);
-      return inlineMiniAppIconDataUrl(iconBytes, mediaType);
-    } catch {
-      signal?.throwIfAborted();
-      return null;
-    }
-  }
-
   async function downloadVerifiedDistributionArchive(
     url: string,
     expectedDigest: string,
@@ -320,17 +297,14 @@ export function createMiniAppModule(
     async previewFromUrl({ url, signal }) {
       const rawManifest = await fetchJson(url, signal);
       const parsed = parseMiniAppDistributionManifest(rawManifest, url);
-      const [existing, iconDataUrl] = await Promise.all([
-        store.getRecord(parsed.manifest.id),
-        loadDistributionPreviewIcon(parsed.manifest, signal),
-      ]);
+      const existing = await store.getRecord(parsed.manifest.id);
       return {
         digest: parsed.manifest.package.sha256,
         manifest: parsed.manifest,
         requiredPermissions: parsed.requiredPermissions,
         optionalPermissions: parsed.optionalPermissions,
         networkHosts: parsed.networkHosts,
-        iconDataUrl,
+        iconDataUrl: null,
         packageSizeBytes: parsed.manifest.package.size,
         fileCount: 0,
         source: { kind: 'url', manifestUrl: url.trim() },

@@ -238,25 +238,18 @@ function BrandAppIcon({
 }: BrandAppIconProps) {
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const trimmed = label.trim();
-  const showImage = Boolean(uri && failedUri !== uri);
-  const radius = Math.round(size * 0.25);
   const fallback = getBrandAvatarFallback(trimmed);
-  const glyph = trimmed
-    ? /^[a-z]$/i.test(fallback.initial)
-      ? fallback.initial.toUpperCase()
-      : fallback.initial
-    : null;
 
   return (
     <Avatar
       accessibilityLabel={accessibilityLabel ?? (trimmed || 'App')}
       className="bg-card"
-      radius={radius}
+      radius={Math.round(size * 0.25)}
       shape="rounded"
       size={size}
       testID={testID}
     >
-      {showImage && uri ? (
+      {uri && failedUri !== uri ? (
         <Avatar.Image
           cachePolicy="memory-disk"
           contentFit="cover"
@@ -272,10 +265,11 @@ function BrandAppIcon({
             style: { fontSize: Math.round(size * 0.44) },
           }}
         >
-          {glyph ??
-            (FallbackIcon ? (
-              <FallbackIcon className={fallback.textClass} size={Math.round(size * 0.5)} />
-            ) : null)}
+          {trimmed
+            ? fallback.initial.toUpperCase()
+            : FallbackIcon && (
+                <FallbackIcon className={fallback.textClass} size={Math.round(size * 0.5)} />
+              )}
         </Avatar.Fallback>
       )}
     </Avatar>

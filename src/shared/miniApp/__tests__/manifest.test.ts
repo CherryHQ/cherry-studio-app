@@ -125,7 +125,7 @@ describe('miniApp manifest validation', () => {
     ).toThrow(/500 characters/i);
   });
 
-  it('enforces same-origin package.url, urlCn pairing, and iconUrl verification requirements', () => {
+  it('enforces same-origin package.url in distribution manifests', () => {
     const valid = parseMiniAppDistributionManifest(
       {
         id: 'com.example.council',
@@ -133,24 +133,16 @@ describe('miniApp manifest validation', () => {
         description: 'Debate council',
         version: '1.2.0',
         entry: 'index.html',
-        icon: { path: 'icon.png', sha256: 'b'.repeat(64) },
         permissions: ['ai.chat', 'storage.*'],
-        update: {
-          url: 'https://apps.example.com/council/manifest.json',
-          urlCn: 'https://apps.example.cn/council/manifest.json',
-        },
         package: {
           url: 'https://apps.example.com/council/council-1.2.0.miniapp',
-          urlCn: 'https://apps.example.cn/council/council-1.2.0.miniapp',
-          iconUrl: 'https://apps.example.cn/council/icon.png',
           sha256: 'a'.repeat(64),
           size: 4096,
         },
       },
-      'https://apps.example.cn/council/manifest.json',
+      'https://apps.example.com/council/manifest.json',
     );
     expect(valid.manifest.package.size).toBe(4096);
-    expect(valid.manifest.package.iconUrl).toBe('https://apps.example.cn/council/icon.png');
     expect(valid.requiredPermissions).toContain('ai.chat');
 
     expect(() =>
@@ -170,45 +162,6 @@ describe('miniApp manifest validation', () => {
         'https://apps.example.com/council/manifest.json',
       ),
     ).toThrow(/same origin/i);
-
-    expect(() =>
-      parseMiniAppDistributionManifest(
-        {
-          id: 'com.example.council',
-          name: 'Council',
-          description: 'Debate council',
-          version: '1.2.0',
-          entry: 'index.html',
-          package: {
-            url: 'https://apps.example.com/council/council.miniapp',
-            iconUrl: 'https://apps.example.com/council/icon.png',
-            sha256: 'a'.repeat(64),
-            size: 4096,
-          },
-        },
-        'https://apps.example.com/council/manifest.json',
-      ),
-    ).toThrow(/manifest\.icon/i);
-
-    expect(() =>
-      parseMiniAppDistributionManifest(
-        {
-          id: 'com.example.council',
-          name: 'Council',
-          description: 'Debate council',
-          version: '1.2.0',
-          entry: 'index.html',
-          icon: { path: 'icon.png', sha256: 'b'.repeat(64) },
-          package: {
-            url: 'https://apps.example.com/council/council.miniapp',
-            iconUrl: 'https://cdn.other.net/council/icon.png',
-            sha256: 'a'.repeat(64),
-            size: 4096,
-          },
-        },
-        'https://apps.example.com/council/manifest.json',
-      ),
-    ).toThrow(/declared origin/i);
   });
 
   it('rejects duplicate network hosts and enforces network <-> network.fetch consistency', () => {

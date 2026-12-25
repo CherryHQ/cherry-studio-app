@@ -181,38 +181,29 @@ export function expandPermissions(
   return [...leaves];
 }
 
-const TRADITIONAL_CHINESE_FALLBACKS = [
-  'zh-tw',
-  'zh-hant',
-  'zh-hk',
-  'zh-mo',
-  'zh',
-  'zh-cn',
-  'zh-hans',
-  'zh-sg',
-] as const;
-
-const SIMPLIFIED_CHINESE_FALLBACKS = [
-  'zh-cn',
-  'zh-hans',
-  'zh',
-  'zh-sg',
-  'zh-tw',
-  'zh-hant',
-  'zh-hk',
-  'zh-mo',
-] as const;
+const TRADITIONAL_ZH = ['zh-tw', 'zh-hant', 'zh-hk', 'zh-mo', 'zh', 'zh-cn', 'zh-hans', 'zh-sg'];
+const SIMPLIFIED_ZH = ['zh-cn', 'zh-hans', 'zh', 'zh-sg', 'zh-tw', 'zh-hant', 'zh-hk', 'zh-mo'];
+const ENGLISH_TAGS = ['en', 'en-us', 'en-gb'];
 
 function normalizeLocaleKey(tag: string): string {
   return tag.trim().toLowerCase().replaceAll('_', '-');
 }
 
-function prefersTraditionalChinese(normalizedTag: string): boolean {
-  const parts = normalizedTag.split('-');
-  if (parts[0] !== 'zh' || parts.includes('hans')) return false;
-  return (
-    parts.includes('hant') || parts.some((part) => part === 'tw' || part === 'hk' || part === 'mo')
-  );
+function pickLocalizedEntry(
+  byTag: ReadonlyMap<string, string>,
+  candidates: readonly string[],
+  prefix?: string,
+): string | undefined {
+  for (const tag of candidates) {
+    const hit = byTag.get(tag);
+    if (hit) return hit;
+  }
+  if (prefix) {
+    for (const [key, text] of byTag) {
+      if (key.startsWith(prefix)) return text;
+    }
+  }
+  return undefined;
 }
 
 export function resolveLocalizedText(
@@ -223,13 +214,10 @@ export function resolveLocalizedText(
   if (!value || typeof value !== 'object') return '';
 
   const sortedEntries = Object.entries(value)
-    .filter(
-      (entry): entry is [string, string] =>
-        typeof entry[1] === 'string' && Boolean(entry[1].trim()),
-    )
+    .filter((e): e is [string, string] => typeof e[1] === 'string' && Boolean(e[1].trim()))
     .map(([key, text]) => [normalizeLocaleKey(key), text.trim()] as const)
     .filter(([key]) => Boolean(key))
-    .sort(([left], [right]) => left.localeCompare(right));
+    .sort(([a], [b]) => a.localeCompare(b));
   if (sortedEntries.length === 0) return '';
 
   const byTag = new Map<string, string>();
@@ -241,38 +229,24 @@ export function resolveLocalizedText(
   const exact = byTag.get(normalized);
   if (exact) return exact;
 
-  const base = normalized.split('-')[0];
+  const parts = normalized.split('-');
+  const base = parts[0];
   if (base === 'zh') {
-    const chain = prefersTraditionalChinese(normalized)
-      ? TRADITIONAL_CHINESE_FALLBACKS
-      : SIMPLIFIED_CHINESE_FALLBACKS;
-    for (const candidate of chain) {
-      const hit = byTag.get(candidate);
-      if (hit) return hit;
-    }
-    for (const [key, text] of byTag) {
-      if (key.startsWith('zh-')) return text;
-    }
+    const traditional =
+      !parts.includes('hans') &&
+      (parts.includes('hant') || parts.some((p) => p === 'tw' || p === 'hk' || p === 'mo'));
+    const zhHit = pickLocalizedEntry(byTag, traditional ? TRADITIONAL_ZH : SIMPLIFIED_ZH, 'zh-');
+    if (zhHit) return zhHit;
   } else if (base) {
-    const baseMatch = byTag.get(base);
-    if (baseMatch) return baseMatch;
-    for (const [key, text] of byTag) {
-      if (key.startsWith(`${base}-`)) return text;
-    }
+    const baseHit = pickLocalizedEntry(byTag, [base], `${base}-`);
+    if (baseHit) return baseHit;
   }
 
-  for (const candidate of ['en', 'en-us', 'en-gb']) {
-    const english = byTag.get(candidate);
-    if (english) return english;
-  }
-  for (const [key, text] of byTag) {
-    if (key.startsWith('en-')) return text;
-  }
-  for (const candidate of SIMPLIFIED_CHINESE_FALLBACKS) {
-    const chinese = byTag.get(candidate);
-    if (chinese) return chinese;
-  }
-  return sortedEntries[0]![1];
+  return (
+    pickLocalizedEntry(byTag, ENGLISH_TAGS, 'en-') ??
+    pickLocalizedEntry(byTag, SIMPLIFIED_ZH) ??
+    sortedEntries[0]![1]
+  );
 }
 
 function parseLocalizedField(
@@ -338,8 +312,7 @@ function parseLocalizedField(
 
 /**
  * Normalizes an authored localized manifest field so packages created on Mobile satisfy
- * Desktop's strict schema (`en` or `zh` required, <= 20 locales) and resolve cleanly
- * across Simplified and Traditional Chinese without losing distinct regional overrides.
+ * Desktop's strict schema (`en` or `zh` required, <= 20 locales) without losing regional overrides.
  */
 export function normalizeLocalizedManifestField(
   raw: unknown,
@@ -350,35 +323,19 @@ export function normalizeLocalizedManifestField(
   const parsed = parseLocalizedField(raw, field, maxLength, required);
   if (parsed === undefined || typeof parsed === 'string') return parsed;
 
-  const entries = new Map<string, { key: string; text: string }>();
+  const byLower = new Map<string, string>();
+  const originalKeys = new Map<string, string>();
   for (const [rawKey, text] of Object.entries(parsed)) {
-    const canonicalKey = rawKey.trim().replaceAll('_', '-');
-    const lower = canonicalKey.toLowerCase();
-    if (!entries.has(lower)) {
-      entries.set(lower, { key: canonicalKey, text });
+    const canonical = rawKey.trim().replaceAll('_', '-');
+    const lower = canonical.toLowerCase();
+    if (!byLower.has(lower)) {
+      byLower.set(lower, text);
+      originalKeys.set(lower, canonical);
     }
   }
 
-  const zhValue =
-    entries.get('zh')?.text ??
-    entries.get('zh-cn')?.text ??
-    entries.get('zh-hans')?.text ??
-    entries.get('zh-sg')?.text ??
-    entries.get('zh-tw')?.text ??
-    entries.get('zh-hant')?.text ??
-    entries.get('zh-hk')?.text ??
-    entries.get('zh-mo')?.text;
-
-  let enValue = entries.get('en')?.text ?? entries.get('en-us')?.text ?? entries.get('en-gb')?.text;
-  if (!enValue) {
-    for (const [lower, item] of entries) {
-      if (lower.startsWith('en-')) {
-        enValue = item.text;
-        break;
-      }
-    }
-  }
-
+  const zhValue = pickLocalizedEntry(byLower, SIMPLIFIED_ZH);
+  const enValue = pickLocalizedEntry(byLower, ENGLISH_TAGS, 'en-');
   if (!enValue && !zhValue) {
     throw new MiniAppError(
       'InvalidArgument',
@@ -386,17 +343,16 @@ export function normalizeLocalizedManifestField(
     );
   }
 
-  const normalized: Record<string, string> = {};
-  if (enValue) normalized.en = enValue;
-  if (zhValue) normalized.zh = zhValue;
-
-  for (const [lower, item] of entries) {
+  const normalized: Record<string, string> = {
+    ...(enValue ? { en: enValue } : {}),
+    ...(zhValue ? { zh: zhValue } : {}),
+  };
+  for (const [lower, text] of byLower) {
     if (lower === 'en' || lower === 'zh') continue;
-    if ((lower === 'en-us' || lower === 'en-gb') && item.text === enValue) continue;
-    if ((lower === 'zh-cn' || lower === 'zh-hans') && item.text === zhValue) continue;
-    normalized[item.key] = item.text;
+    if ((lower === 'en-us' || lower === 'en-gb') && text === enValue) continue;
+    if ((lower === 'zh-cn' || lower === 'zh-hans') && text === zhValue) continue;
+    normalized[originalKeys.get(lower)!] = text;
   }
-
   if (Object.keys(normalized).length > MINI_APP_LIMITS.maxLocaleEntries) {
     throw new MiniAppError(
       'InvalidArgument',
@@ -668,10 +624,6 @@ export function parseMiniAppDistributionManifest(
   }
   const pkg = obj.package as Record<string, unknown>;
   const packageUrl = parseHttpsUrl(pkg.url, 'manifest.package.url');
-  const urlCn =
-    pkg.urlCn !== undefined ? parseHttpsUrl(pkg.urlCn, 'manifest.package.urlCn') : undefined;
-  const iconUrl =
-    pkg.iconUrl !== undefined ? parseHttpsUrl(pkg.iconUrl, 'manifest.package.iconUrl') : undefined;
   let manifestOrigin: string;
   let packageOrigin: string;
   try {
@@ -680,47 +632,11 @@ export function parseMiniAppDistributionManifest(
   } catch {
     throw new MiniAppError('InvalidArgument', 'Invalid distribution manifest URL.');
   }
-  const update = base.manifest.update;
-  if (update && (update.urlCn !== undefined) !== (urlCn !== undefined)) {
-    throw new MiniAppError(
-      'InvalidArgument',
-      'manifest.update.urlCn and manifest.package.urlCn must be declared together.',
-    );
-  }
-  const declaredOrigins = update
-    ? [new URL(update.url).origin, ...(update.urlCn ? [new URL(update.urlCn).origin] : [])]
-    : [manifestOrigin];
-  if (!declaredOrigins.includes(manifestOrigin)) {
-    throw new MiniAppError(
-      'InvalidArgument',
-      'Distribution manifest URL must match a declared update origin.',
-    );
-  }
-  if (packageOrigin !== declaredOrigins[0]) {
+  if (manifestOrigin !== packageOrigin) {
     throw new MiniAppError(
       'InvalidArgument',
       'manifest.package.url must share the same origin as the manifest URL.',
     );
-  }
-  if (urlCn !== undefined && new URL(urlCn).origin !== declaredOrigins[1]) {
-    throw new MiniAppError(
-      'InvalidArgument',
-      'manifest.package.urlCn must share the same origin as manifest.update.urlCn.',
-    );
-  }
-  if (iconUrl !== undefined) {
-    if (!base.manifest.icon) {
-      throw new MiniAppError(
-        'InvalidArgument',
-        'manifest.package.iconUrl requires manifest.icon with sha256.',
-      );
-    }
-    if (!declaredOrigins.includes(new URL(iconUrl).origin)) {
-      throw new MiniAppError(
-        'InvalidArgument',
-        'manifest.package.iconUrl must share a declared origin with the manifest URL.',
-      );
-    }
   }
   const sha256 = typeof pkg.sha256 === 'string' ? pkg.sha256.trim().toLowerCase() : '';
   if (!SHA256_HEX_PATTERN.test(sha256)) {
@@ -741,6 +657,10 @@ export function parseMiniAppDistributionManifest(
       `manifest.package.size must be between 1 and ${MINI_APP_LIMITS.maxArchiveBytes} bytes.`,
     );
   }
+  const urlCn =
+    pkg.urlCn !== undefined ? parseHttpsUrl(pkg.urlCn, 'manifest.package.urlCn') : undefined;
+  const iconUrl =
+    pkg.iconUrl !== undefined ? parseHttpsUrl(pkg.iconUrl, 'manifest.package.iconUrl') : undefined;
 
   return {
     ...base,
