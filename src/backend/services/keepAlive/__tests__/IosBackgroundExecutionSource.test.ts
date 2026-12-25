@@ -3,7 +3,8 @@ import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 
 import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
-import { installLogWriter, loggerService, LoggerService } from '@/shared/core/logger/LoggerService';
+import { installAppFailureReporter } from '@/shared/core/logger/appFailureReporting';
+import { installLogWriter, LoggerService } from '@/shared/core/logger/LoggerService';
 
 import type { KeepAliveTask } from '..';
 import { IosBackgroundExecutionSource } from '../IosBackgroundExecutionSource';
@@ -709,7 +710,7 @@ describe('IosBackgroundExecutionSource', () => {
   test('logs closed metadata for continued processing lifecycle without expanding Sentry reporting', async () => {
     const reporter = jest.fn();
     const writer = jest.fn(projectDiagnosticLog);
-    const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeReporter = installAppFailureReporter(reporter);
     const removeWriter = installLogWriter(writer);
     try {
       // 1. Activation and completion request on an active task.

@@ -19,6 +19,7 @@ import { DataApiProvider } from '@/frontend/data/DataApiProvider';
 import { PreferenceProvider } from '@/frontend/data/PreferenceProvider';
 import { ProviderRegistryQueryBridge } from '@/frontend/data/ProviderRegistryQueryBridge';
 import i18n, { initI18n } from '@/frontend/i18n/runtime';
+import { reportAppFailure } from '@/shared/core/logger/appFailureReporting';
 import { startStartupStage } from '@/shared/core/logger/startupDiagnostics';
 import type { ApiClient } from '@/shared/data/api/types';
 
@@ -326,13 +327,18 @@ async function initializeApp({
     endMigrationTracking();
     finish('failed');
     if (!isDisposed()) {
+      const normalized = toError(error);
       recordSentryBreadcrumb('startup.failed');
-      logger.error('Application initialization failed', toError(error), {
+      logger.error('Application initialization failed', normalized, {
+        operation: 'app.initialize',
+      });
+      reportAppFailure(normalized, {
+        module: 'AppBootstrap',
         operation: 'app.initialize',
       });
       // The failure screen is translated; failures before the i18n step leave it uninitialized.
       if (!i18n.isInitialized) await initI18n().catch(() => undefined);
-      if (!isDisposed()) setState({ error: toError(error), retry, status: 'error' });
+      if (!isDisposed()) setState({ error: normalized, retry, status: 'error' });
     }
   } finally {
     endMigrationTracking();

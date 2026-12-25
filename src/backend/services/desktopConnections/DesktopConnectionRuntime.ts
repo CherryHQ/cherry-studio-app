@@ -56,8 +56,7 @@ export function desktopError(reason: string, message: string): DataApiError {
   return new DataApiError(ErrorCode.INVALID_OPERATION, message, { reason });
 }
 
-// A deleted re-pair target can only be paired from scratch. How a stale ID reaches pairing is
-// still unknown, so the failure stays reported.
+// A deleted re-pair target can only be paired from scratch; record the event in local diagnostics.
 function missingRepairTarget(error: unknown): unknown {
   if (
     !(error instanceof DataApiError) ||

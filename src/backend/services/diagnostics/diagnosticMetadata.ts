@@ -17,6 +17,7 @@ const LOG_MESSAGES = new Set([
   'Office stage',
   'Service promoted to startup gate',
   'Initial content did not report readiness before the startup timeout',
+  'Failed to roll back database transaction; poisoning connection',
   'Skill storage reconciliation failed',
   'Uncaught JavaScript exception',
   'Unhandled promise rejection',

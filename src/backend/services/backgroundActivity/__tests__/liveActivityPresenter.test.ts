@@ -3,7 +3,8 @@ import {
   BACKGROUND_ACTIVITY_LINGER_MS,
   type BackgroundActivityBaseProps,
 } from '@/shared/backgroundActivity/types';
-import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
+import { installAppFailureReporter } from '@/shared/core/logger/appFailureReporting';
+import { installLogWriter } from '@/shared/core/logger/LoggerService';
 
 import { createLiveActivityPresenter } from '../liveActivityPresenter';
 
@@ -165,7 +166,7 @@ describe('createLiveActivityPresenter', () => {
   it('logs closed lifecycle metadata on start and end without deep links or untrusted props', async () => {
     const reporter = jest.fn();
     const writer = jest.fn(projectDiagnosticLog);
-    const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeReporter = installAppFailureReporter(reporter);
     const removeWriter = installLogWriter(writer);
     try {
       const end = jest.fn(async () => undefined);

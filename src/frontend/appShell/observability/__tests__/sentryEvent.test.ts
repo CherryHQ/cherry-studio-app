@@ -148,6 +148,60 @@ describe('Sentry event privacy', () => {
       sanitizeSentryEvent(event, Object.assign(new Error(), { code: 'PRIVATE_SECRET' }))?.tags,
     ).not.toHaveProperty('error.code');
   });
+
+  test('excludes ordinary network, HTTP, and handled business errors while keeping fatal bugs', () => {
+    const expectedErrors = [
+      Object.assign(new Error('timeout'), { name: 'HttpError', kind: 'timeout' }),
+      Object.assign(new Error('offline'), { name: 'HttpError', kind: 'network' }),
+      Object.assign(new Error('503'), { name: 'HttpError', kind: 'http', status: 503 }),
+      Object.assign(new Error('axios'), { name: 'AxiosError', code: 'ERR_NETWORK' }),
+      new TypeError('Network request failed'),
+      Object.assign(new Error('bad credentials'), { name: 'AccountError' }),
+      Object.assign(new Error('portal'), { name: 'AccountsPortalError' }),
+      Object.assign(new Error('gateway'), { name: 'CloudGatewayRequestError' }),
+      Object.assign(new Error('quota'), { name: 'PluginError' }),
+      Object.assign(new Error('unreachable'), { name: 'DesktopUnreachableError' }),
+      Object.assign(new Error('oauth'), { name: 'ProviderAccountError' }),
+    ];
+    for (const error of expectedErrors) {
+      expect(isExpectedSentryError(error)).toBe(true);
+    }
+
+    // Internal HTTP bugs and real JS/SQLite runtime crashes stay reportable.
+    expect(
+      isExpectedSentryError(
+        Object.assign(new Error('internal bug'), { name: 'HttpError', kind: 'internal' }),
+      ),
+    ).toBe(false);
+    expect(isExpectedSentryError(new TypeError('Cannot read property x of undefined'))).toBe(false);
+    expect(
+      isExpectedSentryError(Object.assign(new Error('disk full'), { code: 'SQLITE_FULL' })),
+    ).toBe(false);
+  });
+
+  test('retains Hermes anonymous and private-method stack symbols and unwraps cause SQLite codes', () => {
+    const event: Event = {
+      exception: {
+        values: [
+          {
+            type: 'AggregateError',
+            value: 'private',
+            stacktrace: {
+              frames: [
+                { filename: 'app:///index.android.bundle', function: '?anon_0_#runTx', lineno: 1 },
+              ],
+            },
+          },
+        ],
+      },
+    };
+    const sqliteErr = Object.assign(new Error('private SQLite error'), { code: 'SQLITE_IOERR' });
+    const sanitized = sanitizeSentryEvent(event, new AggregateError([sqliteErr], 'poisoned'));
+    expect(sanitized?.exception?.values?.[0]?.stacktrace?.frames?.[0]?.function).toBe(
+      '?anon_0_#runTx',
+    );
+    expect(sanitized?.tags?.['error.code']).toBe('SQLITE_IOERR');
+  });
 });
 
 describe('Sentry OTA attribution', () => {

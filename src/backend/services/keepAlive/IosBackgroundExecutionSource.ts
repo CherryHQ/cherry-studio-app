@@ -404,9 +404,7 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
           });
         }
       } catch (error) {
-        // Pass error in context so cleanup failures stay local and do not expand Sentry reporting.
-        logger.error('Continued processing cleanup failed', {
-          error,
+        logger.error('Continued processing cleanup failed', error as Error, {
           operation: 'background.continued_processing',
         });
       } finally {

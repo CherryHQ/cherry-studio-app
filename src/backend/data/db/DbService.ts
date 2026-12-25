@@ -7,6 +7,7 @@ import {
   assertStorageDatabaseExists,
   databaseDirectory,
 } from '@/backend/data/storage/storagePaths';
+import { reportAppFailure } from '@/shared/core/logger/appFailureReporting';
 import { startStartupStage } from '@/shared/core/logger/startupDiagnostics';
 import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 
@@ -360,10 +361,15 @@ export class DbService extends BaseService {
           'Database transaction failed and could not be rolled back',
         );
         this.failure = failure;
-        logger.warn(
+        logger.error(
           'Failed to roll back database transaction; poisoning connection',
           rollbackError as Error,
+          { operation: 'db.transaction.rollback_failed' },
         );
+        reportAppFailure(failure, {
+          module: 'DbService',
+          operation: 'db.connection.poisoned',
+        });
         throw failure;
       }
       throw error;

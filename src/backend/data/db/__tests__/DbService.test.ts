@@ -1,6 +1,7 @@
 import { installLogWriter, type LogRecord } from '@logger';
 
 import { LifecycleState } from '@/backend/core/lifecycle';
+import { installAppFailureReporter } from '@/shared/core/logger/appFailureReporting';
 import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 
 import { CUSTOM_SQL_JOURNAL_KEY, installMessageSearch } from '../customSql';
@@ -419,41 +420,51 @@ describe('DbService connection lifecycle', () => {
     mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), execAsync, getFirstAsync });
     const service = new DbService();
     await service._doInit();
+    const reported = jest.fn();
+    const removeReporter = installAppFailureReporter(reported);
+    try {
+      const txFailure = new Error('constraint failed');
+      const firstWrite = service.withWriteTx(
+        async () => {
+          throw txFailure;
+        },
+        { truncateWal: true },
+      );
+      const queuedWrite = service.withWriteTx(async () => 'never-runs');
 
-    const txFailure = new Error('constraint failed');
-    const firstWrite = service.withWriteTx(
-      async () => {
-        throw txFailure;
-      },
-      { truncateWal: true },
-    );
-    const queuedWrite = service.withWriteTx(async () => 'never-runs');
+      await expect(firstWrite).rejects.toThrow(
+        'Database transaction failed and could not be rolled back',
+      );
+      await expect(queuedWrite).rejects.toThrow(
+        'Database transaction failed and could not be rolled back',
+      );
+      await expect(service.withWriteTx(async () => 'never-runs')).rejects.toThrow(
+        'Database transaction failed and could not be rolled back',
+      );
+      await expect(service.withRead(async () => 'never-runs')).rejects.toThrow(
+        'Database transaction failed and could not be rolled back',
+      );
+      await expect(service.withReadDb(async () => 'never-runs')).rejects.toThrow(
+        'Database transaction failed and could not be rolled back',
+      );
+      expect(() => service.getSqlite()).toThrow(
+        'Database transaction failed and could not be rolled back',
+      );
+      expect(reported).toHaveBeenCalledTimes(1);
+      expect(reported).toHaveBeenCalledWith(expect.any(AggregateError), {
+        module: 'DbService',
+        operation: 'db.connection.poisoned',
+      });
+      // BEGIN IMMEDIATE was called only once — never retried on the poisoned connection.
+      expect(execAsync.mock.calls.filter(([sql]) => sql === 'BEGIN IMMEDIATE')).toHaveLength(1);
+      expect(getFirstAsync).not.toHaveBeenCalled();
 
-    await expect(firstWrite).rejects.toThrow(
-      'Database transaction failed and could not be rolled back',
-    );
-    await expect(queuedWrite).rejects.toThrow(
-      'Database transaction failed and could not be rolled back',
-    );
-    await expect(service.withWriteTx(async () => 'never-runs')).rejects.toThrow(
-      'Database transaction failed and could not be rolled back',
-    );
-    await expect(service.withRead(async () => 'never-runs')).rejects.toThrow(
-      'Database transaction failed and could not be rolled back',
-    );
-    await expect(service.withReadDb(async () => 'never-runs')).rejects.toThrow(
-      'Database transaction failed and could not be rolled back',
-    );
-    expect(() => service.getSqlite()).toThrow(
-      'Database transaction failed and could not be rolled back',
-    );
-    // BEGIN IMMEDIATE was called only once — never retried on the poisoned connection.
-    expect(execAsync.mock.calls.filter(([sql]) => sql === 'BEGIN IMMEDIATE')).toHaveLength(1);
-    expect(getFirstAsync).not.toHaveBeenCalled();
-
-    // Stopping a poisoned service still closes the underlying connection cleanly.
-    await expect(service._doStop()).resolves.toBeUndefined();
-    expect(mockCloseSync).toHaveBeenCalledTimes(1);
+      // Stopping a poisoned service still closes the underlying connection cleanly.
+      await expect(service._doStop()).resolves.toBeUndefined();
+      expect(mockCloseSync).toHaveBeenCalledTimes(1);
+    } finally {
+      removeReporter();
+    }
   });
 
   test('does not poison the connection when SQLite already auto-rolled back the transaction', async () => {

@@ -62,6 +62,7 @@ import {
   type AgentTurnView,
 } from '@/shared/contracts/agent';
 import { BackupError } from '@/shared/contracts/backup';
+import { reportAppFailure } from '@/shared/core/logger/appFailureReporting';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { isHealthToolRef } from '@/shared/data/builtInTools/catalog';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
@@ -880,7 +881,7 @@ export class DurableAgentHost implements AgentProtocol {
           !this.controller.signal.aborted &&
           isStorageOutOfMemoryError(error)
         )
-          this.storageOutOfMemory = true;
+          this.markStorageOutOfMemory(error);
         throw error;
       }
     };
@@ -1118,6 +1119,9 @@ export class DurableAgentHost implements AgentProtocol {
     } catch (cause) {
       const error = cause instanceof Error ? cause : new Error(String(cause));
       logger.error('Agent operation failed', error, { operation: 'ai.storage_recovery' });
+      if (!this.storageOutOfMemory) {
+        reportAppFailure(error, { module: 'DurableAgentHost', operation: 'ai.storage_recovery' });
+      }
     }
     if (operation && this.autoReopen === operation) this.autoReopen = undefined;
     if (operation?.kind === 'storage-failed') return;
@@ -1325,16 +1329,27 @@ export class DurableAgentHost implements AgentProtocol {
     }));
   }
 
+  private markStorageOutOfMemory(error: unknown) {
+    if (this.storageOutOfMemory) return;
+    this.storageOutOfMemory = true;
+    reportAppFailure(error instanceof Error ? error : new Error(String(error)), {
+      module: 'DurableAgentHost',
+      operation: 'ai.storage_oom',
+    });
+  }
+
   private async recoverStorageFailure(error: { code: string; message: string }, cause?: unknown) {
     if (this.controller.signal.aborted || this.storageOutOfMemory) return;
-    this.storageOutOfMemory = isStorageOutOfMemoryError(cause) || isStorageOutOfMemoryError(error);
+    const failure = new Error(error.message, { cause });
+    if (isStorageOutOfMemoryError(cause) || isStorageOutOfMemoryError(error)) {
+      this.markStorageOutOfMemory(cause instanceof Error ? cause : failure);
+    }
     if (this.storageRecovery === 'scheduled') return;
     const isForegroundStorageFailure =
       !this.storageOutOfMemory &&
       error.code === 'runtime_storage_failed' &&
       Boolean(this.ports.shouldRecoverStorage?.()) &&
       !storageMutationGate.isFrozen;
-    const failure = new Error(error.message, { cause });
     if (this.autoReopen) {
       if (this.autoReopen.kind === 'lease' && !this.autoReopen.cancelled) {
         logger.error('Durable Agent storage failed', failure);
