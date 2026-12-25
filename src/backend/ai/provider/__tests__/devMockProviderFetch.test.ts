@@ -206,21 +206,23 @@ describe('dev-mock provider', () => {
       expect(first.done).toBe(false);
       expect(decoder.decode(first.value)).toContain('"role":"assistant"');
 
-      jest.advanceTimersByTime(50);
-      const second = await reader.read();
+      const secondPromise = reader.read();
+      await jest.advanceTimersByTimeAsync(50);
+      const second = await secondPromise;
       expect(second.done).toBe(false);
       expect(decoder.decode(second.value)).toContain('[dev-mock] Echo:');
 
-      // Abort mid-stream: pending timers clear and the next read rejects with AbortError.
+      // Abort mid-stream while next pull is pending: pending timers clear and read rejects with AbortError.
+      const thirdExpectation = expect(reader.read()).rejects.toMatchObject({ name: 'AbortError' });
       controller.abort();
-      await expect(reader.read()).rejects.toMatchObject({ name: 'AbortError' });
+      await thirdExpectation;
       expect(jest.getTimerCount()).toBe(0);
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('emits initial partial chunks and terminates with an error on [mock:disconnect]', async () => {
+  it('delivers initial chunks to slow consumers before failing on [mock:disconnect]', async () => {
     jest.useFakeTimers();
     try {
       const mockFetch = createDevMockFetch();
@@ -232,19 +234,60 @@ describe('dev-mock provider', () => {
         }),
       });
 
+      // Even if consumer delays reading for 200ms, pull-driven stream still yields initial chunks.
+      await jest.advanceTimersByTimeAsync(200);
       const reader = response.body?.getReader();
       if (!reader) throw new Error('Expected response.body reader');
       const decoder = new TextDecoder();
 
       const first = await reader.read();
       expect(first.done).toBe(false);
-      jest.advanceTimersByTime(20);
-      const second = await reader.read();
+      const secondPromise = reader.read();
+      await jest.advanceTimersByTimeAsync(20);
+      const second = await secondPromise;
       expect(second.done).toBe(false);
       expect(decoder.decode(second.value)).toContain('[dev-mock] Echo:');
 
-      jest.advanceTimersByTime(20);
-      await expect(reader.read()).rejects.toThrow(/mid-stream disconnect/);
+      const thirdExpectation = expect(reader.read()).rejects.toThrow(/mid-stream disconnect/);
+      await jest.advanceTimersByTimeAsync(20);
+      await thirdExpectation;
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not pad non-streaming [mock:slow] replies and honors [mock:delay] on streaming [mock:tool]', async () => {
+    const mockFetch = createDevMockFetch();
+    const nonStream = await mockFetch('https://dev-mock.local/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({
+        stream: false,
+        messages: [{ role: 'user', content: '[mock:slow] brief' }],
+      }),
+    });
+    const json = (await nonStream.json()) as { choices: { message: { content: string } }[] };
+    expect(json.choices[0]?.message.content).toBe('[dev-mock] Echo: [mock:slow] brief');
+
+    jest.useFakeTimers();
+    try {
+      const toolRes = await mockFetch('https://dev-mock.local/v1/chat/completions', {
+        method: 'POST',
+        body: JSON.stringify({
+          stream: true,
+          messages: [{ role: 'user', content: '[mock:tool] [mock:delay=40] weather' }],
+          tools: [{ type: 'function', function: { name: 'web_search' } }],
+        }),
+      });
+      const reader = toolRes.body?.getReader();
+      if (!reader) throw new Error('Expected response.body reader');
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      const secondPromise = reader.read();
+      await jest.advanceTimersByTimeAsync(40);
+      const second = await secondPromise;
+      expect(second.done).toBe(false);
+      await reader.cancel();
       expect(jest.getTimerCount()).toBe(0);
     } finally {
       jest.useRealTimers();

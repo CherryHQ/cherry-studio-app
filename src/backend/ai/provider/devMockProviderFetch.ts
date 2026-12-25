@@ -113,7 +113,9 @@ function buildStreamingResponse(
       },
     });
   } else {
+    let index = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let resolvePendingPull: (() => void) | null = null;
     let onAbort: (() => void) | null = null;
     let settled = false;
 
@@ -122,12 +124,19 @@ function buildStreamingResponse(
         clearTimeout(timer);
         timer = null;
       }
+      if (resolvePendingPull) {
+        const resolve = resolvePendingPull;
+        resolvePendingPull = null;
+        resolve();
+      }
       if (signal && onAbort) {
         signal.removeEventListener('abort', onAbort);
         onAbort = null;
       }
     };
 
+    // Pull-driven async emission guarantees slow consumers receive initial chunks before
+    // mid-stream disconnect errors fire, while AbortSignal immediately cancels pending waits.
     stream = new ReadableStream<Uint8Array>({
       start(controller) {
         const fail = (error: Error) => {
@@ -136,24 +145,33 @@ function buildStreamingResponse(
           cleanup();
           controller.error(error);
         };
-
         if (signal?.aborted) {
           fail(createAbortError());
           return;
         }
-
         onAbort = () => fail(createAbortError());
         signal?.addEventListener('abort', onAbort, { once: true });
-
-        let index = 0;
-        const emitNext = () => {
+      },
+      pull(controller) {
+        if (settled) return;
+        if (signal?.aborted) {
+          settled = true;
+          cleanup();
+          controller.error(createAbortError());
+          return;
+        }
+        const emit = () => {
           if (settled) return;
           if (signal?.aborted) {
-            fail(createAbortError());
+            settled = true;
+            cleanup();
+            controller.error(createAbortError());
             return;
           }
           if (disconnectAfterChunks !== undefined && index >= disconnectAfterChunks) {
-            fail(new Error('Simulated dev-mock mid-stream disconnect'));
+            settled = true;
+            cleanup();
+            controller.error(new Error('Simulated dev-mock mid-stream disconnect'));
             return;
           }
           if (index >= chunks.length) {
@@ -171,12 +189,22 @@ function buildStreamingResponse(
             settled = true;
             cleanup();
             controller.close();
-            return;
           }
-          timer = setTimeout(emitNext, chunkDelayMs);
         };
 
-        emitNext();
+        if (index === 0 || chunkDelayMs <= 0) {
+          emit();
+          return;
+        }
+        return new Promise<void>((resolve) => {
+          resolvePendingPull = resolve;
+          timer = setTimeout(() => {
+            timer = null;
+            resolvePendingPull = null;
+            emit();
+            resolve();
+          }, chunkDelayMs);
+        });
       },
       cancel() {
         settled = true;
@@ -237,6 +265,7 @@ export function createDevMockFetch(): (
       }
     }
     const lastUserText = extractText(lastUserMessage?.content).trim();
+    const streamBehavior = parseStreamBehavior(lastUserText);
     const completionId = 'chatcmpl-dev-mock-1';
     const created = 1_760_000_000;
 
@@ -346,6 +375,7 @@ export function createDevMockFetch(): (
           },
         ],
         signal,
+        streamBehavior,
       );
     }
 
@@ -354,15 +384,14 @@ export function createDevMockFetch(): (
       extractText(messages[0]?.content).includes('Write a conversation summary');
     const toolResultText =
       lastMessage?.role === 'tool' ? extractText(lastMessage.content).trim() : '';
-    const streamBehavior = parseStreamBehavior(lastUserText);
-    const isSlowPrompt = streamBehavior.chunkDelayMs !== undefined;
+    const isSlowStream = request.stream !== false && streamBehavior.chunkDelayMs !== undefined;
     const baseReplyText = toolResultText
       ? `[dev-mock] Tool result: ${toolResultText}`
       : isCompactionSummary
         ? '<analysis>Summarizing conversation in dev-mock mode.</analysis>\n<summary>[dev-mock] Compacted summary</summary>'
         : `[dev-mock] Echo: ${lastUserText || 'ready'}`;
     const replyText =
-      isSlowPrompt && !toolResultText && !isCompactionSummary && baseReplyText.length < 96
+      isSlowStream && !toolResultText && !isCompactionSummary && baseReplyText.length < 96
         ? `${baseReplyText} — chunk-1 chunk-2 chunk-3 chunk-4 chunk-5 chunk-6 chunk-7 chunk-8`
         : baseReplyText;
     const reasoningText = lastUserText.includes('[mock:reasoning]')

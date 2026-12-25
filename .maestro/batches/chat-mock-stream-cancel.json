@@ -1,6 +1,10 @@
 [
   {
     "command": "wait",
+    "input": { "kind": "absent", "absent": "id=\"chat-composer-stop\"", "timeoutMs": 10000 }
+  },
+  {
+    "command": "wait",
     "input": { "kind": "selector", "selector": "id=\"chat-composer-input\"", "timeoutMs": 10000 }
   },
   {
@@ -10,14 +14,18 @@
       "settle": true
     }
   },
-  { "command": "type", "input": { "text": "[mock:delay=250] cancel batch check" } },
+  { "command": "type", "input": { "text": "[mock:delay=1200] cancel-{{RUN_TOKEN}}" } },
   {
     "command": "press",
     "input": { "target": { "kind": "selector", "selector": "id=\"chat-composer-send\"" } }
   },
   {
     "command": "wait",
-    "input": { "kind": "selector", "selector": "id=\"chat-composer-stop\"", "timeoutMs": 10000 }
+    "input": {
+      "kind": "text",
+      "text": "[dev-mock] Echo: [mock:delay=1200] cancel-{{RUN_TOKEN}}",
+      "timeoutMs": 15000
+    }
   },
   {
     "command": "press",
@@ -32,6 +40,22 @@
   },
   {
     "command": "wait",
-    "input": { "kind": "selector", "selector": "id=\"chat-message-stopped\"", "timeoutMs": 10000 }
+    "input": { "kind": "stable", "stable": true, "quietMs": 1500, "timeoutMs": 6000 }
+  },
+  {
+    "command": "wait",
+    "input": {
+      "kind": "text",
+      "text": "[dev-mock] Echo: [mock:delay=1200] cancel-{{RUN_TOKEN}}",
+      "timeoutMs": 5000
+    }
+  },
+  {
+    "command": "wait",
+    "input": {
+      "kind": "absent",
+      "absent": "text=\"[dev-mock] Echo: [mock:delay=1200] cancel-{{RUN_TOKEN}} — chunk-1 chunk-2 chunk-3 chunk-4 chunk-5 chunk-6 chunk-7 chunk-8\"",
+      "timeoutMs": 3000
+    }
   }
 ]

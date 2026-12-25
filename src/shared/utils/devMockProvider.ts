@@ -17,9 +17,10 @@ export function isDevMockProviderEnabled(
 }
 
 /**
- * Strictly development-only offline guard. When active alongside `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`,
- * blocks any non-`dev-mock` model invocation (including background title naming) so offline test
- * runs can never silently call a real provider.
+ * Strictly development-only offline model guard. When active alongside
+ * `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`, blocks local non-`dev-mock` AI invocations (Pi chat, title
+ * naming, model probing, image generation, and remote model listing). Does not intercept remote
+ * agent sessions or unrelated network requests.
  */
 export function isDevMockStrictModeEnabled(
   env: Record<string, string | undefined> = process.env,

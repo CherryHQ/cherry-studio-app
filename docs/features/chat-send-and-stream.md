@@ -26,16 +26,16 @@ translates messages, and responds to agent tool/user-question sheets.
   - `pnpm test:app -- src/frontend/features/chat/runtime/__tests__/AgentSessionChatClient.test.ts --runInBand`
   - `pnpm test:app -- src/frontend/features/chat/quotes/__tests__/useChatQuoteNavigation.test.tsx --runInBand`
 - Start development Metro with `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1` (add
-  `EXPO_PUBLIC_DEV_MOCK_STRICT=1` to block accidental real-provider calls including background title
-  naming). Follow the [Maestro workflow](../../.maestro/README.md#run):
-  - Cold first-run check on a disposable simulator: `.maestro/flows/chat-mock-stream.yaml`.
-  - Warm-reuse fast echo check (no `clearState`): `.maestro/flows/chat-mock-stream-warm.yaml`.
-  - Warm incremental streaming and mid-stream cancellation check:
-    `.maestro/flows/chat-mock-stream-cancel.yaml`.
-- Fast 4-target warm batches (including physical iOS devices) via
-  `pnpm verify:device run --engine agent-device`:
-  - `.maestro/batches/chat-mock-stream-warm.json`
-  - `.maestro/batches/chat-mock-stream-cancel.json`
+  `EXPO_PUBLIC_DEV_MOCK_STRICT=1` to block local non-`dev-mock` AI calls—Pi chat, title naming,
+  probing, image generation, and remote model listing; remote agent sessions and unrelated network
+  calls are outside this guard). Follow the [Maestro workflow](../../.maestro/README.md#run):
+  - Cold first-run check on a disposable simulator (`--allow-clear-data`):
+    `.maestro/flows/chat-mock-stream.yaml`.
+- Fast 4-target warm batches (in a clean local `Dev Mock Chat` draft with an empty composer, no
+  `clearState`, unique `{{RUN_TOKEN}}` per run) via `pnpm verify:device run --engine agent-device`:
+  - `.maestro/batches/chat-mock-stream-warm.json` (echo round-trip)
+  - `.maestro/batches/chat-mock-stream-cancel.json` (mid-stream stop preserving partial streamed body
+    and asserting the tail chunk never arrives)
 - The [offline provider](../../src/backend/ai/provider/devMockProviderFetch.ts) supports
   `[mock:delay=<ms>]`, `[mock:slow]`, `[mock:disconnect]`, `[mock:reasoning]`, `[mock:tool]`, and
   `[mock:error]` for deterministic streaming, cancellation, disconnect, reasoning, tool, and retry

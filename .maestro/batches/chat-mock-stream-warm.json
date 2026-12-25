@@ -1,6 +1,10 @@
 [
   {
     "command": "wait",
+    "input": { "kind": "absent", "absent": "id=\"chat-composer-stop\"", "timeoutMs": 10000 }
+  },
+  {
+    "command": "wait",
     "input": { "kind": "selector", "selector": "id=\"chat-composer-input\"", "timeoutMs": 10000 }
   },
   {
@@ -10,7 +14,7 @@
       "settle": true
     }
   },
-  { "command": "type", "input": { "text": "hello fast batch" } },
+  { "command": "type", "input": { "text": "warm-echo-{{RUN_TOKEN}}" } },
   {
     "command": "press",
     "input": {
@@ -20,7 +24,11 @@
   },
   {
     "command": "wait",
-    "input": { "kind": "text", "text": "[dev-mock] Echo: hello fast batch", "timeoutMs": 15000 }
+    "input": {
+      "kind": "text",
+      "text": "[dev-mock] Echo: warm-echo-{{RUN_TOKEN}}",
+      "timeoutMs": 15000
+    }
   },
   {
     "command": "wait",

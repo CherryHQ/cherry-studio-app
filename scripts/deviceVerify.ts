@@ -1,9 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { parseSync, Visitor } from 'oxc-parser';
+import { parseAllDocuments } from 'yaml';
 
 import {
   MORE_MODULE_IDS,
@@ -111,8 +113,8 @@ export const DEV_APP_IDS: Record<MobilePlatform, string> = {
 };
 
 const RESIDENT_DEVICE_NAMES = new Set(['Cherry Test', 'Cherry_Test']);
-const PHYSICAL_FORBIDDEN_MAESTRO_RE = /^\s*-\s*(clearState|clearKeychain|uninstallApp)\b/u;
-const PHYSICAL_FORBIDDEN_AGENT_DEVICE_COMMANDS = new Set([
+const DESTRUCTIVE_MAESTRO_COMMANDS = new Set(['clearState', 'clearKeychain', 'uninstallApp']);
+const DESTRUCTIVE_AGENT_DEVICE_COMMANDS = new Set([
   'reinstall',
   'uninstall',
   'shutdown',
@@ -219,58 +221,102 @@ export function inspectMaestroFlowSafety(targetPath: string): FlowSafetyResult {
   const violations: { file: string; command: string }[] = [];
   const visited = new Set<string>();
 
-  const scanFile = (filePath: string) => {
-    const abs = path.resolve(filePath);
-    if (visited.has(abs) || !fs.existsSync(abs)) return;
-    visited.add(abs);
-    checkedFiles.push(abs);
-    const content = fs.readFileSync(abs, 'utf8');
-    const lines = content.split(/\r?\n/u);
-    let inRunFlowBlock = false;
-    let runFlowIndent = 0;
-
-    for (const rawLine of lines) {
-      const stripped = rawLine.replace(/#.*$/u, '');
-      if (!stripped.trim()) continue;
-      const indent = stripped.length - stripped.trimStart().length;
-
-      const forbidden = stripped.match(PHYSICAL_FORBIDDEN_MAESTRO_RE);
-      if (forbidden) {
-        violations.push({ file: abs, command: forbidden[1] });
-      }
-
-      const inlineRunFlow = stripped.match(/^\s*-\s*runFlow:\s*['"]?([^\s'"]+\.ya?ml)['"]?\s*$/u);
-      if (inlineRunFlow) {
-        inRunFlowBlock = false;
-        scanFile(path.resolve(path.dirname(abs), inlineRunFlow[1]));
+  const scanSteps = (steps: unknown, currentFile: string) => {
+    if (!Array.isArray(steps)) return;
+    for (const step of steps) {
+      if (typeof step === 'string') {
+        const cmd = step.trim();
+        if (DESTRUCTIVE_MAESTRO_COMMANDS.has(cmd)) {
+          violations.push({ file: currentFile, command: cmd });
+        }
         continue;
       }
-
-      if (/^\s*-\s*runFlow:\s*$/u.test(stripped)) {
-        inRunFlowBlock = true;
-        runFlowIndent = indent;
-        continue;
-      }
-
-      if (inRunFlowBlock) {
-        if (indent <= runFlowIndent && /^\s*-/u.test(stripped)) {
-          inRunFlowBlock = false;
-        } else {
-          const nestedFile = stripped.match(/^\s*file:\s*['"]?([^\s'"]+\.ya?ml)['"]?\s*$/u);
-          if (nestedFile) {
-            scanFile(path.resolve(path.dirname(abs), nestedFile[1]));
+      if (!step || typeof step !== 'object' || Array.isArray(step)) continue;
+      for (const [key, value] of Object.entries(step as Record<string, unknown>)) {
+        if (DESTRUCTIVE_MAESTRO_COMMANDS.has(key)) {
+          violations.push({ file: currentFile, command: key });
+          continue;
+        }
+        if (key === 'launchApp' && value && typeof value === 'object') {
+          const opts = value as Record<string, unknown>;
+          if (opts.clearState === true) {
+            violations.push({ file: currentFile, command: 'launchApp.clearState' });
           }
+          if (opts.clearKeychain === true) {
+            violations.push({ file: currentFile, command: 'launchApp.clearKeychain' });
+          }
+          continue;
+        }
+        if (key === 'runFlow') {
+          if (typeof value === 'string' && value.trim()) {
+            scanFile(path.resolve(path.dirname(currentFile), value.trim()));
+          } else if (value && typeof value === 'object') {
+            const flowObj = value as Record<string, unknown>;
+            if (typeof flowObj.file === 'string' && flowObj.file.trim()) {
+              scanFile(path.resolve(path.dirname(currentFile), flowObj.file.trim()));
+            }
+            if (Array.isArray(flowObj.commands)) {
+              scanSteps(flowObj.commands, currentFile);
+            }
+          }
+          continue;
+        }
+        if (
+          value &&
+          typeof value === 'object' &&
+          Array.isArray((value as { commands?: unknown }).commands)
+        ) {
+          scanSteps((value as { commands: unknown[] }).commands, currentFile);
         }
       }
+    }
+  };
+
+  const scanFile = (filePath: string) => {
+    const abs = path.resolve(filePath);
+    if (visited.has(abs)) return;
+    visited.add(abs);
+    if (!fs.existsSync(abs)) {
+      violations.push({ file: abs, command: 'missing-subflow' });
+      return;
+    }
+    checkedFiles.push(abs);
+    const content = fs.readFileSync(abs, 'utf8');
+    if (!content.trim()) return;
+    try {
+      const docs = parseAllDocuments(content);
+      for (const doc of docs) {
+        if (doc.errors.length > 0) {
+          violations.push({ file: abs, command: 'invalid-yaml' });
+          return;
+        }
+        scanSteps(doc.toJS(), abs);
+      }
+    } catch {
+      violations.push({ file: abs, command: 'invalid-yaml' });
     }
   };
 
   if (fs.statSync(resolved).isDirectory()) {
     const configPath = path.join(resolved, 'config.yaml');
     if (fs.existsSync(configPath)) {
-      const configText = fs.readFileSync(configPath, 'utf8');
-      for (const match of configText.matchAll(/^\s*-\s*['"]?([^\s'"]+\.ya?ml)['"]?\s*$/gmu)) {
-        scanFile(path.resolve(resolved, match[1]));
+      try {
+        const docs = parseAllDocuments(fs.readFileSync(configPath, 'utf8'));
+        const cfg = docs[0]?.toJS() as { flows?: unknown } | undefined;
+        if (!cfg || !Array.isArray(cfg.flows)) {
+          violations.push({ file: configPath, command: 'invalid-config' });
+        } else {
+          for (const entry of cfg.flows) {
+            if (typeof entry !== 'string' || !entry.trim()) continue;
+            if (/[*?[\]{}]/u.test(entry)) {
+              violations.push({ file: configPath, command: `unexpanded-glob:${entry}` });
+              continue;
+            }
+            scanFile(path.resolve(resolved, entry));
+          }
+        }
+      } catch {
+        violations.push({ file: configPath, command: 'invalid-config' });
       }
     } else {
       for (const entry of fs.readdirSync(resolved, { withFileTypes: true })) {
@@ -288,22 +334,113 @@ export function inspectMaestroFlowSafety(targetPath: string): FlowSafetyResult {
 
 export function inspectAgentDeviceBatchSafety(stepsFilePath: string): FlowSafetyResult {
   const abs = path.resolve(stepsFilePath);
-  const raw = JSON.parse(fs.readFileSync(abs, 'utf8')) as unknown;
-  const steps = Array.isArray(raw) ? raw : [];
   const violations: { file: string; command: string }[] = [];
-  for (const step of steps) {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fs.readFileSync(abs, 'utf8')) as unknown;
+  } catch {
+    return {
+      safe: false,
+      checkedFiles: [abs],
+      violations: [{ file: abs, command: 'invalid-json' }],
+    };
+  }
+  if (!Array.isArray(raw)) {
+    return {
+      safe: false,
+      checkedFiles: [abs],
+      violations: [{ file: abs, command: 'invalid-batch' }],
+    };
+  }
+  for (const step of raw) {
     if (
-      step &&
-      typeof step === 'object' &&
-      typeof (step as { command?: unknown }).command === 'string'
+      !step ||
+      typeof step !== 'object' ||
+      typeof (step as { command?: unknown }).command !== 'string'
     ) {
-      const cmd = (step as { command: string }).command.trim();
-      if (PHYSICAL_FORBIDDEN_AGENT_DEVICE_COMMANDS.has(cmd)) {
-        violations.push({ file: abs, command: cmd });
-      }
+      violations.push({ file: abs, command: 'invalid-step' });
+      continue;
+    }
+    const cmd = (step as { command: string }).command.trim().toLowerCase();
+    const input = (step as { input?: unknown }).input;
+    if (DESTRUCTIVE_AGENT_DEVICE_COMMANDS.has(cmd)) {
+      violations.push({ file: abs, command: cmd });
+    } else if (
+      cmd === 'close' &&
+      input &&
+      typeof input === 'object' &&
+      (input as { shutdown?: unknown }).shutdown === true
+    ) {
+      violations.push({ file: abs, command: 'close.shutdown' });
     }
   }
   return { safe: violations.length === 0, checkedFiles: [abs], violations };
+}
+
+function summarizeAgentDeviceLog(stdout: string, stderr: string): string {
+  const trimmed = stdout.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        success?: boolean;
+        data?: {
+          results?: { step?: number; command?: string; ok?: boolean; durationMs?: number }[];
+        };
+        error?: {
+          code?: string;
+          message?: string;
+          details?: { step?: number; command?: string; reason?: string };
+        };
+      };
+      const summary = {
+        success: parsed.success === true,
+        ...(Array.isArray(parsed.data?.results)
+          ? {
+              steps: parsed.data.results.map((r) => ({
+                step: r.step,
+                command: r.command,
+                ok: r.ok,
+                durationMs: r.durationMs,
+              })),
+            }
+          : {}),
+        ...(parsed.error
+          ? {
+              error: {
+                code: parsed.error.code,
+                message: parsed.error.message ? redactSecrets(parsed.error.message) : undefined,
+                step: parsed.error.details?.step,
+                command: parsed.error.details?.command,
+                reason: parsed.error.details?.reason,
+              },
+            }
+          : {}),
+      };
+      return `${JSON.stringify(summary, null, 2)}\n${stderr ? `--- STDERR ---\n${redactSecrets(stderr)}\n` : ''}`;
+    } catch {
+      // Fall through to redacted text if output is non-JSON.
+    }
+  }
+  return `${redactSecrets(stdout)}\n${stderr ? `--- STDERR ---\n${redactSecrets(stderr)}\n` : ''}`;
+}
+
+function materializeBatchFile(resolvedFlow: string): {
+  filePath: string;
+  cleanup: () => void;
+  runToken?: string;
+} {
+  const raw = fs.readFileSync(resolvedFlow, 'utf8');
+  if (!raw.includes('{{RUN_TOKEN}}')) {
+    return { filePath: resolvedFlow, cleanup: () => {} };
+  }
+  const runToken = `${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`;
+  const tmpFile = path.join(os.tmpdir(), `cherry-batch-${process.pid}-${runToken}.json`);
+  fs.writeFileSync(tmpFile, raw.replaceAll('{{RUN_TOKEN}}', runToken), 'utf8');
+  return {
+    filePath: tmpFile,
+    runToken,
+    cleanup: () => fs.rmSync(tmpFile, { force: true }),
+  };
 }
 
 export function parseAdbReverseMappings(output: string): Map<number, string> {
@@ -361,7 +498,7 @@ export function planAdbReverse(options: {
     deviceId,
     port: options.port,
     command: 'adb',
-    args: ['-s', deviceId, 'reverse', spec, spec],
+    args: ['-s', deviceId, 'reverse', '--no-rebind', spec, spec],
   };
 }
 
@@ -382,7 +519,7 @@ export function resolveMetroDevClientUrl(options: {
 
   const statusRes = spawnSync(
     'curl',
-    ['-sS', '-D', '-', '--max-time', '5', `http://127.0.0.1:${metroPort}/status`],
+    ['-fsS', '-D', '-', '--max-time', '5', `http://127.0.0.1:${metroPort}/status`],
     { encoding: 'utf8', timeout: 8_000 },
   );
   if (statusRes.status !== 0) {
@@ -395,8 +532,19 @@ export function resolveMetroDevClientUrl(options: {
     throw new Error(`Metro server on port ${metroPort} is not reporting packager-status:running.`);
   }
   const rootHeaderMatch = statusOutput.match(/^X-React-Native-Project-Root:\s*(.+)$/imu);
-  const projectRoot = rootHeaderMatch ? rootHeaderMatch[1].trim() : null;
-  if (projectRoot && path.resolve(projectRoot) !== expectedRoot) {
+  if (!rootHeaderMatch) {
+    throw new Error(
+      `Metro on port ${metroPort} did not return X-React-Native-Project-Root; refusing unverified server.`,
+    );
+  }
+  const rawRoot = rootHeaderMatch[1].trim();
+  let projectRoot: string;
+  try {
+    projectRoot = decodeURI(rawRoot);
+  } catch {
+    projectRoot = rawRoot;
+  }
+  if (path.resolve(projectRoot) !== expectedRoot) {
     throw new Error(
       `Metro on port ${metroPort} belongs to "${projectRoot}", not current workspace "${expectedRoot}".`,
     );
@@ -405,7 +553,7 @@ export function resolveMetroDevClientUrl(options: {
   const openRes = spawnSync(
     'curl',
     [
-      '-sS',
+      '-fsS',
       '--max-time',
       '5',
       `http://127.0.0.1:${metroPort}/_expo/open?platform=${platform}&runtime=custom`,
@@ -745,7 +893,7 @@ function collectSourceTestIds(rootDir: string) {
   const ids = new Set<string>();
   const controls = new Map<string, string>();
   const instances = new Map<string, string[]>();
-  const children: { owner: string; suffix: string; action: string }[] = [];
+  const children: { owner: string; suffix: string; action?: string }[] = [];
 
   function collectControls(filename: string, source: string) {
     if (!filename.endsWith('.tsx') || !/\btestID\s*=/u.test(source)) return;
@@ -788,8 +936,7 @@ function collectSourceTestIds(rootDir: string) {
         }
         // A child like `${testID}-input` belongs only to callers of its named component.
         const owner = owners.at(-1);
-        if (!owner || !action || id.type !== 'TemplateLiteral' || id.expressions.length !== 1)
-          return;
+        if (!owner || id.type !== 'TemplateLiteral' || id.expressions.length !== 1) return;
         const [base] = id.expressions;
         const suffix = id.quasis[1].value.cooked;
         if (
@@ -849,7 +996,7 @@ function collectSourceTestIds(rootDir: string) {
   for (const { owner, suffix, action } of children) {
     for (const prefix of instances.get(owner) ?? []) {
       ids.add(prefix + suffix);
-      controls.set(prefix + suffix, action);
+      if (action) controls.set(prefix + suffix, action);
     }
   }
   return { ids, controls };
@@ -946,21 +1093,23 @@ export function checkFeatureMap(
       }
     }
 
-    for (const match of content.matchAll(/`(\.maestro\/flows\/[A-Za-z0-9._-]+\.yaml)`/gu)) {
+    for (const match of content.matchAll(
+      /`(\.maestro\/(?:flows\/[A-Za-z0-9._-]+\.yaml|batches\/[A-Za-z0-9._-]+\.json))`/gu,
+    )) {
       const flowRel = match[1];
       checkedFlows += 1;
       if (!fs.existsSync(path.join(rootDir, flowRel))) {
         issues.push({
           file: relFile,
           kind: 'missing-flow',
-          detail: `Referenced Maestro flow "${flowRel}" does not exist.`,
+          detail: `Referenced verification flow "${flowRel}" does not exist.`,
         });
       }
     }
   }
 
-  // Also guard every selector id inside .maestro/flows/*.yaml against source testIDs so Maestro
-  // regression scripts cannot silently drift from UI changes.
+  // Also guard every selector id inside .maestro/flows/*.yaml and .maestro/batches/*.json
+  // against source testIDs so regression scripts cannot silently drift from UI changes.
   const maestroFlowsDir = path.join(rootDir, '.maestro', 'flows');
   if (fs.existsSync(maestroFlowsDir)) {
     const flowFiles = fs
@@ -982,6 +1131,38 @@ export function checkFeatureMap(
             kind: 'missing-maestro-testid',
             detail: `Maestro selector id "${selectorId}" was not found in src/frontend/ or packages/ui/src/.`,
           });
+        }
+      }
+    }
+  }
+
+  const batchDir = path.join(rootDir, '.maestro', 'batches');
+  if (fs.existsSync(batchDir)) {
+    const batchFiles = fs
+      .readdirSync(batchDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+      .map((entry) => entry.name)
+      .sort();
+    for (const batchFile of batchFiles) {
+      const relBatch = path.join('.maestro', 'batches', batchFile);
+      const steps = JSON.parse(fs.readFileSync(path.join(batchDir, batchFile), 'utf8')) as {
+        input?: { selector?: string; absent?: string; target?: { selector?: string } };
+      }[];
+      for (const step of Array.isArray(steps) ? steps : []) {
+        const selectors = [step.input?.selector, step.input?.absent, step.input?.target?.selector];
+        for (const rawSelector of selectors) {
+          if (typeof rawSelector !== 'string') continue;
+          for (const match of rawSelector.matchAll(/\bid="([A-Za-z0-9_.:-]+)"/gu)) {
+            const selectorId = match[1];
+            checkedMaestroIds += 1;
+            if (!hasSourceTestId(selectorId)) {
+              issues.push({
+                file: relBatch,
+                kind: 'missing-maestro-testid',
+                detail: `Batch selector id "${selectorId}" was not found in src/frontend/ or packages/ui/src/.`,
+              });
+            }
+          }
         }
       }
     }
@@ -1131,8 +1312,24 @@ function runDoctor(
       ? fs.readdirSync(devClientsDir).filter((file) => artifactPattern.test(file))
       : [];
   const fingerprint = options.fingerprint?.trim() || null;
-  const matchedClients = fingerprint
-    ? cachedClients.filter((file) => file.includes(fingerprint))
+  const expectedNames = fingerprint
+    ? new Set(
+        platform === 'ios'
+          ? targetKind === 'physical'
+            ? [`ios-device-${fingerprint}.ipa`, `ios-${fingerprint}.ipa`]
+            : [`ios-${fingerprint}.tar.gz`]
+          : platform === 'android'
+            ? [`android-${fingerprint}.apk`]
+            : [
+                `ios-${fingerprint}.tar.gz`,
+                `ios-device-${fingerprint}.ipa`,
+                `ios-${fingerprint}.ipa`,
+                `android-${fingerprint}.apk`,
+              ],
+      )
+    : null;
+  const matchedClients = expectedNames
+    ? cachedClients.filter((file) => expectedNames.has(file))
     : cachedClients;
   const cacheOk = matchedClients.length > 0;
   checks.push({
@@ -1171,11 +1368,10 @@ function printUsage(): void {
       'Subcommands:',
       '  doctor      [--platform ios|android] [--engine maestro|agent-device] [--target-kind simulator|physical] [--fingerprint <hash>] [--strict] [--json]',
       '  resolve-url --platform ios|android --metro-port <port> [--host <ip|127.0.0.1>] [--prewarm] [--json]',
-      '  adb-reverse --device <serial> --port <port> [--target-kind simulator|physical] [--remove] [--dry-run] [--json]',
+      '  adb-reverse --device <serial> --port <port> [--remove] [--dry-run] [--json]',
       '  evidence    init --scenario <name> [--platform ios|android] [--target-kind simulator|physical] [--device <id>] [--baseline first-run|configured] [--json]',
-      '  evidence    timing --dir <path> --phase <name> --ms <number> [--json]',
       '  evidence    summary --dir <path> [--json]',
-      '  run         --flow <path> --platform ios|android --device <id> [--dev-client-url <url> | --metro-port <port>] [--engine maestro|agent-device] [--target-kind simulator|physical] [--host <host>] [--prewarm] [--timeout-ms <ms>] [--evidence-dir <dir>] [--dry-run] [--json]',
+      '  run         --flow <path> --platform ios|android --device <id> [--dev-client-url <url> | --metro-port <port>] [--engine maestro|agent-device] [--target-kind simulator|physical] [--allow-clear-data] [--host <host>] [--prewarm] [--timeout-ms <ms>] [--evidence-dir <dir>] [--dry-run] [--json]',
       '  cleanup     --platform ios|android [--target-kind simulator|physical] [--device <id>] [--reverse-port <port>] [--workspace <name>] [--delete-temp-device] [--dry-run] [--json]',
       '  check-map   [--dir docs/features] [--json]',
     ].join('\n'),
@@ -1268,6 +1464,7 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
       strict: { type: 'boolean' },
       prewarm: { type: 'boolean' },
       remove: { type: 'boolean' },
+      'allow-clear-data': { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       'delete-temp-device': { type: 'boolean' },
       platform: { type: 'string' },
@@ -1285,8 +1482,6 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
       'metro-port': { type: 'string' },
       'reverse-port': { type: 'string' },
       'timeout-ms': { type: 'string' },
-      phase: { type: 'string' },
-      ms: { type: 'string' },
       'dev-client-url': { type: 'string' },
       'evidence-dir': { type: 'string' },
     },
@@ -1368,7 +1563,14 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
 
   if (subcommand === 'adb-reverse') {
     const deviceId = flags.device?.trim() ?? '';
-    const port = Number(flags.port ?? flags['metro-port'] ?? env.CONDUCTOR_PORT ?? '');
+    if (!deviceId) {
+      throw new Error('Explicit --device <serial> is required for adb-reverse.');
+    }
+    const portRaw = flags.port ?? flags['metro-port'] ?? env.CONDUCTOR_PORT;
+    if (!portRaw) {
+      throw new Error('Explicit --port <port> (or CONDUCTOR_PORT) is required for adb-reverse.');
+    }
+    const port = parsePort(portRaw, '--port');
     const remove = flags.remove === true;
     let existingOutput = '';
     if (!remove && !dryRun) {
@@ -1385,9 +1587,9 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
     }
     const plan = planAdbReverse({ deviceId, port, remove, existingOutput });
     if (dryRun || plan.action === 'reuse') {
-      printOutput(json, { dryRun: dryRun ?? false, ...plan }, [
+      printOutput(json, { dryRun: dryRun ?? false, owned: false, ...plan }, [
         plan.action === 'reuse'
-          ? `Reused existing adb reverse tcp:${plan.port} on ${plan.deviceId}`
+          ? `Reused existing adb reverse tcp:${plan.port} on ${plan.deviceId} (do not remove on cleanup)`
           : `[dry-run] ${plan.command} ${plan.args.join(' ')}`,
       ]);
       return 0;
@@ -1395,7 +1597,7 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
     const res = spawnSync(plan.command, plan.args, { encoding: 'utf8', timeout: 5_000 });
     const ok = res.status === 0;
     const output = redactSecrets(`${res.stdout ?? ''}\n${res.stderr ?? ''}`.trim());
-    printOutput(json, { ok, ...plan, output }, [
+    printOutput(json, { ok, owned: ok && plan.action === 'create', ...plan, output }, [
       `${ok ? 'OK  ' : 'FAIL'} ${plan.action} adb reverse tcp:${plan.port} on ${plan.deviceId}${output ? `: ${output}` : ''}`,
     ]);
     return ok ? 0 : 1;
@@ -1453,26 +1655,6 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
       return 0;
     }
 
-    if (subAction === 'timing') {
-      const dir = flags.dir ? path.resolve(ROOT, flags.dir) : '';
-      const receiptPath = path.join(dir, 'receipt.json');
-      const phase = flags.phase?.trim() ?? '';
-      const ms = Number(flags.ms ?? '');
-      if (!dir || !fs.existsSync(receiptPath) || !phase || !Number.isFinite(ms) || ms < 0) {
-        console.error(
-          'Required: evidence timing --dir <evidence-dir> --phase <name> --ms <non-negative number>.',
-        );
-        return 1;
-      }
-      const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8')) as EvidenceReceipt;
-      receipt.durationsMs = { ...receipt.durationsMs, [phase]: Math.round(ms) };
-      saveEvidence(dir, receipt);
-      printOutput(json, { phase, ms: Math.round(ms), durationsMs: receipt.durationsMs }, [
-        `Recorded timing ${phase}=${Math.round(ms)}ms`,
-      ]);
-      return 0;
-    }
-
     if (subAction === 'summary') {
       const dir = flags.dir ? path.resolve(ROOT, flags.dir) : '';
       const receiptPath = path.join(dir, 'receipt.json');
@@ -1488,7 +1670,7 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
       return 0;
     }
 
-    console.error('Expected `evidence init`, `evidence timing`, or `evidence summary`.');
+    console.error('Expected `evidence init` or `evidence summary`.');
     return 1;
   }
 
@@ -1496,6 +1678,7 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
     const flowPath = flags.flow;
     const deviceId = flags.device?.trim() ?? '';
     const engine: ExecutionEngine = engineFlag ?? 'maestro';
+    const allowClearData = flags['allow-clear-data'] === true;
     const stateDir = env.AGENT_DEVICE_STATE_DIR ?? path.join(ROOT, '.context', 'agent-device');
 
     if (!flowPath || !platform) {
@@ -1504,42 +1687,66 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
       );
       return 1;
     }
+    if (flags.dir !== undefined) throw new Error('Use --evidence-dir with run.');
+    if (flags['dev-client-url'] !== undefined && flags['metro-port'] !== undefined) {
+      throw new Error('Pass either --dev-client-url or --metro-port, not both.');
+    }
     const resolvedFlow = path.resolve(ROOT, flowPath);
     if (!fs.existsSync(resolvedFlow)) {
       console.error(`Flow file not found: ${flowPath}`);
       return 1;
     }
 
-    if (targetKind === 'physical') {
+    // Inherit targetKind from an existing receipt when omitted so physical receipts cannot be downgraded.
+    let evidenceDir: string | null = null;
+    let effectiveTargetKind: TargetKind = targetKind;
+    if (flags['evidence-dir'] !== undefined) {
+      if (!flags['evidence-dir'].trim()) {
+        throw new Error('Expected a directory after --evidence-dir.');
+      }
+      evidenceDir = path.resolve(ROOT, flags['evidence-dir']);
+      const receiptPath = path.join(evidenceDir, 'receipt.json');
+      if (!fs.existsSync(receiptPath)) {
+        throw new Error(
+          'Expected --evidence-dir to contain a receipt.json created by evidence init.',
+        );
+      }
+      const existingReceipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8')) as EvidenceReceipt;
+      if (existingReceipt.targetKind && !targetKindFlag) {
+        effectiveTargetKind = existingReceipt.targetKind;
+      }
+    }
+
+    if (effectiveTargetKind === 'physical') {
       if (!deviceId) {
         throw new Error('Explicit --device <UDID|serial> is required for physical device runs.');
       }
-      if (engine === 'maestro') {
-        if (platform === 'ios') {
-          throw new Error(
-            'Maestro CLI does not officially support local iOS physical devices. Use --engine agent-device for physical iOS targets.',
-          );
-        }
-        const safety = inspectMaestroFlowSafety(resolvedFlow);
-        if (!safety.safe) {
-          const detail = safety.violations
-            .map((v) => `${path.relative(ROOT, v.file)} (${v.command})`)
-            .join(', ');
-          throw new Error(
-            `Refusing unsafe Maestro flow on physical Android device "${deviceId}": ${detail}.`,
-          );
-        }
-      } else {
-        const safety = inspectAgentDeviceBatchSafety(resolvedFlow);
-        if (!safety.safe) {
-          const detail = safety.violations
-            .map((v) => `${path.relative(ROOT, v.file)} (${v.command})`)
-            .join(', ');
-          throw new Error(
-            `Refusing unsafe agent-device batch on physical device "${deviceId}": ${detail}.`,
-          );
-        }
+      if (allowClearData) {
+        throw new Error('Refusing --allow-clear-data on a physical device.');
       }
+      if (engine === 'maestro' && platform === 'ios') {
+        throw new Error(
+          'Maestro CLI does not officially support local iOS physical devices. Use --engine agent-device for physical iOS targets.',
+        );
+      }
+    }
+
+    // Preserve existing state by default on all targets; destructive flows require explicit
+    // --allow-clear-data on a non-resident simulator.
+    const safety =
+      engine === 'maestro'
+        ? inspectMaestroFlowSafety(resolvedFlow)
+        : inspectAgentDeviceBatchSafety(resolvedFlow);
+    if (!safety.safe) {
+      const detail = safety.violations
+        .map((v) => `${path.relative(ROOT, v.file)} (${v.command})`)
+        .join(', ');
+      if (!allowClearData || effectiveTargetKind === 'physical') {
+        throw new Error(
+          `Refusing destructive ${engine} flow on "${deviceId || 'target'}": ${detail}. Preserve existing state by default, or pass --allow-clear-data on a disposable simulator.`,
+        );
+      }
+      assertSafeDeviceTarget(deviceId);
     }
 
     let devClientUrl = flags['dev-client-url']?.trim() ?? '';
@@ -1548,7 +1755,9 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
       ? parsePort(flags['metro-port'], '--metro-port')
       : null;
     const effectiveHost =
-      flags.host ?? (platform === 'ios' && targetKind === 'simulator' ? '127.0.0.1' : undefined);
+      flags.host ??
+      (platform === 'ios' && effectiveTargetKind === 'simulator' ? '127.0.0.1' : undefined);
+    const shouldPrewarm = flags.prewarm === true && !dryRun;
     if (!devClientUrl && metroPortFlag !== null && engine === 'maestro') {
       resolvedMetro = resolveMetroDevClientUrl({
         metroPort: metroPortFlag,
@@ -1556,10 +1765,10 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
         rootDir: ROOT,
         hostOverride: effectiveHost,
         disableExpoUi: true,
-        prewarm: flags.prewarm === true,
+        prewarm: shouldPrewarm,
       });
       devClientUrl = resolvedMetro.devClientUrl;
-    } else if (flags.prewarm && metroPortFlag !== null) {
+    } else if (shouldPrewarm && metroPortFlag !== null) {
       resolvedMetro = resolveMetroDevClientUrl({
         metroPort: metroPortFlag,
         platform,
@@ -1570,22 +1779,6 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
       });
     }
 
-    const built =
-      engine === 'maestro'
-        ? buildMaestroCommand({
-            flowPath: resolvedFlow,
-            platform,
-            deviceId,
-            devClientUrl,
-          })
-        : buildAgentDeviceBatchCommand({
-            stepsFilePath: resolvedFlow,
-            platform,
-            deviceId,
-            workspace: currentWorkspace,
-            stateDir,
-          });
-
     const timeoutMs = flags['timeout-ms']
       ? Number(flags['timeout-ms'])
       : engine === 'agent-device'
@@ -1595,109 +1788,131 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
       throw new Error(`Invalid --timeout-ms "${flags['timeout-ms']}".`);
     }
 
-    if (flags.dir !== undefined) throw new Error('Use --evidence-dir with run.');
-    let evidence: ReturnType<typeof beginAttempt> | undefined;
-    if (flags['evidence-dir'] !== undefined) {
-      if (!flags['evidence-dir'].trim())
-        throw new Error('Expected a directory after --evidence-dir.');
-      const evidenceDir = path.resolve(ROOT, flags['evidence-dir']);
-      let portNum: number | null = resolvedMetro?.metroPort ?? metroPortFlag;
-      if (portNum === null && devClientUrl) {
-        const launchUrl = new URL(devClientUrl);
-        const bundleUrl =
-          launchUrl.searchParams.get('__expo_url') ?? launchUrl.searchParams.get('url');
-        const { port } = bundleUrl ? new URL(bundleUrl) : launchUrl;
-        portNum = port ? Number(port) : null;
-      }
-      const receipt = openRunEvidence(evidenceDir, {
-        workspace: currentWorkspace,
-        device: deviceId,
-        platform,
-        ...(targetKindFlag ? { targetKind: targetKindFlag } : {}),
-        appId: built.appId,
-        metroPort: portNum,
-      });
-      if (!dryRun) {
-        if (resolvedMetro) {
-          receipt.durationsMs.metroResolveMs = resolvedMetro.resolveMs;
-          if (resolvedMetro.prewarmMs !== undefined) {
-            receipt.durationsMs.metroPrewarmMs = resolvedMetro.prewarmMs;
-          }
+    const batchMaterialized =
+      engine === 'agent-device' && !dryRun
+        ? materializeBatchFile(resolvedFlow)
+        : { filePath: resolvedFlow, cleanup: () => {} };
+
+    try {
+      const built =
+        engine === 'maestro'
+          ? buildMaestroCommand({
+              flowPath: resolvedFlow,
+              platform,
+              deviceId,
+              devClientUrl,
+            })
+          : buildAgentDeviceBatchCommand({
+              stepsFilePath: batchMaterialized.filePath,
+              platform,
+              deviceId,
+              workspace: currentWorkspace,
+              stateDir,
+            });
+
+      let evidence: ReturnType<typeof beginAttempt> | undefined;
+      if (evidenceDir !== null) {
+        let portNum: number | null = resolvedMetro?.metroPort ?? null;
+        if (portNum === null && devClientUrl) {
+          const launchUrl = new URL(devClientUrl);
+          const bundleUrl =
+            launchUrl.searchParams.get('__expo_url') ?? launchUrl.searchParams.get('url');
+          const { port } = bundleUrl ? new URL(bundleUrl) : launchUrl;
+          portNum = port ? Number(port) : null;
         }
-        evidence = beginAttempt(evidenceDir, receipt, resolvedFlow, engine);
-      }
-    }
-
-    if (dryRun) {
-      printOutput(json, { dryRun: true, engine, targetKind, ...built }, [
-        `[dry-run] ${built.command} ${built.args.join(' ')}`,
-      ]);
-      return 0;
-    }
-
-    const startedAt = Date.now();
-    const execution = spawnSync(built.command, built.args, {
-      encoding: 'utf8',
-      timeout: timeoutMs,
-    });
-    const durationMs = Date.now() - startedAt;
-    const errorCode = (execution.error as NodeJS.ErrnoException | undefined)?.code;
-    const engineName = engine === 'agent-device' ? 'agent-device' : 'Maestro';
-    const blocker =
-      errorCode === 'ENOENT'
-        ? `${built.command} CLI not found on PATH`
-        : errorCode === 'ETIMEDOUT'
-          ? `${engineName} timed out after ${timeoutMs}ms`
-          : execution.error || execution.status === null
-            ? `${engineName} did not complete (${errorCode ?? execution.signal ?? 'unknown cause'})`
-            : null;
-    const status: VerificationStatus = blocker
-      ? 'inconclusive'
-      : execution.status === 0
-        ? 'pass'
-        : 'fail';
-
-    const payload = {
-      engine,
-      targetKind,
-      status,
-      durationMs,
-      exitCode: execution.status,
-      blocker,
-      ...(resolvedMetro
-        ? {
-            metroResolveMs: resolvedMetro.resolveMs,
-            ...(resolvedMetro.prewarmMs !== undefined
-              ? { metroPrewarmMs: resolvedMetro.prewarmMs }
-              : {}),
+        const receipt = openRunEvidence(evidenceDir, {
+          workspace: currentWorkspace,
+          device: deviceId,
+          platform,
+          ...(targetKindFlag ? { targetKind: targetKindFlag } : {}),
+          appId: built.appId,
+          metroPort: portNum,
+        });
+        if (!dryRun) {
+          if (resolvedMetro) {
+            receipt.durationsMs.metroResolveMs = resolvedMetro.resolveMs;
+            if (resolvedMetro.prewarmMs !== undefined) {
+              receipt.durationsMs.metroPrewarmMs = resolvedMetro.prewarmMs;
+            }
           }
-        : {}),
-      stdout: redactSecrets(execution.stdout ?? ''),
-      stderr: redactSecrets(execution.stderr ?? ''),
-    };
+          evidence = beginAttempt(evidenceDir, receipt, resolvedFlow, engine);
+        }
+      }
 
-    if (evidence) {
-      fs.writeFileSync(
-        evidence.logPath,
-        `${payload.stdout}\n${payload.stderr ? `--- STDERR ---\n${payload.stderr}\n` : ''}`,
-        'utf8',
-      );
-      Object.assign(evidence.attempt, { status, durationMs, blocker });
-      evidence.receipt.durationsMs.lastRunMs = durationMs;
-      const totalExecMs = evidence.receipt.attempts.reduce(
-        (sum, item) => sum + (item.durationMs ?? 0),
-        0,
-      );
-      evidence.receipt.durationsMs.totalExecMs = totalExecMs;
-      saveEvidence(evidence.dir, evidence.receipt);
+      if (dryRun) {
+        printOutput(json, { dryRun: true, engine, targetKind: effectiveTargetKind, ...built }, [
+          `[dry-run] ${built.command} ${built.args.join(' ')}`,
+        ]);
+        return 0;
+      }
+
+      const startedAt = Date.now();
+      const execution = spawnSync(built.command, built.args, {
+        encoding: 'utf8',
+        timeout: timeoutMs,
+      });
+      const durationMs = Date.now() - startedAt;
+      const errorCode = (execution.error as NodeJS.ErrnoException | undefined)?.code;
+      const engineName = engine === 'agent-device' ? 'agent-device' : 'Maestro';
+      const blocker =
+        errorCode === 'ENOENT'
+          ? `${built.command} CLI not found on PATH`
+          : errorCode === 'ETIMEDOUT'
+            ? `${engineName} timed out after ${timeoutMs}ms`
+            : execution.error || execution.status === null
+              ? `${engineName} did not complete (${errorCode ?? execution.signal ?? 'unknown cause'})`
+              : null;
+      const status: VerificationStatus = blocker
+        ? 'inconclusive'
+        : execution.status === 0
+          ? 'pass'
+          : 'fail';
+
+      const payload = {
+        engine,
+        targetKind: effectiveTargetKind,
+        status,
+        durationMs,
+        exitCode: execution.status,
+        blocker,
+        ...(batchMaterialized.runToken ? { runToken: batchMaterialized.runToken } : {}),
+        ...(resolvedMetro
+          ? {
+              metroResolveMs: resolvedMetro.resolveMs,
+              ...(resolvedMetro.prewarmMs !== undefined
+                ? { metroPrewarmMs: resolvedMetro.prewarmMs }
+                : {}),
+            }
+          : {}),
+        stdout: redactSecrets(execution.stdout ?? ''),
+        stderr: redactSecrets(execution.stderr ?? ''),
+      };
+
+      if (evidence) {
+        const persistedLog =
+          engine === 'agent-device'
+            ? summarizeAgentDeviceLog(execution.stdout ?? '', execution.stderr ?? '')
+            : `${payload.stdout}\n${payload.stderr ? `--- STDERR ---\n${payload.stderr}\n` : ''}`;
+        fs.writeFileSync(evidence.logPath, persistedLog, 'utf8');
+        Object.assign(evidence.attempt, { status, durationMs, blocker });
+        evidence.receipt.durationsMs.lastRunMs = durationMs;
+        const totalExecMs = evidence.receipt.attempts.reduce(
+          (sum, item) => sum + (item.durationMs ?? 0),
+          0,
+        );
+        evidence.receipt.durationsMs.totalExecMs = totalExecMs;
+        saveEvidence(evidence.dir, evidence.receipt);
+      }
+
+      printOutput(json, { ...payload, evidenceStatus: evidence?.receipt.status }, [
+        `${engineName} ${path.basename(flowPath)}: ${status} (${durationMs}ms)`,
+        ...(payload.blocker ? [`Blocker: ${payload.blocker}`] : []),
+        ...(evidence ? [`Evidence status: ${evidence.receipt.status}`] : []),
+      ]);
+      return status === 'pass' ? 0 : 1;
+    } finally {
+      batchMaterialized.cleanup();
     }
-
-    printOutput(json, { ...payload, evidenceStatus: evidence?.receipt.status }, [
-      `${engineName} ${path.basename(flowPath)}: ${status} (${durationMs}ms)`,
-      ...(payload.blocker ? [`Blocker: ${payload.blocker}`] : []),
-      ...(evidence ? [`Evidence status: ${evidence.receipt.status}`] : []),
-    ]);
-    return status === 'pass' ? 0 : 1;
   }
 
   if (subcommand === 'cleanup') {
