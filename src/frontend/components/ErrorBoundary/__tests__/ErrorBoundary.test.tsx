@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
-import { ErrorBoundary } from '../ErrorBoundary';
+import { ErrorBoundary } from '..';
 
 let shouldThrow = true;
 let resetFallback: (() => void) | undefined;

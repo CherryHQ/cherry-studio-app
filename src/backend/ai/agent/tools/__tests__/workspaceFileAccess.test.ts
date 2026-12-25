@@ -1,12 +1,12 @@
 import type { File } from 'expo-file-system';
 
-import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import type { RuntimeJsonValue } from '../../runtime';
+import { createWriteFileTool } from '../file/write';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
-import { createWriteFileTool } from '../writeFileTool';
 
 const id = (n: number) => `00000000-0000-7000-8000-${n.toString().padStart(12, '0')}`;
 const folderId = id(9);

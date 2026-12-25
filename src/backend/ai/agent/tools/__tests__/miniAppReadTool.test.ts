@@ -1,6 +1,6 @@
 import type { MiniAppRecord } from '@/shared/miniApp';
 
-import { createMiniAppReadTool, type MiniAppReadStorePort } from '../miniAppReadTool';
+import { createMiniAppReadTool, type MiniAppReadStorePort } from '../miniApp/read';
 
 const encoder = new TextEncoder();
 

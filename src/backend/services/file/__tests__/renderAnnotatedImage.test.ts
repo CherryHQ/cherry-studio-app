@@ -1,7 +1,7 @@
 import { MOSAIC_FALLBACK_FILL } from '@cherrystudio/ui/image-annotations';
 import { FilterMode, ImageFormat, PaintStyle, Skia } from '@shopify/react-native-skia';
 
-import { renderEditedImage } from '../renderEditedImage';
+import { renderEditedImage } from '../imageEditing/renderEditedImage';
 
 const mockWrite = jest.fn();
 const mockDelete = jest.fn();

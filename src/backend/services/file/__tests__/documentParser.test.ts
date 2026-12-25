@@ -1,10 +1,10 @@
 import { resolveDocumentImportMediaType } from '@/shared/utils/documentFileTypes';
 import { MAX_DOCUMENT_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
 
-import { parseAnydocDocument } from '../anydocParser';
-import { readAttachmentContent } from '../readAttachmentContent';
+import { readAttachmentContent } from '../attachments/content';
+import { parseAnydocDocument } from '../readers/document/anydocParser';
 
-jest.mock('../anydocParser', () => ({
+jest.mock('../readers/document/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));

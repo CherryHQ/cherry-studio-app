@@ -24,7 +24,7 @@ vi.mock('@ai-sdk/openai-compatible', () => ({
   },
 }));
 
-vi.mock('../dmxapi/dmxapiTransport', async (importOriginal) => {
+vi.mock('../dmxapi/transport', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return {
     ...actual,
@@ -35,7 +35,7 @@ vi.mock('../dmxapi/dmxapiTransport', async (importOriginal) => {
   };
 });
 
-import { createDmxapiProvider, dmxapiUsesCustomTransport } from '../dmxapi/dmxapiProvider';
+import { createDmxapiProvider, dmxapiUsesCustomTransport } from '../dmxapi';
 
 describe('createDmxapiProvider', () => {
   afterEach(() => {

@@ -1,8 +1,8 @@
 import type { LanguageModelV3CallOptions } from '@ai-sdk/provider';
 import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 
-import { DmxapiExtension } from '../../extensions';
-import { createDmxapiProvider } from './dmxapiProvider';
+import { createDmxapiProvider } from '.';
+import { DmxapiExtension } from '../../registry/definitions';
 
 const prompt: LanguageModelV3CallOptions['prompt'] = [
   { role: 'user', content: [{ type: 'text', text: 'hi' }] },

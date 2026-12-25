@@ -2,9 +2,9 @@ import { loggerService } from '@logger';
 import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 
-import { fileEntryService } from '@/backend/data/services/FileEntryService';
+import { fileEntryService } from '@/backend/data/services/fileEntry';
 import { storageDirectory } from '@/backend/data/storage/storagePaths';
-import { getFileUri } from '@/backend/services/file/fileStorage';
+import { getFileUri } from '@/backend/services/file/storage';
 import { PluginError } from '@/shared/contracts/plugins';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 

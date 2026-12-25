@@ -6,16 +6,16 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { SqliteAgentSessionStore } from '@/backend/ai/agent/sessionStore/SqliteAgentSessionStore';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
-import { FileEntryService } from '@/backend/data/services/FileEntryService';
-import { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { FileEntryService } from '@/backend/data/services/fileEntry';
+import { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { agentAvatarImages } from '@/backend/services/agents/agentAvatarStorage';
 import { createAgentData } from '@/backend/services/agents/agentData';
-import { resolveFileEntry, rewriteInternalTextEntry } from '@/backend/services/file/fileStorage';
+import { resolveFileEntry, rewriteInternalTextEntry } from '@/backend/services/file/storage';
 import {
   FOREGROUND_SWEEP_BATCH_SIZE,
   FOREGROUND_SWEEP_DELAY_MS,
   TrashRuntime,
-} from '@/backend/services/trash/TrashRuntime';
+} from '@/backend/services/trash';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { TRASH_RETENTION_MS } from '@/shared/data/api/schemas/trash';
 

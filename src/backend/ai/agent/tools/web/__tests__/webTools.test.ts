@@ -1,16 +1,13 @@
 import { WebSearchTransportError } from '@cherrystudio/web-search';
 import { AxiosError } from 'axios';
 
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import { HttpError } from '@/backend/services/http';
 import { mapAxiosError } from '@/backend/services/http/mapAxiosError';
+import { WebSearchService, WebSearchServiceDriftError } from '@/backend/services/webSearch';
 import { downloadWebPage } from '@/backend/services/webSearch/http/downloadWebPage';
 import { mobileWebSearchTransport } from '@/backend/services/webSearch/transport';
 import { WebSearchConfigError } from '@/backend/services/webSearch/WebSearchConfigError';
-import {
-  WebSearchService,
-  WebSearchServiceDriftError,
-} from '@/backend/services/webSearch/WebSearchService';
 import {
   PreferenceDefaults,
   type PreferenceKeyType,

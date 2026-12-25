@@ -3,7 +3,7 @@ import { Tabs } from 'expo-router';
 import { Platform } from 'react-native';
 
 import { mainTabsRouterOverride } from '../mainTabsRouter';
-import { MAIN_TAB_ROUTES } from '../navRouteManifest';
+import { MAIN_TAB_ROUTES } from '../manifest';
 
 const renderNoTabBar = () => null;
 

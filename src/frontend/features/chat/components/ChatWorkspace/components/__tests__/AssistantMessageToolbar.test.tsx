@@ -477,7 +477,7 @@ describe('AssistantMessageToolbar', () => {
     );
     const picker = renderer!.root.findByType('ModelPickerDrawer' as never);
     expect(picker.props).toMatchObject({
-      modelType: 'text',
+      purpose: 'textChat',
       selectedModelId: 'qwen::qwen3-max',
       title: 'chat.messageActions.answerWith',
     });

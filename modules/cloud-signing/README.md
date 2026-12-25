@@ -4,7 +4,7 @@ The `signCloudRequest` public export signs canonical request text with the nativ
 credential and returns only the lowercase hexadecimal HMAC-SHA256 signature. The credential is
 never returned to JavaScript. Its UTF-8 value is used directly, without the CherryAI suffix.
 
-`plugins/withCloudSigning.js` reads `CHERRY_CLOUD_CLIENT_SECRET` during native generation, with
+`plugins/withCloudSigning/index.js` reads `CHERRY_CLOUD_CLIENT_SECRET` during native generation, with
 `MAIN_VITE_CHERRY_CLOUD_CLIENT_SECRET` as the Desktop-name fallback. It embeds the credential in
 iOS application metadata and Android string resources, outside Expo's public `extra` configuration.
 Android resource shrinking retains the dynamically resolved resource.

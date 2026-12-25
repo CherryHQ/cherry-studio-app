@@ -13,7 +13,7 @@ import {
 } from '@/backend/ai/agent/tools/painting';
 import { createWebTools, type WebSearchToolDependencies } from '@/backend/ai/agent/tools/web';
 import type { McpExecutableToolDescriptor, McpRuntimeToolSelection } from '@/backend/ai/mcp';
-import type { MiniAppHostCapabilityExecutor } from '@/backend/services/miniApp';
+import type { MiniAppHostCapabilityExecutor } from '@/backend/services/miniApps';
 import type { TranslationModule } from '@/shared/contracts/translation';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { McpServer } from '@/shared/data/types/mcpServer';

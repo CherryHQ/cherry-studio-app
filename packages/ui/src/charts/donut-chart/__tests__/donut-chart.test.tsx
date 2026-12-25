@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { DonutChart } from '../donut-chart';
+import { DonutChart } from '..';
 
 jest.mock('react-native-svg', () => {
   const React = jest.requireActual('react');

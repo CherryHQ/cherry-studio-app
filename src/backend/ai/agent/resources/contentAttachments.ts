@@ -3,7 +3,7 @@ import { convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
 import {
   prepareFileAttachments,
   type PrepareFileAttachmentsInput,
-} from '@/backend/services/file/prepareFileAttachments';
+} from '@/backend/services/file/attachments';
 
 import type { RuntimeDocumentAttachmentPart, RuntimeTextAttachmentPart } from '../runtime';
 

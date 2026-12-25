@@ -73,7 +73,7 @@ historical UI remains understandable after configuration changes.
 
 Every system capability has a stable `ToolRef` whose `capabilityId` doubles as its provider alias,
 which is unambiguous because the catalog is Cherry-owned and collision-free.
-`src/shared/data/types/builtInTool.ts` is the single catalog consumed by the Host. Its descriptors
+`src/shared/data/builtInTools/catalog/index.ts` is the single catalog consumed by the Host. Its descriptors
 own platform, permission, application-configuration, base approval and auto-approval eligibility.
 The Agent editor cannot change the base policies; its approval preference only changes whether
 effective `ask` calls show an interactive prompt. `generate_image` is never
@@ -199,11 +199,22 @@ functions: every target must still exist in the current authorized catalog.
 MCP capabilities and built-in tools marked `deferred` (workspace search/folder creation, file-library
 search/read/management, Skill creation/installation/adaptation/inventory, Office operations, Health,
 Reminders, Calendar, Location, SSH, desktop dispatch, HTTP requests, file downloads, image
-generation, and Agent/MCP management) register as upstream `deferred` tools. Core file tools
-(`read_file`, `write_file`, `edit_file`, `search_file_content`, `list_workspace`,
-`transcribe_audio`), web search/fetch, `run_js`, `ask_user_question`, `load_workflow`, and bound
-Skill readers remain directly exposed. The system prompt's Tools On Demand section names each
-deferred built-in tool of the turn, because the model searches only for names it knows exist. Upstream `tool_search`
+generation, and Agent/MCP management) register as upstream `deferred` tools. Web search/fetch, `ask_user_question` and
+`load_workflow` stay direct when available. For ordinary standard-mode text turns without a
+workspace, files, a selected Skill or a loaded workflow, file operations, bound Skill file readers
+and JavaScript execution are discoverable on demand. Attachments, active resource contexts,
+delegation and explicit priming retain the normal catalog. This choice uses turn metadata and
+never matches words in the request. Pi renders detailed resource guidance when the corresponding
+tool is present on the model's current request. The system prompt lists deferred names, including
+the provider's `codemode` name for JavaScript.
+
+When browsing is allowed, `browser_open` is directly visible and requires approval. Its optional
+initial scroll and transfer of control can share that approval. A successful open offers
+`browser_use` from the authorized catalog for further actions. A failed open or denial cannot
+offer it. Page content cannot request tool exposure. Handback reads the current viewport before
+the tool returns and further actions still check session ownership and control.
+
+Upstream `tool_search`
 ranks names, descriptions and parameter metadata with BM25, then loads matching real tools for the next model
 request through `control.addTools`. The default result limit is eight; the query must be nonempty.
 Loaded tools remain available in that Pi conversation, including after compaction, so the prompt
@@ -231,10 +242,8 @@ The initial prompt retains plugin capability overviews, critical constraints, an
 rules. Complete plugin guides enter trusted system context through read-only `load_workflow`, and a
 connection's tools are refused before approval until its guide is present. Loading ends its tool
 round; dependent actions are planned only after the next request supplies the complete instructions.
-Loaded guides remain for later turns of the Session. Questions and Skill readers remain directly
-exposed so clarification and workflow loading do not require a discovery round. Their concise
-descriptions preserve invocation and pagination rules; full Skill routing metadata retains the
-existing catalog budget.
+Loaded guides remain for later turns of the Session. Questions and workflow loading need no discovery round.
+Skill routing metadata retains the existing catalog budget.
 
 Before every continuation of the model loop, Pi recalculates the complete live context including
 the assistant tool request and every tool result. If the next request cannot retain the output and

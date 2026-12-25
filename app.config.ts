@@ -89,7 +89,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android: { ...config.android, package: `${config.android!.package}${suffix}` },
     plugins: [
       [
-        './scripts/withAppUpdates.js',
+        './plugins/withAppUpdates',
         {
           // Profile env is shared by build submission, native generation and OTA fingerprints.
           domesticStoresEnabled: domesticStoresSetting === 'true',
@@ -101,7 +101,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
             ),
         },
       ] as [string, { apkUpdatesEnabled: boolean; domesticStoresEnabled: boolean }],
-      ...(profile === 'production' ? ['./scripts/withAndroidReleaseOptimization.js'] : []),
+      ...(profile === 'production' ? ['./plugins/withAndroidReleaseOptimization'] : []),
       ...(config.plugins ?? []),
       '@preeternal/react-native-file-hash',
       '@siteed/sherpa-onnx.rn',
@@ -111,7 +111,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       './modules/crash-reporting/app.plugin.js',
       ...(includeNshTranscript ? ['./modules/nsh-transcript/app.plugin.js'] : []),
       [
-        './scripts/withReportingAutolinking.js',
+        './plugins/withReportingAutolinking',
         { exclude: includeNshTranscript ? [] : ['@cherrystudio/nsh-transcript'] },
       ] as [string, { exclude: string[] }],
     ]

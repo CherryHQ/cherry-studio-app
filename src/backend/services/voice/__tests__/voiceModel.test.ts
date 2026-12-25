@@ -1,7 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import type { NetworkRegion } from '@/backend/services/region';
 
 import { SENSE_VOICE_ASSETS, SENSE_VOICE_BYTES, SENSE_VOICE_DIRECTORY } from '../senseVoiceAssets';
@@ -18,7 +18,7 @@ jest.mock('@/backend/services/download', () => ({
   ...jest.requireActual('@/backend/services/download'),
   downloadFile: jest.fn(),
 }));
-jest.mock('@/backend/services/file/fileHash', () => ({ hashLocalFile: jest.fn() }));
+jest.mock('@/backend/services/file/hash', () => ({ hashLocalFile: jest.fn() }));
 
 beforeEach(() => {
   jest.clearAllMocks();

@@ -5,9 +5,9 @@ business-data persistence and the concrete implementations that read or write th
 
 ## Structure
 
-- `CacheService.ts` owns backend memory, loseable persisted cache state, and its private MMKV
+- [`cache/index.ts`](./cache/index.ts) owns backend memory, loseable persisted cache state, and its private MMKV
   adapter.
-- `PreferenceService.ts` owns cached access to SQLite-backed user preferences.
+- [`preference/index.ts`](./preference/index.ts) owns cached access to SQLite-backed user preferences.
 - `db/` owns the Expo SQLite connection, Drizzle schemas, migrations, custom SQL, and seeders.
 - `services/` owns entity persistence and data-specific transformations.
 - `SshProfileService` owns durable SSH configuration in a separate, versioned MMKV store
@@ -29,7 +29,7 @@ classes.
 Mobile keeps two independent cache owners, matching Desktop's renderer/Main data ownership:
 
 - `src/frontend/data/CacheService.ts` owns frontend memory state and loseable persisted UI state.
-- `src/backend/data/CacheService.ts` owns backend memory state and a separate backend persist tier.
+- `src/backend/data/cache/index.ts` owns backend memory state and a separate backend persist tier.
 
 The backend service is the mobile counterpart of Desktop Main's `CacheService`. Provider API-key
 rotation is its first memory-cache consumer. Its persist tier uses the independent

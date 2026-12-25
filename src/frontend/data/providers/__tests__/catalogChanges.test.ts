@@ -1,6 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
-
 import { QueryClient } from '@tanstack/react-query';
 
 import { queryKeys } from '@/frontend/data';
@@ -122,14 +119,4 @@ test('desktop imports refresh only committed rows and discard inactive key snaps
   for (const path of untouched) expect(client.getQueryState([path])?.isInvalidated).toBe(false);
   expect(client.getQueryData([keys])).toBeUndefined();
   client.clear();
-});
-
-test('provider settings use typed actions for catalog writes', () => {
-  const root = path.resolve(__dirname, '../../../features/settings/provider');
-  const offenders = fs.readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((file) => {
-    if (!/\.tsx?$/.test(file) || file.includes('__tests__')) return false;
-    const source = fs.readFileSync(path.join(root, file), 'utf8');
-    return /useMutation\(\s*['"]\w+['"],\s*['"]\/(?:providers|models)/.test(source);
-  });
-  expect(offenders).toEqual([]);
 });

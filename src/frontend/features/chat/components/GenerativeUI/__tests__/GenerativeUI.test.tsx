@@ -9,8 +9,8 @@ import { GenerativeUI } from '..';
 import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
 import { readPluginMentions } from '../../ChatInput/utils/pluginMentions';
 import { readSkillMentions } from '../../ChatInput/utils/skillMentions';
+import { NshCard } from '../../ChatWorkspace/components/NshCard';
 import { library } from '../library';
-import { NshCard } from '../NshCard';
 
 jest.mock('../../ChatWorkspace/context/ChatMessageBlocks', () => ({ useCardHost: () => mockHost }));
 

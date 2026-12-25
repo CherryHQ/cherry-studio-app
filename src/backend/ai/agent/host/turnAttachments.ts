@@ -4,7 +4,7 @@
  * failures; the primitives under `../resources` stay protocol-free.
  */
 
-import { isDeepseekDocument } from '@/backend/services/file/deepseekFiles';
+import { isDeepseekDocument } from '@/backend/services/providers/deepseekFiles';
 import {
   AgentProtocolError,
   AgentToolResultSchema,

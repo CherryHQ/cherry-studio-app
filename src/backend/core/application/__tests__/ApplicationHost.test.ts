@@ -1,9 +1,9 @@
+import { application } from '..';
 import { BaseService } from '../../lifecycle/BaseService';
 import { DependsOn, Injectable, ServicePhase } from '../../lifecycle/decorators';
 import { SERVICE_TEARDOWN_TIMEOUT_MS } from '../../lifecycle/LifecycleManager';
 import { Phase } from '../../lifecycle/types';
-import { application } from '../Application';
-import { ApplicationHost } from '../ApplicationHost';
+import { ApplicationHost } from '../host';
 
 jest.mock('@logger', () => ({
   loggerService: {

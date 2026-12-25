@@ -163,7 +163,7 @@ never created.
 ### Shared send-time preparation
 
 `FileModule.prepareAttachments` and the Agent's session-scoped adapter share
-`services/file/prepareFileAttachments`. It owns metadata admission, content budgets, and
+[`prepareFileAttachments`](../../../src/backend/services/file/attachments/index.ts). It owns metadata admission, content budgets, and
 `FileAttachmentReport`; importing a file does not parse it, and failed submission does not delete
 the imported entry. Painting still admits images only.
 

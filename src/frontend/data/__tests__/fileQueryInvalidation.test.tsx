@@ -9,7 +9,8 @@ import { Image as ExpoImage } from 'expo-image';
 import { useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { Backend, ResolvedFile } from '@/shared/contracts';
+import type { Backend } from '@/shared/contracts';
+import type { ResolvedFile } from '@/shared/contracts/file';
 import type { ApiClient } from '@/shared/data/api/types';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import type { Painting } from '@/shared/data/types/painting';

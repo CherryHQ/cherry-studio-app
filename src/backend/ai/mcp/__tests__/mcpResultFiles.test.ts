@@ -3,8 +3,8 @@ import { storeMcpResultFiles } from '../mcpResultFiles';
 const mockCreateInternalEntry = jest.fn();
 const mockDiscardInternalEntries = jest.fn(async (..._args: unknown[]) => undefined);
 
-jest.mock('@/backend/data/services/FileEntryService', () => ({ fileEntryService: {} }));
-jest.mock('@/backend/services/file/fileStorage', () => ({
+jest.mock('@/backend/data/services/fileEntry', () => ({ fileEntryService: {} }));
+jest.mock('@/backend/services/file/storage', () => ({
   createInternalEntry: (...args: unknown[]) => mockCreateInternalEntry(...args),
   discardInternalEntries: (...args: unknown[]) => mockDiscardInternalEntries(...args),
 }));

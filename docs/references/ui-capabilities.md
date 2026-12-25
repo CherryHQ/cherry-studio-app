@@ -66,10 +66,10 @@ rounded corners for compact layouts and forms. Use `variant="destructive"` for d
 `RadioGroup` needs `options` when the value can be absent or deselected. With
 `allowDeselect`, pressing the selected item calls `onValueChange(undefined)`.
 
-For product lists, compare [a catalog](../../src/frontend/features/marketplace/components/MarketplaceList.tsx)
-and [a directory](../../src/frontend/features/settings/provider/ProviderListScreen.tsx).
+For product lists, compare [a catalog](../../src/frontend/features/marketplace/components/MarketplaceList/index.tsx)
+and [a directory](../../src/frontend/features/settings/provider/index.tsx).
 Use the app's `InlineSearch` for screen-level search. In a drawer use `Drawer.Button` so dragging
-can cancel the tap. For [custom rows](../../src/frontend/components/FileEntryPreview/FileEntryImage.tsx),
+can cancel the tap. For [custom rows](../../src/frontend/components/FileEntryPreview/FileEntryImage/index.tsx),
 keep hit testing on the outer target and scale the content. Keep gesture-specific targets where
 [cancellation depends on the recognizer](./interaction-and-gesture-arbitration.md).
 
@@ -163,7 +163,7 @@ rotor motors automatically; see [Hardware-Tiered Interaction Haptics System](./h
 - Use [spacing and radius scales](../../DESIGN.md#shape-and-spacing) for fixed lengths. Percentage
   and viewport bounds can use brackets. Numeric radii allow square (`0`) and pill (`9999`) ends.
   Resolve native styles from classes when a host needs numbers.
-- Use CherryUI for image display. [Preview storage](../../src/backend/services/file/filePreviewStorage.ts)
+- Use CherryUI for image display. [Preview storage](../../src/backend/services/file/preview/index.ts)
   uses Expo's `Image.loadAsync` for bounded decoding. Canvas loaders can use `useImage` and `ImageRef`.
 - [`pnpm ui:check-boundaries`](../../packages/ui/src/scripts/check-platform-boundaries.ts) checks
   platform adapters, package import paths, entry links and the exports recommended in each table.

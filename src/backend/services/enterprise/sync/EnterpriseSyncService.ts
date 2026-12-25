@@ -18,7 +18,7 @@ import {
   appStateTable,
   ENTERPRISE_SYNC_STATE_KEY,
 } from '@/backend/data/db/schemas';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import {
   deriveSkillProfile,
   readSkillArchive,
@@ -26,7 +26,7 @@ import {
   type SkillPackageFiles,
   skillStorage,
   validateSkillPackage,
-} from '@/backend/services/skill';
+} from '@/backend/services/skills';
 import { getActiveProfile } from '@/shared/data/activeProfile';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 

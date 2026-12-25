@@ -183,7 +183,7 @@ dependency baseline, not future release requirements.
   `@cherrystudio/remote-transport@0.1.2` from npm.
 - Shared `agent.messages.send` accepts only text, a command ID, a session ID, and an idle revision.
   There is no upload method in the published Agent method map or desktop main's method map.
-- Mobile `RemoteComposer.tsx` explicitly uses text-only input and its adapter rejects file parts.
+- Mobile [`RemoteComposer`](../../../src/frontend/features/chat/remote/RemoteComposer/index.tsx) explicitly uses text-only input and its adapter rejects file parts.
 - Desktop `remoteAccess/agentHandlers.ts` passes text to `SessionJournal.startRun`, which constructs
   a single text message part. Desktop `FileManager` already supports creating managed entries.
 - The encrypted remote connection caps each application record at 64 KiB. Files require bounded

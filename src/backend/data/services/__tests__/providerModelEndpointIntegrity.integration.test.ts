@@ -2,13 +2,13 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { eq } from 'drizzle-orm';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { userProviderTable } from '@/backend/data/db/schemas/userProvider';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 
-import type { PreferenceService } from '../../PreferenceService';
-import { ModelService } from '../ModelService';
-import { ProviderService } from '../ProviderService';
+import type { PreferenceService } from '../../preference';
+import { ModelService } from '../model';
+import { ProviderService } from '../provider';
 import { createTestDb, type TestDb } from './_testDb';
 
 beforeEach(installProviderRegistryTestSnapshot);

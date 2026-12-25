@@ -15,13 +15,13 @@ Preview routes do not expose turn navigation. Remote implementations remain in `
 
 ## Public Interface
 
-- `ChatScreen` is exported from `index.ts`.
+- `ChatScreen` is exported from `index.tsx`.
 - `RemoteChatScreen` and `RemoteTaskSessionScreen` are the desktop chat and scheduled-task
   conversation route entries.
 
 ## Organization
 
-- `ChatScreen.tsx` keeps the page frame outside the chat-content route-parameter subscription. The
+- [`index.tsx`](./index.tsx) keeps the page frame outside the chat-content route-parameter subscription. The
   header and a focused content leaf resolve their own route-derived data independently; the content
   leaf swaps the body and composer between Session and Draft targets. The Host creates the durable
   Session together with its admitted first message, and the frontend hands the accepted Draft to
@@ -93,11 +93,11 @@ are submitted as file parts and stay separate from the text draft; text controls
 
 ## Local and remote presentation
 
-`remote/RemoteTaskSessionScreen` opens an existing desktop conversation from the scheduled-task
+[`remote/taskSession`](./remote/taskSession/index.tsx) opens an existing desktop conversation from the scheduled-task
 route and mounts the shared remote chat with its composer. Its header keeps the task's Agent fixed.
 The task list belongs to `remoteTask/`.
 
-`remote/RemoteChatScreen` keeps the `/remote` route, page frame, header and composer layout. It
+[`remote/conversation`](./remote/conversation/index.tsx) keeps the `/remote` route, page frame, header and composer layout. It
 retains a desktop ConversationSource, opens a route Session through the remote-only hooks in
 `@/frontend/appShell/conversation/remote`, reconciles live rows with the desktop's history revision
 in `remote/ConversationPresenter`, and feeds the shared snapshot and rows into ChatWorkspace. The

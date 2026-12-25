@@ -1,8 +1,8 @@
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { MorphSlot } from '../../morph-slot/morph-slot';
-import { TactilePressable, type TactilePressableProps } from '../tactile-pressable';
+import { TactilePressable, type TactilePressableProps } from '..';
+import { MorphSlot } from '../../morph-slot';
 
 const mockWithTiming = jest.fn((value: number) => value);
 const mockWithSpring = jest.fn((value: number) => value);

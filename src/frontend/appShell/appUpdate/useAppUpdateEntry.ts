@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { usePrivacyConsentPending } from '@/frontend/appShell/privacy';
-import { useBackendModule } from '@/frontend/data/BackendProvider';
+import { useBackendModule } from '@/frontend/data';
 
 import { useAppUpdateActions } from './AppUpdateProvider';
 import { appUpdateQueryOptions } from './appUpdateQueries';

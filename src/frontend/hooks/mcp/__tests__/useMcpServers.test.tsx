@@ -11,7 +11,8 @@ import { queryKeys } from '@/frontend/data';
 import { BackendProvider } from '@/frontend/data/BackendProvider';
 import { DataApiProvider } from '@/frontend/data/DataApiProvider';
 import { createMobileQueryClient } from '@/frontend/data/QueryProvider';
-import type { Backend, McpPromptEntry, McpServerRuntimeSummary } from '@/shared/contracts';
+import type { Backend } from '@/shared/contracts';
+import type { McpPromptEntry, McpServerRuntimeSummary } from '@/shared/contracts/mcp';
 import type { ApiClient } from '@/shared/data/api/types';
 import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
 

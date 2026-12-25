@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { AlertProvider } from '../components/alert-provider';
 import { useAlert } from '../hooks/use-alert';
 
-jest.mock('../components/alert/alert', () => {
+jest.mock('../components/alert', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
 

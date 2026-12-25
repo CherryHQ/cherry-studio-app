@@ -5,7 +5,7 @@ import {
   type CacheRootTempResource,
   PROFILE_RESET_CACHE_DIRECTORIES,
   STORAGE_GENERATION_CACHE_DIRECTORIES,
-} from '@/backend/data/storage/storageResources';
+} from '@/backend/data/storage/manifest';
 
 const PROFILE_RESET_ROOT_ENTRIES: readonly CacheRootTempResource[] = Object.values(
   CACHE_ROOT_TEMP_RESOURCES,

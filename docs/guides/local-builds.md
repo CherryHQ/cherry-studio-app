@@ -303,7 +303,7 @@ alone is not upload confirmation. Cloud builds keep no working directory: do not
 
 Android production APKs and Google Play AABs enable R8 code optimization, obfuscation, and resource
 shrinking. Development and preview keep R8 disabled. The production-only
-`scripts/withAndroidReleaseOptimization.js` plugin selects `proguard-android-optimize.txt`;
+`plugins/withAndroidReleaseOptimization/index.js` plugin selects `proguard-android-optimize.txt`;
 `extraProguardRules` preserves source filenames and line information, and keeps Expo's `@Field`
 and `@Required` record annotations: Expo converts records without introspection data by
 reflection, and renamed annotations make those native calls reject their arguments. A local Expo
@@ -462,7 +462,7 @@ these variables/secrets:
 | --- | --- | --- |
 | `CONFIG_SERVICE_ORIGIN` | `android-test-*`, `ios-testflight` (optional for `*-dev`) | Bare HTTPS origin of the test Config Service (`https://...`) |
 | `CHERRY_CLOUD_CLIENT_SECRET` | `android-test-*`, `ios-testflight` | Native Cloud signing secret for the test environment |
-| `CHERRYAI_CLIENT_SECRET` | Optional | Native diagnostics signing secret (`plugins/withDiagnostics.js`) |
+| `CHERRYAI_CLIENT_SECRET` | Optional | Native diagnostics signing secret (`plugins/withDiagnostics/index.js`) |
 | `EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID` | Optional | Test GitHub OAuth App Client ID (when testing GitHub plugin auth) |
 | `EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET` | Optional | Test GitHub OAuth App Client Secret |
 | `EXPO_PUBLIC_CHERRY_REMOTE_P2P_STUN` | Optional | Custom WebRTC STUN server URL for remote desktop pairing tests |
@@ -485,7 +485,7 @@ node --import tsx scripts/releaseLocalBuild.ts verify-store-credentials --platfo
 ## Tablet Device Configuration
 
 `app.json` enables iPad support and all iPad orientations while retaining iPhone portrait behavior.
-`scripts/withTabletOrientation.js` writes Android orientation resources during native generation:
+`plugins/withTabletOrientation/index.js` writes Android orientation resources during native generation:
 phones use portrait, while `values-sw600dp` lets the system choose; the activity remains resizable.
 Rebuild the development client to receive these native changes. They cannot be delivered by a
 JavaScript update alone.
@@ -493,7 +493,7 @@ JavaScript update alone.
 ### Android Barcode Scanning
 
 Desktop pairing uses `expo-camera`'s embedded `CameraView` and its bundled ML Kit barcode analyzer.
-`scripts/withEmbeddedBarcodeScanner.js` removes the unused
+`plugins/withEmbeddedBarcodeScanner/index.js` removes the unused
 `com.google.mlkit.vision.codescanner.internal.GmsBarcodeScanningDelegateActivity` registration with
 an Android manifest merger rule. `expo-camera` includes this portrait-only activity through
 `play-services-code-scanner:16.1.0`; Google Play specifically flags it in

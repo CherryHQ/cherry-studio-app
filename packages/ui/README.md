@@ -776,7 +776,7 @@ composed content. Callers do not need an Expo UI `Host`. The visually compact `x
 8-point hit slop by default so its effective touch target remains usable.
 
 `TactilePressable` adds Button's press scale and spring recovery to a custom surface. It keeps
-the [product caller](../../src/frontend/components/FileEntryPreview/FileEntryImage.tsx) responsible
+the [product caller](../../src/frontend/components/FileEntryPreview/FileEntryImage/index.tsx) responsible
 for the action, accessibility and content. Inside CherryUI, the outer React Native `Pressable`
 owns `hitSlop`. Keep placement, `active:`,
 and `disabled:` classes on `className`. Put row direction, child alignment, gaps, and the surface
@@ -1854,6 +1854,10 @@ interactive fields and `reading` for uninterrupted prose. `Section.Facts` and
 `Badge` (`truncate`) offers a short annotation and a truncating row treatment. Use
 `BrandAvatar.Logo` for app artwork or `BrandAvatar.Signature` with version details. `Picker.AudioOptions` keeps preview playback
 independent from selection, including separate disabled states and accessibility labels.
+
+`WebSurface.Activity` opens a live task without stealing focus. `WebSurface.Stage` keeps the same
+page mounted, blocking user input until manual control is granted. The host owns navigation,
+permission and lifecycle. The blue activity outline is passive and stops on handover.
 
 `WebSurface.Renderer` measures a hidden document. `WebSurface.Fragment` fits a supplied HTML
 fragment into a short strip and takes the host's content security policy.

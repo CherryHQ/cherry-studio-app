@@ -3,7 +3,7 @@ import { StyleSheet, View, type ViewStyle } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { TurnDirectory } from '../turn-directory';
+import { TurnDirectory } from '..';
 import type { useTurnDirectory } from '../use-turn-directory';
 
 let mockPlatformOS: 'ios' | 'android' = 'ios';

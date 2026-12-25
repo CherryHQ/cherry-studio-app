@@ -65,7 +65,7 @@ type SystemAction = {
 
 ## 6. 原生集成
 
-`scripts/withSystemIntegration.js` 生成 iOS 分享扩展及 App Group 权限。Android 分享 Activity
+`plugins/withSystemIntegration/index.js` 生成 iOS 分享扩展及 App Group 权限。Android 分享 Activity
 由本地 Expo 模块注册。`app.config.ts` 按 development、preview、production 的包名隔离共享
 容器；Widget 继续使用原有 App Group，不获得系统分享暂存区。
 

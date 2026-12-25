@@ -4,9 +4,9 @@ import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import type { RuntimeJsonValue } from '../../runtime';
-import { createFilePartHandler } from '../fileWriteParts';
+import { createWriteFileTool } from '../file/write';
+import { createFilePartHandler } from '../file/writeParts';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
-import { createWriteFileTool } from '../writeFileTool';
 
 jest.mock('expo-file-system', () => {
   const files = new Map<string, Uint8Array>();

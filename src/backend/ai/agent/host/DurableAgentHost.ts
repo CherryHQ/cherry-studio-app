@@ -2,17 +2,14 @@ import { ReasoningEffortOptionSchema } from '@cherrystudio/universal/types/aiSdk
 import { v7 as uuidv7 } from 'uuid';
 import { ZodError, z } from 'zod';
 
+import { computeNextAutoModelChoice, readAutoModelMetadata } from '@/backend/ai/agent/autoModel';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type {
   BackgroundReplyLifecycle,
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply';
-import {
-  computeNextAutoModelChoice,
-  readAutoModelMetadata,
-} from '@/backend/services/cloud/autoModelRouter';
-import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
-import type { AgentSkillWorkflow } from '@/backend/services/skill';
+import type { KeepAliveLease } from '@/backend/services/keepAlive';
+import type { AgentSkillWorkflow } from '@/backend/services/skills';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import {
   AgentCancelSubmissionInputSchema,
@@ -66,7 +63,7 @@ import {
 } from '@/shared/contracts/agent';
 import { BackupError } from '@/shared/contracts/backup';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { isHealthToolRef } from '@/shared/data/types/builtInTool';
+import { isHealthToolRef } from '@/shared/data/builtInTools/catalog';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
 import { fileNameKey, workspacePathSegments } from '@/shared/data/types/fileLibrary';
 import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
@@ -112,12 +109,13 @@ import type {
   ReserveSubmissionResult,
 } from '../sessionStore/AgentSessionStore';
 import { settleInterruptedAssistantParts } from '../sessionStore/messageSettlement';
-import { resolveWriteFilePath, WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
+import { resolveWriteFilePath, WRITE_FILE_TOOL_NAME } from '../tools/file/write';
 import type { MobileAgentHostNaming, MobileAgentHostPorts } from './agentHostTypes';
 import { createImageRequestTool } from './agentImageGeneration';
 import {
   answerRetryInstructions,
   buildInitialSkillInstructions,
+  prepareAgentPrompt,
   buildAgentSystemPrompt,
 } from './agentSystemPrompt';
 import {
@@ -2406,6 +2404,22 @@ export class DurableAgentHost implements AgentProtocol {
     const subagentsEnabled = Boolean(
       plan.subagents && this.subagents && this.ports.subagentsEnabled?.(),
     );
+    const prompt = prepareAgentPrompt({
+      kind,
+      agentInstructions: plan.agent.instructions,
+      mode: plan.agent.mode,
+      delegated: plan.delegated,
+      readOnly: plan.readOnlyTools,
+      sharedFiles: plan.sharedFiles,
+      appLanguage: this.ports.appLanguage(),
+      tools: plan.tools,
+      pluginGuides: plan.pluginGuides,
+      skills: plan.skills,
+      toolDiscoveryWarnings: plan.toolDiscoveryWarnings,
+      ...(subagentsEnabled && !plan.hasSubagentHistory
+        ? { deferredMetaTools: DURABLE_SUBAGENT_TOOL_NAMES }
+        : {}),
+    });
     return {
       kind,
       ...(plan.agent.mode === 'pure' ? { promptMode: 'raw' as const } : {}),
@@ -2421,24 +2435,13 @@ export class DurableAgentHost implements AgentProtocol {
       ...(plan.webTools && !plan.imageGeneration ? { webTools: plan.webTools } : {}),
       initialInstructions:
         plan.agent.mode === 'standard'
-          ? [...buildInitialSkillInstructions(plan.skills), ...plan.workflowInstructions]
+          ? [
+              ...prompt.initialInstructions,
+              ...buildInitialSkillInstructions(plan.skills),
+              ...plan.workflowInstructions,
+            ]
           : [],
-      instructions: buildAgentSystemPrompt({
-        kind,
-        agentInstructions: plan.agent.instructions,
-        mode: plan.agent.mode,
-        delegated: plan.delegated,
-        readOnly: plan.readOnlyTools,
-        sharedFiles: plan.sharedFiles,
-        appLanguage: this.ports.appLanguage(),
-        tools: plan.tools,
-        pluginGuides: plan.pluginGuides,
-        skills: plan.skills,
-        toolDiscoveryWarnings: plan.toolDiscoveryWarnings,
-        ...(subagentsEnabled && !plan.hasSubagentHistory
-          ? { deferredMetaTools: DURABLE_SUBAGENT_TOOL_NAMES }
-          : {}),
-      }),
+      instructions: prompt.instructions,
     };
   }
 
@@ -3760,7 +3763,8 @@ export class DurableAgentHost implements AgentProtocol {
         requiresApp:
           isHealthToolRef(approval.toolRef) ||
           (approval.toolRef.source === 'builtin' &&
-            approval.toolRef.capabilityId.startsWith('ssh_')),
+            (approval.toolRef.capabilityId.startsWith('ssh_') ||
+              approval.toolRef.capabilityId.startsWith('browser_'))),
         respond: (decision) =>
           this.respondApproval({
             sessionId: approval.sessionId,
@@ -4275,6 +4279,7 @@ export class DurableAgentHost implements AgentProtocol {
     recovery?: { signal?: AbortSignal },
   ) {
     const { sessionId, requestId } = turn.identity;
+    this.ports.onTurnFinished?.(sessionId, turn.identity.turnId);
     const key = executionKey(turn.identity, requestId);
     const completedParts = this.completedPartWrites.get(key);
     if (completedParts) completedParts.settling = true;

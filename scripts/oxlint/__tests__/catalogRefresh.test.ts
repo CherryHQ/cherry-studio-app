@@ -2,8 +2,8 @@ import { lintSingleFile } from '../testHarness';
 
 it.each([
   'src/frontend/hooks/useDesktopConnections.ts',
-  'src/frontend/features/settings/provider/ProviderListScreen.tsx',
-  'src/frontend/features/settings/DeviceConnectionsScreen/useDesktopPairing.ts',
+  'src/frontend/features/settings/provider/index.tsx',
+  'src/frontend/features/deviceConnections/useDesktopPairing.ts',
   'src/frontend/data/providers/catalogChanges.ts',
 ])('keeps committed refreshes in the data layer for %s', (file) => {
   const diagnostics = lintSingleFile(

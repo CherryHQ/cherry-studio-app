@@ -2,8 +2,8 @@ import type { Provider } from '@cherrystudio/universal/data/types/provider';
 import type { JSONValue } from 'ai';
 
 import { hasImageTransport } from '../provider/custom/imageTransportRegistry';
-import { isMinimaxH3ImageModel } from '../provider/custom/minimax/minimaxH3Image';
-import { buildVendorProviderOptions } from '../provider/custom/wire/buildImageRequest';
+import { isMinimaxH3ImageModel } from '../provider/custom/minimax/h3Image';
+import { buildVendorProviderOptions } from '../provider/custom/wire';
 import {
   DEFAULT_DIFFUSION_REGISTRATION,
   MINIMAX_H3_REGISTRATION,

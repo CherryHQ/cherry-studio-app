@@ -1,13 +1,9 @@
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import {
-  computeSegmentShares,
-  StorageBreakdownBar,
-  type StorageBreakdownSegment,
-} from '../storage-breakdown-bar';
+import { computeSegmentShares, StorageBreakdownBar, type StorageBreakdownSegment } from '..';
 
-jest.mock('../../loading/spinner/spinner-control/spinner-control', () => ({
+jest.mock('../../loading/spinner/spinner-control', () => ({
   SpinnerControl: (props: object) => jest.requireActual('react').createElement('Activity', props),
 }));
 

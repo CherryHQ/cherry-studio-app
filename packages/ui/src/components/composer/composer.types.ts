@@ -6,7 +6,7 @@ import type {
   MarkdownTextInputStyle,
 } from 'react-native-enriched-markdown';
 
-import type { MentionIcon } from '../typography/inline-mention';
+import type { MentionIcon } from '../inline-mention';
 
 /**
  * Every user-facing string the composer renders on the caller's behalf. Tools

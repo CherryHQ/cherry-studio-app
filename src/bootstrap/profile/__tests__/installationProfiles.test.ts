@@ -17,7 +17,7 @@ let mockUndeletableFile: string | undefined;
 const profileId = '8a1f4e9c-2b7d-4c1a-9e3f-1d2c3b4a5f60';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => '8a1f4e9c-2b7d-4c1a-9e3f-1d2c3b4a5f60' }));
-jest.mock('@/backend/core/application/Application', () => ({
+jest.mock('@/backend/core/application', () => ({
   application: {
     get: () => ({
       getMultipleRawCached: (keys: (keyof typeof mockPreferences)[]) =>

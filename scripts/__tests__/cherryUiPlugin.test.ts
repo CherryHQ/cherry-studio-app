@@ -350,7 +350,7 @@ hapticsTester.run('no-press-in-trigger', rules['no-press-in-trigger'], {
       errors: [pressIn],
     },
     {
-      filename: path.join(root, 'packages/ui/src/components/button/button.tsx'),
+      filename: path.join(root, 'packages/ui/src/components/button/index.tsx'),
       code: "import { haptics } from '../../haptics'; <Button onPressIn={haptics.selection} />;",
       errors: [pressIn],
     },
@@ -704,7 +704,7 @@ const arbitrarySpacingCases = [
     rejected: [],
   },
   {
-    filename: 'packages/ui/src/layout/fixture.tsx',
+    filename: 'packages/ui/src/layout/fixture/index.tsx',
     code: '<View className="p-[9px] rounded-[18px]" />;',
     rejected: [],
   },
@@ -722,17 +722,17 @@ const fixedColorScopeCode = '<View className="bg-black" style={{ gap: 4 }} />;';
 const visualRuleScopeCases = [
   ['src/backend/services/fixture.ts', 0],
   ['src/shared/data/fixture.ts', 0],
-  ['src/frontend/components/fixture.tsx', 3],
-  ['packages/ui/src/components/fixture.tsx', 3],
+  ['src/frontend/components/fixture/index.tsx', 3],
+  ['packages/ui/src/components/fixture/index.tsx', 3],
 ] as const;
 const visualRuleScopeCode =
   "const style = { fontWeight: 300, borderRadius: 8, color: active ? 'red' : 'red' };";
 
 const tokenEnforcementFiles = [
   'packages/ui/src/components/bottom-tab-bar/bottom-tab-bar.ios.tsx',
-  'packages/ui/src/components/composer/components/composer-editor.tsx',
+  'packages/ui/src/components/composer/components/composer-editor/index.tsx',
   'packages/ui/src/background-activity/background-activity.preview.tsx',
-  'packages/ui/src/components/markdown-text/components/markdown-text.tsx',
+  'packages/ui/src/components/markdown-text/components/markdown-text/index.tsx',
   'packages/ui/src/components/tabs/tabs.ios.tsx',
   'src/frontend/appShell/navigationShell/NavTabStrip.tsx',
   'src/frontend/hooks/useCanvasCamera.ts',
@@ -744,10 +744,13 @@ const tokenEnforcementCode =
 
 const animatedLayoutOwnershipCases = [
   ['src/frontend/appShell/sidebar/components/SidebarSessionBranch.tsx', 1],
-  ['src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer.tsx', 1],
-  ['packages/ui/src/layout/keyboard-spacer.tsx', 0],
+  [
+    'src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswerProvider/index.tsx',
+    1,
+  ],
+  ['packages/ui/src/layout/keyboard-spacer/index.tsx', 0],
   ['packages/ui/src/layout/page-container.tsx', 1],
-  ['packages/ui/src/components/composer/components/composer-editor.tsx', 0],
+  ['packages/ui/src/components/composer/components/composer-editor/index.tsx', 0],
 ] as const;
 const animatedLayoutOwnershipCode = hooks + 'useAnimatedStyle(() => ({ height: y.get() }));';
 
@@ -755,7 +758,7 @@ const gestureHandler = 'react-native-gesture-handler';
 const textInputReplacement =
   "Use Input (with variant='bare' or multilineMode='autoGrow'|'fill' when needed) or SearchField from '@cherrystudio/ui/components'.";
 const productFiles = [
-  'src/frontend/appShell/cloud/AlipayCheckoutPanel.tsx',
+  'src/frontend/appShell/cloud/AlipayCheckoutPanel/index.tsx',
   'src/shared/data/types/probe.ts',
   'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
   'src/frontend/utils/openExternalUrl.ts',
@@ -796,24 +799,21 @@ const blockedProductPackages = [
 ] as const;
 const productLists = ['Catalog', 'DirectoryList', 'Gallery'];
 const listFiles = [
-  'src/frontend/components/ArtifactPreview/components/ArtifactImagePages/ArtifactImagePages.tsx',
-  'src/frontend/features/drawings/components/PaintingTemplateStrip.tsx',
-  'src/frontend/features/paintings/components/PaintingImageSelection.tsx',
+  'src/frontend/components/ArtifactPreview/components/ArtifactImagePages/index.tsx',
+  'src/frontend/features/drawings/components/PaintingTemplateStrip/index.tsx',
+  'src/frontend/features/paintings/components/PaintingImageSelection/index.tsx',
 ];
 const touchables = ['TouchableOpacity', 'TouchableHighlight', 'TouchableWithoutFeedback'];
 const uiPackageAllowedAdapters = [
-  ['components/image/image.tsx', 'react-native', 'Image'],
-  ['components/image/image.tsx', 'expo-image', 'Image'],
-  ['materials/blur-backdrop/blur-backdrop.tsx', 'expo-blur', 'BlurView'],
-  ['materials/edge-scrim/edge-scrim.tsx', 'expo-linear-gradient', 'LinearGradient'],
+  ['components/image/index.tsx', 'react-native', 'Image'],
+  ['components/image/index.tsx', 'expo-image', 'Image'],
+  ['materials/blur-backdrop/index.tsx', 'expo-blur', 'BlurView'],
+  ['materials/edge-scrim/index.tsx', 'expo-linear-gradient', 'LinearGradient'],
 ] as const;
 const nativeAdapterAllowCases = [
-  ['packages/ui/src/components/input/input.tsx', 'TextInput'],
-  ['packages/ui/src/components/menu/menu-overlay.tsx', 'Modal'],
-  [
-    'packages/ui/src/components/loading/spinner/spinner-control/spinner-control.android.tsx',
-    'ActivityIndicator',
-  ],
+  ['packages/ui/src/components/input/control/index.tsx', 'TextInput'],
+  ['packages/ui/src/components/menu/menu-overlay/index.tsx', 'Modal'],
+  ['packages/ui/src/components/loading/spinner/spinner-control/index.tsx', 'ActivityIndicator'],
 ] as const;
 const cherryUiOwnedValues = [
   ['react-native', 'View'],
@@ -852,7 +852,7 @@ function importSnippet(names: string[], source = 'react-native'): string {
 beforeAll(() => {
   registerConfigCase('src/frontend/components/Card.tsx', manualPressScaleConfigCode);
   registerConfigCase(
-    'packages/ui/src/components/tactile-pressable/tactile-pressable.tsx',
+    'packages/ui/src/components/tactile-pressable/index.tsx',
     manualPressScaleConfigCode,
   );
   for (const item of arbitrarySpacingCases) registerConfigCase(item.filename, item.code);
@@ -879,7 +879,7 @@ beforeAll(() => {
     registerConfigCase(productFiles[0], importSnippet([name], source));
   }
   registerConfigCase(
-    'src/backend/services/file/filePreviewStorage.ts',
+    'src/backend/services/file/preview/index.ts',
     "import { useReducedMotion as useMotion } from 'react-native-reanimated'; export { useMotion };",
   );
   registerConfigCase(
@@ -887,7 +887,7 @@ beforeAll(() => {
     importSnippet(['useSafeAreaInsets'], 'react-native-safe-area-context'),
   );
   registerConfigCase(
-    'packages/ui/src/layout/fixture.tsx',
+    'packages/ui/src/layout/fixture/index.tsx',
     importSnippet(['SafeAreaView'], 'react-native-safe-area-context'),
   );
   registerConfigCase(
@@ -902,8 +902,8 @@ beforeAll(() => {
     importSnippet(['useReducedMotion'], 'react-native-reanimated'),
   );
   for (const filePath of [
-    'src/backend/services/file/filePreviewStorage.ts',
-    'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
+    'src/backend/services/file/preview/index.ts',
+    'src/frontend/features/paintings/components/PaintingFocusCanvas/index.tsx',
   ]) {
     registerConfigCase(
       filePath,
@@ -912,10 +912,10 @@ beforeAll(() => {
   }
   const previewDecoderCode =
     "import { Image } from 'expo-image'; export const decode = Image.loadAsync;";
-  registerConfigCase('src/backend/services/file/filePreviewStorage.ts', previewDecoderCode);
-  registerConfigCase('src/backend/services/file/fileStorage.ts', previewDecoderCode);
+  registerConfigCase('src/backend/services/file/preview/index.ts', previewDecoderCode);
+  registerConfigCase('src/backend/services/file/storage/index.ts', previewDecoderCode);
   registerConfigCase(
-    'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
+    'src/frontend/features/paintings/components/PaintingFocusCanvas/index.tsx',
     "import { useImage, type ImageRef } from 'expo-image'; export { useImage, type ImageRef };",
   );
   for (const [file, source, name] of uiPackageAllowedAdapters) {
@@ -926,15 +926,15 @@ beforeAll(() => {
     registerConfigCase(filePath, importSnippet(productLists, '@cherrystudio/ui/components'));
   }
   registerConfigCase(
-    'packages/ui/src/components/image-editor/image-adjustment-slider.tsx',
+    'packages/ui/src/components/image-editor/image-adjustment-slider/index.tsx',
     importSnippet(['PanResponder']),
   );
   registerConfigCase(
-    'packages/ui/src/components/image-editor/image-adjustment-slider.tsx',
+    'packages/ui/src/components/image-editor/image-adjustment-slider/index.tsx',
     importSnippet(['Switch', 'TextInput', ...touchables], gestureHandler),
   );
   registerConfigCase(
-    'packages/ui/src/components/drawer/pressable.tsx',
+    'packages/ui/src/components/drawer/pressable/index.tsx',
     importSnippet(['Pressable'], gestureHandler),
   );
   const sidebarDir = 'src/frontend/appShell/sidebar/components';
@@ -952,13 +952,13 @@ beforeAll(() => {
   }
   for (const source of ['react-native', gestureHandler]) {
     registerConfigCase(
-      'packages/ui/src/components/list.tsx',
+      'packages/ui/src/components/list/index.tsx',
       importSnippet(['FlatList', 'SectionList'], source),
     );
   }
   for (const [source, name] of allowedFieldTypes) {
     registerConfigCase(
-      'src/frontend/features/settings/profile/ProfileSettingsScreen.tsx',
+      'src/frontend/features/settings/profile/index.tsx',
       `import type { ${name} } from '${source}'; export type { ${name} };`,
     );
   }
@@ -967,12 +967,12 @@ beforeAll(() => {
   }
   for (const [source, name] of cherryUiOwnedValues) {
     const code = `import { ${name} as NativeValue } from '${source}'; export {NativeValue};`;
-    registerConfigCase('src/frontend/components/fixture.tsx', code);
-    registerConfigCase('packages/ui/src/components/fixture.tsx', code);
+    registerConfigCase('src/frontend/components/fixture/index.tsx', code);
+    registerConfigCase('packages/ui/src/components/fixture/index.tsx', code);
   }
   for (const [source, name] of allowedHostTypes) {
     registerConfigCase(
-      'src/frontend/components/fixture.tsx',
+      'src/frontend/components/fixture/index.tsx',
       `import type { ${name} } from '${source}'; export type { ${name} };`,
     );
   }
@@ -991,7 +991,7 @@ it('enables the manual press-scale guard only in product source', () => {
     },
   ]);
   const ui = lintWithConfig(
-    'packages/ui/src/components/tactile-pressable/tactile-pressable.tsx',
+    'packages/ui/src/components/tactile-pressable/index.tsx',
     manualPressScaleConfigCode,
   );
   expect(ui.filter(({ ruleId }) => ruleId === manualPressScaleRule)).toEqual([]);
@@ -1095,7 +1095,7 @@ describe('React Native UI imports', () => {
 
   it('blocks aliased startup reads even where other product imports are exempt', () => {
     const messages = lintWithConfig(
-      'src/backend/services/file/filePreviewStorage.ts',
+      'src/backend/services/file/preview/index.ts',
       "import { useReducedMotion as useMotion } from 'react-native-reanimated'; export { useMotion };",
     );
     expect(messages).toMatchObject([
@@ -1106,7 +1106,9 @@ describe('React Native UI imports', () => {
   it('allows safe-area measurements and keeps native safe-area adapters available in CherryUI', () => {
     const source = 'react-native-safe-area-context';
     expect(lintImports(productFiles[0], ['useSafeAreaInsets'], source)).toEqual([]);
-    expect(lintImports('packages/ui/src/layout/fixture.tsx', ['SafeAreaView'], source)).toEqual([]);
+    expect(
+      lintImports('packages/ui/src/layout/fixture/index.tsx', ['SafeAreaView'], source),
+    ).toEqual([]);
   });
 
   it('allows live product preferences and the native read inside CherryUI', () => {
@@ -1127,8 +1129,8 @@ describe('React Native UI imports', () => {
   });
 
   it.each([
-    'src/backend/services/file/filePreviewStorage.ts',
-    'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
+    'src/backend/services/file/preview/index.ts',
+    'src/frontend/features/paintings/components/PaintingFocusCanvas/index.tsx',
   ])('keeps expo-image display types restricted in %s', (filePath) => {
     const messages = lintWithConfig(
       filePath,
@@ -1144,15 +1146,15 @@ describe('React Native UI imports', () => {
 
   it('allows only the preview decoder to import the native expo-image Image', () => {
     const code = "import { Image } from 'expo-image'; export const decode = Image.loadAsync;";
-    const owner = lintWithConfig('src/backend/services/file/filePreviewStorage.ts', code);
-    const neighbor = lintWithConfig('src/backend/services/file/fileStorage.ts', code);
+    const owner = lintWithConfig('src/backend/services/file/preview/index.ts', code);
+    const neighbor = lintWithConfig('src/backend/services/file/storage/index.ts', code);
     expect(owner).toEqual([]);
     expect(neighbor).toMatchObject([{ ruleId: 'no-restricted-imports' }]);
   });
 
   it('allows painting canvas image loading without importing the display component', () => {
     const messages = lintWithConfig(
-      'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
+      'src/frontend/features/paintings/components/PaintingFocusCanvas/index.tsx',
       "import { useImage, type ImageRef } from 'expo-image'; export { useImage, type ImageRef };",
     );
     expect(messages).toEqual([]);
@@ -1172,21 +1174,25 @@ describe('React Native UI imports', () => {
     ]);
   });
 
-  it.each([...productFiles, 'packages/ui/src/components/image-editor/image-adjustment-slider.tsx'])(
-    'blocks PanResponder in %s',
-    (filePath) => {
-      expect(lintImports(filePath, ['PanResponder'])).toContainEqual(
-        expect.objectContaining({
-          ruleId: 'no-restricted-imports',
-          message: expect.stringContaining('PanResponder'),
-        }),
-      );
-    },
-  );
+  it.each([
+    ...productFiles,
+    'packages/ui/src/components/image-editor/image-adjustment-slider/index.tsx',
+  ])('blocks PanResponder in %s', (filePath) => {
+    expect(lintImports(filePath, ['PanResponder'])).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'no-restricted-imports',
+        message: expect.stringContaining('PanResponder'),
+      }),
+    );
+  });
 
   it('keeps the drawer gesture adapter inside CherryUI', () => {
     expect(
-      lintImports('packages/ui/src/components/drawer/pressable.tsx', ['Pressable'], gestureHandler),
+      lintImports(
+        'packages/ui/src/components/drawer/pressable/index.tsx',
+        ['Pressable'],
+        gestureHandler,
+      ),
     ).toEqual([]);
     const directory = 'src/frontend/appShell/sidebar/components';
     for (const filePath of [
@@ -1221,13 +1227,13 @@ describe('React Native UI imports', () => {
 
   it.each(['react-native', gestureHandler])('allows lists from %s inside CherryUI', (source) => {
     expect(
-      lintImports('packages/ui/src/components/list.tsx', ['FlatList', 'SectionList'], source),
+      lintImports('packages/ui/src/components/list/index.tsx', ['FlatList', 'SectionList'], source),
     ).toEqual([]);
   });
 
   it.each(allowedFieldTypes)('allows product fields to reference %s type %s', (source, name) => {
     const messages = lintWithConfig(
-      'src/frontend/features/settings/profile/ProfileSettingsScreen.tsx',
+      'src/frontend/features/settings/profile/index.tsx',
       `import type { ${name} } from '${source}'; export type { ${name} };`,
     );
     expect(messages).toEqual([]);
@@ -1254,7 +1260,7 @@ describe('React Native UI imports', () => {
 
   it('blocks Gesture Handler touchables but allows Switch and TextInput inside CherryUI', () => {
     const messages = lintImports(
-      'packages/ui/src/components/image-editor/image-adjustment-slider.tsx',
+      'packages/ui/src/components/image-editor/image-adjustment-slider/index.tsx',
       ['Switch', 'TextInput', ...touchables],
       gestureHandler,
     );
@@ -1263,15 +1269,15 @@ describe('React Native UI imports', () => {
 
   it.each(cherryUiOwnedValues)('keeps %s value %s in CherryUI', (source, name) => {
     const code = `import { ${name} as NativeValue } from '${source}'; export {NativeValue};`;
-    const product = lintWithConfig('src/frontend/components/fixture.tsx', code);
+    const product = lintWithConfig('src/frontend/components/fixture/index.tsx', code);
     expect(product).toMatchObject([{ ruleId: 'no-restricted-imports' }]);
-    const component = lintWithConfig('packages/ui/src/components/fixture.tsx', code);
+    const component = lintWithConfig('packages/ui/src/components/fixture/index.tsx', code);
     expect(component).toEqual([]);
   });
 
   it.each(allowedHostTypes)('allows native host types from %s', (source, name) => {
     const messages = lintWithConfig(
-      'src/frontend/components/fixture.tsx',
+      'src/frontend/components/fixture/index.tsx',
       `import type { ${name} } from '${source}'; export type { ${name} };`,
     );
     expect(messages).toEqual([]);

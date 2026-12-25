@@ -6,7 +6,7 @@ import {
   healthMetricNames,
   listHealthWorkouts,
 } from '@/backend/services/device';
-import { canUseDevicePermission, healthPermissionScope } from '@/shared/contracts';
+import { canUseDevicePermission, healthPermissionScope } from '@/shared/contracts/permissions';
 
 import type { RuntimeTool } from '../../runtime';
 import { createDeviceRuntimeTool, type DeviceToolDependencies } from './deviceRuntimeTool';

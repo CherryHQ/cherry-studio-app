@@ -10,6 +10,7 @@ import { createComposerValue } from '@/frontend/components/Composer/ComposerDraf
 import type { MessageListItem, MessageListProps } from '@/frontend/components/Message';
 import type { AgentApprovalView, AgentMessageView } from '@/shared/contracts/agent';
 
+import { ChatWorkspace as Workspace } from '..';
 import type {
   ChatSubscriptionModelChoice,
   ChatSubscriptionModelSource,
@@ -20,7 +21,6 @@ import {
   toAgentMessageListItem,
 } from '../../../runtime/agentMessageProjection';
 import type { PendingChatSend } from '../../../runtime/ChatProvider';
-import { ChatWorkspace as Workspace } from '../ChatWorkspace';
 
 jest.mock('@/frontend/appShell/sidebar', () => ({ useSidebarPresence: () => 'closed' }));
 jest.mock('@/frontend/data/hooks', () => ({
@@ -122,7 +122,7 @@ jest.mock('../components/MessageAnswerCards', () => ({
   MessageAnswerCards: () => null,
 }));
 
-jest.mock('../components/ExpandedAnswer', () => ({
+jest.mock('../components/ExpandedAnswerProvider', () => ({
   ExpandedAnswerProvider: ({ children }: { children: unknown }) => children,
 }));
 

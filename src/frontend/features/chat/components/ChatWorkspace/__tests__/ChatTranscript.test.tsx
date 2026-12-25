@@ -2,8 +2,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { messageListMemory, type MessageListItem } from '@/frontend/components/Message';
 
-import { ChatTranscript } from '../ChatTranscript';
 import type { ChatTurnNavigator } from '../chatTurns';
+import { ChatTranscript } from '../components/ChatTranscript';
 
 let mockHeaderHeight = 0;
 let mockSpeechPlaybackInset = 0;

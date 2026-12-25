@@ -9,7 +9,7 @@ before screens mount. Insights starts natively. Business code keeps its existing
 startup markers; the privacy switch still controls Sentry alone.
 
 Sentry's app-owned native module enforces its embedded enable flag and rejects debug binaries.
-[withReportingAutolinking.js](../../../../scripts/withReportingAutolinking.js) excludes disabled
+[withReportingAutolinking.js](../../../../plugins/withReportingAutolinking/index.js) excludes disabled
 Observe and Insights modules through Expo's iOS/Android autolinking options. This removes their
 native launch and background senders without dependency patches. Sentry build uploads follow
 its registry flag too.
@@ -181,7 +181,7 @@ these tags.
 Production Android builds enable R8. The Sentry Expo plugin also enables its Android Gradle plugin
 with mapping, JVM source-context, and native-symbol uploads. It keeps SDK auto-installation and
 tracing instrumentation disabled, preserving this module's native initialization and SDK versions.
-`withAndroidReleaseOptimization.js` selects the optimizing ProGuard defaults and includes local
+[`withAndroidReleaseOptimization`](../../../../plugins/withAndroidReleaseOptimization/index.js) selects the optimizing ProGuard defaults and includes local
 Expo modules in the JVM source bundle. Source filenames and line numbers are retained. Native
 event filters preserve debug images; JavaScript filters preserve source-map debug IDs, release,
 and dist. These identifiers associate each stack with the installed build's artifacts, including

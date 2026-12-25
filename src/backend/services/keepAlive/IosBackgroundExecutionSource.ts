@@ -11,7 +11,7 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import type { BackgroundExecutionStatus } from '@/shared/contracts/backgroundExecution';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
@@ -19,8 +19,8 @@ import {
   getSystemIntegration,
   type SystemIntegrationNativeModule,
 } from '../../../../modules/system-integration';
-import type { KeepAliveLease, KeepAliveSource, KeepAliveTask } from './KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from './KeepAliveInterruptionError';
+import type { KeepAliveLease, KeepAliveSource, KeepAliveTask } from './types';
 
 type Holder = {
   onInterrupt?: (reason: Error) => void | Promise<void>;

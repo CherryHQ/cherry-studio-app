@@ -1,4 +1,4 @@
-import { createMiniAppPackTool, MINI_APP_MEDIA_TYPE } from '../miniAppPackTool';
+import { createMiniAppPackTool, MINI_APP_MEDIA_TYPE } from '../miniApp/pack';
 
 jest.mock('expo-file-system', () => {
   const store = new Map<string, Uint8Array>();

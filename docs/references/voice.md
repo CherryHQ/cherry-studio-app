@@ -33,9 +33,9 @@ content, and stop while a reply streams. Dictation off or an unavailable system 
 the send action. An offline engine waiting for a model keeps an actionable voice entry that explains
 where to download it.
 
-[ChatInputSurface](../../src/frontend/features/chat/components/ChatInput/ChatInputSurface.tsx)
+[ChatInputSurface](../../src/frontend/features/chat/components/ChatInput/ChatInputSurface/index.tsx)
 keeps the editor mounted and opens a separate full-screen
-[dictation overlay](../../src/frontend/features/chat/voice/DictationVoiceOverlay.tsx).
+[dictation overlay](../../src/frontend/features/chat/voice/DictationVoiceOverlay/index.tsx).
 The overlay shows the draft transcript, elapsed time, cancel and finish controls. Finish is available
 only while listening. During transcription the timer stops and the finish action shows progress.
 Cancel discards the recording's contribution to the draft, including while a final result is
@@ -57,7 +57,7 @@ in-app navigation and when backgrounded or locked.
 
 ## Module Boundaries
 
-`Backend.voice` (`VoiceModule` in `src/shared/contracts/voice.ts`) is the only surface callers use.
+`Backend.voice` (`VoiceModule` in `src/shared/contracts/voice/index.ts`) is the only surface callers use.
 Callers start dictation, read text, transcribe managed audio files and observe activity; the runtime
 resolves live voice engines from preferences. File transcription has an independent engine preference,
 defaults to SenseVoice, and never falls back between engines. The cloud adapters resolve an explicit
@@ -116,7 +116,7 @@ the generated text through the existing file commit boundary.
   Missing cloud configuration reports `needs-service` and links to the DeepSeek model Provider's
   settings. Voice engine and voice selection stay in Settings → Voice. See
   [DeepSeek Services](./deepseek-services.md) for batch recognition and settled-answer boundaries.
-- `createVoice.ts` assembles the engines, model owner and background listener for the host. Adding a
+- [`voice/index.ts`](../../src/backend/services/voice/index.ts) assembles the engines, model owner and background listener for the host. Adding a
   future engine requires an adapter, a `VOICE_ENGINES` entry and registration here.
 
 The frontend uses `useBackendModule('voice')`. Chat owns the dictation and read-aloud hooks in

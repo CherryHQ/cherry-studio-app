@@ -26,7 +26,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { resolvedLanguage: 'en-US' } }),
 }));
-jest.mock('@/frontend/components/Selection/SelectionToolbar/SelectionToolbar', () => {
+jest.mock('@/frontend/components/Selection/SelectionToolbar', () => {
   const { Pressable: MockPressable } = jest.requireActual('react-native');
   return {
     SelectionToolbar: ({ actions }: { actions: { id: string; onPress: () => void }[] }) =>

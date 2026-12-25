@@ -1,18 +1,16 @@
 import { useMemo } from 'react';
 
-import type { CloudModelUse } from '@/shared/contracts/cloud';
 import type { PaintingModelListItem } from '@/shared/data/api/schemas/models';
 import { type UniqueModelId, UniqueModelIdSchema } from '@/shared/data/types/model';
+import type { ModelSelectionPurpose } from '@/shared/utils/modelPurpose';
 
 import { getModelPickerModelItem } from '../utils/modelPickerData';
-import type { ModelTypeFilter } from '../utils/modelTypeFilter';
 import { useModelAvailability } from './useModelAvailability';
 
 type UseSelectedModelItemOptions = {
   modelId: UniqueModelId | string | null | undefined;
-  modelType?: ModelTypeFilter;
+  purpose: ModelSelectionPurpose;
   enabled?: boolean;
-  cloudUse?: CloudModelUse;
 };
 
 /**
@@ -21,9 +19,8 @@ type UseSelectedModelItemOptions = {
  */
 export function useSelectedModelItem({
   modelId,
-  modelType = 'all',
+  purpose,
   enabled = true,
-  cloudUse = 'agent',
 }: UseSelectedModelItemOptions) {
   const requested = enabled && Boolean(modelId);
   const id = requested ? UniqueModelIdSchema.safeParse(modelId).data : undefined;
@@ -31,16 +28,15 @@ export function useSelectedModelItem({
     useModelAvailability({
       enabled: !!id,
       id,
-      modelType,
-      cloudUse,
+      purpose,
     });
   const hasResolved = requested && (!id || hasLoadedCatalog);
   const item = useMemo(
     () =>
       id
-        ? getModelPickerModelItem(id, { modelType, models: selectableModels, providers })
+        ? getModelPickerModelItem(id, { purpose, models: selectableModels, providers })
         : undefined,
-    [id, modelType, selectableModels, providers],
+    [id, purpose, selectableModels, providers],
   );
   return useMemo(() => {
     const snapshot = { error, hasResolved, isLoading, item };
