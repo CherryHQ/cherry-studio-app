@@ -1,11 +1,10 @@
 import ExpoModulesCore
 import Foundation
+import UIKit
 
 public final class WorkspaceRunnerModule: Module {
-  private let lock = NSLock()
-  private var active: (id: String, thread: Thread)?
-  private var cancelledBeforeStart: String?
-  private var disposed = false
+  private let worker = WorkspaceWorker()
+  private var memoryObserver: NSObjectProtocol?
 
   public func definition() -> ModuleDefinition {
     Name("WorkspaceRunner")
@@ -14,56 +13,122 @@ public final class WorkspaceRunnerModule: Module {
       WorkspaceSession()?.configuration
     }
     AsyncFunction("prepare") { (id: String, installation: [String: Any], promise: Promise) in
-      self.launch(id, "prepare", installation, nil, promise)
+      self.worker.launch(id, "prepare", installation, nil, promise)
     }
     AsyncFunction("probe") { (id: String, installation: [String: Any], promise: Promise) in
-      self.launch(id, "probe", installation, nil, promise)
+      self.worker.launch(id, "probe", installation, nil, promise)
     }
     AsyncFunction("execute") { (id: String, installation: [String: Any], operation: [String: Any], promise: Promise) in
-      self.launch(id, "execute", installation, operation, promise)
+      self.worker.launch(id, "execute", installation, operation, promise)
     }
-    Function("cancel") { (id: String) in
-      self.lock.lock()
-      defer { self.lock.unlock() }
-      if self.active?.id == id { self.active?.thread.cancel() }
-      else { self.cancelledBeforeStart = id }
+    Function("cancel") { (id: String) in self.worker.cancel(id) }
+    Function("releaseWorkspace") { self.worker.release() }
+    OnCreate {
+      self.memoryObserver = NotificationCenter.default.addObserver(
+        forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
+      ) { [weak self] _ in self?.worker.release() }
     }
     OnDestroy {
-      self.lock.lock()
-      self.disposed = true
-      self.active?.thread.cancel()
-      self.lock.unlock()
+      if let observer = self.memoryObserver { NotificationCenter.default.removeObserver(observer) }
+      self.worker.release(dispose: true)
+    }
+  }
+}
+
+// JavaScriptCore schedules Wasm completions on its originating thread. Sleep on a
+// condition between requests so idle sessions do not pump guest timers.
+private final class WorkspaceWorker: @unchecked Sendable {
+  private struct Request {
+    let id: String
+    let mode: String
+    let installation: WorkspaceSession.Fields
+    let operation: WorkspaceSession.Fields?
+    let promise: Promise
+  }
+
+  private let lock = NSCondition()
+  private var thread: Thread?
+  private var request: Request?
+  private var cancelledBeforeStart: String?
+  private var releaseWhenIdle = false
+  private var disposed = false
+
+  func cancel(_ id: String) {
+    lock.lock()
+    defer { lock.unlock() }
+    if request?.id == id { thread?.cancel() } else { cancelledBeforeStart = id }
+  }
+
+  func release(dispose: Bool = false) {
+    lock.lock()
+    defer { lock.unlock() }
+    if dispose {
+      disposed = true
+      thread?.cancel()
+    }
+    if thread != nil {
+      releaseWhenIdle = true
+      lock.signal()
     }
   }
 
-  // The backend serializes operations. A synchronous cancel may beat the Expo async dispatch.
-  private func launch(_ id: String, _ mode: String, _ installation: [String: Any],
-                      _ operation: [String: Any]?, _ promise: Promise) {
+  func launch(_ id: String, _ mode: String, _ installation: WorkspaceSession.Fields,
+              _ operation: WorkspaceSession.Fields?, _ promise: Promise) {
     lock.lock()
-    guard active == nil, !disposed, cancelledBeforeStart != id else {
+    guard request == nil, !disposed, cancelledBeforeStart != id else {
       lock.unlock()
       promise.reject("ERR_WORKSPACE_UNAVAILABLE", "Workspace operation unavailable")
       return
     }
     cancelledBeforeStart = nil
-    let thread = Thread {
-      let result = Result {
-        guard !Thread.current.isCancelled, let session = WorkspaceSession() else { throw WorkspaceError.unavailable }
-        return try session.run(mode, installation, operation)
-      }
-      self.lock.lock()
-      self.active = nil
-      self.lock.unlock()
-      switch result {
-      case .success(let value): promise.resolve(value)
-      case .failure: promise.reject("ERR_WORKSPACE_OPERATION", "Workspace operation failed")
-      }
+    request = Request(
+      id: id, mode: mode, installation: installation, operation: operation, promise: promise)
+    if thread == nil {
+      let worker = Thread { self.serve() }
+      worker.name = "WorkspaceRunner"
+      worker.qualityOfService = .userInitiated
+      worker.stackSize = 8 << 20
+      thread = worker
+      worker.start()
     }
-    thread.name = "WorkspaceRunner"
-    thread.qualityOfService = .userInitiated
-    thread.stackSize = 8 << 20
-    active = (id, thread)
-    thread.start()
+    lock.signal()
     lock.unlock()
+  }
+
+  private func serve() {
+    var session: WorkspaceSession?
+    while true {
+      lock.lock()
+      while request == nil && !releaseWhenIdle { lock.wait() }
+      guard let job = request else {
+        releaseWhenIdle = false
+        thread = nil
+        lock.unlock()
+        return
+      }
+      let discard = releaseWhenIdle
+      lock.unlock()
+
+      // A release may race the next dispatch. Never resume the previous realm then.
+      if discard { session = nil }
+      let result = autoreleasepool {
+        Result { () throws -> Any? in
+          if session == nil { session = WorkspaceSession() }
+          guard !Thread.current.isCancelled, let session else { throw WorkspaceError.unavailable }
+          return try session.run(job.mode, job.installation, job.operation)
+        }
+      }
+      lock.lock()
+      request = nil
+      let keep = !releaseWhenIdle && !Thread.current.isCancelled && session?.canResume == true
+      releaseWhenIdle = false
+      if !keep { thread = nil }
+      lock.unlock()
+      switch result {
+      case .success(let value): job.promise.resolve(value)
+      case .failure: job.promise.reject("ERR_WORKSPACE_OPERATION", "Workspace operation failed")
+      }
+      if !keep { return }
+    }
   }
 }

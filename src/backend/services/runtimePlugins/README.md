@@ -49,8 +49,11 @@ and verify opened object handles. Only trusted host code can hold the file bridg
 isolated from app paths and place all mutable project writes outside the installation.
 
 Each native call takes a fresh attempt ID. Cancellation must interrupt pending and running work on
-an independent path. Resolve or reject only once handles, workers and timers are released. A caller
-can then reclaim the candidate safely.
+an independent path. Close the call's handles and sockets before settling. A caller can then
+reclaim the candidate safely. For an approved offline command, a compatible native runner may
+keep one idle kernel after committing the journal. It must stop driving timers between jobs.
+The next call must reopen verified handles and match the original scope, project, installation
+and committed length. Failed or interrupted attempts always discard the running state.
 
 ## One project per workspace folder
 
