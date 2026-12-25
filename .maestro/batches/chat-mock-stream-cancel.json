@@ -1,0 +1,37 @@
+[
+  {
+    "command": "wait",
+    "input": { "kind": "selector", "selector": "id=\"chat-composer-input\"", "timeoutMs": 10000 }
+  },
+  {
+    "command": "press",
+    "input": {
+      "target": { "kind": "selector", "selector": "id=\"chat-composer-input\"" },
+      "settle": true
+    }
+  },
+  { "command": "type", "input": { "text": "[mock:delay=250] cancel batch check" } },
+  {
+    "command": "press",
+    "input": { "target": { "kind": "selector", "selector": "id=\"chat-composer-send\"" } }
+  },
+  {
+    "command": "wait",
+    "input": { "kind": "selector", "selector": "id=\"chat-composer-stop\"", "timeoutMs": 10000 }
+  },
+  {
+    "command": "press",
+    "input": {
+      "target": { "kind": "selector", "selector": "id=\"chat-composer-stop\"" },
+      "settle": true
+    }
+  },
+  {
+    "command": "wait",
+    "input": { "kind": "absent", "absent": "id=\"chat-composer-stop\"", "timeoutMs": 10000 }
+  },
+  {
+    "command": "wait",
+    "input": { "kind": "selector", "selector": "id=\"chat-message-stopped\"", "timeoutMs": 10000 }
+  }
+]

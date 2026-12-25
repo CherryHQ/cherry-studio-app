@@ -7,7 +7,7 @@ translates messages, and responds to agent tool/user-question sheets.
 ## User Entry
 
 - Default landing screen after onboarding (`testID:chat-background`, `testID:chat-composer`,
-  `testID:chat-composer-send`, `testID:chat-composer-stop`).
+  `testID:chat-composer-send`, `testID:chat-composer-stop`, `testID:chat-message-stopped`).
 - Composer tools menu (`testID:composer-menu`) opens `testID:chat-tools-sheet`, linking to:
   - Camera opens the system camera, then Crop (`testID:chat-camera-crop-sheet`) after a capture.
   - File workspace (`testID:chat-file-workspace`), Plugins (`testID:chat-composer-plugins` -> `testID:chat-plugin-sheet`),
@@ -25,13 +25,21 @@ translates messages, and responds to agent tool/user-question sheets.
 - Code-level streaming/state-machine regression suites:
   - `pnpm test:app -- src/frontend/features/chat/runtime/__tests__/AgentSessionChatClient.test.ts --runInBand`
   - `pnpm test:app -- src/frontend/features/chat/quotes/__tests__/useChatQuoteNavigation.test.tsx --runInBand`
-- Start development Metro with `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`. Follow the
-  [Maestro workflow](../../.maestro/README.md#run) with `.maestro/flows/chat-mock-stream.yaml`
-  on a disposable installation. It clears application data, declines the privacy dialog,
-  sends a prompt and checks the final offline echo and reply toolbar.
-- Intermediate text updates and mid-stream cancellation require separate observations. The
-  [offline provider](../../src/backend/ai/provider/devMockProviderFetch.ts) also supports
-  `[mock:reasoning]`, `[mock:tool]` and `[mock:error]` for separate scenarios.
+- Start development Metro with `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1` (add
+  `EXPO_PUBLIC_DEV_MOCK_STRICT=1` to block accidental real-provider calls including background title
+  naming). Follow the [Maestro workflow](../../.maestro/README.md#run):
+  - Cold first-run check on a disposable simulator: `.maestro/flows/chat-mock-stream.yaml`.
+  - Warm-reuse fast echo check (no `clearState`): `.maestro/flows/chat-mock-stream-warm.yaml`.
+  - Warm incremental streaming and mid-stream cancellation check:
+    `.maestro/flows/chat-mock-stream-cancel.yaml`.
+- Fast 4-target warm batches (including physical iOS devices) via
+  `pnpm verify:device run --engine agent-device`:
+  - `.maestro/batches/chat-mock-stream-warm.json`
+  - `.maestro/batches/chat-mock-stream-cancel.json`
+- The [offline provider](../../src/backend/ai/provider/devMockProviderFetch.ts) supports
+  `[mock:delay=<ms>]`, `[mock:slow]`, `[mock:disconnect]`, `[mock:reasoning]`, `[mock:tool]`, and
+  `[mock:error]` for deterministic streaming, cancellation, disconnect, reasoning, tool, and retry
+  verification.
 - Live provider check: `agent-device` session targeting a configured workspace device with a valid
   provider (never claim a live third-party provider works based on the offline mock flow).
 

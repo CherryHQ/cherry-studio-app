@@ -1,0 +1,29 @@
+appId: ${APP_ID}
+name: Warm offline dev-mock streaming cancellation
+---
+# Requires an already-prepared warm dev-mock session (no clearState).
+# Uses [mock:delay=250] to verify live incremental streaming and mid-stream stop.
+- extendedWaitUntil:
+    visible:
+      id: chat-composer
+    timeout: 15000
+- tapOn:
+    id: chat-composer
+- inputText: "[mock:delay=250] cancel check"
+- tapOn:
+    id: chat-composer-send
+- runFlow: _dismiss-ios-notification-prompt.yaml
+- extendedWaitUntil:
+    visible:
+      id: chat-composer-stop
+    timeout: 10000
+- tapOn:
+    id: chat-composer-stop
+- extendedWaitUntil:
+    notVisible:
+      id: chat-composer-stop
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: chat-message-stopped
+    timeout: 10000

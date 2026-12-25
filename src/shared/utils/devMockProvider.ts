@@ -15,3 +15,14 @@ export function isDevMockProviderEnabled(
   const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
   return isDev && env.EXPO_PUBLIC_DEV_MOCK_PROVIDER === '1';
 }
+
+/**
+ * Strictly development-only offline guard. When active alongside `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`,
+ * blocks any non-`dev-mock` model invocation (including background title naming) so offline test
+ * runs can never silently call a real provider.
+ */
+export function isDevMockStrictModeEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return isDevMockProviderEnabled(env) && env.EXPO_PUBLIC_DEV_MOCK_STRICT === '1';
+}

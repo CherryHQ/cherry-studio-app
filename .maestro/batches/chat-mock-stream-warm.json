@@ -1,0 +1,33 @@
+[
+  {
+    "command": "wait",
+    "input": { "kind": "selector", "selector": "id=\"chat-composer-input\"", "timeoutMs": 10000 }
+  },
+  {
+    "command": "press",
+    "input": {
+      "target": { "kind": "selector", "selector": "id=\"chat-composer-input\"" },
+      "settle": true
+    }
+  },
+  { "command": "type", "input": { "text": "hello fast batch" } },
+  {
+    "command": "press",
+    "input": {
+      "target": { "kind": "selector", "selector": "id=\"chat-composer-send\"" },
+      "settle": true
+    }
+  },
+  {
+    "command": "wait",
+    "input": { "kind": "text", "text": "[dev-mock] Echo: hello fast batch", "timeoutMs": 15000 }
+  },
+  {
+    "command": "wait",
+    "input": {
+      "kind": "selector",
+      "selector": "id=\"assistant-message-toolbar\"",
+      "timeoutMs": 10000
+    }
+  }
+]

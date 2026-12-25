@@ -10,12 +10,19 @@ builds, device creation/startup, tests, or model/tool calls. Follow authorizatio
 the task without asking again; this standard does not enable automatic acceptance after every edit.
 
 Use `pnpm verify:device` (`scripts/deviceVerify.ts`) for repeatable host orchestration instead of
-assembling ad-hoc shell commands: `doctor` inspects host tools and workspace ports, `evidence`
-initializes and summarizes redacted receipts under `.context/agent-self-testing/`, `run` drives
-explicit Maestro flows with `--dry-run` / `--json`, `cleanup` shuts down the current workspace
-session and can delete its temporary device after a successful close, and `check-map` validates
-feature map consistency. When supplying `run --evidence-dir`, initialize the receipt first. The CLI
-checks its target against the requested run and fills in any unassigned device fields.
+assembling ad-hoc shell commands: `doctor` inspects host tools, workspace ports, and platform/fingerprint
+dev-client caches (`--engine agent-device` skips the Maestro JVM probe; `--strict` exits non-zero on
+failures); `resolve-url` queries Expo SDK 58's read-only `/_expo/open` endpoint, verifies the
+workspace project root, and optionally prewarms the Metro bundle (`--prewarm`); `adb-reverse`
+manages scoped single-device Android port mappings without touching other connected devices;
+`evidence` initializes, records phase timings (`timing`), and summarizes redacted receipts under
+`.context/agent-self-testing/`; `run` drives explicit Maestro flows or `agent-device` batch files
+(`--engine maestro|agent-device`) with timeout guards, `--metro-port` auto-resolution,
+`--target-kind simulator|physical` safety enforcement, and `--dry-run` / `--json`; `cleanup` shuts
+down simulator sessions (or safely closes physical sessions without `--shutdown` or deletion); and
+`check-map` validates feature map consistency. When supplying `run --evidence-dir`, initialize the
+receipt first. The CLI checks its target against the requested run and fills in any unassigned
+device fields.
 
 ### Recording Maestro Results
 
@@ -451,3 +458,30 @@ between scenarios or code/test iterations while actively continuing the same aut
 
 Never delete the resident device. The repository `.conductor/settings.toml` repeats step 3 on
 workspace archive as a fallback; machine-local Conductor settings can override it.
+
+## Physical Test Devices And Warm-State Preservation
+
+Most verification should exercise realistic, preserved application state rather than wiping data on
+every run. Clearing data hides migration, persistence, and existing-state bugs and wastes setup
+time. Reserve `clearState` strictly for explicit first-run onboarding checks on disposable
+simulators; if a database conflict or migration/lock error appears, diagnose and repair the data or
+migration rather than wiping the database.
+
+Simulator authorization never grants physical-device access. When physical hardware is explicitly
+authorized for native, hardware, or release-smoke verification:
+
+1. **Explicit target & preserved state:** Pass `--target-kind physical --device <UDID|serial>`
+   explicitly (never auto-select the first connected device). `pnpm verify:device run` statically
+   rejects destructive data-wiping commands (`clearState`, `clearKeychain`, `uninstallApp` in
+   Maestro flows/subflows; `reinstall`, `uninstall`, `shutdown`, `settings` in `agent-device`
+   batches) so real user/test data stays intact.
+2. **Engine routing:** Local Maestro CLI does not support physical iOS USB targets—use
+   `pnpm verify:device run --engine agent-device --target-kind physical` (reusing cached signed
+   XCTest runner + LAN Metro).
+3. **Scoped Android port forwarding:** Never rely on Expo CLI's automatic Android open helper,
+   which maps `adb reverse` across every connected device. Use `pnpm verify:device resolve-url`
+   (read-only `/_expo/open`) paired with `pnpm verify:device adb-reverse --device <serial> --port <port>`
+   so only the authorized serial receives a single reversible port mapping.
+4. **Non-destructive cleanup:** `pnpm verify:device cleanup --target-kind physical` omits
+   `--shutdown`, rejects `--delete-temp-device`, leaves global phone settings untouched, and only
+   removes the explicit `--reverse-port` mapping created for that run.

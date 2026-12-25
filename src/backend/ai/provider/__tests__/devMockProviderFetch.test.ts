@@ -1,6 +1,9 @@
 import { ContextPrompts } from '@cherrystudio/ai-core';
 
-import { isDevMockProviderEnabled } from '@/shared/utils/devMockProvider';
+import {
+  isDevMockProviderEnabled,
+  isDevMockStrictModeEnabled,
+} from '@/shared/utils/devMockProvider';
 
 import { createDevMockFetch } from '../devMockProviderFetch';
 
@@ -25,6 +28,14 @@ describe('dev-mock provider', () => {
     expect(isDevMockProviderEnabled({})).toBe(false);
     expect(isDevMockProviderEnabled({ EXPO_PUBLIC_DEV_MOCK_PROVIDER: '0' })).toBe(false);
     expect(isDevMockProviderEnabled({ EXPO_PUBLIC_DEV_MOCK_PROVIDER: '1' })).toBe(true);
+    expect(isDevMockStrictModeEnabled({ EXPO_PUBLIC_DEV_MOCK_PROVIDER: '1' })).toBe(false);
+    expect(isDevMockStrictModeEnabled({ EXPO_PUBLIC_DEV_MOCK_STRICT: '1' })).toBe(false);
+    expect(
+      isDevMockStrictModeEnabled({
+        EXPO_PUBLIC_DEV_MOCK_PROVIDER: '1',
+        EXPO_PUBLIC_DEV_MOCK_STRICT: '1',
+      }),
+    ).toBe(true);
   });
 
   it('streams deterministic multi-chunk SSE echo replies', async () => {
@@ -170,5 +181,73 @@ describe('dev-mock provider', () => {
       .join('');
 
     expect(ContextPrompts.formatCompactSummary(content)).toBe('[dev-mock] Compacted summary');
+  });
+
+  it('streams chunks asynchronously on [mock:delay=N] and stops cleanly mid-stream when aborted', async () => {
+    jest.useFakeTimers();
+    try {
+      const mockFetch = createDevMockFetch();
+      const controller = new AbortController();
+      const response = await mockFetch('https://dev-mock.local/v1/chat/completions', {
+        method: 'POST',
+        signal: controller.signal,
+        body: JSON.stringify({
+          stream: true,
+          messages: [{ role: 'user', content: '[mock:delay=50] cancel mid stream check' }],
+        }),
+      });
+
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error('Expected response.body reader');
+      const decoder = new TextDecoder();
+
+      // First chunk (role delta) arrives immediately; second chunk arrives after 50ms.
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      expect(decoder.decode(first.value)).toContain('"role":"assistant"');
+
+      jest.advanceTimersByTime(50);
+      const second = await reader.read();
+      expect(second.done).toBe(false);
+      expect(decoder.decode(second.value)).toContain('[dev-mock] Echo:');
+
+      // Abort mid-stream: pending timers clear and the next read rejects with AbortError.
+      controller.abort();
+      await expect(reader.read()).rejects.toMatchObject({ name: 'AbortError' });
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('emits initial partial chunks and terminates with an error on [mock:disconnect]', async () => {
+    jest.useFakeTimers();
+    try {
+      const mockFetch = createDevMockFetch();
+      const response = await mockFetch('https://dev-mock.local/v1/chat/completions', {
+        method: 'POST',
+        body: JSON.stringify({
+          stream: true,
+          messages: [{ role: 'user', content: '[mock:disconnect] drop connection' }],
+        }),
+      });
+
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error('Expected response.body reader');
+      const decoder = new TextDecoder();
+
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      jest.advanceTimersByTime(20);
+      const second = await reader.read();
+      expect(second.done).toBe(false);
+      expect(decoder.decode(second.value)).toContain('[dev-mock] Echo:');
+
+      jest.advanceTimersByTime(20);
+      await expect(reader.read()).rejects.toThrow(/mid-stream disconnect/);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

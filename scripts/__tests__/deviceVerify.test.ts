@@ -5,13 +5,19 @@ import * as path from 'node:path';
 
 import {
   assertSafeDeviceTarget,
+  buildAgentDeviceBatchCommand,
   buildCleanupPlan,
   buildMaestroCommand,
   checkFeatureMap,
   initEvidenceRun,
+  inspectAgentDeviceBatchSafety,
+  inspectMaestroFlowSafety,
   isVersionAtLeast,
+  parseAdbReverseMappings,
+  planAdbReverse,
   redactSecrets,
   renderEvidenceMarkdown,
+  resolveMetroDevClientUrl,
   runCli,
 } from '../deviceVerify';
 
@@ -496,5 +502,274 @@ describe('deviceVerify CLI helpers', () => {
         'missing-maestro-testid',
       ]),
     );
+  });
+
+  it('preserves existing state on physical devices by rejecting destructive Maestro/batch actions and iOS Maestro', () => {
+    const root = makeTempDir();
+
+    // Recursive Maestro flow safety check catches nested subflow clearState.
+    const subflow = path.join(root, '_reset.yaml');
+    const parentFlow = path.join(root, 'parent.yaml');
+    const safeFlow = path.join(root, 'safe.yaml');
+    fs.writeFileSync(subflow, 'appId: test\n---\n- clearState\n');
+    fs.writeFileSync(parentFlow, 'appId: test\n---\n- runFlow: _reset.yaml\n');
+    fs.writeFileSync(safeFlow, 'appId: test\n---\n- tapOn:\n    id: chat-composer\n');
+
+    expect(inspectMaestroFlowSafety(parentFlow)).toMatchObject({
+      safe: false,
+      violations: [{ file: subflow, command: 'clearState' }],
+    });
+    expect(inspectMaestroFlowSafety(safeFlow).safe).toBe(true);
+
+    // Physical iOS refuses Maestro; physical Android refuses flows with clearState.
+    const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', CONDUCTOR_WORKSPACE_NAME: 'ws-phys' };
+    expect(() =>
+      runCli(
+        [
+          'run',
+          '--flow',
+          safeFlow,
+          '--platform',
+          'ios',
+          '--target-kind',
+          'physical',
+          '--device',
+          'IOS-TEST-1',
+          '--dev-client-url',
+          'exp+cherry-studio://?__expo_url=http%3A%2F%2F192.168.1.5%3A42000',
+        ],
+        env,
+      ),
+    ).toThrow(/does not officially support local iOS physical devices/);
+
+    expect(() =>
+      runCli(
+        [
+          'run',
+          '--flow',
+          parentFlow,
+          '--platform',
+          'android',
+          '--target-kind',
+          'physical',
+          '--device',
+          'ANDROID-TEST-1',
+          '--dev-client-url',
+          'exp+cherry-studio://?__expo_url=http%3A%2F%2F127.0.0.1%3A42000',
+        ],
+        env,
+      ),
+    ).toThrow(/Refusing unsafe Maestro flow/);
+
+    // Physical agent-device batch rejects destructive step commands.
+    const badBatch = path.join(root, 'bad-batch.json');
+    const safeBatch = path.join(root, 'safe-batch.json');
+    fs.writeFileSync(badBatch, JSON.stringify([{ command: 'reinstall', input: {} }]));
+    fs.writeFileSync(
+      safeBatch,
+      JSON.stringify([{ command: 'snapshot', input: { interactiveOnly: true } }]),
+    );
+    expect(inspectAgentDeviceBatchSafety(badBatch).safe).toBe(false);
+    expect(inspectAgentDeviceBatchSafety(safeBatch).safe).toBe(true);
+
+    const output = jest.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(
+        runCli(
+          [
+            'run',
+            '--engine',
+            'agent-device',
+            '--flow',
+            safeBatch,
+            '--platform',
+            'ios',
+            '--target-kind',
+            'physical',
+            '--device',
+            'IOS-TEST-1',
+            '--dry-run',
+            '--json',
+          ],
+          env,
+        ),
+      ).toBe(0);
+      expect(JSON.parse(output.mock.calls.at(-1)?.[0])).toMatchObject({
+        dryRun: true,
+        engine: 'agent-device',
+        targetKind: 'physical',
+        command: 'agent-device',
+      });
+    } finally {
+      output.mockRestore();
+    }
+  });
+
+  it('scopes physical cleanup and Android adb-reverse without shutdown or remove-all', () => {
+    expect(() =>
+      buildCleanupPlan({
+        platform: 'ios',
+        workspace: 'ws-phys',
+        stateDir: '/tmp/state',
+        deleteTempDevice: true,
+        targetKind: 'physical',
+      }),
+    ).toThrow(/physical device/);
+
+    const physicalSteps = buildCleanupPlan({
+      platform: 'android',
+      workspace: 'ws-phys',
+      stateDir: '/tmp/state',
+      deleteTempDevice: false,
+      targetKind: 'physical',
+      deviceId: 'PIXEL-1',
+      reversePort: 43210,
+    });
+    expect(physicalSteps).toHaveLength(2);
+    expect(physicalSteps[0].args).not.toContain('--shutdown');
+    expect(physicalSteps[1].command).toBe('adb');
+    expect(physicalSteps[1].args).toEqual(['-s', 'PIXEL-1', 'reverse', '--remove', 'tcp:43210']);
+
+    expect(parseAdbReverseMappings('UsbFfs tcp:43210 tcp:43210\n').get(43210)).toBe('tcp:43210');
+    expect(
+      planAdbReverse({
+        deviceId: 'PIXEL-1',
+        port: 43210,
+        existingOutput: 'UsbFfs tcp:43210 tcp:43210\n',
+      }).action,
+    ).toBe('reuse');
+    expect(() =>
+      planAdbReverse({
+        deviceId: 'PIXEL-1',
+        port: 43210,
+        existingOutput: 'UsbFfs tcp:43210 tcp:9999\n',
+      }),
+    ).toThrow(/Refusing to overwrite/);
+  });
+
+  it('resolves Metro dev-client URLs via Expo SDK /_expo/open and verifies workspace root', () => {
+    const root = makeTempDir();
+    jest
+      .mocked(spawnSync)
+      .mockReturnValueOnce({
+        ...success,
+        stdout: `HTTP/1.1 200 OK\r\nX-React-Native-Project-Root: ${root}\r\n\r\npackager-status:running`,
+      })
+      .mockReturnValueOnce({
+        ...success,
+        stdout: JSON.stringify({
+          url: 'exp+cherry-studio://?__expo_url=http%3A%2F%2F192.168.1.10%3A43210',
+          appId: 'com.cherryai.cherrystudio_app.dev',
+        }),
+      })
+      .mockReturnValueOnce({ ...success, stdout: '200' });
+
+    const resolved = resolveMetroDevClientUrl({
+      metroPort: 43210,
+      platform: 'android',
+      rootDir: root,
+      hostOverride: '127.0.0.1',
+      prewarm: true,
+    });
+    expect(resolved.appId).toBe('com.cherryai.cherrystudio_app.dev');
+    expect(resolved.devClientUrl).toContain('127.0.0.1%3A43210');
+    expect(resolved.devClientUrl).toContain('__expo_disable_onboarding=1');
+    expect(resolved.prewarmMs).toEqual(expect.any(Number));
+
+    // Rejects a Metro server serving a different workspace.
+    jest.mocked(spawnSync).mockReturnValueOnce({
+      ...success,
+      stdout:
+        'HTTP/1.1 200 OK\r\nX-React-Native-Project-Root: /other/workspace\r\n\r\npackager-status:running',
+    });
+    expect(() =>
+      resolveMetroDevClientUrl({ metroPort: 43210, platform: 'ios', rootDir: root }),
+    ).toThrow(/not current workspace/);
+  });
+
+  it('skips Maestro probe in agent-device doctor mode, supports --strict, and records timings', () => {
+    const root = makeTempDir();
+    const cacheDir = path.join(root, '.local', 'dev-clients');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, 'ios-abc123.tar.gz'), '');
+
+    jest.mocked(spawnSync).mockReturnValue({ ...success, stdout: '0.21.36' });
+    const output = jest.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const env: NodeJS.ProcessEnv = {
+        NODE_ENV: 'test',
+        CONDUCTOR_ROOT_PATH: root,
+        CONDUCTOR_PORT: '43210',
+      };
+      expect(
+        runCli(
+          [
+            'doctor',
+            '--platform',
+            'ios',
+            '--engine',
+            'agent-device',
+            '--fingerprint',
+            'abc123',
+            '--strict',
+            '--json',
+          ],
+          env,
+        ),
+      ).toBe(0);
+      const report = JSON.parse(output.mock.calls.at(-1)?.[0]);
+      expect(report.ok).toBe(true);
+      expect(report.checks.some((c: { name: string }) => c.name === 'maestro')).toBe(false);
+
+      // Fingerprint miss fails under --strict.
+      expect(
+        runCli(
+          [
+            'doctor',
+            '--platform',
+            'ios',
+            '--engine',
+            'agent-device',
+            '--fingerprint',
+            'differenthash',
+            '--strict',
+            '--json',
+          ],
+          env,
+        ),
+      ).toBe(1);
+    } finally {
+      output.mockRestore();
+    }
+
+    // Builds unified agent-device batch command and records phase timings + timeout blockers.
+    const batchCmd = buildAgentDeviceBatchCommand({
+      stepsFilePath: '/tmp/steps.json',
+      platform: 'ios',
+      deviceId: 'UDID-9',
+      workspace: 'ws-1',
+      stateDir: '/tmp/state',
+    });
+    expect(batchCmd.command).toBe('agent-device');
+    expect(batchCmd.args).toEqual(
+      expect.arrayContaining(['batch', '--steps-file', '/tmp/steps.json', '--udid', 'UDID-9']),
+    );
+
+    const run = initEvidenceRun({
+      rootDir: root,
+      scenario: 'Timed Run',
+      platform: 'ios',
+      targetKind: 'simulator',
+      baseline: 'configured',
+      workspace: 'ws-1',
+      device: 'UDID-9',
+      metroPort: 43210,
+      runId: 'timed',
+    });
+    expect(
+      runCli(['evidence', 'timing', '--dir', run.dir, '--phase', 'prepareMs', '--ms', '850']),
+    ).toBe(0);
+    const updated = JSON.parse(fs.readFileSync(run.receiptPath, 'utf8'));
+    expect(updated.durationsMs.prepareMs).toBe(850);
   });
 });

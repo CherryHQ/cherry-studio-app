@@ -1,0 +1,31 @@
+appId: ${APP_ID}
+name: Warm appearance selection persists after full restart
+---
+# Requires an already-prepared warm session (no clearState).
+# Preserves the full process restart invariant for SQLite/MMKV persistence verification.
+- extendedWaitUntil:
+    visible:
+      id: chat-composer
+    timeout: 15000
+- runFlow: _open-appearance-settings.yaml
+- extendedWaitUntil:
+    visible:
+      id: theme-preview-dark
+    timeout: 10000
+- tapOn:
+    id: theme-preview-dark
+- runFlow: _assert-dark-theme.yaml
+- stopApp
+- openLink:
+    link: ${DEV_CLIENT_URL}
+- runFlow:
+    when:
+      visible: "Open|打开"
+    commands:
+      - tapOn: "Open|打开"
+- extendedWaitUntil:
+    visible:
+      id: chat-composer
+    timeout: 30000
+- runFlow: _open-appearance-settings.yaml
+- runFlow: _assert-dark-theme.yaml
