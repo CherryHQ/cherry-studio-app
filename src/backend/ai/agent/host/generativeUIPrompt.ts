@@ -1,5 +1,5 @@
 import { cardDefinitions, cardExamples } from '@/shared/data/types/generativeUI';
-import { catalog } from '@/shared/utils/interactive/validation';
+import { catalog } from '@/shared/utils/interactive';
 
 // Use the official positional signatures where a binding, nested option or
 // action is easy to misread. Keep the remaining presentation catalog compact.

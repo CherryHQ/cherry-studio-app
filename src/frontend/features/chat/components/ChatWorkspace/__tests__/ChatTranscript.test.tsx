@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ChatTranscript } from '../ChatTranscript';
 import type { ChatTurnNavigator } from '../chatTurns';
+import { ChatTranscript } from '../components/ChatTranscript';
 
 let mockHeaderHeight = 0;
 let mockSpeechPlaybackInset = 0;

@@ -1,6 +1,6 @@
-import type { PreferenceService } from '@/backend/data/PreferenceService';
-import type { ModelService } from '@/backend/data/services/ModelService';
-import type { ProviderService } from '@/backend/data/services/ProviderService';
+import type { PreferenceService } from '@/backend/data/preference';
+import type { ModelService } from '@/backend/data/services/model';
+import type { ProviderService } from '@/backend/data/services/provider';
 import type { AgentInputPart, AgentMessagePart, AgentSessionView } from '@/shared/contracts/agent';
 import {
   CLOUD_AUTO_MODEL_ID,
@@ -11,6 +11,7 @@ import {
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { isUniqueModelId, parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
+import { cloudUseForModel } from '@/shared/utils/modelPurpose';
 
 import type { RuntimeTextGenerator, RuntimeUsageReport } from '../runtime';
 import type { AgentSessionStore } from '../sessionStore/AgentSessionStore';
@@ -232,7 +233,7 @@ export class AgentSessionNaming {
         isCloudModelDefinitelyUnavailable(
           this.dependencies.getCloudState(),
           modelId,
-          modelId === CLOUD_AUTO_MODEL_ID ? 'agent' : 'general',
+          cloudUseForModel('naming', modelId),
         )
       )
         continue;

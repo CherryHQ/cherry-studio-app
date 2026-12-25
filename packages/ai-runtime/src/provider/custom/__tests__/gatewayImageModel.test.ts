@@ -2,7 +2,7 @@ import type { ImageModelV3CallOptions, LanguageModelV3 } from '@ai-sdk/provider'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { splitParamValues } from '../../../utils/imageOptions';
-import { buildVendorProviderOptions } from '../wire/buildImageRequest';
+import { buildVendorProviderOptions } from '../wire';
 import { DEFAULT_DIFFUSION_REGISTRATION } from '../wire/wireProfile';
 
 const baseImageModel = vi.fn();
@@ -17,11 +17,8 @@ vi.mock('@ai-sdk/gateway', () => ({
   })),
 }));
 
-import {
-  createGatewayGeminiImageModel,
-  isGatewayGeminiImageModel,
-} from '../gateway/gatewayImageModel';
-import { createGatewayWithImageModel } from '../gateway/gatewayProvider';
+import { createGatewayWithImageModel } from '../gateway';
+import { createGatewayGeminiImageModel, isGatewayGeminiImageModel } from '../gateway/imageModel';
 
 const callOptions = (overrides: Partial<ImageModelV3CallOptions> = {}): ImageModelV3CallOptions =>
   ({

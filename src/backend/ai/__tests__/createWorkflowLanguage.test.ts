@@ -1,4 +1,4 @@
-import type { RecordAiInvocationInput } from '@/backend/data/services/AiUsageRecordService';
+import type { RecordAiInvocationInput } from '@/backend/data/services/aiUsageRecord';
 
 import type { RuntimeTextGenerator, RuntimeUsageReport } from '../agent/runtime';
 import { createWorkflowLanguage } from '../createWorkflowLanguage';

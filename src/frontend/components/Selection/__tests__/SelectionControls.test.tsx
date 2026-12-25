@@ -37,7 +37,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('../SelectionToolbar/SelectionToolbar', () => {
+jest.mock('../SelectionToolbar', () => {
   const { Pressable: MockPressable } = jest.requireActual('react-native');
 
   return {

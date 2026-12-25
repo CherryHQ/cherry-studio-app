@@ -1,4 +1,4 @@
-import { JobHandlerRegistry } from '../JobHandlerRegistry';
+import { JobHandlerRegistry } from '../registry';
 
 describe('JobHandlerRegistry', () => {
   it('assembles a deeply frozen production registry', () => {

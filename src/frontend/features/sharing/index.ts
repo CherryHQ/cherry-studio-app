@@ -1,1 +1,0 @@
-export { ShareScreen } from './ShareScreen';

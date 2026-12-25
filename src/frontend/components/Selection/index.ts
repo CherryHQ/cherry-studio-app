@@ -9,4 +9,4 @@ export {
   useSelectionActions,
   useSelectionState,
 } from './SelectionProvider';
-export { SelectionToolbar } from './SelectionToolbar/SelectionToolbar';
+export { SelectionToolbar } from './SelectionToolbar';

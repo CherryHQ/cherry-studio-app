@@ -9,7 +9,7 @@ import {
   PARSED_REGISTRY_CACHE_VERSION,
   REGISTRY_DESKTOP_COMPATIBILITY_VERSION,
   type RemoteRegistryFileName,
-} from '@/backend/data/services/MobileRegistryLoader';
+} from '@/backend/data/services/mobileRegistryLoader';
 
 const logger = loggerService.withContext('ProviderRegistrySnapshot');
 const SnapshotSchema = z.object({

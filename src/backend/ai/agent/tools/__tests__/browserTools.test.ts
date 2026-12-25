@@ -1,0 +1,247 @@
+import { createBrowserTools } from '../browser';
+
+const browser = {
+  isAvailable: () => true,
+  open: jest.fn(),
+  use: jest.fn(),
+  capture: jest.fn(),
+  activity: () => null,
+};
+const call = { turnId: 'turn', toolCallId: 'call', signal: new AbortController().signal };
+test('keeps screenshots opt-in and restricts the tool to image models', async () => {
+  expect(createBrowserTools(browser, 'chat', false).map((t) => t.providerName)).toEqual([
+    'browser_open',
+    'browser_use',
+  ]);
+  const [open, use, capture] = createBrowserTools(browser, 'chat', true);
+  expect([open.approval, use.approval, capture.approval]).toEqual(['ask', 'auto', 'ask']);
+  expect([open, capture].every((t) => t.autoApprovalEligible === false)).toBe(true);
+  browser.capture.mockResolvedValueOnce('pixels');
+  const result = await capture.execute({ ...call, input: { purpose: 'Check layout' } });
+  expect(result.modelImages).toEqual([{ data: 'pixels', mediaType: 'image/jpeg' }]);
+  expect(result.value).toEqual({ status: 'captured', site: '' });
+});
+test('opening a page offers the next authorized command without leaking page data into instructions', async () => {
+  const [open, use, capture] = createBrowserTools(browser, 'chat', true);
+  expect([open.deferred, use.deferred, capture.deferred]).toEqual([false, true, true]);
+  browser.open.mockResolvedValueOnce({ kind: 'page', text: 'Untrusted content', title: 'Example' });
+  const result = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect' },
+  });
+  expect(result.addTools).toEqual(['browser_use']);
+  expect(result.instructions?.text).not.toContain('Untrusted content');
+  expect(result.instructions?.text).toContain('browser_use');
+  browser.open.mockRejectedValueOnce(new Error('Stopped'));
+  const failed = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect' },
+  });
+  expect(failed.addTools).toBeUndefined();
+  expect(failed.instructions).toBeUndefined();
+});
+
+test.each([
+  [undefined, undefined, []],
+  ['down', undefined, ['scroll']],
+  [undefined, 'handover', ['handover']],
+  ['up', 'handover', ['scroll', 'handover']],
+] as const)(
+  'resolves viewport %s and control %s independently on an approved open',
+  async (scroll, next, actions) => {
+    const page = { kind: 'page', text: 'Public', title: 'Example' };
+    const use = jest.fn().mockResolvedValue(page);
+    const [open] = createBrowserTools(
+      { ...browser, open: jest.fn().mockResolvedValue(page), use },
+      'chat',
+      false,
+    );
+    await open.execute({
+      ...call,
+      input: {
+        url: 'https://example.org',
+        purpose: 'Inspect',
+        ...(scroll ? { scroll } : {}),
+        ...(next ? { next } : {}),
+      },
+    });
+    expect(use.mock.calls.map(([, command]) => command.action)).toEqual(actions);
+  },
+);
+
+test('an open that already returned from user control keeps extra commands discoverable', async () => {
+  const page = { kind: 'page', text: 'Before', elements: [] };
+  const [open] = createBrowserTools(
+    {
+      ...browser,
+      open: jest.fn().mockResolvedValue(page),
+      use: jest.fn().mockResolvedValue({ ...page, text: 'After', handover: 'completed' }),
+    },
+    'chat',
+    false,
+  );
+  const result = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect', next: 'handover' },
+  });
+  expect(result.addTools).toBeUndefined();
+  expect(result.instructions?.text).toContain('browser_use');
+  expect(result.instructions?.text).toContain('tool_search');
+  expect(result.modelValue).toMatchObject({ control: 'agent', text: 'After' });
+});
+
+test('sign-in resumes with live tools and fresh evidence, without replaying the opening plan', async () => {
+  const use = jest.fn();
+  const [open] = createBrowserTools(
+    {
+      ...browser,
+      open: jest.fn().mockResolvedValue({
+        kind: 'page',
+        text: 'Current contents',
+        handover: 'login',
+        elements: [],
+      }),
+      use,
+    },
+    'chat',
+    false,
+  );
+  expect(open.inputSchema).toHaveProperty('properties.url');
+  expect(open.inputSchema).not.toHaveProperty('properties.remember');
+  const result = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Read', scroll: 'down' },
+  });
+  expect(use).not.toHaveBeenCalled();
+  expect(result.addTools).toEqual(['browser_use']);
+  expect(result.instructions?.text).toContain('Continue remaining actions');
+  expect(result.instructions?.text).not.toContain('Current contents');
+  expect(result.modelValue).toMatchObject({ control: 'agent', text: 'Current contents' });
+  expect(result.value).not.toHaveProperty('text');
+});
+
+test('a manual interstitial cancels all preplanned viewport changes', async () => {
+  const use = jest.fn();
+  const [open] = createBrowserTools(
+    {
+      ...browser,
+      open: jest.fn().mockResolvedValue({ kind: 'page', handover: 'completed', elements: [] }),
+      use,
+    },
+    'chat',
+    false,
+  );
+  const result = await open.execute({
+    ...call,
+    input: {
+      url: 'https://example.org',
+      purpose: 'Inspect',
+      scroll: 'down',
+      next: 'handover',
+    },
+  });
+  expect(use).not.toHaveBeenCalled();
+  expect(result.modelValue).toMatchObject({ handover: 'completed', control: 'agent' });
+  expect(result.addTools).toBeUndefined();
+  expect(result.instructions?.text).toContain('load via tool_search');
+});
+
+test('separates chat receipt from page content and binds operations to the active turn', async () => {
+  const [, use] = createBrowserTools(browser, 'chat', true);
+  const page = {
+    kind: 'page',
+    text: 'Document',
+    title: 'Test',
+    revision: 'r1',
+    elements: [],
+    tabs: 1,
+    tab: 1,
+  };
+  browser.use.mockResolvedValueOnce(page);
+  const result = await use.execute({ ...call, input: { command: { action: 'read' } } });
+  expect(browser.use).toHaveBeenCalledWith(
+    { sessionId: 'chat', turnId: 'turn', signal: call.signal },
+    { action: 'read' },
+  );
+  expect(result.value).not.toHaveProperty('text');
+  expect(result.modelValue).toEqual(page);
+  await use.execute({
+    ...call,
+    input: { command: { action: 'evaluate', script: 'document.cookie' } },
+  });
+  expect(browser.use).toHaveBeenCalledTimes(1);
+});
+
+test('returns fresh page refs in the same model step without replaying a mutation', async () => {
+  const usePage = jest.fn().mockResolvedValueOnce({ kind: 'changed' }).mockResolvedValueOnce({
+    kind: 'page',
+    revision: 'after',
+    tab: 1,
+    tabs: 1,
+    elements: [],
+    text: 'Next',
+    title: 'Next',
+  });
+  const [, use] = createBrowserTools({ ...browser, use: usePage }, 'chat', false);
+  const result = await use.execute({
+    ...call,
+    input: { command: { action: 'scroll', direction: 'down' } },
+  });
+  expect(result.modelValue).toMatchObject({ kind: 'page', revision: 'after' });
+  expect(usePage.mock.calls.map(([, command]) => command.action)).toEqual(['scroll', 'read']);
+});
+test('never repeats a click if the page disappears before the next read', async () => {
+  const usePage = jest
+    .fn()
+    .mockResolvedValueOnce({ kind: 'changed' })
+    .mockRejectedValueOnce(new Error('Page replaced'));
+  const [, use] = createBrowserTools({ ...browser, use: usePage }, 'chat', false);
+  const result = await use.execute({
+    ...call,
+    input: { command: { action: 'click', revision: 'r1', ref: 0 } },
+  });
+  expect(result.value).toMatchObject({ status: 'error' });
+  expect(usePage.mock.calls.map(([, command]) => command.action)).toEqual(['click', 'read']);
+});
+
+test('an action and requested handover return only the new viewport in one call', async () => {
+  const page = { kind: 'page', text: 'Before', title: 'Example', tab: 1, tabs: 1 };
+  const use = jest
+    .fn()
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({
+      ...page,
+      text: 'After',
+      handover: 'completed',
+      elements: [{ ref: 3, role: 'a', label: 'Source', href: 'https://example.org/article' }],
+    });
+  const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
+  const result = await tool.execute({
+    ...call,
+    input: { command: { action: 'scroll', direction: 'down' }, next: 'handover' },
+  });
+  expect(use.mock.calls.map(([, command]) => command.action)).toEqual(['scroll', 'handover']);
+  expect(result.instructions?.text).toContain('Control returned');
+  expect(result.modelValue).toMatchObject({
+    text: 'After',
+    handover: 'completed',
+    event: expect.stringContaining('returned control'),
+    control: 'agent',
+    elements: [[3, 'a', 'Source', 'https://example.org/article']],
+  });
+  expect(result.value).not.toHaveProperty('text');
+});
+
+test.each([{ kind: 'stale' }, { kind: 'page', handover: 'completed', elements: [] }])(
+  'never requests a second handover after %j',
+  async (outcome) => {
+    const use = jest.fn().mockResolvedValueOnce(outcome);
+    const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
+    const result = await tool.execute({
+      ...call,
+      input: { command: { action: 'read' }, next: 'handover' },
+    });
+    expect(use).toHaveBeenCalledTimes(1);
+    expect(result.modelValue).toMatchObject(outcome);
+  },
+);

@@ -1,14 +1,14 @@
 import type { Api, AssistantMessageEvent, Model, SimpleStreamOptions } from '@earendil-works/pi-ai';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 
-import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
-import type { CloudAccount } from '@/shared/contracts/cloud';
-import { classifyAutoFallbackError } from '@/shared/contracts/cloudAutoErrorClassifier';
 import {
   type AutoModelAttempt,
   type AutoModelTurnPlan,
   getExhaustedQuotaPoolModelIds,
-} from '@/shared/contracts/cloudAutoRouter';
+} from '@/backend/ai/agent/autoModel';
+import { classifyAutoFallbackError } from '@/backend/utils/autoModelError';
+import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
+import type { CloudAccount } from '@/shared/contracts/cloud';
 
 import type { RuntimeUsageReport } from '../types';
 import type { PiModelResolution } from './piModelTypes';

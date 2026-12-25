@@ -1,9 +1,9 @@
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Section, type SectionItemPressProps } from '..';
 import { haptics } from '../../../haptics';
 import { LockedAppearanceProvider, LockedGroup } from '../../locked';
-import { Section, type SectionItemPressProps } from '../section';
 
 jest.mock('../../../haptics', () => ({
   haptics: { selection: jest.fn() },
@@ -47,7 +47,7 @@ jest.mock('../../info-popover', () => {
   };
 });
 
-jest.mock('../../switch/switch-control/switch-control', () => {
+jest.mock('../../switch/switch-control', () => {
   const React = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
 

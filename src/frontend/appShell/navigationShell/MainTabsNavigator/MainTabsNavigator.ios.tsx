@@ -5,7 +5,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { getNavStackRoute, resolveDockTabs } from '../dockTabs';
 import { mainTabsRouterOverride } from '../mainTabsRouter';
-import { MAIN_TAB_ROUTES } from '../navRouteManifest';
+import { MAIN_TAB_ROUTES } from '../manifest';
 import {
   useHasLocalEdgeBack,
   useNavigationShellActions,

@@ -8,15 +8,20 @@ history, message rows and parts, viewport following, and scroll restoration.
 
 - `Message/agentParts` projects persisted Agent parts and their source IDs into the same
   display slots for chat, citations and export.
-- `Message/interactive` validates inline answers. The shared `cardComponents` schemas declare
-  positional parameters and text projections. They drive the model signatures, validator
-  and typed native renderer map. The conversation host owns files, citations and actions.
-- `Message/interactive/text` reads answer blocks for copy, quote and export. It uses the
-  same session, message, answer slot, block and source as the renderer. The memory cache
-  retains edits and merged revisions for up to 64 blocks across remounts. Eviction or
-  restart discards edits. The original message supplies defaults and stays unchanged.
-  Copy and export never execute tools or include private text drafts.
-
+- `Message/interactive` binds input state and formats measurements. The shared
+  `@/shared/utils/interactive` entry validates card programs and merges edits against the
+  same component catalog used by the prompt and renderer. A successful incremental reply
+  keeps the original text and stores the validated definition in message metadata. Older
+  replies can recover their definition from the saved parent chain.
+- `@/frontend/data/cardDrafts` stores structured changes for confirmed local cards under
+  the active profile. Each draft belongs to a session, message, part and block, and is
+  checked against the definition digest. A new version inherits compatible fields once.
+  Reset clears only that version. Text stays in memory unless the user explicitly saves
+  an encrypted snapshot on this device.
+- `Message/interactive/text` projects the same card for folded previews, copy, quote and
+  export. Previews, copy and quote can reflect local choices. Continuing an edit quotes
+  the validated program. Sharing and export use the confirmed defaults. These projections
+  never run tools or read protected text snapshots.
 - `MessageList` renders a virtualized history from `MessageListItem` values and delegates
   every row to the feature-owned `renderMessage` function.
 - `useMessageListDisclosureToggle` leaves live-edge following before a reader changes inline
@@ -431,7 +436,7 @@ device acceptance; mocked gesture callbacks cannot establish their timing or nat
 
 ## Organization
 
-- `MessageList.tsx` supplies typed rows, the shared cache adapter, content providers and identity
+- [`MessageList/index.tsx`](./MessageList/index.tsx) supplies typed rows, the shared cache adapter, content providers and identity
   rules to `TranscriptList`. The application chooses the row key, checks revisions and isolates
   render failures. CherryUI measures the viewport, restores a message ID and offset, coordinates
   keyboard and drag interaction, and keeps live content in view while following.

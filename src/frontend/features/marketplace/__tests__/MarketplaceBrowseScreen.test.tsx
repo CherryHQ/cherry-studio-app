@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { MarketplaceBrowseScreen } from '../MarketplaceBrowseScreen';
+import { MarketplaceBrowseScreen } from '../browse';
 
 const mockFetchNextPage = jest.fn();
 const mockUseSkillDiscovery = jest.fn();

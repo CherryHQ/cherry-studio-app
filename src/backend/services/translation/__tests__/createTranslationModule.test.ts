@@ -7,7 +7,7 @@ import {
 } from '@/shared/contracts/cloud';
 import { TranslationError } from '@/shared/contracts/translation';
 
-import { createTranslationModule } from '../createTranslationModule';
+import { createTranslationModule } from '..';
 
 function setup(
   translationModel: string | null = 'provider::translator',

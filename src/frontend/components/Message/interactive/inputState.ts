@@ -1,6 +1,7 @@
 import { cacheService, type CacheService } from '@/frontend/data/CacheService';
 import { openCardDraft, trackCardWrite, type CardIdentity } from '@/frontend/data/cardDrafts';
-import type { Field, FieldValue } from '@/shared/utils/interactive/program';
+import { createDebouncedAction } from '@/frontend/utils/scheduling';
+import type { Field, FieldValue } from '@/shared/utils/interactive';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 type Cache = Pick<CacheService, 'get' | 'set' | 'delete'>;
@@ -96,11 +97,11 @@ export function inputState(
     ? { sessionId: identity.sessionId, messageId: identity.messageId, partId: identity.partId }
     : undefined;
   let textChanged: (() => void) | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const sliderWrite = createDebouncedAction(flush, 180);
   let notify: ((ok: boolean) => void) | undefined;
   let untrack: (() => void) | undefined;
   function unschedule() {
-    clearTimeout(timer);
+    sliderWrite.cancel();
     untrack?.();
     untrack = undefined;
   }
@@ -141,9 +142,8 @@ export function inputState(
       last = state;
       if (immediate) flush();
       else if (pending.size) {
-        clearTimeout(timer);
         if (identity && !untrack) untrack = trackCardWrite({ identity, cache, flush, cancel });
-        timer = setTimeout(flush, 180);
+        sliderWrite.schedule();
       }
     }
   }

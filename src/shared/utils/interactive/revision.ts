@@ -32,7 +32,7 @@ export function sameCard(a: CardTarget, b: CardTarget) {
   return a.partId === b.partId && a.blockKey === b.blockKey && a.digest === b.digest;
 }
 
-export function compatibleField(before: Field, after: Field) {
+function compatibleField(before: Field, after: Field) {
   return (
     before.key === after.key &&
     before.control === after.control &&

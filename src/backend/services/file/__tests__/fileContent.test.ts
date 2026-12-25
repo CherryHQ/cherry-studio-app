@@ -1,20 +1,20 @@
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { MAX_IMAGE_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
 
-import * as aiContentMetadata from '../aiContentMetadata';
-import { fileContent } from '../fileContent';
-import { createInternalEntryWithPreview } from '../filePreviewStorage';
-import { readFileUriBytes, resolveFileEntry } from '../fileStorage';
+import { fileContent } from '..';
 import {
   cropImportedImage,
   discardNormalizedImage,
   normalizeImportedImage,
-} from '../importedImageNormalization';
+} from '../importFile/normalization';
+import * as aiContentMetadata from '../metadata';
+import { createInternalEntryWithPreview } from '../preview';
+import { readFileUriBytes, resolveFileEntry } from '../storage';
 
 const mockHashLocalFile = jest.fn();
-jest.mock('../fileHash', () => ({
-  ...jest.requireActual('../fileHash'),
+jest.mock('../hash', () => ({
+  ...jest.requireActual('../hash'),
   hashLocalFile: (...args: unknown[]) => mockHashLocalFile(...args),
 }));
 
@@ -28,15 +28,15 @@ jest.mock('expo-file-system', () => ({
     },
   })),
 }));
-jest.mock('@/backend/data/services/FileEntryService', () => ({ fileEntryService: {} }));
-jest.mock('../documentText', () => ({
+jest.mock('@/backend/data/services/fileEntry', () => ({ fileEntryService: {} }));
+jest.mock('../readers/document', () => ({
   DocumentTextError: class extends Error {},
   readDocumentUriText: jest.fn(),
 }));
-jest.mock('../fileStorage', () => ({ resolveFileEntry: jest.fn(), readFileUriBytes: jest.fn() }));
-jest.mock('../filePreviewStorage', () => ({ createInternalEntryWithPreview: jest.fn() }));
-jest.mock('../importedImageNormalization', () => ({
-  ...jest.requireActual('../importedImageNormalization'),
+jest.mock('../storage', () => ({ resolveFileEntry: jest.fn(), readFileUriBytes: jest.fn() }));
+jest.mock('../preview', () => ({ createInternalEntryWithPreview: jest.fn() }));
+jest.mock('../importFile/normalization', () => ({
+  ...jest.requireActual('../importFile/normalization'),
   cropImportedImage: jest.fn(),
   discardNormalizedImage: jest.fn(),
   normalizeImportedImage: jest.fn(),

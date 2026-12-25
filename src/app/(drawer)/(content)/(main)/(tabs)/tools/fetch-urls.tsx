@@ -1,1 +1,1 @@
-export { FetchUrlsToolScreen as default } from '@/frontend/features/plugin/builtinTool';
+export { FetchUrlsToolScreen as default } from '@/frontend/features/plugin/toolSettings';

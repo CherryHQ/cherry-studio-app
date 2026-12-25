@@ -18,7 +18,7 @@ authoring tools. Each running document can only use the grants held by its insta
   - `bridgeProtocol.ts`: Frozen `window.cherry` injection script (`app`, `ai`, `storage`, `db`, `voice`, `media`, `host`, `file`,
     `network`, `clipboard`, `notification`, `on`), package-relative `fetch('./...')` bridge shim,
     reload generation guards, and runtime error forwarding.
-- **Backend workflow** (`src/backend/services/miniApp/`):
+- **Backend workflow** (`src/backend/services/miniApps/`):
   - `miniAppArchive.ts`: Reuses shared `zipReader`, `zipWriter`, `sha256`, and
     `isStaticDownloadedSvg` to enforce Desktop archive limits, single wrapper-folder descent, icon
     SHA-256 verification, and static SVG icon safety (`xmlns="http://www.w3.org/2000/svg"`, no
@@ -36,7 +36,7 @@ authoring tools. Each running document can only use the grants held by its insta
     MCP/built-in plugins) while stripping
     internal endpoint URLs/connection keys and redacting secrets from returned errors and values so
     API keys and credentials never reach MiniApp JS.
-  - `createMiniAppModule.ts`: Exposed as `Backend.miniApps` via `createBackend.ts`.
+  - `createMiniAppModule.ts`: Exposed as `Backend.miniApps` via `workflows/index.ts`.
 - **Bottom-Bar Pinning & Authoring / UI**:
   - `ui.navigation.pinned_tabs` accepts both static module IDs and `miniApp:<appId>` dock pins
     (without modifying the sidebar). Tapping a pinned MiniApp opens `/mini-apps/pinned/[appId]`
@@ -52,8 +52,8 @@ authoring tools. Each running document can only use the grants held by its insta
     `cherry-miniapp` whenever `mini_app_pack` is available (no keyword matching), and
     `agentSystemPrompt.ts` instructs the Agent to ask the user to choose between an installable
     `.miniapp` and a standalone `.html` file via `ask_user_question` when the request is ambiguous.
-  - Agent tools `mini_app_pack` (`src/backend/ai/agent/tools/miniAppPackTool.ts`) and
-    `mini_app_read` (`src/backend/ai/agent/tools/miniAppReadTool.ts`) for conversational creation
+  - Agent tools `mini_app_pack` (`src/backend/ai/agent/tools/miniApp/pack/index.ts`) and
+    `mini_app_read` (`src/backend/ai/agent/tools/miniApp/read/index.ts`) for conversational creation
     and in-place iteration. `mini_app_pack` accepts either inline `{ path, content }` or authorized
     `{ path, file_entry_id }` references (for large multi-file apps written via `write_file` with
     `save_to_library: false` so intermediate sources stay conversation-only), writes

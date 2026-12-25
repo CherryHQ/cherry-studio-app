@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { AccountState } from '@/shared/contracts/account';
 import type { CloudAccountClosureTarget, CloudState } from '@/shared/contracts/cloud';
 
-import ProfileSettingsScreen from '../ProfileSettingsScreen';
+import { ProfileSettingsScreen } from '..';
 
 const mockPersistAvatar = jest.fn();
 const mockSetUserName = jest.fn(async () => undefined);
@@ -142,7 +142,7 @@ jest.mock('@/frontend/data', () => ({
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => ['Ada', mockSetUserName],
 }));
-jest.mock('../../components/SettingsScrollPage', () => ({
+jest.mock('@/frontend/components/SettingsScrollPage', () => ({
   SettingsScrollPage: ({ children }: { children: ReactNode }) => children,
 }));
 

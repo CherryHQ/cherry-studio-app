@@ -2,7 +2,7 @@ import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import * as z from 'zod';
 
-import { ProviderAccountError } from '@/shared/contracts';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { profileScopedName } from '@/shared/data/activeProfile';
 
 import { ProviderOauthApplicationSchema, ProviderOauthTokensSchema } from './providerOauth';

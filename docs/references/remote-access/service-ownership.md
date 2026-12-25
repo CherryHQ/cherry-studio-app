@@ -178,9 +178,9 @@ coverage against the assigned desktop/mobile instances.
 
 ## Source Map
 
-- Assembly: [createBackend](../../../src/bootstrap/composition/createBackend.ts),
-  [service registry](../../../src/backend/core/application/serviceRegistry.ts),
-  [Backend contract](../../../src/shared/contracts/backend.ts).
+- Assembly: [createBackend](../../../src/bootstrap/composition/workflows/index.ts),
+  [service registry](../../../src/backend/core/application/serviceRegistry/index.ts),
+  [Backend contract](../../../src/shared/contracts/index.ts).
 - Consumption: [Conversation module](../../../src/frontend/appShell/conversation/README.md),
   [shared contract](../../../src/frontend/appShell/conversation/contracts.ts),
   [remote contract](../../../src/frontend/appShell/conversation/remote/remoteContracts.ts),
@@ -197,6 +197,6 @@ coverage against the assigned desktop/mobile instances.
   [MCP runtime](../../../src/backend/ai/mcp/McpRuntimeService.ts),
   [export dependencies](../../../src/backend/services/documentExport/createDocumentExportDependencies.ts),
   [sharing](../../../src/frontend/features/chat/share/README.md).
-- Remote frontend path: [source boundary](../../../src/frontend/appShell/conversation/ConversationSourceBoundary.tsx),
-  [remote screen](../../../src/frontend/features/chat/remote/RemoteChatScreen.tsx),
-  [shared sidebar](../../../src/frontend/appShell/sidebar/components/SidebarConversationList.tsx).
+- Remote frontend path: [source boundary](../../../src/frontend/appShell/conversation/ConversationSourceBoundary/index.tsx),
+  [remote screen](../../../src/frontend/features/chat/remote/conversation/index.tsx),
+  [shared sidebar](../../../src/frontend/appShell/sidebar/components/SidebarConversationList/index.tsx).

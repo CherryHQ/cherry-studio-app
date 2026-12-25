@@ -147,7 +147,7 @@ from the ordinary drawer.
 See [notification permission behavior](https://developer.android.com/develop/ui/compose/notifications/notification-permission).
 
 The app declares `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, and
-`POST_NOTIFICATIONS`. [The Expo config plugin](../../scripts/withAndroidBackgroundGeneration.js)
+`POST_NOTIFICATIONS`. [The Expo config plugin](../../plugins/withAndroidBackgroundGeneration/index.js)
 only declares the existing library service as `dataSync`; Expo Notifications supplies the icon.
 The native patch explicitly depends on the same AndroidX lifecycle-process version as Expo
 Notifications, rather than relying on that dependency being transitively available.

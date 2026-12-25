@@ -1,7 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import { createMMKV } from 'react-native-mmkv';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { ProfileRegistry, resetProfileCaches } from '@/backend/data/profile';
 import { setActiveProfile } from '@/shared/data/activeProfile';
 import {

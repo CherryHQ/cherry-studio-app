@@ -8,7 +8,7 @@
 
 import { and, eq, isNull } from 'drizzle-orm';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { agentTable } from '@/backend/data/db/schemas';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { agentPolicy } from '@/shared/data/managedPolicy';

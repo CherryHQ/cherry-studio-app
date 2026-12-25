@@ -183,14 +183,17 @@ export type InsertAgentSessionToolOutputRow = typeof agentSessionToolOutputTable
  * The store writes `searchable_text` as the visible plain text of `text` parts
  * (`toSearchableText`); SQL cannot strip Markdown. The triggers only mirror
  * that column into the index, so a write that leaves it untouched, such as a
- * mid-stream snapshot, does not re-tokenize the row.
+ * mid-stream snapshot, does not re-tokenize the row. Mobile filters candidates
+ * with LIKE against this text. Only matching row IDs are needed.
+ * With detail=none, MATCH only supports individual trigrams.
  */
 export const AGENT_SESSION_MESSAGE_FTS_STATEMENTS: string[] = [
   `CREATE VIRTUAL TABLE IF NOT EXISTS agent_session_message_fts USING fts5(
     searchable_text,
     content='agent_session_message',
     content_rowid='fts_rowid',
-    tokenize='trigram'
+    tokenize='trigram',
+    detail=none
   )`,
 
   // DROP+CREATE so trigger-body changes take effect on existing DBs.

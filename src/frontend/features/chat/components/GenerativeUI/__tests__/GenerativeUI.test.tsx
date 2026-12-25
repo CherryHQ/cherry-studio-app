@@ -1,8 +1,8 @@
 import { Renderer } from '@openuidev/react-lang';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { readProgram } from '@/frontend/components/Message/interactive';
 import { cardComponents, cardDefinitions, cardExamples } from '@/shared/data/types/generativeUI';
+import { readProgram } from '@/shared/utils/interactive';
 
 import { GenerativeUI } from '..';
 import { ChatContinuationContext } from '../../../context/ChatContinuationContext';

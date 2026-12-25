@@ -13,7 +13,7 @@ import {
 } from '@earendil-works/pi-durable';
 
 import type { DbService } from '@/backend/data/db/DbService';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import { cloudSnapshot } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { CloudRuntime } from '@/backend/services/cloud/CloudRuntime';
 import { projectDiagnosticTrace } from '@/backend/services/diagnostics/diagnosticMetadata';

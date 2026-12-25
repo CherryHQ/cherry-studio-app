@@ -2,7 +2,7 @@ import { type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { AnchoredInfoPopover, InfoPopover } from '../info-popover';
+import { AnchoredInfoPopover, InfoPopover } from '..';
 
 let mockOnClosed: (() => void) | undefined;
 let mockProgress: number | undefined;

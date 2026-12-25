@@ -2,11 +2,18 @@ import type { WebSearchHttpRequest, WebSearchHttpResponse } from '@cherrystudio/
 import { exaMcp } from '@cherrystudio/web-search/providers/exa-mcp';
 
 import { WEB_SEARCH_PROVIDER_PRESET_MAP } from '@/shared/data/presets/webSearchProviders';
-import type { WebSearchExecutionConfig, WebSearchProvider } from '@/shared/data/types/webSearch';
+import {
+  WEB_SEARCH_PROVIDER_IDS,
+  type WebSearchExecutionConfig,
+  type WebSearchProvider,
+} from '@/shared/data/types/webSearch';
 
+import { createWebSearchProvider } from '..';
 import { ApiKeyRotationState } from '../../utils/provider';
-import { RemoteWebSearchProvider } from '../base/RemoteWebSearchProvider';
-import { createWebSearchProvider } from '../factory';
+import { FetchProvider } from '../fetch';
+import { JinaProvider } from '../jina';
+import { WEB_SEARCH_DRIVERS } from '../registry';
+import { RemoteWebSearchProvider } from '../remote';
 
 const request = jest.fn<Promise<WebSearchHttpResponse>, [WebSearchHttpRequest]>();
 const config: WebSearchExecutionConfig = {
@@ -410,3 +417,15 @@ function mcpResponse(text: string) {
     bodyText: JSON.stringify({ result: { content: [{ type: 'text', text }] } }),
   };
 }
+
+test('covers the provider vocabulary and keeps local fetch and mirrored Jina distinct', () => {
+  expect(Object.keys(WEB_SEARCH_DRIVERS).sort()).toEqual([...WEB_SEARCH_PROVIDER_IDS].sort());
+  for (const id of WEB_SEARCH_PROVIDER_IDS) {
+    const driver = createWebSearchProvider(providerConfig(id), new ApiKeyRotationState(), {
+      request,
+    });
+    expect(driver.constructor).toBe(
+      id === 'fetch' ? FetchProvider : id === 'jina' ? JinaProvider : RemoteWebSearchProvider,
+    );
+  }
+});

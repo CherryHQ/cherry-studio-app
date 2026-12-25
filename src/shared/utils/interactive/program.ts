@@ -20,7 +20,7 @@ import {
 } from '@/shared/data/types/generativeUI';
 
 export type FieldValue = CardInputValue;
-export function validDateRange(value: unknown): value is string {
+function validDateRange(value: unknown): value is string {
   if (value === '') return true;
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}$/.test(value))
     return false;

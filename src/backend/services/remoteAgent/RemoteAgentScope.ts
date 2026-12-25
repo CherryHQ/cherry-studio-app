@@ -15,7 +15,7 @@ import { randomUUID } from 'expo-crypto';
 import { AppState } from 'react-native';
 import * as z from 'zod';
 
-import type { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
+import type { RemoteAgentCommandJournal } from '@/backend/data/services/remoteAgentCommandJournal';
 import type {
   BackgroundReplyLifecycle,
   BackgroundReplyTurn,
@@ -31,7 +31,7 @@ import {
   RemoteFailureError,
   RemoteTransportError,
 } from '@/backend/services/desktopConnections/remoteErrors';
-import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveSource } from '@/backend/services/keepAlive';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import type { JsonValue } from '@/shared/contracts/agent';

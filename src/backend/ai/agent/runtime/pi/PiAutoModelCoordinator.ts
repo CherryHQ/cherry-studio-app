@@ -1,5 +1,12 @@
 import type { EntryRecord, JsonObject } from '@earendil-works/pi-durable';
 
+import {
+  buildAutoModelTurnPlan,
+  readAutoModelMetadata,
+  toAutoModelExecutionDecision,
+  type AutoModelExecutionDecision,
+  type AutoModelTurnRequirements,
+} from '@/backend/ai/agent/autoModel';
 import type { AgentInferenceSnapshotV1 } from '@/shared/contracts/agent';
 import {
   CLOUD_AUTO_MODEL_ID,
@@ -8,13 +15,6 @@ import {
   cloudModelUnavailable,
   type CloudAutoPolicyPort,
 } from '@/shared/contracts/cloud';
-import {
-  buildAutoModelTurnPlan,
-  readAutoModelMetadata,
-  toAutoModelExecutionDecision,
-  type AutoModelExecutionDecision,
-  type AutoModelTurnRequirements,
-} from '@/shared/contracts/cloudAutoRouter';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { deepEqual } from '@/shared/utils/deepEqual';
 

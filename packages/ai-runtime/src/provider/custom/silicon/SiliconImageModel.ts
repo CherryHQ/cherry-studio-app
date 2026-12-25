@@ -79,7 +79,7 @@ export class SiliconImageModel implements ImageModelV3 {
     }
 
     // `silicon` matches `providerOptionsKey` derived from
-    // `siliconProvider.ts` (`SILICON_PROVIDER_NAME = 'silicon'`).
+    // `silicon/index.ts` (`SILICON_PROVIDER_NAME = 'silicon'`).
     const bag = (providerOptions?.silicon ?? providerOptions?.openai ?? {}) as Record<
       string,
       unknown

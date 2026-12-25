@@ -116,7 +116,7 @@ function Probe({
   modelId?: string;
   source?: SubscriptionSheetSource;
 }) {
-  const { press, refresh } = useCloudModelBrowser(enabled, 'agent', { autoRefresh, source });
+  const { press, refresh } = useCloudModelBrowser(enabled, 'chat', { autoRefresh, source });
   return modelId ? (
     <Pressable onPress={() => press(modelId, '/settings/model', close)} testID="cloud-offer" />
   ) : (

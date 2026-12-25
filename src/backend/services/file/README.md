@@ -1,10 +1,10 @@
 # Managed Files
 
-`fileStorage` owns managed-file creation, version publication, draft replacement and rollback.
+`storage/index.ts` owns managed-file creation, version publication, draft replacement and rollback.
 `fileContent` supplies the host's `FileModule`, imports, workspace copies and upload snapshots.
 AI operations are declared by producing callers. Labels live in file metadata, with no added database fields.
 
-`aiContentMetadata.ts` owns `completeFileAiContent`, `readFileAiContent` and `readSourceAiContent`
+`metadata/index.ts` owns `completeFileAiContent`, `readFileAiContent` and `readSourceAiContent`
 for managed-file producers and transformations. Read source bytes before encoding and pass the captured
 label only for that operation. Only pending, caller-owned outputs may be completed; immutable
 managed files must not be edited through this capability.

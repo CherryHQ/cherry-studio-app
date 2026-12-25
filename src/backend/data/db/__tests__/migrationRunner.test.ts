@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
-import { backfillSearchableText, CUSTOM_SQL_JOURNAL_KEY, customSqlStatements } from '../customSql';
+import {
+  backfillSearchableText,
+  CUSTOM_SQL_JOURNAL_KEY,
+  customSqlStatements,
+  installMessageSearch,
+} from '../customSql';
 import {
   applyDatabaseMigrations,
   type DatabaseMigrationProgress,
@@ -415,12 +420,12 @@ describe('resumable async migrationRunner', () => {
         legacy.prepare('SELECT key FROM app_state WHERE key = ?').get(CUSTOM_SQL_JOURNAL_KEY),
       ).toBeUndefined();
 
-      for (const statement of customSqlStatements) legacy.exec(statement);
+      await expect(installMessageSearch(adapter)).resolves.toBe(true);
       await backfillSearchableText(adapter);
       expect(
         legacy
           .prepare(
-            "SELECT count(*) AS count FROM agent_session_message_fts WHERE agent_session_message_fts MATCH 'legacy'",
+            "SELECT count(*) AS count FROM agent_session_message_fts WHERE searchable_text LIKE '%legacy%'",
           )
           .get(),
       ).toEqual({ count: 1 });

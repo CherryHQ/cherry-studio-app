@@ -1,7 +1,7 @@
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { Typography } from '../typography';
+import { Typography } from '..';
 
 describe('Typography', () => {
   let renderer: ReactTestRenderer;

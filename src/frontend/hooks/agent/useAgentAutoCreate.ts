@@ -17,8 +17,9 @@ import {
 } from '@/shared/data/types/agent';
 import { isCreateAgentAvatarLiteral } from '@/shared/data/types/agentAvatar';
 import type { McpServer } from '@/shared/data/types/mcpServer';
-import type { UniqueModelId } from '@/shared/data/types/model';
+import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { SkillListItem } from '@/shared/data/types/skill';
+import { isAgentModelCompatible } from '@/shared/utils/modelPurpose';
 
 import { useAgentMutations } from './useAgents';
 import { useAgentToolBindingMutations } from './useAgentToolBindings';
@@ -169,7 +170,9 @@ export function useAgentAutoCreate({
   }, []);
 
   const start = useCallback(
-    async (draft: AgentCreateDraft): Promise<AgentAutoCreateResult> => {
+    async (
+      draft: Omit<AgentCreateDraft, 'model'> & { model: Model | null },
+    ): Promise<AgentAutoCreateResult> => {
       const trimmedName = draft.name.trim();
       const trimmedPurpose = draft.purpose.trim();
       if (!trimmedName) {
@@ -187,13 +190,14 @@ export function useAgentAutoCreate({
         skills: bindableSkills.map(({ id, name, description }) => ({ id, name, description })),
       };
 
+      // The user chose the model. An automatically suggested mode must work with it.
+      const compatibleMode = (mode: AgentMode) =>
+        draft.model && !isAgentModelCompatible(mode, draft.model) ? DEFAULT_AGENT_MODE : mode;
       const applyStreamProgress = (streamProgress: AgentAutoConfigureProgress) => {
         if (controller.signal.aborted || abortRef.current !== controller) return;
         const toolNames = resolveNames(catalogs.mcpServers, streamProgress.tools.mcpServerIds);
-        const modeLabel =
-          streamProgress.tools.mode && formatModeLabel
-            ? formatModeLabel(streamProgress.tools.mode)
-            : streamProgress.tools.mode;
+        const mode = streamProgress.tools.mode && compatibleMode(streamProgress.tools.mode);
+        const modeLabel = mode && formatModeLabel ? formatModeLabel(mode) : mode;
         const approvalLabel =
           streamProgress.tools.toolApprovalMode && formatApprovalLabel
             ? formatApprovalLabel(streamProgress.tools.toolApprovalMode)
@@ -263,7 +267,8 @@ export function useAgentAutoCreate({
 
       const mcpServerNames = resolveNames(catalogs.mcpServers, resolved.mcpServerIds);
       const skillNames = resolveNames(catalogs.skills, resolved.skillIds);
-      const modeLabel = formatModeLabel ? formatModeLabel(resolved.mode) : resolved.mode;
+      const mode = compatibleMode(resolved.mode);
+      const modeLabel = formatModeLabel ? formatModeLabel(mode) : mode;
       const approvalLabel = formatApprovalLabel
         ? formatApprovalLabel(resolved.toolApprovalMode)
         : resolved.toolApprovalMode;
@@ -291,8 +296,8 @@ export function useAgentAutoCreate({
             ? { avatar: draft.avatar }
             : {}),
           instructions: resolved.instructions,
-          mode: resolved.mode,
-          ...(draft.model ? { model: draft.model } : {}),
+          mode,
+          ...(draft.model ? { model: draft.model.id } : {}),
           name: trimmedName,
           toolApprovalMode: resolved.toolApprovalMode,
         });
@@ -375,8 +380,8 @@ export function useAgentAutoCreate({
           avatarUri: created.avatarUri ?? draft.avatarUri,
           description: resolved.description,
           instructionsState,
-          model: created.model ?? draft.model,
-          mode: resolved.mode,
+          model: created.model ?? draft.model?.id ?? null,
+          mode,
           toolApprovalMode: resolved.toolApprovalMode,
           mcpServerNames,
           skillNames,

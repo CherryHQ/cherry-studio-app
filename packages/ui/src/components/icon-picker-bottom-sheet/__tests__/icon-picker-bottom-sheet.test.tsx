@@ -2,8 +2,8 @@ import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { IconPickerBottomSheet } from '..';
 import { BottomSheet } from '../../bottom-sheet';
-import { IconPickerBottomSheet } from '../icon-picker-bottom-sheet';
 import type { IconPickerGridRowItem } from '../icon-picker-filter';
 
 const mockSelectionHaptic = jest.fn();

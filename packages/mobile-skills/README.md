@@ -15,7 +15,7 @@ and license.
 - `@cherrystudio/mobile-skills` exposes the stable installation names and titles from the
   [catalog](src/catalog.ts). Listing and searching Skills can use it without importing any guides.
 - `@cherrystudio/mobile-skills/files` exposes `getBuiltInSkillFiles(name)`. It returns the selected
-  tree as package-relative paths and UTF-8 bytes. The [app service](../../src/backend/services/skill/createSkillsModule.ts)
+  tree as package-relative paths and UTF-8 bytes. The [app service](../../src/backend/services/skills/createSkillsModule.ts)
   validates the files, compares revisions and publishes them to the active library. Agent access
   and user consent stay with the [mobile runtime](../../docs/references/agent/agent-skills.md).
 
@@ -45,5 +45,5 @@ pnpm exec jest --runInBand --runTestsByPath \
   packages/mobile-skills/src/__tests__/files.test.ts \
   src/backend/ai/agent/tools/skill/__tests__/skillTools.test.ts \
   src/backend/services/office/__tests__/cherryOffice.test.ts \
-  src/backend/services/skill/__tests__/cherryHtml.test.ts
+  src/backend/services/skills/__tests__/cherryHtml.test.ts
 ```

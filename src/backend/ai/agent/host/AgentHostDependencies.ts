@@ -18,7 +18,7 @@ import { deleteMMKV, existsMMKV } from 'react-native-mmkv';
 import type { AiService } from '@/backend/ai/AiService';
 import type { McpRuntimeService } from '@/backend/ai/mcp';
 import type { TraceRecorder } from '@/backend/ai/observability';
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@/backend/core/lifecycle';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import {
@@ -26,32 +26,33 @@ import {
   agentDatabaseSize,
   discardAgentDatabase,
 } from '@/backend/data/db/AgentSqlDatabase';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { agentGlobalSkillService } from '@/backend/data/services/AgentGlobalSkillService';
-import { agentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
-import { aiUsageRecordService } from '@/backend/data/services/AiUsageRecordService';
-import { desktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
-import { fileEntryService } from '@/backend/data/services/FileEntryService';
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
-import { mcpServerService } from '@/backend/data/services/McpServerService';
+import type { PreferenceService } from '@/backend/data/preference';
+import { agentGlobalSkillService } from '@/backend/data/services/agentGlobalSkill';
+import { agentToolBindingService } from '@/backend/data/services/agentToolBinding';
+import { aiUsageRecordService } from '@/backend/data/services/aiUsageRecord';
+import { desktopConnectionService } from '@/backend/data/services/desktopConnection';
+import { fileEntryService } from '@/backend/data/services/fileEntry';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
+import { mcpServerService } from '@/backend/data/services/mcpServer';
 import { agentAvatarImages } from '@/backend/services/agents/agentAvatarStorage';
 import { agentService } from '@/backend/services/agents/agentData';
 import { createAgentAvatars } from '@/backend/services/agents/createAgentAvatars';
 import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
-import { fileContent } from '@/backend/services/file/fileContent';
-import { createInternalEntryWithPreview } from '@/backend/services/file/filePreviewStorage';
-import { createInternalEntry, discardInternalEntries } from '@/backend/services/file/fileStorage';
-import { createNativeModelImageProcessor } from '@/backend/services/file/modelImageProcessor';
+import type { BrowserRuntime } from '@/backend/services/browser';
+import { fileContent } from '@/backend/services/file';
+import { createNativeModelImageProcessor } from '@/backend/services/file/modelImages';
+import { createInternalEntryWithPreview } from '@/backend/services/file/preview';
+import { createInternalEntry, discardInternalEntries } from '@/backend/services/file/storage';
 import { createJsSandbox } from '@/backend/services/jsSandbox';
-import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveSource } from '@/backend/services/keepAlive';
 import { createMcpServerMutations } from '@/backend/services/mcp/mcpServerMutations';
 import { modelService } from '@/backend/services/providers/modelData';
 import { providerService } from '@/backend/services/providers/providerData';
 import type { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
 import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
-import { skillStorage } from '@/backend/services/skill';
+import { skillStorage } from '@/backend/services/skills';
 import type { SshRuntime } from '@/backend/services/ssh';
-import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import type { WebSearchService } from '@/backend/services/webSearch';
 import { createBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { VoiceModule } from '@/shared/contracts/voice';
@@ -64,12 +65,9 @@ import { resolveAppLanguage } from '@/shared/utils/languages';
 import { managedFileResolver } from '../resources/managedFileResolver';
 import type { RuntimeImageProcessor, RuntimeTextGenerator, RuntimeWebTools } from '../runtime';
 import type { AgentSessionStore } from '../sessionStore/AgentSessionStore';
-import {
-  createSystemCapabilitySource,
-  type SystemCapabilitySource,
-} from '../tools/builtInToolSource';
-import type { FileLibraryTrashAccess } from '../tools/fileLibraryManagementTools';
-import { createAgentRuntimeToolResolver } from '../tools/runtimeTools';
+import { createAgentRuntimeToolResolver } from '../tools';
+import type { FileLibraryTrashAccess } from '../tools/file/manage';
+import { createSystemCapabilitySource, type SystemCapabilitySource } from '../tools/source';
 import { type AgentDefinitionSource, createAgentTableDefinitionSource } from './agentDefinitions';
 import type { CloudAutoPolicyPort } from './agentHostTypes';
 import { createAgentImageGeneration } from './agentImageGeneration';
@@ -98,6 +96,7 @@ const logger = loggerService.withContext('AgentHostDependencies');
   'SshRuntime',
   'ScreenAwakeRuntime',
   'RemoteAgentRuntime',
+  'BrowserRuntime',
 ])
 export class AgentHostDependencies extends BaseService implements MobileAgentHostPorts {
   readonly imageProcessor: RuntimeImageProcessor = createNativeModelImageProcessor();
@@ -188,8 +187,13 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     };
   };
   readonly generationLease = (tag: string) => this.screenAwake.acquire(tag);
-  readonly onSessionDeleted: NonNullable<MobileAgentHostPorts['onSessionDeleted']> = (sessionId) =>
-    this.ssh?.forgetSession(sessionId);
+  readonly onSessionDeleted: NonNullable<MobileAgentHostPorts['onSessionDeleted']> = async (
+    sessionId,
+  ) => {
+    await Promise.all([this.ssh?.forgetSession(sessionId), this.browser?.closeSession(sessionId)]);
+  };
+  readonly onTurnFinished = (sessionId: string, turnId: string) =>
+    this.browser?.finish(sessionId, turnId);
   readonly durableStorage = {
     open: () => AgentSqlDatabase.open(),
     size: () => agentDatabaseSize(),
@@ -239,6 +243,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
       acquire: () => ({ release() {} }),
     },
     private readonly remoteAgent?: RemoteAgentRuntime,
+    private readonly browser?: BrowserRuntime,
   ) {
     super();
     this.imageGeneration = createAgentImageGeneration({
@@ -298,6 +303,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
       preference: this.preferenceService,
       webSearch: this.webSearchService,
       trash: this.trash,
+      browser: this.browser,
       ssh: this.ssh,
       desktopDispatch: this.remoteAgent && {
         connections: desktopConnectionService,

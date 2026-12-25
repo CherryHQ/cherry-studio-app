@@ -1,7 +1,7 @@
 import { isHttpUrl } from '@cherrystudio/universal/utils/url';
 import * as z from 'zod';
 
-import { WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import { WEB_SEARCH_TOOL_NAME } from '@/shared/data/builtInTools/names';
 
 import { webFetchInputSchema } from '../webToolInput';
 

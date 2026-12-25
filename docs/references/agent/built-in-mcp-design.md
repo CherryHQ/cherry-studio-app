@@ -352,8 +352,8 @@ authorization and business transport still require live-account acceptance.
 
 ## Extensible Plugin Definitions
 
-`PluginDefinition` is the single bundled extension contract. `pluginRegistry.ts` registers bundled
-definitions from `plugins/`. Each definition owns:
+`PluginDefinition` is the single bundled extension contract. The [plugin registry](../../../src/backend/services/builtInMcp/registry/index.ts)
+registers bundled definitions from `plugins/`. Each definition owns:
 
 - A stable `catalog.id`, links, an optional icon name and the saved MCP
   server name. Display copy is not in the definition: every user-facing string for a plugin lives
@@ -403,7 +403,7 @@ To add another hosted MCP plugin or authorization method:
 2. Reuse `createOfficialMcpClient` with a fixed official endpoint. Each method provides its own
    credential injection. A renewable method implements `resolveCredential` and owns its renewal
    lifetime and persistence through the scoped authorization store.
-3. Register the plugin once in `pluginRegistry.ts`, or add a method to an existing definition.
+3. Register the plugin once in [`registry/index.ts`](../../../src/backend/services/builtInMcp/registry/index.ts) or add a method to an existing definition.
    The catalog, method selector, persistence and runtime manager consume it without provider
    switches. Interactive methods explicitly declare browser polling or callback capability. The
    generic screen handles callback review and confirmation; native SDK interactions remain future work.

@@ -1,4 +1,4 @@
-import { createAskUserQuestionTool } from '../askUserQuestionTool';
+import { createAskUserQuestionTool } from '../askUserQuestion';
 
 test('resuming a controlled question validates the stored answer without starting another wait', async () => {
   const ask = jest.fn();

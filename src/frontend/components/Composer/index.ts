@@ -18,8 +18,7 @@ export { ComposerSessionProvider } from './components/ComposerSessionProvider';
 export {
   ComposerSurface,
   type ComposerSendPayload,
-  useComposerStandaloneStop,
-  useComposerSubmit,
+  useComposerSurface,
 } from './components/ComposerSurface';
 export { useComposerMediaActions } from './hooks/useComposerMediaActions';
 export { useComposerDocumentPicker } from './hooks/useComposerDocumentPicker';

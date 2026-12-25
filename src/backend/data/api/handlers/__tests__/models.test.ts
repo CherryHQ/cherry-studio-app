@@ -1,4 +1,4 @@
-import type { ModelService } from '@/backend/data/services/ModelService';
+import type { ModelService } from '@/backend/data/services/model';
 
 import { createModelHandlers } from '../models';
 

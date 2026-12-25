@@ -22,12 +22,10 @@ import {
 } from '@openuidev/react-lang';
 import { use } from 'react';
 
-import {
-  cardLibraryDefinition,
-  formatMeasurement,
-} from '@/frontend/components/Message/interactive';
+import { formatMeasurement } from '@/frontend/components/Message/interactive';
 import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
+import { cardLibraryDefinition } from '@/shared/utils/interactive';
 
 import { CardActions, CardButton } from './cardActions';
 import { charts } from './charts';

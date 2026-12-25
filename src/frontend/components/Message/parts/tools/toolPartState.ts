@@ -8,7 +8,7 @@ import {
   GENERATE_IMAGE_TOOL_NAME,
   WEB_FETCH_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
-} from '@/shared/data/types/builtInToolNames';
+} from '@/shared/data/builtInTools/names';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import { getBuiltInToolPresentation } from './builtInTool/definitions';

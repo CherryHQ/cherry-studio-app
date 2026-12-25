@@ -10,10 +10,7 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import type {
-  KeepAliveLease,
-  KeepAliveSource,
-} from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveLease, KeepAliveSource } from '@/backend/services/keepAlive';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import { devicePermissions } from '@/backend/services/permissions';
 import type { BackgroundReplyActivityProps } from '@/shared/backgroundActivity/chatReply';

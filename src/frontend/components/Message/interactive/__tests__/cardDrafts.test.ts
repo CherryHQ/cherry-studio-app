@@ -8,8 +8,7 @@ import {
 } from '@/frontend/data/cardDrafts';
 import type { SavedCardRevision } from '@/shared/data/types/cardRevision';
 import { cardExamples } from '@/shared/data/types/generativeUI';
-import { mergeCard, revisionForBlock } from '@/shared/utils/interactive/revision';
-import { readValidatedStatic } from '@/shared/utils/interactive/validation';
+import { mergeCard, readValidatedStatic, revisionForBlock } from '@/shared/utils/interactive';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { inputState } from '../inputState';

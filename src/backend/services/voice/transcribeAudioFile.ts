@@ -1,4 +1,4 @@
-import type { fileContent } from '@/backend/services/file/fileContent';
+import type { fileContent } from '@/backend/services/file';
 import {
   VoiceError,
   type AudioTranscriptionInput,

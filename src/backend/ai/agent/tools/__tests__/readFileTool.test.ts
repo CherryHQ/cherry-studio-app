@@ -1,4 +1,4 @@
-import { parseAnydocDocument } from '@/backend/services/file/anydocParser';
+import { parseAnydocDocument } from '@/backend/services/file/readers/document/anydocParser';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { FileEntryId } from '@/shared/data/types/file';
 import { MAX_PDF_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
@@ -16,7 +16,7 @@ import {
   READ_FILE_MAX_SOURCE_BYTES,
   READ_FILE_MAX_TEXT_BYTES,
   type ReadFileFiles,
-} from '../readFileTool';
+} from '../file/read';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const FILE_ID = '00000000-0000-7000-8000-000000000001' as FileEntryId;
@@ -27,7 +27,7 @@ const PI_TOOL_OUTPUT_BYTES = 50 * 1024;
 const serializedSize = (result: RuntimeToolResult) =>
   Buffer.byteLength(JSON.stringify(result), 'utf8');
 
-jest.mock('@/backend/services/file/anydocParser', () => ({
+jest.mock('@/backend/services/file/readers/document/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));

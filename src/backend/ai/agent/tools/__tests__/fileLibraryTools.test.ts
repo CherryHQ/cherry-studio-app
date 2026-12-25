@@ -1,17 +1,17 @@
-import { parseAnydocDocument } from '@/backend/services/file/anydocParser';
+import { parseAnydocDocument } from '@/backend/services/file/readers/document/anydocParser';
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeJsonValue, RuntimeTool } from '../../runtime';
-import { createFileLibraryTools, createSearchFileContentTool } from '../fileLibraryTools';
+import { createFileLibraryTools, createSearchFileContentTool } from '../file/library';
 import {
   createReadFileContentReader,
   createReadFileTool,
   READ_FILE_MAX_CACHED_BYTES,
-} from '../readFileTool';
+} from '../file/read';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 
-jest.mock('@/backend/services/file/anydocParser', () => ({
+jest.mock('@/backend/services/file/readers/document/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));

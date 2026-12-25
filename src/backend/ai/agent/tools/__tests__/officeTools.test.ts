@@ -1,9 +1,9 @@
-import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { OFFICE_MEDIA_TYPES } from '@/backend/services/office';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import type { RuntimeTool } from '../../runtime';
-import { createOfficeTools } from '../officeTools';
+import { createOfficeTools } from '../office';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
 import { fakeOfficeFiles, fakeOfficeSandbox } from './_officeFiles';
 

@@ -51,8 +51,12 @@ export function createDiagnosticLogAggregator(write: (record: DiagnosticLog) => 
   }
 
   function record(record: DiagnosticLog) {
-    // Startup timings must retain each attempt, including retries inside one error window.
-    if (record.level === 'info' || record.facts.isFatal === true) {
+    // Each timed import must keep its duration, even for failure retries in the same window.
+    if (
+      record.level === 'info' ||
+      record.facts.isFatal === true ||
+      (record.module === 'ConversationImport' && record.message === 'Conversation import')
+    ) {
       write(record);
       return;
     }

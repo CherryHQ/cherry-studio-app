@@ -6,7 +6,7 @@
 > [Intentionally Skipped Checks](#intentionally-skipped-checks)).
 
 This reference documents how quick markup and privacy redaction extend the existing CherryUI
-[`ImageEditor`](../../packages/ui/src/components/image-editor/image-editor.tsx) so users can
+[`ImageEditor`](../../packages/ui/src/components/image-editor/index.tsx) so users can
 circle errors, draw arrows or rectangles, redact sensitive content with pixelated mosaic or solid
 cover, and place short high-contrast text labels before sending an image to an Agent.
 
@@ -26,9 +26,9 @@ changes to `packages/universal`, and no new native dependency (reuses installed
 | Public pure-TS entry consumed by `src/shared` and `src/backend` | `@cherrystudio/ui/image-annotations` (`packages/ui/src/image-annotations/index.ts`) | None (re-exports pure TS only) |
 | Live preview overlay, gesture canvas, annotation toolbar, and darkroom `Crop / Adjust / Annotate` mode switch | `packages/ui/src/components/image-editor/` | CherryUI (`react-native`, `react-native-gesture-handler`, `@shopify/react-native-skia`) |
 | Strict Zod input contract & animated/vector exclusion (`canEditFileImage`) | `src/shared/contracts/fileImageEdit.ts` | `zod`, `@cherrystudio/ui/image-annotations` |
-| Full-resolution CPU Skia raster baking (transform + crop + mosaic + vector + text) | `src/backend/services/file/renderEditedImage.ts` | `@shopify/react-native-skia`, `expo-file-system`, `@cherrystudio/ui/image-annotations` |
-| Managed-file derivative creation without mutating original bytes | `src/backend/services/file/editFileImage.ts` | Existing file storage boundary |
-| Composer attachment & library edit handoff (`Edit` / `Annotate` in `FileImageViewer`) | `src/frontend/features/files/components/FileImageViewer.tsx`, `useFileImageEdit.ts`, `src/frontend/utils/imageEditorLabels.ts` | Existing `imageEditRequestId` lease & `replacePreviewImage` |
+| Full-resolution CPU Skia raster baking (transform + crop + mosaic + vector + text) | `src/backend/services/file/imageEditing/renderEditedImage.ts` | `@shopify/react-native-skia`, `expo-file-system`, `@cherrystudio/ui/image-annotations` |
+| Managed-file derivative creation without mutating original bytes | `src/backend/services/file/imageEditing/index.ts` | Existing file storage boundary |
+| Composer attachment & library edit handoff (`Edit` / `Annotate` in `FileImageViewer`) | `src/frontend/features/files/components/FileImageViewer/index.tsx`, `useFileImageEdit.ts`, `src/frontend/utils/imageEditorLabels.ts` | Existing `imageEditRequestId` lease & `replacePreviewImage` |
 
 ### Non-Goals & Preserved Invariants
 
@@ -122,7 +122,7 @@ Hard schema bounds (shared between `annotation-types.ts` and `FileImageEditSchem
   so existing geometry-only callers and persisted contract expectations remain 100% backward
   compatible.
 
-### Unified Editor History (`image-editor.tsx`)
+### Unified Editor History ([`image-editor/index.tsx`](../../packages/ui/src/components/image-editor/index.tsx))
 
 - `ImageEditor` keeps geometry, aspect ratio, and annotations together on one 50-step timeline.
   - Straightening and perspective change the frame under existing annotations. The editor
@@ -144,7 +144,7 @@ Hard schema bounds (shared between `annotation-types.ts` and `FileImageEditSchem
 
 ## Skia Export & Mosaic Privacy Redaction Guarantees
 
-### Export Pipeline (`src/backend/services/file/renderEditedImage.ts`)
+### Export Pipeline (`src/backend/services/file/imageEditing/renderEditedImage.ts`)
 
 1. **Base rasterization**: Decodes original bytes via `Skia.Data.fromURI` +
    `Skia.Image.MakeImageFromEncoded`, validates safe `crop` inside `geometry.bounds`, allocates an
@@ -177,7 +177,7 @@ Hard schema bounds (shared between `annotation-types.ts` and `FileImageEditSchem
      disposed in reverse order inside `finally`.
    - Original source bytes on disk are never overwritten; only the newly created derivative enters
      the composer draft or library.
-5. **Live Preview parity (`image-annotation-overlay.tsx`)**:
+5. **Live Preview parity ([`image-annotation-overlay/index.tsx`](../../packages/ui/src/components/image-editor/image-annotation-overlay/index.tsx))**:
    - Preview caches committed drawing elements separately from the active stroke. Preview
      and export both draw text above the other tools, preserving order within each layer.
    - Uses the exact same `resolveMosaicBlockPx`, `computeMosaicGridSize`, `resolveRectCornerRadius`,

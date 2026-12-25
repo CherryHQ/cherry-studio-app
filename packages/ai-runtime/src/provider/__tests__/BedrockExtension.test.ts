@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { BedrockExtension, extensions } from '../extensions';
+import { BedrockExtension, extensions } from '../registry/definitions';
 
 const importBedrock = vi.hoisted(() => vi.fn());
 vi.mock('@ai-sdk/amazon-bedrock', () => {

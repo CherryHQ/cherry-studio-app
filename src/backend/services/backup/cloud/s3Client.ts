@@ -4,7 +4,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { DOMParser, type Element } from '@xmldom/xmldom';
 import type { File } from 'expo-file-system';
 
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import { createHttpClient, isHttpError } from '@/backend/services/http';
 import { BackupError, type CloudBackupEntry, type S3BackupConfig } from '@/shared/contracts/backup';
 import { sha256HexOfText } from '@/shared/utils/sha256';

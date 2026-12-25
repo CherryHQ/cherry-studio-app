@@ -18,8 +18,8 @@ import {
   revisionForBlock,
   sameCard,
   type CardBlock,
-} from '@/shared/utils/interactive/revision';
-import { readValidatedStatic } from '@/shared/utils/interactive/validation';
+  readValidatedStatic,
+} from '@/shared/utils/interactive';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { messagePathIdsSql } from './agentMessageTree';

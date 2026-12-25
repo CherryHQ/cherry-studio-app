@@ -1,38 +1,34 @@
 # Artifact Preview
 
-This shared component family connects an artifact preview surface to its viewer target.
+This family provides shared single-image and multi-page viewers.
 
 ## Public Interface
 
-- `ArtifactImageViewer` renders a measured, pannable, pinch- and double-tap-zoomable image inside
-  the transition target. Callers supply its accessible label and observe zoom state when navigation
-  gestures must be disabled. Calling surfaces place their actions outside the image gestures:
-  the file viewer uses a header menu and CherryUI `PageFooter`, while painting previews own their
+- `ArtifactImageViewer` measures the viewport and supports panning, pinch zoom and double-tap zoom.
+  Callers supply its accessible label and observe zoom state when navigation gestures must be
+  disabled. Calling surfaces place their actions outside the image gestures.
+  The file viewer uses a header menu and CherryUI `PageFooter`, while painting previews own their
   painting-specific controls.
 - `ArtifactImagePages` displays ordered image files with known dimensions at reading width.
   It shares the existing pinch/pan interaction, keeps bounded pages at original decode resolution,
   and disables the surrounding list during zoom. Large single images use a viewport-sized browser
   displaying the actual PNG, with browser-dependent decode quality.
-- `ArtifactPreviewLink` accepts an Expo Router destination and marks its child as the preview
-  source.
-- `ArtifactPreviewTarget` marks the corresponding viewer content as the transition target.
-
-All platforms use a normal link so the preview pressable remains the accessibility owner. Expo
-Router's native Apple zoom source is intentionally not used because it flattens that pressable out
-of the iOS accessibility tree.
 
 ## Ownership
 
 Painting and drawing pages own artifact descriptors, file resolution, viewer routes, chrome, and
-capability actions such as edit, download, or retry. This family owns the transition and zoom contracts shared by those pages.
-Application-level sharing is coordinated by `appShell/sharing`; file delivery and save-to-Photos
+capability actions such as edit, download, or retry. Keep the preview pressable as the accessibility
+owner. Expo Router's native Apple zoom source flattens that pressable out of the iOS accessibility
+tree, so preview entry points use ordinary navigation.
+
+Application-level sharing is coordinated by `appShell/sharing`. File delivery and save-to-Photos
 actions belong to `appShell/fileExport`. Image load failures stay inside the viewer, which shows
 its own retry state.
 
 ## Organization
 
 - `components/ArtifactImageViewer/` contains the shared full-screen image interaction.
-- `components/ArtifactPreviewTransition/` contains the private platform family behind `index.ts`.
+- `components/ArtifactImagePages/` owns the multi-page reader.
 
 Document export and the file viewer consume `ArtifactImagePages`. Exported PNG files are identified
 by their persisted provenance; the file viewer reads only their 24-byte header before choosing the

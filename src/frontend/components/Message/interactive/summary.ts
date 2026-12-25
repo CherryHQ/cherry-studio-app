@@ -8,9 +8,11 @@ import {
   isTextDraft,
   MAX_PROGRAM_SOURCE_LENGTH,
   readProgram,
-} from '@/shared/utils/interactive/program';
-import { revisionForBlock } from '@/shared/utils/interactive/revision';
-import { catalog, readValidatedStatic, schema } from '@/shared/utils/interactive/validation';
+  revisionForBlock,
+  catalog,
+  readValidatedStatic,
+  schema,
+} from '@/shared/utils/interactive';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { acceptedEdits, cachedCard, type CardSource } from './inputState';

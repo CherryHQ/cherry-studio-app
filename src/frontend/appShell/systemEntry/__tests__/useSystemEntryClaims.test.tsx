@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { PendingSystemShare, SystemEntryModule } from '@/shared/contracts';
+import type { PendingSystemShare, SystemEntryModule } from '@/shared/contracts/systemEntry';
 
 import { useSystemEntryClaims } from '../useSystemEntryClaims';
 

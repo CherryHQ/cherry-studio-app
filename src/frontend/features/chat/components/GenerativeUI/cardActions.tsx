@@ -20,14 +20,11 @@ import {
   useState,
 } from 'react';
 
-import {
-  canShareValues,
-  type CardSource,
-  type Field,
-} from '@/frontend/components/Message/interactive';
+import type { CardSource } from '@/frontend/components/Message/interactive';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useI18n } from '@/frontend/i18n';
 import type { PhotoMarker } from '@/shared/data/types/generativeUI';
+import { canShareValues, type Field } from '@/shared/utils/interactive';
 
 import { ChatContinuationContext } from '../../context/ChatContinuationContext';
 

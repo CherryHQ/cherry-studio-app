@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { Portal } from '../portal';
+import { Portal } from '..';
 import { usePortalBackgroundIsolation } from '../portal-accessibility';
 
 function IsolatedOverlay({ active }: { active: boolean }) {

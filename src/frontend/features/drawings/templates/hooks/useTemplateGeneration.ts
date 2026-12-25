@@ -25,7 +25,7 @@ export function useTemplateGeneration(template: PaintingTemplate) {
   const [defaultModelId] = usePreference('feature.paintings.default_model_id');
   const { localModelId, selectLocalModel } = usePaintingInputSession();
   const selectedModelId = localModelId ?? (isUniqueModelId(defaultModelId) ? defaultModelId : null);
-  const modelItem = useModelPickerData({ modelType: 'image' }).getModelItem(selectedModelId);
+  const modelItem = useModelPickerData({ purpose: 'painting' }).getModelItem(selectedModelId);
   const startGeneration = useStartPaintingGeneration();
   const handleGenerate = useCallback(
     async (input: PaintingInputSubmission) => {

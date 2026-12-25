@@ -2,8 +2,8 @@ import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { validateFileLibraryReferences } from '@/backend/data/db/fileLibraryValidation';
 import { createServiceTestDatabase } from '@/backend/data/serviceTestDatabase';
 
-import { FileEntryService } from '../FileEntryService';
-import { FileLibraryService } from '../FileLibraryService';
+import { FileEntryService } from '../fileEntry';
+import { FileLibraryService } from '../fileLibrary';
 
 const id = (n: number) => `00000000-0000-7000-8000-${n.toString().padStart(12, '0')}`;
 

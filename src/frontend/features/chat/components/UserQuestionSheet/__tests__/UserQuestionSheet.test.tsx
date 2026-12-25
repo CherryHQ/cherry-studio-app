@@ -2,7 +2,7 @@ import { BottomSheet, Button, Input } from '@cherrystudio/ui/components';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { UserQuestionSheet } from '../UserQuestionSheet';
+import { UserQuestionSheet } from '..';
 
 jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
 jest.mock('@test/cherry-ui/tactile-pressable', () =>

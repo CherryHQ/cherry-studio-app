@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   getMobileRegistryLoader,
   type MobileRegistryLoader,
-} from '@/backend/data/services/MobileRegistryLoader';
+} from '@/backend/data/services/mobileRegistryLoader';
 
 function readRegistryFixtureJson(specifier: string): unknown {
   return JSON.parse(readFileSync(require.resolve(specifier), 'utf8'));

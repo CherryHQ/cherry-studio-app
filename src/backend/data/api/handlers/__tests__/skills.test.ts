@@ -1,7 +1,7 @@
 import type {
   AgentGlobalSkillService,
   ListSkillsResult,
-} from '@/backend/data/services/AgentGlobalSkillService';
+} from '@/backend/data/services/agentGlobalSkill';
 import type { Skill } from '@/shared/data/types/skill';
 
 import { createSkillHandlers } from '../skills';

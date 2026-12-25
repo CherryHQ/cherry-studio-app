@@ -2,7 +2,7 @@ import * as z from 'zod';
 
 import type { AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
-import { GENERATE_IMAGE_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import { GENERATE_IMAGE_TOOL_NAME } from '@/shared/data/builtInTools/names';
 import { createPaintingGenerationStrategy } from '@/shared/utils/paintingGenerationStrategy';
 
 import type { TurnFileScope } from '../../resources/managedFileResolver';

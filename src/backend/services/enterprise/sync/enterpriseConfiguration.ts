@@ -1,6 +1,6 @@
 import * as z from 'zod';
 
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { normalizeEnterpriseAddress } from '@/shared/contracts/account';
 import type { EnterpriseDefaultModels } from '@/shared/data/preference';
 import {

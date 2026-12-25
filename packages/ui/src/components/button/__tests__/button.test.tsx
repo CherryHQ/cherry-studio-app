@@ -5,7 +5,7 @@ import { useResolveClassNames } from 'uniwind';
 
 import { pressMotion } from '../../../motion';
 import { MenuInteraction } from '../../menu/menu-interaction';
-import { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '../button';
+import { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '../control';
 
 let mockNativePressed = false;
 const nativeMenuInteraction = {

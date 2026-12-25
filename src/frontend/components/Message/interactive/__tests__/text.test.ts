@@ -1,5 +1,5 @@
 import { formatForLocale } from '@/frontend/i18n/format';
-import { readProgram } from '@/shared/utils/interactive/program';
+import { readProgram } from '@/shared/utils/interactive';
 
 import { inputState } from '../inputState';
 import { formatMeasurement } from '../measurement';

@@ -4,7 +4,7 @@ import { and, eq, inArray, or } from 'drizzle-orm';
 import type { Database } from '@/backend/data/db/DbService';
 import { userModelTable, userProviderTable } from '@/backend/data/db/schemas';
 import type { InsertUserModelRow, InsertUserProviderRow } from '@/backend/data/db/schemas';
-import { inferCustomModelReasoning } from '@/backend/data/services/ProviderRegistryService';
+import { inferCustomModelReasoning } from '@/backend/data/services/providerRegistry';
 import { insertManyWithOrderKey } from '@/backend/data/services/utils/orderKey';
 import {
   hasProjectionChanges,
