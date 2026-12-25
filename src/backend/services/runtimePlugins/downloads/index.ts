@@ -6,11 +6,7 @@ import {
   type FileDownloadProgress,
 } from '@/backend/services/download';
 import { hashLocalFile } from '@/backend/services/file/hash';
-import {
-  repositorySourceOrder,
-  type NetworkRegion,
-  type RepositorySource,
-} from '@/backend/services/region';
+import { regionalOrder, type NetworkRegion } from '@/backend/services/region';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 import { sha256HexOfText } from '@/shared/utils/sha256';
@@ -42,13 +38,20 @@ export type RuntimeDownloadOptions = {
 const localFixture =
   typeof __DEV__ !== 'undefined' && __DEV__ && process.env.EXPO_PUBLIC_RUNTIME_FIXTURE === '1';
 
-function releaseUrl(source: RepositorySource, asset: RuntimeAsset) {
-  const origin = localFixture
-    ? 'http://127.0.0.1:18867'
-    : source === 'github'
-      ? 'https://github.com'
-      : 'https://gitcode.com';
-  return `${origin}/CherryHQ/cherry-studio-app/releases/download/${encodeURIComponent(asset.tag)}/${encodeURIComponent(asset.name)}`;
+function releaseUrls(asset: RuntimeAsset, region: NetworkRegion | null) {
+  const name = encodeURIComponent(asset.name);
+  const path = `/CherryHQ/cherry-studio-app/releases/download/${encodeURIComponent(asset.tag)}/${name}`;
+  if (localFixture) return ['http://127.0.0.1:18867' + path];
+  if (asset.tag === 'alpine-v3.24-main' || asset.tag === 'alpine-v3.24-community') {
+    const repository = asset.tag === 'alpine-v3.24-main' ? 'main' : 'community';
+    const file = `/alpine/v3.24/${repository}/aarch64/${name}`;
+    return regionalOrder(
+      region,
+      'https://mirrors.tuna.tsinghua.edu.cn' + file,
+      'https://dl-cdn.alpinelinux.org' + file,
+    );
+  }
+  return regionalOrder(region, 'https://gitcode.com' + path, 'https://github.com' + path);
 }
 
 /** Owns transfers for one storage generation. Only a content digest is used as a local file name. */
@@ -98,14 +101,12 @@ export function createRuntimeDownloads({ directory, bundle, getRegion }: Runtime
   async function transfer(asset: RuntimeAsset, signal: AbortSignal, observers: Set<Observer>) {
     const local = await inspect(asset, signal);
     if (local) return local;
-    const sources: readonly RepositorySource[] = localFixture
-      ? ['github']
-      : repositorySourceOrder(await raceAbort(getRegion(), signal));
-    for (const source of sources) {
+    const urls = releaseUrls(asset, localFixture ? null : await raceAbort(getRegion(), signal));
+    for (const url of urls) {
       checkActive(signal);
       try {
         return await downloadFile({
-          url: releaseUrl(source, asset),
+          url,
           allowHttp: localFixture,
           destination: destination(asset),
           reuseCached: false,
@@ -124,7 +125,7 @@ export function createRuntimeDownloads({ directory, bundle, getRegion }: Runtime
           !(error instanceof FileDownloadError) ||
           error.reason === 'disk-space' ||
           (error.code !== 'download' && error.code !== 'verification') ||
-          source === sources.at(-1)
+          url === urls.at(-1)
         )
           throw error;
       }
