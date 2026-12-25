@@ -129,6 +129,7 @@ On Cherry Mobile, MiniApps can also call existing app capabilities safely withou
 - Shorthands: `cherry.host.webSearch(args)`, `cherry.host.webFetch(args)`, `cherry.host.translate({ text, language? })`, `cherry.host.generateImage(args)`.
 - `cherry.host.listMcpTools()` -> requires `host.mcp` and lists enabled MCP servers and built-in plugins (Feishu, Notion, GitHub, Amap, DingTalk, WeCom, etc.) with credential fields stripped.
 - `cherry.host.callMcpTool({ serverId, toolName, args })` -> requires `host.mcp` and per-call user confirmation. Image generation also requires per-call confirmation.
+- Local file tools such as `query_data` are build-time Agent tools, not runtime `window.cherry.host` APIs. When pre-aggregating local CSV/XLSX/SQLite tables into a MiniApp before packaging, compare `rows.length` against `total` and `matched` (`query_data` defaults to 20 rows and caps at 100) and label any Top-N subset explicitly.
 
 ## Theming, Localization & Mobile Ergonomics
 

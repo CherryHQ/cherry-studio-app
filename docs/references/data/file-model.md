@@ -404,7 +404,11 @@ on its first entry when the storage extension is unchanged. Earlier entries reta
 `read_file` and `edit_file` accept conversation references and workspace files. Outside-library
 search and reads use `library_search_files` and `library_read_file`, which are `auto` like other
 reads. A successful read permits editing that source during the turn, but never grants unrestricted
-reads. Editing an outside source creates a workspace copy.
+reads. Editing an outside source creates a workspace copy. Local file-processing tools resolve
+inputs through `WorkspaceFileAccess.resolveOperationRead`, which additionally accepts an active
+outside-workspace library file explicitly approved in the current turn via `library_authorize_file`
+(`ask`, never auto-approved, non-delegatable, re-verified live on each use) without widening
+`read_file`, `edit_file`, `file_history`, `restore_version`, Office tools, or remote transfers.
 `generate_image`, direct image generation, Code Mode tool calls and saved script outputs, and stored
 MCP results use the captured workspace destination. Tool outputs contain managed ids and revisions,
 never device paths. A workspace turn names its folder in `list_workspace`, and the system prompt

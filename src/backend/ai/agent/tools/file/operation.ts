@@ -5,19 +5,29 @@ import { FileOperationError } from '@/backend/services/file/errors';
 import type { TextSource } from '@/backend/services/file/ranges';
 import { describeManagedTextFailure, ManagedTextError } from '@/backend/services/file/text';
 import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
+import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import {
   BUILT_IN_TOOL_CATALOG,
   type BuiltInToolCapabilityId,
 } from '@/shared/data/builtInTools/catalog';
-import { type FileEntry, filenameExtension, SafeNameSchema } from '@/shared/data/types/file';
+import {
+  type FileEntry,
+  type FileEntryId,
+  filenameExtension,
+  SafeNameSchema,
+} from '@/shared/data/types/file';
 
 import type { ManagedFileFact } from '../../resources/managedFileResolver';
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
 import { toRuntimeInputSchema, toolValidationError } from '../runtimeToolSchema';
-import type { WorkspaceFileAccess } from '../workspaceFileAccess';
+import { FileScopeError, type WorkspaceFileAccess } from '../workspaceFileAccess';
 import { managedFiles } from './managedFiles';
 
-export type FileAccess = Pick<WorkspaceFileAccess, 'resolveRead' | 'folderId'>;
+export type FileAccess = Pick<WorkspaceFileAccess, 'resolveRead' | 'folderId'> &
+  Partial<
+    Pick<WorkspaceFileAccess, 'resolveOperationRead' | 'revokeOperationRead' | 'operationScopeMode'>
+  >;
+export type LocalSourceScope = 'operation' | 'strict';
 export type LocalSource = ManagedFileFact & { uri: string };
 
 // Directory and version listings can overlap a scan, decoder or writer across sessions.
@@ -42,7 +52,7 @@ export function fileOperation<T>(
     approval: spec.defaultApproval,
     effect: spec.effect,
     inputSchema: toRuntimeInputSchema(schema, 'input'),
-    async execute({ input, signal }) {
+    async execute({ input, signal }): Promise<RuntimeToolResult> {
       const parsed = schema.safeParse(input);
       if (!parsed.success)
         return {
@@ -56,6 +66,27 @@ export function fileOperation<T>(
         return await run(parsed.data, signal);
       } catch (error) {
         signal.throwIfAborted();
+        if (error instanceof FileScopeError) {
+          const message =
+            error.scope === 'strict'
+              ? error.mode === 'delegated'
+                ? "File is outside this delegated task's shared files and workspace. Stop and report the missing file access to the parent conversation."
+                : 'File is outside the current conversation and workspace. Attach the file or select its folder as the workspace before accessing version history or restoring versions.'
+              : error.mode === 'delegated'
+                ? "File is outside this delegated task's shared files and workspace. This task cannot request user file authorization; stop and report the missing file access to the parent conversation."
+                : error.mode === 'readonly'
+                  ? 'File is outside the current conversation and workspace. Explicit file authorization is unavailable in read-only mode; ask the user to attach the file or select its workspace.'
+                  : 'File is outside the current conversation and workspace. Call library_authorize_file (requires user approval) to authorize this library file for local processing in this turn, or ask the user to attach the file or select its workspace. Calling library_read_file does not authorize local processing tools.';
+          return {
+            value: {
+              status: 'error',
+              code: 'file_not_in_scope',
+              retryable: false,
+              message,
+            },
+            artifacts: [],
+          };
+        }
         const message =
           error instanceof FileOperationError
             ? error.message
@@ -70,17 +101,60 @@ export function fileOperation<T>(
   };
 }
 
-export async function localSource(access: FileAccess, fileEntryId: string): Promise<LocalSource> {
-  const id = await access.resolveRead({ file_entry_id: fileEntryId });
+function isReadScopeError(error: unknown): boolean {
+  return (
+    isDataApiError(error) &&
+    error.code === ErrorCode.INVALID_OPERATION &&
+    error.details?.operation === 'read_file'
+  );
+}
+
+export async function localSource(
+  access: FileAccess,
+  fileEntryId: string,
+  scope: LocalSourceScope = 'operation',
+): Promise<LocalSource> {
+  let id: FileEntryId;
+  let approvedRevision: number | undefined;
+  try {
+    if (scope === 'strict' || !access.resolveOperationRead) {
+      id = await access.resolveRead({ file_entry_id: fileEntryId });
+    } else {
+      const resolved = await access.resolveOperationRead({ file_entry_id: fileEntryId });
+      id = resolved.id;
+      approvedRevision = resolved.approvedRevision;
+    }
+  } catch (error) {
+    if (error instanceof FileScopeError) throw error;
+    if (isReadScopeError(error))
+      throw new FileScopeError(scope, access.operationScopeMode ?? 'interactive');
+    throw error;
+  }
   const file = (await managedFiles.resolveAvailable([id])).get(id);
   const uri = file && managedFiles.localUri(file);
-  if (!file || !uri || managedFiles.size(uri) !== file.size)
+  if (
+    !file ||
+    !uri ||
+    managedFiles.size(uri) !== file.size ||
+    (approvedRevision !== undefined && file.revision !== approvedRevision)
+  ) {
+    if (approvedRevision !== undefined) {
+      access.revokeOperationRead?.(id);
+      throw new FileOperationError(
+        'Authorized library file changed or is unavailable. Authorize the current version again.',
+      );
+    }
     throw new FileOperationError('File unavailable or changed.');
+  }
   return { ...file, uri };
 }
 
-export async function checkSource(access: FileAccess, source: LocalSource) {
-  const current = await localSource(access, source.fileEntryId);
+export async function checkSource(
+  access: FileAccess,
+  source: LocalSource,
+  scope: LocalSourceScope = 'operation',
+) {
+  const current = await localSource(access, source.fileEntryId, scope);
   if (
     source.revision !== current.revision ||
     source.size !== current.size ||

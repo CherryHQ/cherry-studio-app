@@ -370,6 +370,48 @@ it('shows the local tool title and expandable preview above the composer and sub
   expect(queryByTestID('interaction-dock-keyboard-spacer')).toHaveLength(0);
 });
 
+it('surfaces filename and scope in the collapsed bar for library_authorize_file approvals', async () => {
+  const test = fixture();
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0]!,
+        title: 'Authorize library file',
+        toolName: 'library_authorize_file',
+      },
+    ],
+  });
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      name: 'quarterly-photo.png',
+      scope: 'local_file_processing',
+      revision: 7,
+      file_id: '00000000-0000-7000-8000-000000000001',
+      file_entry_id: '00000000-0000-7000-8000-000000000002',
+    },
+  });
+
+  await renderHost(test);
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(
+    findByTestID('tool-approval-preview').findByProps({
+      children: 'quarterly-photo.png · chat.builtinTool.library.authorizeScope',
+    }),
+  ).toBeDefined();
+
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  const collapsedBar = findByTestID('interaction-dock-collapsed');
+  expect(
+    collapsedBar.findAllByProps({
+      children:
+        'chat.interaction.pendingBanner:quarterly-photo.png · chat.builtinTool.library.authorize',
+    }).length,
+  ).toBeGreaterThan(0);
+});
+
 it('submits only once per active approval and isolates a new request from a late response', async () => {
   const test = fixture();
   const creation = Promise.withResolvers<OperationOutcome<void>>();

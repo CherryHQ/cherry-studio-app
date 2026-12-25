@@ -266,8 +266,9 @@ than inheriting the full main-conversation catalog:
 
 - **Main-conversation exclusions (`delegatable: false`)**: app and Agent configuration (`agent_*`,
   `mcp_*`, `list_installed_skills`), Skill-library mutations (`create_skill`, `find_skills`,
-  `install_skill`, `adapt_skill`), structural global file-library writes (`library_create_folder`,
-  `library_move_item`, `library_rename_item`, `library_trash_item`, `library_restore_item`), SSH
+  `install_skill`, `adapt_skill`), structural global file-library writes and file-processing scope
+  grants (`library_authorize_file`, `library_create_folder`, `library_move_item`,
+  `library_rename_item`, `library_trash_item`, `library_restore_item`), SSH
   (`ssh_*`), desktop dispatch (`desktop_*`), direct user questions (`ask_user_question`),
   recursive subagent orchestration, and the interactive UI card prompt (`openui-lang`) are omitted
   on both normal execution and crash recovery.
@@ -315,13 +316,23 @@ Each nonempty cue spans the corresponding recognition window of up to 30 seconds
 relative to the input clip. Cancellation discards partial work.
 See [Voice Input And Speech](../voice.md#audio-file-transcription).
 
-The `fileLibrary` capability adds library search/read and management tools, enabled by default
-through the Agent's deny-list model. They follow the shared approval rule: reads
+The `fileLibrary` capability adds library search/read/authorization and management tools, enabled by
+default through the Agent's deny-list model. They follow the shared approval rule: reads
 (`library_search_files`, `library_read_file`, `library_list_folders`, `library_list_trash`) are
-`auto`, while folder creation, move, rename, trash, and restore are `ask`. Each tool is auto-approval eligible, so the
-Agent's approval mode decides whether a mutation waits for the user. A successful library read
-permits editing that source into a workspace copy during this turn and leaves the source unchanged.
-It does not grant `read_file` future outside-library access.
+`auto`, while folder creation, move, rename, trash, and restore are `ask` (auto-approval eligible).
+`library_authorize_file` is `ask`, `autoApprovalEligible: false`, `delegatable: false`, and
+`effect: 'read'`: it requires returning to the app for approval (background notifications do not
+offer quick-approve actions, matching Health, SSH, and Browser consent prompts), shows the exact
+`name` and local-processing scope in the approval card and expanded details, and puts `name` first
+in the collapsed dock strip. After explicit user approval of exact `fileId`,
+`fileEntryId`, `revision`, and `name` from `library_search_files`, it records a request-local grant
+preserved across in-turn approval refreshes for local file-processing tools
+(`WorkspaceFileAccess.resolveOperationRead`) with live re-verification against logical file, active
+folder ancestry, and revision before and after reads, revoking the grant on drift or unavailability.
+A successful `library_read_file` likewise keeps its separate request-local edit grant across
+in-turn approval refreshes to edit that source into a workspace copy while leaving the source
+unchanged; neither `library_read_file` nor `library_authorize_file` grants the other's scope or
+widens `read_file`, `file_history`, `restore_version`, Office tools, SSH, or desktop dispatch.
 
 Library search/read and the seven management tools are deferred, alongside managed-file and workspace
 tools. The initial Tools On Demand section names them for `tool_search`; a loaded
@@ -391,10 +402,14 @@ including tools discovered mid-turn. Reloading replaces that section with the co
 discovery, workspace access and user approvals remain independent of the guide. A script has only
 the capabilities offered in its turn. Finish a creation round before reading its new artifacts.
 
-The file operations resolve managed IDs against the current conversation or workspace, serialize
-expensive jobs, check source revisions and return bounded results. Version history and ZIP directory
-listings share a separate slot. Previews, searches and restores still wait for processing. A published output has its
-own library entry. An interrupted temporary output has no usable file ID.
+The file operations resolve managed IDs against the current conversation, live workspace, or
+explicit turn-local `library_authorize_file` grants (`WorkspaceFileAccess.resolveOperationRead`),
+serialize expensive jobs, check source revisions and return bounded results. `file_history` and
+`restore_version` stay strictly on `WorkspaceFileAccess.resolveRead` (conversation references and
+workspace membership only). Out-of-scope calls return a non-retryable `file_not_in_scope` error
+instead of a generic failure. Version history and ZIP directory listings share a separate slot.
+Previews, searches and restores still wait for processing. A published output has its own library
+entry. An interrupted temporary output has no usable file ID.
 
 | User operation | Tools and limits |
 | --- | --- |

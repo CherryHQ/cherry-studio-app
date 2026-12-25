@@ -1,3 +1,8 @@
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
+import { renderMedia } from '@/backend/services/file/media';
+import { FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
+
+import type { TurnToolResources } from '../../resources/managedFileResolver';
 import type { RuntimeJsonValue } from '../../runtime';
 import { createDataTools } from '../file/data';
 import { managedFiles } from '../file/managedFiles';
@@ -5,6 +10,7 @@ import { createMediaTools } from '../file/media';
 import { createPdfTools } from '../file/pdf';
 import { createFileRangeTools } from '../file/ranges';
 import { createVersionTools } from '../file/versions';
+import { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 jest.mock('../file/managedFiles', () => ({
   managedFiles: {
@@ -147,4 +153,247 @@ test('history and directory reads can start during a scan, while previews and se
   }
   await run('read_archive', { ...file, query: 'error' });
   expect(access.resolveRead).toHaveBeenCalledTimes(4);
+});
+
+describe('real WorkspaceFileAccess scope boundaries', () => {
+  const versionId = '00000000-0000-7000-8000-000000000002';
+
+  function realAccessSetup(
+    operationScopeMode: 'interactive' | 'delegated' | 'readonly' = 'interactive',
+  ) {
+    const resources: TurnToolResources = {
+      availableFiles: new Map(),
+      fileEntryIds: new Set(),
+      draftFileEntryIds: new Set(),
+      grantFile: jest.fn(),
+    };
+    const library = {
+      contains: jest.fn(async () => false),
+      folder: jest.fn(async () => null),
+      fileForEntry: jest.fn(async () => ({
+        id,
+        name: 'photo.png',
+        nameKey: 'photo.png',
+        folderId: null,
+        currentEntryId: id,
+        deletedAt: null,
+      })),
+    };
+    const resolver = {
+      resolveAvailable: jest.fn(
+        async () =>
+          new Map([
+            [
+              id,
+              {
+                fileEntryId: id as FileEntryId,
+                name: 'photo.png',
+                mediaType: 'image/png',
+                size: 100,
+                revision: 1,
+              },
+            ],
+          ]),
+      ),
+      readAsBytes: jest.fn(async () => new Uint8Array(0)),
+    };
+    const realAccess = new WorkspaceFileAccess(
+      null,
+      resources,
+      library as unknown as FileLibraryService,
+      undefined,
+      resolver,
+      undefined,
+      operationScopeMode,
+    );
+    const realTools = [
+      createFileRangeTools,
+      createDataTools,
+      createVersionTools,
+      createPdfTools,
+      createMediaTools,
+    ].flatMap((factory) => factory(realAccess));
+    const runReal = (name: string, input: RuntimeJsonValue) =>
+      realTools
+        .find((item) => item.providerName === name)!
+        .execute({
+          input,
+          signal: new AbortController().signal,
+          toolCallId: name,
+          turnId: 'turn',
+        });
+    return { realAccess, runReal };
+  }
+
+  test.each<[string, RuntimeJsonValue]>([
+    ['read_archive', file],
+    ['extract_archive', { ...file, path: 'info.txt' }],
+    ['scan_text', file],
+    ['query_data', { ...file, format: 'csv' }],
+    ['diff_files', pair],
+    ['compare_documents', pair],
+    ['compare_workbooks', { ...pair, key: 'order' }],
+    ['read_pdf_page', { ...file, page: 1 }],
+    ['process_pdf', { sources: [file], operation: 'compose', filename: 'out.pdf' }],
+    ['process_image', image],
+    ['process_media', { clips: [file], filename: 'audio.wav' }],
+  ])(
+    '%s returns non-retryable file_not_in_scope guidance for an outside library file',
+    async (name, input) => {
+      const { realAccess, runReal } = realAccessSetup();
+      // library_read_file alone does not grant processing access.
+      realAccess.approveLibraryRead(id as FileEntryId);
+      const result = await runReal(name, input);
+      expect(result).toEqual({
+        value: {
+          status: 'error',
+          code: 'file_not_in_scope',
+          retryable: false,
+          message: expect.stringContaining('library_authorize_file'),
+        },
+        artifacts: [],
+      });
+      expect(managedFiles.resolveAvailable).not.toHaveBeenCalled();
+    },
+  );
+
+  test('approveOperationRead unlocks local processing tools while file_history and restore_version stay strictly scoped', async () => {
+    const { realAccess, runReal } = realAccessSetup();
+    const created = FileEntrySchema.parse({
+      id: versionId,
+      filename: 'photo.png',
+      mediaType: 'image/png',
+      size: 100,
+      provenance: 'generated',
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    jest.mocked(managedFiles.resolveAvailable).mockResolvedValue(
+      new Map([
+        [
+          id,
+          {
+            fileEntryId: id as FileEntryId,
+            name: 'photo.png',
+            mediaType: 'image/png',
+            size: 100,
+            revision: 1,
+          },
+        ],
+      ]),
+    );
+    jest.mocked(managedFiles.createFileEntry).mockResolvedValue(created);
+
+    realAccess.approveOperationRead(id as FileEntryId, {
+      fileId: id,
+      revision: 1,
+      name: 'photo.png',
+    });
+
+    const processed = await runReal('process_image', image);
+    expect(processed).toMatchObject({
+      value: { status: 'created', fileEntryId: versionId, filename: 'photo.png' },
+      artifacts: [expect.objectContaining({ kind: 'created' })],
+    });
+
+    for (const [name, input] of [
+      ['file_history', file],
+      ['restore_version', { ...file, revision: 1, version_id: versionId }],
+    ] as const) {
+      const blocked = await runReal(name, input);
+      expect(blocked).toEqual({
+        value: {
+          status: 'error',
+          code: 'file_not_in_scope',
+          retryable: false,
+          message: expect.not.stringContaining('library_authorize_file'),
+        },
+        artifacts: [],
+      });
+    }
+  });
+
+  test('revokes an operation grant before reading bytes if localSource sees a revision drift or missing blob', async () => {
+    const { realAccess, runReal } = realAccessSetup();
+    realAccess.approveOperationRead(id as FileEntryId, {
+      fileId: id,
+      revision: 1,
+      name: 'photo.png',
+    });
+    // TOCTOU: resolveOperationRead saw revision 1, then managedFiles sees revision 2.
+    jest.mocked(managedFiles.resolveAvailable).mockResolvedValueOnce(
+      new Map([
+        [
+          id,
+          {
+            fileEntryId: id as FileEntryId,
+            name: 'photo.png',
+            mediaType: 'image/png',
+            size: 100,
+            revision: 2,
+          },
+        ],
+      ]),
+    );
+    const drifted = await runReal('process_image', image);
+    expect(drifted).toEqual({
+      value: {
+        status: 'error',
+        message: expect.stringContaining('Authorize the current version again'),
+      },
+      artifacts: [],
+    });
+    expect(renderMedia).not.toHaveBeenCalled();
+
+    // Grant was revoked, so a follow-up call fails with file_not_in_scope.
+    const afterRevoke = await runReal('process_image', image);
+    expect(afterRevoke).toMatchObject({
+      value: { status: 'error', code: 'file_not_in_scope', retryable: false },
+    });
+
+    // Missing blob during localSource also revokes the grant.
+    realAccess.approveOperationRead(id as FileEntryId, {
+      fileId: id,
+      revision: 1,
+      name: 'photo.png',
+    });
+    jest.mocked(managedFiles.resolveAvailable).mockResolvedValueOnce(new Map());
+    await expect(runReal('process_image', image)).resolves.toMatchObject({
+      value: {
+        status: 'error',
+        message: expect.stringContaining('Authorize the current version again'),
+      },
+    });
+    await expect(runReal('process_image', image)).resolves.toMatchObject({
+      value: { status: 'error', code: 'file_not_in_scope', retryable: false },
+    });
+  });
+
+  test('delegated and readonly scope errors never recommend unavailable library_authorize_file', async () => {
+    const delegated = realAccessSetup('delegated');
+    const delegatedResult = await delegated.runReal('query_data', { ...file, format: 'csv' });
+    expect(delegatedResult).toEqual({
+      value: {
+        status: 'error',
+        code: 'file_not_in_scope',
+        retryable: false,
+        message: expect.stringContaining('parent conversation'),
+      },
+      artifacts: [],
+    });
+    expect(JSON.stringify(delegatedResult)).not.toContain('library_authorize_file');
+
+    const readonly = realAccessSetup('readonly');
+    const readonlyResult = await readonly.runReal('query_data', { ...file, format: 'csv' });
+    expect(readonlyResult).toEqual({
+      value: {
+        status: 'error',
+        code: 'file_not_in_scope',
+        retryable: false,
+        message: expect.stringContaining('read-only mode'),
+      },
+      artifacts: [],
+    });
+    expect(JSON.stringify(readonlyResult)).not.toContain('library_authorize_file');
+  });
 });

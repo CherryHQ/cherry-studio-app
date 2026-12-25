@@ -168,6 +168,7 @@ describe('createSystemCapabilitySource', () => {
       'edit_file',
       'library_search_files',
       'library_read_file',
+      'library_authorize_file',
       'library_list_folders',
       'library_create_folder',
       'library_move_item',
@@ -378,6 +379,12 @@ describe('createSystemCapabilitySource', () => {
         deferred: true,
       });
     }
+    expect(pureChat.find((tool) => tool.providerName === 'library_authorize_file')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: false,
+      effect: 'read',
+      deferred: true,
+    });
 
     jest.spyOn(fileLibraryService, 'folder').mockResolvedValue(null);
     const withWorkspace = await resolve({ workspaceFolderId: 'folder-1' });
@@ -394,7 +401,12 @@ describe('createSystemCapabilitySource', () => {
       for (const name of coreFiles) {
         expect(Boolean(tools.find((item) => item.providerName === name)?.deferred)).toBe(false);
       }
-      for (const name of [...libraryReads, 'mini_app_pack', 'mini_app_read']) {
+      for (const name of [
+        ...libraryReads,
+        'library_authorize_file',
+        'mini_app_pack',
+        'mini_app_read',
+      ]) {
         expect(tools.find((item) => item.providerName === name)?.deferred).toBe(true);
       }
     }
@@ -594,6 +606,7 @@ describe('createSystemCapabilitySource', () => {
       'edit_file',
       'library_search_files',
       'library_read_file',
+      'library_authorize_file',
       'library_list_folders',
       'library_create_folder',
       'library_move_item',
@@ -849,6 +862,7 @@ describe('createSystemCapabilitySource', () => {
       'mcp_list_servers',
       'mcp_create_server',
       'list_installed_skills',
+      'library_authorize_file',
       'library_create_folder',
       'library_move_item',
       'library_rename_item',

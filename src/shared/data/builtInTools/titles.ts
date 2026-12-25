@@ -42,6 +42,7 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   create_workspace_folder: 'library.folders.create',
   library_search_files: 'library.search',
   library_read_file: 'library.read',
+  library_authorize_file: 'chat.builtinTool.library.authorize',
   library_list_folders: 'chat.builtinTool.library.findFolders',
   library_create_folder: 'library.folders.create',
   library_move_item: 'chat.builtinTool.library.move',

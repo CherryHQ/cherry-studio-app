@@ -240,6 +240,11 @@ export const BUILT_IN_TOOL_CATALOG = {
   create_workspace_folder: spec('auto'),
   library_search_files: spec('auto', { effect: 'read' }),
   library_read_file: spec('auto', { effect: 'read' }),
+  library_authorize_file: spec('ask', {
+    autoApprovalEligible: false,
+    effect: 'read',
+    delegatable: false,
+  }),
   library_list_folders: spec('auto', { effect: 'read' }),
   library_create_folder: spec('ask', { delegatable: false }),
   library_move_item: spec('ask', { delegatable: false }),
