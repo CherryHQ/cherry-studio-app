@@ -44,6 +44,7 @@ import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import { parseUniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
+import { DEV_MOCK_PROVIDER_ID, isDevMockStrictModeEnabled } from '@/shared/utils/devMockProvider';
 import { imageMediaTypeFromHeader } from '@/shared/utils/imageFileTypes';
 import {
   isSeedream5xTargetModel,
@@ -212,6 +213,9 @@ export class AiService extends BaseService {
     if (provider.modelListSource === 'registry') {
       return { models: registryModels, isComplete: true };
     }
+    if (provider.id !== DEV_MOCK_PROVIDER_ID && isDevMockStrictModeEnabled()) {
+      throw new Error(`Offline strict dev-mock mode blocks remote model listing: ${provider.id}`);
+    }
 
     return listProviderModels(
       provider,
@@ -236,6 +240,11 @@ export class AiService extends BaseService {
     const signal = request.requestOptions?.signal;
     signal?.throwIfAborted();
     const { provider, model } = await this.getProviderAndModel(request);
+    if (provider.id !== DEV_MOCK_PROVIDER_ID && isDevMockStrictModeEnabled()) {
+      throw new Error(
+        `Offline strict dev-mock mode blocks real provider image generation: ${model.id}`,
+      );
+    }
     const registryProviderId = provider.presetProviderId ?? provider.id;
     let paramValues: Record<string, unknown> = request.paramValues;
     if (isSeedream5xTargetModel(model.presetModelId ?? parseUniqueModelId(model.id).modelId)) {

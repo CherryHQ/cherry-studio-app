@@ -53,7 +53,11 @@ import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import { resolveEndpointDialect } from '@/shared/data/types/provider';
 import type { Provider } from '@/shared/data/types/provider';
-import { DEV_MOCK_PROVIDER_ID, isDevMockProviderEnabled } from '@/shared/utils/devMockProvider';
+import {
+  DEV_MOCK_PROVIDER_ID,
+  isDevMockProviderEnabled,
+  isDevMockStrictModeEnabled,
+} from '@/shared/utils/devMockProvider';
 import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
@@ -941,6 +945,9 @@ async function resolveConfiguredPiModel(runtimeModel: RuntimeModel) {
   ]);
   const model = stored?.model;
   const isDevMock = provider.id === DEV_MOCK_PROVIDER_ID;
+  if (!isDevMock && isDevMockStrictModeEnabled()) {
+    throw new Error(`Offline strict dev-mock mode blocks real provider call: ${uniqueModelId}`);
+  }
   if (!model || (isDevMock && !isDevMockProviderEnabled())) {
     throw new Error(`Model is not configured: ${uniqueModelId}`);
   }
