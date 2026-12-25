@@ -1,5 +1,6 @@
 import { useStartupReadyAfterFrames } from '@/frontend/appShell/startup';
 import { useI18n } from '@/frontend/i18n';
+import type { DiagnosticUploadResult } from '@/shared/contracts/diagnostics';
 
 import { RecoveryScreen } from '../RecoveryScreen';
 
@@ -7,6 +8,11 @@ import { RecoveryScreen } from '../RecoveryScreen';
 // English is the catalog's source language.
 const FALLBACK_COPY = {
   'common.retry': 'Retry',
+  'recovery.diagnostics.action': 'Upload diagnostic logs',
+  'recovery.diagnostics.failed': "Couldn't upload diagnostic logs. Try again.",
+  'recovery.diagnostics.uploading': 'Uploading diagnostic logs…',
+  'settings.about.diagnostics.unknownHint':
+    'The server may have received the bundle, but the app could not confirm the result. Retrying may create a duplicate report.',
   'recovery.startupFailed.description':
     'Something stopped the app from starting. Try again. If this keeps happening, close Cherry Studio completely and reopen it.',
   'recovery.startupFailed.title': "Cherry Studio couldn't start",
@@ -45,10 +51,12 @@ function isDiskFullError(error: Error | undefined): boolean {
 /** Shown instead of the app when bootstrap fails, so a failed start never becomes a crash loop. */
 export function StartupFailureScreen({
   error,
+  onReportDiagnostics,
   onRetry,
   onSignOut,
 }: {
   error?: Error;
+  onReportDiagnostics?: (signal?: AbortSignal) => Promise<DiagnosticUploadResult>;
   onRetry: () => void;
   /** Offered when an enterprise profile could not complete its first sync. */
   onSignOut?: () => void;
@@ -72,6 +80,19 @@ export function StartupFailureScreen({
   return (
     <RecoveryScreen
       description={translate(descriptionKey)}
+      diagnosticsAction={
+        onReportDiagnostics && {
+          actionLabel: translate('recovery.diagnostics.action'),
+          failedLabel: translate('recovery.diagnostics.failed'),
+          onUpload: onReportDiagnostics,
+          unknownLabel: translate('settings.about.diagnostics.unknownHint'),
+          uploadedLabel: (reportId) =>
+            ready
+              ? t('recovery.diagnostics.uploaded', { reportId })
+              : `Diagnostic logs uploaded (ID: ${reportId})`,
+          uploadingLabel: translate('recovery.diagnostics.uploading'),
+        }
+      }
       onLayout={reportReady}
       onRetry={onRetry}
       retryLabel={translate('common.retry')}

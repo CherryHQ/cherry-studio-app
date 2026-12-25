@@ -201,6 +201,13 @@ const CloudServiceConfigSchema = z.object({
 });
 type CloudServiceConfig = z.infer<typeof CloudServiceConfigSchema>;
 
+export type CloudDiagnosticSummary = Readonly<{
+  phase: CloudState['phase'];
+  accountIssue: NonNullable<CloudState['accountIssue']> | null;
+  gatewayCooldownActive: boolean;
+  autoPolicyLoaded: boolean;
+}>;
+
 @Injectable('CloudRuntime')
 @ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
@@ -1747,6 +1754,18 @@ export class CloudRuntime extends BaseService implements CloudModule {
 
   hasPendingStorageWork(): boolean {
     return this.writingCatalog;
+  }
+
+  /** Read-only metadata snapshot for diagnostic manifests; never triggers I/O or network work. */
+  getDiagnosticSummary(): CloudDiagnosticSummary {
+    return {
+      phase: this.snapshot.phase,
+      accountIssue: this.snapshot.accountIssue ?? null,
+      gatewayCooldownActive: Boolean(
+        this.gatewayCooldown && this.gatewayCooldown.until > Date.now(),
+      ),
+      autoPolicyLoaded: Boolean(this.snapshot.autoPolicy),
+    };
   }
 
   private publish(state: CloudState): void {

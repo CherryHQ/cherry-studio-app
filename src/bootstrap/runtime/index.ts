@@ -57,6 +57,7 @@ import { resetFileTextCacheForRestore } from '@/backend/services/file/textExtrac
 import type { JobRuntime } from '@/backend/services/jobs/runtime';
 import type { KeepAliveCoordinator } from '@/backend/services/keepAlive';
 import type { ProviderAccountRuntime } from '@/backend/services/providers/account';
+import { getProviderCatalogEdition } from '@/backend/services/providers/providerCatalogEdition';
 import type { ProviderCatalogRuntime } from '@/backend/services/providers/ProviderCatalogRuntime';
 import type { ProviderRegistryUpdaterService } from '@/backend/services/providers/ProviderRegistryUpdaterService';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
@@ -347,6 +348,30 @@ export function createAppBootstrapRuntime(
     sync.configure(account.createEnterpriseSession);
     return (configuredEnterpriseSync = sync);
   }
+  let configuredDiagnostics: DiagnosticBundleService | undefined;
+  function getDiagnostics() {
+    if (configuredDiagnostics) return configuredDiagnostics;
+    const diagnostics = host.container.get<DiagnosticBundleService>('DiagnosticBundleService');
+    diagnostics.configureRuntimeSummary?.(() => {
+      let egressRegion: 'CN' | 'GLOBAL' | 'unknown' = 'unknown';
+      let catalogEdition: 'cn' | 'global' | 'unknown' = 'unknown';
+      try {
+        const cached = host.container.get<RegionService>('RegionService').getCachedRegion?.();
+        if (cached) {
+          egressRegion = cached;
+          catalogEdition = getProviderCatalogEdition(cached);
+        }
+      } catch {
+        // Region service may not be initialized or mocked in unit tests.
+      }
+      return {
+        networkRouting: { egressRegion, catalogEdition },
+        // Read CloudRuntime only if already initialized; never instantiate it eagerly.
+        cloud: configuredCloud?.getDiagnosticSummary?.(),
+      };
+    });
+    return (configuredDiagnostics = diagnostics);
+  }
   configureEnterpriseSessionAdmission(account.admit);
   // Accessors resolve generation-owned singletons through the host container.
   const services = createBackendServices({
@@ -415,7 +440,7 @@ export function createAppBootstrapRuntime(
       return getRemoteAgent();
     },
     get diagnostics() {
-      return host.container.get<DiagnosticBundleService>('DiagnosticBundleService');
+      return getDiagnostics();
     },
     get languageServing() {
       return resolveLanguageServing();

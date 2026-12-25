@@ -190,8 +190,16 @@ and a stable WebView source prevent status writes from reloading the page.
   observed compaction lifecycle facts. Estimates are labeled by source and are not exact provider
   counts. Product reasons remain separate from classifications based only on provider codes/status.
 - System summary: app/build/runtime version, device model, OS and locale. No device name or unique
-  hardware identifier is read. Plugin configuration includes server/plugin identifiers, enabled
-  state, authorization method and disabled-tool count; no names, accounts, endpoints or credentials.
+  hardware identifier is read. Coarse storage summary records bucketed available disk space,
+  database/WAL file size buckets (`cherry.db`, `cherry.db-wal`, `pi-agent.db`, `pi-agent.db-wal`,
+  read directly via file metadata without opening SQLite) and whether `storageMutationGate` is
+  frozen. Runtime log storage counters (`logStorage: { scope: 'runtime', writeFailures, droppedRecords }`)
+  emit a `log_records_lost` warning whenever records were dropped or failed to persist. Optional
+  read-only `networkRouting` (cached egress region and catalog edition, never triggering network I/O)
+  and `cloud` summaries (phase, account issue, active cooldown flag, auto-policy loaded flag, read
+  only if `CloudRuntime` was already initialized) are included when available. Plugin configuration
+  includes server/plugin identifiers, enabled state, authorization method and disabled-tool count;
+  no names, accounts, endpoints or credentials.
 
 Chat text, checkpoints, tool arguments/results, request/response bodies, headers, credentials,
 raw Agent events and native crash reports are not diagnostic sources. The old text-rule scan is
@@ -310,10 +318,34 @@ redirects are not followed.
 Each upload attempt owns its temporary directory under `Caches/Diagnostics/run-<runtime-id>/`.
 The shared `backend/utils/diagnosticTemporaryFiles` owner allocates the parent once per JS runtime
 for both bundles and trace snapshots. During PostReady initialization, the bundle service removes
-previous runs and the legacy flat UUID/`trace-<uuid>` directories left by interrupted attempts.
+previous runs and the legacy flat UUID/`trace-<uuid>` directories left by interrupted attempts, and
+sweeps UUID-named `.png` files older than 24 hours under `Caches/FeedbackScreenshots`.
 It preserves the current runtime's parent even if capture or upload overlaps startup cleanup, and
 leaves unknown files/directories alone. Host replacement reuses the current parent. Cleanup failure
 is logged without disabling feedback; a later initialization retries it.
+Bundle preparation flushes the diagnostic log writer synchronously before locking the 24-hour
+collection window (`scope.toMs`) and before asynchronous screenshot staging, so pending repetition
+summaries stay inside the exported range.
+
+## Recovery upload
+
+`uploadRecoveryDiagnosticBundle` shares the metadata bundle builder without requiring `DbService`
+or `TraceStorageService`, allowing `StartupFailureScreen` and `AppErrorBoundary` to offer an
+explicit diagnostic log upload when startup or root rendering fails. Recovery bundles record the
+`recovery_mode` warning, include only truly unattributed pre-profile boot logs (verifying the raw
+`environment` object before projection so malformed or identity-bearing records from another
+profile are never misclassified as unattributed, and never falling back to `local`) when no profile
+has been selected yet, or the confirmed active profile's logs plus unattributed pre-profile logs
+once profile selection succeeded (while strictly excluding other profiles), alongside coarse
+storage/system summaries (read via pure `peekDatabaseDirectory()` with no boot-state mutations),
+and upload through `CherryDiagnosticUploadClient` with temporary archive cleanup in `finally`.
+Standard `DiagnosticBundleService.uploadBundle` and `uploadRecoveryDiagnosticBundle` share a single
+process-wide upload lock returning `{ status: 'busy' }` on contention, and native cancellation
+(`cancelOperations`) is guarded by active upload ownership so one path cannot abort another's
+in-flight transfer. Synchronous failures occurring in `index.ts` before the React root mounts
+(such as pre-React `selectActiveProfile()` crashes) occur outside React UI rendering and remain
+covered by the early-boot JS exception/rejection observer, local log persistence, and Sentry rather
+than the recovery screen.
 A `finally` block removes the ZIP on success,
 rejection, an uncertain result, an exception, or service cancellation. Preparation failures also
 remove staged files. There is no retained ZIP, save-original action, or automatic retry. The form

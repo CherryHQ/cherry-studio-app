@@ -86,6 +86,51 @@ test.each([
   expect(projectDiagnosticLine(line({ ...record, environment }), 'logs', scope)).toBeUndefined();
 });
 
+test.each([undefined, {}, { appVersion: '0.7.0', accountStatus: 'unknown' }])(
+  'admits truly unattributed environment %j in recovery mode',
+  (environment) => {
+    const recoveryScope = {
+      fromMs: 1000,
+      toMs: 2000,
+      profileId: 'profile-b',
+      includeUnattributed: true,
+    };
+    expect(
+      projectDiagnosticLine(line({ ...record, environment }), 'logs', recoveryScope),
+    ).toMatchObject({
+      timestamp: 1500,
+    });
+  },
+);
+
+test.each([
+  { profileId: 'profile-a', profileKind: 'invalid' },
+  { profileId: 'profile-a', appVersion: 123 },
+  { profileId: 123 },
+  { accountSubjectId: 'user-a' },
+  { accountSubjectId: 'user-a', appVersion: '0.7.0' },
+  { profileSubjectId: 'subject-a' },
+  { organizationId: 'org-a' },
+  { deploymentId: 'deploy-a' },
+  { profileKind: 'cloud' },
+  { accountIssuerHash: 'a'.repeat(64) },
+  { profileIssuerHash: 'b'.repeat(64) },
+  'corrupt',
+])(
+  'excludes malformed or identity-bearing environment %j from unattributed recovery mode',
+  (environment) => {
+    const recoveryScope = {
+      fromMs: 1000,
+      toMs: 2000,
+      profileId: 'profile-b',
+      includeUnattributed: true,
+    };
+    expect(
+      projectDiagnosticLine(line({ ...record, environment }), 'logs', recoveryScope),
+    ).toBeUndefined();
+  },
+);
+
 test('accepts a trace from the profile snapshot without an event identity', () => {
   const trace = {
     schemaVersion: 1,

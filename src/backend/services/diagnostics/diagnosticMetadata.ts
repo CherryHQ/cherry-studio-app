@@ -143,9 +143,9 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
 /** Compare revalidated log context only. Unattributed events have no profile, even on local. */
 export function matchesDiagnosticLogProfile(
   environment: DiagnosticEventContext | undefined,
-  profileId: string,
+  profileId: string | undefined,
 ): boolean {
-  return environment?.profileId === profileId;
+  return profileId !== undefined && environment?.profileId === profileId;
 }
 
 /** Only the documented request metadata crosses the archive boundary. */

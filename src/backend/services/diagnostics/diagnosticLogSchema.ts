@@ -106,6 +106,7 @@ export const ACTIVE_LOG_MESSAGES = new Set([
   'Provider model list diagnostic',
   'Data API internal error',
   'Diagnostic bundle upload failed',
+  'Failed to clean expired feedback screenshots',
 ]);
 
 /** Retired templates retained strictly for re-projecting persisted historical logs on disk. */
