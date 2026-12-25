@@ -17,6 +17,7 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -30,6 +31,7 @@ public final class WorkspaceFiles implements AutoCloseable {
   private RandomAccessFile journal;
   private File scratch;
   private long cursor;
+  private boolean reusable;
 
   public WorkspaceFiles(File root, File bundled, JSONArray hosts) {
     this.bundled = bundled;
@@ -65,7 +67,7 @@ public final class WorkspaceFiles implements AutoCloseable {
     }
   }
 
-  private RandomAccessFile verify(File directory, JSONObject asset, String name) throws Exception {
+  private void verify(File directory, JSONObject asset, String name) throws Exception {
     String hash = digest(asset.getString("sha256"));
     RandomAccessFile handle = open(name == null ? hash : name, new File(directory, hash), false);
     require(handle.length() == asset.getLong("bytes") && handle.length() > 0);
@@ -79,7 +81,17 @@ public final class WorkspaceFiles implements AutoCloseable {
     for (byte b : sha.digest()) actual.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
     require(hash.contentEquals(actual));
     handle.seek(0);
-    return handle;
+  }
+
+  public String hostSource() throws IOException {
+    RandomAccessFile source = files.get("host");
+    byte[] code = new byte[Math.toIntExact(source.length())];
+    source.readFully(code);
+    return new String(code, StandardCharsets.UTF_8);
+  }
+
+  public boolean canResume() {
+    return reusable;
   }
 
   public byte[] read(String name, double offset, int length) throws Exception {
@@ -122,7 +134,7 @@ public final class WorkspaceFiles implements AutoCloseable {
       if (hosts.getString(i).equals(host.getString("sha256"))) trusted = true;
     }
     require(trusted);
-    RandomAccessFile source = verify(bundled, host, "host");
+    verify(bundled, host, "host");
     verify(bundled, installation.getJSONObject("kernel"), "kernel");
     verify(bundled, installation.getJSONObject("rootfs"), "root");
     if ("prepare".equals(mode)) {
@@ -152,25 +164,29 @@ public final class WorkspaceFiles implements AutoCloseable {
     journal = open("project", image, true);
     require(journal.length() >= cursor);
     journal.setLength(cursor);
+    boolean reuse = executing && "run".equals(operation.getString("kind"));
+    boolean online = executing && "install".equals(operation.getString("kind"));
     JSONObject request = new JSONObject().put("mode", mode).put("installation", installation)
-        .put("operation", operation).put("systemLength", systemLength).put("projectLength", cursor);
-    byte[] code = new byte[Math.toIntExact(source.length())];
-    source.readFully(code);
-    JSONObject response = new JSONObject(engine.run(new String(code, StandardCharsets.UTF_8),
-        request.toString(), this, executing && "install".equals(operation.getString("kind"))));
+        .put("operation", operation).put("systemLength", systemLength).put("projectLength", cursor)
+        .put("reuse", reuse);
+    JSONObject response = new JSONObject(engine.run(host.getString("sha256"), request.toString(), this, online, reuse));
     require(response.getLong("length") == cursor);
     Object value = response.get("result");
     journal.getFD().sync();
     if (committed != null && ((JSONObject) value).optInt("exitCode", -1) == 0) {
+      byte[] marker = Long.toString(cursor).getBytes(StandardCharsets.UTF_8);
       FileOutputStream stream = committed.startWrite();
       try {
-        stream.write(Long.toString(cursor).getBytes(StandardCharsets.UTF_8));
+        stream.write(marker);
         require(!Thread.currentThread().isInterrupted());
         committed.finishWrite(stream);
       } catch (Exception error) {
         committed.failWrite(stream);
         throw error;
       }
+      // AtomicFile can log a failed rename without throwing. Never retain an unpublished checkpoint.
+      if (!Arrays.equals(committed.readFully(), marker)) throw new IOException("Unpublished workspace");
+      reusable = reuse && response.optBoolean("reusable", false);
     }
     return value;
   }
