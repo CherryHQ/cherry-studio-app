@@ -115,6 +115,37 @@ describe('BrandAvatar', () => {
     expect(renderer!.root.findByType(Avatar.Image).props.scale).toBe(source.fit?.circle);
   });
 
+  it('renders BrandAvatar.App with a squircle radius and falls back to initial on image error', () => {
+    render(<BrandAvatar.App label="ledger" size={48} uri="file:///icons/ledger.png" />);
+
+    expect(renderer!.root.findByType(Avatar).props).toEqual(
+      expect.objectContaining({
+        accessibilityLabel: 'ledger',
+        radius: 12,
+        shape: 'rounded',
+        size: 48,
+      }),
+    );
+    const image = renderer!.root.findByType(Avatar.Image);
+    expect(image.props).toEqual(
+      expect.objectContaining({
+        cachePolicy: 'memory-disk',
+        contentFit: 'cover',
+        recyclingKey: 'file:///icons/ledger.png',
+        source: { uri: 'file:///icons/ledger.png' },
+      }),
+    );
+
+    act(() => {
+      image.props.onError?.({ error: 'decode failed' });
+    });
+    expect(renderer!.root.findByType(Avatar.Fallback).props).toEqual(
+      expect.objectContaining({
+        children: 'L',
+      }),
+    );
+  });
+
   function render(element: React.ReactElement) {
     act(() => {
       renderer = create(element);

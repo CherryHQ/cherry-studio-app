@@ -11,6 +11,7 @@ export {
   writeMiniAppZipFile,
   type InspectedMiniAppArchive,
 } from './miniAppArchive';
+export { rasterizeMiniAppSvgIconToPng } from './miniAppIconRasterizer';
 export {
   MiniAppAiRunner,
   type MiniAppAiRunnerDependencies,
