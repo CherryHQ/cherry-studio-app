@@ -581,6 +581,7 @@ export class JobRuntime extends BaseService {
       } while (this.pumpDirty && !this.disposed);
     } catch (error) {
       // Disposal fences in-flight writes by throwing; that is shutdown, not failure.
+      // Pass error in context so pump failures stay local and do not expand Sentry reporting.
       if (!this.disposed) logger.error('pump loop failed', { error, operation: 'job.pump' });
     } finally {
       this.pumpRunning = false;
@@ -1113,6 +1114,7 @@ export class JobRuntime extends BaseService {
     // leaves the row `running` for the next cold start's recovery.
     task.catch(async (leaked: unknown) => {
       if (this.executionWritesRetired) return;
+      // Pass error in context so leaked pipeline errors stay local and do not expand Sentry reporting.
       logger.error('spawnExecute leaked past the job pipeline', {
         error: leaked,
         operation: 'job.execute.leak',
@@ -1236,6 +1238,7 @@ export class JobRuntime extends BaseService {
       });
     } catch (retryWriteError) {
       if (this.executionWritesRetired) return;
+      // Pass error in context so retry persistence errors stay local and do not expand Sentry reporting.
       logger.error('scheduleRetry: persist failed — degrading to terminal failed', {
         error: retryWriteError,
         operation: 'job.retry.persist',

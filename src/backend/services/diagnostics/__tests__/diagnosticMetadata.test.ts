@@ -1114,8 +1114,15 @@ test('retains JobRuntime failure messages and operation metadata without private
   const raw = createLogRecord('error', 'pump loop failed', 'JobRuntime', {}, [
     { error, operation: 'job.pump', prompt: 'private prompt' },
   ]);
-  const projected = projectDiagnosticLog(raw);
-  expect(projected).toMatchObject({
+  const projected = projectDiagnosticLog({ ...raw, environment: { profileId: 'local' } });
+  const exported = projectDiagnosticLine(
+    { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(projected)) },
+    'logs',
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
+  );
+  if (!exported || exported === 'malformed') throw new Error('Expected JobRuntime log metadata');
+  const roundTripped = JSON.parse(new TextDecoder().decode(exported.data));
+  expect(roundTripped).toMatchObject({
     level: 'error',
     module: 'JobRuntime',
     message: 'pump loop failed',
@@ -1125,6 +1132,6 @@ test('retains JobRuntime failure messages and operation metadata without private
       'error.code': 'ERR_INTERNAL_SQLITE_ERROR',
     },
   });
-  expect(JSON.stringify(projected)).not.toMatch(/private|SQL text/);
+  expect(JSON.stringify(roundTripped)).not.toMatch(/private|SQL text/);
   expect(projectDiagnosticLog({ ...raw, level: 'info' })).toBeUndefined();
 });
