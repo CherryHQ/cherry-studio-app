@@ -340,6 +340,7 @@
   "attachments.issue.unsupported-type": "Định dạng tệp này không được hỗ trợ cho hành động này. Chuyển đổi nó sang định dạng được hỗ trợ hoặc xóa nó.",
   "attachments.notice.imageText": "Chỉ gửi văn bản trong ảnh",
   "attachments.notice.pageSeparator": ", ",
+  "attachments.notice.reference": "Chỉ gửi thông tin tham chiếu đến tệp, không kèm nội dung tệp.",
   "attachments.notice.requestTruncated": "Chỉ một phần văn bản được gửi do giới hạn dung lượng của yêu cầu này.",
   "attachments.notice.sourceTruncated": "Việc trích xuất tài liệu đã đạt đến giới hạn; chỉ có một phần của nguồn có sẵn.",
   "attachments.notice.unrecognizedPages": "Không nhận dạng được văn bản trên các trang: {{pages}}. Mô hình không xem được các trang này.",

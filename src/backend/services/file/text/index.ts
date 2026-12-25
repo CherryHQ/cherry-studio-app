@@ -30,11 +30,8 @@ export function takeCodePoints(
 ): { characters: number; didTruncate: boolean; value: string } {
   let characters = 0;
   let end = 0;
-  for (const character of value) {
-    if (characters === maxCharacters) {
-      break;
-    }
-    end += character.length;
+  while (end < value.length && characters < maxCharacters) {
+    end += value.codePointAt(end)! > 0xffff ? 2 : 1;
     characters += 1;
   }
   return { characters, didTruncate: end < value.length, value: value.slice(0, end) };
@@ -42,7 +39,16 @@ export function takeCodePoints(
 
 /** Unicode code points in `value`, the unit every model-facing character offset uses. */
 export function countCodePoints(value: string): number {
-  return value.length - (value.match(/[\ud800-\udbff][\udc00-\udfff]/g)?.length ?? 0);
+  // A document may contain millions of pairs. Count without allocating a match array.
+  let count = value.length;
+  const first = value.search(/[\ud800-\udbff]/);
+  for (let i = first; i !== -1 && i < value.length; i++) {
+    if (value.codePointAt(i)! > 0xffff) {
+      count--;
+      i++;
+    }
+  }
+  return count;
 }
 
 /** Moves a slice start off the trailing half of a surrogate pair. */
@@ -71,78 +77,11 @@ export function decodeManagedUtf8(bytes: Uint8Array, maxBytes: number): DecodedM
     throw new ManagedTextError('nul-byte');
   }
 
-  const hasBom = hasUtf8Bom(bytes);
-  const text = decodeUtf8Strict(bytes.subarray(hasBom ? 3 : 0));
-  if (text === null) {
+  // The native decoder rejects malformed sequences and consumes exactly one leading BOM.
+  const hasBom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  try {
+    return { hasBom, text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+  } catch {
     throw new ManagedTextError('invalid-utf8');
   }
-  return { hasBom, text };
-}
-
-function hasUtf8Bom(bytes: Uint8Array): boolean {
-  return bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-}
-
-/** Rejects overlong, surrogate, truncated, and out-of-range sequences. */
-function decodeUtf8Strict(bytes: Uint8Array): string | null {
-  const codePoints: number[] = [];
-  const chunks: string[] = [];
-  const flush = () => {
-    if (codePoints.length > 0) {
-      chunks.push(String.fromCodePoint(...codePoints));
-      codePoints.length = 0;
-    }
-  };
-
-  for (let index = 0; index < bytes.length;) {
-    const first = bytes[index];
-    if (first === undefined) return null;
-
-    let codePoint: number;
-    let width: number;
-    if (first <= 0x7f) {
-      codePoint = first;
-      width = 1;
-    } else if (first >= 0xc2 && first <= 0xdf) {
-      const second = bytes[index + 1];
-      if (!isContinuationByte(second)) return null;
-      codePoint = ((first & 0x1f) << 6) | (second & 0x3f);
-      width = 2;
-    } else if (first >= 0xe0 && first <= 0xef) {
-      const second = bytes[index + 1];
-      const third = bytes[index + 2];
-      if (!isContinuationByte(second) || !isContinuationByte(third)) return null;
-      if ((first === 0xe0 && second < 0xa0) || (first === 0xed && second >= 0xa0)) return null;
-      codePoint = ((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (third & 0x3f);
-      width = 3;
-    } else if (first >= 0xf0 && first <= 0xf4) {
-      const second = bytes[index + 1];
-      const third = bytes[index + 2];
-      const fourth = bytes[index + 3];
-      if (
-        !isContinuationByte(second) ||
-        !isContinuationByte(third) ||
-        !isContinuationByte(fourth)
-      ) {
-        return null;
-      }
-      if ((first === 0xf0 && second < 0x90) || (first === 0xf4 && second >= 0x90)) return null;
-      codePoint =
-        ((first & 0x07) << 18) | ((second & 0x3f) << 12) | ((third & 0x3f) << 6) | (fourth & 0x3f);
-      width = 4;
-    } else {
-      return null;
-    }
-
-    codePoints.push(codePoint);
-    if (codePoints.length === 4_096) flush();
-    index += width;
-  }
-
-  flush();
-  return chunks.join('');
-}
-
-function isContinuationByte(value: number | undefined): value is number {
-  return value !== undefined && value >= 0x80 && value <= 0xbf;
 }

@@ -340,6 +340,7 @@
   "attachments.issue.unsupported-type": "Este formato de ficheiro não é suportado para esta ação. Converta-o para um formato compatível ou remova-o.",
   "attachments.notice.imageText": "Apenas o texto da imagem foi enviado",
   "attachments.notice.pageSeparator": ", ",
+  "attachments.notice.reference": "Foi enviada apenas uma referência ao ficheiro. O conteúdo não foi incluído.",
   "attachments.notice.requestTruncated": "Apenas parte do texto foi enviada devido ao limite de capacidade deste pedido.",
   "attachments.notice.sourceTruncated": "A extração de documentos atingiu o seu limite; apenas parte da fonte estava disponível.",
   "attachments.notice.unrecognizedPages": "Não foi reconhecido texto nestas páginas: {{pages}}. O modelo não as consegue ver.",

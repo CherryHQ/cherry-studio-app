@@ -167,6 +167,15 @@ never created.
 `FileAttachmentReport`; importing a file does not parse it, and failed submission does not delete
 the imported entry. Painting still admits images only.
 
+In standard chat, a managed file outside the image, document, audio and text classifications
+travels as a `reference`. The Host verifies the entry and its local bytes exist. The model receives
+the managed ID, name, media type, size and a notice that the contents were omitted. Preparing and
+replaying this reference never reads or uploads the body. The transcript shows the delivery notice
+from the stored report. A compatible tool may use the ID under its own authorization and size
+checks. For example, `read_file` can read a UTF-8 config file with an unfamiliar extension.
+Recognized formats keep their normal limits and errors. Minimal and pure chat do not accept
+unclassified attachments.
+
 `readAttachmentContent` is the common controlled reader for attachments and file tools. Its
 document parser setting is supplied by the caller, with AnyDoc as the default. With a local parser
 and on-device OCR selected, PDF uses
@@ -212,9 +221,8 @@ path when switching to a text-only model; unavailable historical content keeps t
 notice. Painting references still require a model that accepts image input. For
 text, the Host accepts an explicit text/source allowlist, validates bounded managed bytes as strict
 UTF-8, and projects a bounded structured Runtime part that Pi JSON-escapes as untrusted user
-content. A leading UTF-8 BOM is accepted and stripped; NUL, binary controls, invalid UTF-8, and
-unsupported binary media types fail closed before reservation. Text sources have a 5 MiB ceiling;
-PDFs have a 50 MiB source ceiling and other documents retain a 20 MiB ceiling. PDFs use the existing
+content. The decoder strips a leading UTF-8 BOM and rejects NUL or invalid UTF-8 before reservation.
+Source limits are 5 MiB for text, 50 MiB for PDFs and 20 MiB for other documents. PDFs use the existing
 Expo native extractor (at most 100 pages and one million UTF-16 units). Android serializes PDF extraction and page-count reads,
 with PDFBox stream buffers limited to 16 MiB in memory and 128 MiB across memory and temporary
 storage in the app cache. Closing the document releases its scratch file. These are stream-buffer

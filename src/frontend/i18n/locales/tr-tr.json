@@ -340,6 +340,7 @@
   "attachments.issue.unsupported-type": "Bu dosya formatı bu işlem için desteklenmiyor. Desteklenen bir formata dönüştürün veya kaldırın.",
   "attachments.notice.imageText": "Yalnızca görseldeki metin gönderildi",
   "attachments.notice.pageSeparator": ", ",
+  "attachments.notice.reference": "Yalnızca dosya referansı gönderildi. Dosya içeriği eklenmedi.",
   "attachments.notice.requestTruncated": "Bu isteğin kapasite sınırı nedeniyle metnin yalnızca bir kısmı gönderildi.",
   "attachments.notice.sourceTruncated": "Belge çıkarma sınırına ulaştı; kaynağın yalnızca bir kısmı mevcuttu.",
   "attachments.notice.unrecognizedPages": "Şu sayfalarda metin tanınamadı: {{pages}}. Model bu sayfaları göremez.",

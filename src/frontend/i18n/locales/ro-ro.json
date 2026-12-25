@@ -340,6 +340,7 @@
   "attachments.issue.unsupported-type": "Acest format de fișier nu este acceptat pentru această acțiune. Convertiți-l într-un format acceptat sau eliminați-l.",
   "attachments.notice.imageText": "A fost trimis doar textul din imagine",
   "attachments.notice.pageSeparator": ", ",
+  "attachments.notice.reference": "S-a trimis doar o referință la fișier. Conținutul fișierului nu a fost inclus.",
   "attachments.notice.requestTruncated": "Doar o parte a textului a fost trimisă din cauza limitei de capacitate a acestei solicitări.",
   "attachments.notice.sourceTruncated": "Extragerea documentelor a atins limita; doar o parte din sursă era disponibilă.",
   "attachments.notice.unrecognizedPages": "Nu s-a recunoscut text pe aceste pagini: {{pages}}. Modelul nu le poate vedea.",

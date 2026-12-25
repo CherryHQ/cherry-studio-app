@@ -243,12 +243,35 @@ describe('AnyDoc raw JSON reads', () => {
 });
 
 describe('character windows', () => {
-  test('counts adjacent pairs, isolated surrogates and escaped bytes across pages', () => {
+  test('a second reader finishes a paused scan even when the first reader cancels', async () => {
+    const text = '🍒中'.repeat(40_000) + 'tail';
+    const index = {};
+    const controller = new AbortController();
+    const clock = jest.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(20);
+    try {
+      const first = characterWindow(text, 0, 1, index, controller.signal);
+      controller.abort(new Error('cancelled'));
+      const second = characterWindow(text, 80_000, 4, index);
+      await expect(first).rejects.toThrow('cancelled');
+      await expect(second).resolves.toMatchObject({
+        text: 'tail',
+        totalCharacters: 80_004,
+        complete: true,
+      });
+      await expect(characterWindow(text, 32_767, 2, index)).resolves.toMatchObject({
+        text: '中🍒',
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test('counts adjacent pairs, isolated surrogates and escaped bytes across pages', async () => {
     const text = '🍒🙂\ud800"\n\udc00中🍒';
     const points = Array.from(text);
     for (let offset = 0; offset <= points.length; offset++) {
       const end = Math.min(points.length, offset + 2);
-      expect(characterWindow(text, offset, 2)).toEqual({
+      expect(await characterWindow(text, offset, 2)).toEqual({
         offset,
         characterCount: end - offset,
         totalCharacters: points.length,
@@ -259,8 +282,8 @@ describe('character windows', () => {
     }
   });
 
-  test('addresses Unicode code points without splitting a surrogate pair at either edge', () => {
-    expect(characterWindow('中🍒文🙂尾', 1, 3)).toEqual({
+  test('addresses Unicode code points without splitting a surrogate pair at either edge', async () => {
+    expect(await characterWindow('中🍒文🙂尾', 1, 3)).toEqual({
       offset: 1,
       characterCount: 3,
       totalCharacters: 5,
@@ -268,7 +291,7 @@ describe('character windows', () => {
       complete: false,
       text: '🍒文🙂',
     });
-    expect(characterWindow('中🍒文🙂尾', 4, 3)).toEqual({
+    expect(await characterWindow('中🍒文🙂尾', 4, 3)).toEqual({
       offset: 4,
       characterCount: 1,
       totalCharacters: 5,
@@ -276,7 +299,7 @@ describe('character windows', () => {
       complete: true,
       text: '尾',
     });
-    expect(characterWindow('中🍒', 9, 3)).toMatchObject({
+    expect(await characterWindow('中🍒', 9, 3)).toMatchObject({
       characterCount: 0,
       complete: true,
       text: '',
@@ -309,6 +332,26 @@ describe('readFileTool', () => {
     expect(files.readAsBytes).toHaveBeenCalledTimes(2);
   });
 
+  test('a body at the cache limit keeps accurate totals and offsets without a position table', async () => {
+    const prefix = 'abc\n'.repeat(2_048);
+    const suffix = '🍒end';
+    const count = READ_FILE_MAX_CACHED_BYTES / 2 - prefix.length - suffix.length;
+    const files = createFiles(prefix + 'x'.repeat(count) + suffix);
+    (await files.resolveAvailable()).get(FILE_ID)!.revision = 1;
+    const tool = createReadFileTool(files, IN_SCOPE);
+    const base = { file_entry_id: FILE_ID };
+    for (const start_line of [1, 2_048]) {
+      expect((await execute(tool, { ...base, start_line, limit: 1 })).value).toMatchObject({
+        text: 'abc',
+        totalLines: 2_049,
+      });
+    }
+    expect(
+      (await execute(tool, { ...base, offset: prefix.length + count + 1 })).value,
+    ).toMatchObject({ text: 'end', totalCharacters: READ_FILE_MAX_CACHED_BYTES / 2 - 1 });
+    expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+  });
+
   test('does not retain a decoded text that alone exceeds the cache budget', async () => {
     const files = createFiles('a'.repeat(READ_FILE_MAX_CACHED_BYTES / 2 + 1));
     const source = (await files.resolveAvailable()).get(FILE_ID)!;
@@ -320,6 +363,31 @@ describe('readFileTool', () => {
       ).toMatchObject({ text: 'a' });
     }
     expect(files.readAsBytes).toHaveBeenCalledTimes(2);
+  });
+
+  test('seeks across sparse line and code-point boundaries in either direction', async () => {
+    const lines = Array.from({ length: 3_100 }, (_, i) => `🍒${i}中`);
+    const body = lines.join('\n') + '\n';
+    const files = createFiles(body);
+    (await files.resolveAvailable()).get(FILE_ID)!.revision = 1;
+    const tool = createReadFileTool(files, IN_SCOPE);
+    const points = Array.from(body);
+    for (const start of [1, 2049, 1024, 3101, 1025, 3100]) {
+      expect(
+        (await execute(tool, { file_entry_id: FILE_ID, start_line: start, limit: 2 })).value,
+      ).toMatchObject({
+        totalLines: lines.length,
+        text: lines.slice(start - 1, start + 1).join('\n'),
+      });
+      const offset = start - 1;
+      expect(
+        (await execute(tool, { file_entry_id: FILE_ID, offset, max_characters: 9 })).value,
+      ).toMatchObject({
+        totalCharacters: points.length,
+        text: points.slice(offset, offset + 9).join(''),
+      });
+    }
+    expect(files.readAsBytes).toHaveBeenCalledTimes(1);
   });
 
   test('shares decoded text across pages of the same revision and numbers only requested windows', async () => {

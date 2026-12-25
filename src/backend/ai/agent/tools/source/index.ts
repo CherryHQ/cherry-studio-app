@@ -117,6 +117,7 @@ export type SystemCapabilitySource = {
     /** The Host's response channel for `ask_user_question`. */
     askUser: AskUserQuestion;
     documentParserMode: DocumentParserMode;
+    readContent?: ReturnType<typeof createReadFileContentReader>;
     model: RuntimeModel;
     acceptsImages: boolean;
     resources: TurnToolResources;
@@ -203,6 +204,7 @@ export function createSystemCapabilitySource(
       resources,
       dispatchedDesktopSessions,
       documentParserMode,
+      readContent,
       resolveUsageAttribution,
     }) {
       const deps = resolveDependencies(services, overrides);
@@ -217,7 +219,6 @@ export function createSystemCapabilitySource(
         ? (await fileAccess.library.folder(workspaceFolderId))?.name
         : undefined;
       const transcriptionEngine = await deps.voice?.getReadyTranscriptionEngine().catch(() => null);
-      const readContent = createReadFileContentReader(managedFileResolver, documentParserMode);
       const catalog = await collectRegisteredBuiltInTools({
         services,
         deps,
@@ -231,7 +232,8 @@ export function createSystemCapabilitySource(
         workspaceName,
         acceptsImages,
         transcriptionEngine: transcriptionEngine ?? null,
-        readContent,
+        readContent:
+          readContent ?? createReadFileContentReader(managedFileResolver, documentParserMode),
         deviceDeps: { devicePermissions: deps.devicePermissions },
         sessionId,
         delegated: Boolean(delegated),

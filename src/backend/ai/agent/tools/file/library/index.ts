@@ -8,6 +8,7 @@ import {
   type FileFolder,
   type LibraryFile,
 } from '@/shared/data/types/fileLibrary';
+import { fileAttachmentMode } from '@/shared/utils/fileAttachmentPolicy';
 import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 import { isSupportedTextAttachment } from '@/shared/utils/textFileTypes';
 import { yieldToRuntime } from '@/shared/utils/yieldToRuntime';
@@ -20,6 +21,7 @@ import {
   buildFileReadInstructions,
   createReadFileContentReader,
   createReadFileTool,
+  FILE_SCAN_SLICE_MS,
   lineEnd,
   readFileByIdSchema,
   READ_FILE_MAX_SOURCE_BYTES,
@@ -309,6 +311,8 @@ export function createSearchFileContentTool(
       const workspace = access.folderId;
       if (!workspace && (!ids || path !== undefined))
         return invalid('Provide authorized file_entry_ids or link a workspace.');
+      // A literal cannot span a line boundary. Regex anchors and escapes stay line-relative.
+      const findInText = !is_regex && !query.includes('\n');
       let pattern: RegExp;
       try {
         if (is_regex && /\\[1-9]|\)[*+{]|\(\?[=!<]/.test(query))
@@ -317,7 +321,7 @@ export function createSearchFileContentTool(
           );
         pattern = new RegExp(
           is_regex ? query : query.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&'),
-          case_sensitive ? 'u' : 'iu',
+          (case_sensitive ? 'u' : 'iu') + (findInText ? 'g' : ''),
         );
       } catch {
         return invalid('Invalid regular expression.');
@@ -325,6 +329,9 @@ export function createSearchFileContentTool(
       const matches: RuntimeJsonValue[] = [];
       const seen = new Set<string>();
       const encoder = new TextEncoder();
+      // A timer can cost an entire display frame. Check elapsed work across files
+      // so short scans can finish while long ones still yield to input and cancellation.
+      let sliceStart = performance.now();
       let bytes = 0;
       let skipped = 0;
       const result = (truncated: boolean) => ({
@@ -342,7 +349,10 @@ export function createSearchFileContentTool(
           if (
             !source ||
             source.size > READ_FILE_MAX_SOURCE_BYTES ||
-            (!isSupportedTextAttachment(source) && !isSvgMediaType(source.mediaType))
+            // Only explicitly requested files may try strict UTF-8 for an unfamiliar type.
+            (!isSupportedTextAttachment(source) &&
+              !isSvgMediaType(source.mediaType) &&
+              (relativePath !== undefined || fileAttachmentMode(source) !== undefined))
           ) {
             skipped++;
             continue;
@@ -357,25 +367,35 @@ export function createSearchFileContentTool(
           }
           if (content.kind !== 'text') continue;
           const { text } = content;
+          let nextHit = -1;
           for (let i = 0, next = 0; i === 0 || next < text.length; i++) {
-            if (i > 0 && i % 8192 === 0) {
+            if (i % 8192 === 0 && performance.now() - sliceStart >= FILE_SCAN_SLICE_MS) {
               await yieldToRuntime();
               signal.throwIfAborted();
+              sliceStart = performance.now();
             }
             const from = next;
+            // Seek only once per matching line. A miss skips the remaining line slices.
+            if (findInText && nextHit < from) {
+              pattern.lastIndex = from;
+              const hit = pattern.exec(text);
+              if (!hit) break;
+              nextHit = hit.index;
+            }
             const end = lineEnd(text, from);
-            const line = text.slice(from, end);
             next = end + 1;
-            const hit = pattern.exec(line);
-            if (!hit) continue;
+            if (findInText && nextHit >= end) continue;
+            const line = text.slice(from, end);
+            const column = findInText ? nextHit - from : pattern.exec(line)?.index;
+            if (column === undefined) continue;
             if (matches.length >= max_matches) return true;
-            const start = Math.max(0, hit.index - 120);
+            const start = Math.max(0, column - 120);
             const match = {
               fileEntryId: id,
               ...(source.revision !== undefined ? { revision: source.revision } : {}),
               path: relativePath ?? source.name,
               line: i + 1,
-              column: hit.index + 1,
+              column: column + 1,
               text: line.slice(start, start + 800),
               ...(start || line.length > 800 ? { lineTruncated: true } : {}),
               ...(context_lines ? matchContext(text, from, next, context_lines) : {}),

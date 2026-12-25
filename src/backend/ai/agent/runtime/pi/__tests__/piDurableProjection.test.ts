@@ -20,7 +20,7 @@ import {
   failedPiToolGroups,
   PiConfigurationSchema,
   piSubmissionMetadata,
-  piToolBlueprint,
+  PiToolBlueprintSchema,
   projectPiTurn,
   readPiSubmission,
   serializePiConfiguration,
@@ -138,21 +138,48 @@ function call(content: string, timestamp: number, durationMs?: number): Assistan
   };
 }
 
+test('submission storage validates tool schemas and strips live handlers while retaining policy', () => {
+  const request = {
+    requestId: 'request',
+    turnId: 'turn',
+    userMessageId: 'question',
+    assistantMessageId: 'reply',
+    createdAt: 1,
+    input: [],
+    metadata: {},
+  };
+  const tool = {
+    ...writeFile,
+    approval: 'ask' as const,
+    deferred: true,
+    autoApprovalEligible: false,
+    execute: async () => ({ value: null, artifacts: [] }),
+    transient: 'session only',
+  };
+  const result = piSubmissionMetadata(request, [tool]);
+  expect(result.tools).toEqual([
+    { ...writeFile, approval: 'ask', deferred: true, autoApprovalEligible: false },
+  ]);
+  expect(() =>
+    piSubmissionMetadata(request, [{ ...tool, inputSchema: { nested: [NaN] } }]),
+  ).toThrow();
+});
+
 test('stored tool blueprints keep deferred discovery across restarts', () => {
-  expect(piToolBlueprint({ ...writeFile, deferred: true } as never)).toMatchObject({
+  expect(PiToolBlueprintSchema.parse({ ...writeFile, deferred: true })).toMatchObject({
     deferred: true,
   });
-  expect(piToolBlueprint(writeFile as never)).not.toHaveProperty('deferred');
+  expect(PiToolBlueprintSchema.parse(writeFile)).not.toHaveProperty('deferred');
 });
 
 test('stored tool blueprints keep declared effects across serialization while leaving legacy snapshots readable', () => {
-  expect(piToolBlueprint({ ...writeFile, effect: 'read' } as never)).toMatchObject({
+  expect(PiToolBlueprintSchema.parse({ ...writeFile, effect: 'read' })).toMatchObject({
     effect: 'read',
   });
-  expect(piToolBlueprint({ ...writeFile, effect: 'write' } as never)).toMatchObject({
+  expect(PiToolBlueprintSchema.parse({ ...writeFile, effect: 'write' })).toMatchObject({
     effect: 'write',
   });
-  expect(piToolBlueprint(writeFile as never)).not.toHaveProperty('effect');
+  expect(PiToolBlueprintSchema.parse(writeFile)).not.toHaveProperty('effect');
 
   const roundTripped = PiConfigurationSchema.parse(
     JSON.parse(

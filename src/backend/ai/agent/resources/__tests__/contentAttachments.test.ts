@@ -138,6 +138,8 @@ describe('managed text attachments', () => {
   test.each([
     ['nul-byte', Uint8Array.from([65, 0, 66])],
     ['invalid-utf8', Uint8Array.from([0xc0, 0xaf])],
+    ['invalid-utf8', Uint8Array.from([0xed, 0xa0, 0x80])],
+    ['invalid-utf8', Uint8Array.from([65, 0xf0, 0x9f, 0x8d])],
   ] as const)('rejects %s content', async (failure, bytes) => {
     const file = fact(FIRST_ID, 'spoofed.txt', 'text/plain');
 

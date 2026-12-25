@@ -93,7 +93,6 @@ import {
   PiConfigurationSchema,
   serializePiConfiguration,
   piSubmissionMetadata,
-  piToolBlueprint,
   projectPiTurn,
   readPiSubmission,
   type PiStoredConfiguration,
@@ -1831,7 +1830,6 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     return PiConfigurationSchema.parse({
       ...input,
       version: 2,
-      tools: input.tools.map(piToolBlueprint),
       ...(webRoutes ? { webRoutes } : {}),
       ...(input.subagents
         ? input.kind === 'image' || nativeOnly

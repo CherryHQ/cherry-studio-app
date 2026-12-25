@@ -340,6 +340,7 @@
   "attachments.issue.unsupported-type": "当前用途暂不支持这种文件格式。请转换为支持的格式，或移除此附件。",
   "attachments.notice.imageText": "仅发送图片中的文字",
   "attachments.notice.pageSeparator": "、",
+  "attachments.notice.reference": "仅发送了文件引用，未包含文件内容。",
   "attachments.notice.requestTruncated": "受本次请求容量限制，仅发送了部分文字。",
   "attachments.notice.sourceTruncated": "文档提取达到限制，仅获取了部分内容。",
   "attachments.notice.unrecognizedPages": "第 {{pages}} 页没有识别出文字，模型看不到这些页。",
