@@ -7,40 +7,21 @@ import {
 import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { FileEntryIdSchema, filenameExtension, SafeNameSchema } from '@/shared/data/types/file';
-import type { FileEntry, FileEntryProvenance } from '@/shared/data/types/file';
-import type { FilePlacement } from '@/shared/data/types/fileLibrary';
+import type { FileEntry } from '@/shared/data/types/file';
 
-import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
+import type { ManagedFileFact } from '../../resources/managedFileResolver';
 import type { RuntimeToolResult } from '../../runtime';
+import type { managedFiles } from '../file/managedFiles';
 
 /** Carried on deferred Office authoring tools so delivery checks stay intact without eager prompt prose. */
 export const OFFICE_DELIVERY_VERIFICATION_NOTE =
   'Before delivery, inspect_office_file kind "structure" and kind "check" (pass against_file_entry_id for edits; package checks do not prove visual fidelity and XLSX formulas expose cached values), and read back changed content with read_office_content.';
 
 /** Office jobs read and write local files natively; bytes never pass through this runtime. */
-export type OfficeFiles = Pick<ManagedFileResolver, 'resolveAvailable'> & {
-  /** Host-only device URI of an available managed file. */
-  localUri(file: ManagedFileFact): string | undefined;
+export type OfficeFiles = typeof managedFiles & {
   /** A temporary PNG/JPEG copy for embedding, or undefined to embed the original. */
   prepareImage(file: ManagedFileFact): Promise<{ uri: string; mediaType: string } | undefined>;
-  /** Byte size of a local file, or undefined when it is missing. */
-  size(uri: string): number | undefined;
   hash(uri: string, signal: AbortSignal): Promise<string>;
-  /** A fresh location for a temporary file. */
-  temporaryUri(extension: string): string;
-  /** Deletes a temporary file if it exists. */
-  discard(uri: string): void;
-  /** Copies a finished local file into managed storage. */
-  createFileEntry(
-    input: FilePlacement & {
-      uri: string;
-      mediaType: string;
-      name: string;
-      provenance: FileEntryProvenance;
-      aiOperation?: 'generate' | 'edit';
-    },
-    signal: AbortSignal,
-  ): Promise<FileEntry>;
 };
 
 export type OfficeOperation = Awaited<ReturnType<typeof startOfficeOperation>>;
