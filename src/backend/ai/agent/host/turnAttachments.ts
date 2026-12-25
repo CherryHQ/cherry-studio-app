@@ -16,6 +16,7 @@ import {
   FileAttachmentError,
   type DocumentParserMode,
   type FileAttachmentIssue,
+  type FileAttachmentTarget,
 } from '@/shared/contracts/fileAttachment';
 import type { AgentMode } from '@/shared/data/types/agent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
@@ -40,6 +41,7 @@ import type {
   RuntimeModelPreflight,
   RuntimeModel,
 } from '../runtime';
+import type { createReadFileContentReader } from '../tools/file/read';
 import { collectNestedToolParents, type RuntimeAttachmentContents } from './turnRuntimeInput';
 
 const NO_IMAGE_MEDIA_CAPABILITIES = { image: false, video: true, audio: true } as const;
@@ -164,6 +166,15 @@ export async function resolveManagedInput(
   return { availableFiles, inputFiles, parts: canonicalParts };
 }
 
+function chatAttachmentTarget(model: RuntimeModelPreflight, mode: AgentMode): FileAttachmentTarget {
+  return {
+    purpose: 'chat',
+    acceptsImages: model.inputModalities.includes('image'),
+    canReferenceUnsupportedFiles: mode === 'standard',
+    maxInputTokens: model.maxInputTokens,
+  };
+}
+
 /**
  * Request-level attachment gate: runtime capability, media admissibility, and
  * image limits — all before any network call. A text-only model receives OCR
@@ -178,7 +189,7 @@ export function assertAttachmentRequestSupported(
   model: RuntimeModelPreflight,
   mode: AgentMode = 'standard',
 ): void {
-  const acceptsImages = model.inputModalities.includes('image');
+  const target = chatAttachmentTarget(model, mode);
   const currentFiles = input.flatMap((part) => {
     if (part.type !== 'file') return [];
     const file = resources.inputFiles.get(part.fileEntryId);
@@ -194,7 +205,7 @@ export function assertAttachmentRequestSupported(
           name: file.name,
         });
       }
-      if (!acceptsImages) {
+      if (!target.acceptsImages) {
         fail('CAPABILITY_UNSUPPORTED', 'The selected model does not support image attachments.', {
           code: 'model-unsupported',
           fileEntryId: file.fileEntryId,
@@ -214,7 +225,7 @@ export function assertAttachmentRequestSupported(
     message.parts.flatMap((part) => {
       if (part.type !== 'file' || part.purpose !== 'input-attachment') return [];
       const file = resources.availableFiles.get(part.fileEntryId);
-      return file && fileAttachmentMode(file) ? [file] : [];
+      return file && fileAttachmentMode(file, target) ? [file] : [];
     }),
   );
   if (
@@ -225,15 +236,11 @@ export function assertAttachmentRequestSupported(
       code: 'runtime-unsupported',
     });
   }
-  const historicalImages = acceptsImages
+  const historicalImages = target.acceptsImages
     ? historicalFiles.filter((file) => fileAttachmentMode(file) === 'image')
     : [];
   try {
-    validateFileAttachments([...currentFiles, ...historicalImages], {
-      purpose: 'chat',
-      acceptsImages,
-      maxInputTokens: model.maxInputTokens,
-    });
+    validateFileAttachments([...currentFiles, ...historicalImages], target);
   } catch (error) {
     if (error instanceof FileAttachmentError) failAttachment(error);
     throw error;
@@ -266,6 +273,7 @@ export async function resolveRuntimeContentAttachments(
   documentParserMode: DocumentParserMode,
   selectedModel?: RuntimeModel,
   mode: AgentMode = 'standard',
+  readContent?: ReturnType<typeof createReadFileContentReader>,
 ): Promise<RuntimeAttachmentContents> {
   if (mode === 'pure') {
     return new Map();
@@ -319,8 +327,11 @@ export async function resolveRuntimeContentAttachments(
       currentFileEntryIds,
       historicalFileEntryIds,
       readBytes: (file, readSignal) => files.readAsBytes(file, readSignal),
-      readDocumentText: (file, readSignal, mode) => files.readDocumentText(file, readSignal, mode),
-      readImageText: (file, readSignal) => files.readImageText(file, readSignal),
+      readDocumentText: (file, readSignal, mode) =>
+        files.readDocumentText(file, readSignal, mode, readContent?.ocrEngine),
+      readImageText: (file, readSignal) =>
+        files.readImageText(file, readSignal, readContent?.ocrEngine),
+      onContent: readContent?.remember,
       signal,
       documentParserMode,
       allowDeferredDocuments: mode === 'standard',
@@ -328,11 +339,7 @@ export async function resolveRuntimeContentAttachments(
       deferDocument: (file) =>
         inlinePdfIds.has(file.fileEntryId) ||
         (providerDocuments && isDeepseekDocument(file.mediaType)),
-      target: {
-        purpose: 'chat',
-        acceptsImages: model.inputModalities.includes('image'),
-        maxInputTokens: model.maxInputTokens,
-      },
+      target: chatAttachmentTarget(model, mode),
     });
   } catch (error) {
     signal.throwIfAborted();

@@ -340,6 +340,7 @@
   "attachments.issue.unsupported-type": "目前用途暫不支援這種檔案格式。請轉換為支援的格式，或移除此附件。",
   "attachments.notice.imageText": "僅傳送圖片中的文字",
   "attachments.notice.pageSeparator": "、",
+  "attachments.notice.reference": "僅傳送了檔案參照，未包含檔案內容。",
   "attachments.notice.requestTruncated": "受本次請求容量限制，僅發送了部分文字。",
   "attachments.notice.sourceTruncated": "文件提取達到限制，僅獲取了部分內容。",
   "attachments.notice.unrecognizedPages": "第 {{pages}} 頁沒有辨識出文字，模型看不到這些頁面。",

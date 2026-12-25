@@ -68,6 +68,7 @@ import type {
 } from '../sessionStore/AgentSessionStore';
 import type { AgentRuntimeToolResolver } from '../tools';
 import type { AskUserQuestion } from '../tools/askUserQuestion';
+import { createReadFileContentReader } from '../tools/file/read';
 import {
   createSkillTools,
   createSkillManagementTools,
@@ -986,6 +987,10 @@ export async function prepareResolvedTurn(
   );
   assertSkillRequestSupported(dependencies, parsed, policy.canUseStandardTools);
 
+  const readContent =
+    policy.canUseStandardTools && resources.availableFiles.size > 0
+      ? createReadFileContentReader(dependencies.files, documentParserMode)
+      : undefined;
   // Freeze system capabilities, configured MCP tools, and connected plugins so
   // mid-turn changes cannot alter the active catalog. The catalog closes over
   // this turn's resource ledger, never a global file surface. System capability
@@ -1040,6 +1045,7 @@ export async function prepareResolvedTurn(
             resources,
             dispatchedDesktopSessions,
             documentParserMode,
+            readContent,
             resolveUsageAttribution: usageAttribution.resolve,
           }),
           signal,
@@ -1314,6 +1320,7 @@ export async function prepareResolvedTurn(
     documentParserMode,
     agent.model,
     agent.mode,
+    readContent,
   );
 
   const { model: inferenceModel, autoRouting } = await resolveTurnInferenceAndAutoRouting({

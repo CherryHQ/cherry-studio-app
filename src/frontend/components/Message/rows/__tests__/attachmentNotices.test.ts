@@ -60,6 +60,19 @@ test('stays silent for complete deliveries and pending messages without reports'
   expect(attachmentNotices([attachment('a.pdf', report), attachment('b.pdf')], t)).toEqual([]);
 });
 
+test('identifies the file sent by reference in a mixed message', () => {
+  const archive = attachment('archive.zip', { ...report, mode: 'reference' });
+  expect(
+    attachmentNotices([archive, attachment('notes.txt', { ...report, mode: 'text' })], t),
+  ).toEqual([
+    {
+      key: '0:reference',
+      text: 'attachments.notice.withFilename {"name":"archive.zip","notice":"attachments.notice.reference"}',
+      tone: 'neutral',
+    },
+  ]);
+});
+
 test('distinguishes OCR text delivery from native image delivery', () => {
   expect(
     attachmentNotices([attachment('receipt.png', { ...report, mode: 'image-text' })], t),

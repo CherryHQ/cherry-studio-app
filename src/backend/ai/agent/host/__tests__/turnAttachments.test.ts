@@ -270,7 +270,7 @@ describe('turn attachments', () => {
     });
   });
 
-  test('projects attachment capability and media admission failures at the Host boundary', () => {
+  test('rejects history attachments when the runtime cannot accept them', () => {
     const historicalText = fact(FIRST_ID, 'history.txt', 'text/plain');
     const historicalResources = createTurnResourceLedger(
       new Map(),
@@ -301,27 +301,28 @@ describe('turn attachments', () => {
         ),
       ),
     ).toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+  });
 
-    const unsupported = fact(SECOND_ID, 'archive.zip', 'application/zip');
-    const unsupportedResources = createTurnResourceLedger(new Map([[SECOND_ID, unsupported]]), []);
-    expect(
-      captureProtocolError(() =>
-        assertAttachmentRequestSupported(
-          new FakeRuntime(),
-          [
-            {
-              type: 'file',
-              fileEntryId: SECOND_ID,
-              mediaType: unsupported.mediaType,
-              filename: unsupported.name,
-            },
-          ],
-          [],
-          unsupportedResources,
-          IMAGE_MODEL,
-        ),
+  test.each(['minimal', 'pure'] as const)('keeps unknown files out of %s mode', (mode) => {
+    const archive = fact(SECOND_ID, 'archive.zip', 'application/zip');
+    const resources = createTurnResourceLedger(new Map([[SECOND_ID, archive]]), []);
+    const error = captureProtocolError(() =>
+      assertAttachmentRequestSupported(
+        new FakeRuntime(),
+        [{ type: 'file', fileEntryId: SECOND_ID, mediaType: archive.mediaType }],
+        [],
+        resources,
+        IMAGE_MODEL,
+        mode,
       ),
-    ).toMatchObject({ view: { code: 'ATTACHMENT_INVALID' } });
+    );
+    expect(error.view).toMatchObject({
+      code: mode === 'pure' ? 'CAPABILITY_UNSUPPORTED' : 'ATTACHMENT_INVALID',
+      attachmentIssue: {
+        code: mode === 'pure' ? 'pure-images-only' : 'unsupported-type',
+        fileEntryId: SECOND_ID,
+      },
+    });
   });
 
   test.each(['pure', 'minimal'] as const)(

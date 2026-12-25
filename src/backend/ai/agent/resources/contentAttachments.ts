@@ -23,11 +23,14 @@ export async function resolveManagedContentAttachments(
       trust: 'untrusted-user-content' as const,
       attachmentReport: report,
     };
-    if (report.mode === 'audio') {
+    if (report.mode === 'audio' || report.mode === 'reference') {
       result.set(id, {
         ...metadata,
         type: 'text-attachment',
-        text: 'Audio recording attached as a file reference. Audio bytes have not been sent to the model. If transcribe_audio is available (load via tool_search if not offered), use it and then read_file to access the generated transcript. Otherwise ask the user to transcribe it from the audio file menu after configuring audio-file transcription in Voice settings.',
+        text:
+          report.mode === 'audio'
+            ? 'Audio recording attached as a file reference. Audio bytes have not been sent to the model. If transcribe_audio is available (load via tool_search if not offered), use it and then read_file to access the generated transcript. Otherwise ask the user to transcribe it from the audio file menu after configuring audio-file transcription in Voice settings.'
+            : `File reference only (${file.size} bytes). Contents were not sent. Use the fileEntryId with a compatible tool if available. For UTF-8 text, try read_file.`,
         truncated: false,
       });
       continue;

@@ -1373,8 +1373,10 @@ function resultWithDetails(tool: RuntimeTool, output: RuntimeToolResult): ToolEx
   };
 }
 
+const toolParameterSchema = z.record(z.string(), RuntimeJsonValueSchema);
+
 function toolParameters(tool: RuntimeTool) {
-  const parameters = z.record(z.string(), RuntimeJsonValueSchema).parse(tool.inputSchema);
+  const parameters = toolParameterSchema.parse(tool.inputSchema);
   // Some compatible endpoints require properties even for a parameterless MCP tool.
   return parameters.type === 'object' &&
     parameters.$ref === undefined &&

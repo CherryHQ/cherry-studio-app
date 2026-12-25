@@ -38,6 +38,7 @@ import {
   MAX_TEXT_ATTACHMENT_BYTES,
 } from '@/shared/utils/fileAttachmentPolicy';
 import { isAiSupportedImageMediaType } from '@/shared/utils/imageFileTypes';
+import { yieldToRuntime } from '@/shared/utils/yieldToRuntime';
 
 import type {
   ManagedFileFact,
@@ -62,6 +63,8 @@ export const READ_FILE_MAX_CHARACTERS = 100_000;
 export const READ_FILE_MAX_TEXT_BYTES = 40 * 1024;
 /** Shared budget for decoded text and document metadata. */
 export const READ_FILE_MAX_CACHED_BYTES = 8 * 1024 * 1024;
+/** Check between blocks, leaving time for input in a 60 Hz frame. */
+export const FILE_SCAN_SLICE_MS = 12;
 
 export const readFileInputSchema = z.strictObject({
   file_entry_id: z
@@ -117,7 +120,7 @@ export type ReadFileFiles = {
   readDocumentText: ManagedFileResolver['readDocumentText'];
 };
 
-type ReadContent =
+type ReadContent = (
   | Extract<ReadAttachmentContent, { kind: 'text' }>
   | {
       kind: 'document';
@@ -133,7 +136,8 @@ type ReadContent =
           delivery: 'reference-only';
         }[];
       };
-    };
+    }
+) & { index?: PageIndex };
 
 const NEEDS_VISION =
   'The current model cannot receive image pixels; tell the user that a vision-capable model is needed to inspect it.';
@@ -174,6 +178,17 @@ export function buildFileReadInstructions(
   }`;
 }
 
+function cacheKey(source: ManagedFileFact) {
+  // Documents and images are immutable versions. A text draft needs a revision.
+  if (
+    source.revision === undefined &&
+    !documentFileTypeFromMediaType(source.mediaType) &&
+    !isAiSupportedImageMediaType(source.mediaType)
+  )
+    return undefined;
+  return `${source.fileEntryId}:${source.revision ?? ''}`;
+}
+
 /** Shared only by this turn's readers; authorization and availability stay with each tool call. */
 export function createReadFileContentReader(
   files: ReadFileFiles,
@@ -188,26 +203,13 @@ export function createReadFileContentReader(
     { controller: AbortController; consumers: number; result: Promise<ReadContent> }
   >();
 
-  const load = async (source: ManagedFileFact, signal: AbortSignal): Promise<ReadContent> => {
-    const content = await readAttachmentContent(
-      source,
-      {
-        readBytes: (file, readSignal) => files.readAsBytes(file, readSignal),
-        readDocumentText: (file, readSignal, mode) =>
-          files.readDocumentText(file, readSignal, mode, ocrEngine),
-        readImageText: (file, readSignal) => files.readImageText(file, readSignal, ocrEngine),
-      },
-      signal,
-      READ_FILE_MAX_SOURCE_BYTES,
-      documentParserMode,
-    );
-    signal.throwIfAborted();
-    if (content.kind === 'text') return content;
+  const project = (content: ReadAttachmentContent, json?: string): ReadContent => {
+    if (content.kind === 'text') return { ...content };
     const { parsed } = content;
     // Paging only needs JSON and output metadata, not another copy of the IR or embedded bytes.
     return {
       kind: 'document',
-      json: JSON.stringify(parsed.output.ir),
+      json: json ?? JSON.stringify(parsed.output.ir),
       metadata: {
         parser: parsed.parser,
         parserVersion: parsed.parserVersion,
@@ -222,21 +224,76 @@ export function createReadFileContentReader(
     };
   };
 
+  const retain = (key: string, content: ReadContent, fromAttachment: boolean) => {
+    if (cache.has(key)) return;
+    const text = content.kind === 'document' ? content.json : content.text;
+    const bytes =
+      2 * text.length +
+      (content.kind === 'document'
+        ? 2 * JSON.stringify(content.metadata).length
+        : 8 * (content.unrecognizedPages?.length ?? 0));
+    if (bytes > READ_FILE_MAX_CACHED_BYTES) return;
+    // Reserve both lazy indexes up front. A near-capacity body still fits without them.
+    const indexBytes = 2 * Uint32Array.BYTES_PER_ELEMENT * Math.ceil(text.length / PAGE_STRIDE);
+    const cost = bytes + indexBytes <= READ_FILE_MAX_CACHED_BYTES ? bytes + indexBytes : bytes;
+    // Preparation visits current inputs first. Older history must not displace them.
+    if (fromAttachment && cachedBytes + cost > READ_FILE_MAX_CACHED_BYTES) return;
+    if (content.kind === 'document' || content.parser) {
+      if (fromAttachment && lastDocumentKey) return;
+      if (lastDocumentKey) {
+        cachedBytes -= cache.get(lastDocumentKey)?.bytes ?? 0;
+        cache.delete(lastDocumentKey);
+      }
+      lastDocumentKey = key;
+    }
+    // When there is no room for offsets, still reuse the totals on subsequent pages.
+    content.index = { countsOnly: cost === bytes };
+    for (const [oldKey, old] of cache) {
+      if (cachedBytes + cost <= READ_FILE_MAX_CACHED_BYTES) break;
+      cachedBytes -= old.bytes;
+      cache.delete(oldKey);
+    }
+    cache.set(key, { content, bytes: cost });
+    cachedBytes += cost;
+  };
+
+  const remember = (source: ManagedFileFact, value: ReadAttachmentContent, json?: string) => {
+    const key = cacheKey(source);
+    if (key !== undefined) retain(key, project(value, json), true);
+  };
+
+  const load = async (
+    source: ManagedFileFact,
+    signal: AbortSignal,
+    key?: string,
+  ): Promise<ReadContent> => {
+    const content = await readAttachmentContent(
+      source,
+      {
+        readBytes: (file, readSignal) => files.readAsBytes(file, readSignal),
+        readDocumentText: (file, readSignal, mode) =>
+          files.readDocumentText(file, readSignal, mode, ocrEngine),
+        readImageText: (file, readSignal) => files.readImageText(file, readSignal, ocrEngine),
+      },
+      signal,
+      READ_FILE_MAX_SOURCE_BYTES,
+      documentParserMode,
+    );
+    signal.throwIfAborted();
+    const result = project(content);
+    if (key !== undefined) retain(key, result, false);
+    return result;
+  };
+
   const read = async (
     source: ManagedFileFact,
     signal: AbortSignal,
     toolCallId: string,
   ): Promise<ReadContent> => {
     signal.throwIfAborted();
-    // Documents and images are immutable versions. Plain text may be a rewritten turn draft.
-    const isDocument = !!(
-      documentFileTypeFromMediaType(source.mediaType) ||
-      isAiSupportedImageMediaType(source.mediaType)
-    );
-    const isCacheable = isDocument || source.revision !== undefined;
-    const key = `${source.fileEntryId}:${source.revision ?? ''}`;
-    const cached = cache.get(key);
-    if (isCacheable && cached) {
+    const key = cacheKey(source);
+    const cached = key === undefined ? undefined : cache.get(key);
+    if (key !== undefined && cached) {
       cache.delete(key);
       cache.set(key, cached);
       return cached.content;
@@ -244,37 +301,14 @@ export function createReadFileContentReader(
     // The tool row observes recognition by call ID, including reads by workspace path.
     const unlinkOcr = linkFileOcr(toolCallId, source.fileEntryId);
     try {
-      if (!isCacheable) return await load(source, signal);
+      if (key === undefined) return await load(source, signal);
       let operation = pending.get(key);
       if (!operation) {
         const controller = new AbortController();
         operation = {
           controller,
           consumers: 0,
-          result: load(source, controller.signal).then((content) => {
-            controller.signal.throwIfAborted();
-            const bytes =
-              content.kind === 'document'
-                ? 2 * (content.json.length + JSON.stringify(content.metadata).length)
-                : 2 * content.text.length + 8 * (content.unrecognizedPages?.length ?? 0);
-            if (isDocument) {
-              if (lastDocumentKey) {
-                cachedBytes -= cache.get(lastDocumentKey)?.bytes ?? 0;
-                cache.delete(lastDocumentKey);
-              }
-              lastDocumentKey = key;
-            }
-            if (bytes <= READ_FILE_MAX_CACHED_BYTES) {
-              for (const [oldKey, old] of cache) {
-                if (cachedBytes + bytes <= READ_FILE_MAX_CACHED_BYTES) break;
-                cachedBytes -= old.bytes;
-                cache.delete(oldKey);
-              }
-              cache.set(key, { content, bytes });
-              cachedBytes += bytes;
-            }
-            return content;
-          }),
+          result: load(source, controller.signal, key),
         };
         pending.set(key, operation);
         const owner = operation;
@@ -302,6 +336,7 @@ export function createReadFileContentReader(
   };
   return {
     read,
+    remember,
     documentParserMode,
     ocrEngine,
     executionSettingsKey: JSON.stringify([documentParserMode, ocrEngine]),
@@ -397,6 +432,7 @@ export function createReadFileTool(
         }
       }
       let text: string;
+      let index: PageIndex | undefined;
       let sourceTruncated: boolean;
       let unrecognizedPages: number[] | undefined;
       let parser: 'builtin' | 'native-pdf' | 'native-image-ocr' | 'deepseek-ocr' | undefined;
@@ -406,7 +442,13 @@ export function createReadFileTool(
         if (content.kind === 'document') {
           if (hasLineParameters)
             return invalid('AnyDoc JSON requires offset/max_characters, not start_line/limit.');
-          const window = characterWindow(content.json, offset, max_characters);
+          const window = await characterWindow(
+            content.json,
+            offset,
+            max_characters,
+            content.index,
+            signal,
+          );
           return {
             value: {
               status: 'ok',
@@ -421,7 +463,7 @@ export function createReadFileTool(
             artifacts: [],
           };
         }
-        ({ text, sourceTruncated, parser, unrecognizedPages } = content);
+        ({ text, sourceTruncated, parser, unrecognizedPages, index } = content);
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof FileAttachmentError) {
@@ -468,13 +510,13 @@ export function createReadFileTool(
         return {
           value: {
             ...header,
-            ...characterWindow(text, offset, max_characters),
+            ...(await characterWindow(text, offset, max_characters, index, signal)),
             ...(sourceTruncated ? { sourceTruncated: true } : {}),
           },
           artifacts: [],
         };
       }
-      const window = lineWindow(text, start_line, limit, parsed.data.include_line_numbers);
+      const window = lineWindow(text, start_line, limit, parsed.data.include_line_numbers, index);
       return {
         value: {
           ...header,
@@ -494,28 +536,70 @@ export function createReadFileTool(
   };
 }
 
-/** Map code-point offsets to string indices without iterating every character as a string. */
-export function characterWindow(text: string, offset: number, maxCharacters: number) {
-  let start = offset;
-  let totalCharacters = text.length;
-  // Only a paired surrogate contributes an extra UTF-16 code unit.
-  const first = text.search(/[\ud800-\udbff]/);
-  for (let i = first; i !== -1 && i < text.length; i++) {
-    if (text.codePointAt(i)! <= 0xffff) continue;
-    if (i < start) start++;
-    totalCharacters--;
-    i++;
+// One UTF-16 position per 1,024 lines or code points. Even newline-only text
+// needs at most eight extra bytes per 1,024 code units for both indexes.
+const PAGE_STRIDE = 1_024;
+type Positions = { total: number; starts: Uint32Array };
+type PageIndex = {
+  countsOnly?: boolean;
+  characters?: Positions & { cursor: number };
+  lines?: Positions;
+};
+
+export async function characterWindow(
+  text: string,
+  offset: number,
+  maxCharacters: number,
+  index: PageIndex = {},
+  signal?: AbortSignal,
+) {
+  // No surrogate pairs means character offsets already are string offsets.
+  if (!index.characters) {
+    const paired = /[\ud800-\udbff][\udc00-\udfff]/.test(text);
+    const cursor = paired ? 0 : text.length;
+    index.characters = {
+      cursor,
+      total: cursor,
+      starts: new Uint32Array(
+        paired && !index.countsOnly ? Math.ceil(text.length / PAGE_STRIDE) : 0,
+      ),
+    };
   }
-  let end = start;
-  let characterCount = 0;
-  let bytes = 0;
-  for (const character of text.slice(start, start + maxCharacters * 2)) {
-    if (characterCount === maxCharacters) break;
-    bytes += serializedBytes(character);
-    if (bytes > READ_FILE_MAX_TEXT_BYTES) break;
-    characterCount++;
-    end += character.length;
+  // Publish only complete blocks before yielding. Another page can continue the same
+  // scan while this caller waits, including after this caller is cancelled.
+  const positions = index.characters;
+  const { starts } = positions;
+  let sliceStart = performance.now();
+  while (positions.cursor < text.length) {
+    let i = positions.cursor;
+    let total = positions.total;
+    if (starts.length) starts[total / PAGE_STRIDE] = i;
+    const end = total + PAGE_STRIDE;
+    while (total < end && i < text.length) {
+      i += text.codePointAt(i)! > 0xffff ? 2 : 1;
+      total++;
+    }
+    positions.cursor = i;
+    positions.total = total;
+    if (
+      i < text.length &&
+      total % (32 * PAGE_STRIDE) === 0 &&
+      performance.now() - sliceStart >= FILE_SCAN_SLICE_MS
+    ) {
+      await yieldToRuntime();
+      signal?.throwIfAborted();
+      sliceStart = performance.now();
+    }
   }
+  const totalCharacters = positions.total;
+  let start = Math.min(offset, text.length);
+  if (totalCharacters !== text.length && offset < totalCharacters) {
+    const block = starts.length ? Math.floor(offset / PAGE_STRIDE) : 0;
+    start = starts[block] ?? 0;
+    for (let i = block * PAGE_STRIDE; i < offset; i++)
+      start += text.codePointAt(start)! > 0xffff ? 2 : 1;
+  } else if (offset >= totalCharacters) start = text.length;
+  const { characterCount, end } = characterEnd(text, start, maxCharacters);
   const complete = offset + characterCount >= totalCharacters;
   return {
     offset,
@@ -527,9 +611,22 @@ export function characterWindow(text: string, offset: number, maxCharacters: num
   };
 }
 
+function characterEnd(text: string, start: number, maxCharacters: number) {
+  let end = start;
+  let characterCount = 0;
+  let bytes = 0;
+  while (end < text.length && characterCount < maxCharacters) {
+    const code = text.codePointAt(end)!;
+    bytes += serializedBytes(code);
+    if (bytes > READ_FILE_MAX_TEXT_BYTES) break;
+    characterCount++;
+    end += code > 0xffff ? 2 : 1;
+  }
+  return { characterCount, end };
+}
+
 /** UTF-8 bytes of one code point inside a JSON string, escapes included. */
-function serializedBytes(character: string): number {
-  const code = character.codePointAt(0)!;
+function serializedBytes(code: number): number {
   if (code === 0x22 || code === 0x5c) return 2;
   if (code < 0x20) return [0x08, 0x09, 0x0a, 0x0c, 0x0d].includes(code) ? 2 : 6;
   if (code < 0x80) return 1;
@@ -542,9 +639,11 @@ function serializedBytes(character: string): number {
 /** Serialized bytes of `text`, stopping once they exceed `limit`. */
 function textBytes(text: string, limit: number): number {
   let bytes = 0;
-  for (const character of text) {
-    bytes += serializedBytes(character);
+  for (let i = 0; i < text.length;) {
+    const code = text.codePointAt(i)!;
+    bytes += serializedBytes(code);
     if (bytes > limit) break;
+    i += code > 0xffff ? 2 : 1;
   }
   return bytes;
 }
@@ -563,6 +662,19 @@ export function lineEnd(text: string, from: number): number {
   return newline === -1 ? text.length : newline;
 }
 
+function linePositions(text: string, countsOnly?: boolean): Positions {
+  const starts = new Uint32Array(countsOnly ? 0 : Math.ceil(text.length / PAGE_STRIDE));
+  let total = 0;
+  let position = 0;
+  // A trailing newline adds no row, and an empty file has one empty line.
+  do {
+    if (!countsOnly && total % PAGE_STRIDE === 0) starts[total / PAGE_STRIDE] = position;
+    position = lineEnd(text, position) + 1;
+    total++;
+  } while (position < text.length);
+  return { starts, total };
+}
+
 /**
  * `limit` lines from `startLine` (one-based), cut further to the serialized-size
  * budget on a line boundary so `startLine + lineCount` is always the next line
@@ -573,45 +685,35 @@ export function lineWindow(
   startLine: number,
   limit: number,
   includeLineNumbers = false,
+  index: PageIndex = {},
 ): LineWindow {
   const start = startLine - 1;
-  // Count all lines, retaining only the requested rows. A trailing newline adds no row.
-  const requested: string[] = [];
-  let totalLines = 0;
-  let windowStart = 0;
-  let position = 0;
-  do {
-    const end = lineEnd(text, position);
-    if (totalLines === start) windowStart = position;
-    if (totalLines >= start && requested.length < limit) requested.push(text.slice(position, end));
-    totalLines++;
-    position = end + 1;
-  } while (position < text.length);
+  const { starts, total: totalLines } = (index.lines ??= linePositions(text, index.countsOnly));
+  const block = starts.length ? Math.floor(start / PAGE_STRIDE) : 0;
+  let position = starts[block] ?? 0;
+  for (let i = block * PAGE_STRIDE; i < start && i < totalLines; i++)
+    position = lineEnd(text, position) + 1;
+
   const kept: string[] = [];
-  // Serialized bytes never undercount UTF-16 length, so this budget also bounds characters.
   let bytes = 0;
-  const prefix = (index: number) => (includeLineNumbers ? `${startLine + index}| ` : '');
-  for (const raw of requested) {
-    const line = prefix(kept.length) + raw;
-    // An escaped newline separator is two bytes.
+  let nextOffset: number | undefined;
+  for (let i = start; i < totalLines && kept.length < limit; i++) {
+    const end = lineEnd(text, position);
+    const prefix = includeLineNumbers ? `${i + 1}| ` : '';
+    const line = prefix + text.slice(position, end);
     const separator = kept.length > 0 ? 2 : 0;
-    const size = textBytes(line, READ_FILE_MAX_TEXT_BYTES - bytes - separator) + separator;
-    if (bytes + size > READ_FILE_MAX_TEXT_BYTES) {
+    bytes += separator + textBytes(line, READ_FILE_MAX_TEXT_BYTES - bytes - separator);
+    if (bytes > READ_FILE_MAX_TEXT_BYTES) {
+      if (kept.length === 0) {
+        // For an oversized first line, a bounded prefix suffices to compute the continuation.
+        const head = characterEnd(line, 0, READ_FILE_MAX_CHARACTERS);
+        kept.push(line.slice(0, head.end));
+        nextOffset = countCodePoints(text.slice(0, position)) + head.characterCount - prefix.length;
+      }
       break;
     }
     kept.push(line);
-    bytes += size;
-  }
-  let nextOffset: number | undefined;
-  if (kept.length === 0 && requested.length > 0) {
-    // One line over budget alone: return its head. A later line cannot reach
-    // the rest, so the result hands over the code-point offset that does.
-    const head = characterWindow(prefix(0) + requested[0]!, 0, READ_FILE_MAX_CHARACTERS);
-    kept.push(head.text);
-    if (!head.complete) {
-      const lineStart = countCodePoints(text.slice(0, windowStart));
-      nextOffset = lineStart + head.characterCount - prefix(0).length;
-    }
+    position = end + 1;
   }
   return {
     lineCount: kept.length,

@@ -257,6 +257,9 @@ export function createMiniAppPackTool(
               `Referenced file "${item.path}" (${item.file_entry_id}) is unavailable.`,
             );
           }
+          const tooLarge = () =>
+            invalid('file_too_large', `File "${safePath}" exceeds the 5 MiB per-file limit.`);
+          if (fact.size > MINI_APP_LIMITS.maxIconBytes) return tooLarge();
           const loaded = await sourceFiles.resolver.readAsBytes(fact, signal);
           if (!loaded) {
             return invalid(
@@ -264,12 +267,7 @@ export function createMiniAppPackTool(
               `Could not read bytes for "${item.path}" (${item.file_entry_id}).`,
             );
           }
-          if (loaded.byteLength > MINI_APP_LIMITS.maxIconBytes) {
-            return invalid(
-              'file_too_large',
-              `File "${safePath}" exceeds the 5 MiB per-file limit.`,
-            );
-          }
+          if (loaded.byteLength > MINI_APP_LIMITS.maxIconBytes) return tooLarge();
           bytes = loaded;
         } else {
           const content = item.content ?? '';

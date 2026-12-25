@@ -331,6 +331,31 @@ test('searches only authorized ids, shares revision windows and bounds regex con
   expect(files.readAsBytes).toHaveBeenCalledTimes(1);
 });
 
+test('searches explicit unclassified text once per matching line and rejects a binary tail', async () => {
+  const { files, source } = setup();
+  Object.assign(source, { name: 'settings.custom', mediaType: 'application/octet-stream' });
+  const body = new TextEncoder().encode('top\n🍒A.b a.b\naxb\na.b\n');
+  source.size = body.length;
+  files.readAsBytes.mockResolvedValueOnce(body);
+  const access = {
+    folderId: null,
+    resolveRead: async () => FILE_ID,
+  } as unknown as WorkspaceFileAccess;
+  const search = createSearchFileContentTool(access, files, createReadFileContentReader(files));
+  const input = { file_entry_ids: [FILE_ID], query: 'a.b' };
+  expect((await execute(search, input)).value).toMatchObject({
+    skipped: 0,
+    matches: [
+      { line: 2, column: 3 },
+      { line: 4, column: 1 },
+    ],
+  });
+  expect((await execute(search, { ...input, query: 'b\na' })).value).toMatchObject({ matches: [] });
+  source.revision = 2;
+  files.readAsBytes.mockResolvedValueOnce(Uint8Array.from([...body, 0xff]));
+  expect((await execute(search, input)).value).toMatchObject({ skipped: 1, matches: [] });
+});
+
 test('keeps empty context lines, excludes the trailing newline and refreshes search on revision changes', async () => {
   const { files, source } = setup();
   Object.assign(source, { name: 'notes.txt', mediaType: 'text/plain', revision: 1 });

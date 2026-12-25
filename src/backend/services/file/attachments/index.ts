@@ -18,8 +18,12 @@ import {
 } from '@/shared/utils/fileAttachmentPolicy';
 import { isAiSupportedImageMediaType } from '@/shared/utils/imageFileTypes';
 
-import { takeCodePoints } from '../text';
-import { type AttachmentContentReader, readAttachmentContent } from './content';
+import { countCodePoints, takeCodePoints } from '../text';
+import {
+  type AttachmentContentReader,
+  type ReadAttachmentContent,
+  readAttachmentContent,
+} from './content';
 
 export type TextAttachmentLimits = {
   maxBytesPerFile: number;
@@ -30,7 +34,7 @@ export type TextAttachmentLimits = {
 export type PreparedFileAttachment = {
   file: FileAttachmentFact;
   report: FileAttachmentReport;
-  /** Untrusted user content; the caller owns the runtime envelope. Direct images have no body. */
+  /** Untrusted user content. Direct images and reference-only attachments have no body here. */
   content?: FileAttachmentContent;
 };
 
@@ -42,6 +46,8 @@ export type PrepareFileAttachmentsInput = AttachmentContentReader & {
   signal: AbortSignal;
   target: FileAttachmentTarget;
   documentParserMode?: DocumentParserMode;
+  /** Offer untruncated, successfully prepared content to this turn's bounded file reader. */
+  onContent?: (file: FileAttachmentFact, content: ReadAttachmentContent, json?: string) => void;
   /** Deferred parser results need a file-reading tool to retrieve the rest. */
   allowDeferredDocuments?: boolean;
   /** A provider binding may defer an admitted document to its native upload path. */
@@ -64,8 +70,7 @@ export async function prepareFileAttachments(
   });
   const historicalIds = (input.historicalFileEntryIds ?? []).filter((id) => {
     const file = input.availableFiles.get(id);
-    const mode = file && fileAttachmentMode(file);
-    return mode;
+    return file && fileAttachmentMode(file, input.target);
   });
   // Attached images, current and historical, are charged first; embedded document images get
   // what remains of their budget. Text files have their own budget below.
@@ -92,8 +97,12 @@ export async function prepareFileAttachments(
   const result = new Map<string, PreparedFileAttachment>();
   for (const [id, count] of counts) {
     const file = input.availableFiles.get(id)!;
-    const mode = fileAttachmentMode(file)!;
-    if (mode === 'audio' || (mode === 'image' && input.target.acceptsImages)) {
+    const mode = fileAttachmentMode(file, input.target)!;
+    if (
+      mode === 'reference' ||
+      mode === 'audio' ||
+      (mode === 'image' && input.target.acceptsImages)
+    ) {
       result.set(id, { file, report: { mode, sourceTruncated: false, requestTruncated: false } });
       continue;
     }
@@ -123,7 +132,8 @@ export async function prepareFileAttachments(
       );
       if (content.kind === 'document') {
         const { parser, parserVersion, output } = content.parsed;
-        const totalCharacters = takeCodePoints(JSON.stringify(output.ir), Infinity).characters;
+        const json = JSON.stringify(output.ir);
+        const totalCharacters = countCodePoints(json);
         let nextImageCount = imageCount;
         let nextImageBytes = imageBytes;
         const assets: Extract<FileAttachmentContent, { kind: 'document' }>['assets'] = [];
@@ -163,10 +173,12 @@ export async function prepareFileAttachments(
         };
         // Count JSON transport, never ArrayBuffer bytes. A deferred document is not a JSON prefix.
         const characterCount = () =>
-          takeCodePoints(JSON.stringify({ ...documentContent, assets: undefined }), Infinity)
-            .characters;
-        let includedCharacters = characterCount();
-        if (includedCharacters > budget && input.allowDeferredDocuments !== false) {
+          countCodePoints(JSON.stringify({ ...documentContent, assets: undefined }));
+        const canDefer = input.allowDeferredDocuments !== false;
+        // The IR alone can rule out inline delivery before serializing the full envelope.
+        let includedCharacters =
+          canDefer && totalCharacters > budget ? totalCharacters : characterCount();
+        if (includedCharacters > budget && canDefer) {
           documentContent.document = { delivery: 'deferred' };
           includedCharacters = characterCount();
         }
@@ -199,6 +211,7 @@ export async function prepareFileAttachments(
             },
           },
         });
+        input.onContent?.(file, content, json);
         imageCount = nextImageCount;
         imageBytes = nextImageBytes;
         remainingCharacters -= includedCharacters * count;
@@ -217,6 +230,7 @@ export async function prepareFileAttachments(
           includedCharacters: projected.characters,
         },
       });
+      input.onContent?.(file, content);
       remainingCharacters -= projected.characters * count;
     } catch (error) {
       input.signal.throwIfAborted();

@@ -340,6 +340,7 @@
   "attachments.issue.unsupported-type": "このファイル形式はこのアクションではサポートされていません。サポートされている形式に変換するか、削除します。",
   "attachments.notice.imageText": "画像内のテキストのみ送信",
   "attachments.notice.pageSeparator": "、",
+  "attachments.notice.reference": "ファイルの参照情報のみを送信しました。ファイルの内容は含まれていません。",
   "attachments.notice.requestTruncated": "このリクエストの容量制限のため、テキストの一部のみが送信されました。",
   "attachments.notice.sourceTruncated": "文書抽出は限界に達しました。ソースの一部しか入手できませんでした。",
   "attachments.notice.unrecognizedPages": "次のページで文字を認識できませんでした：{{pages}}。モデルはこれらのページを参照できません。",

@@ -904,8 +904,16 @@ on a boundary: the head is returned with `lineTruncated: true`, the read reports
 and `nextOffset` gives the code-point offset where the rest of the line starts, since asking for a
 later line cannot reach it. Text sources share attachment preparation's 5 MiB source ceiling and
 strict UTF-8 decoding. NUL is the only control character refused as binary.
-Reads of the same revision share an 8 MiB per-turn cache of decoded text and document
-metadata. Line requests count the whole document and retain only the requested rows.
+Standard chat can reuse the full decoded text or serialized AnyDoc result from attachment
+preparation, even when the message includes only an excerpt or defers the document. Each tool call
+still checks access and resolves the current revision. The 8 MiB turn cache includes sparse offsets
+for paging by line or Unicode code point when they fit. A first page counts the full source and
+subsequent pages can seek from a nearby offset. When the body fills the budget, the reader can
+still reuse the totals. Long character scans yield in blocks so a second caller can continue a
+partially built index if the first cancels. No image bytes are cached here.
+Content search can try strict UTF-8 decoding for an explicitly selected unclassified file.
+Workspace scans still skip unclassified files. Literal searches return the first hit per matching
+line and regular expressions remain line-relative.
 Documents use the selected local parser, with a 50 MiB PDF
 source ceiling and 20 MiB for other documents, described in [File Model](../data/file-model.md).
 `sourceTruncated: true` means the document extractor reached its own page/row/text limit; it is

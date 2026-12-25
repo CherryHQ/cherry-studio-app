@@ -295,6 +295,31 @@ describe('mini_app_pack tool', () => {
     });
   });
 
+  it('rejects a large authorized resource before allocating its body', async () => {
+    const id = '66666666-6666-4666-8666-666666666666';
+    const readAsBytes = jest.fn();
+    const tool = createMiniAppPackTool({ createFileEntry: jest.fn() }, null, undefined, {
+      access: { resolveRead: jest.fn().mockResolvedValue(id) },
+      resolver: {
+        resolveAvailable: jest.fn().mockResolvedValue(new Map([[id, { size: 32 * 1024 * 1024 }]])),
+        readAsBytes,
+      },
+    });
+    const result = await tool.execute({
+      toolCallId: 'pack-large',
+      turnId: 'turn-1',
+      signal: new AbortController().signal,
+      input: {
+        files: [
+          { path: 'large.bin', file_entry_id: id },
+          { path: 'manifest.json', content: '{}' },
+        ],
+      },
+    });
+    expect(result.value).toMatchObject({ status: 'error', code: 'file_too_large' });
+    expect(readAsBytes).not.toHaveBeenCalled();
+  });
+
   it('packs files referenced by managed file_entry_id and rejects unauthorized or ambiguous entries', async () => {
     const manifestId = '66666666-6666-4666-8666-666666666666';
     const htmlId = '77777777-7777-4777-8777-777777777777';

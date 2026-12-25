@@ -340,6 +340,7 @@
   "attachments.issue.unsupported-type": "Ce format de fichier n'est pas pris en charge pour cette action. Convertissez-le dans un format pris en charge ou supprimez-le.",
   "attachments.notice.imageText": "Seul le texte de l’image a été envoyé",
   "attachments.notice.pageSeparator": ", ",
+  "attachments.notice.reference": "Seule une référence au fichier a été envoyée. Son contenu n’a pas été inclus.",
   "attachments.notice.requestTruncated": "Seule une partie du texte a été envoyée en raison de la limite de capacité de cette demande.",
   "attachments.notice.sourceTruncated": "L'extraction de documents a atteint sa limite ; seule une partie de la source était disponible.",
   "attachments.notice.unrecognizedPages": "Aucun texte n’a été reconnu sur ces pages : {{pages}}. Le modèle ne peut pas les voir.",

@@ -340,6 +340,7 @@
   "attachments.issue.unsupported-type": "This file format is not supported for this action. Convert it to a supported format or remove it.",
   "attachments.notice.imageText": "Only text from the image was sent",
   "attachments.notice.pageSeparator": ", ",
+  "attachments.notice.reference": "Only a file reference was sent. The contents weren’t included.",
   "attachments.notice.requestTruncated": "Only part of the text was sent due to this request’s capacity limit.",
   "attachments.notice.sourceTruncated": "Document extraction reached its limit; only part of the source was available.",
   "attachments.notice.unrecognizedPages": "No text was recognized on these pages: {{pages}}. The model can’t see them.",

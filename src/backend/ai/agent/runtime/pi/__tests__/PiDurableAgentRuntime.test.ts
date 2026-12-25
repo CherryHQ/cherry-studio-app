@@ -102,7 +102,7 @@ import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableType
 import type { RuntimeModel, RuntimeTool } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
-import { piSubmissionMetadata, piToolBlueprint } from '../piDurableProjection';
+import { piSubmissionMetadata, PiToolBlueprintSchema } from '../piDurableProjection';
 import { PiDurableRuntime } from '../PiDurableRuntime';
 import type { PiRuntimeDependencies, PiStreamFn } from '../piModelTypes';
 import { PiPendingApprovalsDoc, PiPendingQuestionsDoc } from '../piPendingInteractions';
@@ -4540,7 +4540,7 @@ describe('Persistent Agent facade', () => {
           version,
           instructions: version === 1 ? legacyInstructions : instructions,
           initialInstructions: [initial],
-          tools: tools.map(piToolBlueprint),
+          tools: tools.map((tool) => PiToolBlueprintSchema.parse(tool)),
         },
         initialInstructions: [initial],
       });

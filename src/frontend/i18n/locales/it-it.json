@@ -340,6 +340,7 @@
   "attachments.issue.unsupported-type": "Formato di file non supportato per questa azione. Converti il file in un formato supportato o rimuovilo.",
   "attachments.notice.imageText": "È stato inviato solo il testo dell’immagine",
   "attachments.notice.pageSeparator": ", ",
+  "attachments.notice.reference": "È stato inviato solo un riferimento al file. Il contenuto non è stato incluso.",
   "attachments.notice.requestTruncated": "È stata inviata solo una parte del testo per rispettare il limite della richiesta.",
   "attachments.notice.sourceTruncated": "Raggiunto il limite di estrazione del documento. Era disponibile solo parte del contenuto originale.",
   "attachments.notice.unrecognizedPages": "Nessun testo riconosciuto nelle pagine seguenti: {{pages}}. Il modello non può vederle.",
