@@ -2,7 +2,6 @@ import {
   Input,
   Button,
   DateRangePicker,
-  type DateRangeValue,
   InteractionCard,
   SelectField,
   Slider,
@@ -272,47 +271,25 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<t
 const dateRange: CardRenderer<'DateRange'> = function Dates({ props: { label, value } }) {
   const { t, locale } = useI18n();
   const field = useFormField(label, value);
-  const [pending, setPending] = useState<DateRangeValue>();
   const streaming = useIsStreaming();
-  // An empty range is optional. A single selected endpoint is incomplete.
-  const validation = useValidation(label, pending ? undefined : field.value || 'empty', {
-    required: true,
-  });
   if (typeof field.value !== 'string') return null;
   const [start, end] = field.value.split('/');
-  const selected =
-    start && end ? { startDate: dayjs(start).toDate(), endDate: dayjs(end).toDate() } : {};
   return (
     <ContentStack gap="compact">
       <Typography.Body>{label}</Typography.Body>
       <DateRangePicker
         locale={locale}
-        value={pending ?? selected}
-        onValueChange={(next) => {
+        value={{
+          startDate: start ? dayjs(start).toDate() : undefined,
+          endDate: end ? dayjs(end).toDate() : undefined,
+        }}
+        onValueChange={({ startDate, endDate }) => {
           if (streaming) return;
-          if (!next.startDate || !next.endDate) {
-            setPending(next);
-            validation.accept(undefined);
-            return;
-          }
-          const range =
-            dayjs(next.startDate).format('YYYY-MM-DD') +
-            '/' +
-            dayjs(next.endDate).format('YYYY-MM-DD');
-          setPending(undefined);
-          validation.accept(range);
-          field.setValue(range);
+          const first = startDate ? dayjs(startDate).format('YYYY-MM-DD') : '';
+          field.setValue(endDate ? first + '/' + dayjs(endDate).format('YYYY-MM-DD') : first);
         }}
       />
-      <Button
-        variant="secondary"
-        disabled={streaming}
-        onPress={() => {
-          setPending(undefined);
-          validation.accept('empty');
-          field.setValue('');
-        }}
-      >
+      <Button variant="secondary" disabled={streaming} onPress={() => field.setValue('')}>
         {t('common.clear')}
       </Button>
     </ContentStack>

@@ -9,7 +9,16 @@ import {
   useIsStreaming,
   useTriggerAction,
 } from '@openuidev/react-lang';
-import { createContext, type ReactNode, use, useCallback, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import {
   canShareValues,
@@ -44,10 +53,11 @@ export type CardHost = {
 };
 
 type Submission = { text: string; status: 'sending' | 'sent' | 'failed' };
+type ActiveControl = Field['label'] | { query: string };
 type Actions = {
   fields: Field[];
-  active?: ReadonlySet<string>;
-  mount?: (label: string) => () => void;
+  active?: ReadonlySet<ActiveControl>;
+  mount?: (control: ActiveControl) => () => void;
   enabled: boolean;
   media?: Pick<CardHost, 'photo' | 'source'>;
   result?: Submission;
@@ -61,18 +71,16 @@ function contextText(value: unknown) {
   return plainLabel(typeof value === 'string' ? value : JSON.stringify(value));
 }
 
-function useSubmissionText(message: string | undefined, context: unknown) {
+function useSubmission(message: string | undefined, context: unknown) {
   const { t } = useI18n();
   const { fields, active } = use(CardActions);
   const getValue = useGetFieldValue();
-  if (!message) return;
   const visible = fields.filter((field) => !field.inspection && active?.has(field.label));
-  // A context expression may depend on a field from an earlier step.
-  const detail = visible.length === fields.length ? contextText(context) : '';
-  const lines = [plainLabel(message), detail];
+  const lines: string[] = [];
   for (const { key, label, options, accepts } of visible) {
     const value = getValue(undefined, key);
-    if (!accepts(value)) return;
+    if (!accepts(value)) return { incomplete: true };
+    if (!message) continue;
     const choices = options?.map(plainLabel);
     let display: string;
     if (typeof value === 'boolean')
@@ -83,20 +91,26 @@ function useSubmissionText(message: string | undefined, context: unknown) {
     else display = choices?.[value] ?? String(value);
     lines.push(`• ${plainLabel(label)} = ${display}`);
   }
-  return lines.filter(Boolean).join('\n');
+  if (!message) return { incomplete: false };
+  // A context expression may depend on a field from an earlier step.
+  const detail = visible.length === fields.length ? contextText(context) : '';
+  return {
+    incomplete: false,
+    text: [plainLabel(message), detail, ...lines].filter(Boolean).join('\n'),
+  };
 }
 
 export function useCardActions(fields: Field[], host: CardHost | undefined, enabled: boolean) {
   const continuation = use(ChatContinuationContext);
   const inFlight = useRef(false);
   const [result, setResult] = useState<Submission>();
-  const [active, setActive] = useState<ReadonlySet<string>>(() => new Set());
-  const mount = useCallback((label: string) => {
-    setActive((previous) => new Set(previous).add(label));
+  const [active, setActive] = useState<ReadonlySet<ActiveControl>>(() => new Set());
+  const mount = useCallback((control: ActiveControl) => {
+    setActive((previous) => new Set(previous).add(control));
     return () =>
       setActive((previous) => {
         const next = new Set(previous);
-        next.delete(label);
+        next.delete(control);
         return next;
       });
   }, []);
@@ -195,7 +209,11 @@ function ActionButton({
   const form = useFormValidation();
   const streaming = useIsStreaming();
   const trigger = useTriggerAction();
-  const { enabled, result, submit } = use(CardActions);
+  const { enabled, result, submit, mount } = use(CardActions);
+  const onlyStep = plan?.steps.length === 1 ? plan.steps[0] : undefined;
+  const query =
+    onlyStep?.type === 'run' && onlyStep.refType === 'query' ? onlyStep.statementId : undefined;
+  useLayoutEffect(() => (query ? mount?.({ query }) : undefined), [mount, query]);
   const locked = useRef(false);
   const [running, setRunning] = useState(false);
   const outbound =
@@ -209,11 +227,11 @@ function ActionButton({
   const intent = outbound[0];
   const continuation = intent?.type === 'continue_conversation' ? intent : undefined;
   const request = continuation?.message ?? (plan ? undefined : label);
-  const text = useSubmissionText(request, continuation?.context);
+  const { text, incomplete } = useSubmission(request, continuation?.context);
   const sent = !!text && text === result?.text && result.status === 'sent';
   const failed = !!text && text === result?.text && result.status === 'failed';
   const submitting = !!request || intent?.type === 'run';
-  const invalid = Object.values(form?.errors ?? {}).some(Boolean);
+  const invalid = incomplete || Object.values(form?.errors ?? {}).some(Boolean);
   const disabled =
     streaming ||
     !enabled ||

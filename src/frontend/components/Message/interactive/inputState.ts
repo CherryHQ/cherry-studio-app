@@ -44,7 +44,7 @@ export function acceptedEdits(
   const changes: Record<string, FieldValue> = {};
   for (const field of fields) {
     const value = snapshot[field.key];
-    if (field.accepts(value) && JSON.stringify(value) !== JSON.stringify(field.initial))
+    if (field.accepts(value, 'draft') && JSON.stringify(value) !== JSON.stringify(field.initial))
       changes[field.key] = value;
   }
   // Local step/toggle state may have no input control.

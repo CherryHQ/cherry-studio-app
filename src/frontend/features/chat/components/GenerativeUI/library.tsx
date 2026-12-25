@@ -129,7 +129,14 @@ const renderers = {
     const query = useRendererQuery();
     const streaming = useIsStreaming();
     const sources = useDataSources();
-    const { fields } = use(CardActions);
+    const { fields, active } = use(CardActions);
+    // A page can hide a refresh button. Keep the footer for any uncovered query.
+    const refreshes = new Set<string>();
+    for (const control of active ?? []) {
+      if (typeof control !== 'string') refreshes.add(control.query);
+    }
+    const hasDedicatedRefresh =
+      sources && Object.keys(sources.queries).every((id) => refreshes.has(id));
     const busy = streaming || fields.some(({ key }) => sources?.state[key] === undefined);
     const first = props.children?.[0];
     const hasTabs = isElementNode(first) && first.typeName === 'Tabs';
@@ -144,7 +151,7 @@ const renderers = {
             <Button variant="secondary" loading={query.isRetrying} onPress={query.retry}>
               {t('common.retry')}
             </Button>
-          ) : !streaming && query.refresh ? (
+          ) : !streaming && query.refresh && !hasDedicatedRefresh ? (
             <Button
               variant="secondary"
               disabled={query.isLoading}

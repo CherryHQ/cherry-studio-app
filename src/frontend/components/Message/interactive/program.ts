@@ -25,7 +25,7 @@ export type Field = {
   options?: string[];
   // These keys are for browsing. Only an explicit selection action may submit them.
   inspection?: 'Trend' | 'Diagram' | 'Pages';
-  accepts: (value: unknown) => value is FieldValue;
+  accepts: (value: unknown, mode?: 'draft') => value is FieldValue;
 };
 
 export function isTextDraft(field: Field) {
@@ -76,9 +76,12 @@ function number(node: ASTNode, resolve: Resolver = identity, depth = 0) {
 }
 
 const calendarDay = z.iso.date();
-function validDateRange(value: unknown): value is string {
+function validDateRange(value: unknown, mode?: 'draft'): value is string {
   if (value === '') return true;
-  if (typeof value !== 'string' || value.length !== 21) return false;
+  if (typeof value !== 'string') return false;
+  // A single local day is an unfinished edit, never a default or submission.
+  if (mode === 'draft' && value.length === 10) return calendarDay.safeParse(value).success;
+  if (value.length !== 21) return false;
   const [start, end] = value.split('/');
   return start <= end && calendarDay.safeParse(start).success && calendarDay.safeParse(end).success;
 }
