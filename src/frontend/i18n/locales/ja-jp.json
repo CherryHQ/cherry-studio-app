@@ -561,6 +561,7 @@
   "chat.builtinTool.file.generating": "Generating file content",
   "chat.builtinTool.file.lines": "ライン",
   "chat.builtinTool.file.processingQueued": "ファイルの処理を待機中",
+  "chat.builtinTool.file.queryData": "データを照会",
   "chat.builtinTool.file.read": "ファイルの読み取り",
   "chat.builtinTool.file.readArchive": "圧縮ファイルを読む",
   "chat.builtinTool.file.readDone": "ファイルの読み取り",

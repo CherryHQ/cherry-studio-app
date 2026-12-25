@@ -565,6 +565,7 @@
   "chat.builtinTool.file.generating": "Generando contenido de archivo",
   "chat.builtinTool.file.lines": "Líneas",
   "chat.builtinTool.file.processingQueued": "Esperando para procesar el archivo",
+  "chat.builtinTool.file.queryData": "Consultar datos",
   "chat.builtinTool.file.read": "Leer archivo",
   "chat.builtinTool.file.readArchive": "Leer archivo comprimido",
   "chat.builtinTool.file.readDone": "Archivo leído",

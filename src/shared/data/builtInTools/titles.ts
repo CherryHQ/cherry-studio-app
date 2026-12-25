@@ -92,6 +92,7 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   scan_text: 'chat.builtinTool.file.scanText',
   read_archive: 'chat.builtinTool.file.readArchive',
   extract_archive: 'chat.builtinTool.file.extractArchive',
+  query_data: 'chat.builtinTool.file.queryData',
   write_file: 'chat.builtinTool.file.write',
   mini_app_pack: 'miniApps.tool.pack',
   mini_app_read: 'miniApps.tool.read',

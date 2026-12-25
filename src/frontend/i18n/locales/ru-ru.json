@@ -567,6 +567,7 @@
   "chat.builtinTool.file.generating": "Генерация содержимого файла",
   "chat.builtinTool.file.lines": "Линии",
   "chat.builtinTool.file.processingQueued": "Ожидание обработки файла",
+  "chat.builtinTool.file.queryData": "Запрос данных",
   "chat.builtinTool.file.read": "Чтение файла",
   "chat.builtinTool.file.readArchive": "Чтение архива",
   "chat.builtinTool.file.readDone": "Файл прочитан",

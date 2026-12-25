@@ -565,6 +565,7 @@
   "chat.builtinTool.file.generating": "Se generează conținutul fișierului",
   "chat.builtinTool.file.lines": "Linii",
   "chat.builtinTool.file.processingQueued": "Se așteaptă procesarea fișierului",
+  "chat.builtinTool.file.queryData": "Interoghează datele",
   "chat.builtinTool.file.read": "Citiți fișierul",
   "chat.builtinTool.file.readArchive": "Citește arhiva",
   "chat.builtinTool.file.readDone": "Fișier citit",

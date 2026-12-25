@@ -29,6 +29,7 @@ import {
   createReminderTools,
   type DeviceToolDependencies,
 } from '../device';
+import { createDataTools } from '../file/data';
 import { createEditFileTool } from '../file/edit';
 import { createFileLibraryTools, createSearchFileContentTool } from '../file/library';
 import { createFileLibraryManagementTools } from '../file/manage';
@@ -159,6 +160,11 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'fileRangeTools',
     capabilities: ['scan_text', 'read_archive', 'extract_archive'],
     create: (ctx) => createFileRangeTools(ctx.fileAccess),
+  },
+  {
+    id: 'dataTools',
+    capabilities: ['query_data'],
+    create: (ctx) => createDataTools(ctx.fileAccess),
   },
   {
     id: 'writeFile',

@@ -76,3 +76,40 @@ test('refuses traversal and verifies the payload before returning a result', asy
   zip[31] = 0;
   await expect(readArchive(input(zip), { path: 'x' }, signal)).rejects.toThrow('ZIP');
 });
+
+test('rejects overlong lines even when the delimiter lands in a later block', async () => {
+  for (const suffix of ['\nnext', 'x']) {
+    await expect(
+      scanLines(input(strToU8('x'.repeat(1024 * 1024) + suffix)), {}, signal),
+    ).rejects.toThrow('Line exceeds 1 MiB');
+  }
+  const accepted = input(strToU8('x'.repeat(1024 * 1024 - 1) + '\nlast'));
+  expect((await scanLines(accepted, {}, signal)).rows[1]).toMatchObject({
+    text: 'last',
+    offset: 1024 * 1024,
+  });
+});
+
+test('yields on a pending file read, honors cancellation and never consumes the cancelled block', async () => {
+  const controller = new AbortController();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(0);
+  const block = 128 * 1024;
+  const bytes = strToU8('x'.repeat(block - 1) + '\nlast');
+  const read = jest.fn((offset: number, length: number) => {
+    clock.mockReturnValue(50);
+    return bytes.subarray(offset, offset + length);
+  });
+  const readAsync = jest.fn(async (offset: number, length: number) => {
+    controller.abort(new Error('cancelled'));
+    return bytes.subarray(offset, offset + length);
+  });
+  try {
+    await expect(
+      scanLines({ size: bytes.length, read, readAsync }, {}, controller.signal),
+    ).rejects.toThrow('cancelled');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(readAsync).toHaveBeenCalledWith(block, 4);
+  } finally {
+    clock.mockRestore();
+  }
+});

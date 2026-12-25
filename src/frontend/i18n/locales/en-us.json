@@ -563,6 +563,7 @@
   "chat.builtinTool.file.generating": "Generating file content",
   "chat.builtinTool.file.lines": "Lines",
   "chat.builtinTool.file.processingQueued": "Waiting to process file",
+  "chat.builtinTool.file.queryData": "Query data",
   "chat.builtinTool.file.read": "Read file",
   "chat.builtinTool.file.readArchive": "Read archive",
   "chat.builtinTool.file.readDone": "File read",
