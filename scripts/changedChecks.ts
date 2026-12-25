@@ -265,6 +265,11 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ['scripts/__tests__/moduleOrganization.test.ts'],
   },
   {
+    description: 'Atomic writes for bundled worklets',
+    matches: (file) => file === 'babel.config.js' || file === 'metro.config.js',
+    tests: ['scripts/__tests__/workletPublication.test.ts'],
+  },
+  {
     description: 'Check selection and CI wiring',
     matches: (file) =>
       file === 'scripts/changedChecks.ts' || file === '.github/workflows/pr-ci.yml',
@@ -472,7 +477,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   ),
   patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
   patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
-  patchRule(['react-native-worklets'], ['scripts/__tests__/workletPublication.test.ts']),
   patchRule(
     ['react-native-enriched-markdown'],
     [

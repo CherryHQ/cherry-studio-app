@@ -535,13 +535,13 @@ Keep the version-specific patches for Expo Router, Calendar, Notifications, App 
 Widgets, React Native, Screens, Reanimated, Drawer Layout, Keyboard Controller, Masked View, Metro,
 and Metro Runtime when updating dependencies. The upgraded patched direct dependencies use exact
 versions so an unrelated install cannot select a newer unpatched release.
-Metro 0.87.1 is selected by Expo's Metro dependency. Worklets publishes Bundle Mode patches only up to
-Metro 0.84, so the Metro and Metro Runtime patches are ports of those to 0.87.1.
+Expo selects Metro 0.87.1. Worklets 0.13.3 publishes generated modules atomically, but Metro
+can request a module before its file watcher indexes it. Keep the Metro patch for those lookups
+and the Metro Runtime patch for module access and Fast Refresh on worklet runtimes.
 
 `react-native-streamdown` requires Bundle Mode and the `remend` import forwarding configured in
-Babel. Keep those settings when updating Hermes. Worklets 0.13.0 is the range Reanimated 4.7
-supports; removing the experimental mode requires a separate change to streaming Markdown
-processing.
+Babel. Keep those settings when updating Hermes. Reanimated 4.7 supports Worklets 0.13.x.
+Removing Bundle Mode requires a separate change to streaming Markdown processing.
 
 The Uniwind 1.6.5 patch also forwards React Native's `AssetRegistry` through its native styling
 entry. Expo Asset 58 resolves bundled resources through that public export; without it, Office

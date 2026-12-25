@@ -17,10 +17,10 @@ function emit(filename: string) {
 
 test.each(['succeeds', 'fails'])(
   'a published worklet stays readable when a duplicate write %s',
-  (outcome) => {
+  async (outcome) => {
     const dir = fs.mkdtempSync(path.join(tmpdir(), 'worklet-publication-'));
     const { resolve } = path;
-    const { writeFileSync } = fs;
+    const { rm, writeFileSync } = fs;
     try {
       // Isolate the plugin's output from any live Metro workers.
       jest
@@ -31,6 +31,17 @@ test.each(['succeeds', 'fails'])(
       const read = () => fs.readFileSync(path.join(dir, file), 'utf8');
       const before = read();
       expect(before).toContain('export default');
+
+      // Worklets removes a failed write's temporary file asynchronously.
+      let cleanup = Promise.resolve();
+      jest.spyOn(fs, 'rm').mockImplementationOnce((target, options, callback) => {
+        cleanup = new Promise<void>((finish) => {
+          rm(target, options, (error) => {
+            callback(error);
+            finish();
+          });
+        });
+      });
 
       let during: string | undefined;
       jest.spyOn(fs, 'writeFileSync').mockImplementationOnce((target, data, options) => {
@@ -50,6 +61,7 @@ test.each(['succeeds', 'fails'])(
 
       expect(during).toBe(before);
       expect(read()).toBe(before);
+      await cleanup;
       expect(fs.readdirSync(dir)).toEqual([file]);
     } finally {
       jest.restoreAllMocks();
