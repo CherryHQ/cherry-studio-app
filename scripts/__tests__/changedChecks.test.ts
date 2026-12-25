@@ -119,7 +119,6 @@ describe('registered patch coverage', () => {
     ['expo', 'nativePlatformPatches.test.ts'],
     ['expo-widgets', 'nativePlatformPatches.test.ts'],
     ['react-native-reanimated', 'reanimatedRefPatch.test.ts'],
-    ['react-native-worklets', 'workletPublication.test.ts'],
     ['expo-widgets', 'patchReapplication.test.ts'],
   ])('selects the %s regression suite %s', (pkg, suite) => {
     const { app } = planChangedChecks([{ path: `patches/${pkg}@1.0.0.patch`, exists: true }]).tests;
@@ -944,6 +943,15 @@ describe('ordinary PR contract checks', () => {
     expect(deps.typecheck.app).toBe(true);
     expect(plan('src/frontend/Screen.tsx', 'docs/features/README.md').outputs.run_test).toBe(false);
   });
+
+  it.each(['pnpm-lock.yaml', 'babel.config.js', 'metro.config.js'])(
+    'checks Worklets module publication when %s changes',
+    (file) => {
+      expect(plan(file).tests.app.explicitTests).toContain(
+        'scripts/__tests__/workletPublication.test.ts',
+      );
+    },
+  );
 
   it('selects contracts on direct edits, source changes and newly added or removed patches', () => {
     const runtime = 'src/backend/ai/agent/runtime/__tests__/runtimeContracts.test.ts';
