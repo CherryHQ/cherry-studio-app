@@ -23,6 +23,18 @@ images in both apps. Android materializes missing or damaged files from the APK 
 random access. iOS reads the signed bundle directly. The app keeps writable project
 disks, tool installations and selections outside these resources.
 
+## Offline session lifetime
+
+The iOS runner starts its JavaScriptCore thread on demand. It can retain one successfully
+committed offline kernel on that same thread, sleeping between calls. An iOS memory warning
+releases an idle context or asks the active command to release it when finished. Leaving
+the chat screen does not end a project. Switching storage generations releases the context.
+After process death the next approved command boots from disk.
+
+Use an updated host from the producer below and sign its new digest into the channel to enable
+reuse. Older pinned host scripts still run one command per instance. They cannot opt in through
+a project or an over-the-air change.
+
 ## Authenticated host artifact
 
 The producer works outside Metro and the app dependency graph. Use reviewed, extracted
