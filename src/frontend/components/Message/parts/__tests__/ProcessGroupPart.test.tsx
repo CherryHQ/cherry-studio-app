@@ -68,18 +68,16 @@ describe('ProcessGroupPart', () => {
   });
 
   function renderTasks(last: 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted') {
-    const parts = ['completed', 'completed', last].map(
-      (state, index): ToolMessagePart => ({
-        type: 'dynamic-tool',
-        toolName: 'subagent',
-        toolRef: { source: 'meta', name: 'subagent' },
-        toolCallId: String(index),
-        input: { description: 'Check notes' },
-        ...(state === 'running'
-          ? { state: 'input-available' as const }
-          : { state: 'output-available' as const, output: { state, id: String(index) } }),
-      }),
-    );
+    const parts = ['completed', 'completed', last].map((state, index): ToolMessagePart => ({
+      type: 'dynamic-tool',
+      toolName: 'subagent',
+      toolRef: { source: 'meta', name: 'subagent' },
+      toolCallId: String(index),
+      input: { description: 'Check notes' },
+      ...(state === 'running'
+        ? { state: 'input-available' as const }
+        : { state: 'output-available' as const, output: { state, id: String(index) } }),
+    }));
     const view = (
       <ProcessGroupPart
         citationText={new Map()}

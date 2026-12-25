@@ -74,14 +74,12 @@ export function storeMocks(provider: CloudStoreProvider = 'app_store') {
     getProducts: jest.fn(
       async (_items: readonly StoreProductQueryItem[]): Promise<StoreProductInfo[]> => [],
     ),
-    purchase: jest.fn(
-      async (_input: StorePurchaseInput): Promise<StorePurchaseResult> => ({
-        status: 'purchased',
-        provider,
-        productId: record.productId,
-        purchaseReference: record.purchaseReference,
-      }),
-    ),
+    purchase: jest.fn(async (_input: StorePurchaseInput): Promise<StorePurchaseResult> => ({
+      status: 'purchased',
+      provider,
+      productId: record.productId,
+      purchaseReference: record.purchaseReference,
+    })),
     finishTransaction: jest.fn(async (_id: string) => true),
     syncAppStore: jest.fn(async () => {}),
     getCurrentEntitlements: jest.fn(async (): Promise<StoreEntitlementRecord[]> => []),

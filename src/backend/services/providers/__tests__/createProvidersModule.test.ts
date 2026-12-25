@@ -49,9 +49,9 @@ function subject() {
       find: jest.fn(),
       list: jest.fn(),
       get: async () => provider,
-      keys: jest.fn(
-        async (): Promise<ApiKeyEntry[]> => [{ id: 'key', key: 'configured', isEnabled: true }],
-      ),
+      keys: jest.fn(async (): Promise<ApiKeyEntry[]> => [
+        { id: 'key', key: 'configured', isEnabled: true },
+      ]),
       enable: jest.fn(async () => {
         provider = { ...provider, isEnabled: true };
         return provider;

@@ -41,11 +41,9 @@ describe('createDeviceRuntimeTool', () => {
     // The tool entered the catalog as `ask`, so in-app consent already
     // happened; execution fires the one-shot system prompt and proceeds.
     const run = jest.fn(async () => ({ ok: true }));
-    const request = jest.fn(
-      async (): Promise<PermissionStatuses> => ({
-        'calendar.write': { state: 'granted', canAskAgain: false },
-      }),
-    );
+    const request = jest.fn(async (): Promise<PermissionStatuses> => ({
+      'calendar.write': { state: 'granted', canAskAgain: false },
+    }));
     const tool = build({ run, status: 'undetermined', request });
 
     await expect(execute(tool, { id: 'event-1' })).resolves.toEqual({
@@ -57,11 +55,9 @@ describe('createDeviceRuntimeTool', () => {
 
   test('settles as a terminal failure when the user denies the system prompt', async () => {
     const run = jest.fn();
-    const request = jest.fn(
-      async (): Promise<PermissionStatuses> => ({
-        'calendar.write': { state: 'denied', canAskAgain: false },
-      }),
-    );
+    const request = jest.fn(async (): Promise<PermissionStatuses> => ({
+      'calendar.write': { state: 'denied', canAskAgain: false },
+    }));
     const tool = build({ run, status: 'undetermined', request });
 
     const result = await execute(tool, { id: 'event-1' });

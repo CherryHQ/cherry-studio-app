@@ -63,12 +63,10 @@ function Probe() {
 }
 
 function createCatalog() {
-  const remove = jest.fn(
-    async (_sessionId: string): Promise<OperationOutcome<void>> => ({
-      state: 'applied',
-      value: undefined,
-    }),
-  );
+  const remove = jest.fn(async (_sessionId: string): Promise<OperationOutcome<void>> => ({
+    state: 'applied',
+    value: undefined,
+  }));
   const source: ConversationSource = {
     ref: { kind: 'local' },
     scope: 'local' as ConversationSource['scope'],

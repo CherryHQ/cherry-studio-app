@@ -48,26 +48,24 @@ function setup(
     stream.end(message);
     return stream;
   });
-  const resolveModel = jest.fn(
-    async (): Promise<PiModelResolution> => ({
-      model: resolvedModel,
-      streamFn,
-      defaultThinkingLevel: 'off',
-      maxInputTokens: modelPreflight.maxInputTokens,
-      redactionValues: [],
-      supportsTools: true,
-      usageContext: {
-        providerId: reference.providerId,
-        providerName: null,
-        modelId: reference.modelId,
-        modelName: null,
-        pricingSnapshot: null,
-        trustProviderReportedCost: false,
-        reportedCostCurrency: null,
-        credentialReceipt: { attribution: 'unknown' },
-      },
-    }),
-  );
+  const resolveModel = jest.fn(async (): Promise<PiModelResolution> => ({
+    model: resolvedModel,
+    streamFn,
+    defaultThinkingLevel: 'off',
+    maxInputTokens: modelPreflight.maxInputTokens,
+    redactionValues: [],
+    supportsTools: true,
+    usageContext: {
+      providerId: reference.providerId,
+      providerName: null,
+      modelId: reference.modelId,
+      modelName: null,
+      pricingSnapshot: null,
+      trustProviderReportedCost: false,
+      reportedCostCurrency: null,
+      credentialReceipt: { attribution: 'unknown' },
+    },
+  }));
   const configuration = jest.fn<Promise<RuntimeOptions>, []>(async () => ({
     maxOutputTokens: 512,
     temperature: 0.3,

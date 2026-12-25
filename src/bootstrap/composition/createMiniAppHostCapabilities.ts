@@ -189,17 +189,15 @@ export function createMiniAppHostCapabilityExecutor(
               undefined,
               signal,
             );
-            return descriptors.map(
-              (descriptor): MiniAppHostMcpToolSummary => ({
-                serverId: server.id,
-                serverName: server.name,
-                ...(descriptor.pluginId ? { pluginId: descriptor.pluginId } : {}),
-                toolName: descriptor.rawToolName,
-                displayName: descriptor.displayName,
-                description: descriptor.description,
-                inputSchema: descriptor.inputSchema,
-              }),
-            );
+            return descriptors.map((descriptor): MiniAppHostMcpToolSummary => ({
+              serverId: server.id,
+              serverName: server.name,
+              ...(descriptor.pluginId ? { pluginId: descriptor.pluginId } : {}),
+              toolName: descriptor.rawToolName,
+              displayName: descriptor.displayName,
+              description: descriptor.description,
+              inputSchema: descriptor.inputSchema,
+            }));
           } catch {
             return [];
           }

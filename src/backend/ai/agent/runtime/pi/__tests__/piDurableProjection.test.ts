@@ -2252,13 +2252,11 @@ describe('terminal provider reason parity', () => {
       'IMAGE_SAFETY',
       'BLOCKLIST',
       'SPII',
-    ].map(
-      (rawStopReason): Scenario => ({
-        label: `Google safety finish ${rawStopReason}`,
-        rawStopReason,
-        reason: 'content_filter',
-      }),
-    ),
+    ].map((rawStopReason): Scenario => ({
+      label: `Google safety finish ${rawStopReason}`,
+      rawStopReason,
+      reason: 'content_filter',
+    })),
     ...[' CoNtEnT-FiLtEr ', ' CONTENT_FILTER ', ' safety ', ' recitation '].map(
       (rawStopReason): Scenario => ({
         label: `exact normalized raw ${rawStopReason}`,

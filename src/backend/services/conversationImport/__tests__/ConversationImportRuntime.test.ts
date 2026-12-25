@@ -824,11 +824,12 @@ test('logs preparation and commit time once, excluding the wait for confirmation
 test('preserves errors, file previews and DeepSeek link results on Hermes', async () => {
   // Hermes invokes the argument of finally even when it is undefined. Node ignores it.
   const original = Promise.prototype.finally;
-  const hermes = jest
-    .spyOn(Promise.prototype, 'finally')
-    .mockImplementation(function (this: Promise<unknown>, onFinally) {
-      return original.call(this, () => onFinally!());
-    });
+  const hermes = jest.spyOn(Promise.prototype, 'finally').mockImplementation(function (
+    this: Promise<unknown>,
+    onFinally,
+  ) {
+    return original.call(this, () => onFinally!());
+  });
   try {
     await expect(importer.prepareFiles([], fileOptions())).rejects.toMatchObject({ code: 'empty' });
     mockConversations.set('history.json', claudeHistory);

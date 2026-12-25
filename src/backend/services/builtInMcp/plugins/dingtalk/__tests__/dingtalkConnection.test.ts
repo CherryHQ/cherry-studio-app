@@ -40,11 +40,9 @@ function fixture() {
   };
   const remote = {
     serverInfo: { name: 'Official', version: '1' },
-    listTools: jest.fn(
-      async (): Promise<ListToolsResult> => ({
-        tools: [definition(read), definition(write, true), definition('send_unreviewed_message')],
-      }),
-    ),
+    listTools: jest.fn(async (): Promise<ListToolsResult> => ({
+      tools: [definition(read), definition(write, true), definition('send_unreviewed_message')],
+    })),
     callTool: jest.fn(async () => ({ content: [{ type: 'text' as const, text: '{"ok":true}' }] })),
     close: jest.fn(async () => {}),
   };
