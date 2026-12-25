@@ -1357,7 +1357,7 @@
   "diagnosis.issue.missing_model": "未找到可檢查的模型",
   "diagnosis.issue.network": "連線失敗",
   "diagnosis.issue.not_initialized": "執行資料庫尚未初始化，已略過此項檢查。",
-  "diagnosis.issue.remote": "本次在桌面執行，此處僅能檢查手機端",
+  "diagnosis.issue.remote": "本次在遠端執行，此處僅能檢查手機端",
   "diagnosis.issue.runtime": "任務執行層目前無法使用。",
   "diagnosis.issue.timeout": "請求逾時",
   "diagnosis.issue.unavailable": "服務暫時無法使用",

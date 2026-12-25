@@ -1,4 +1,4 @@
-import { diagnosticIdentifier } from './diagnosticIdentifier';
+import { diagnosticErrorCode } from './diagnosticIdentifier';
 
 // Only public protocol parameters may leave the device. Nested/custom keys can be user data.
 const REQUEST_PARAMETERS = new Set([
@@ -91,15 +91,19 @@ export function diagnosticMessageRoles(value: unknown): string | undefined {
     : undefined;
 }
 
+const MAX_NUMERIC_PROVIDER_CODE = 99_999_999;
+
 export function diagnosticProviderCode(value: unknown): string | undefined {
   if (typeof value === 'number') {
-    return Number.isSafeInteger(value) ? String(value) : undefined;
+    return Number.isSafeInteger(value) && Math.abs(value) <= MAX_NUMERIC_PROVIDER_CODE
+      ? String(value)
+      : undefined;
   }
   if (typeof value !== 'string' || !/^[\w.-]{1,80}$/.test(value)) return undefined;
-  if (/^-?[1-9]\d*$/.test(value)) {
-    return Number.isSafeInteger(Number(value)) ? value : undefined;
+  if (/^-?\d+$/.test(value)) {
+    return /^(?:0|-?[1-9]\d{0,7})$/.test(value) ? value : undefined;
   }
-  return diagnosticIdentifier(value);
+  return diagnosticErrorCode(value);
 }
 
 export function diagnosticRequestParameter(value: unknown): string | undefined {

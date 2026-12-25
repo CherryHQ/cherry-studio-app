@@ -239,7 +239,7 @@ function useFileEntryPreviewError(entryId: FileEntryId) {
   const { t } = useI18n();
   const handleError = useCallback(
     (error: Error, operation: FilePreviewOperation) => {
-      logger.warn('File preview operation failed', error, { entryId, operation });
+      logger.warn('File preview operation failed', error, { fileEntryId: entryId, operation });
     },
     [entryId],
   );

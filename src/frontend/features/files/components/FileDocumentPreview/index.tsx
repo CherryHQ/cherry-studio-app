@@ -75,7 +75,7 @@ export function FileDocumentPreview({
     }
     const parsed = PageMessageSchema.safeParse(data);
     if (!parsed.success) {
-      logger.warn('Ignored malformed preview message', { entryId });
+      logger.warn('Ignored malformed preview message', { fileEntryId: entryId });
       return;
     }
     const message = parsed.data;
@@ -102,7 +102,7 @@ export function FileDocumentPreview({
       case 'diagnostic':
         // Oversized or malformed documents are expected outcomes, not app failures.
         logger.warn(message.message, {
-          entryId,
+          fileEntryId: entryId,
           level: message.level,
           code: message.code,
           context: message.context,
@@ -111,7 +111,7 @@ export function FileDocumentPreview({
         return;
       case 'error':
         logger.warn('Document preview failed', {
-          entryId,
+          fileEntryId: entryId,
           code: message.code,
           message: message.message,
         });

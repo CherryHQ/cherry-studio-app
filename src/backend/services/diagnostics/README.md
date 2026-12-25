@@ -5,8 +5,8 @@
 Error Details → Diagnose this problem opens a shared full-height sheet and checks application
 data reads, the existing task-runtime storage, related configuration and endpoint reachability.
 It binds the producing model and incident metadata;
-it never substitutes the current default for a missing incident model. Desktop incidents remain
-explicitly remote: phone checks do not claim to diagnose the desktop execution.
+it never substitutes the current default for a missing incident model. Desktop and Team incidents
+remain explicitly remote: phone checks do not claim to diagnose remote execution.
 
 `createDiagnosticsModule` extends `Backend.diagnostics` with a caller-owned `DiagnosticSession`.
 The sheet disposes it on exit; bootstrap cancels and joins every remaining session before stopping
@@ -47,12 +47,13 @@ pure `DiagnosticAgent` interface. The service supplies scoped `DiagnosticFactRea
 it does not assemble prompts, tool names/descriptions, model events, or answer parsing. The Agent's
 bundled definition owns its deadline and execution limits. The session enforces that declared deadline
 across configuration revalidation, model lookup and AI execution, keeping the same total time bound.
-The Agent receives the projected failure, check results and credential-free configuration summary.
+The Agent receives the projected failure, check results and credential-free configuration summary
+(classifying endpoints as default, custom, missing or invalid without disclosing custom hostnames).
 Four fixed-target read tools expose configuration, recent metadata logs, origin reachability and
 cached plugin states. They cannot select arbitrary URLs/files, read credentials or chat text, invoke
 plugins, reconnect them, modify settings, or mount normal Agent tools. Technical log reads inspect
 at most two 32 KiB tails and return at most twelve allowlisted warnings or errors from the last
-24 hours. The reader checks profile ownership before removing `environment` from each AI result.
+24 hours that fit within the 8 KiB tool result budget. The reader checks profile ownership before removing `environment` from each AI result.
 The UI presents the one-shot cause, tool evidence and suggested next steps; it offers no chat input.
 
 The probe counts all model-issued tool calls before validation, including unknown tools and invalid

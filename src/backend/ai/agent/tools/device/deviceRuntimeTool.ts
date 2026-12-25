@@ -113,7 +113,10 @@ export function createDeviceRuntimeTool<TSchema extends z.ZodType>(
           throw error;
         }
         const message = error instanceof Error ? error.message : String(error);
-        logger.warn('Device tool failed', { capabilityId: input.capabilityId, error: message });
+        logger.warn('Device tool failed', {
+          capabilityId: input.capabilityId,
+          error: error instanceof Error ? error : new Error(message),
+        });
         return deviceToolError(message, !PERMANENT_FAILURE_PATTERN.test(message));
       }
     },

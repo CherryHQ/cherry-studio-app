@@ -1357,7 +1357,7 @@
   "diagnosis.issue.missing_model": "未找到可检查的模型",
   "diagnosis.issue.network": "连接失败",
   "diagnosis.issue.not_initialized": "运行库尚未初始化，本项未执行检测。",
-  "diagnosis.issue.remote": "本次在桌面执行，这里仅能检查手机端",
+  "diagnosis.issue.remote": "本次在远端执行，这里仅能检查手机端",
   "diagnosis.issue.runtime": "任务运行层当前不可用。",
   "diagnosis.issue.timeout": "请求超时",
   "diagnosis.issue.unavailable": "服务暂不可用",

@@ -24,6 +24,7 @@ export type RawLine = { data?: Uint8Array; tooLarge: boolean };
 export class SourceChangedError extends Error {
   constructor() {
     super('Diagnostic source changed while it was being exported');
+    this.name = 'SourceChangedError';
   }
 }
 

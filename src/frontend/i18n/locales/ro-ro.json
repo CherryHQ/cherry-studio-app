@@ -1395,7 +1395,7 @@
   "diagnosis.issue.missing_model": "Nu este disponibil niciun model pentru verificare",
   "diagnosis.issue.network": "Conexiune eșuată",
   "diagnosis.issue.not_initialized": "Stocarea mediului de execuție nu este inițializată, așa că această verificare a fost omisă.",
-  "diagnosis.issue.remote": "Execuția are loc pe desktop; aici se poate diagnostica doar telefonul",
+  "diagnosis.issue.remote": "Execuția are loc la distanță; aici se poate diagnostica doar telefonul",
   "diagnosis.issue.runtime": "Mediul de execuție a sarcinilor nu este disponibil momentan.",
   "diagnosis.issue.timeout": "Cererea a depășit timpul limită",
   "diagnosis.issue.unavailable": "Serviciul nu este disponibil",

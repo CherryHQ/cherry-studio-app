@@ -26,7 +26,7 @@ export function useSaveFileToLibrary(file: FileViewerSource) {
       await trigger({ params: { id: file.entry.id }, body: {} });
       toast.show({ label: t('sharing.savedToLibrary'), variant: 'success' });
     } catch (error) {
-      logger.warn('Failed to save file to library', error as Error, { entryId: file.entry.id });
+      logger.warn('Failed to save file to library', error as Error, { fileEntryId: file.entry.id });
       toast.show({ label: t('library.actionFailed'), variant: 'danger' });
     } finally {
       savingRef.current = false;

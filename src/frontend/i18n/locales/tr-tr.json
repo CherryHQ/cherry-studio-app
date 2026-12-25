@@ -1376,7 +1376,7 @@
   "diagnosis.issue.missing_model": "Denetlenecek kullanılabilir model bulunamadı",
   "diagnosis.issue.network": "Bağlantı başarısız",
   "diagnosis.issue.not_initialized": "Çalışma ortamı depolaması henüz başlatılmadığı için bu kontrol atlandı.",
-  "diagnosis.issue.remote": "İşlem masaüstünde çalışıyor; burada yalnızca telefon tanılanabilir",
+  "diagnosis.issue.remote": "İşlem uzaktan çalışıyor; burada yalnızca telefon tanılanabilir",
   "diagnosis.issue.runtime": "Görev çalışma ortamı şu anda kullanılamıyor.",
   "diagnosis.issue.timeout": "İstek zaman aşımına uğradı",
   "diagnosis.issue.unavailable": "Hizmet kullanılamıyor",

@@ -22,7 +22,9 @@ export type AdoptCloudDefaultModelDependencies = {
   preference: PreferenceService;
 };
 
-class AdoptionConflictError extends Error {}
+class AdoptionConflictError extends Error {
+  override readonly name = 'AdoptionConflictError';
+}
 
 function hasConfiguredModelId(value: unknown): boolean {
   return typeof value === 'string' && value.trim().length > 0;

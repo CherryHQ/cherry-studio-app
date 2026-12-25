@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
-import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import {
+  diagnosticErrorCode,
+  diagnosticIdentifier,
+  diagnosticModelIdentifier,
+} from '@/shared/utils/diagnosticIdentifier';
+import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
 import {
   diagnosticProviderCode,
   diagnosticRequestParameter,
@@ -14,13 +19,22 @@ import { ProviderConfigurationIssueSchema, type ProviderConfigurationIssue } fro
 const DiagnosticIdentifierSchema = z
   .string()
   .refine((value) => diagnosticIdentifier(value) === value);
+const DiagnosticErrorCodeSchema = z
+  .string()
+  .refine((value) => diagnosticErrorCode(value) === value);
+const DiagnosticModelIdentifierSchema = z
+  .string()
+  .refine((value) => diagnosticModelIdentifier(value) === value);
 const DiagnosticProviderCodeSchema = z
   .string()
   .refine((value) => diagnosticProviderCode(value) === value);
+const DiagnosticSchemaIssueSchema = z
+  .string()
+  .refine((value) => sanitizeDiagnosticSchemaIssue(value) === value);
 
 export const DiagnosticFailureSchema = z.strictObject({
-  code: DiagnosticIdentifierSchema.optional(),
-  sourceCode: DiagnosticIdentifierSchema.optional(),
+  code: DiagnosticErrorCodeSchema.optional(),
+  sourceCode: DiagnosticErrorCodeSchema.optional(),
   providerCode: DiagnosticProviderCodeSchema.optional(),
   providerType: DiagnosticProviderCodeSchema.optional(),
   parameter: z
@@ -99,10 +113,13 @@ export type DiagnosticReport = {
   checks: DiagnosticCheck[];
 };
 
+export const DiagnosticEndpointScopeSchema = z.enum(['default', 'custom', 'missing', 'invalid']);
+export type DiagnosticEndpointScope = z.infer<typeof DiagnosticEndpointScopeSchema>;
+
 export const DiagnosticConfigurationSchema = z.strictObject({
   provider: DiagnosticIdentifierSchema.nullable(),
-  model: DiagnosticIdentifierSchema.nullable(),
-  endpointHost: DiagnosticIdentifierSchema.nullable(),
+  model: DiagnosticModelIdentifierSchema.nullable(),
+  endpointScope: DiagnosticEndpointScopeSchema,
   configurationIssue: z
     .union([ProviderConfigurationIssueSchema, z.literal('disabled-provider')])
     .nullable(),
@@ -136,7 +153,9 @@ export const DiagnosticLogsSchema = z
         z.string(),
         z.union([
           DiagnosticIdentifierSchema,
+          DiagnosticModelIdentifierSchema,
           DiagnosticProviderCodeSchema,
+          DiagnosticSchemaIssueSchema,
           z.number().finite(),
           z.boolean(),
         ]),

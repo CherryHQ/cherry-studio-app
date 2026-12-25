@@ -1395,7 +1395,7 @@
   "diagnosis.issue.missing_model": "No hay ningún modelo disponible para comprobar",
   "diagnosis.issue.network": "Error de conexión",
   "diagnosis.issue.not_initialized": "El almacenamiento de ejecución no está inicializado; se ha omitido esta comprobación.",
-  "diagnosis.issue.remote": "Se ejecuta en un equipo de escritorio; aquí solo se diagnostica el teléfono",
+  "diagnosis.issue.remote": "Se ejecuta de forma remota; aquí solo se diagnostica el teléfono",
   "diagnosis.issue.runtime": "El entorno de ejecución de tareas no está disponible actualmente.",
   "diagnosis.issue.timeout": "Se agotó el tiempo de espera de la solicitud",
   "diagnosis.issue.unavailable": "El servicio no está disponible",

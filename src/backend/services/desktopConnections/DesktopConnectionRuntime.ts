@@ -473,7 +473,7 @@ function translate(error: unknown): unknown {
   }
   if (!(error instanceof RemoteFailureError)) {
     if (error instanceof Error && error.name !== 'AbortError') {
-      logger.warn('Desktop connection failed', { error: error.message, name: error.name });
+      logger.warn('Desktop connection failed', error);
     }
     return error;
   }

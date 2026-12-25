@@ -382,7 +382,9 @@ export class ProviderRegistryUpdaterService extends BaseService {
       if (this.stopped) return;
       this.parsedCacheBackfillInFlight = writeParsedProviderRegistryCache(slot, manifest, parsed)
         .catch((error: unknown) => {
-          logger.warn('Could not backfill parsed registry cache', toError(error), { slot });
+          logger.warn('Could not backfill parsed registry cache', toError(error), {
+            snapshotSlot: slot,
+          });
         })
         .finally(() => {
           this.parsedCacheBackfillInFlight = undefined;

@@ -23,7 +23,10 @@ import { useState, type ReactNode } from 'react';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import type { ModelPickerModelItem } from '@/frontend/components/ModelPicker';
 import { useI18n } from '@/frontend/i18n';
-import type { DiagnosticFeedbackContext } from '@/shared/contracts/diagnostics';
+import {
+  isRemoteExecutionSource,
+  type DiagnosticFeedbackContext,
+} from '@/shared/contracts/diagnostics';
 import type {
   DiagnosticCheck,
   DiagnosticFeedbackSummary,
@@ -290,7 +293,7 @@ export function DiagnosisSheet({
                     {target.providerName} · {target.modelName}
                   </Typography.Caption>
                 ) : null}
-                {context.executionSource === 'desktop' ? (
+                {isRemoteExecutionSource(context.executionSource) ? (
                   <Typography.Description>{t('diagnosis.issue.remote')}</Typography.Description>
                 ) : null}
                 {finding && ['model', 'data', 'runtime'].includes(finding.id) ? (
@@ -348,7 +351,12 @@ export function DiagnosisSheet({
                 </Typography.Compact>
                 <DiagnosticCheckEvidence checks={checks} summary={summary} />
                 {workflow.evidence.map((entry) => (
-                  <DiagnosticEvidenceDetail key={entry.id} evidence={entry} target={target} />
+                  <DiagnosticEvidenceDetail
+                    key={entry.id}
+                    evidence={entry}
+                    executionSource={context.executionSource}
+                    target={target}
+                  />
                 ))}
               </ContentStack>
               {workflow.ai ? (

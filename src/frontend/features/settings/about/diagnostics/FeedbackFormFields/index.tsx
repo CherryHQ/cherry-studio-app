@@ -279,7 +279,9 @@ function feedbackContextSummary(
       ? t(
           context.executionSource === 'desktop'
             ? 'settings.about.feedback.context.desktop'
-            : 'settings.about.feedback.context.local',
+            : context.executionSource === 'team'
+              ? 'teamAgent.cloudExecution'
+              : 'settings.about.feedback.context.local',
         )
       : undefined,
     context.modelId,

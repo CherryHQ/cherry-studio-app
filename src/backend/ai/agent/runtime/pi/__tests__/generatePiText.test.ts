@@ -224,6 +224,20 @@ test('preserves structured provider failures while logging only diagnostic metad
   expect(records).toContainEqual(
     expect.objectContaining({ 'error.code': 'quota', 'http.status_code': 429 }),
   );
+  expect(projectDiagnosticLog(records[0] as unknown as Record<string, unknown>)).toMatchObject({
+    level: 'warn',
+    module: 'PiTextGeneration',
+    message: 'Text generation failed',
+    facts: {
+      operation: 'pi.text_generation',
+      providerId: 'configured-provider',
+      modelId: 'translator',
+      'error.code': 'quota',
+      'http.status_code': 429,
+      'error.stage': 'stream',
+      'error.category': 'rate_limit',
+    },
+  });
   expect(JSON.stringify(records)).not.toContain('oauth-access');
   expect(JSON.stringify(records)).not.toContain('private response body');
   expect(JSON.stringify(records)).not.toContain(request.text);
