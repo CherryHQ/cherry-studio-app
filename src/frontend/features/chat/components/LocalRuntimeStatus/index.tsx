@@ -10,13 +10,23 @@ import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
 import { useAgentChatClient, useAgentRuntimeStatus } from '../../runtime';
 
-function LocalRuntimeErrorState({ error, sessionId }: { error: unknown; sessionId: string }) {
+function LocalRuntimeErrorState({
+  agentId,
+  error,
+  sessionId,
+}: {
+  agentId?: string;
+  error: unknown;
+  sessionId: string;
+}) {
   const { t } = useI18n();
   const { client } = useAgentChatClient();
   const startNewChat = useStartNewChat();
   const { openFeedback } = useFeedbackActions();
   const protocolError = error instanceof AgentProtocolError ? error.view : undefined;
   const recoveryFailed = protocolError?.code === 'SESSION_RECOVERY_FAILED';
+  const safeAgentId = diagnosticIdentifier(agentId);
+  const safeErrorCode = diagnosticIdentifier(protocolError?.code);
   const reportAction = {
     children: t('diagnosis.feedback'),
     onPress: () => {
@@ -24,6 +34,8 @@ function LocalRuntimeErrorState({ error, sessionId }: { error: unknown; sessionI
         executionSource: 'local',
         feature: 'chat',
         sessionId: diagnosticIdentifier(sessionId),
+        ...(safeAgentId ? { agentId: safeAgentId } : {}),
+        ...(safeErrorCode ? { error: { code: safeErrorCode } } : {}),
       });
     },
   };
@@ -62,8 +74,10 @@ function LocalRuntimeErrorState({ error, sessionId }: { error: unknown; sessionI
 
 /** Transient engine state; it never rewrites a turn that can resume from durable storage. */
 export const LocalRuntimeStatus = memo(function LocalRuntimeStatus({
+  agentId,
   sessionId,
 }: {
+  agentId?: string;
   sessionId: string;
 }) {
   const { t } = useI18n();
@@ -84,7 +98,7 @@ export const LocalRuntimeStatus = memo(function LocalRuntimeStatus({
   return (
     <StateRegion spacing="strip">
       {failed ? (
-        <LocalRuntimeErrorState error={state.error} sessionId={sessionId} />
+        <LocalRuntimeErrorState agentId={agentId} error={state.error} sessionId={sessionId} />
       ) : (
         <Typography.Caption accessibilityLiveRegion="polite" align="center">
           {notice}

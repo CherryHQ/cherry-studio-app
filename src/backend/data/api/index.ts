@@ -1,9 +1,12 @@
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import type { ApiClient, ApiImplementation, HttpMethod } from '@/shared/data/api/types';
 
 import { subscribeDataApiChanges } from '../dataApiChanges';
 import type { DataApiLazyRouteSource, LazyRouteGroup } from './types';
 export type { DataApiLazyRouteSource, LazyRouteGroup } from './types';
+
+const logger = loggerService.withContext('DataApi');
 
 type RouteHandler = (input: {
   body?: unknown;
@@ -123,9 +126,24 @@ export class DataApiService implements ApiClient {
       matchedTemplate = route.template;
       const handler = route.handlers[method];
       if (handler) {
-        const result = await handler({ ...payload, params });
-        payload.signal?.throwIfAborted();
-        return result;
+        try {
+          const result = await handler({ ...payload, params });
+          payload.signal?.throwIfAborted();
+          return result;
+        } catch (error) {
+          if (
+            !payload.signal?.aborted &&
+            (!(error instanceof DataApiError) || error.code === ErrorCode.INTERNAL_SERVER_ERROR)
+          ) {
+            logger.error('Data API internal error', error as Error, {
+              operation: 'data_api.internal',
+              phase: method,
+              capabilityId: route.template.replace(/^\/+/, ''),
+              code: error instanceof DataApiError ? error.code : undefined,
+            });
+          }
+          throw error;
+        }
       }
     }
 

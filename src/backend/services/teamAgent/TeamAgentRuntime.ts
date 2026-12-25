@@ -19,9 +19,12 @@ import {
   type TeamSubmission,
   type TeamChatView,
 } from '@/shared/contracts/teamAgent';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { deepEqual } from '@/shared/utils/deepEqual';
 
 import type { TeamAgentAdapter, TeamAgentConnection } from './teamAgentAdapter';
+
+const logger = loggerService.withContext('TeamAgent');
 
 const EMPTY: TeamDirectoryState = { context: null, phase: 'disabled', agents: [] };
 const sessionKey = (target: TeamSessionRef) => JSON.stringify([target.agentId, target.sessionId]);
@@ -543,6 +546,10 @@ export class TeamAgentRuntime implements TeamAgentModule {
           (error: unknown) => {
             const code = failure(error);
             if (!readController.signal.aborted && !entry.lifetime.signal.aborted) {
+              logger.warn('Team agent read failed', error as Error, {
+                operation: 'team_agent.read',
+                code,
+              });
               if (code === 'not-visible') {
                 entry.pending = undefined;
                 this.stopStream(entry);
@@ -629,10 +636,15 @@ export class TeamAgentRuntime implements TeamAgentModule {
         } catch (error) {
           failed = true;
           if (signal.aborted) break;
+          const code = failure(error);
+          logger.warn('Team agent stream failed', error as Error, {
+            operation: 'team_agent.watch',
+            code,
+          });
           this.publish(entry, {
             phase: 'error',
-            failure: failure(error),
-            ...(failure(error) === 'not-visible' ? { view: null } : {}),
+            failure: code,
+            ...(code === 'not-visible' ? { view: null } : {}),
           });
           if (
             error instanceof TeamAgentError &&

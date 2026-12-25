@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { type CloudStoreProvider, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import {
   getNativeStoreBilling,
@@ -14,6 +15,8 @@ import {
   resetStoreBillingForOtherAccounts,
   verifyAndFinishStoreTransaction,
 } from '../storeBillingClient';
+
+const logger = loggerService.withContext('CloudBilling');
 
 const RECONCILE_COOLDOWN_MS = 60_000;
 const REJECTED_UNFINISHED_COOLDOWN_MS = 5 * 60_000;
@@ -102,6 +105,11 @@ export function CloudStoreBillingBridge({
           verifiedOrRejected.add(key);
         }
       } catch (error) {
+        logger.warn('Store purchase verification failed', error as Error, {
+          operation: 'cloud.billing.verify',
+          providerId: storeChannel,
+          phase: fromUpdate ? 'update' : 'reconcile',
+        });
         if (
           isCurrent() &&
           error &&
@@ -169,7 +177,12 @@ export function CloudStoreBillingBridge({
         if (!interruptedByPurchase && isCurrent()) {
           lastReconcileAt = Date.now();
         }
-      } catch {
+      } catch (error) {
+        logger.warn('Store entitlement reconciliation failed', error as Error, {
+          operation: 'cloud.billing.reconcile',
+          providerId: storeChannel,
+          phase: fromForeground ? 'foreground' : 'startup',
+        });
         // A later purchase update or foreground entry can retry.
       } finally {
         isReconciling = false;

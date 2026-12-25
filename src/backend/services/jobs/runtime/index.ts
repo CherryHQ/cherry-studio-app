@@ -359,7 +359,11 @@ export class JobRuntime extends BaseService {
           });
         });
         if (winner === 'timeout') {
-          logger.warn('cancel timed out — forcing terminal state', { graceMs, jobId });
+          logger.warn('cancel timed out — forcing terminal state', {
+            operation: 'job.cancel.timeout',
+            durationMs: graceMs,
+            jobId,
+          });
           try {
             const interrupted = controller.signal.reason instanceof KeepAliveInterruptionError;
             await this.finalizeJob(
@@ -979,7 +983,8 @@ export class JobRuntime extends BaseService {
       if (this.inFlightExecuted.get(row.id) !== binding.executed || this.disposed) return;
 
       logger.warn('handler timeout grace expired — forcing terminal state', {
-        graceMs,
+        operation: 'job.timeout.grace',
+        durationMs: graceMs,
         jobId: row.id,
       });
       void this.finalizeJob(
@@ -1041,7 +1046,10 @@ export class JobRuntime extends BaseService {
         );
         if (this.executionWritesRetired) return;
         if (updated === 0) {
-          logger.warn('patchMetadata fenced: job is no longer running', { jobId: row.id });
+          logger.warn('patchMetadata fenced: job is no longer running', {
+            operation: 'job.patch_metadata.fenced',
+            jobId: row.id,
+          });
         }
         currentMetadata = merged;
       },
@@ -1101,6 +1109,16 @@ export class JobRuntime extends BaseService {
           const backoffMs = computeBackoff(retryPolicy, row.attempt + 1);
           await this.scheduleRetry(row.id, row.attempt + 1, this.now() + backoffMs, error);
         } else {
+          if (!userCancel) {
+            logger.warn('Job failed terminally', err instanceof Error ? err : undefined, {
+              operation: 'job.failed',
+              jobId: row.id,
+              taskKind: row.type,
+              code: error.code,
+              retryAttempt: row.attempt,
+              retryable: error.retryable,
+            });
+          }
           await this.finalizeJob(row.id, userCancel ? 'cancelled' : 'failed', undefined, error, [
             'running',
           ]);
@@ -1183,6 +1201,7 @@ export class JobRuntime extends BaseService {
         this.resolveFinished(jobId, persisted);
       } else {
         logger.warn('finalizeJob fenced: row is not in an expected state', {
+          operation: 'job.finalize.fenced',
           jobId,
           jobStatus: persisted?.status,
         });
@@ -1216,7 +1235,10 @@ export class JobRuntime extends BaseService {
           type: snapshot.type,
         });
       } catch (settledError) {
-        logger.warn('handler.onSettled threw — ignoring', settledError as Error);
+        logger.warn('handler.onSettled threw — ignoring', settledError as Error, {
+          operation: 'job.on_settled',
+          jobId,
+        });
       }
     }
     return !!persisted && !txFailed && snapshot.status === 'completed';
@@ -1265,7 +1287,10 @@ export class JobRuntime extends BaseService {
     }
     if (retired) return;
     if (updated === 0) {
-      logger.warn('scheduleRetry fenced: job is no longer running — dropping retry', { jobId });
+      logger.warn('scheduleRetry fenced: job is no longer running — dropping retry', {
+        operation: 'job.retry.fenced',
+        jobId,
+      });
       return;
     }
     await this.armDelayedTimer();
