@@ -13,19 +13,19 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { haptics } from '../../haptics';
-import { Inline } from '../../layout/content-stack';
-import { toolbarMetrics } from '../../layout/toolbar-metrics';
-import { duration, easing, spring } from '../../motion';
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { useThemeColor } from '../../utils/use-theme-color';
-import { Button } from '../button';
-import { Spinner } from '../loading/spinner';
-import { PlaybackWaveform } from '../progress/playback-waveform';
-import { Surface } from '../surface';
-import { Typography } from '../typography';
-import { Glyph } from '../typography/glyph';
-import type { RealtimeVoiceFloatingPillProps } from './realtime-voice.types';
+import { haptics } from '../../../haptics';
+import { Inline } from '../../../layout/content-stack';
+import { toolbarMetrics } from '../../../layout/toolbar-metrics';
+import { duration, easing, spring } from '../../../motion';
+import { useLiveReducedMotion } from '../../../motion-preferences';
+import { useThemeColor } from '../../../utils/use-theme-color';
+import { Button } from '../../button';
+import { Spinner } from '../../loading/spinner';
+import { PlaybackWaveform } from '../../progress/playback-waveform';
+import { Surface } from '../../surface';
+import { Typography } from '../../typography';
+import { Glyph } from '../../typography/glyph';
+import type { RealtimeVoiceFloatingPillProps } from '../realtime-voice.types';
 
 const PILL_TOP_GAP = 6;
 const PILL_BOTTOM_CLEARANCE = 140;

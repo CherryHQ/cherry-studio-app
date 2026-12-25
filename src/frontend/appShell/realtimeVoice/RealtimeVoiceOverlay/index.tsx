@@ -3,17 +3,12 @@ import { RealtimeVoice, Typography, useToast } from '@cherrystudio/ui/components
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { usePathname, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { conversationHref, useConversationTarget } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
-import {
-  useRealtimeAudioLevel,
-  useRealtimeCallEffects,
-  useRealtimeDurationLabel,
-} from '@/frontend/hooks/useRealtimeVoiceEffects';
+import { useI18n } from '@/frontend/i18n';
 import { voiceErrorCodeLabelKey, voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import type {
   RealtimeAudioRoute,
@@ -23,7 +18,12 @@ import type {
   RealtimeVoiceWork,
 } from '@/shared/contracts/voice';
 
-import { useRealtimeCall } from './useRealtimeCall';
+import { useRealtimeCall } from '../useRealtimeCall';
+import {
+  useRealtimeAudioLevel,
+  useRealtimeCallEffects,
+  useRealtimeDurationLabel,
+} from '../useRealtimeVoiceEffects';
 
 const LOCAL_SOURCE = { kind: 'local' } as const;
 
@@ -92,7 +92,7 @@ function RealtimeVoiceSubtitle({
   captionsEnabled: boolean;
   realtime: RealtimeVoiceModule;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const call = useRealtimeCall(realtime, selectCall);
   if (!call || call.phase === 'closed') return null;
 
@@ -157,7 +157,7 @@ function ActiveRealtimeVoiceCall({
   call: RealtimeVoiceCall;
   realtime: RealtimeVoiceModule;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const pathname = usePathname();
   const router = useRouter();
@@ -310,7 +310,7 @@ function ActiveRealtimeVoiceCall({
 
 /** App-wide single-instance Realtime Voice overlay (perimeter glacier-mint edge glow + floating minimized pill). */
 export function RealtimeVoiceOverlay() {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const pathname = usePathname();
   const router = useRouter();

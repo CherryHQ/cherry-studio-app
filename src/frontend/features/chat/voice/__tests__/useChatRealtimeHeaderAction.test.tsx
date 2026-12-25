@@ -3,16 +3,16 @@ import { createElement } from 'react';
 import { Keyboard } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { RealtimeVoiceCall } from '@/shared/contracts/voice';
+import { type UniqueModelId } from '@/shared/data/types/model';
+
 import {
   ChatRealtimeHeaderScope,
   type ChatRealtimeHeaderTrigger,
   useChatRealtimeHeaderAvailability,
   usePublishChatRealtimeTrigger,
-} from '@/frontend/hooks/useChatRealtimeHeader';
-import type { RealtimeVoiceCall } from '@/shared/contracts/voice';
-import { type UniqueModelId } from '@/shared/data/types/model';
-
-import { useChatRealtimeHeaderAction } from '../chatRealtimeHeader';
+} from '../chatRealtimeHeaderContext';
+import { useChatRealtimeHeaderAction } from '../useChatRealtimeHeaderAction';
 
 let mockSelection: UniqueModelId | null;
 let mockModelEnabled = true;
@@ -21,6 +21,7 @@ let mockPreset = 'openai';
 let mockCall: RealtimeVoiceCall | null = null;
 const mockStart = jest.fn(async () => undefined);
 const mockToast = jest.fn();
+const mockUseModels = jest.fn();
 
 jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockToast } }),
@@ -30,24 +31,14 @@ jest.mock('@cherrystudio/app-icons/icons/audio-lines', () => ({
   default: () => null,
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [mockSelection] }));
 jest.mock('@/frontend/data', () => ({
+  usePreference: () => [mockSelection],
   useBackendModule: () => ({
     realtime: { start: mockStart, getCall: () => mockCall, subscribe: () => () => {} },
   }),
 }));
 jest.mock('@/frontend/hooks/chat', () => ({
-  useModels: () => ({
-    models: [
-      {
-        id: 'provider::realtime',
-        providerId: 'provider',
-        modelId: 'gpt-realtime',
-        isEnabled: mockModelEnabled,
-        capabilities: ['realtime'],
-      },
-    ],
-  }),
+  useModels: (...args: unknown[]) => mockUseModels(...args),
   useProviders: () => ({
     providers: [
       {
@@ -91,6 +82,19 @@ beforeEach(() => {
   mockProviderEnabled = true;
   mockPreset = 'openai';
   mockCall = null;
+  mockUseModels.mockImplementation(() => ({
+    models: mockModelEnabled
+      ? [
+          {
+            id: 'provider::realtime',
+            providerId: 'provider',
+            modelId: 'gpt-realtime',
+            isEnabled: mockModelEnabled,
+            capabilities: ['realtime'],
+          },
+        ]
+      : [],
+  }));
   dismissSpy = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
 });
 
@@ -136,8 +140,12 @@ test('hides the call entry when no trigger is published', () => {
   expect(getAction()).toBeUndefined();
 });
 
-test('propagates disabled trigger state to the header action', () => {
+test('queries only the selected realtime model row and propagates disabled trigger state', () => {
   mount({ disabled: true, ensureSession: jest.fn() });
+  expect(mockUseModels).toHaveBeenCalledWith(
+    { id: 'provider::realtime', enabled: true },
+    { enabled: true },
+  );
   const action = getAction();
   expect(action?.type).toBe('icon');
   if (action?.type !== 'icon') throw new Error('Expected icon action');

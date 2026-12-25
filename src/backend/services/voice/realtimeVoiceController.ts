@@ -77,9 +77,7 @@ type CallOwner = {
   session?: RealtimeVoiceSession;
   audio?: NativeDuplexAudioSession;
   work?: ReturnType<typeof createRealtimeAgentWork>;
-  getWork?: () => ReturnType<typeof createRealtimeAgentWork>;
   interrupt?: () => Promise<void>;
-  sendText?: (text: string) => void;
   persistQueue: Promise<void>;
   persistedTurns: Map<string, string>;
   persistFailed?: true;
@@ -295,11 +293,7 @@ export function createRealtimeVoiceController({
     owner.modelName = selection.modelName ?? selection.modelId;
     store.update({
       route: selection.route,
-      vendorId: selection.vendor,
-      uniqueModelId: selection.uniqueModelId,
-      modelId: selection.modelId,
       modelName: owner.modelName,
-      canDelegate,
     });
 
     const session = (owner.session = createSession(
@@ -381,8 +375,8 @@ export function createRealtimeVoiceController({
       return audio.sink.flush();
     }
 
-    owner.getWork = () => {
-      return (owner.work ??= createRealtimeAgentWork({
+    const getWork = () =>
+      (owner.work ??= createRealtimeAgentWork({
         agent: getAgent(),
         sessionId,
         beforeSubmitWork: (acknowledgment) => flushBeforeWork(owner, acknowledgment),
@@ -393,7 +387,6 @@ export function createRealtimeVoiceController({
           sendPending();
         },
       }));
-    };
 
     function onEvent(event: RealtimeVoiceEvent) {
       if (signal.aborted || owner.ending) return;
@@ -458,8 +451,7 @@ export function createRealtimeVoiceController({
           if (canDelegate) {
             // Give the provider the admission receipt before any buffered terminal update.
             pendingTools++;
-            void owner
-              .getWork?.()
+            void getWork()
               .handle(event.call)
               .catch(() => ({ status: 'failed' }))
               .then((output) => {
@@ -524,12 +516,6 @@ export function createRealtimeVoiceController({
       store.update({ phase: 'interrupted' });
       session.interrupt(played);
       await flushed;
-    };
-    owner.sendText = (text) => {
-      store.settleTranscript('user');
-      store.updateTranscript('user', text, true);
-      void enqueuePersistedTurns(owner);
-      session.sendText(text);
     };
     store.update({ phase: 'listening', startedAt: Date.now() });
   }
@@ -624,22 +610,6 @@ export function createRealtimeVoiceController({
       } catch (error) {
         fail(owner, error);
       }
-    },
-    sendText(text) {
-      const owner = current;
-      const input = text.trim();
-      if (!owner || owner.ending || !owner.sendText || !input) return;
-      void (async () => {
-        await owner.interrupt?.();
-        if (!owner.ending) owner.sendText?.(input);
-      })().catch((error: unknown) => fail(owner, error));
-    },
-    async sendToSession(text) {
-      const call = store.getCall();
-      const owner = current;
-      const input = text.trim();
-      if (!call || !owner || owner.ending || !input || !call.startedAt) return;
-      await owner.getWork?.().submit(input);
     },
     async stopWork() {
       const call = store.getCall();

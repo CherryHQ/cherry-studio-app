@@ -47,7 +47,6 @@ import { useModelChoice } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
 import { formatSshTarget, sshErrorLabel, useSshTargetCleared } from '@/frontend/hooks/ssh';
-import { usePublishChatRealtimeTrigger } from '@/frontend/hooks/useChatRealtimeHeader';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useI18n } from '@/frontend/i18n';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -71,6 +70,7 @@ import {
   type useAgentChatControls,
   useAgentChatImageResult,
 } from '../../runtime';
+import { usePublishChatRealtimeTrigger } from '../../voice/chatRealtimeHeaderContext';
 import { ChatInputAccessories, ChatInputComposer, ChatInputSurface } from './ChatInputSurface';
 import { AudioAttachmentNotice } from './components/AudioAttachmentNotice';
 import {

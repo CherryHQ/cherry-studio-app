@@ -24,7 +24,7 @@ import {
 } from '@/shared/contracts/voice';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 
-import type { CloudVoiceModelOption } from '../hooks/useCloudVoiceModels';
+import type { CloudVoiceModelOption } from '../../hooks/useCloudVoiceModels';
 
 const EMPTY_MODELS: readonly CloudVoiceModelOption[] = [];
 const ENGINE_PREFERENCES = {

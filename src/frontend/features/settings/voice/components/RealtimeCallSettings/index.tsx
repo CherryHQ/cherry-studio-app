@@ -2,9 +2,9 @@ import { OptionPickerBottomSheet, Section, useToast } from '@cherrystudio/ui/com
 import { getRealtimeCapabilities } from '@cherrystudio/voice-runtime/catalog';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useBackendModule, useMultiplePreferences } from '@/frontend/data';
+import { useI18n } from '@/frontend/i18n';
 import type {
   RealtimeAudioRoute,
   RealtimeNoiseReduction,
@@ -13,8 +13,8 @@ import type {
 import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 import { APP_LANGUAGES } from '@/shared/utils/languages';
 
-import type { useCloudVoiceModels } from '../hooks/useCloudVoiceModels';
-import { speechVoiceOptions } from './speechVoiceOptions';
+import type { useCloudVoiceModels } from '../../hooks/useCloudVoiceModels';
+import { speechVoiceOptions } from '../speechVoiceOptions';
 
 const PREFERENCES = {
   model: 'feature.voice.realtime_model_id',
@@ -36,7 +36,7 @@ export function RealtimeCallSettings({
     'realtime' | 'loading' | 'error' | 'refresh'
   >;
 }) {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const voice = useBackendModule('voice');
   const [settings, save] = useMultiplePreferences(PREFERENCES);

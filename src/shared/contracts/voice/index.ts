@@ -1,5 +1,3 @@
-import type { VoiceVendorId } from '@cherrystudio/voice-runtime/contracts';
-
 import type { AgentSessionStatus } from '@/shared/contracts/agent';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -42,11 +40,7 @@ export type RealtimeVoiceCall = {
   muted: boolean;
   minimized: boolean;
   route: RealtimeAudioRoute;
-  vendorId?: VoiceVendorId;
-  uniqueModelId?: UniqueModelId;
-  modelId?: string;
   modelName?: string;
-  canDelegate?: boolean;
   transcript: readonly (RealtimeVoiceTurn & { isDraft: boolean })[];
   work: RealtimeVoiceWork | null;
   error?: VoiceErrorCode;
@@ -64,8 +58,6 @@ export interface RealtimeVoiceModule {
   setMuted(muted: boolean): Promise<void>;
   setRoute(route: RealtimeAudioRoute): Promise<void>;
   interrupt(): Promise<void>;
-  sendText(text: string): void;
-  sendToSession(text: string): Promise<void>;
   stopWork(): Promise<void>;
   getCall(): RealtimeVoiceCall | null;
   subscribe(listener: () => void): () => void;

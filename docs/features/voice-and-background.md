@@ -14,7 +14,7 @@ and Android background generation).
 - With a cloud Realtime voice model configured in Voice Settings (`testID:settings-voice-realtime-model`),
   tap `testID:chat-header-realtime` in the top-right chat header beside New Chat for a local Agent
   session to open the full-screen
-  [realtime voice overlay](../../src/frontend/features/chat/voice/RealtimeVoiceOverlay/index.tsx)
+  [realtime voice overlay](../../src/frontend/appShell/realtimeVoice/RealtimeVoiceOverlay/index.tsx)
   (`testID:realtime-voice-overlay`). Minimizing collapses into `testID:realtime-voice-floating-pill`;
   spoken user and assistant turns stream into the chat timeline and persist per turn (isolated from
   `pi-durable`), while delegated tasks are extracted into separate `submit_work` user messages.
@@ -29,8 +29,8 @@ and Android background generation).
     src/frontend/features/chat/components/ChatInput/__tests__/ChatInputSurface.test.tsx \
     src/frontend/features/chat/voice/__tests__/DictationVoiceOverlay.test.tsx \
     src/frontend/features/chat/voice/__tests__/DictationStatus.test.ts \
-    src/frontend/features/chat/voice/__tests__/RealtimeVoiceOverlay.test.tsx \
-    src/frontend/features/chat/voice/__tests__/chatRealtimeHeader.test.tsx \
+    src/frontend/appShell/realtimeVoice/__tests__/RealtimeVoiceOverlay.test.tsx \
+    src/frontend/features/chat/voice/__tests__/useChatRealtimeHeaderAction.test.tsx \
     src/frontend/features/chat/voice/__tests__/useRealtimeVoiceMessages.test.ts \
     packages/ui/src/components/voice-visualizer/__tests__/voice-visualizer.test.tsx
   ```

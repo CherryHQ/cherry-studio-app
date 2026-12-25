@@ -9,9 +9,9 @@ import {
 } from 'react-native-reanimated';
 import { useUniwind } from 'uniwind';
 
-import { useAmbientMotion } from '../../motion-preferences';
-import { getRealtimeVoiceEdgeGlowEffect } from './realtime-voice-edge-glow-effect';
-import type { RealtimeVoiceCallPhase } from './realtime-voice.types';
+import { useAmbientMotion } from '../../../motion-preferences';
+import { getRealtimeVoiceEdgeGlowEffect } from '../realtime-voice-edge-glow-effect';
+import type { RealtimeVoiceCallPhase } from '../realtime-voice.types';
 
 const STATIC_TIME_OFFSET = 8.4;
 const CLOCK_WRAP_SECONDS = 3600;

@@ -1,29 +1,28 @@
 import AudioLinesIcon from '@cherrystudio/app-icons/icons/audio-lines';
 import { type HeaderToolbarAction, useToast } from '@cherrystudio/ui/components';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
-import { useBackendModule } from '@/frontend/data';
-import { usePreference } from '@/frontend/data/hooks';
+import { useRealtimeCall } from '@/frontend/appShell/realtimeVoice';
+import { useBackendModule, usePreference } from '@/frontend/data';
 import { useModels, useProviders } from '@/frontend/hooks/chat';
-import { useChatRealtimeHeaderStore } from '@/frontend/hooks/useChatRealtimeHeader';
+import { useI18n } from '@/frontend/i18n';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import type { RealtimeVoiceCall } from '@/shared/contracts/voice';
 import { getRealtimeVoiceVendor, supportsCloudVoiceModel } from '@/shared/utils/voiceModelSupport';
 
-import { useRealtimeCall } from './useRealtimeCall';
+import { useChatRealtimeHeaderStore } from './chatRealtimeHeaderContext';
 
 function isCallOpen(call: RealtimeVoiceCall | null) {
   return Boolean(call && call.phase !== 'closed');
 }
 
 export function useChatRealtimeHeaderAction(disabled?: boolean): HeaderToolbarAction | undefined {
-  const { t } = useTranslation();
+  const { t } = useI18n();
   const { toast } = useToast();
   const store = useChatRealtimeHeaderStore();
   const [id] = usePreference('feature.voice.realtime_model_id');
-  const { models } = useModels({}, { enabled: Boolean(id) });
+  const { models } = useModels(id ? { id, enabled: true } : {}, { enabled: Boolean(id) });
   const { providers } = useProviders({}, { enabled: Boolean(id) });
   const { realtime } = useBackendModule('voice');
   const callOpen = useRealtimeCall(realtime, isCallOpen);

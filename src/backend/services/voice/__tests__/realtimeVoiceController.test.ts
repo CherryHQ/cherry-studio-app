@@ -309,7 +309,6 @@ test('reports failed persistence on unexpected disconnect and reconnects with a 
   expect(f.realtime.getCall()?.minimized).toBe(true);
   f.realtime.setMinimized(false);
   expect(f.realtime.getCall()?.minimized).toBe(false);
-  await f.realtime.sendToSession('Continue after the call');
   await f.realtime.end();
   expect(f.agent.cancelTurn).not.toHaveBeenCalled();
   expect(f.agent.recordVoiceTurn).toHaveBeenCalledTimes(1);

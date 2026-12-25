@@ -8,10 +8,10 @@ import { MainHeader } from '@/frontend/appShell/header';
 import { type ChatRouteParamsInput, parseChatRoute } from '@/frontend/appShell/navigation/chat';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
-import { useChatRealtimeHeaderAvailability } from '@/frontend/hooks/useChatRealtimeHeader';
 import { useI18n } from '@/frontend/i18n';
 
-import { useChatRealtimeHeaderAction } from '../../voice/chatRealtimeHeader';
+import { useChatRealtimeHeaderAvailability } from '../../voice/chatRealtimeHeaderContext';
+import { useChatRealtimeHeaderAction } from '../../voice/useChatRealtimeHeaderAction';
 import { FileWorkspaceSheet } from '../FileWorkspaceSheet';
 
 /** Chats without an Agent retain workspace access even though they have no composer. */

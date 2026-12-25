@@ -34,7 +34,6 @@ import { useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
-import { ChatRealtimeHeaderScope } from '@/frontend/hooks/useChatRealtimeHeader';
 import { useI18n, type Translate } from '@/frontend/i18n';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import { getChatModelPurpose } from '@/shared/utils/modelPurpose';
@@ -73,6 +72,7 @@ import { ChatShareComposerGuard, ChatShareSelectionControls } from './share/Chat
 import { useIsChatShareSelecting } from './share/chatShareSelection';
 import { ChatShareSelectionProvider } from './share/ChatShareSelectionProvider';
 import { localChatShareTarget } from './share/localChatShareTarget';
+import { ChatRealtimeHeaderScope } from './voice/chatRealtimeHeaderContext';
 import { useRealtimeVoiceMessages } from './voice/useRealtimeVoiceMessages';
 
 const renderLocalUsage = (message: MessageListItem) => <AssistantMessageUsage message={message} />;

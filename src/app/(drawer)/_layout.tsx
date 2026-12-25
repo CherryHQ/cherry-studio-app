@@ -16,6 +16,7 @@ import {
   useNavigationShellLayout,
   WideNavRail,
 } from '@/frontend/appShell/navigationShell';
+import { RealtimeVoiceOverlay } from '@/frontend/appShell/realtimeVoice';
 import {
   DockedSidebar,
   SidebarColumnProvider,
@@ -25,7 +26,6 @@ import {
   SpeechPlaybackInsetProvider,
   SpeechPlaybackOverlay,
 } from '@/frontend/appShell/speechPlayback';
-import { RealtimeVoiceOverlay } from '@/frontend/features/chat/voice/RealtimeVoiceOverlay';
 import { SidebarSearchPanel } from '@/frontend/features/search/SidebarSearchPanel';
 
 export const unstable_settings = { initialRouteName: '(content)' };

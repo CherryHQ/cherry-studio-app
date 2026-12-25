@@ -33,8 +33,6 @@ const mockRealtime: RealtimeVoiceModule = {
   setMuted: jest.fn(async () => undefined),
   setRoute: jest.fn(async () => undefined),
   interrupt: jest.fn(async () => undefined),
-  sendText: jest.fn(),
-  sendToSession: jest.fn(async () => undefined),
   stopWork: jest.fn(async () => undefined),
   getCall: () => mockCall,
   subscribe(listener) {
@@ -131,9 +129,7 @@ function baseCall(overrides: Partial<RealtimeVoiceCall> = {}): RealtimeVoiceCall
     muted: false,
     minimized: false,
     route: 'speaker',
-    vendorId: 'openai',
     modelName: 'GPT Realtime',
-    canDelegate: true,
     transcript: [],
     work: null,
     ...overrides,

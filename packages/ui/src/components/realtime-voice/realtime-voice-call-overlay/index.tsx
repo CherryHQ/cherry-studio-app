@@ -14,15 +14,15 @@ import { Modal, Pressable, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { haptics } from '../../haptics';
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { Button } from '../button';
-import { ShimmerText } from '../shimmer-text';
-import { TactilePressable } from '../tactile-pressable';
-import { Typography } from '../typography';
-import { Glyph } from '../typography/glyph';
-import { RealtimeVoiceEdgeGlow } from './realtime-voice-edge-glow';
-import type { RealtimeVoiceCallOverlayProps } from './realtime-voice.types';
+import { haptics } from '../../../haptics';
+import { useLiveReducedMotion } from '../../../motion-preferences';
+import { Button } from '../../button';
+import { ShimmerText } from '../../shimmer-text';
+import { TactilePressable } from '../../tactile-pressable';
+import { Typography } from '../../typography';
+import { Glyph } from '../../typography/glyph';
+import { RealtimeVoiceEdgeGlow } from '../realtime-voice-edge-glow';
+import type { RealtimeVoiceCallOverlayProps } from '../realtime-voice.types';
 
 const TOP_PADDING_OFFSET = 12;
 const BOTTOM_PADDING_OFFSET = 24;

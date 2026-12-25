@@ -2,7 +2,7 @@ import {
   createContext,
   type PropsWithChildren,
   use,
-  useEffect,
+  useLayoutEffect,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -55,7 +55,7 @@ export function ChatRealtimeHeaderScope({ children }: PropsWithChildren) {
   return <ChatRealtimeHeaderStoreContext value={store}>{children}</ChatRealtimeHeaderStoreContext>;
 }
 
-/** Publishes the active chat's Realtime Voice trigger without re-rendering the frame. */
+/** Publishes the active chat's Realtime Voice trigger synchronously before paint without re-rendering the frame. */
 export function usePublishChatRealtimeTrigger(trigger: ChatRealtimeHeaderTrigger | null) {
   const store = use(ChatRealtimeHeaderStoreContext);
   const availability: ChatRealtimeHeaderAvailability = !trigger
@@ -64,10 +64,10 @@ export function usePublishChatRealtimeTrigger(trigger: ChatRealtimeHeaderTrigger
       ? 'disabled'
       : 'ready';
   const ensureSession = trigger?.ensureSession ?? null;
-  useEffect(() => {
+  useLayoutEffect(() => {
     store?.setTrigger(availability, ensureSession);
   }, [availability, ensureSession, store]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!store) return;
     return () => store.setTrigger('hidden', null);
   }, [store]);
