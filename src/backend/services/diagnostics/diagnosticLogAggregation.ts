@@ -22,6 +22,31 @@ const OCCURRENCE_FIELDS = new Set([
   'writeFailures',
   'droppedRecords',
 ]);
+// Generic fallback messages without any distinguishing fact must not merge distinct failures.
+const GENERIC_MESSAGES = new Set(['Application error', 'Application warning']);
+const DISTINGUISHING_FACTS = [
+  'operation',
+  'code',
+  'reasonCode',
+  'phase',
+  'capabilityId',
+  'serviceName',
+  'error.code',
+  'error.source.code',
+  'error.kind',
+  'error.product_reason',
+  'error.provider.code',
+  'error.schema.issue',
+  'http.status_code',
+  'plugin.error.reason',
+  'provider_account.error.reason',
+  'attachment.issue.code',
+] as const;
+
+function hasDistinguishingIdentity(record: DiagnosticLog, facts: DiagnosticLog['facts']): boolean {
+  if (!GENERIC_MESSAGES.has(record.message)) return true;
+  return DISTINGUISHING_FACTS.some((key) => facts[key] !== undefined);
+}
 
 /** Persist the first occurrence immediately; bounded windows summarize additional occurrences. */
 export function createDiagnosticLogAggregator(write: (record: DiagnosticLog) => void) {
@@ -72,6 +97,10 @@ export function createDiagnosticLogAggregator(write: (record: DiagnosticLog) => 
         .filter(([key]) => !OCCURRENCE_FIELDS.has(key))
         .sort(([left], [right]) => left.localeCompare(right)),
     );
+    if (!hasDistinguishingIdentity(record, facts)) {
+      write(record);
+      return;
+    }
     const key = JSON.stringify([
       record.level,
       record.module,

@@ -1069,21 +1069,46 @@ test.each([
   'schema-invalid',
   'no-usable-message',
   'rate-limited',
-] as const)('persists and re-exports DeepSeek import reasonCode %s', (reasonCode) => {
-  const persisted = projectDiagnosticLog(
-    createLogRecord('warn', 'DeepSeek import failed', 'DeepSeekImport', {}, [
-      { phase: 'conversation', code: 'invalid', reasonCode, skippedConversations: 2 },
-    ]),
-  );
-  expect(persisted?.facts).toEqual({
-    phase: 'conversation',
-    code: 'invalid',
-    'error.code': 'invalid',
-    reasonCode,
-    skippedConversations: 2,
-  });
-  expect(projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)))).toEqual(persisted);
-});
+] as const)(
+  're-exports legacy persisted DeepSeek import reasonCode %s while rejecting active legacy templates',
+  (reasonCode) => {
+    const legacyPersisted = {
+      schemaVersion: 1,
+      capture: 'metadata',
+      timestamp: new Date(1000).toISOString(),
+      level: 'warn',
+      module: 'DeepSeekImport',
+      message: 'DeepSeek import failed',
+      facts: {
+        phase: 'conversation',
+        code: 'invalid',
+        'error.code': 'invalid',
+        reasonCode,
+        skippedConversations: 2,
+        skippedEntries: 3,
+      },
+    };
+    expect(projectDiagnosticLog(legacyPersisted)).toMatchObject({
+      message: 'DeepSeek import failed',
+      facts: {
+        phase: 'conversation',
+        code: 'invalid',
+        'error.code': 'invalid',
+        reasonCode,
+        skippedConversations: 2,
+        skippedEntries: 3,
+      },
+    });
+    // Active raw records no longer match retired templates or retired numeric fields.
+    const activeRaw = projectDiagnosticLog(
+      createLogRecord('warn', 'DeepSeek import failed', 'DeepSeekImport', {}, [
+        { phase: 'conversation', code: 'invalid', reasonCode, skippedEntries: 3 },
+      ]),
+    );
+    expect(activeRaw?.message).toBe('Application warning');
+    expect(activeRaw?.facts).not.toHaveProperty('skippedEntries');
+  },
+);
 
 test('retains model limit provenance and output budget diagnostics through sanitization and export', () => {
   const validAttributes = {

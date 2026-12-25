@@ -15,7 +15,7 @@ import {
   recordStartupEvent,
 } from '@/shared/core/logger/startupDiagnostics';
 
-import { captureDiagnosticContext } from './diagnosticContext';
+import { captureDiagnosticContext, onDiagnosticProfileSelected } from './diagnosticContext';
 
 type RejectionOptions = {
   allRejections: boolean;
@@ -45,7 +45,9 @@ try {
 
 try {
   installDiagnosticContextReader(captureDiagnosticContext);
-  installLogWriter(createDiagnosticLogWriter());
+  const writer = createDiagnosticLogWriter({ deferUntilProfile: true });
+  installLogWriter(writer);
+  onDiagnosticProfileSelected(() => writer.commitDeferredProfile?.());
 } catch (error) {
   // Unavailable file storage must not turn diagnostic setup into a boot failure.
   logger.warn('Diagnostic file logging unavailable', { error });

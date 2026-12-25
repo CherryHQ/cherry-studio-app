@@ -219,6 +219,10 @@ Bootstrap supplies the in-memory identity/version reader through
 `backend/utils/diagnosticContext`; common diagnostics and tracing code never import enterprise
 implementation or restore credentials. The `diagnosticRecording` leaf is the public early-boot entry,
 and `appUpdate/runningUpdate` supplies the optional native update identity without loading update services.
+Pre-profile startup events (such as `startup.react_native.milestones`, `startup.javascript`, and early
+`sentry.*` warnings) stay in a bounded 64-record in-memory buffer until `selectActiveProfile()` calls
+`setDiagnosticProfile(profile)`, at which point they receive the confirmed profile context while
+retaining their original timestamps (fatal exceptions bypass buffering and flush immediately).
 Lifecycle events retain separate records without repetition aggregation, preserving retry timings.
 They share a bounded 64 KiB buffer and append together after 100 ms, before crossing a UTC day or
 the buffer limit, or on explicit flush. [Database startup](../../data/db/DbService.ts) records
@@ -228,7 +232,10 @@ writes drain preceding startup events in the same append, so fatal exceptions re
 File inspection and history pruning start with the first flush, outside the ordinary startup
 logging call path.
 The first matching error is written immediately. Within a 30-second window, repeated records with
-matching level/module/template and stable error/context facts are summarized.
+matching level/module/template and stable error/context facts are summarized. Generic fallback
+messages (`Application error` / `Application warning`) without any distinguishing fact (such as
+`operation`, `code`, `reasonCode`, or structured `error.*` / `http.status_code`) are written
+individually instead of merged across unrelated failures.
 Identity, account state and version changes always split groups. Request/turn/message
 ids, elapsed time, token totals and cumulative storage counters do not split a group; summaries omit
 those per-occurrence values. `repetition.count` counts **additional** occurrences, with their first

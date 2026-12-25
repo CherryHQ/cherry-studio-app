@@ -12,156 +12,26 @@ import {
   diagnosticModelIdentifier,
 } from '@/shared/utils/diagnosticIdentifier';
 
-const LOG_MESSAGES = new Set([
-  'Startup stage',
-  'Office stage',
-  'Service promoted to startup gate',
-  'Initial content did not report readiness before the startup timeout',
-  'Failed to roll back database transaction; poisoning connection',
-  'Skill storage reconciliation failed',
-  'Uncaught JavaScript exception',
-  'Unhandled promise rejection',
-  'Promise rejection handled',
-  'HTTP request failed.',
-  'HTTP transport failed unexpectedly.',
-  'Provider account HTTP request failed',
-  'Failed to save image to Photos',
-  'Alipay checkout failed',
-  'WeChat Pay checkout failed',
-  'APK update transfer failed',
-  'APK installation package validation failed',
-  'DeepSeek import failed',
-  'DeepSeek import skipped archive entries',
-  'DeepSeek import completed with skips',
-  'Conversation import',
-  'MCP tools() failed, reconnecting once',
-  'Trace storage operation failed',
-  'Device tool failed',
-  'Text generation failed',
-  'Agent operation failed',
-  'Agent storage busy',
-  'Pi working copy retirement refused',
-  'Agent cancellation requested',
-  'Agent listener failed',
-  'Agent status listener failed',
-  'Agent projection failed',
-  'Agent result remains in Pi until Cherry settlement can be retried',
-  'Agent reservation recovered as interrupted',
-  'Agent context checkpoint skipped',
-  'Agent context checkpoint rejected; replaying full history',
-  'Pi durable extension failed',
-  'Pi durable runtime reported a failure',
-  'Pi durable usage delivery failed',
-  'Pi durable task failed',
-  'Pi durable task blocked',
-  'Pi durable generation retry scheduled',
-  'Pi durable tool execution interrupted',
-  'Pi durable context compaction',
-  'pump loop failed',
-  'startup recovery failed',
-  'job GC (terminal TTL) failed',
-  'job GC (keep latest per type) failed',
-  'armDelayedTimer: failed to read delayed jobs — retrying',
-  'failed to force terminal state after handler timeout',
-  'spawnExecute leaked past the job pipeline',
-  'finalizeJob: terminal write failed — synthesizing snapshot',
-  'scheduleRetry: persist failed — degrading to terminal failed',
-  'Continued processing expired',
-  'Continued processing state changed',
-  'Continued processing retired',
-  'Continued processing unavailable; using fallback',
-  'Continued processing cleanup failed',
-  'Background execution admission failed',
-  'Background execution cleanup failed',
-  'Background audio unavailable; using the finite window',
-  'Background interruption cleanup failed',
-  'Background activity failed to start',
-  'Background activity update failed',
-  'Background activity state lookup failed',
-  'Background activity cleanup failed',
-  'Background activity dismissal failed',
-  'Live Activity lifecycle',
-]);
-const LOG_STRING_FIELDS = new Set([
-  'code',
-  'reasonCode',
-  'blockedReasons',
-  'operation',
-  'capabilityId',
-  'modelId',
-  'providerId',
-  'agentId',
-  'sessionId',
-  'turnId',
-  'assistantMessageId',
-  'serverId',
-  'requestId',
-  'toolCallId',
-  'jobId',
-  'jobStatus',
-  'fileEntryId',
-  'snapshotSlot',
-  'appState',
-  'taskKind',
-  'extension',
-  'callback',
-  'serviceName',
-  'requiredBy',
-  'phase',
-  'fromPhase',
-  'toPhase',
-  'outcome',
-]);
-const LOG_NUMBER_FIELDS = new Set([
-  'status',
-  'statusCode',
-  'skippedEntries',
-  'importedConversations',
-  'skippedConversations',
-  'candidateConversations',
-  'extractedConversations',
-  'missingAttachments',
-  'durationMs',
-  'retryDelayMs',
-  'totalTokens',
-  'byteLength',
-  'messageCount',
-  'writeFailures',
-  'droppedRecords',
-  'rejectionId',
-  'leaseCount',
-  'taskId',
-  'entryId',
-  'slot',
-  'retryAttempt',
-  'startupStartedAt',
-  'jsEntryStartMs',
-  'elapsedMs',
-  'rnStartupStartMs',
-  'rnRuntimeStartMs',
-  'rnBundleEntryStartMs',
-  'recoveryFailures',
-  'admissions',
-  'pendingWrites',
-  'activeLive',
-  'boundLanes',
-  'unboundConversations',
-  'unfinishedTasks',
-  'blockedTasks',
-  'sleepingTasks',
-  'queuedInputs',
-  'queuedWrites',
-  'placedInputs',
-]);
-const LOG_BOOLEAN_FIELDS = new Set(['retryable', 'isFatal', 'blocking', 'accepting']);
+import {
+  ACTIVE_LOG_MESSAGES,
+  LEGACY_LOG_MESSAGES,
+  LEGACY_LOG_NUMBER_FIELDS,
+  LOG_BOOLEAN_FIELDS,
+  LOG_NUMBER_FIELDS,
+  LOG_STRING_FIELDS,
+} from './diagnosticLogSchema';
 
-function projectLogFactValue(key: string, value: unknown): string | number | boolean | undefined {
+function projectLogFactValue(
+  key: string,
+  value: unknown,
+  allowLegacyFields: boolean,
+): string | number | boolean | undefined {
   if (LOG_STRING_FIELDS.has(key)) {
     if (key === 'modelId') return diagnosticModelIdentifier(value);
     if (key === 'code') return diagnosticErrorCode(value);
     return diagnosticIdentifier(value);
   }
-  if (LOG_NUMBER_FIELDS.has(key)) {
+  if (LOG_NUMBER_FIELDS.has(key) || (allowLegacyFields && LEGACY_LOG_NUMBER_FIELDS.has(key))) {
     return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
   }
   if (LOG_BOOLEAN_FIELDS.has(key)) {
@@ -221,6 +91,7 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
     return undefined;
   if (typeof record.timestamp !== 'string' || !Number.isFinite(Date.parse(record.timestamp)))
     return undefined;
+  const isPersistedMetadata = record.capture === 'metadata';
   const facts: Record<string, string | number | boolean> = {};
   const context = record.context && typeof record.context === 'object' ? record.context : {};
   for (const [key, value] of Object.entries(
@@ -233,36 +104,39 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
       record,
     ),
   )) {
-    const safe = projectLogFactValue(key, value);
+    const safe = projectLogFactValue(key, value, isPersistedMetadata);
     if (safe !== undefined) facts[key] = safe;
   }
   // Re-project persisted facts too, so export never copies arbitrary JSON through this boundary.
-  const errorFacts =
-    record.capture === 'metadata' ? record.facts : traceErrorAttributes(record.error ?? record);
+  const errorFacts = isPersistedMetadata
+    ? record.facts
+    : traceErrorAttributes(record.error ?? record);
   if (errorFacts && typeof errorFacts === 'object') {
     for (const [key, value] of Object.entries(errorFacts)) {
-      const safe = projectLogFactValue(key, value);
+      const safe = projectLogFactValue(key, value, isPersistedMetadata);
       if (safe !== undefined) facts[key] = safe;
     }
   }
+  const allowedMessage =
+    typeof record.message === 'string' &&
+    (ACTIVE_LOG_MESSAGES.has(record.message) ||
+      (isPersistedMetadata && LEGACY_LOG_MESSAGES.has(record.message)));
   return {
     schemaVersion: 1,
     capture: 'metadata' as const,
     timestamp: new Date(record.timestamp).toISOString(),
     level: record.level,
     module: diagnosticIdentifier(record.module) ?? 'unknown',
-    message:
-      typeof record.message === 'string' && LOG_MESSAGES.has(record.message)
-        ? record.message
-        : record.level === 'error'
-          ? 'Application error'
-          : 'Application warning',
+    message: allowedMessage
+      ? (record.message as string)
+      : record.level === 'error'
+        ? 'Application error'
+        : 'Application warning',
     facts,
     environment: projectDiagnosticContext(record.environment),
-    repetition:
-      record.capture === 'metadata'
-        ? projectRepetition(record.repetition, record.timestamp)
-        : undefined,
+    repetition: isPersistedMetadata
+      ? projectRepetition(record.repetition, record.timestamp)
+      : undefined,
   };
 }
 

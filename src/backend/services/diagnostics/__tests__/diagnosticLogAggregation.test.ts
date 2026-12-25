@@ -125,3 +125,44 @@ test.each([
     expect(jest.getTimerCount()).toBe(0);
   },
 );
+
+test('does not merge generic Application error records that lack a distinguishing fact', () => {
+  const write = jest.fn();
+  const record = createDiagnosticLogAggregator(write);
+  const genericA = projectDiagnosticLog({
+    timestamp: new Date(1000).toISOString(),
+    level: 'error',
+    module: 'SomeService',
+    message: 'Unlisted failure A',
+    error: new Error('private A'),
+  })!;
+  const genericB = projectDiagnosticLog({
+    timestamp: new Date(2000).toISOString(),
+    level: 'error',
+    module: 'SomeService',
+    message: 'Unlisted failure B',
+    error: new Error('private B'),
+  })!;
+  expect(genericA.message).toBe('Application error');
+  record(genericA);
+  record(genericB);
+  record.flush();
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(write.mock.calls.every(([entry]) => entry.repetition === undefined)).toBe(true);
+
+  // Generic messages WITH a distinguishing fact (like operation or error.code) still aggregate.
+  write.mockClear();
+  const keyed = projectDiagnosticLog({
+    timestamp: new Date(3000).toISOString(),
+    level: 'error',
+    module: 'SomeService',
+    message: 'Unlisted failure C',
+    data: [{ operation: 'sync.pull' }],
+    error: new Error('private C'),
+  })!;
+  record(keyed);
+  record({ ...keyed, timestamp: new Date(4000).toISOString() });
+  record.flush();
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(write.mock.calls[1][0].repetition.count).toBe(1);
+});
