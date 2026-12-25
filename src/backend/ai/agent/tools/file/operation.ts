@@ -9,7 +9,7 @@ import {
   BUILT_IN_TOOL_CATALOG,
   type BuiltInToolCapabilityId,
 } from '@/shared/data/builtInTools/catalog';
-import { type FileEntry, SafeNameSchema } from '@/shared/data/types/file';
+import { type FileEntry, filenameExtension, SafeNameSchema } from '@/shared/data/types/file';
 
 import type { ManagedFileFact } from '../../resources/managedFileResolver';
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
@@ -166,4 +166,13 @@ export function createdFile(entry: FileEntry): RuntimeToolResult {
       },
     ],
   };
+}
+
+/** The model's filename with the format's extension, or null when it names another format. */
+export function normalizeOutputFilename(name: string, format: string): string | null {
+  const extension = filenameExtension(name);
+  const filename = extension ? name : `${name}.${format}`;
+  return (extension && extension !== format) || !SafeNameSchema.safeParse(filename).success
+    ? null
+    : filename;
 }

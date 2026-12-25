@@ -14,12 +14,12 @@ import {
 } from '@/backend/services/office';
 
 import type { RuntimeTool } from '../../../runtime';
+import { normalizeOutputFilename } from '../../file/operation';
 import { toRuntimeInputSchema, toolValidationError } from '../../runtimeToolSchema';
 import type { WorkspaceFileAccess } from '../../workspaceFileAccess';
 import {
   createOfficeTiming,
   mebibytes,
-  normalizeOfficeFilename,
   OFFICE_DELIVERY_VERIFICATION_NOTE,
   officeFailure as invalid,
   prepareOfficeImages,
@@ -137,7 +137,7 @@ export function createOfficeEditTools(
             return invalid('Source file changed. Inspect/read it again before editing.');
           let filename = '';
           if ('filename' in parsed.data) {
-            const normalized = normalizeOfficeFilename(parsed.data.filename, format);
+            const normalized = normalizeOutputFilename(parsed.data.filename, format);
             if (!normalized) return invalid(`Use a plain filename ending in .${format}.`);
             filename = normalized;
           }

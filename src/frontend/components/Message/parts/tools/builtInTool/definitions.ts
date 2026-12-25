@@ -97,6 +97,8 @@ export const builtInToolIconNames = {
   compare_workbooks: 'fileText',
   file_history: 'fileText',
   restore_version: 'fileText',
+  process_pdf: 'fileText',
+  read_pdf_page: 'fileText',
   write_file: 'fileText',
   mini_app_pack: 'code',
   mini_app_read: 'fileText',

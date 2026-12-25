@@ -82,3 +82,20 @@ async function extractText(
     cancel();
   }
 }
+
+export const canProcessPdf = typeof NativeModule?.processPdf === 'function';
+
+export async function processPdf(job: object, output: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const native = getNativeModule();
+  if (!native.processPdf) throw new Error('PDF processing requires an updated client.');
+  const id = native.createRequest();
+  const cancel = () => native.cancelRequest(id);
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    await native.processPdf(JSON.stringify(job), output, id);
+    signal.throwIfAborted();
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}

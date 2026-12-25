@@ -98,6 +98,8 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   compare_workbooks: 'chat.builtinTool.file.compareWorkbooks',
   file_history: 'chat.builtinTool.file.fileHistory',
   restore_version: 'chat.builtinTool.file.restoreVersion',
+  process_pdf: 'chat.builtinTool.file.processPdf',
+  read_pdf_page: 'chat.builtinTool.file.readPdfPage',
   write_file: 'chat.builtinTool.file.write',
   mini_app_pack: 'miniApps.tool.pack',
   mini_app_read: 'miniApps.tool.read',

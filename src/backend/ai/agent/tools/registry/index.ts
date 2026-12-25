@@ -33,6 +33,7 @@ import { createDataTools } from '../file/data';
 import { createEditFileTool } from '../file/edit';
 import { createFileLibraryTools, createSearchFileContentTool } from '../file/library';
 import { createFileLibraryManagementTools } from '../file/manage';
+import { createPdfTools } from '../file/pdf';
 import { createFileRangeTools } from '../file/ranges';
 import { type createReadFileContentReader, createReadFileTool } from '../file/read';
 import { createVersionTools } from '../file/versions';
@@ -177,6 +178,11 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
       'restore_version',
     ],
     create: (ctx) => createVersionTools(ctx.fileAccess),
+  },
+  {
+    id: 'pdfTools',
+    capabilities: ['process_pdf', 'read_pdf_page'],
+    create: (ctx) => createPdfTools(ctx.fileAccess),
   },
   {
     id: 'writeFile',
