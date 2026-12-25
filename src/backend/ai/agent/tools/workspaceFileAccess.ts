@@ -2,6 +2,7 @@ import type { File } from 'expo-file-system';
 
 import { fileLibraryService, type FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { fileContent } from '@/backend/services/file';
+import { FileOperationError } from '@/backend/services/file/errors';
 import {
   decodeManagedUtf8,
   describeManagedTextFailure,
@@ -51,9 +52,48 @@ export type TextWrite = {
   previousRevision?: number;
 };
 
+export type ApprovedOperationRead = {
+  readonly fileId: string;
+  readonly revision: number;
+  readonly name: string;
+};
+
+export type OperationScopeMode = 'interactive' | 'delegated' | 'readonly';
+
+export type OperationReadResolution = {
+  readonly id: FileEntryId;
+  readonly approvedRevision?: number;
+};
+
+export class FileScopeError extends Error {
+  constructor(
+    readonly scope: 'operation' | 'strict',
+    readonly mode: OperationScopeMode = 'interactive',
+    message?: string,
+  ) {
+    super(message ?? 'File is outside the current conversation and workspace scope.');
+    this.name = 'FileScopeError';
+  }
+}
+
+export async function hasActiveLibraryFolderChain(
+  library: Pick<FileLibraryService, 'folder'>,
+  folderId: string | null,
+): Promise<boolean> {
+  const visited = new Set<string>();
+  let current = folderId;
+  while (current !== null) {
+    if (visited.has(current)) return false;
+    visited.add(current);
+    const folder = await library.folder(current);
+    if (!folder || folder.deletedAt != null) return false;
+    current = folder.parentId;
+  }
+  return true;
+}
+
 /** One turn captures a folder reference; every operation rechecks its live availability. */
 export class WorkspaceFileAccess {
-  private readonly approvedLibraryReads = new Set<string>();
   private readonly createdDraftIds = new Set<FileEntryId>();
 
   constructor(
@@ -68,6 +108,9 @@ export class WorkspaceFileAccess {
       ManagedFileResolver,
       'readAsBytes' | 'resolveAvailable'
     > = managedFileResolver,
+    private readonly approvedOperationReads: Map<FileEntryId, ApprovedOperationRead> = new Map(),
+    readonly operationScopeMode: OperationScopeMode = 'interactive',
+    private readonly approvedLibraryReads: Set<string> = new Set(),
   ) {}
 
   async resolveRead(input: FileToolReference): Promise<FileEntryId> {
@@ -110,6 +153,59 @@ export class WorkspaceFileAccess {
 
   approveLibraryRead(id: FileEntryId): void {
     this.approvedLibraryReads.add(id);
+  }
+
+  approveOperationRead(id: FileEntryId, target: ApprovedOperationRead): void {
+    this.approvedOperationReads.set(id, {
+      fileId: target.fileId,
+      revision: target.revision,
+      name: target.name,
+    });
+  }
+
+  revokeOperationRead(id: FileEntryId): void {
+    this.approvedOperationReads.delete(id);
+  }
+
+  /**
+   * Resolves a file for local processing tools (`process_image`, `process_pdf`, `query_data`, etc.).
+   * Accepts conversation references, live workspace members, or an entry explicitly authorized for
+   * this turn via `library_authorize_file` (re-verified live against library state and revision).
+   */
+  async resolveOperationRead(input: FileToolReference): Promise<OperationReadResolution> {
+    const { id } = await this.resolveReference(input);
+    if (
+      this.resources.fileEntryIds.has(id) ||
+      (this.folderId && (await this.library.contains(this.folderId, id)))
+    ) {
+      return { id };
+    }
+    const approved = this.approvedOperationReads.get(id);
+    if (!approved) {
+      throw new FileScopeError('operation', this.operationScopeMode);
+    }
+    const file = await this.library.fileForEntry(id);
+    const activeFolder = file
+      ? await hasActiveLibraryFolderChain(this.library, file.folderId)
+      : false;
+    const fact =
+      file && activeFolder ? (await this.files.resolveAvailable([id])).get(id) : undefined;
+    if (
+      !file ||
+      file.deletedAt != null ||
+      file.id !== approved.fileId ||
+      file.currentEntryId !== id ||
+      file.name !== approved.name ||
+      !activeFolder ||
+      !fact ||
+      fact.revision !== approved.revision
+    ) {
+      this.approvedOperationReads.delete(id);
+      throw new FileOperationError(
+        'Authorized library file changed or is unavailable. Authorize the current version again.',
+      );
+    }
+    return { id, approvedRevision: approved.revision };
   }
 
   private isTurnDraft(id: string): boolean {

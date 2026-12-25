@@ -13,9 +13,10 @@ history, message rows and parts, viewport following, and scroll restoration.
   and typed native renderer map. The conversation host owns files, citations and actions.
 - `Message/interactive/text` reads answer blocks for copy, quote and export. It uses the
   same session, message, answer slot, block and source as the renderer. The memory cache
-  retains edits and merged revisions for up to 64 blocks across remounts. Eviction or
-  restart discards edits. The original message supplies defaults and stays unchanged.
-  Copy and export never execute tools or include private text drafts.
+  retains edits for up to 64 blocks across remounts. Eviction or restart discards edits.
+  A submit button sends its visible preview as a normal chat message. Each new answer
+  supplies a complete card with its own defaults. Older partial answers can still read
+  the preceding card in memory. Copy and export never execute tools or include text drafts.
 
 - `MessageList` renders a virtualized history from `MessageListItem` values and delegates
   every row to the feature-owned `renderMessage` function.

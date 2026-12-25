@@ -242,6 +242,7 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
       'create_workspace_folder',
       'library_search_files',
       'library_read_file',
+      'library_authorize_file',
     ],
     create: (ctx) =>
       createFileLibraryTools(

@@ -49,7 +49,7 @@ export function createPdfTools(access: FileAccess) {
     fileOperation(
       'process_pdf',
       'Process PDF',
-      'Create a managed output. compose merges PDFs in source and 1-based page order. Omit pages for all or select to split, delete and reorder. images converts photos to PDF. compress flattens pages, losing searchable text, links and forms. Only compress supports target_bytes. render saves one page as PNG. extract_image saves one direct embedded image by resource name order (1-based) as PNG. Check results before sharing.',
+      'Create a managed PDF or PNG output. images converts JPG/PNG images to PDF. compose merges PDFs in source and 1-based page order (omit pages for all, or select to split, delete and reorder). compress flattens pages, losing searchable text, links and forms; only compress supports target_bytes. render saves one page as PNG. extract_image saves one direct embedded image by resource name order (1-based) as PNG. Check results before sharing.',
       schema,
       async (input, signal) => {
         const { operation, sources } = input;

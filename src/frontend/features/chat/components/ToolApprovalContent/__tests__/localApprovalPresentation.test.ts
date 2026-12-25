@@ -66,6 +66,35 @@ describe('parseLocalApprovalPresentation', () => {
 
     expect(
       parseLocalApprovalPresentation({
+        toolName: 'library_authorize_file',
+        input: {
+          name: 'photo.png',
+          scope: 'local_file_processing',
+          revision: 3,
+          file_id: '00000000-0000-7000-8000-000000000001',
+          file_entry_id: '00000000-0000-7000-8000-000000000002',
+        },
+      }),
+    ).toEqual({
+      kind: 'libraryAuthorizeFile',
+      input: {
+        name: 'photo.png',
+        scope: 'local_file_processing',
+        revision: 3,
+        file_id: '00000000-0000-7000-8000-000000000001',
+        file_entry_id: '00000000-0000-7000-8000-000000000002',
+      },
+    });
+
+    expect(
+      parseLocalApprovalPresentation({
+        toolName: 'library_authorize_file',
+        input: { name: '   ' },
+      }),
+    ).toEqual({ kind: 'generic', input: { name: '   ' } });
+
+    expect(
+      parseLocalApprovalPresentation({
         toolName: 'bash',
         input: { command: 'ls' },
       }),

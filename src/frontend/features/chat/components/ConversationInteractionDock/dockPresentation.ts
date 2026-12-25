@@ -177,6 +177,13 @@ export function summarizeToolApproval(
         hasDetails: true,
         title,
       };
+    case 'libraryAuthorizeFile':
+      return {
+        kind: 'summary',
+        text: `${presentation.input.name} · ${t('chat.builtinTool.library.authorizeScope')}`,
+        hasDetails: true,
+        title,
+      };
     case 'generic':
       break;
   }
@@ -224,4 +231,18 @@ export function summarizeToolApproval(
     hasDetails: true,
     title,
   };
+}
+
+/** Formats the collapsed dock strip title, putting the filename first so it stays visible in a 1-line pill. */
+export function formatCollapsedToolApprovalTitle(
+  approval: PendingToolApproval,
+  t: Translate,
+): string {
+  const titleKey = getBuiltInToolTitleKey(approval.toolName ?? '');
+  const title = titleKey ? t(titleKey) : approval.displayName;
+  const presentation = parseLocalApprovalPresentation(approval);
+  if (presentation.kind === 'libraryAuthorizeFile') {
+    return `${presentation.input.name} · ${title}`;
+  }
+  return title;
 }

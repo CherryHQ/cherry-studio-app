@@ -110,6 +110,7 @@ import type {
 } from '../sessionStore/AgentSessionStore';
 import { settleInterruptedAssistantParts } from '../sessionStore/messageSettlement';
 import { resolveWriteFilePath, WRITE_FILE_TOOL_NAME } from '../tools/file/write';
+import type { ApprovedOperationRead } from '../tools/workspaceFileAccess';
 import type { MobileAgentHostNaming, MobileAgentHostPorts } from './agentHostTypes';
 import { createImageRequestTool } from './agentImageGeneration';
 import {
@@ -291,6 +292,8 @@ export class DurableAgentHost implements AgentProtocol {
     {
       files?: Set<FileEntryId>;
       skills?: TurnPlan['skills']['live'];
+      libraryReads?: Set<string>;
+      operationReads?: Map<FileEntryId, ApprovedOperationRead>;
     }
   >();
   /** Branch alternatives by {@link siblingKey}, refreshed when a sibling set changes. */
@@ -2182,8 +2185,15 @@ export class DurableAgentHost implements AgentProtocol {
         signal.throwIfAborted();
         plan.usageAttribution.bindMessage({ id: assistant.id, kind: 'agent-session' });
         const key = executionKey(target.lane, requestId);
-        if (!target.reuseActiveConfiguration && plan.skills.live) {
-          this.admittedResources.set(key, { skills: plan.skills.live });
+        if (
+          !target.reuseActiveConfiguration &&
+          (plan.skills.live || plan.approvedLibraryReads || plan.approvedOperationReads)
+        ) {
+          this.admittedResources.set(key, {
+            ...(plan.skills.live ? { skills: plan.skills.live } : {}),
+            ...(plan.approvedLibraryReads ? { libraryReads: plan.approvedLibraryReads } : {}),
+            ...(plan.approvedOperationReads ? { operationReads: plan.approvedOperationReads } : {}),
+          });
         }
         if (!target.reuseActiveConfiguration && !hasPlanToolDiscoveryFailure(plan)) {
           this.prepared.set(key, { sessionId, turnId, plan });
@@ -3588,6 +3598,8 @@ export class DurableAgentHost implements AgentProtocol {
             delegated,
             readOnlyTools: facts.readOnlyTools === true,
             liveSkills: admitted?.skills,
+            approvedLibraryReads: admitted?.libraryReads,
+            approvedOperationReads: admitted?.operationReads,
           },
           facts.workspaceFolderId,
           {
@@ -3601,6 +3613,21 @@ export class DurableAgentHost implements AgentProtocol {
             plan.resources.grantFile(FileEntryIdSchema.parse(part.ref.fileEntryId));
         for (const fileEntryId of this.admittedResources.get(key)?.files ?? []) {
           plan.resources.grantFile(fileEntryId);
+        }
+        if (plan.approvedLibraryReads || plan.approvedOperationReads) {
+          const current = this.admittedResources.get(key);
+          if (
+            (plan.approvedLibraryReads && current?.libraryReads !== plan.approvedLibraryReads) ||
+            (plan.approvedOperationReads && current?.operationReads !== plan.approvedOperationReads)
+          ) {
+            this.admittedResources.set(key, {
+              ...current,
+              ...(plan.approvedLibraryReads ? { libraryReads: plan.approvedLibraryReads } : {}),
+              ...(plan.approvedOperationReads
+                ? { operationReads: plan.approvedOperationReads }
+                : {}),
+            });
+          }
         }
         const prepared = { sessionId, turnId: identity.turnId, plan };
         signal.throwIfAborted();
@@ -3764,7 +3791,8 @@ export class DurableAgentHost implements AgentProtocol {
           isHealthToolRef(approval.toolRef) ||
           (approval.toolRef.source === 'builtin' &&
             (approval.toolRef.capabilityId.startsWith('ssh_') ||
-              approval.toolRef.capabilityId.startsWith('browser_'))),
+              approval.toolRef.capabilityId.startsWith('browser_') ||
+              approval.toolRef.capabilityId === 'library_authorize_file')),
         respond: (decision) =>
           this.respondApproval({
             sessionId: approval.sessionId,

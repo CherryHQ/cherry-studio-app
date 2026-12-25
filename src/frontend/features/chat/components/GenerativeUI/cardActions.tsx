@@ -9,12 +9,21 @@ import {
   useIsStreaming,
   useTriggerAction,
 } from '@openuidev/react-lang';
-import { createContext, type ReactNode, use, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import {
   canShareValues,
-  type CardSource,
   type Field,
+  type CardSource,
 } from '@/frontend/components/Message/interactive';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useI18n } from '@/frontend/i18n';
@@ -32,6 +41,7 @@ function plainLabel(value: string) {
 }
 
 export type CardHost = {
+  confirmed?: boolean;
   photo?: (index: number, caption: string, marks: PhotoMarker[]) => ReactNode;
   source?: (id: string, note: string) => ReactNode;
   previous?: () => CardSource | undefined;
@@ -43,8 +53,11 @@ export type CardHost = {
 };
 
 type Submission = { text: string; status: 'sending' | 'sent' | 'failed' };
+type ActiveControl = Field['label'] | { query: string };
 type Actions = {
   fields: Field[];
+  active?: ReadonlySet<ActiveControl>;
+  mount?: (control: ActiveControl) => () => void;
   enabled: boolean;
   media?: Pick<CardHost, 'photo' | 'source'>;
   result?: Submission;
@@ -58,26 +71,32 @@ function contextText(value: unknown) {
   return plainLabel(typeof value === 'string' ? value : JSON.stringify(value));
 }
 
-function useSubmissionText() {
+function useSubmission(message: string | undefined, context: unknown) {
   const { t } = useI18n();
-  return (fields: Field[], get: (key: string) => unknown, message: string, context?: unknown) => {
-    const rows = fields
-      .filter((field) => !field.inspection)
-      .map(({ key, label, options, accepts }) => {
-        const value = get(key);
-        if (!accepts(value)) return undefined;
-        const choices = options?.map(plainLabel);
-        let display: string;
-        if (typeof value === 'boolean')
-          display = t(value ? 'chat.interactive.on' : 'chat.interactive.off');
-        else if (Array.isArray(value))
-          display = value.map((i) => choices?.[i]).join(', ') || t('chat.interactive.empty');
-        else if (typeof value === 'string') display = plainLabel(value);
-        else display = choices?.[value] ?? String(value);
-        return `• ${plainLabel(label)} = ${display}`;
-      });
-    if (rows.includes(undefined)) return;
-    return [plainLabel(message), contextText(context), ...rows].filter(Boolean).join('\n');
+  const { fields, active } = use(CardActions);
+  const getValue = useGetFieldValue();
+  const visible = fields.filter((field) => !field.inspection && active?.has(field.label));
+  const lines: string[] = [];
+  for (const { key, label, options, accepts } of visible) {
+    const value = getValue(undefined, key);
+    if (!accepts(value)) return { incomplete: true };
+    if (!message) continue;
+    const choices = options?.map(plainLabel);
+    let display: string;
+    if (typeof value === 'boolean')
+      display = t(value ? 'chat.interactive.on' : 'chat.interactive.off');
+    else if (Array.isArray(value))
+      display = value.map((i) => choices?.[i]).join(', ') || t('chat.interactive.empty');
+    else if (typeof value === 'string') display = plainLabel(value);
+    else display = choices?.[value] ?? String(value);
+    lines.push(`• ${plainLabel(label)} = ${display}`);
+  }
+  if (!message) return { incomplete: false };
+  // A context expression may depend on a field from an earlier step.
+  const detail = visible.length === fields.length ? contextText(context) : '';
+  return {
+    incomplete: false,
+    text: [plainLabel(message), detail, ...lines].filter(Boolean).join('\n'),
   };
 }
 
@@ -85,7 +104,16 @@ export function useCardActions(fields: Field[], host: CardHost | undefined, enab
   const continuation = use(ChatContinuationContext);
   const inFlight = useRef(false);
   const [result, setResult] = useState<Submission>();
-  const submissionText = useSubmissionText();
+  const [active, setActive] = useState<ReadonlySet<ActiveControl>>(() => new Set());
+  const mount = useCallback((control: ActiveControl) => {
+    setActive((previous) => new Set(previous).add(control));
+    return () =>
+      setActive((previous) => {
+        const next = new Set(previous);
+        next.delete(control);
+        return next;
+      });
+  }, []);
   const available = enabled && !!continuation && !continuation.busy;
   const submit = useCommittedCallback((text: string) => {
     if (!available || !continuation || inFlight.current) return;
@@ -110,18 +138,18 @@ export function useCardActions(fields: Field[], host: CardHost | undefined, enab
       if (typeof url === 'string' && /^https:\/\//i.test(url)) host?.open(url);
       return;
     }
-    if (event.type !== 'continue_conversation') return;
-    const text = submissionText(
-      fields,
-      (key) => event.formState?.[key],
-      event.humanFriendlyMessage,
-      event.params.context,
-    );
-    if (text) submit(text);
   });
   const value = useMemo(
-    () => ({ fields, enabled: available, result, submit, media: enabled ? host : undefined }),
-    [available, enabled, fields, host, result, submit],
+    () => ({
+      fields,
+      active,
+      mount,
+      enabled: available,
+      result,
+      submit,
+      media: enabled ? host : undefined,
+    }),
+    [available, enabled, fields, host, result, submit, active, mount],
   );
   return { onAction, value };
 }
@@ -181,11 +209,13 @@ function ActionButton({
   const form = useFormValidation();
   const streaming = useIsStreaming();
   const trigger = useTriggerAction();
-  const getValue = useGetFieldValue();
-  const { fields, enabled, result } = use(CardActions);
+  const { enabled, result, submit, mount } = use(CardActions);
+  const onlyStep = plan?.steps.length === 1 ? plan.steps[0] : undefined;
+  const query =
+    onlyStep?.type === 'run' && onlyStep.refType === 'query' ? onlyStep.statementId : undefined;
+  useLayoutEffect(() => (query ? mount?.({ query }) : undefined), [mount, query]);
   const locked = useRef(false);
   const [running, setRunning] = useState(false);
-  const submissionText = useSubmissionText();
   const outbound =
     plan?.steps.filter(
       (step) =>
@@ -197,13 +227,11 @@ function ActionButton({
   const intent = outbound[0];
   const continuation = intent?.type === 'continue_conversation' ? intent : undefined;
   const request = continuation?.message ?? (plan ? undefined : label);
-  const context = continuation?.context;
-  const text =
-    request && submissionText(fields, (key) => getValue(undefined, key), request, context);
+  const { text, incomplete } = useSubmission(request, continuation?.context);
   const sent = !!text && text === result?.text && result.status === 'sent';
   const failed = !!text && text === result?.text && result.status === 'failed';
   const submitting = !!request || intent?.type === 'run';
-  const invalid = Object.values(form?.errors ?? {}).some(Boolean);
+  const invalid = incomplete || Object.values(form?.errors ?? {}).some(Boolean);
   const disabled =
     streaming ||
     !enabled ||
@@ -214,7 +242,7 @@ function ActionButton({
     (!!request && !text);
   if (outbound.length > 1 || (plan && !plan.steps.length)) return null;
   let caption = request ?? label;
-  let detail = contextText(context);
+  let detail = !invalid && text !== caption ? text : undefined;
   if (intent?.type === 'open_url') {
     if (!/^https:\/\//i.test(intent.url)) return null;
     detail = intent.url;
@@ -226,7 +254,14 @@ function ActionButton({
     locked.current = true;
     setRunning(true);
     try {
-      await trigger(request ?? label, undefined, plan);
+      if (text) {
+        // Local steps may change fields. Send the exact preview the user tapped.
+        if (plan) {
+          const steps = plan.steps.filter((step) => step.type !== 'continue_conversation');
+          if (steps.length) await trigger(label, undefined, { ...plan, steps });
+        }
+        submit?.(text);
+      } else await trigger(label, undefined, plan);
     } finally {
       locked.current = false;
       setRunning(false);

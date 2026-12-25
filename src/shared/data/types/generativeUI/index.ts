@@ -230,7 +230,13 @@ export const cardComponents = {
           maxLength: z.int().min(1).max(512).optional(),
         })
         .optional(),
+      multiline: z.boolean().optional(),
     }),
+  },
+  DateRange: {
+    summary: 'omit',
+    description: 'Local calendar dates, YYYY-MM-DD/YYYY-MM-DD or empty',
+    props: z.object({ label, value: reactive(z.string()) }),
   },
   Switch: {
     summary: 'field',
@@ -251,7 +257,7 @@ export const cardComponents = {
   },
   Button: {
     summary: 'omit',
-    description: 'A tap without an action sends the label and all inputs to the assistant.',
+    description: 'A tap without an action sends the label and visible inputs to the assistant.',
     props: z.object({
       label,
       action: action().optional(),

@@ -41,6 +41,7 @@ export const builtInToolIconNames = {
   create_workspace_folder: 'fileEdit',
   library_search_files: 'fileText',
   library_read_file: 'fileText',
+  library_authorize_file: 'fileText',
   library_list_folders: 'fileText',
   library_create_folder: 'fileEdit',
   library_move_item: 'fileEdit',

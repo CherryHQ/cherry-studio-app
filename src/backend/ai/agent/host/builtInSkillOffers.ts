@@ -22,16 +22,18 @@ type BuiltInSkillOfferRule = {
   readonly purpose: string;
 };
 
+const STANDALONE_HTML_ENGLISH_PATTERN = /(?:^|[^a-z0-9</])html5?(?![a-z0-9])|\.htm(?![a-z0-9])/i;
+const STANDALONE_HTML_ZH_PATTERN =
+  /(?:(?:创建|生成|制作|编写|(?:保存|导出|做|写)(?:为|成)|保存|导出)|(?:写|做)一?[个份页张])(?:(?!(?:从|把|将|(?:(?:这|那|该|此)[个份页张]?|原|当前|上述|关于|针对)(?:独立网页|单页网页|单文件网页|离线网页|网页文件)))[^。！？!?\n]){0,16}(?:独立网页|单页网页|单文件网页|离线网页|网页文件)(?!\s*(?:的|里|中|内|上|转[成为换]|[成为]\s*(?:(?:pdf|docx?|pptx?|xlsx?|csv|tsv|txt|json|jsonl|md|markdown|png|jpe?g|webp|svg|zip|mp3|wav|mp4)(?![a-z0-9])|图片|表格|文档|幻灯片|文本|压缩包|纯文本)|(?:使用|操作|功能)?(?:说明|指南|手册|教程|文档)|摘要|总结|分析|截图))/i;
+
 // write_file is always visible. A format mention in this request only makes an
 // optional suggestion discoverable. The model still has to check the deliverable.
 function mentionsHtml(parts: readonly AgentInputPart[]) {
-  return parts.some(
-    (part) =>
-      part.type === 'text' &&
-      /(?:^|[^a-z0-9</])html5?(?![a-z0-9])|\.htm(?![a-z0-9])/i.test(
-        part.text.replace(/```[\s\S]*?(?:```|$)|https?:\/\/\S+/gi, ' '),
-      ),
-  );
+  return parts.some((part) => {
+    if (part.type !== 'text') return false;
+    const text = part.text.replace(/```[\s\S]*?(?:```|$)|https?:\/\/\S+/gi, ' ');
+    return STANDALONE_HTML_ENGLISH_PATTERN.test(text) || STANDALONE_HTML_ZH_PATTERN.test(text);
+  });
 }
 
 const BUILT_IN_SKILL_OFFERS = {

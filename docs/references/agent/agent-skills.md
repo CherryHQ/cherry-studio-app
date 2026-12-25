@@ -75,9 +75,11 @@ On an eligible standard turn the Host checks each built-in Skill without a bindi
 own authoring tools. Only one built-in suggestion can ask the user a question in that request.
 
 - `write_file` is visible without tool discovery. To avoid advertising HTML on every turn, the
-  Host considers it only when current user text names HTML, HTML5, .html or .htm, ignoring common
-  fenced code and web links. Only an available writer carries the suggestion. This format check
-  never authorizes a file write or changes the routing of bound Skills.
+  Host considers it only when current user text names HTML, HTML5, .html, .htm, or an explicit
+  Chinese standalone-webpage creation request (such as creating or saving an 独立网页 / 单页网页 /
+  单文件网页 / 离线网页 / 网页文件), ignoring common fenced code, web links, and common input-only
+  webpage mentions. Only an available writer carries the suggestion. This format check never
+  authorizes a file write or changes the routing of bound Skills.
 - Only the four on-demand Office authoring tools can carry the Office suggestion. They remain
   eligible when the user supplies HTML as source material. For example, converting a report
   from HTML to Excel should use the workbook tool and the Office guide. The initial prompt,

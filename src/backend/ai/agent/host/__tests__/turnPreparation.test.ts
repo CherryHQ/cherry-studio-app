@@ -1105,6 +1105,8 @@ describe('turn preparation', () => {
       workspaceFolderId: null,
       sessionId: SESSION_ID,
       agentId: AGENT.id,
+      approvedOperationReads: plan.approvedOperationReads,
+      approvedLibraryReads: plan.approvedLibraryReads,
       askUser: harness.askUser,
       model: OVERRIDE_MODEL,
       acceptsImages: true,
@@ -1114,6 +1116,8 @@ describe('turn preparation', () => {
       readContent: expect.objectContaining({ documentParserMode: 'anydoc' }),
       resolveUsageAttribution: plan.usageAttribution.resolve,
     });
+    expect(plan.approvedOperationReads).toBeInstanceOf(Map);
+    expect(plan.approvedLibraryReads).toBeInstanceOf(Set);
     // Tools read the attribution when they run; the Host binds the message after reservation.
     expect(plan.usageAttribution.resolve()).toEqual({
       source: { type: 'agent', id: AGENT_ID, name: AGENT.name, icon: null },
@@ -1844,6 +1848,19 @@ describe('Skill turn preparation', () => {
 
   test.each([
     '帮我用交互卡片比较东站和西站',
+    '帮我总结这个网页的内容',
+    '打开这个网页看看',
+    '这个网页文件里写了什么',
+    '读取这个离线网页并提取重点',
+    '把这份独立网页转成 PDF',
+    '请生成这个离线网页的摘要',
+    '帮我导出这个网页文件里的表格为 CSV',
+    '写一份关于独立网页的使用说明',
+    '帮我生成一个离线网页摘要',
+    '请生成一份离线网页使用说明',
+    '请生成一份离线网页使用教程',
+    '请导出网页文件为 PDF',
+    '请生成当前离线网页的摘要',
     'Save the trip planner as notes.md',
     'Summarize https://example.org/report.html',
     'Explain this snippet:\n```html\n<h1>Title</h1>\n```',
@@ -2027,7 +2044,20 @@ describe('Skill turn preparation', () => {
     expect(plan.tools.some((tool) => tool.description.includes(h.id))).toBe(false);
   });
 
-  test.each(['帮我保存为单文件HTML网页', 'Create report.HTML', 'Save a web deck as slides.htm'])(
+  test.each([
+    '帮我保存为单文件HTML网页',
+    '帮我生成一个独立网页，展示季度销售数据',
+    '请把这份报告保存成网页文件',
+    '帮我做个可分享的离线网页',
+    '写一份带筛选器的单页网页',
+    '帮我做一个关于旅行的独立网页',
+    '请生成一个显示当前时间的独立网页',
+    '帮我做一个独立网页为用户展示产品',
+    '帮我做一个独立网页为 VIP 用户展示产品',
+    '请生成一个介绍这款产品的独立网页',
+    'Create report.HTML',
+    'Save a web deck as slides.htm',
+  ])(
     'advertises one HTML option on the writer, then loads only after confirmation: %s',
     async (message) => {
       const h = suggestionHarness('cherry-html');

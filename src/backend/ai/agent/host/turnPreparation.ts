@@ -33,7 +33,7 @@ import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/builtInTools/names';
-import { FileEntryIdSchema } from '@/shared/data/types/file';
+import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,
@@ -85,6 +85,7 @@ import {
   restoreLoadedWorkflows,
   type PluginWorkflow,
 } from '../tools/workflow';
+import type { ApprovedOperationRead } from '../tools/workspaceFileAccess';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
 import type { CloudAutoPolicyPort } from './agentHostTypes';
 import type { AgentImageGenerationPlan, AgentImageGenerationPort } from './agentImageGeneration';
@@ -205,6 +206,10 @@ export type TurnPlan = {
   hasSubagentHistory?: boolean;
   imageGeneration?: AgentImageGenerationPlan;
   resources: TurnResourceLedger;
+  /** Request-local outside-library file grants preserved across approval refreshes. */
+  approvedOperationReads?: Map<FileEntryId, ApprovedOperationRead>;
+  /** Request-local `library_read_file` edit grants preserved across approval refreshes. */
+  approvedLibraryReads?: Set<string>;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
   /** True when rebuilding full history without a usable checkpoint after prior compaction/rejection. */
   contextTokensStale?: boolean;
@@ -309,6 +314,8 @@ export type TurnScope = {
   primedTools?: readonly string[];
   recovering?: boolean;
   liveSkills?: LiveTurnSkills;
+  approvedOperationReads?: Map<FileEntryId, ApprovedOperationRead>;
+  approvedLibraryReads?: Set<string>;
 };
 
 // A native continuation already contains the prefix. Only import it when rebuilding from Cherry.
@@ -1008,6 +1015,13 @@ export async function prepareResolvedTurn(
   const failedMcpServerIds = new Set<string>();
   const toolDiscoveryWarnings: string[] = [];
   let receipts: ReturnType<typeof latestSkillActivations> = [];
+  const approvedOperationReads =
+    policy.canUseStandardTools && !scope.delegated && !scope.readOnlyTools
+      ? (scope.approvedOperationReads ?? new Map<FileEntryId, ApprovedOperationRead>())
+      : undefined;
+  const approvedLibraryReads = policy.canUseStandardTools
+    ? (scope.approvedLibraryReads ?? new Set<string>())
+    : undefined;
   if (policy.canUseStandardTools) {
     // Read prior Skill receipts only when this turn can use tools and Skills.
     if (dependencies.skills && policy.canUseSkills) {
@@ -1041,6 +1055,9 @@ export async function prepareResolvedTurn(
             workspaceFolderId: session.workspaceFolderId ?? null,
             agentId: agent.id,
             delegated: scope.delegated,
+            readOnlyTools: scope.readOnlyTools,
+            approvedOperationReads,
+            approvedLibraryReads,
             askUser: dependencies.askUser,
             model: agent.model,
             acceptsImages: modelPreflight.inputModalities.includes('image'),
@@ -1368,6 +1385,8 @@ export async function prepareResolvedTurn(
     ...(policy.canUseSubagents ? { subagents: true } : {}),
     ...(hasSubagentHistory ? { hasSubagentHistory: true } : {}),
     resources,
+    ...(approvedOperationReads ? { approvedOperationReads } : {}),
+    ...(approvedLibraryReads ? { approvedLibraryReads } : {}),
     runtimeContextCheckpoint,
     ...(contextTokensStale ? { contextTokensStale: true } : {}),
     runtimeContentAttachments,

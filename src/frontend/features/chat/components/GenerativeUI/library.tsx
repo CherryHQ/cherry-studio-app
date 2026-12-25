@@ -22,12 +22,10 @@ import {
 } from '@openuidev/react-lang';
 import { use } from 'react';
 
-import {
-  cardLibraryDefinition,
-  formatMeasurement,
-} from '@/frontend/components/Message/interactive';
+import { formatMeasurement } from '@/frontend/components/Message/interactive';
 import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
+import { cardLibraryDefinition } from '@/shared/utils/interactive';
 
 import { CardActions, CardButton } from './cardActions';
 import { charts } from './charts';
@@ -131,7 +129,14 @@ const renderers = {
     const query = useRendererQuery();
     const streaming = useIsStreaming();
     const sources = useDataSources();
-    const { fields } = use(CardActions);
+    const { fields, active } = use(CardActions);
+    // A page can hide a refresh button. Keep the footer for any uncovered query.
+    const refreshes = new Set<string>();
+    for (const control of active ?? []) {
+      if (typeof control !== 'string') refreshes.add(control.query);
+    }
+    const hasDedicatedRefresh =
+      sources && Object.keys(sources.queries).every((id) => refreshes.has(id));
     const busy = streaming || fields.some(({ key }) => sources?.state[key] === undefined);
     const first = props.children?.[0];
     const hasTabs = isElementNode(first) && first.typeName === 'Tabs';
@@ -145,6 +150,15 @@ const renderers = {
           query.errors.length ? (
             <Button variant="secondary" loading={query.isRetrying} onPress={query.retry}>
               {t('common.retry')}
+            </Button>
+          ) : !streaming && query.refresh && !hasDedicatedRefresh ? (
+            <Button
+              variant="secondary"
+              disabled={query.isLoading}
+              loading={query.isLoading}
+              onPress={query.refresh}
+            >
+              {t('chat.interactive.refresh')}
             </Button>
           ) : null
         }
