@@ -13,6 +13,7 @@ import {
 } from '@/backend/services/office';
 
 import type { RuntimeTool } from '../../runtime';
+import { normalizeOutputFilename } from '../file/operation';
 import { toRuntimeInputSchema, toolValidationError } from '../runtimeToolSchema';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 import { createOfficeEditTools } from './edit';
@@ -20,7 +21,6 @@ import {
   createdOfficeFileResult,
   createOfficeTiming,
   mebibytes,
-  normalizeOfficeFilename,
   OFFICE_DELIVERY_VERIFICATION_NOTE,
   officeFailure as invalid,
   prepareOfficeImages,
@@ -83,7 +83,7 @@ export function createOfficeTools(
         }
         const parsed = officeInputSchemas[format].safeParse(input);
         if (!parsed.success) return invalid(toolValidationError(parsed.error));
-        const filename = normalizeOfficeFilename(parsed.data.filename, format);
+        const filename = normalizeOutputFilename(parsed.data.filename, format);
         if (!filename) return invalid(`Use a plain filename ending in .${format}.`);
         // The schema and format are selected together from officeInputSchemas above.
         const request = { ...parsed.data, filename, format } as OfficeRequest;

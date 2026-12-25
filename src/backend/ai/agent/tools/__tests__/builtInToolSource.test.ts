@@ -34,6 +34,8 @@ import {
 
 // Catalog scenarios supply their own permission reader. Native authorization is
 // covered at the DevicePermissions boundary, outside this catalog test.
+jest.mock('@/backend/services/file/pdf', () => ({ canProcessPdf: true }));
+
 jest.mock('@/backend/services/permissions', () => ({
   devicePermissions: { getStatuses: jest.fn(), request: jest.fn() },
 }));
@@ -173,6 +175,8 @@ describe('createSystemCapabilitySource', () => {
       'compare_workbooks',
       'file_history',
       'restore_version',
+      'process_pdf',
+      'read_pdf_page',
       'write_file',
       'mini_app_pack',
       'mini_app_read',
@@ -569,6 +573,8 @@ describe('createSystemCapabilitySource', () => {
       'compare_workbooks',
       'file_history',
       'restore_version',
+      'process_pdf',
+      'read_pdf_page',
       'write_file',
       'mini_app_pack',
       'mini_app_read',
