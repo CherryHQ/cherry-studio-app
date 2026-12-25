@@ -566,6 +566,8 @@
   "chat.builtinTool.file.filename": "Αρχείο",
   "chat.builtinTool.file.generating": "Δημιουργία περιεχομένου αρχείου",
   "chat.builtinTool.file.lines": "Γραμμές",
+  "chat.builtinTool.file.processImage": "Επεξεργασία εικόνας",
+  "chat.builtinTool.file.processMedia": "Εξαγωγή και ένωση ήχου",
   "chat.builtinTool.file.processPdf": "Επεξεργασία PDF",
   "chat.builtinTool.file.processingQueued": "Αναμονή για επεξεργασία αρχείου",
   "chat.builtinTool.file.queryData": "Ερώτημα δεδομένων",

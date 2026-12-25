@@ -570,6 +570,8 @@
   "chat.builtinTool.file.filename": "Файл",
   "chat.builtinTool.file.generating": "Генерация содержимого файла",
   "chat.builtinTool.file.lines": "Линии",
+  "chat.builtinTool.file.processImage": "Обработка изображения",
+  "chat.builtinTool.file.processMedia": "Извлечение и объединение аудио",
   "chat.builtinTool.file.processPdf": "Обработка PDF",
   "chat.builtinTool.file.processingQueued": "Ожидание обработки файла",
   "chat.builtinTool.file.queryData": "Запрос данных",

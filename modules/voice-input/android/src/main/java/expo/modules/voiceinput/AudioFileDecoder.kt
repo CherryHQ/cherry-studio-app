@@ -36,7 +36,16 @@ internal object AudioFileDecoder {
       val startUs = (start * 1_000_000).toLong()
       val endUs = (end * 1_000_000).toLong()
       extractor.selectTrack(track)
-      extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+      // Prime compressed codecs before trimming. Starting AAC at the nearest packet loses
+      // the decoder's initial delayed samples on every nonzero window.
+      val seekUs = if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_RAW) startUs
+        else (startUs - 1_000_000L).coerceAtLeast(0L)
+      if (seekUs > 0) extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+      if (extractor.sampleTime < 0 || seekUs > 0) {
+        // writePcm clips to the track timeline. Applying gapless metadata again drops valid frames.
+        format.setInteger(MediaFormat.KEY_ENCODER_DELAY, 0)
+        format.setInteger(MediaFormat.KEY_ENCODER_PADDING, 0)
+      }
       val directory = File(cache, "VoiceTranscription")
       check(directory.isDirectory || directory.mkdirs())
       if (start == 0.0) directory.listFiles()?.forEach { it.delete() }
@@ -108,7 +117,8 @@ internal object AudioFileDecoder {
                 val input = requireNotNull(decoder.getInputBuffer(index))
                 input.clear()
                 val timestamp = extractor.sampleTime
-                val count = if (timestamp < 0 || timestamp > endUs + 1_000_000) -1 else extractor.readSampleData(input, 0)
+                // Priming packets in MP4 may have negative presentation timestamps.
+                val count = if (extractor.sampleTrackIndex < 0 || timestamp > endUs + 1_000_000) -1 else extractor.readSampleData(input, 0)
                 if (count < 0) {
                   decoder.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                   inputEnded = true

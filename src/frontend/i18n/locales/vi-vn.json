@@ -564,6 +564,8 @@
   "chat.builtinTool.file.filename": "Tập tin",
   "chat.builtinTool.file.generating": "Tạo nội dung tập tin",
   "chat.builtinTool.file.lines": "Dòng",
+  "chat.builtinTool.file.processImage": "Xử lý hình ảnh",
+  "chat.builtinTool.file.processMedia": "Trích xuất và ghép âm thanh",
   "chat.builtinTool.file.processPdf": "Xử lý PDF",
   "chat.builtinTool.file.processingQueued": "Đang chờ xử lý tệp",
   "chat.builtinTool.file.queryData": "Truy vấn dữ liệu",

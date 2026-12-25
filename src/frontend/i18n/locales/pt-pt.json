@@ -568,6 +568,8 @@
   "chat.builtinTool.file.filename": "Ficheiro",
   "chat.builtinTool.file.generating": "Gerar conteúdo de ficheiro",
   "chat.builtinTool.file.lines": "Linhas",
+  "chat.builtinTool.file.processImage": "Processar imagem",
+  "chat.builtinTool.file.processMedia": "Extrair e unir áudio",
   "chat.builtinTool.file.processPdf": "Processar PDF",
   "chat.builtinTool.file.processingQueued": "A aguardar o processamento do ficheiro",
   "chat.builtinTool.file.queryData": "Consultar dados",

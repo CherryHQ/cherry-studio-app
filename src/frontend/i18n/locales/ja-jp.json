@@ -564,6 +564,8 @@
   "chat.builtinTool.file.filename": "ファイル",
   "chat.builtinTool.file.generating": "Generating file content",
   "chat.builtinTool.file.lines": "ライン",
+  "chat.builtinTool.file.processImage": "画像を処理",
+  "chat.builtinTool.file.processMedia": "音声を抽出・結合",
   "chat.builtinTool.file.processPdf": "PDF を処理",
   "chat.builtinTool.file.processingQueued": "ファイルの処理を待機中",
   "chat.builtinTool.file.queryData": "データを照会",

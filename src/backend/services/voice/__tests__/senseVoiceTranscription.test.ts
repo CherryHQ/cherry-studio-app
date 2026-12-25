@@ -45,9 +45,10 @@ function setup(totalSeconds = 65) {
   jest.mocked(openSenseVoiceRecognizer).mockResolvedValue({ recognize, release });
   const controller = new AbortController();
   const onProgress = jest.fn();
-  const run = () =>
+  const run = (subtitles = false) =>
     createSenseVoiceTranscription(model).transcribe('file:///recording.m4a', {
       signal: controller.signal,
+      subtitles,
       onProgress,
     });
   return { decodeAudioChunk, recognize, release, controller, onProgress, run };
@@ -117,4 +118,15 @@ test('old native clients report unsupported rather than falling back to cloud tr
     transcription.transcribe('file:///audio.wav', { signal: new AbortController().signal }),
   ).rejects.toMatchObject({ code: 'unsupported' });
   expect(openSenseVoiceRecognizer).not.toHaveBeenCalled();
+});
+
+test('keeps silent gaps and the true final window boundary in draft captions', async () => {
+  const { recognize, run } = setup(65.25);
+  recognize
+    .mockResolvedValueOnce('First.')
+    .mockResolvedValueOnce('')
+    .mockResolvedValueOnce('Last.');
+  expect((await run(true)).text).toBe(
+    '1\n00:00:00,000 --> 00:00:30,000\nFirst.\n\n2\n00:01:00,000 --> 00:01:05,250\nLast.',
+  );
 });

@@ -83,11 +83,42 @@ function readPcmWave(handle: FileHandle): PcmWave {
   return { sampleRate, dataOffset, dataBytes };
 }
 
+export function pcmHeader(outputBytes: number) {
+  const output = new Uint8Array(WAV_HEADER_BYTES);
+  const wav = view(output);
+  wav.setUint32(0, RIFF);
+  wav.setUint32(4, WAV_HEADER_BYTES + outputBytes - 8, true);
+  wav.setUint32(8, WAVE);
+  wav.setUint32(12, FORMAT);
+  wav.setUint32(16, 16, true);
+  wav.setUint16(20, 1, true);
+  wav.setUint16(22, 1, true);
+  wav.setUint32(24, TARGET_SAMPLE_RATE, true);
+  wav.setUint32(28, TARGET_SAMPLE_RATE * BYTES_PER_SAMPLE, true);
+  wav.setUint16(32, BYTES_PER_SAMPLE, true);
+  wav.setUint16(34, 16, true);
+  wav.setUint32(36, DATA);
+  wav.setUint32(40, outputBytes, true);
+
+  return output;
+}
+
 /** Preserve compatible native WAVs. Only an unsupported rate needs a replacement upload file. */
 export async function normalizeDeepseekAudio(
   file: File,
   signal: AbortSignal,
 ): Promise<Uint8Array | undefined> {
+  return convertWave(file, signal, true);
+}
+
+/** Raw 16 kHz mono samples for joining decoded audio windows without concatenating headers. */
+export async function pcmSamples(file: File, signal: AbortSignal): Promise<Uint8Array> {
+  const converted = await convertWave(file, signal, false);
+  if (!converted) invalidWave();
+  return converted.subarray(WAV_HEADER_BYTES);
+}
+
+async function convertWave(file: File, signal: AbortSignal, preserveCompatible: boolean) {
   signal.throwIfAborted();
   const handle = file.open();
   let sampleRate: number;
@@ -95,7 +126,7 @@ export async function normalizeDeepseekAudio(
   try {
     const wave = readPcmWave(handle);
     sampleRate = wave.sampleRate;
-    if (ASR_SAMPLE_RATES.has(sampleRate)) return undefined;
+    if (preserveCompatible && ASR_SAMPLE_RATES.has(sampleRate)) return undefined;
     handle.offset = wave.dataOffset;
     pcm = await handle.readBytes(wave.dataBytes);
     signal.throwIfAborted();
@@ -110,20 +141,13 @@ export async function normalizeDeepseekAudio(
   const outputSamples = Math.max(1, Math.floor(inputSamples / step));
   const outputBytes = outputSamples * BYTES_PER_SAMPLE;
   const output = new Uint8Array(WAV_HEADER_BYTES + outputBytes);
+  output.set(pcmHeader(outputBytes));
   const wav = view(output);
-  wav.setUint32(0, RIFF);
-  wav.setUint32(4, output.length - 8, true);
-  wav.setUint32(8, WAVE);
-  wav.setUint32(12, FORMAT);
-  wav.setUint32(16, 16, true);
-  wav.setUint16(20, 1, true);
-  wav.setUint16(22, 1, true);
-  wav.setUint32(24, TARGET_SAMPLE_RATE, true);
-  wav.setUint32(28, TARGET_SAMPLE_RATE * BYTES_PER_SAMPLE, true);
-  wav.setUint16(32, BYTES_PER_SAMPLE, true);
-  wav.setUint16(34, 16, true);
-  wav.setUint32(36, DATA);
-  wav.setUint32(40, outputBytes, true);
+
+  if (sampleRate === TARGET_SAMPLE_RATE) {
+    output.set(pcm, WAV_HEADER_BYTES);
+    return output;
+  }
 
   // Average over each output sample's source interval before downsampling to reduce aliasing.
   for (let index = 0; index < outputSamples; index += 1) {

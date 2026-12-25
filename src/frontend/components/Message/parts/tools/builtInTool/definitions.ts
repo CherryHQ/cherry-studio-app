@@ -99,6 +99,8 @@ export const builtInToolIconNames = {
   restore_version: 'fileText',
   process_pdf: 'fileText',
   read_pdf_page: 'fileText',
+  process_image: 'fileText',
+  process_media: 'fileText',
   write_file: 'fileText',
   mini_app_pack: 'code',
   mini_app_read: 'fileText',

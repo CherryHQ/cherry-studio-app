@@ -8,6 +8,12 @@ import { toRuntimeInputSchema } from '../runtimeToolSchema';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const inputSchema = z.strictObject({
+  subtitles: z
+    .boolean()
+    .optional()
+    .describe(
+      'Save draft SRT captions with 30-second recognition windows instead of plain text. Times are approximate.',
+    ),
   file_entry_id: FileEntryIdSchema.optional().describe(
     'Managed audio file id from an attachment or workspace.',
   ),
@@ -49,7 +55,12 @@ export function createTranscribeAudioTool(
       try {
         const { entry, durationSeconds } = await voice.transcribeAudio(
           { fileEntryId, folderId: access.folderId },
-          { signal, key: toolCallId, expectedEngine: engine },
+          {
+            signal,
+            key: toolCallId,
+            expectedEngine: engine,
+            ...(parsed.data.subtitles ? { subtitles: true } : {}),
+          },
         );
         return {
           value: {

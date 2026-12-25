@@ -54,6 +54,24 @@ test('publishes a separate readable document in the selected folder and preserve
   expect(files.delete).not.toHaveBeenCalled();
 });
 
+test('publishes subtitle cues as a separate readable SRT file in the selected folder', async () => {
+  const { files, controller, input, transcribe } = setup();
+  const cues = '1\n00:00:30,000 --> 00:00:45,000\nMeeting notes.';
+  transcribe.mockResolvedValue({ text: cues, durationSeconds: 45 });
+  const options = { signal: controller.signal, subtitles: true };
+  await transcribeAudioFile(files, transcribe, input, options);
+  expect(transcribe).toHaveBeenCalledWith('file:///recording.m4a', options);
+  expect(files.createTextEntry).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: cues + '\n',
+      name: 'meeting.srt',
+      mediaType: 'text/plain',
+      folderId: input.folderId,
+    }),
+    controller.signal,
+  );
+});
+
 test.each([
   [{ mediaType: 'text/plain' }, 'invalid-audio'],
   [{ size: MAX_AUDIO_FILE_BYTES + 1 }, 'file-too-large'],

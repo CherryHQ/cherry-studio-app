@@ -566,6 +566,8 @@
   "chat.builtinTool.file.filename": "Dosya",
   "chat.builtinTool.file.generating": "Dosya içeriği oluşturuluyor",
   "chat.builtinTool.file.lines": "Satırlar",
+  "chat.builtinTool.file.processImage": "Görseli işle",
+  "chat.builtinTool.file.processMedia": "Sesi çıkar ve birleştir",
   "chat.builtinTool.file.processPdf": "PDF işle",
   "chat.builtinTool.file.processingQueued": "Dosyanın işlenmesi bekleniyor",
   "chat.builtinTool.file.queryData": "Verileri sorgula",
