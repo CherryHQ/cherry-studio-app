@@ -2,9 +2,9 @@ import { File, FileMode } from 'expo-file-system';
 import type * as z from 'zod';
 
 import { FileOperationError } from '@/backend/services/file/errors';
+import type { TextSource } from '@/backend/services/file/ranges';
 import { describeManagedTextFailure, ManagedTextError } from '@/backend/services/file/text';
 import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
-import type { ZipSource } from '@/backend/utils/zipReader';
 import {
   BUILT_IN_TOOL_CATALOG,
   type BuiltInToolCapabilityId,
@@ -92,7 +92,7 @@ export async function checkSource(access: FileAccess, source: LocalSource) {
 export async function withBytes<T>(
   access: FileAccess,
   id: string,
-  run: (source: ZipSource, file: LocalSource) => Promise<T>,
+  run: (source: TextSource, file: LocalSource) => Promise<T>,
 ) {
   const file = await localSource(access, id);
   const handle = new File(file.uri).open(FileMode.ReadOnly);
@@ -100,6 +100,10 @@ export async function withBytes<T>(
     const result = await run(
       {
         size: file.size,
+        readAsync(offset, length) {
+          handle.offset = offset;
+          return handle.readBytes(Math.min(length, file.size - offset));
+        },
         read(offset, length) {
           handle.offset = offset;
           return handle.readBytesSync(Math.min(length, file.size - offset));

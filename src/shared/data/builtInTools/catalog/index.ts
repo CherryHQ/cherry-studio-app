@@ -252,6 +252,7 @@ export const BUILT_IN_TOOL_CATALOG = {
   scan_text: spec('auto', { effect: 'read' }),
   read_archive: spec('auto', { effect: 'read' }),
   extract_archive: spec('auto', { promptRoles: ['managedFile'] }),
+  query_data: spec('auto', { effect: 'read' }),
   transcribe_audio: spec('auto', { platforms: ['android', 'ios'] }),
   write_file: spec('auto', { promptRoles: ['managedFile'] }),
   mini_app_pack: spec('auto', { promptRoles: ['managedFile'] }),

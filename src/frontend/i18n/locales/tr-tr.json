@@ -563,6 +563,7 @@
   "chat.builtinTool.file.generating": "Dosya içeriği oluşturuluyor",
   "chat.builtinTool.file.lines": "Satırlar",
   "chat.builtinTool.file.processingQueued": "Dosyanın işlenmesi bekleniyor",
+  "chat.builtinTool.file.queryData": "Verileri sorgula",
   "chat.builtinTool.file.read": "Dosyayı oku",
   "chat.builtinTool.file.readArchive": "Arşivi oku",
   "chat.builtinTool.file.readDone": "Dosya okundu",

@@ -561,6 +561,7 @@
   "chat.builtinTool.file.generating": "正在生成檔案內容",
   "chat.builtinTool.file.lines": "行",
   "chat.builtinTool.file.processingQueued": "等待處理檔案",
+  "chat.builtinTool.file.queryData": "查詢資料",
   "chat.builtinTool.file.read": "讀取檔案",
   "chat.builtinTool.file.readArchive": "讀取壓縮檔",
   "chat.builtinTool.file.readDone": "檔案已讀取",

@@ -561,6 +561,7 @@
   "chat.builtinTool.file.generating": "Tạo nội dung tập tin",
   "chat.builtinTool.file.lines": "Dòng",
   "chat.builtinTool.file.processingQueued": "Đang chờ xử lý tệp",
+  "chat.builtinTool.file.queryData": "Truy vấn dữ liệu",
   "chat.builtinTool.file.read": "Đọc tập tin",
   "chat.builtinTool.file.readArchive": "Đọc tệp nén",
   "chat.builtinTool.file.readDone": "Tệp đã đọc",
