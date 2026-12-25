@@ -17,7 +17,7 @@ export function createConversationSources(input: {
   teamAgent: TeamAgentModule;
   api: ApiClient;
   readMarks?: ConversationReadMarks;
-  onSessionChanged(sessionId: string): void;
+  onSessionChanged(sessionId: string, action: 'rename' | 'remove'): void;
 }) {
   const local = createLocalConversationSource(input);
   const remoteSources = new Map<string, { source: ConversationSource; users: number }>();

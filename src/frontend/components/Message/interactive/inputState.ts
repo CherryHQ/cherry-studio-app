@@ -1,6 +1,7 @@
 import { cacheService, type CacheService } from '@/frontend/data/CacheService';
 import { openCardDraft, trackCardWrite, type CardIdentity } from '@/frontend/data/cardDrafts';
 import { createDebouncedAction } from '@/frontend/utils/scheduling';
+import type { CardTextSnapshots } from '@/shared/contracts/storage';
 import type { Field, FieldValue } from '@/shared/utils/interactive';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
@@ -71,18 +72,22 @@ export function inputState(
   {
     cache = cacheService,
     identity,
+    snapshots,
     revision,
     defaults = {},
   }: {
     cache?: CacheService;
     identity?: CardIdentity;
+    snapshots?: CardTextSnapshots;
     revision?: CardRevision;
     defaults?: Record<string, unknown>;
   } = {},
 ) {
   const id = key({ scope, source: revision?.patch ?? source });
   const cached = cache.get(id);
-  const device = identity ? openCardDraft(identity, source, fields, cache) : undefined;
+  const device = identity
+    ? openCardDraft(identity, source, fields, { cache, snapshots })
+    : undefined;
   const samePart = !identity || !cached?.owner || cached.owner.partId === identity.partId;
   const hot =
     cached && samePart && (!revision || cached.content === source) ? cached.state : undefined;

@@ -23,6 +23,7 @@ import {
   cardScope,
   interruptedSummary,
 } from '@/frontend/components/Message/interactive/text';
+import { useBackendModule } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { sha256HexOfText } from '@/shared/utils/sha256';
@@ -134,6 +135,7 @@ function NativeCard({
   partKey: string;
 }) {
   const history = use(History);
+  const storage = useBackendModule('storage');
   const selection = useMessageSelectionAction();
   const item = useSyncExternalStore(history.subscribe, () =>
     history.read().find((m) => m.id === messageId),
@@ -170,6 +172,7 @@ function NativeCard({
       ...cardMedia(history, messageId),
       confirmed: !!identity,
       identity,
+      snapshots: storage,
       edit:
         identity && selection
           ? (content, title) =>
@@ -215,6 +218,7 @@ function NativeCard({
       messageId,
       sessionId,
       shareAssistantMessage,
+      storage,
     ],
   );
   return (

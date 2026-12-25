@@ -84,7 +84,7 @@ export function summarizeCard(
     const local =
       cached?.state ??
       (!publicOnly && identity
-        ? openCardDraft(identity, content, program.fields, undefined, false).values
+        ? openCardDraft(identity, content, program.fields).values
         : undefined);
     const initialState = acceptedEdits(program.fields, result.stateDeclarations, local);
     const fields = new Map(program.fields.map((f) => [f.label, f]));

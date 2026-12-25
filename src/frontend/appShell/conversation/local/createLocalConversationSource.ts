@@ -1,6 +1,5 @@
 import { v7 as uuidv7 } from 'uuid';
 
-import { removeCardDrafts } from '@/frontend/data/cardDrafts';
 import type { AgentProtocol } from '@/shared/contracts/agent';
 import type {
   AgentSessionEntity,
@@ -36,7 +35,7 @@ export function createLocalConversationSource(input: {
   agent: AgentProtocol;
   api: ApiClient;
   readMarks?: ConversationReadMarks;
-  onSessionChanged?: (sessionId: string) => void;
+  onSessionChanged?: (sessionId: string, action: 'rename' | 'remove') => void;
 }): ConversationSource {
   const ref = { kind: 'local' } as const;
   const scope = uuidv7() as QueryScope;
@@ -220,16 +219,13 @@ export function createLocalConversationSource(input: {
           assertSource,
           onChanged: (id, action) => {
             const meta = sessionMeta.get(id);
-            if (action === 'remove') {
-              sessionMeta.delete(id);
-              removeCardDrafts(id);
-            }
+            if (action === 'remove') sessionMeta.delete(id);
             const scopedAgent =
               meta && (action === 'rename' || !meta.hasChildren)
                 ? refs.issue<AgentRef>('agent', meta.agentId)
                 : undefined;
             publishCatalog('sessions', scopedAgent);
-            input.onSessionChanged?.(id);
+            input.onSessionChanged?.(id, action);
           },
         }),
       previewAgent: (agent) => {

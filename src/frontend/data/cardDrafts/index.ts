@@ -1,6 +1,4 @@
-import { v7 as uuid } from 'uuid';
-
-import { profileScopedName } from '@/shared/data/activeProfile';
+import type { CardTextSnapshots } from '@/shared/contracts/storage';
 import type { CardDraftRecord } from '@/shared/data/cache/cacheSchemas';
 import type { SavedCardRevision } from '@/shared/data/types/cardRevision';
 import type { Field, FieldValue } from '@/shared/utils/interactive';
@@ -34,31 +32,13 @@ export function trackCardWrite(write: PendingWrite) {
   return () => pendingWrites.delete(write);
 }
 
-function protectedStorage() {
-  // Load the native module only for a user-requested private snapshot.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('expo-secure-store') as typeof import('expo-secure-store');
-}
-
-function textKey(id: string, ref: string) {
-  return profileScopedName('card.' + id + '.' + ref);
-}
-
-function forgetText(id: string, ref?: string) {
-  if (!ref) return;
-  try {
-    void protectedStorage()
-      .deleteItemAsync(textKey(id, ref))
-      .catch(() => undefined);
-  } catch {
-    // The index is removed even if the device keychain is unavailable.
-  }
-}
-
-export function removeCardDrafts(
-  sessionId?: string,
-  messageIds?: readonly string[],
-  cache = cacheService,
+export async function removeCardDrafts(
+  snapshots: CardTextSnapshots,
+  {
+    sessionId,
+    messageIds,
+    cache = cacheService,
+  }: { sessionId?: string; messageIds?: readonly string[]; cache?: CacheService } = {},
 ) {
   for (const write of pendingWrites) {
     if (
@@ -79,6 +59,7 @@ export function removeCardDrafts(
   }
   const all = cache.getPersist(drafts);
   const next = { ...all };
+  const removals: Promise<boolean>[] = [];
   let changed = false;
   for (const [id, draft] of Object.entries(next)) {
     if (
@@ -87,12 +68,13 @@ export function removeCardDrafts(
       (messageIds && !messageIds.includes(draft.messageId))
     )
       continue;
-    forgetText(id, draft.privateRef);
+    if (draft.privateRef) removals.push(snapshots.removeCardTextSnapshot(id, draft.privateRef));
     delete next[id];
     changed = true;
   }
   if (changed) cache.setPersist(drafts, next);
-  return !cache.hasPersistFailure(drafts);
+  const removed = await Promise.all(removals);
+  return !cache.hasPersistFailure(drafts) && removed.every(Boolean);
 }
 
 function inheritedValue(field: Field, parent: CardDraftRecord) {
@@ -111,8 +93,11 @@ export function openCardDraft(
   identity: CardIdentity,
   content: string,
   fields: Field[],
-  cache: CacheService = cacheService,
-  readText = true,
+  {
+    cache = cacheService,
+    snapshots,
+    readText = true,
+  }: { cache?: CacheService; snapshots?: CardTextSnapshots; readText?: boolean } = {},
 ) {
   const { sessionId, messageId, revision } = identity;
   const id = draftId(identity);
@@ -140,19 +125,14 @@ export function openCardDraft(
     if (field.accepts(value)) values[field.key] = value;
     else if (value !== undefined) dropped = true;
   }
-  if (readText && saved?.privateRef && text.length) {
-    try {
-      const raw = protectedStorage().getItem(textKey(id, saved.privateRef));
-      if (!raw) throw new Error('Missing protected snapshot');
-      const parsed: unknown = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') throw new Error('Invalid protected snapshot');
+  if (readText && snapshots && saved?.privateRef && text.length) {
+    const snapshot = snapshots.readCardTextSnapshot(id, saved.privateRef);
+    if (snapshot) {
       for (const field of text) {
-        const value = (parsed as Record<string, unknown>)[field.key];
+        const value = snapshot[field.key];
         if (field.accepts(value)) values[field.key] = value;
       }
-    } catch {
-      failed = true;
-    }
+    } else failed = true;
   }
   const optionKeys = Object.fromEntries(
     structured.flatMap((field) => (field.optionKeys ? [[field.key, field.optionKeys]] : [])),
@@ -181,33 +161,36 @@ export function openCardDraft(
       }
       if (Object.keys(optionKeys).length) next.optionKeys = optionKeys;
       if (mode === 'text') {
-        const snapshot = Object.fromEntries(
-          text.flatMap((field) =>
-            field.accepts(state[field.key]) ? [[field.key, state[field.key]]] : [],
-          ),
-        );
+        const snapshot: Record<string, string> = {};
+        for (const field of text) {
+          const value = state[field.key];
+          if (typeof value === 'string' && field.accepts(value)) snapshot[field.key] = value;
+        }
         ref = undefined;
         if (Object.keys(snapshot).length) {
-          try {
-            const secure = protectedStorage();
-            ref = uuid();
-            secure.setItem(textKey(id, ref), JSON.stringify(snapshot), {
-              keychainAccessible: secure.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-            });
-          } catch {
-            return false;
-          }
+          const savedRef = snapshots?.saveCardTextSnapshot(id, snapshot);
+          if (!savedRef) return false;
+          ref = savedRef;
         }
       }
       if (ref) next.privateRef = ref;
     }
-    const all = { ...cache.getPersist(drafts) };
+    const previous = cache.getPersist(drafts);
+    const all = { ...previous };
     // An empty snapshot on a revision is intentional. Reset must not inherit again.
     if (revision || next.memoryOnly || next.privateRef || Object.keys(next.values).length)
       all[id] = next;
     else delete all[id];
     cache.setPersist(drafts, all);
-    if (prior?.privateRef !== next.privateRef) forgetText(id, prior?.privateRef);
+    // The cache updates memory before writing to disk. Keep the old snapshot reachable
+    // if the replacement reference could not be persisted.
+    if (mode === 'text' && cache.hasPersistFailure(drafts)) {
+      cache.setPersist(drafts, previous);
+      if (next.privateRef) void snapshots?.removeCardTextSnapshot(id, next.privateRef);
+      return false;
+    }
+    if (prior?.privateRef && prior.privateRef !== next.privateRef)
+      void snapshots?.removeCardTextSnapshot(id, prior.privateRef);
     return !cache.hasPersistFailure(drafts);
   }
   return {
@@ -227,6 +210,7 @@ export function captureCardRevision(
   sessionId: string,
   messageId: string,
   revision: SavedCardRevision,
+  snapshots: CardTextSnapshots,
   cache = cacheService,
 ) {
   const { partId, blockKey } = revision.patch;
@@ -241,6 +225,10 @@ export function captureCardRevision(
     require('@/shared/utils/interactive') as typeof import('@/shared/utils/interactive');
   const definition = validation.readValidatedStatic(revision.content);
   if (!definition) return;
-  const draft = openCardDraft(identity, revision.content, definition.program.fields, cache, false);
+  const draft = openCardDraft(identity, revision.content, definition.program.fields, {
+    cache,
+    snapshots,
+    readText: false,
+  });
   if (draft.initialize) draft.write(draft.values);
 }

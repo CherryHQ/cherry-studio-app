@@ -625,7 +625,7 @@ export function createAppBootstrapRuntime(
         }
         if (getStorageBoot().resetCaches) {
           cache.resetForRestore();
-          removeCardDrafts(undefined, undefined, frontendCache);
+          await removeCardDrafts(backend.storage, { cache: frontendCache });
           frontendCache.resetForRestore();
           resetFilePreviewsForRestore();
           resetFileTextCacheForRestore();

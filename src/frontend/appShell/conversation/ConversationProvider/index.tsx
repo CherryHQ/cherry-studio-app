@@ -3,6 +3,7 @@ import { createContext, type PropsWithChildren, use, useEffect, useRef, useState
 
 import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
+import { removeCardDrafts } from '@/frontend/data/cardDrafts';
 
 import { subscribeCatalogDirectoryChanges } from '../conversationCatalogCache';
 import { createConversationSources } from '../createConversationSources';
@@ -15,6 +16,7 @@ const ConversationContext = createContext<ReturnType<typeof createConversationSo
 /** Owns the catalog sources the sidebar, Agent picker and remote chat retain. */
 export function ConversationProvider({ children }: PropsWithChildren) {
   const agent = useBackendModule('agent');
+  const storage = useBackendModule('storage');
   const remoteAgent = useBackendModule('remoteAgent');
   const teamAgent = useBackendModule('teamAgent');
   const account = useBackendModule('account');
@@ -38,7 +40,8 @@ export function ConversationProvider({ children }: PropsWithChildren) {
           };
         },
       },
-      onSessionChanged: (sessionId) => {
+      onSessionChanged: (sessionId, action) => {
+        if (action === 'remove') void removeCardDrafts(storage, { sessionId });
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentSessions.all() });
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentSessions.detail(sessionId) });
       },

@@ -46,7 +46,7 @@ function validatedProgram(
   streaming: boolean,
   scope?: string,
   revision?: CardRevision,
-  identity?: CardHost['identity'],
+  host?: CardHost,
 ) {
   if (streaming) {
     const parsed = readProgram(source, true);
@@ -61,7 +61,8 @@ function validatedProgram(
   const inputs =
     scope && (revision || Object.keys(stateDeclarations).length)
       ? inputState(scope, source, parsed.fields, {
-          identity,
+          identity: host?.identity,
+          snapshots: host?.snapshots,
           revision,
           defaults: stateDeclarations,
         })
@@ -91,7 +92,7 @@ function applyEdit(
             false,
             scope,
             { patch: source, inherited: {} },
-            identity,
+            host,
           ),
           waitingForBase: false,
         }
@@ -105,7 +106,7 @@ function applyEdit(
         false,
         scope,
         { patch: source, inherited: {} },
-        identity,
+        host,
       ),
       waitingForBase: false,
     };
@@ -117,7 +118,7 @@ function applyEdit(
   if (!merged) return failed;
   const inherited = Object.fromEntries(merged.inherit.map((key) => [key, base?.state[key]]));
   return {
-    program: validatedProgram(merged.content, false, scope, { patch: source, inherited }, identity),
+    program: validatedProgram(merged.content, false, scope, { patch: source, inherited }, host),
     waitingForBase: false,
   };
 }
@@ -142,7 +143,7 @@ function nextFrame(
   previous?: Frame,
 ): Frame {
   const append = previous?.streaming && source.startsWith(previous.source);
-  const standalone = validatedProgram(source, streaming, scope, undefined, host?.identity);
+  const standalone = validatedProgram(source, streaming, scope, undefined, host);
   const edit =
     !standalone && !streaming && host?.confirmed !== false ? applyEdit(source, scope, host) : null;
   const program = standalone ?? edit?.program ?? null;

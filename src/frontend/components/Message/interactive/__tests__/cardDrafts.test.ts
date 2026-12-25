@@ -1,11 +1,10 @@
-import * as SecureStore from 'expo-secure-store';
-
 import { CacheService, createInMemoryKvStorage } from '@/frontend/data/CacheService';
 import {
   captureCardRevision,
   removeCardDrafts,
   type CardIdentity,
 } from '@/frontend/data/cardDrafts';
+import type { CardTextSnapshots } from '@/shared/contracts/storage';
 import type { SavedCardRevision } from '@/shared/data/types/cardRevision';
 import { cardExamples } from '@/shared/data/types/generativeUI';
 import { mergeCard, readValidatedStatic, revisionForBlock } from '@/shared/utils/interactive';
@@ -13,12 +12,17 @@ import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { inputState } from '../inputState';
 
-jest.mock('expo-secure-store', () => ({
-  getItem: jest.fn(),
-  setItem: jest.fn(),
-  deleteItemAsync: jest.fn(async () => undefined),
-  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1,
-}));
+const snapshots: jest.Mocked<CardTextSnapshots> = {
+  readCardTextSnapshot: jest.fn(),
+  saveCardTextSnapshot: jest.fn(),
+  removeCardTextSnapshot: jest.fn(),
+};
+
+beforeEach(() => {
+  snapshots.readCardTextSnapshot.mockReset().mockReturnValue(null);
+  snapshots.saveCardTextSnapshot.mockReset().mockReturnValue('saved');
+  snapshots.removeCardTextSnapshot.mockReset().mockResolvedValue(true);
+});
 
 const original: CardIdentity = {
   sessionId: 'trip',
@@ -45,11 +49,12 @@ function open(cache: CacheService, source: string, identity = original, slot = '
   return inputState(slot, source, definition.program.fields, {
     cache,
     identity,
+    snapshots,
     defaults: definition.result.stateDeclarations,
   });
 }
 
-test('two offscreen edits capture compatible inputs once, reset only the selected version', () => {
+test('two offscreen edits capture compatible inputs once, reset only the selected version', async () => {
   const storage = createInMemoryKvStorage();
   const cache = new CacheService(storage);
   const source = cardExamples.budget;
@@ -57,9 +62,9 @@ test('two offscreen edits capture compatible inputs once, reset only the selecte
   first.save({ $days: 5 });
   first.flush();
   const second = edit('one', source, 'cost = 100 * $days');
-  captureCardRevision('trip', 'two', second, cache);
+  captureCardRevision('trip', 'two', second, snapshots, cache);
   const third = edit('two', second.content, 'cost = (100 + 40) * $days');
-  captureCardRevision('trip', 'three', third, cache);
+  captureCardRevision('trip', 'three', third, snapshots, cache);
   first.save({ $days: 9 });
   first.flush();
   const cold = new CacheService(storage);
@@ -76,7 +81,7 @@ test('two offscreen edits capture compatible inputs once, reset only the selecte
       .initialState,
   ).toEqual({ $days: 5 });
   expect(open(reopened, source).initialState).toEqual({ $days: 9 });
-  removeCardDrafts('trip', ['one'], reopened);
+  await removeCardDrafts(snapshots, { sessionId: 'trip', messageIds: ['one'], cache: reopened });
   expect(open(new CacheService(storage), source).initialState).toEqual({});
 });
 
@@ -150,12 +155,12 @@ budget = BudgetRows("USD",$rows)`;
   expect(open(cache, source).initialState).toEqual({});
 });
 
-test('deleting a session cancels its pending slider write', () => {
+test('deleting a session cancels its pending slider write', async () => {
   const storage = createInMemoryKvStorage();
   const cache = new CacheService(storage);
   const draft = open(cache, cardExamples.budget);
   draft.save({ $days: 6 });
-  removeCardDrafts('trip', undefined, cache);
+  await removeCardDrafts(snapshots, { sessionId: 'trip', cache });
   draft.flush();
   expect(open(cache, cardExamples.budget).initialState).toEqual({});
   expect(storage.getString('chat.card_drafts_v1')).toBeUndefined();
@@ -167,15 +172,41 @@ test('a text snapshot requires an explicit action and leaves only a reference in
   const source = 'root = Card("Notes",[TextField("Note",$note)])\n$note = ""';
   const draft = open(cache, source);
   draft.save({ $note: 'private note' });
-  expect(SecureStore.setItem).not.toHaveBeenCalled();
+  expect(snapshots.saveCardTextSnapshot).not.toHaveBeenCalled();
   expect(draft.change('text')).toBe(true);
-  const [key, payload, options] = jest.mocked(SecureStore.setItem).mock.calls[0];
-  expect(options?.keychainAccessible).toBe(SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY);
+  const [id, text] = snapshots.saveCardTextSnapshot.mock.calls[0];
+  expect(text).toEqual({ $note: 'private note' });
   expect(storage.getString('chat.card_drafts_v1')).not.toContain('private note');
-  jest.mocked(SecureStore.getItem).mockReturnValueOnce(payload);
+  snapshots.readCardTextSnapshot.mockReturnValueOnce(text);
   const restored = open(new CacheService(storage), source);
+  expect(snapshots.readCardTextSnapshot).toHaveBeenCalledWith(id, 'saved');
   expect(restored.initialState).toEqual({ $note: 'private note' });
   restored.change('reset');
-  expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(key);
+  expect(snapshots.removeCardTextSnapshot).toHaveBeenCalledWith(id, 'saved');
+  expect(storage.getString('chat.card_drafts_v1')).toBeUndefined();
+});
+
+test('a failed replacement leaves the previous snapshot available until cleanup', async () => {
+  const storage = createInMemoryKvStorage();
+  const cache = new CacheService(storage);
+  const source = 'root = Card("Notes",[TextField("Note",$note)])\n$note = ""';
+  const draft = open(cache, source);
+  draft.save({ $note: 'first' });
+  expect(draft.change('text')).toBe(true);
+  draft.save({ $note: 'replacement' });
+  snapshots.saveCardTextSnapshot.mockReturnValueOnce(null);
+  expect(draft.change('text')).toBe(false);
+  expect(snapshots.removeCardTextSnapshot).not.toHaveBeenCalled();
+  snapshots.saveCardTextSnapshot.mockReturnValueOnce('new-ref');
+  jest.spyOn(storage, 'set').mockImplementationOnce(() => {
+    throw new Error('storage full');
+  });
+  expect(draft.change('text')).toBe(false);
+  expect(snapshots.removeCardTextSnapshot).toHaveBeenCalledWith(expect.any(String), 'new-ref');
+  snapshots.readCardTextSnapshot.mockReturnValueOnce({ $note: 'first' });
+  expect(open(new CacheService(storage), source).initialState).toEqual({ $note: 'first' });
+  expect(snapshots.readCardTextSnapshot).toHaveBeenCalledWith(expect.any(String), 'saved');
+  snapshots.removeCardTextSnapshot.mockResolvedValueOnce(false);
+  expect(await removeCardDrafts(snapshots, { cache })).toBe(false);
   expect(storage.getString('chat.card_drafts_v1')).toBeUndefined();
 });

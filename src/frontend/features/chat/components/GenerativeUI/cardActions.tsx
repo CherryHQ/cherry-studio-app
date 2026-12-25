@@ -23,6 +23,7 @@ import {
 import type { CardSource } from '@/frontend/components/Message/interactive';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useI18n } from '@/frontend/i18n';
+import type { CardTextSnapshots } from '@/shared/contracts/storage';
 import type { PhotoMarker } from '@/shared/data/types/generativeUI';
 import { canShareValues, type Field } from '@/shared/utils/interactive';
 
@@ -40,6 +41,7 @@ function plainLabel(value: string) {
 export type CardHost = {
   confirmed?: boolean;
   identity?: import('@/frontend/data/cardDrafts').CardIdentity;
+  snapshots?: CardTextSnapshots;
   edit?: (source: string, title: string) => void;
   photo?: (index: number, caption: string, marks: PhotoMarker[]) => ReactNode;
   source?: (id: string, note: string) => ReactNode;

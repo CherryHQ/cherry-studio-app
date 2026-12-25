@@ -158,7 +158,7 @@ export function LocalStorageSection({
     try {
       await queryClient.cancelQueries({ queryKey: LOCAL_STORAGE_BREAKDOWN_KEY });
       const result = await storage.clearTempCache();
-      const cleared = !hasDrafts || removeCardDrafts();
+      const cleared = !hasDrafts || (await removeCardDrafts(storage));
       await queryClient.invalidateQueries({ queryKey: LOCAL_STORAGE_BREAKDOWN_KEY });
       const size = formatBytes(result.reclaimedBytes);
       const skippedBusy = result.skippedBusyEntries > 0;

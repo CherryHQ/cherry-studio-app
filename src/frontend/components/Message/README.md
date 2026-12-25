@@ -17,7 +17,8 @@ history, message rows and parts, viewport following, and scroll restoration.
   the active profile. Each draft belongs to a session, message, part and block, and is
   checked against the definition digest. A new version inherits compatible fields once.
   Reset clears only that version. Text stays in memory unless the user explicitly saves
-  an encrypted snapshot on this device.
+  an encrypted snapshot on this device. `Backend.storage` owns the profile-scoped key and
+  the protected text. The persisted UI cache holds only its reference alongside structured inputs.
 - `Message/interactive/text` projects the same card for folded previews, copy, quote and
   export. Previews, copy and quote can reflect local choices. Continuing an edit quotes
   the validated program. Sharing and export use the confirmed defaults. These projections
