@@ -3,7 +3,7 @@ import { Linking, Platform } from 'react-native';
 
 import { UuRemoteError, type UuRemoteTarget } from '@/shared/contracts/uuRemote';
 
-import { createUuRemoteModule } from '../createUuRemoteModule';
+import { createUuRemoteModule } from '..';
 import type { UuRemotePending, UuRemoteStorage } from '../uuRemoteStorage';
 
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));

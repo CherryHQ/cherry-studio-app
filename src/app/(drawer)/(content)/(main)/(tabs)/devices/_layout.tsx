@@ -1,12 +1,12 @@
 import { useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
+import { DesktopPairingProvider } from '@/frontend/appShell/devicePairing';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
   withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
-import { DesktopPairingProvider } from '@/frontend/features/settings/DeviceConnectionsScreen';
 
 export default function DevicesStackLayout() {
   const appearance = useStackAppearance();

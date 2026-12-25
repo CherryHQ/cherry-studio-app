@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 
-import { application } from '@/backend/core/application/Application';
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { application } from '@/backend/core/application';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { userProviderTable } from '@/backend/data/db/schemas/userProvider';
 import * as seeding from '@/backend/data/db/seeding';
 import { createServiceTestDatabase } from '@/backend/data/serviceTestDatabase';

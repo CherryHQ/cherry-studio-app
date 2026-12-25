@@ -5,7 +5,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import type { NavigationShellLayoutState } from '@/frontend/appShell/navigationShell/state';
 
-import { MoreScreen } from '../MoreScreen';
+import { MoreScreen } from '..';
 
 const mockPush = jest.fn();
 const mockUsePinDragGesture = jest.fn();

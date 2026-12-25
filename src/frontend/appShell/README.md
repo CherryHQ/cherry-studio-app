@@ -1,7 +1,7 @@
 # App Shell
 
-This directory owns frontend infrastructure that applies across the application rather than one
-page.
+This directory owns frontend infrastructure shared across the application. Run `pnpm architecture`
+to see all current module names. The notes below explain selected ownership decisions.
 
 - `account/` owns the Accounts Portal sign-in page, its `/login` route and the gate that returns an
   enterprise profile with a rejected session to sign-in.

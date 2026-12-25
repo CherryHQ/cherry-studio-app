@@ -12,6 +12,18 @@ suffix.
 
 ## Ownership
 
+Each service has one directory entry. Use the root for its primary workflow and a named
+sub-entry for an independently consumed capability. A registry belongs to the capability that
+dispatches it. In particular:
+
+- `webSearch/providers/registry` binds every provider ID to a driver, including local fetch and
+  the Jina mirror strategy. Protocol modules stay in the web search package.
+- `jobs/definitions` describes payloads. `jobs/registry` binds each declared type to one
+  handler. `jobs/runtime` schedules and recovers persisted work.
+- `modelSetup` coordinates initial model selection using `models` and `providers`.
+- `file` exposes the managed file workflow. Storage, readers, text extraction, metadata,
+  attachments, imports, preview and editing each own separate operations.
+
 - `diagnostics` owns metadata-only bundle inspection, archive creation, system saving and upload.
   It receives request snapshots through a constructor interface; process logging persists only
   warning/error summaries. See [Diagnostics](diagnostics/README.md).
@@ -24,10 +36,10 @@ suffix.
 - `file` owns the Expo managed-file storage adapter, the validated `fileContent` port over it,
   native local-file hashing (`fileHash`), and file maintenance orchestration. File-entry and
   reference persistence remain in `src/backend/data/services`.
-- [`notification`](./notification) pulls published mobile announcements and account events.
+- [`notifications`](./notifications) pulls published mobile announcements and account events.
   `CloudRuntime` owns the signed session and current entitlements. The notification runtime
   coalesces foreground requests and drops results from superseded accounts or audiences.
-  [NotificationRecordService](../data/services/NotificationRecordService.ts) stores each feed,
+  [NotificationRecordService](../data/services/notificationRecord) stores each feed,
   its local read receipts and the account cursor in the profile's backend cache.
 - `jobs` owns durable job orchestration. `JobHandlerRegistry` is the composition assembly service:
   it imports domain handlers and their dependencies, then exposes one frozen registry to the
@@ -66,7 +78,7 @@ suffix.
   exists only while data collection is consented under the current privacy policy, so revoking
   consent destroys it along with anything queued. It keeps the desktop-aligned client identity in
   `app.user.id`, which a desktop pairing replaces. Local usage facts stay in
-  `src/backend/data/services/AiUsageRecordService`, which forwards each newly committed invocation
+  `src/backend/data/services/aiUsageRecord`, which forwards each newly committed invocation
   here; this module owns no persistence of its own.
 - `jsSandbox` adapts the native `modules/js-sandbox` runtime: run ids, concurrency slots,
   cancellation through the caller's `AbortSignal`, and outcome validation. `run` serves bounded

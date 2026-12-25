@@ -13,7 +13,7 @@ import type {
 } from '@cherrystudio/ai-core/provider';
 import { coreExtensions } from '@cherrystudio/ai-core/provider';
 
-import { extensions } from '../provider/extensions';
+import { extensions } from '../provider/registry/definitions';
 
 const allExtensions = [...coreExtensions, ...extensions] as const;
 

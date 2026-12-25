@@ -1,12 +1,12 @@
 import { BUILT_IN_SKILLS, type BuiltInSkillName } from '@cherrystudio/mobile-skills';
 
-import type { BuiltInSkillOffer } from '@/backend/services/skill';
+import type { BuiltInSkillOffer } from '@/backend/services/skills';
 import type { AgentInputPart } from '@/shared/contracts/agent';
-import { OFFICE_AUTHORING_TOOL_NAMES } from '@/shared/data/types/builtInToolNames';
+import { OFFICE_AUTHORING_TOOL_NAMES } from '@/shared/data/builtInTools/names';
 
 import type { RuntimeTool } from '../runtime';
-import { MINI_APP_PACK_TOOL_NAME } from '../tools/miniAppPackTool';
-import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
+import { WRITE_FILE_TOOL_NAME } from '../tools/file/write';
+import { MINI_APP_PACK_TOOL_NAME } from '../tools/miniApp/pack';
 
 type BuiltInRuntimeTool = RuntimeTool & {
   readonly ref: Extract<RuntimeTool['ref'], { source: 'builtin' }>;

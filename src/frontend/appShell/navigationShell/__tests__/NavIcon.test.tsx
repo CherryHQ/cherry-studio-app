@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { NAV_DESTINATION_IDS, type StaticNavTabId } from '../manifest';
 import { NavIcon } from '../NavIcon';
-import { NAV_DESTINATION_IDS, type StaticNavTabId } from '../navRouteManifest';
 
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({}),

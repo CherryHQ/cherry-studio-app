@@ -1,7 +1,7 @@
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { SearchPanel } from '../search-panel';
+import { SearchPanel } from '..';
 
 jest.mock('@cherrystudio/app-icons/icons/x', () => () => null);
 jest.mock('@legendapp/list/react-native', () => ({ LegendList: 'LegendList' }));

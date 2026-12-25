@@ -5,13 +5,9 @@ import {
   type DirectEndpoint,
 } from '@cherrystudio/remote-protocol';
 
-type RecordEntry = { identity: string; endpoints: DirectEndpoint[]; expiresAt: number };
-export type DiscoveryEvent =
-  | { type: 'network' }
-  | { type: 'unavailable' }
-  | { type: 'remove'; id: string }
-  | { type: 'service'; id: string; txt: Record<string, string>; hosts: string[]; port: number };
+import type { DiscoveryEvent } from '../../../../modules/remote-discovery';
 
+type RecordEntry = { identity: string; endpoints: DirectEndpoint[]; expiresAt: number };
 /** Addresses are disposable hints. None of these maps contain authorization or durable state. */
 export class DesktopEndpointResolver {
   discoveryAvailable = true;

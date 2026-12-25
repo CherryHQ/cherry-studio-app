@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { useBackendModule } from '@/frontend/data/BackendProvider';
+import { useBackendModule } from '@/frontend/data';
 
 export function useBackupState() {
   const backup = useBackendModule('backup');

@@ -1,4 +1,4 @@
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import type { DbService } from '@/backend/data/db/DbService';
 import { agentSessionTable, agentTable } from '@/backend/data/db/schemas';
 import { userModelTable, type UserModelRow } from '@/backend/data/db/schemas/userModel';
@@ -11,9 +11,9 @@ import {
 } from '@/shared/data/types/model';
 import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 
-import type { PreferenceService } from '../../PreferenceService';
-import { ModelService } from '../ModelService';
-import { providerRegistryService } from '../ProviderRegistryService';
+import type { PreferenceService } from '../../preference';
+import { ModelService } from '../model';
+import { providerRegistryService } from '../providerRegistry';
 import { insertManyWithOrderKey } from '../utils/orderKey';
 
 jest.mock('../utils/orderKey', () => ({

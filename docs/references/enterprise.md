@@ -417,7 +417,7 @@ unresolved authorization references and are disabled until the user authorizes t
 ## Code Placement
 
 Enterprise implementation lives in `src/backend/services/enterprise`. Only bootstrap and
-`serviceRegistry.ts` import it (Oxlint `enterpriseIsolation`). Shared rules live with their owners:
+`serviceRegistry/index.ts` import it (Oxlint `enterpriseIsolation`). Shared rules live with their owners:
 the column in the core schemas, the rule table in `src/shared/data/managedPolicy.ts`, its enforcement
 in data services, and its UI application in `src/frontend/components/Policy`.
 `CODEOWNERS` names the enterprise implementation and the installation profile bootstrap.

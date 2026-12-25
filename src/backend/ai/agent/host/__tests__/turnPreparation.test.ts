@@ -1,7 +1,7 @@
-import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import { callableCloudModels } from '@/backend/services/cloud/__tests__/_cloudFixtures';
-import { parseAnydocDocument } from '@/backend/services/file/anydocParser';
+import { parseAnydocDocument } from '@/backend/services/file/readers/document/anydocParser';
 import type {
   AgentMessageView,
   AgentSessionView,
@@ -32,8 +32,8 @@ import type {
   StoredRuntimeTurnContext,
   StoredSkillActivation,
 } from '../../sessionStore/AgentSessionStore';
-import type { SystemCapabilitySource } from '../../tools/builtInToolSource';
-import { createReadFileTool } from '../../tools/readFileTool';
+import { createReadFileTool } from '../../tools/file/read';
+import type { SystemCapabilitySource } from '../../tools/source';
 import { WorkspaceFileAccess } from '../../tools/workspaceFileAccess';
 import type { AgentDefinition } from '../agentDefinitions';
 import type { AgentImageGenerationPlan } from '../agentImageGeneration';
@@ -92,7 +92,7 @@ const ACTIVE_CONFIGURATION: RuntimeConversationConfiguration = {
   tools: [],
 };
 
-jest.mock('@/backend/services/file/anydocParser', () => ({
+jest.mock('@/backend/services/file/readers/document/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));
@@ -1090,6 +1090,27 @@ describe('turn preparation', () => {
 
     // The Agent runs in auto mode, but a consent-bearing ask must survive it.
     expect(plan.tools.map((tool) => tool.approval)).toEqual(['ask', 'deny', 'auto']);
+  });
+
+  test('tool availability is independent of the spelling or language of a request', async () => {
+    const harness = createHarness();
+    const catalog = [
+      { ...tool('browser_open', 'ask'), deferred: false, autoApprovalEligible: false },
+      { ...tool('browser_use', 'auto'), deferred: true },
+      { ...tool('browser_capture', 'deny'), deferred: true },
+      tool('read_file', 'auto'),
+    ];
+    harness.getSystemTools.mockResolvedValue(catalog);
+    for (const text of ['请帮我浏览这个页面', 'Explain browser_open', 'Read a document']) {
+      const plan = await prepareTurn(
+        harness.dependencies,
+        { ...textInput(), parts: [{ type: 'text', text }] },
+        new AbortController().signal,
+      );
+      expect(plan.tools).toEqual(
+        expect.arrayContaining([...catalog.slice(0, 3), { ...catalog[3], deferred: true }]),
+      );
+    }
   });
 
   test('withholds ask_user_question only under the auto approval mode', async () => {

@@ -2,11 +2,8 @@ import { isHttpUrl } from '@cherrystudio/universal/utils/url';
 import * as z from 'zod';
 
 const searchQueryDescription =
-  'Self-contained web search query. MUST NOT use pronouns ("it", "their") or context-dependent ' +
-  'references; expand the topic from earlier messages when the user asks a follow-up. ' +
-  'Examples: ✓ "Anthropic Claude 4.5 release date", ✗ "when did it ship".';
-
-const queriesDescription = 'Use instead of query for up to five independent searches in parallel.';
+  'Self-contained query. Resolve pronouns and follow-up references to explicit names.';
+const queriesDescription = 'Instead of query, batch independent searches.';
 
 const searchQuery = z
   .string()
@@ -109,7 +106,5 @@ export const webFetchInputSchema = z.object({
     .array(z.string().trim().min(1).refine(isHttpUrl, 'must be an absolute http(s) URL'))
     .min(1)
     .max(20, 'Fetch at most 20 URLs per call')
-    .describe(
-      'Absolute http(s) web page URLs to fetch and summarize. Use web_search first when you do not know the URL.',
-    ),
+    .describe('Absolute HTTP(S) page URLs. Use web_search for unknown URLs.'),
 });

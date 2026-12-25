@@ -7,7 +7,7 @@ import type { AccountModule, AccountState } from '@/shared/contracts/account';
 import type { PreferenceSchema } from '@/shared/data/preference';
 import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
 
-import { OnboardingScreen } from '../OnboardingScreen';
+import { OnboardingScreen } from '..';
 import { createPreferenceClient } from '../setup/__tests__/_onboardingTestUtils';
 
 let mockFocused = true;

@@ -104,7 +104,7 @@ export { CardStack } from './card-stack';
 export type { CardStackProps } from './card-stack';
 export { Badge } from './chip/badge';
 export type { BadgeProps, BadgeIconProps, BadgeStatusProps } from './chip/badge';
-export { Catalog } from './catalog/catalog';
+export { Catalog } from './catalog';
 export type { CatalogLibraryProps, CatalogLibraryItemProps } from './catalog/library';
 export type {
   CatalogBrowseProps,
@@ -112,7 +112,7 @@ export type {
   CatalogListProps,
   CatalogMarkProps,
   CatalogPreviewProps,
-} from './catalog/catalog';
+} from './catalog';
 export { Chip } from './chip';
 export type { ChipLabelProps, ChipSelectableProps } from './chip';
 export {
@@ -171,13 +171,13 @@ export type {
   SpotlightCutoutRect,
   SpotlightOverlayProps,
 } from './feature-guide';
-export { FileBrowserRow } from './file-browser-row';
+export { ArchiveList, FileBrowserRow, FileCollection, FileTree } from './file-browser';
 export type {
   FileBrowserRowProps,
   FileChoiceProps,
   FileCollectionEntryProps,
   FileListProps,
-} from './file-browser-row';
+} from './file-browser';
 export { DisclosureChevron, DisclosureContent } from './disclosure';
 export type { DisclosureContentProps } from './disclosure';
 export {
@@ -203,8 +203,8 @@ export type {
 export { ActionList } from './menu/action-list';
 export { IdentityChoice } from './picker/identity-choice';
 export type { IdentityChoiceProps } from './picker/identity-choice';
-export { IndexRail } from './index-rail/index-rail';
-export type { IndexRailProps } from './index-rail/index-rail';
+export { IndexRail } from './index-rail';
+export type { IndexRailProps } from './index-rail';
 export { IconPickerBottomSheet } from './icon-picker-bottom-sheet';
 export type {
   IconPickerBottomSheetProps,
@@ -298,14 +298,14 @@ export type {
 } from './message-part';
 export { MorphSlot } from './morph-slot';
 export type { MorphSlotProps } from './morph-slot';
-export { Picker } from './picker/picker';
+export { Picker } from './picker';
 export type {
   PickerChoiceProps,
   PickerGroupProps,
   PickerOptionProps,
   PickerResultProps,
   PickerSearchProps,
-} from './picker/picker';
+} from './picker';
 export { useOverlayPickerSheet } from './picker/use-overlay-picker-sheet';
 export type { OverlayPickerSheetProps } from './picker/use-overlay-picker-sheet';
 export { useSearchablePickerSheet } from './picker/use-searchable-picker-sheet';
@@ -381,8 +381,8 @@ export type {
 } from './section';
 export { ShimmerText } from './shimmer-text';
 export type { ShimmerTextProps } from './shimmer-text';
-export { ShortcutGrid } from './shortcut-grid/shortcut-grid';
-export type { ShortcutGridProps, ShortcutTileProps } from './shortcut-grid/shortcut-grid';
+export { ShortcutGrid } from './shortcut-grid';
+export type { ShortcutGridProps, ShortcutTileProps } from './shortcut-grid';
 export { Skeleton } from './skeleton';
 export type { SkeletonAnimation, SkeletonAnimationContextValue, SkeletonProps } from './skeleton';
 export { SlideToConfirm } from './slide-to-confirm';
@@ -480,8 +480,8 @@ export { GenerationFrame } from './loading/generation-frame';
 export type { GenerationFrameProps } from './loading/generation-frame';
 export { AttachmentImage } from './image-viewport/attachment-image';
 export type { AttachmentImageProps } from './image-viewport/attachment-image';
-export { MediaBoard } from './media-board/media-board';
-export type { MediaBoardCard, MediaBoardNode, MediaBoardProps } from './media-board/media-board';
+export { MediaBoard } from './media-board';
+export type { MediaBoardCard, MediaBoardNode, MediaBoardProps } from './media-board';
 export { BrandAvatar } from './avatar/brand-avatar';
 export type { BrandAvatarProps, BrandTileProps } from './avatar/brand-avatar';
 export { IdentityAvatar } from './avatar/identity-avatar';
@@ -536,21 +536,19 @@ export type {
 } from './navigation-dock/types';
 export { InteractionCard } from './interaction-card';
 export { TextChange } from './interaction-card/text-change';
-export { EffortPicker } from './effort-picker/effort-picker';
-export type { EffortPickerProps } from './effort-picker/effort-picker';
+export { EffortPicker } from './effort-picker';
+export type { EffortPickerProps } from './effort-picker';
 export { Glyph } from './typography/glyph';
 export type { GlyphProps } from './typography/glyph';
 export { RecordingControl } from './composer/components/recording-control';
 export { useRecordingLevel } from './composer/hooks/use-recording-level';
 export { AttachmentTray } from './composer/components/attachment-tray';
 export { InputQueue } from './composer/components/input-queue';
-export { FileTree } from './file-browser-row/file-tree';
-export { FileCollection } from './file-browser-row/file-collection';
-export { TurnDirectory } from './turn-directory/turn-directory';
-export type { TurnDirectoryProps } from './turn-directory/turn-directory';
+export { TurnDirectory } from './turn-directory';
+export type { TurnDirectoryProps } from './turn-directory';
 export { useTurnDirectory } from './turn-directory/use-turn-directory';
-export { DockedPanel } from './docked-panel/docked-panel';
-export type { DockedPanelProps } from './docked-panel/docked-panel';
+export { DockedPanel } from './docked-panel';
+export type { DockedPanelProps } from './docked-panel';
 export { useDockedPanel } from './docked-panel/use-docked-panel';
 export type { PanelDock } from './docked-panel/panel-geometry';
 export { AnswerCarousel } from './answer-carousel';
@@ -562,8 +560,8 @@ export type {
   ExpandAnswerRequest,
   AnswerFrame,
 } from './answer-carousel';
-export { Transcript } from './transcript/transcript';
-export { TranscriptList } from './transcript-list/transcript-list';
+export { Transcript } from './transcript';
+export { TranscriptList } from './transcript-list';
 export type {
   TranscriptItem,
   TranscriptListHandle,
@@ -584,9 +582,9 @@ export type { PageControlsProps } from './page-controls';
 export { TranscriptSelection } from './transcript-list/selection';
 export type { TranscriptSelectionControls } from './transcript-list/drag-selection';
 export { ExportPreview } from './export-preview';
-export { SelectionActions } from './selection-actions/selection-actions';
-export type { SelectionActionsProps } from './selection-actions/selection-actions';
-export { ImageSelectionGrid } from './selection-actions/image-selection-grid';
+export { SelectionActions } from './selection-actions';
+export type { SelectionActionsProps } from './selection-actions';
+export { ImageSelectionGrid } from './image-selection-grid';
 export { Gallery } from './gallery';
 export type {
   GalleryCardProps,
@@ -600,27 +598,27 @@ export { useParameterToolbar } from './parameters/use-parameter-toolbar';
 export { RatioPicker } from './parameters/ratio-picker';
 export { ParameterSheet } from './parameters/sheet';
 export { SurfaceStatusBar } from './surface-status-bar';
-export { MediaWorkspace } from './media-workspace/media-workspace';
+export { MediaWorkspace } from './media-workspace';
 export { MediaToolbar } from './media-workspace/toolbar';
 export { MediaDetails } from './media-workspace/details';
-export { PlaybackBar } from './playback-bar/playback-bar';
-export { FirstUse } from './first-use/first-use';
-export type { FirstUseProps } from './first-use/first-use';
-export { Verification } from './verification/verification';
-export { Offer } from './offer/offer';
+export { PlaybackBar } from './playback-bar';
+export { FirstUse } from './first-use';
+export type { FirstUseProps } from './first-use';
+export { Verification } from './verification';
+export { Offer } from './offer';
 export { Order } from './offer/order';
 export { Usage } from './offer/usage';
-export { Analytics } from './analytics/analytics';
-export { SearchPanel } from './search-panel/search-panel';
+export { Analytics } from './analytics';
+export { SearchPanel } from './search-panel';
 export { IdentityList } from './catalog/identity-list';
-export { Profile } from './profile/profile';
+export { Profile } from './profile';
 export { LongText } from './input/long-text';
 export { IndexedPicker } from './picker/indexed-picker';
 export { ActionEditor } from './message-row/action-editor';
 export type { ActionEditorItem, ActionEditorProps } from './message-row/action-editor';
-export { FormPage } from './form-page/form-page';
+export { FormPage } from './form-page';
 export { SheetContent } from './bottom-sheet/sheet-content';
-export { WebSurface } from './web-surface/web-surface';
+export { WebSurface } from './web-surface';
 export {
   FloatingWebBanner,
   FloatingWebChrome,
@@ -630,8 +628,8 @@ export { ImagePages } from './image-viewport/image-pages';
 export type { ImagePage } from './image-viewport/image-pages';
 export { Citation } from './message-part/components/citation';
 export type { CitationProps } from './message-part/components/citation';
-export { InlineMention } from './typography/inline-mention';
-export type { MentionIcon } from './typography/inline-mention';
+export { InlineMention } from './inline-mention';
+export type { MentionIcon } from './inline-mention';
 export { TranscriptMarker } from './message-part/components/transcript-marker';
 export type { TranscriptMarkerProps } from './message-part/components/transcript-marker';
 export { TaskCard } from './message-part/components/task-card';
@@ -640,11 +638,10 @@ export type {
   TaskAvatarDockItem,
   TaskAvatarDockProps,
 } from './message-part/components/task-avatar-dock';
-export { DocumentReader } from './document-reader/document-reader';
-export type { DocumentReaderProps } from './document-reader/document-reader';
+export { DocumentReader } from './document-reader';
+export type { DocumentReaderProps } from './document-reader';
 export { ComposerNotice } from './composer/components/composer-notice';
-export { SessionHistory } from './session-history/session-history';
-export { ArchiveList } from './file-browser-row/archive-list';
+export { SessionHistory } from './session-history';
 export { AvatarTrigger } from './avatar/avatar-trigger';
 export type { AvatarTriggerProps } from './avatar/avatar-trigger';
 export { DisclosurePanel } from './disclosure/disclosure-panel';

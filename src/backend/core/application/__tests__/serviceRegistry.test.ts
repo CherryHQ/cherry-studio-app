@@ -252,10 +252,12 @@ describe('service registry', () => {
       'SshRuntime',
       'ScreenAwakeRuntime',
       'RemoteAgentRuntime',
+      'BrowserRuntime',
     ]);
   });
 
   test('declares the background policy of long-running and native-surface owners', () => {
+    expect(getAppStatePolicy(services.BrowserRuntime)).toBe('foreground-only');
     expect(getAppStatePolicy(services.ScreenAwakeRuntime)).toBe('foreground-only');
     expect(getAppStatePolicy(services.TraceStorageService)).toBe('continue');
     expect(getAppStatePolicy(services.JobRuntime)).toBe('continue');

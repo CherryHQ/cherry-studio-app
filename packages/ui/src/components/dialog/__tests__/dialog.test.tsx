@@ -1,10 +1,10 @@
 import { BackHandler, Platform, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Dialog } from '..';
 import { Button } from '../../button';
 import { Portal } from '../../portal';
 import { OverlayNavigationProvider } from '../../portal/overlay-navigation';
-import { Dialog } from '../dialog';
 
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => true,

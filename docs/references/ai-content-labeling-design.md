@@ -79,7 +79,7 @@ credentials after content changes. Preserving an AIGC declaration during managed
 that a C2PA credential remains valid or that a content watermark survives. Record those mechanisms
 separately in output evidence instead of counting them as AIGC metadata coverage.
 
-Implementation owners are `file/aiContentMetadata.ts`, `file/imageMetadata.ts`,
+Implementation owners are [`file/metadata/index.ts`](../../src/backend/services/file/metadata/index.ts), [`file/metadata/imageMetadata.ts`](../../src/backend/services/file/metadata/imageMetadata.ts),
 `shared/utils/aiContentText.ts`, and `office/officeMetadata.ts`. AI operations are explicit in
 Agent and painting producers. Managed-file normalization inspects source metadata before encoding,
 without backfilling records or rewriting historical blobs. XMP, legacy PNG AIGC text, and EXIF
@@ -328,13 +328,13 @@ coverage without becoming a reason to disable existing features.
 ## Related Owners
 
 - [File Model](./data/file-model.md)
-- [File storage and draft rewriting](../../src/backend/services/file/fileStorage.ts)
-- [Source inheritance and upload snapshots](../../src/backend/services/file/fileContent.ts)
+- [File storage and draft rewriting](../../src/backend/services/file/storage/index.ts)
+- [Source inheritance and upload snapshots](../../src/backend/services/file/index.ts)
 - [Workspace file writes](../../src/backend/ai/agent/tools/workspaceFileAccess.ts)
-- [Exact text editing and result snippets](../../src/backend/ai/agent/tools/editFileTool.ts)
+- [Exact text editing and result snippets](../../src/backend/ai/agent/tools/file/edit/index.ts)
 - [Agent image generation](../../src/backend/ai/agent/host/agentImageGeneration.ts)
 - [Image generation tool](../../src/backend/ai/agent/tools/painting/generateImage.ts)
-- [Painting jobs](../../src/backend/services/paintings/tasks/paintingGenerateJobHandler.ts)
+- [Painting jobs](../../src/backend/services/paintings/tasks/generate/index.ts)
 - [Office service](../../src/backend/services/office/README.md)
 - [Document export](../../src/backend/services/documentExport/README.md)
 - [File export and brand composition](../../src/frontend/appShell/fileExport/README.md)

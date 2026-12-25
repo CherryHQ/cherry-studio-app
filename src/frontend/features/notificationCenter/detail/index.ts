@@ -1,1 +1,0 @@
-export { NotificationDetailScreen } from './NotificationDetailScreen';

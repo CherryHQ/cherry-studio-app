@@ -3,14 +3,14 @@ import type { RemoteAuthorization } from '@cherrystudio/remote-protocol';
 import { loggerService } from '@logger';
 import { AppState } from 'react-native';
 
-import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
+import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
 import { HttpError } from '@/backend/services/http';
 import { DataApiErrorFactory, ErrorCode } from '@/shared/data/api/errors';
 import type { DesktopConnectionFailure } from '@/shared/data/api/schemas/desktopConnections';
 
+import type { DiscoveryEvent } from '../../../../../modules/remote-discovery';
 import { DesktopConnectionManager } from '../DesktopConnectionManager';
 import { DesktopConnectionRuntime } from '../DesktopConnectionRuntime';
-import type { DiscoveryEvent } from '../DesktopEndpointResolver';
 import {
   DesktopSession,
   DesktopUnreachableError,

@@ -32,7 +32,8 @@ edge-anchored blur. `Surface` keeps native clipping and fallback radii aligned a
 `supportsLiquidGlass()` checks both system and effect API availability.
 `isLiquidGlassAvailable()` exposes the system check alone. `useGlassCapabilities()` combines those
 hardware/OS checks with `useLiveReducedTransparency()` (the live iOS Reduce Transparency preference;
-`false` on platforms without that OS API) and exposes `canUseGlassMaterial`.
+`false` on platforms without that OS API) and exposes `canUseGlassMaterial`. Android GPU
+support also qualifies for that flag. Only native iOS glass needs an opaque ancestor on mount.
 
 `EdgeScrim` fades from `color` toward `transparentColor` in the specified direction. It defaults to
 a top-to-bottom background fade. Pass `colors` for explicit stops, with optional `locations`.
@@ -775,7 +776,7 @@ composed content. Callers do not need an Expo UI `Host`. The visually compact `x
 8-point hit slop by default so its effective touch target remains usable.
 
 `TactilePressable` adds Button's press scale and spring recovery to a custom surface. It keeps
-the [product caller](../../src/frontend/components/FileEntryPreview/FileEntryImage.tsx) responsible
+the [product caller](../../src/frontend/components/FileEntryPreview/FileEntryImage/index.tsx) responsible
 for the action, accessibility and content. Inside CherryUI, the outer React Native `Pressable`
 owns `hitSlop`. Keep placement, `active:`,
 and `disabled:` classes on `className`. Put row direction, child alignment, gaps, and the surface
@@ -1370,8 +1371,9 @@ row and moving the caller-composed toolbar below the full-width field during edi
 state is caller-owned; an optional action-sized `compactAccessory` previews an attachment without
 activating editing. The `field` stays mounted, and `Composer.Input` automatically adapts its
 native layout and action inset to the editor frame, including through app-specific field wrappers.
-`Composer.Editor` accepts `restingTrailingActionCount` (default 1) to reserve the field space for
-visible action-sized slots at the end of the resting toolbar. The toolbar children stay mounted
+`Composer.Editor` reserves one resting slot by default and two when Stop sits beside Send.
+Set `restingTrailingActionCount` to override the total for a custom toolbar, such as a painting
+workspace with an extra action. The toolbar children stay mounted
 while editing changes. The existing leading `compactAccessory` remains independent.
 `Composer.EditorSecondary` reveals secondary toolbar tools, and
 `Composer.EditorAccessories` places translated collapse controls beside caller-owned attachments.
@@ -1395,12 +1397,18 @@ the one thing in the row that can be arbitrarily wide, so it is also the one thi
 shrinks before the toolbar does. Its `icon` is held out of that on purpose, so a long model name
 squeezes the text and not the logo.
 
-State reaches the parts through context, so `<Composer.Send />` takes nothing. That context is split
-in two — the state half changes on every keystroke, the actions half only when the caller's handlers
-do — so a tool that merely acts keeps its identity while the user types. Sendability defaults to
-"there is text"; pass `canSend` when it depends on something the composer cannot see, such as an
-attachment the caller holds, an image model that has to be picked first, or a mode that needs no
-prompt at all.
+`Composer.Send` uses the root's `streaming` and `onStop` to show Stop in the primary slot.
+Set `stopPlacement="beside-send"` on the root to keep Send visible during a stream, even
+when `canSend` is false. Without a stop handler the primary action remains Send.
+The optional `stopTestID` on `Composer.Send` follows Stop between positions. The primary button
+retains `testID` when `stopTestID` is omitted. `renderPrimary` can wrap or replace that slot
+for voice input while the separate Stop remains accessible.
+
+The field subscribes to the draft and its edit callback. Only the buttons subscribe to labels,
+sendability and send/stop callbacks. The editor only tracks whether Stop takes an extra
+slot, unless the toolbar supplies an explicit slot count.
+Sendability defaults to nonempty trimmed text. Pass `canSend` for additional requirements
+such as an attachment, a selected image model or a mode with an optional prompt.
 
 Only platform-divergent material and text metrics use `.ios` / `.android` files. Layout, state, and
 collapse behavior stay shared. `Composer.Input` forwards every paste to `onPaste`; the caller decides
@@ -1846,6 +1854,10 @@ interactive fields and `reading` for uninterrupted prose. `Section.Facts` and
 `Badge` (`truncate`) offers a short annotation and a truncating row treatment. Use
 `BrandAvatar.Logo` for app artwork or `BrandAvatar.Signature` with version details. `Picker.AudioOptions` keeps preview playback
 independent from selection, including separate disabled states and accessibility labels.
+
+`WebSurface.Activity` opens a live task without stealing focus. `WebSurface.Stage` keeps the same
+page mounted, blocking user input until manual control is granted. The host owns navigation,
+permission and lifecycle. The blue activity outline is passive and stops on handover.
 
 `WebSurface.Renderer` measures a hidden document. `WebSurface.Fragment` fits a supplied HTML
 fragment into a short strip and takes the host's content security policy.

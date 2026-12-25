@@ -109,8 +109,10 @@ with `pnpm check:plan --contracts-only`.
   and bundle mappings. Both local test selection and ordinary PRs also compare the migrated
   database with Drizzle after migration or table definition changes. Run the affected upgrade
   and restore tests for database behavior.
-- [Organization checks](../../scripts/checkCodeOrganization.ts) keep path aliases and the
-  universal package inventory aligned. Oxlint checks module imports, table types and lazy loads.
+- [Organization checks](../../scripts/checks/organization/index.ts) keep path aliases and the
+  universal package inventory aligned. They also check module entries and static value cycles.
+  `pnpm architecture` lists owners and validates registries. Oxlint checks component names,
+  module imports, table types and lazy loads.
 
 Reserve full local runs for explicit requests. Native fixtures require separate execution as
 described [below](#remote-coverage-and-local-exceptions).

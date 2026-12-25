@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ProviderSetupStatus } from '@/shared/contracts';
+import type { ProviderSetupStatus } from '@/shared/contracts/providers';
 import type { Provider } from '@/shared/data/types/provider';
 
 import { useProviderSetup } from '../useProviderSetup';

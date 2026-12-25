@@ -2,8 +2,8 @@ import { type ReactNode, useLayoutEffect } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Toast, useToast } from '..';
 import { Portal } from '../../portal';
-import { ToastProvider, useToast } from '../toast';
 
 jest.mock('../../button', () => ({
   Button: (props: object) => jest.requireActual('react').createElement('Action', props),
@@ -44,9 +44,9 @@ describe('Toast', () => {
     act(() => {
       tree = create(
         <Portal.Provider>
-          <ToastProvider>
+          <Toast.Provider>
             <Probe />
-          </ToastProvider>
+          </Toast.Provider>
         </Portal.Provider>,
       );
     });
@@ -82,9 +82,9 @@ describe('Toast', () => {
     act(() => {
       tree = create(
         <Portal.Provider>
-          <ToastProvider>
+          <Toast.Provider>
             <Probe />
-          </ToastProvider>
+          </Toast.Provider>
         </Portal.Provider>,
       );
     });

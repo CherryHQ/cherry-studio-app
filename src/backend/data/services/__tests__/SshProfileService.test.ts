@@ -4,11 +4,7 @@ import { createMMKV } from 'react-native-mmkv';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 
-import {
-  parseSshProfileBackup,
-  SshProfileService,
-  type SshProfileStorage,
-} from '../SshProfileService';
+import { parseSshProfileBackup, SshProfileService, type SshProfileStorage } from '../sshProfile';
 
 jest.mock('expo-crypto', () => ({ randomUUID: mockRandomUUID }));
 jest.mock('react-native-mmkv', () => ({ createMMKV: jest.fn() }));

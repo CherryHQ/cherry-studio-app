@@ -11,7 +11,7 @@ const mockNative = {
 };
 const mockHashLocalFile = jest.fn();
 jest.mock('../../../../../modules/diagnostics', () => ({ getNativeDiagnostics: () => mockNative }));
-jest.mock('@/backend/services/file/fileHash', () => ({
+jest.mock('@/backend/services/file/hash', () => ({
   hashLocalFile: (...args: unknown[]) => mockHashLocalFile(...args),
 }));
 jest.mock('expo-crypto', () => ({

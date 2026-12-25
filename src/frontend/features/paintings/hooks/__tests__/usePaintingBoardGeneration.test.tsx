@@ -4,7 +4,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { PaintingInputSubmission } from '@/frontend/components/PaintingInput';
 import { BackendProvider } from '@/frontend/data';
-import type { Backend, PaintingGenerationInput, PaintingGenerationStart } from '@/shared/contracts';
+import type { Backend } from '@/shared/contracts';
+import type {
+  PaintingGenerationInput,
+  PaintingGenerationStart,
+} from '@/shared/contracts/paintings';
 import type { Painting } from '@/shared/data/types/painting';
 
 import { retryablePaintingInput, usePaintingBoardGeneration } from '../usePaintingBoardGeneration';

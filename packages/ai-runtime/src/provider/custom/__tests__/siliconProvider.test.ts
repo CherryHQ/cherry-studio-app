@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { createSiliconProvider } from '../silicon';
 import { SiliconImageModel } from '../silicon/SiliconImageModel';
-import { createSiliconProvider } from '../silicon/siliconProvider';
 
 describe('createSiliconProvider', () => {
   it('uses OpenAI-compatible chat + embedding and bespoke SiliconImageModel for image', () => {

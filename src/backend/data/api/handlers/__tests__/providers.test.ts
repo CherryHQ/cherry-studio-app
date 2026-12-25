@@ -1,4 +1,4 @@
-import type { ProviderService } from '@/backend/data/services/ProviderService';
+import type { ProviderService } from '@/backend/data/services/provider';
 
 import { createProviderHandlers } from '../providers';
 

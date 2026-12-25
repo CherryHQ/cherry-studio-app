@@ -4,7 +4,7 @@ import {
 } from '@/shared/data/types/desktopDispatchTool';
 import { type CreateSkillInput, CreateSkillInputSchema } from '@/shared/data/types/skill';
 
-import type { PendingToolApproval } from './ToolApprovalContent';
+import type { PendingToolApproval } from './types';
 
 export type LocalApprovalPresentation =
   | { kind: 'desktopDispatch'; input: DesktopDispatchApprovalInput }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createOllamaTransport } from '../ollama/ollamaTransport';
+import { createOllamaTransport } from '../ollama/transport';
 
 /**
  * Covers the Ollama single-shot `/api/generate` request — the base model/prompt

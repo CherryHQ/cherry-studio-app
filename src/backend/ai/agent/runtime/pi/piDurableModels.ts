@@ -14,18 +14,18 @@ import { createModels, createProvider } from '@earendil-works/pi-ai/models';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import type { CompactionPolicy } from '@earendil-works/pi-durable';
 
+import {
+  mapReasoningEffortToAutoPreference,
+  type AutoModelTurnRequirements,
+  type AutoModelAttempt,
+  type AutoModelTurnPlan,
+} from '@/backend/ai/agent/autoModel';
 import { defaultAppHeaders } from '@/backend/utils/defaultAppHeaders';
 import {
   CLOUD_AUTO_MODEL_ID,
   CLOUD_PROVIDER_ID,
   type CloudAccount,
 } from '@/shared/contracts/cloud';
-import {
-  mapReasoningEffortToAutoPreference,
-  type AutoModelTurnRequirements,
-  type AutoModelAttempt,
-  type AutoModelTurnPlan,
-} from '@/shared/contracts/cloudAutoRouter';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 
 import type { TraceSpan } from '../../../observability';

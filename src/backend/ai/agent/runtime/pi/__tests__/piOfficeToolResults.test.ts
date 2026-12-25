@@ -4,15 +4,15 @@ import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
 import type { CodemodeJsonSchema } from '@earendil-works/pi-codemode';
 import { renderToolSignature } from '@earendil-works/pi-codemode/declarations';
 
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
 import { FileEntryIdSchema, FileEntrySchema, type FileEntry } from '@/shared/data/types/file';
 
 import { runOfficeJob } from '../../../../../services/office/__tests__/_officeJob';
 import { managedFileResolver } from '../../../resources/managedFileResolver';
-import { createFileLibraryTools } from '../../../tools/fileLibraryTools';
-import type { OfficeFiles } from '../../../tools/officeToolResources';
-import { createOfficeTools } from '../../../tools/officeTools';
+import { createFileLibraryTools } from '../../../tools/file/library';
+import { createOfficeTools } from '../../../tools/office';
+import type { OfficeFiles } from '../../../tools/office/resources';
 import { WorkspaceFileAccess } from '../../../tools/workspaceFileAccess';
 import type { RuntimeJsonValue } from '../../types';
 

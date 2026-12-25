@@ -1,5 +1,5 @@
 import type { DbService } from '@/backend/data/db/DbService';
-import { PreferenceService } from '@/backend/data/PreferenceService';
+import { PreferenceService } from '@/backend/data/preference';
 import { SPEECH_PLAYBACK_RATE_PREFERENCE, type SpeechPlaybackRate } from '@/shared/contracts/voice';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import { ENTERPRISE_DEFAULT_MODEL_KEYS, PreferenceDefaults } from '@/shared/data/preference';

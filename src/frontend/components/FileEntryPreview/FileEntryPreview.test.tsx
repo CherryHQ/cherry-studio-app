@@ -2,7 +2,7 @@ import { act, create } from 'react-test-renderer';
 
 import { FileEntrySchema } from '@/shared/data/types/file';
 
-import { FileEntryAttachment, FileEntryPreview, LoadedFileEntryPreview } from './FileEntryPreview';
+import { FileEntryAttachment, FileEntryPreview, LoadedFileEntryPreview } from '.';
 
 const mockFileAttachmentPreview = jest.fn((_props: Record<string, unknown>) => null);
 const mockFilePreview = jest.fn((_props: Record<string, unknown>) => null);

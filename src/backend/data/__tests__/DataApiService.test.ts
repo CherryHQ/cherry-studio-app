@@ -1,11 +1,11 @@
-import type { ModelService } from '@/backend/data/services/ModelService';
+import type { ModelService } from '@/backend/data/services/model';
 import { ErrorCode } from '@/shared/data/api/errors';
 import type { ApiImplementation, HttpMethod } from '@/shared/data/api/types';
 
-import { createLazyDataApiRoutes, type DataApiDependencies } from '../api/handlers/apiHandlers';
+import { DataApiService } from '../api';
 import { createModelHandlers } from '../api/handlers/models';
+import { createLazyDataApiRoutes, type DataApiDependencies } from '../api/registry';
 import { publishDataApiChanges } from '../dataApiChanges';
-import { DataApiService } from '../DataApiService';
 
 function createService(handlers: Record<string, object>) {
   const prefixes = [...new Set(Object.keys(handlers).map((path) => path.split('/')[1]!))];

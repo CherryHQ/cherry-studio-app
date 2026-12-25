@@ -4,7 +4,7 @@ import { AccessibilityInfo, AppState, type AppStateStatus, StyleSheet, Text } fr
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
-import { ShimmerText } from '../shimmer-text';
+import { ShimmerText } from '..';
 
 const mockCancelAnimation = jest.fn();
 const mockWithRepeat = jest.fn(

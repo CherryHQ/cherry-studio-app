@@ -1,4 +1,4 @@
-import type { UserContentImageStorage } from '@/backend/services/file/userContentImageStorage';
+import type { UserContentImageStorage } from '@/backend/services/file/storage/userImages';
 
 import { replaceUserAvatar, resolveUserAvatarUri } from '../userAvatarStorage';
 

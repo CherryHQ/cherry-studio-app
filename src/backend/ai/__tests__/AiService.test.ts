@@ -3,9 +3,9 @@ import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry
 
 import { AiService, type AiServiceDependencies } from '@/backend/ai/AiService';
 import { materializeRemoteModels } from '@/backend/data/services/materializeRemoteModels';
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { createModelsModule } from '@/backend/services/models/createModelsModule';
+import { createModelsModule } from '@/backend/services/models';
 import { createUniqueModelId, type Model, type UniqueModelId } from '@/shared/data/types/model';
 import type { AuthConfig, Provider } from '@/shared/data/types/provider';
 

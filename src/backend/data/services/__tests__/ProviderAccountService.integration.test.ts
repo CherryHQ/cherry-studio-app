@@ -7,7 +7,7 @@ import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { userProviderTable } from '@/backend/data/db/schemas';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 
-import { ProviderAccountService } from '../ProviderAccountService';
+import { ProviderAccountService } from '../providerAccount';
 import { createTestDb, type TestDb } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));

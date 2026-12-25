@@ -11,7 +11,7 @@ import {
   readFileTextCache,
   resetFileTextCacheForRestore,
   writeFileTextCache,
-} from '../fileTextCache';
+} from '../textExtraction/cache';
 
 const mockFiles = new Map<string, { content: string; size: number; time: number }>();
 const mockDirectories = new Set<string>();

@@ -3,7 +3,7 @@ import { File, Paths } from 'expo-file-system';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { DbService } from '@/backend/data/db/DbService';
 import { FileDownloadError } from '@/backend/services/download';
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import { BackupError, type BackupState } from '@/shared/contracts/backup';
 
 import { packBackup, unpackBackup } from '../backupArchive';
@@ -30,7 +30,7 @@ jest.mock('@/backend/data/db/backupDatabase', () => ({
   normalizeBackupDatabase: async () => {},
   withBackupDatabase: async () => {},
 }));
-jest.mock('@/backend/services/file/fileHash', () => ({ hashLocalFile: jest.fn() }));
+jest.mock('@/backend/services/file/hash', () => ({ hashLocalFile: jest.fn() }));
 jest.mock('../backupArchive', () => ({
   ...jest.requireActual<typeof import('../backupArchive')>('../backupArchive'),
   packBackup: jest.fn(),

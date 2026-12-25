@@ -30,18 +30,18 @@ import { fetch as expoFetch } from 'expo/fetch';
 
 import { createDevMockFetch } from '@/backend/ai/provider/devMockProviderFetch';
 import { resolveProviderConnection } from '@/backend/ai/provider/providerConnection';
-import { application } from '@/backend/core/application/Application';
-import type { ResolvedModelLimitSources } from '@/backend/data/services/ModelService';
+import { application } from '@/backend/core/application';
+import type { ResolvedModelLimitSources } from '@/backend/data/services/model';
 import {
   projectRuntimeReasoning,
   providerRegistryService,
-} from '@/backend/data/services/ProviderRegistryService';
+} from '@/backend/data/services/providerRegistry';
+import { fileContent } from '@/backend/services/file';
+import { createDeepseekConnection } from '@/backend/services/providers/deepseekConnection';
 import {
   DeepseekDocumentUnavailableError,
   uploadDeepseekDocument,
-} from '@/backend/services/file/deepseekFiles';
-import { fileContent } from '@/backend/services/file/fileContent';
-import { createDeepseekConnection } from '@/backend/services/providers/deepseekConnection';
+} from '@/backend/services/providers/deepseekFiles';
 import { modelService } from '@/backend/services/providers/modelData';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
 import { providerService } from '@/backend/services/providers/providerData';

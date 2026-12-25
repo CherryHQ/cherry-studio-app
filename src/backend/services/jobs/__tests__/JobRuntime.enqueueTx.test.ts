@@ -1,7 +1,7 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
-import { uninstallTestHost } from '@/backend/core/application/testHost';
+import { uninstallTestHost } from '@/backend/core/testHost';
 import { jobTable } from '@/backend/data/db/schemas/job';
 
 import type { JobHandle } from '../types';

@@ -4,10 +4,10 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { ImageEditor } from '..';
 import { MAX_ANNOTATIONS } from '../annotations';
 import { FULL_IMAGE_CROP } from '../crop-geometry';
 import { ImageAnnotateCanvas } from '../image-annotate-canvas';
-import { ImageEditor } from '../image-editor';
 import type { ImageEditorLabels, ImageEditorTab } from '../image-editor.types';
 
 type PanEvent = {
@@ -98,7 +98,7 @@ jest.mock('../../menu', () => ({
   ActionMenu: ({ children }: { children: ReactNode }) => children,
 }));
 let mockPreviewReady = true;
-jest.mock('../image-crop-preview/image-crop-preview', () => {
+jest.mock('../image-crop-preview', () => {
   const React = jest.requireActual('react');
   return {
     ImageCropPreview: ({ onReadyChange }: { onReadyChange?: (ready: boolean) => void }) => {

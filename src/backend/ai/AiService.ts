@@ -20,21 +20,21 @@ import {
 } from '@cherrystudio/provider-registry';
 import { fetch as expoFetch } from 'expo/fetch';
 
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { BaseService, Injectable, Phase, ServicePhase } from '@/backend/core/lifecycle';
 import {
   aiUsageRecordService,
   type AiUsageCaptureContext,
   type AiUsageRecordService,
-} from '@/backend/data/services/AiUsageRecordService';
-import type { ModelService } from '@/backend/data/services/ModelService';
+} from '@/backend/data/services/aiUsageRecord';
+import type { ModelService } from '@/backend/data/services/model';
+import type { ProviderService } from '@/backend/data/services/provider';
 import {
   providerRegistryService,
   type ProviderRegistryService,
-} from '@/backend/data/services/ProviderRegistryService';
-import type { ProviderService } from '@/backend/data/services/ProviderService';
-import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/svgDownloadFormat';
-import { decodeManagedUtf8 } from '@/backend/services/file/utf8Text';
+} from '@/backend/data/services/providerRegistry';
+import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/formats/svg';
+import { decodeManagedUtf8 } from '@/backend/services/file/text';
 import { modelService } from '@/backend/services/providers/modelData';
 import { providerService } from '@/backend/services/providers/providerData';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';

@@ -7,9 +7,9 @@ import {
   projectDiagnosticLog,
   projectDiagnosticTrace,
 } from '@/backend/services/diagnostics/diagnosticMetadata';
-import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveLease } from '@/backend/services/keepAlive';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
-import type { AgentSkillWorkflow } from '@/backend/services/skill';
+import type { AgentSkillWorkflow } from '@/backend/services/skills';
 import {
   AgentEventSchema,
   AgentProtocolError,
@@ -53,7 +53,7 @@ import {
   createSqliteStoreHarness,
   type SqliteStoreHarness,
 } from '../../sessionStore/__tests__/_sqliteStoreHarness';
-import { createAskUserQuestionTool } from '../../tools/askUserQuestionTool';
+import { createAskUserQuestionTool } from '../../tools/askUserQuestion';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import { DurableAgentHost } from '../DurableAgentHost';
 import type { MobileAgentHostPorts } from '../MobileAgentHost';
@@ -10083,7 +10083,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const search = state.raw.prepare(
       `SELECT message.id, message.searchable_text FROM agent_session_message AS message
        JOIN agent_session_message_fts ON message.fts_rowid = agent_session_message_fts.rowid
-       WHERE agent_session_message_fts MATCH ?`,
+       WHERE agent_session_message_fts.searchable_text LIKE ?`,
     );
     const activity = state.raw.prepare('SELECT last_activity_at FROM agent_session WHERE id = ?');
     const reservedActivity = activity.get(sessionId);
@@ -10110,7 +10110,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         ],
       });
       await settle();
-      expect(search.all('recoverable')).toEqual([]);
+      expect(search.all('%recoverable%')).toEqual([]);
       expect(state.steps).not.toContain('persisted');
     } finally {
       await state.host.close();
@@ -10147,7 +10147,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await expect(
         restarted.readToolOutput({ sessionId, messageId, toolCallId, partId: storedTool.id }),
       ).resolves.toEqual({ output });
-      expect(search.all('recoverable')).toEqual([{ id: messageId, searchable_text: text }]);
+      expect(search.all('%recoverable%')).toEqual([{ id: messageId, searchable_text: text }]);
       expect(activity.get(sessionId)).toEqual(reservedActivity);
       expect(state.steps.filter((step) => step === 'persisted')).toHaveLength(1);
     } finally {

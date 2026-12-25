@@ -6,7 +6,7 @@ placement. The virtualized list and message rendering live in `@/frontend/compon
 
 ## Public Interface
 
-- `ChatWorkspace` is exported from `index.ts` for Agent Session screens. It receives the shared
+- `ChatWorkspace` is exported from `index.tsx` for Agent Session screens. It receives the shared
   Conversation snapshot, the reconciled message rows and a history window; each source reconciles
   live rows with history before handing them over. Local chat supplies the exported
   `AssistantMessageUsage` through its `renderUsage` slot; remote chat supplies

@@ -5,11 +5,7 @@ import {
   type PluginAuthorizationDefinition,
   type PluginDefinition,
 } from '../pluginDefinition';
-import {
-  createPluginRegistry,
-  getPluginDefinition,
-  resolveBuiltInPluginGuides,
-} from '../pluginRegistry';
+import { createPluginRegistry, getPluginDefinition, resolveBuiltInPluginGuides } from '../registry';
 
 function credentialMethod(id = 'future_credentials_v2'): PluginAuthorizationDefinition {
   return {
@@ -61,7 +57,7 @@ it('validates bundled definitions only when first needed', () => {
     );
     const parse = jest.spyOn(PluginIdSchema, 'parse');
     try {
-      const registry = jest.requireActual<typeof import('../pluginRegistry')>('../pluginRegistry');
+      const registry = jest.requireActual<typeof import('../registry')>('../registry');
       expect(parse).not.toHaveBeenCalled();
       expect(
         registry.resolveBuiltInPluginGuides([{ serverId: 'custom', rawToolName: 'read' }]),

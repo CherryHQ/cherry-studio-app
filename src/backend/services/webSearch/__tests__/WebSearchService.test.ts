@@ -1,11 +1,8 @@
 import { WebSearchTransportError } from '@cherrystudio/web-search';
 
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import { providerService } from '@/backend/services/providers/providerData';
-import {
-  WebSearchService,
-  WebSearchServiceDriftError,
-} from '@/backend/services/webSearch/WebSearchService';
+import { WebSearchService, WebSearchServiceDriftError } from '@/backend/services/webSearch';
 import type { PreferenceSchema, PreferenceKeyType } from '@/shared/data/preference';
 import { PreferenceDefaults } from '@/shared/data/preference';
 import type { Provider } from '@/shared/data/types/provider';
@@ -18,7 +15,7 @@ jest.mock('@/backend/services/providers/providerData', () => ({
 }));
 jest.mock('../transport', () => ({ mobileWebSearchTransport: { request: jest.fn() } }));
 jest.mock('../http/downloadWebPage', () => ({ downloadWebPage: jest.fn() }));
-jest.mock('@/backend/core/application/Application', () => ({
+jest.mock('@/backend/core/application', () => ({
   application: { get: () => ({ getRegion: async () => 'GLOBAL' }) },
 }));
 

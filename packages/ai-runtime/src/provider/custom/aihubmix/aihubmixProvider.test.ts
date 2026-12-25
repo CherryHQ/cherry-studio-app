@@ -1,7 +1,7 @@
 import type { LanguageModelV3CallOptions } from '@ai-sdk/provider';
 import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 
-import { createAihubmix } from './aihubmixProvider';
+import { createAihubmix } from '.';
 
 const prompt: LanguageModelV3CallOptions['prompt'] = [
   { role: 'user', content: [{ type: 'text', text: 'hi' }] },

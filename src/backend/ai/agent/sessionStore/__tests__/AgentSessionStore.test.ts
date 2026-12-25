@@ -1570,10 +1570,8 @@ describe('SqliteAgentSessionStore conformance', () => {
     expect(await store.getMessage(fork.session.id, uncopiedId)).toBeNull();
     expect(
       harness.raw
-        .prepare(
-          'SELECT rowid FROM agent_session_message_fts WHERE agent_session_message_fts MATCH ?',
-        )
-        .all('quoteOnlyNeedle'),
+        .prepare('SELECT rowid FROM agent_session_message_fts WHERE searchable_text LIKE ?')
+        .all('%quoteOnlyNeedle%'),
     ).toHaveLength(0);
   });
 
@@ -2798,10 +2796,11 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       ]);
       parentId = id;
     }
+    // Query the posting directly so a stale entry cannot disappear behind a content-table join.
     const matches = () =>
       raw
         .prepare(
-          "SELECT count(*) AS count FROM agent_session_message_fts WHERE agent_session_message_fts MATCH 'deepdelete'",
+          "SELECT count(*) AS count FROM agent_session_message_fts WHERE agent_session_message_fts MATCH 'eep'",
         )
         .get();
     expect(matches()).toEqual({ count: 1100 });
@@ -3022,19 +3021,10 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       runtimeStats: { runtimeTiming: terminalTiming() },
     });
 
-    const search = (term: string) =>
-      raw
-        .prepare(
-          `SELECT m.id FROM agent_session_message m
-           JOIN agent_session_message_fts fts ON m.fts_rowid = fts.rowid
-           WHERE agent_session_message_fts MATCH ?`,
-        )
-        .all(term) as { id: string }[];
-
-    expect(search('sailboat').map((row) => row.id)).toEqual([reserved.userMessage.id]);
-    expect(search('harbor').map((row) => row.id)).toEqual([reserved.assistantMessage.id]);
+    expect(indexedMessageIds(raw, 'sailboat')).toEqual([reserved.userMessage.id]);
+    expect(indexedMessageIds(raw, 'harbor')).toEqual([reserved.assistantMessage.id]);
     // Reasoning stays out of the search index by design.
-    expect(search('hidden')).toEqual([]);
+    expect(indexedMessageIds(raw, 'hidden')).toEqual([]);
   });
 
   test('FTS indexes streamed text once, when the row settles', async () => {
@@ -3042,14 +3032,6 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     if (!raw) throw new Error('sqlite harness provides raw access');
     const agentId = await harness.makeAgentId();
     const session = await harness.createEmptySession({ agentId });
-    const search = (term: string) =>
-      raw
-        .prepare(
-          `SELECT m.id FROM agent_session_message m
-           JOIN agent_session_message_fts fts ON m.fts_rowid = fts.rowid
-           WHERE agent_session_message_fts MATCH ?`,
-        )
-        .all(term) as { id: string }[];
     const streamingParts = [
       { id: 't-1', type: 'text', text: 'emerald harbor', state: 'streaming' },
     ] as const;
@@ -3066,7 +3048,7 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     };
     writeStreamingRow(finalized.assistantMessage.id, streamingParts);
     // An unsettled snapshot is skipped by the update trigger.
-    expect(search('harbor')).toEqual([]);
+    expect(indexedMessageIds(raw, 'harbor')).toEqual([]);
     await store.finalizeAssistantMessage({
       assistantMessageId: finalized.assistantMessage.id,
       status: 'success',
@@ -3076,7 +3058,7 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       contextCheckpoint: null,
       runtimeStats: { runtimeTiming: terminalTiming() },
     });
-    expect(search('harbor').map((row) => row.id)).toEqual([finalized.assistantMessage.id]);
+    expect(indexedMessageIds(raw, 'harbor')).toEqual([finalized.assistantMessage.id]);
 
     // An interrupted settlement indexes the same way.
     const interrupted = await store.reserveSubmission({
@@ -3088,7 +3070,7 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     writeStreamingRow(interrupted.assistantMessage.id, [
       { id: 't-2', type: 'text', text: 'violet lantern', state: 'streaming' },
     ]);
-    expect(search('lantern')).toEqual([]);
+    expect(indexedMessageIds(raw, 'lantern')).toEqual([]);
     await store.finalizeAssistantMessage({
       assistantMessageId: interrupted.assistantMessage.id,
       status: 'interrupted',
@@ -3098,9 +3080,9 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       contextCheckpoint: null,
       runtimeStats: { runtimeTiming: terminalTiming() },
     });
-    expect(search('lantern').map((row) => row.id)).toEqual([interrupted.assistantMessage.id]);
+    expect(indexedMessageIds(raw, 'lantern')).toEqual([interrupted.assistantMessage.id]);
     // The earlier settled row keeps a single index entry.
-    expect(search('harbor').map((row) => row.id)).toEqual([finalized.assistantMessage.id]);
+    expect(indexedMessageIds(raw, 'harbor')).toEqual([finalized.assistantMessage.id]);
   });
 
   test('deleting a turn drops its rows from the search index and rewinds Session activity', async () => {
@@ -3119,22 +3101,13 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     const removed = await settleTurn(store, session.id, 'emerald harbor');
     expect(readActivity()).toBeGreaterThan(keptActivity);
 
-    const search = (term: string) =>
-      raw
-        .prepare(
-          `SELECT m.id FROM agent_session_message m
-           JOIN agent_session_message_fts fts ON m.fts_rowid = fts.rowid
-           WHERE agent_session_message_fts MATCH ?`,
-        )
-        .all(term)
-        .map((row) => (row as { id: string }).id);
-    expect(search('emerald')).toContain(removed.userMessage.id);
+    expect(indexedMessageIds(raw, 'emerald')).toContain(removed.userMessage.id);
 
     await store.deleteTurn({ sessionId: session.id, turnId: removed.turnId });
 
     // The AFTER DELETE trigger keeps FTS consistent without an explicit reindex.
-    expect(search('emerald')).toEqual([]);
-    expect(search('quantum')).toContain(kept.userMessage.id);
+    expect(indexedMessageIds(raw, 'emerald')).toEqual([]);
+    expect(indexedMessageIds(raw, 'quantum')).toContain(kept.userMessage.id);
     // Activity rewinds to the newest surviving row: a deleted turn is not
     // activity, and Session list ordering is recency.
     expect(readActivity()).toBe(keptActivity);
@@ -3309,10 +3282,10 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       .prepare(
         `SELECT m.session_id AS sessionId FROM agent_session_message m
          JOIN agent_session_message_fts fts ON m.fts_rowid = fts.rowid
-         WHERE agent_session_message_fts MATCH ?
+         WHERE fts.searchable_text LIKE ?
          ORDER BY m.created_at, m.id`,
       )
-      .all('harbor') as { sessionId: string }[];
+      .all('%harbor%') as { sessionId: string }[];
     expect(matches.map((row) => row.sessionId).sort()).toEqual(
       [source.id, result.session.id].sort(),
     );
@@ -3492,6 +3465,17 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     expect(assistant?.inferenceSnapshot).toEqual(reserved.assistantMessage.inferenceSnapshot);
   });
 });
+
+function indexedMessageIds(raw: DatabaseSync, term: string) {
+  return raw
+    .prepare(
+      `SELECT m.id FROM agent_session_message m
+       JOIN agent_session_message_fts fts ON m.fts_rowid = fts.rowid
+       WHERE fts.searchable_text LIKE ?`,
+    )
+    .all(`%${term}%`)
+    .map((row) => row.id);
+}
 
 function messageIds() {
   return { userMessageId: uuidv7(), assistantMessageId: uuidv7() };

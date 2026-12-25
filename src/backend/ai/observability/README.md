@@ -174,7 +174,7 @@ policy, not arbitrary-content redaction.
 Files live under the active data profile's `Runtime/trace/v1` directory: directly below
 `{Paths.document}` for local data, or `{Paths.document}/profiles/<id>` for enterprise data.
 Each rolling `.jsonl` file contains
-span snapshots conforming to `src/shared/data/types/trace.ts`. Started spans are written before
+span snapshots conforming to `src/shared/data/types/trace/index.ts`. Started spans are written before
 completion so a later diagnostic package can identify unfinished work after a crash.
 
 Group records by `(processId, traceId, spanId)` and retain the highest `revision`, not the last file

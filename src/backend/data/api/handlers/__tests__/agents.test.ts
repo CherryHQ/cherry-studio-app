@@ -1,4 +1,4 @@
-import type { AgentService } from '@/backend/data/services/AgentService';
+import type { AgentService } from '@/backend/data/services/agent';
 
 import { type AgentAvatars, createAgentHandlers } from '../agents';
 

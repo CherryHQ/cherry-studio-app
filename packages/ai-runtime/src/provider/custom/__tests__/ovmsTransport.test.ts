@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createOvmsTransport } from '../ovms/ovmsTransport';
+import { createOvmsTransport } from '../ovms/transport';
 
 /**
  * Covers the relocated OVMS single-shot request (no `/v1`, no auth header),

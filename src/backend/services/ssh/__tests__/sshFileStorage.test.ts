@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createInternalEntryWithPreview } from '@/backend/services/file/filePreviewStorage';
+import { createInternalEntryWithPreview } from '@/backend/services/file/preview';
 
 import {
   cacheSshPreview,
@@ -18,11 +18,11 @@ const mockCopy = jest.fn<Promise<void>, []>();
 let mockMoveGate: Promise<void> | undefined;
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => require('node:crypto').randomUUID() }));
-jest.mock('@/backend/data/services/FileEntryService', () => ({ fileEntryService: {} }));
-jest.mock('@/backend/services/file/filePreviewStorage', () => ({
+jest.mock('@/backend/data/services/fileEntry', () => ({ fileEntryService: {} }));
+jest.mock('@/backend/services/file/preview', () => ({
   createInternalEntryWithPreview: jest.fn(),
 }));
-jest.mock('@/backend/services/file/fileStorage', () => ({
+jest.mock('@/backend/services/file/storage', () => ({
   discardInternalEntries: jest.fn(),
   getInternalFileUri: jest.fn(),
   resolveFileEntry: () => ({ uri: mockCacheRoot + '/source' }),

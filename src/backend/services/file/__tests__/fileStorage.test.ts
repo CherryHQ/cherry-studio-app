@@ -1,11 +1,11 @@
 import { File } from 'expo-file-system';
 
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
-import type { FileEntryService } from '@/backend/data/services/FileEntryService';
+import type { FileEntryService } from '@/backend/data/services/fileEntry';
 import { type FileEntry, FileEntrySchema } from '@/shared/data/types/file';
 import { readAiContentText } from '@/shared/utils/aiContentText';
 
-import { imageThumbnailCacheKey } from '../filePreviewCache';
+import { imageThumbnailCacheKey } from '../preview/filePreviewCache';
 import {
   createInternalEntry,
   deleteInternalEntry,
@@ -17,7 +17,7 @@ import {
   readFileUriBytes,
   resolveFileEntry,
   rewriteInternalTextEntry,
-} from '../fileStorage';
+} from '../storage';
 
 jest.mock('uuid', () => ({
   v4: jest.fn(() => '00000000-0000-4000-8000-000000000001'),

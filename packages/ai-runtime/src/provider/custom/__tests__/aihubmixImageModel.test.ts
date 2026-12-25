@@ -18,7 +18,7 @@ vi.mock('@ai-sdk/openai-compatible', () => ({
 
 vi.mock('@main/i18n', () => ({ t: (key: string) => key }));
 
-import { createAihubmixImageModel } from '../aihubmix/aihubmixImageModel';
+import { createAihubmixImageModel } from '../aihubmix/imageModel';
 
 /**
  * Covers the relocated AiHubMix special branches (Google native image models,

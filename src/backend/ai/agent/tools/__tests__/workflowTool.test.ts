@@ -10,7 +10,7 @@ import {
   OPENUI_WORKFLOW_ID,
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
-} from '../workflowTool';
+} from '../workflow';
 
 const guides: PluginGuideSnapshot[] = [
   {

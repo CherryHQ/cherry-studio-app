@@ -5,8 +5,8 @@ import {
   PARSED_REGISTRY_CACHE_VERSION,
   REGISTRY_DESKTOP_COMPATIBILITY_VERSION,
   REGISTRY_SCHEMA_VERSION,
-} from '@/backend/data/services/MobileRegistryLoader';
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
+} from '@/backend/data/services/mobileRegistryLoader';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { HttpError } from '@/backend/services/http';
 import type { NetworkRegion } from '@/backend/services/region';
 
@@ -23,7 +23,7 @@ import { providerRegistryUpdates } from '../providerRegistryUpdates';
 
 const mockRequest = jest.fn();
 const mockGetRegion = jest.fn<Promise<NetworkRegion | null>, []>(async () => 'GLOBAL');
-jest.mock('@/backend/core/application/Application', () => ({
+jest.mock('@/backend/core/application', () => ({
   application: { get: () => ({ getRegion: mockGetRegion }) },
 }));
 jest.mock('@/backend/services/http', () => ({

@@ -27,7 +27,7 @@ import {
   takeStorageOutcome,
 } from '@/backend/data/storage/storagePaths';
 import { FileDownloadError } from '@/backend/services/download';
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import {
   BackupError,
   type BackupModule,

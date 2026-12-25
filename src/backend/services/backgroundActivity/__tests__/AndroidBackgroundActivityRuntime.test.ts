@@ -6,8 +6,8 @@ import { devicePermissions } from '@/backend/services/permissions';
 import type { BackgroundReplyActivityProps } from '@/shared/backgroundActivity/chatReply';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
+import { BackgroundActivityManager } from '..';
 import { AndroidBackgroundActivityRuntime } from '../AndroidBackgroundActivityRuntime';
-import { BackgroundActivityManager } from '../BackgroundActivityManager';
 
 jest.mock('react-native-background-actions', () => ({
   __esModule: true,

@@ -7,9 +7,8 @@ import {
   ModelPullError,
   type ModelPullPreview,
   ModelPullTimeoutError,
-  ProviderSetupError,
-  type ProviderConfigurationIssue,
-} from '@/shared/contracts';
+} from '@/shared/contracts/models';
+import { ProviderSetupError, type ProviderConfigurationIssue } from '@/shared/contracts/providers';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
 import { useBackendModule } from '../BackendProvider';

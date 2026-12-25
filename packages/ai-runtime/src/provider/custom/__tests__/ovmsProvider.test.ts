@@ -24,7 +24,7 @@ vi.mock('@ai-sdk/openai-compatible', () => ({
   },
 }));
 
-vi.mock('../ovms/ovmsTransport', () => ({
+vi.mock('../ovms/transport', () => ({
   createOvmsTransport: (settings: { baseURL?: string }) => {
     TransportCtor(settings);
     return { submit: vi.fn() };
@@ -32,7 +32,7 @@ vi.mock('../ovms/ovmsTransport', () => ({
   DEFAULT_OVMS_BASE_URL: 'http://localhost:8000',
 }));
 
-import { createOvmsProvider } from '../ovms/ovmsProvider';
+import { createOvmsProvider } from '../ovms';
 
 describe('createOvmsProvider', () => {
   afterEach(() => {

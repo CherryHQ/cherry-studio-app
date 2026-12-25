@@ -1,0 +1,231 @@
+import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
+import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
+import {
+  Button,
+  Chip,
+  Input,
+  Section,
+  TextField,
+  Typography,
+  NumericInput,
+  Glyph,
+  SheetContent,
+} from '@cherrystudio/ui/components';
+import { Inline, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
+import { useState } from 'react';
+import { Keyboard } from 'react-native';
+
+import { useI18n } from '@/frontend/i18n';
+import { CURRENCY } from '@/shared/data/types/model';
+
+import {
+  type ModelPricingDraft,
+  type ModelPricingErrors,
+  type ModelPriceTierDraft,
+  modelPriceFields,
+} from '../../utils/providerModelPricing';
+
+/** Currency, base rates and input-token tiers, edited as one draft by its owner. */
+export function ProviderModelPricingEditor({
+  draft,
+  errors,
+  disabled,
+  onChange,
+}: {
+  draft: ModelPricingDraft;
+  errors: ModelPricingErrors;
+  disabled: boolean;
+  onChange: (draft: ModelPricingDraft) => void;
+}) {
+  const { t } = useI18n();
+  const minimumLabel = t('settings.provider.models.pricing.minInputTokens');
+  const [expandedTierId, setExpandedTierId] = useState<number | null>(draft.tiers[0]?.id ?? null);
+  function updateTier(id: number, field: Exclude<keyof ModelPriceTierDraft, 'id'>, value: string) {
+    onChange({
+      ...draft,
+      tiers: draft.tiers.map((tier) => (tier.id === id ? { ...tier, [field]: value } : tier)),
+    });
+  }
+  return (
+    <ContentStack>
+      <SheetContent.Controls>
+        <Inline
+          align="stretch"
+          gap="compact"
+          wrap
+          accessibilityRole="radiogroup"
+          accessibilityLabel={t('settings.provider.models.pricing.currency')}
+        >
+          {([CURRENCY.USD, CURRENCY.CNY] as const).map((currency) => (
+            <Chip.Selectable
+              key={currency}
+              targetSize="comfortable"
+              accessibilityRole="radio"
+              disabled={disabled}
+              selected={draft.currency === currency}
+              onSelectedChange={(selected) => {
+                if (selected) onChange({ ...draft, currency });
+              }}
+            >
+              {t(`settings.provider.models.pricing.${currency}`)}
+            </Chip.Selectable>
+          ))}
+        </Inline>
+        <Typography.Description>
+          {t('settings.provider.models.pricing.unit')}
+        </Typography.Description>
+      </SheetContent.Controls>
+      {draft.tiers.map((tier, index) => {
+        const isExpanded = expandedTierId === tier.id;
+        const minimumError = errors[index]?.minInputTokens;
+        const hasTierErrors = Object.keys(errors[index] ?? {}).length > 0;
+        const rateSummary = (['input', 'output'] as const)
+          .filter((field) => tier[field].trim())
+          .map((field) => `${t(`settings.provider.models.pricing.${field}`)} ${tier[field].trim()}`)
+          .join(' · ');
+        const tierLabel =
+          index === 0
+            ? t('settings.provider.models.pricing.baseTier')
+            : t('settings.provider.models.pricing.tier', { index });
+        const tierError = hasTierErrors
+          ? t('settings.provider.models.pricing.checkTier')
+          : undefined;
+        const tierSummary =
+          index === 0
+            ? rateSummary
+            : tier.minInputTokens.trim()
+              ? t('settings.provider.models.pricing.thresholdSummary', {
+                  tokens: tier.minInputTokens.trim(),
+                })
+              : undefined;
+        return (
+          <ContentStack key={tier.id}>
+            <Section.Item
+              label={tierLabel}
+              accessibilityLabel={[tierLabel, tierError ?? tierSummary].filter(Boolean).join(', ')}
+              description={
+                tierError ? (
+                  <Typography.Compact tone="error">{tierError}</Typography.Compact>
+                ) : undefined
+              }
+              accessibilityState={{ expanded: isExpanded }}
+              disabled={disabled}
+              trailing={
+                <Inline gap="compact" size="bounded">
+                  {!isExpanded && !hasTierErrors && tierSummary ? (
+                    <Typography.Description align="right" fit="compress" numberOfLines={1}>
+                      {tierSummary}
+                    </Typography.Description>
+                  ) : null}
+                  {isExpanded ? (
+                    <Glyph icon={ChevronUpIcon} size="control" tone="muted" fixed />
+                  ) : (
+                    <Glyph icon={ChevronDownIcon} size="control" tone="muted" fixed />
+                  )}
+                </Inline>
+              }
+              onPress={() => {
+                Keyboard.dismiss();
+                setExpandedTierId(isExpanded ? null : tier.id);
+              }}
+            />
+            {isExpanded ? (
+              <SheetContent.Fields>
+                {index > 0 ? (
+                  <ContentStack gap="tight">
+                    <TextField
+                      disabled={disabled}
+                      invalid={Boolean(minimumError)}
+                      label={minimumLabel}
+                    >
+                      <NumericInput
+                        accessibilityLabel={minimumLabel}
+                        placeholder="200000"
+                        value={tier.minInputTokens}
+                        onChangeText={(value) => updateTier(tier.id, 'minInputTokens', value)}
+                      />
+                      <TextField.Error>
+                        {minimumError ? t(minimumError) : undefined}
+                      </TextField.Error>
+                    </TextField>
+                    <Typography.Caption>
+                      {t('settings.provider.models.pricing.tierHelp')}
+                    </Typography.Caption>
+                  </ContentStack>
+                ) : null}
+                {modelPriceFields.map((field) => (
+                  <TextField
+                    key={field}
+                    disabled={disabled}
+                    invalid={Boolean(errors[index]?.[field])}
+                  >
+                    <TextField.Label>
+                      {t(`settings.provider.models.pricing.${field}`)}
+                    </TextField.Label>
+                    <Input
+                      accessibilityLabel={[
+                        tierLabel,
+                        t(`settings.provider.models.pricing.${field}`),
+                        draft.currency,
+                        t('settings.provider.models.pricing.unit'),
+                      ].join(', ')}
+                      autoCorrect={false}
+                      inputMode="decimal"
+                      keyboardType="decimal-pad"
+                      returnKeyType="done"
+                      value={tier[field]}
+                      placeholder={t(
+                        field === 'input' || field === 'output'
+                          ? 'settings.provider.models.detail.unknown'
+                          : 'settings.provider.models.pricing.useInputPrice',
+                      )}
+                      onChangeText={(value) => updateTier(tier.id, field, value)}
+                    />
+                    <TextField.Error>
+                      {errors[index]?.[field] ? t(errors[index][field]) : undefined}
+                    </TextField.Error>
+                  </TextField>
+                ))}
+                {index > 0 ? (
+                  <Button
+                    disabled={disabled}
+                    variant="ghost"
+                    accessibilityLabel={t('settings.provider.models.pricing.removeTier', { index })}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setExpandedTierId(draft.tiers[index - 1].id);
+                      onChange({
+                        ...draft,
+                        tiers: draft.tiers.filter((item) => item.id !== tier.id),
+                      });
+                    }}
+                  >
+                    {t('settings.provider.models.pricing.removeTier', { index })}
+                  </Button>
+                ) : null}
+              </SheetContent.Fields>
+            ) : null}
+          </ContentStack>
+        );
+      })}
+      <StateRegion spacing="card">
+        <Button
+          disabled={disabled}
+          variant="secondary"
+          onPress={() => {
+            Keyboard.dismiss();
+            const previous = draft.tiers[draft.tiers.length - 1];
+            const id = Math.max(...draft.tiers.map((tier) => tier.id)) + 1;
+            setExpandedTierId(id);
+            onChange({
+              ...draft,
+              tiers: [...draft.tiers, { ...previous, id, minInputTokens: '' }],
+            });
+          }}
+        >
+          {t('settings.provider.models.pricing.addTier')}
+        </Button>
+      </StateRegion>
+    </ContentStack>
+  );
+}

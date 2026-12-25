@@ -8,11 +8,7 @@ import type { ComposerAttachmentReady } from '@/frontend/components/Composer/uti
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
 import type { Model } from '@/shared/data/types/model';
 
-import {
-  PaintingInput,
-  PaintingWorkspaceInput,
-  type PaintingPromptPreparation,
-} from '../PaintingInput';
+import { PaintingInput, PaintingWorkspaceInput, type PaintingPromptPreparation } from '..';
 import { PaintingInputProvider, usePaintingInputSession } from '../PaintingInputProvider';
 import { PaintingSettingsBottomSheet } from '../PaintingSettingsBottomSheet';
 

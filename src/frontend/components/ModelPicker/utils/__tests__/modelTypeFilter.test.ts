@@ -1,8 +1,7 @@
 import { ENDPOINT_TYPE, MODALITY, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
-
-import { filterModelsByType, matchesModelTypeFilter } from '../modelTypeFilter';
+import { matchesModelTypeFilter } from '@/shared/utils/modelPurpose';
 
 const chatModel = model('gpt-4o', { capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION] });
 const imageModel = model('dall-e-3', { capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION] });
@@ -40,8 +39,11 @@ describe('model type filter', () => {
   test('leaves the list alone for the `all` tab', () => {
     const models = [chatModel, imageModel, endpointImageModel];
 
-    expect(filterModelsByType(models, 'all')).toEqual(models);
-    expect(filterModelsByType(models, 'image')).toEqual([imageModel, endpointImageModel]);
+    expect(models.filter((item) => matchesModelTypeFilter(item, 'all'))).toEqual(models);
+    expect(models.filter((item) => matchesModelTypeFilter(item, 'image'))).toEqual([
+      imageModel,
+      endpointImageModel,
+    ]);
   });
 });
 

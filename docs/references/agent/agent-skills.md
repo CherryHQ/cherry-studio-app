@@ -119,7 +119,7 @@ use the normal binding and history rules. Users can remove the binding in Agent 
 ## Ownership And Authority
 
 ```text
-backend/services/skill       sources → package validation → managed installation
+backend/services/skills       sources → package validation → managed installation
 backend/data                 installed package facts + Agent binding preferences
 backend/ai/agent/host         current eligibility → accepted scope → active instructions
 backend/ai/agent/runtime      Pi Durable model history, compaction and tool loop

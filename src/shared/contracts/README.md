@@ -99,8 +99,8 @@ semantic rules that import restrictions cannot detect, especially shallow pass-t
 
 - Name aggregate members by capability (`agent`, `models`, `permissions`), not by storage table or
   implementation class.
-- Use one leaf file per capability. Define the aggregate and module-key helpers only in
-  `backend.ts`; re-export the public surface from `index.ts`.
+- Give each capability a directory named after its key. Import workflow values and types from
+  `@/shared/contracts/<key>`. The root exports only the aggregate and key helpers.
 - Name leaf contracts `XxxModule` and caller-owned lifecycle objects `XxxSession`. Keep the aggregate
   name `Backend` and its capability keys unchanged.
 - Prefer one operation that owns a complete workflow over exposing every internal step.
@@ -121,12 +121,23 @@ semantic rules that import restrictions cannot detect, especially shallow pass-t
 
 ## Current Modules
 
-The keys in [`Backend`](./backend.ts) describe the capabilities available to frontend callers.
+The keys in [`Backend`](./index.ts) are public capabilities. Each can use several lifecycle services.
 Host-owned resources stop with `ApplicationHost`; ordinary module calls use their caller's lifetime.
 Private disposers stay with bootstrap, and callers release their own observations and sessions.
 
 | Module | Workflow and implementation owner | State and release ownership |
 | --- | --- | --- |
+| `account` | Sign-in, session observation and account switching | The account service owns the current identity and credentials |
+| `teamAgent` | Discover enterprise agents and observe team sessions | Team drafts and uncertain submissions stay in memory |
+| `cloud` | Observe Cloud policy, availability and billing | Cloud owns the current policy snapshot and request admission |
+| `notifications` | [NotificationRuntime](../../backend/services/notifications) refreshes mobile announcements and cloud account events. The Data API owns list reads and read receipts. | The app shell releases the connection on language or profile changes. Bootstrap disposes the runtime before host shutdown. |
+| `browser` | Control browser sessions and observe changes | The browser runtime owns native tabs and session cleanup |
+| `ssh` | Connect to remote hosts and manage terminal sessions | The SSH runtime owns active connections and credentials |
+| `uuRemote` | Bind a target, open UU Remote and handle its callback | The workflow resolves the binding for each connection |
+| `miniApps` | Review, install and run mini apps | The mini app host owns each live runtime and its capabilities |
+| `modelSetup` | Apply initial model choices | Model and provider records remain in the data layer |
+| `storage` | Inspect disk usage and request cleanup | The storage workflow applies resource policies and active-use protections |
+| `voice` | Dictate, transcribe audio and read text aloud | Voice sessions own their recording and cancellation |
 | `agent` | `MobileAgentHost` / `DurableAgentHost`: local conversation admission, branches, approvals and execution projection | Host-owned execution; Cherry owns durable transcripts. Route observation release does not cancel turns |
 | `agentAutoConfigure` | `createAgentAutoConfigureModule`: silent streaming Agent configuration from name/purpose using global default model | Per-call cancellation with timeout/unavailable fallback; no conversation lifetime |
 | `remoteAgent` | `RemoteAgentRuntime`: remote reads, observations and command recovery | Host-owned scopes; callers dispose retained sources. Desktop remains the execution and history authority |
@@ -146,16 +157,15 @@ Private disposers stay with bootstrap, and callers release their own observation
 | `permissions` | `DevicePermissions`: system permission queries, serialized prompts and settings recovery | Module-level native prompt queue; an open system prompt retains its slot until native completion |
 | `backgroundExecution` | `KeepAliveCoordinator`: background protection status, settings and observation | Host-owned platform sources; backend consumers acquire/release execution leases |
 | `backup` | `BackupRuntime`: capture, validation, staging and restore with storage admission | Host-owned operation and staged restore; explicit cancellation and host stop settle accepted work |
-| `deepseekImport` | `DeepseekImportRuntime`: DeepSeek-host link admission, bounded download and lenient atomic conversation import | Composition owns the operation; caller cancellation and composition disposal join cleanup before database teardown |
+| `conversationImport` | `ConversationImportRuntime` handles DeepSeek links and staged previews of DeepSeek, ChatGPT and Claude files | The caller consumes or releases the preview. Composition cancels and drains pending work before database teardown |
 | `diagnostics` | `createDiagnosticsModule` and `DiagnosticBundleService`: transient checks/AI diagnosis and metadata upload | Diagnostic sheets dispose sessions; bootstrap drains them before host stop. Bundle and process-log lifetimes remain separate |
 | `appUpdate` | `createAppUpdateModule`: channel routing, release discovery, APK transfer and installation | App-owned download; bootstrap's private `disposeAppUpdate` cancels/drains it. Closing a dialog does not cancel the download |
-| `notifications` | `NotificationRuntime` refreshes the cloud inbox. Data API owns local list reads and read receipts. | The app shell releases its connection on language or profile changes. Bootstrap disposes the runtime before host shutdown. |
 | `profile` | `createProfileModule`: avatar storage and preference coordination | Per-call replacement; preferences and avatar bytes retain their own storage owners |
 
 Ordinary persistence for these resource families still belongs to the Data API. For example, model
 CRUD is a Data API concern while model pull and health checks are workflow contracts.
 Implementation modules live under `backend/services`, except local Agent and MCP execution under
-`backend/ai`. The private [service registry](../../backend/core/application/serviceRegistry.ts)
+`backend/ai`. The private [service registry](../../backend/core/application/serviceRegistry/index.ts)
 also contains owners such as `JobRuntime` that do not need a separate public `Backend` key.
 
 For each capability change, identify the public entry, business-rule owner, durable source of truth,
@@ -169,7 +179,7 @@ reuses those rules while retaining its own authorization and presentation respon
 2. Define the smallest frontend-visible interface and reuse existing shared data types.
 3. Put the implementation in its owning `src/backend/services` or `src/backend/ai` domain and keep
    private dependency interfaces there.
-4. Assemble the production implementation in `src/bootstrap/composition/createBackend.ts`.
+4. Assemble the production implementation in `src/bootstrap/composition/workflows/index.ts`.
 5. Consume it through `useBackendModule(key)`; keep frontend effects in the owning feature or hook.
 6. Test the backend implementation through the contract's observable behavior.
 7. Test frontend consumers with a fake module supplied through the real `BackendProvider`.

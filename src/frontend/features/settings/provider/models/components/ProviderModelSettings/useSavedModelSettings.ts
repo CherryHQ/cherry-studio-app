@@ -8,13 +8,6 @@ import { ENDPOINT_TYPE, type Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 import {
-  buildModelEditPatch,
-  buildModelEditSettingsPatch,
-  createModelEditDraft,
-  createModelEditSettings,
-  type ModelEditDraft,
-} from '../../../detail/model/utils/providerModelEdit';
-import {
   changeProviderModelEndpoint,
   changeProviderModelPrimaryType,
   createInitialProviderModelAddFormState,
@@ -26,6 +19,13 @@ import {
   type ProviderModelAddEndpoint,
   type ProviderModelAddFormState,
 } from '../../utils/providerModelAdd';
+import {
+  buildModelEditPatch,
+  buildModelEditSettingsPatch,
+  createModelEditDraft,
+  createModelEditSettings,
+  type ModelEditDraft,
+} from '../../utils/providerModelEdit';
 import { createModelPricingDraft } from '../../utils/providerModelPricing';
 import type { ProviderModelLimitField, ProviderModelSettingsValue } from './types';
 

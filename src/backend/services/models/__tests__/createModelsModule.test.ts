@@ -1,8 +1,9 @@
 import { materializeRemoteModels } from '@/backend/data/services/materializeRemoteModels';
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import type { ModelsModule } from '@/shared/contracts';
-import { ModelPullError, ModelPullTimeoutError, ProviderSetupError } from '@/shared/contracts';
+import type { ModelsModule } from '@/shared/contracts/models';
+import { ModelPullError, ModelPullTimeoutError } from '@/shared/contracts/models';
+import { ProviderSetupError } from '@/shared/contracts/providers';
 import {
   createUniqueModelId,
   type Model,
@@ -11,7 +12,7 @@ import {
 } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
-import { createModelsModule, type ModelsModuleDependencies } from '../createModelsModule';
+import { createModelsModule, type ModelsModuleDependencies } from '..';
 
 const provider = {
   id: 'openai',

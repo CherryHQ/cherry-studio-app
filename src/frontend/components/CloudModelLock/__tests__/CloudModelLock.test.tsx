@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { CloudModelOffer } from '@/frontend/appShell/cloud';
 import type { CloudAmdStatus, CloudModel } from '@/shared/contracts/cloud';
 
-import { CloudModelLock, CloudModelTag, getCloudModelLockLabelKey } from '../CloudModelLock';
+import { CloudModelLock, CloudModelTag, getCloudModelLockLabelKey } from '..';
 
 jest.mock('@cherrystudio/app-icons/icons/lock', () => {
   const { createElement } = jest.requireActual('react');

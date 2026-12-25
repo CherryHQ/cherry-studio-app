@@ -3,11 +3,12 @@ import { StyleSheet, View, type ViewStyle } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { TurnDirectory } from '../turn-directory';
+import { TurnDirectory } from '..';
 import type { useTurnDirectory } from '../use-turn-directory';
 
 let mockPlatformOS: 'ios' | 'android' = 'ios';
 let mockSupportsLiquidGlass = true;
+let mockReducedTransparency = false;
 const mockRegisteredReactions = new Set<{
   prepare: () => unknown;
   react: (next: unknown, previous: unknown) => void;
@@ -34,6 +35,14 @@ jest.mock('../../background-press', () => ({
 
 jest.mock('../../../materials/glass-capability', () => ({
   supportsLiquidGlass: () => mockSupportsLiquidGlass,
+}));
+
+jest.mock('../../../../../../modules/liquid-material', () => ({
+  liquidMaterialCapabilities: { supportsAndroidGpuMaterial: true },
+}));
+
+jest.mock('../../../transparency-preferences', () => ({
+  useLiveReducedTransparency: () => mockReducedTransparency,
 }));
 
 jest.mock('../../../layout/use-layout-width', () => ({
@@ -121,6 +130,7 @@ describe('TurnDirectory', () => {
     mockRegisteredReactions.clear();
     mockPlatformOS = 'ios';
     mockSupportsLiquidGlass = true;
+    mockReducedTransparency = false;
     jest.clearAllMocks();
   });
 
@@ -232,20 +242,53 @@ describe('TurnDirectory', () => {
     expect(session.stepMotion(0).opacity).toBe(0);
   });
 
+  it('starts each glass mount opaque and keeps the current fade when a close is interrupted', () => {
+    const session = createSession();
+    const open = { isOpen: true, hasExited: false };
+    const closing = { isOpen: false, hasExited: false };
+    mockReducedTransparency = true;
+    session.render(open);
+    expect(session.stepMotion(0.125).opacity).toBeCloseTo(0.5);
+
+    mockReducedTransparency = false;
+    session.render(open);
+    expect(session.readPanelStyle().opacity).toBe(1);
+    expect(session.stepMotion(0.125).opacity).toBe(1);
+    session.render(closing);
+    expect(session.stepMotion(0.0625).opacity).toBeCloseTo(0.5);
+    session.render(open);
+    expect(session.readPanelStyle().opacity).toBeCloseTo(0.5);
+    expect(session.stepMotion(1).opacity).toBe(1);
+
+    session.render(closing);
+    mockReducedTransparency = true;
+    session.render(closing);
+    expect(session.stepMotion(0.125).opacity).toBeCloseTo(0.5);
+    mockReducedTransparency = false;
+    session.render(closing);
+    expect(session.readPanelStyle().opacity).toBe(1);
+    expect(session.stepMotion(0.125).opacity).toBe(1);
+    expect(session.stepMotion(0.0625).opacity).toBeCloseTo(0.5);
+    expect(session.stepMotion(0).opacity).toBe(0);
+  });
+
   test.each([
-    { platform: 'ios' as const, supportsGlass: false },
-    { platform: 'android' as const, supportsGlass: false },
+    { platform: 'ios' as const, supportsGlass: false, reducedTransparency: false },
+    { platform: 'ios' as const, supportsGlass: true, reducedTransparency: true },
+    { platform: 'android' as const, supportsGlass: false, reducedTransparency: false },
   ])(
-    'interpolates opening opacity from 0 on $platform when native Liquid Glass is unavailable',
-    ({ platform, supportsGlass }) => {
+    'fades in on $platform without native iOS glass (reduced transparency: $reducedTransparency)',
+    ({ platform, supportsGlass, reducedTransparency }) => {
       mockPlatformOS = platform;
       mockSupportsLiquidGlass = supportsGlass;
+      mockReducedTransparency = reducedTransparency;
 
       const session = createSession();
       session.render({ isOpen: false, hasExited: true });
       session.render({ isOpen: true, hasExited: false });
 
       expect(session.readPanelStyle().opacity).toBe(0);
+      expect(session.stepMotion(0.125).opacity).toBeCloseTo(0.5);
     },
   );
 });
