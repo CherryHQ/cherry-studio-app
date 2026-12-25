@@ -32,10 +32,14 @@ import {
   type SystemCapabilitySourceDependencies,
 } from '../source';
 
-// Catalog scenarios supply their own permission reader. Native authorization is
-// covered at the DevicePermissions boundary, outside this catalog test.
+jest.mock('@/backend/services/file/media', () => ({
+  canRenderMedia: true,
+  canDecodeMedia: () => true,
+}));
 jest.mock('@/backend/services/file/pdf', () => ({ canProcessPdf: true }));
 
+// Catalog scenarios supply their own permission reader. Native authorization is
+// covered at the DevicePermissions boundary, outside this catalog test.
 jest.mock('@/backend/services/permissions', () => ({
   devicePermissions: { getStatuses: jest.fn(), request: jest.fn() },
 }));
@@ -177,6 +181,8 @@ describe('createSystemCapabilitySource', () => {
       'restore_version',
       'process_pdf',
       'read_pdf_page',
+      'process_image',
+      'process_media',
       'write_file',
       'mini_app_pack',
       'mini_app_read',
@@ -575,6 +581,8 @@ describe('createSystemCapabilitySource', () => {
       'restore_version',
       'process_pdf',
       'read_pdf_page',
+      'process_image',
+      'process_media',
       'write_file',
       'mini_app_pack',
       'mini_app_read',

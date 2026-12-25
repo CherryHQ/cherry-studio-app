@@ -564,6 +564,8 @@
   "chat.builtinTool.file.filename": "文件",
   "chat.builtinTool.file.generating": "正在生成文件内容",
   "chat.builtinTool.file.lines": "行",
+  "chat.builtinTool.file.processImage": "处理图片",
+  "chat.builtinTool.file.processMedia": "提取和合并音频",
   "chat.builtinTool.file.processPdf": "处理 PDF",
   "chat.builtinTool.file.processingQueued": "等待处理文件",
   "chat.builtinTool.file.queryData": "查询数据",

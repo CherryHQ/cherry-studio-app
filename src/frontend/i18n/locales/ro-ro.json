@@ -568,6 +568,8 @@
   "chat.builtinTool.file.filename": "Fișier",
   "chat.builtinTool.file.generating": "Se generează conținutul fișierului",
   "chat.builtinTool.file.lines": "Linii",
+  "chat.builtinTool.file.processImage": "Procesează imaginea",
+  "chat.builtinTool.file.processMedia": "Extrage și combină fișiere audio",
   "chat.builtinTool.file.processPdf": "Procesează PDF",
   "chat.builtinTool.file.processingQueued": "Se așteaptă procesarea fișierului",
   "chat.builtinTool.file.queryData": "Interoghează datele",

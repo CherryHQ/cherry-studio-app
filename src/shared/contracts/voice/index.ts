@@ -126,6 +126,8 @@ export type AudioTranscriptionInput = {
 
 export type AudioTranscriptionProgress = { completedSeconds: number; totalSeconds: number };
 export type AudioTranscriptionOptions = VoiceRequestOptions & {
+  /** Optional captions use the actual decoder windows, not inferred word times. */
+  subtitles?: boolean;
   /** Caller identity, such as the Agent tool call, for live progress presentation. */
   key?: string;
   /** Reject execution if the engine advertised by the caller is no longer selected. */

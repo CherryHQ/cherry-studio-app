@@ -52,6 +52,10 @@ public class VoiceInputModule: Module {
       return directory.absoluteString
     }
 
+    AsyncFunction("decodeMediaChunk") { (uri: String, start: Double, duration: Double) async throws -> [String: Any] in
+      try await MediaAudio.decode(uri: uri, start: start, duration: duration)
+    }
+
     AsyncFunction("decodeAudioChunk") { (uri: String, start: Double, duration: Double) in
       try AudioFileDecoder.decode(uri: uri, start: start, duration: duration)
     }

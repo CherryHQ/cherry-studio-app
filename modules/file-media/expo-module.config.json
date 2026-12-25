@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "podspecPath": "ios/FileMedia.podspec",
+    "modules": ["FileMediaModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.filemedia.FileMediaModule"]
+  }
+}

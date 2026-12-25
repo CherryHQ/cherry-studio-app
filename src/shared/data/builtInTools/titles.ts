@@ -100,6 +100,8 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   restore_version: 'chat.builtinTool.file.restoreVersion',
   process_pdf: 'chat.builtinTool.file.processPdf',
   read_pdf_page: 'chat.builtinTool.file.readPdfPage',
+  process_image: 'chat.builtinTool.file.processImage',
+  process_media: 'chat.builtinTool.file.processMedia',
   write_file: 'chat.builtinTool.file.write',
   mini_app_pack: 'miniApps.tool.pack',
   mini_app_read: 'miniApps.tool.read',

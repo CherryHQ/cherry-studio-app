@@ -260,6 +260,8 @@ export const BUILT_IN_TOOL_CATALOG = {
   restore_version: spec('ask', { delegatable: false, autoApprovalEligible: false }),
   process_pdf: spec('auto', { promptRoles: ['managedFile'] }),
   read_pdf_page: spec('auto', { effect: 'read' }),
+  process_image: spec('auto', { promptRoles: ['managedFile'] }),
+  process_media: spec('auto', { promptRoles: ['managedFile'] }),
   transcribe_audio: spec('auto', { platforms: ['android', 'ios'] }),
   write_file: spec('auto', { promptRoles: ['managedFile'] }),
   mini_app_pack: spec('auto', { promptRoles: ['managedFile'] }),
