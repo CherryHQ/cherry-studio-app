@@ -3,9 +3,8 @@ import { View, type ViewInstance } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MessageListItem } from '@/frontend/components/Message';
-import { inputState } from '@/frontend/components/Message/interactive';
+import { inputState, readProgram } from '@/frontend/components/Message/interactive';
 import { cardScope } from '@/frontend/components/Message/interactive/text';
-import { readProgram } from '@/shared/utils/interactive';
 
 import { ExpandAnswerContextProvider } from '../../context/ExpandAnswerContext';
 import { MessageAnswerCards } from '../MessageAnswerCards';

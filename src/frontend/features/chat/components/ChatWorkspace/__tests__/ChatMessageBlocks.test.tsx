@@ -9,13 +9,10 @@ import { ChatMessageBlocks, previousCard } from '../context/ChatMessageBlocks';
 
 const mockCard = jest.fn((_props: { host?: CardHost }) => 'Ready');
 
-const mockStorage = {};
-jest.mock('@/frontend/data', () => ({ useBackendModule: () => mockStorage }));
 jest.mock('@/frontend/components/FileEntryPreview', () => ({}));
 jest.mock('@cherrystudio/ui/layout', () => ({ ContentStack: 'Stack' }));
 
 jest.mock('@/frontend/components/Message', () => ({
-  useMessageSelectionAction: () => undefined,
   ...jest.requireActual('@/frontend/components/Message/parts/MessageBlockContext'),
   ...jest.requireActual('@/frontend/components/Message/parts/partitionMessageParts'),
 }));

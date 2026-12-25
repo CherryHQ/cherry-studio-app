@@ -76,10 +76,7 @@ export function toChatExportDocument(
     );
     const parts =
       options.interactive && message.role === 'assistant'
-        ? projectTranscriptParts(message.parts, message.id, {
-            ...options.interactive,
-            cardRevision: message.cardRevision,
-          })
+        ? projectTranscriptParts(message.parts, message.id, options.interactive)
         : message.parts;
     return parts.map((part) => {
       if (message.role === 'user' || part.type !== 'text') return part;

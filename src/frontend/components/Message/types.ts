@@ -28,7 +28,6 @@ export type MessageListItem = Readonly<{
     parts?: readonly CherryMessagePart[];
     citationSources?: readonly CitationSource[];
     translations?: MessageTranslations;
-    cardRevision?: import('@/shared/data/types/cardRevision').SavedCardRevision | null;
   }>;
   id: string;
   /** Files a pending reply waits on while the send prepares them, such as scanned PDFs. */

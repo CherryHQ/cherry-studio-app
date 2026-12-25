@@ -26,7 +26,6 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import { yieldToRuntime } from '@/shared/utils/yieldToRuntime';
 
 import { getVoiceInput } from '../../../../modules/voice-input';
-import { cardTextSnapshots } from './cardTextSnapshots';
 import {
   childFileUri,
   createExpoStorageFileSystem,
@@ -368,7 +367,6 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
   ] as const;
 
   return {
-    ...cardTextSnapshots,
     async inspect(options?: StorageRequestOptions): Promise<StorageBreakdownSnapshot> {
       const signal = options?.signal;
       signal?.throwIfAborted();

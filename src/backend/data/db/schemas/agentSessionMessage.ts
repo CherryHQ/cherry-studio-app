@@ -16,7 +16,6 @@ import type {
   AgentMessagePart,
   JsonValue,
 } from '@/shared/contracts/agent';
-import type { SavedCardRevision } from '@/shared/data/types/cardRevision';
 import type { MessageStats } from '@/shared/data/types/message';
 import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
 
@@ -25,10 +24,7 @@ import { agentSessionTable } from './agentSession';
 import { userModelTable } from './userModel';
 
 /** Message-owned metadata. Ordered protocol parts are stored separately. */
-export type AgentSessionMessageStoredData = {
-  translations?: MessageTranslations;
-  cardRevision?: SavedCardRevision | null;
-};
+export type AgentSessionMessageStoredData = { translations?: MessageTranslations };
 export type StoredAgentMessagePart = AgentMessagePart;
 
 /**

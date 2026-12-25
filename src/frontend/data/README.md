@@ -8,7 +8,6 @@ src/frontend/data/
 ├── DataApiProvider.tsx     # ApiClient injection and batched committed-query invalidation
 ├── PreferenceProvider.tsx  # internal PreferenceClient injection for preference hooks
 ├── CacheService.ts         # frontend memory and persisted UI cache
-├── cardDrafts/             # structured input changes and references to private text snapshots
 ├── QueryProvider.tsx       # React Query client and AppState focus bridge
 ├── ProviderRegistryQueryBridge.tsx # invalidates model projections, including Agent model names, after a registry hot-swap
 ├── queryKeys/              # one file per endpoint family plus the public registry

@@ -77,7 +77,6 @@ import type { SystemCapabilitySource } from '../tools/source';
 import {
   createLoadWorkflowTool,
   getOpenUIWorkflow,
-  OPENUI_WORKFLOW_ID,
   getPluginWorkflows,
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
@@ -1261,11 +1260,7 @@ export async function prepareResolvedTurn(
         ...(inherited?.inheritedWorkflowIds ?? []),
       ]),
     ];
-    const editingCard = parts.some(
-      (part) => part.type === 'text' && part.quotes?.some((quote) => quote.cardTarget),
-    );
     workflowInstructions = restoreLoadedWorkflows(workflows, [
-      ...(editingCard ? [OPENUI_WORKFLOW_ID] : []),
       ...new Set([...inheritedLoads, ...inheritedWorkflowIds, ...ownLoads]),
     ]);
   }

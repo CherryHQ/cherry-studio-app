@@ -140,7 +140,6 @@
     "@cherrystudio/design-tokens": "workspace:*",
     "@cherrystudio/mobile-skills": "workspace:*",
     "@cherrystudio/file-preview-webview": "workspace:*",
-    "@cherrystudio/gen-ui-protocol": "0.3.0",
     "@cherrystudio/mcp-app-webview": "workspace:*",
     "@cherrystudio/mermaid-webview": "workspace:*",
     "@cherrystudio/provider-registry": "0.11.0",

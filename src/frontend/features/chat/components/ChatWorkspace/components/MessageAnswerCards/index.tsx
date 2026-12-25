@@ -149,16 +149,14 @@ const AnswerCard = memo(function AnswerCard({
   const { t, format } = useI18n();
   const isRunning = status === 'pending';
   const parts = answer?.data.parts;
-  const partKeys = answer?.data.partKeys;
-  const cardRevision = answer?.data.cardRevision;
   const messageId = answer?.id;
   const sessionId = answer?.imageGeneration ? undefined : answer?.agentSessionId;
   const store = useMemo(() => {
     if (!sessionId || !messageId || !parts) return;
     const labels = answerLabels(t, format);
     if (isRunning) labels.incomplete = t('chat.interactive.loading');
-    return observeAnswerPreview(parts, messageId, { sessionId, labels, partKeys, cardRevision });
-  }, [cardRevision, format, isRunning, messageId, partKeys, parts, sessionId, t]);
+    return observeAnswerPreview(parts, messageId, { sessionId, labels });
+  }, [format, isRunning, messageId, parts, sessionId, t]);
   const projected = useSyncExternalStore<typeof parts>(
     store?.subscribe ?? noSubscription,
     store?.getSnapshot ?? noPreview,

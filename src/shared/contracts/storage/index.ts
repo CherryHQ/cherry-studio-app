@@ -64,21 +64,14 @@ export class StorageError extends Error {
   }
 }
 
-/** Only an explicit save may create a snapshot. The reference is scoped to one draft and profile. */
-export interface CardTextSnapshots {
-  readCardTextSnapshot(draftId: string, ref: string): Record<string, string> | null;
-  saveCardTextSnapshot(draftId: string, text: Readonly<Record<string, string>>): string | null;
-  removeCardTextSnapshot(draftId: string, ref: string): Promise<boolean>;
-}
-
 /**
- * Categorized local storage inspection, lease-safe cache cleanup and private card snapshots.
+ * Categorized local storage inspection and lease-safe cache cleanup.
  *
  * One-tap `clearTempCache()` only removes rebuildable `tempCache` entries not held by active
  * leases and never modifies conversations, managed files, backups, credentials, voice models,
  * Mini App data, or browser login cookies.
  */
-export interface StorageModule extends CardTextSnapshots {
+export interface StorageModule {
   inspect(options?: StorageRequestOptions): Promise<StorageBreakdownSnapshot>;
   clearTempCache(options?: StorageRequestOptions): Promise<ClearTempCacheResult>;
 }

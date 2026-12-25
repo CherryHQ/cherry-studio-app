@@ -262,9 +262,6 @@ importers:
       '@cherrystudio/file-preview-webview':
         specifier: workspace:*
         version: link:packages/file-preview-webview
-      '@cherrystudio/gen-ui-protocol':
-        specifier: 0.3.0
-        version: 0.3.0(zod@4.6.6)
       '@cherrystudio/mcp-app-webview':
         specifier: workspace:*
         version: link:packages/mcp-app-webview
@@ -1939,11 +1936,6 @@ packages:
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
-
-  '@cherrystudio/gen-ui-protocol@0.3.0':
-    resolution: {integrity: sha512-AgwKHUQ6c9MkfuMUqXC1gVLN/nLTW4hj9ui/Vjdu72Pga9qwBA+585xgolygqAinifHIR1pS5OynMPWajfpWyQ==}
-    peerDependencies:
-      zod: ^4.3.4
 
   '@cherrystudio/provider-registry@0.11.0':
     resolution: {integrity: sha512-bO8mC3aY096c0If33CALRHA84GOPGRRD9v21p3gC0MEdC2Q4H/mXzBvHzeX4DFsw0lM2tzNWa+0hGZJdozg+3A==}
@@ -12661,10 +12653,6 @@ snapshots:
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
       yaml: 2.9.0
-      zod: 4.6.6
-
-  '@cherrystudio/gen-ui-protocol@0.3.0(zod@4.6.6)':
-    dependencies:
       zod: 4.6.6
 
   '@cherrystudio/provider-registry@0.11.0(zod@4.6.6)':

@@ -298,33 +298,6 @@ describe('AgentSessionMessageService persistence', () => {
     expect(transcript.messages.some((row) => row.id === 'alternative')).toBe(false);
   });
 
-  test('recovers legacy card edits for single-message exports and the full transcript', async () => {
-    insertMessage(sqlite, {
-      createdAt: 100,
-      id: 'base',
-      text: '~~~openui-lang\nroot = Card("Budget",[total])\ntotal = Metric("Total",90)\n~~~',
-    });
-    insertMessage(sqlite, { createdAt: 110, id: 'edit', role: 'user', text: 'Change it to 100' });
-    const patch = '~~~openui-lang\ntotal = Metric("Total",100)\n~~~';
-    insertMessage(sqlite, { createdAt: 120, id: 'reply', text: patch });
-
-    const selected = await agentSessionMessageService.readSelection('session-1', ['reply']);
-    const transcript = await agentSessionMessageService.readTranscript('session-1');
-    expect(selected.messages).toHaveLength(1);
-    const reply = selected.messages[0];
-    expect(reply.parts[0]).toMatchObject({ text: patch });
-    expect(reply.cardRevision?.base?.messageId).toBe('base');
-    expect(reply.cardRevision?.content).toContain('Budget');
-    expect(reply.cardRevision?.content).toContain('100');
-    expect(transcript.messages.at(-1)?.cardRevision).toEqual(reply.cardRevision);
-
-    sqlite
-      .prepare("UPDATE agent_session_message SET data = ? WHERE id = 'reply'")
-      .run(JSON.stringify({ cardRevision: null }));
-    const rejected = await agentSessionMessageService.readSelection('session-1', ['reply']);
-    expect(rejected.messages[0].cardRevision).toBeNull();
-  });
-
   test('exports saved reasoning with the selected transcript without projecting it to a status-only list', async () => {
     insertMessage(sqlite, { createdAt: 100, id: 'question', text: 'Question', role: 'user' });
     insertMessage(sqlite, { createdAt: 110, id: 'answer', text: 'Answer' });

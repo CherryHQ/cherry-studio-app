@@ -144,10 +144,10 @@ const renderers = {
             <Button variant="secondary" loading={query.isRetrying} onPress={query.retry}>
               {t('common.retry')}
             </Button>
-          ) : query.refresh ? (
+          ) : !streaming && query.refresh ? (
             <Button
               variant="secondary"
-              disabled={streaming || query.isLoading}
+              disabled={query.isLoading}
               loading={query.isLoading}
               onPress={query.refresh}
             >

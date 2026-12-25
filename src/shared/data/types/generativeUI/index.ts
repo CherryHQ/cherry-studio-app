@@ -61,19 +61,7 @@ const title = z.string();
 const label = z.string();
 const numeric = () =>
   z.object({ label, value: reactive(z.number()), min: z.number(), max: z.number() });
-const choices = { options: z.array(z.string()), keys: z.array(z.string()).optional() };
-const choice = () => z.object({ label, value: reactive(z.number()), ...choices });
-export const budgetRows = z
-  .array(
-    z.strictObject({
-      id: z.int().min(1).max(1_000_000),
-      amount: z.int().min(0).max(1_000_000),
-    }),
-  )
-  .max(8)
-  .refine((rows) => new Set(rows.map((row) => row.id)).size === rows.length);
-export type BudgetRow = z.infer<typeof budgetRows>[number];
-export type CardInputValue = number | boolean | string | number[] | BudgetRow[];
+const choice = () => z.object({ label, value: reactive(z.number()), options: z.array(z.string()) });
 const chart = () => z.object({ title, labels: z.array(value), values: z.array(z.number()) });
 
 // Sharing is an explicit property of every component. A new view must opt in
@@ -246,14 +234,9 @@ export const cardComponents = {
     }),
   },
   DateRange: {
-    summary: 'field',
+    summary: 'omit',
     description: 'Local calendar dates, YYYY-MM-DD/YYYY-MM-DD or empty',
     props: z.object({ label, value: reactive(z.string()) }),
-  },
-  BudgetRows: {
-    summary: 'field',
-    description: 'Editable budget with stable numeric IDs and whole amounts, up to eight rows',
-    props: z.object({ label, value: reactive(budgetRows) }),
   },
   Switch: {
     summary: 'field',
@@ -270,7 +253,7 @@ export const cardComponents = {
   CheckboxGroup: {
     summary: 'field',
     description: 'Array of zero-based option indices',
-    props: z.object({ label, value: reactive(z.array(z.number())), ...choices }),
+    props: z.object({ label, value: reactive(z.array(z.number())), options: z.array(z.string()) }),
   },
   Button: {
     summary: 'omit',

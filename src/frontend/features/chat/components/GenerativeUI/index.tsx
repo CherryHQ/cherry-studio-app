@@ -1,5 +1,4 @@
-import { Button, Typography, Accordion, Switch } from '@cherrystudio/ui/components';
-import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
+import { mergeStatements } from '@openuidev/lang-core';
 import { Renderer, useCreateFormValidation, FormValidationContext } from '@openuidev/react-lang';
 import {
   type ComponentProps,
@@ -14,19 +13,14 @@ import {
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 import {
   inputState,
+  isTextDraft,
   cachedCard,
   type CardRevision,
-} from '@/frontend/components/Message/interactive';
-import { useI18n } from '@/frontend/i18n';
-import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
-import {
   type FieldValue,
-  mergeCard,
-  readProgram,
   readValidatedStatic,
-  revisionForBlock,
-} from '@/shared/utils/interactive';
-import { sha256HexOfText } from '@/shared/utils/sha256';
+  programStatements,
+  readProgram,
+} from '@/frontend/components/Message/interactive';
 
 import { type CardHost, CardActions, useCardActions } from './cardActions';
 import { CardLoading } from './CardLoading';
@@ -46,13 +40,13 @@ function validatedProgram(
   streaming: boolean,
   scope?: string,
   revision?: CardRevision,
-  host?: CardHost,
+  program?: ReturnType<typeof readProgram>,
 ) {
   if (streaming) {
-    const parsed = readProgram(source, true);
-    return parsed ? { ...parsed, inputs: undefined, content: source } : null;
+    const parsed = program === undefined ? readProgram(source, true) : program;
+    return parsed ? { ...parsed, inputs: undefined } : null;
   }
-  const validated = readValidatedStatic(source);
+  const validated = readValidatedStatic(source, program);
   if (!validated) return null;
   const {
     program: parsed,
@@ -60,67 +54,60 @@ function validatedProgram(
   } = validated;
   const inputs =
     scope && (revision || Object.keys(stateDeclarations).length)
-      ? inputState(scope, source, parsed.fields, {
-          identity: host?.identity,
-          snapshots: host?.snapshots,
-          revision,
-          defaults: stateDeclarations,
-        })
+      ? inputState(scope, source, parsed.fields, { revision, defaults: stateDeclarations })
       : undefined;
-  return { ...parsed, inputs, content: source };
+  return { ...parsed, inputs };
 }
 
-// Merge only finished edits. A complete standalone answer always owns fresh state.
-// Keep a merged revision in memory while the original answer is offscreen.
-function applyEdit(
+// Compatibility for older replies containing only changed assignments.
+// Standalone cards never consult earlier answers or inherit their drafts.
+function applyLegacyEdit(
   source: string,
   scope?: string,
   host?: CardHost,
 ): { program: ReturnType<typeof validatedProgram>; waitingForBase: boolean } {
   if (!scope || !host) return { program: null, waitingForBase: false };
-  const failed = { program: null, waitingForBase: false };
-  const identity = host.identity;
-  if (identity && identity.revision !== undefined) {
-    const saved = revisionForBlock(identity.revision ?? undefined, {
-      ...identity,
-      digest: sha256HexOfText(source),
-    });
-    return saved
-      ? {
-          program: validatedProgram(
-            saved.content,
-            false,
-            scope,
-            { patch: source, inherited: {} },
-            host,
-          ),
-          waitingForBase: false,
-        }
-      : failed;
-  }
-  const stored = cachedCard({ scope, source });
-  if (stored?.content)
+  try {
+    const changes = programStatements(source);
+    const stored = cachedCard({ scope, source });
+    if (stored?.content) {
+      return {
+        program: validatedProgram(stored.content, false, scope, { patch: source, inherited: {} }),
+        waitingForBase: false,
+      };
+    }
+    if (!host.previous) return { program: null, waitingForBase: false };
+    const previous = host.previous();
+    if (!previous) return { program: null, waitingForBase: true };
+    const base = cachedCard(previous);
+    const content = base?.content ?? previous.source;
+    const original = readProgram(content);
+    if (!original) return { program: null, waitingForBase: false };
+    if (!changes.some((change) => original.ids.has(change.id))) {
+      return { program: null, waitingForBase: false };
+    }
+    const merged = mergeStatements(content, source);
+    const next = readProgram(merged);
+    if (!next) return { program: null, waitingForBase: false };
+    const inherited: Record<string, unknown> = {};
+    for (const { key, label, options, inspection } of next.fields) {
+      if (changes.some((change) => change.id === key)) continue;
+      const prior = original.fields.find((f) => f.key === key);
+      if (
+        prior?.label === label &&
+        !isTextDraft(prior) &&
+        prior.inspection === inspection &&
+        JSON.stringify(prior.options) === JSON.stringify(options)
+      )
+        inherited[key] = base?.state[key];
+    }
     return {
-      program: validatedProgram(
-        stored.content,
-        false,
-        scope,
-        { patch: source, inherited: {} },
-        host,
-      ),
+      program: validatedProgram(merged, false, scope, { patch: source, inherited }, next),
       waitingForBase: false,
     };
-  if (!host.previous) return failed;
-  const previous = host.previous();
-  if (!previous) return { ...failed, waitingForBase: true };
-  const base = cachedCard(previous);
-  const merged = mergeCard(base?.content ?? previous.source, source);
-  if (!merged) return failed;
-  const inherited = Object.fromEntries(merged.inherit.map((key) => [key, base?.state[key]]));
-  return {
-    program: validatedProgram(merged.content, false, scope, { patch: source, inherited }, host),
-    waitingForBase: false,
-  };
+  } catch {
+    return { program: null, waitingForBase: false };
+  }
 }
 
 type Frame = {
@@ -128,7 +115,6 @@ type Frame = {
   streaming: boolean;
   revision: number;
   program: ReturnType<typeof validatedProgram>;
-  identity?: CardHost['identity'];
   checkedHost?: CardHost;
   waitingForBase: boolean;
 };
@@ -143,113 +129,20 @@ function nextFrame(
   previous?: Frame,
 ): Frame {
   const append = previous?.streaming && source.startsWith(previous.source);
-  const standalone = validatedProgram(source, streaming, scope, undefined, host);
+  const standalone = validatedProgram(source, streaming, scope);
   const edit =
-    !standalone && !streaming && host?.confirmed !== false ? applyEdit(source, scope, host) : null;
+    !standalone && !streaming && host?.confirmed !== false
+      ? applyLegacyEdit(source, scope, host)
+      : null;
   const program = standalone ?? edit?.program ?? null;
   return {
     source,
     streaming,
     revision: previous ? previous.revision + (append ? 0 : 1) : 0,
     program: program ?? (append && streaming ? previous.program : null),
-    identity: host?.identity,
     checkedHost: !streaming && !program ? host : undefined,
     waitingForBase: !streaming && !program && !!edit?.waitingForBase,
   };
-}
-
-function CardOptions({
-  host,
-  inputs,
-  title,
-  content,
-  reset,
-}: {
-  host: CardHost;
-  inputs?: ReturnType<typeof inputState>;
-  title: string;
-  content: string;
-  reset: () => void;
-}) {
-  const { t } = useI18n();
-  const preserve = useMessageListDisclosureToggle();
-  const [memory, setMemory] = useState(!!inputs?.device?.memoryOnly);
-  const [failed, setFailed] = useState(!!inputs?.device?.failed);
-  const [saved, setSaved] = useState(false);
-  useLayoutEffect(() => {
-    if (!inputs) return;
-    inputs.listen(
-      (ok) => setFailed(!ok),
-      () => setSaved(false),
-    );
-    return () => inputs.listen();
-  }, [inputs]);
-  return (
-    <ContentStack gap="compact">
-      {failed ? (
-        <Typography.Description>{t('chat.interactive.notSaved')}</Typography.Description>
-      ) : null}
-      {inputs?.device?.dropped ? (
-        <Typography.Description>{t('chat.interactive.changedFields')}</Typography.Description>
-      ) : null}
-      <Accordion type="single" variant="inline" onValueChange={preserve}>
-        <Accordion.Item value="card">
-          <Accordion.Trigger>{t('chat.interactive.options')}</Accordion.Trigger>
-          <Accordion.Content>
-            <ContentStack gap="compact">
-              {host.edit ? (
-                <Button
-                  variant="secondary"
-                  onPress={() => host.edit?.(content, title || t('chat.interactive.edit'))}
-                >
-                  {t('chat.interactive.edit')}
-                </Button>
-              ) : null}
-              {inputs?.device ? (
-                <>
-                  <Inline align="center" justify="between">
-                    <Typography.Body fit="compress">
-                      {t('chat.interactive.memoryOnly')}
-                    </Typography.Body>
-                    <Switch
-                      accessibilityLabel={t('chat.interactive.memoryOnly')}
-                      value={memory}
-                      onValueChange={(next) => {
-                        setFailed(!inputs.change(next ? 'memory' : 'device'));
-                        setSaved(false);
-                        setMemory(next);
-                      }}
-                    />
-                  </Inline>
-                  {inputs.device.hasText && !memory ? (
-                    <Button
-                      variant="secondary"
-                      onPress={() => {
-                        const ok = inputs.change('text');
-                        setFailed(!ok);
-                        setSaved(ok);
-                      }}
-                    >
-                      {saved ? t('chat.interactive.textSaved') : t('chat.interactive.saveText')}
-                    </Button>
-                  ) : null}
-                  <Button
-                    variant="secondary"
-                    onPress={() => {
-                      if (inputs.change('reset')) reset();
-                      else setFailed(true);
-                    }}
-                  >
-                    {t('chat.interactive.reset')}
-                  </Button>
-                </>
-              ) : null}
-            </ContentStack>
-          </Accordion.Content>
-        </Accordion.Item>
-      </Accordion>
-    </ContentStack>
-  );
 }
 
 const Program = memo(function Program({
@@ -258,9 +151,7 @@ const Program = memo(function Program({
   program,
   streaming,
   onFail,
-  reset,
 }: {
-  reset: () => void;
   scope?: string;
   host?: CardHost;
   program: NonNullable<Frame['program']>;
@@ -350,15 +241,6 @@ const Program = memo(function Program({
       },
     };
   }, [draft, inputs, program.fields]);
-  useLayoutEffect(() => {
-    settled?.rememberRevision?.();
-    if (!settled?.device || !program.fields.some((field) => field.control === 'Slider')) return;
-    const listener = observeAppLifecycle({ onInactive: settled.flush });
-    return () => {
-      listener.remove();
-      settled.flush();
-    };
-  }, [settled, program.fields]);
   return (
     <FormValidationContext value={form}>
       <CardActions value={actions.value}>
@@ -374,32 +256,20 @@ const Program = memo(function Program({
           publishObservability={false}
           onError={handleError}
         />
-        {!streaming && host?.identity && (host.edit || settled?.device) ? (
-          <CardOptions
-            host={host}
-            inputs={settled}
-            title={program.title}
-            content={program.content}
-            reset={reset}
-          />
-        ) : null}
       </CardActions>
     </FormValidationContext>
   );
 });
 
 function CardStream({ host, scope, source, isStreaming = false, fallback }: Props) {
-  const { t } = useI18n();
   // One assignment per line. A chunk can cut through a number or an expression.
   const complete = isStreaming ? source.slice(0, source.lastIndexOf('\n') + 1) : source;
   const [frame, setFrame] = useState(() => nextFrame(complete, isStreaming, scope, host));
-  const [reset, setReset] = useState(0);
   const [failedRevision, setFailedRevision] = useState<number>();
   const handleFail = useCallback(() => setFailedRevision(frame.revision), [frame.revision]);
   const needsFrameUpdate =
     frame.source !== complete ||
     frame.streaming !== isStreaming ||
-    (!isStreaming && frame.identity !== host?.identity) ||
     (!frame.program && !isStreaming && frame.checkedHost !== host);
   const waitingForBase = !needsFrameUpdate && frame.waitingForBase;
   useLayoutEffect(() => {
@@ -417,11 +287,7 @@ function CardStream({ host, scope, source, isStreaming = false, fallback }: Prop
     return null;
   }
   const unavailable = isStreaming ? loading : fallback;
-  if (!frame.program || failedRevision === frame.revision) {
-    if (isStreaming && complete && !/^\s*root\s*=/m.test(complete) && host?.previous)
-      return <Typography.Description>{t('chat.interactive.updating')}</Typography.Description>;
-    return unavailable;
-  }
+  if (!frame.program || failedRevision === frame.revision) return unavailable;
   return (
     <ErrorBoundary
       key={frame.revision}
@@ -430,11 +296,6 @@ function CardStream({ host, scope, source, isStreaming = false, fallback }: Prop
       fallback={() => unavailable}
     >
       <Program
-        key={reset}
-        reset={() => {
-          setFrame(nextFrame(complete, isStreaming, scope, host, frame));
-          setReset((value) => value + 1);
-        }}
         program={frame.program}
         host={host}
         scope={scope}

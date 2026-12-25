@@ -30,7 +30,6 @@ import {
 import { ToolInputPreviewProvider } from '@/frontend/components/Message';
 import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
-import { captureCardRevision, removeCardDrafts } from '@/frontend/data/cardDrafts';
 import { useDraftSshTarget } from '@/frontend/hooks/ssh/useDraftSshTarget';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import {
@@ -152,7 +151,6 @@ function ChatPathnameObserver({ pathnameRef }: { pathnameRef: RefObject<string> 
 /** Owns the local Session observation client together with composer navigation. */
 export function ChatProvider({ children }: PropsWithChildren) {
   const agent = useBackendModule('agent');
-  const storage = useBackendModule('storage');
   const queryClient = useQueryClient();
   const pathnameRef = useRef('/');
   const router = useRouter();
@@ -176,16 +174,9 @@ export function ChatProvider({ children }: PropsWithChildren) {
     () =>
       new AgentSessionChatClient(agent, {
         onSessionChanged,
-        onMessageCommitted: (sessionId, { type, message }) => {
-          if (type === 'message.edited')
-            void removeCardDrafts(storage, { sessionId, messageIds: [message.id] });
-          if (message.cardRevision && message.status === 'success')
-            captureCardRevision(sessionId, message.id, message.cardRevision, storage);
-        },
         onBranchSelected: (sessionId) => resetAgentMessageHistoryHead(queryClient, sessionId),
         onTranscriptChanged: (sessionId, event) => {
           if (event?.messageIds.length) {
-            void removeCardDrafts(storage, { sessionId, messageIds: event.messageIds });
             markDeletedMessagesInHistory(queryClient, sessionId, event.messageIds);
           }
           void queryClient.invalidateQueries({

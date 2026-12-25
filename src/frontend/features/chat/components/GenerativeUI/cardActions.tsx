@@ -9,23 +9,16 @@ import {
   useIsStreaming,
   useTriggerAction,
 } from '@openuidev/react-lang';
-import {
-  createContext,
-  type ReactNode,
-  use,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { createContext, type ReactNode, use, useCallback, useMemo, useRef, useState } from 'react';
 
-import type { CardSource } from '@/frontend/components/Message/interactive';
+import {
+  canShareValues,
+  type Field,
+  type CardSource,
+} from '@/frontend/components/Message/interactive';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useI18n } from '@/frontend/i18n';
-import type { CardTextSnapshots } from '@/shared/contracts/storage';
 import type { PhotoMarker } from '@/shared/data/types/generativeUI';
-import { canShareValues, type Field } from '@/shared/utils/interactive';
 
 import { ChatContinuationContext } from '../../context/ChatContinuationContext';
 
@@ -40,9 +33,6 @@ function plainLabel(value: string) {
 
 export type CardHost = {
   confirmed?: boolean;
-  identity?: import('@/frontend/data/cardDrafts').CardIdentity;
-  snapshots?: CardTextSnapshots;
-  edit?: (source: string, title: string) => void;
   photo?: (index: number, caption: string, marks: PhotoMarker[]) => ReactNode;
   source?: (id: string, note: string) => ReactNode;
   previous?: () => CardSource | undefined;
@@ -66,49 +56,41 @@ type Actions = {
 
 export const CardActions = createContext<Actions>({ fields: [], enabled: false });
 
-export function useActiveField(label: string) {
-  const { mount } = use(CardActions);
-  useLayoutEffect(() => mount?.(label), [mount, label]);
-}
-
 function contextText(value: unknown) {
   if (value == null) return '';
   return plainLabel(typeof value === 'string' ? value : JSON.stringify(value));
 }
 
-function useSubmissionText() {
+function useSubmissionText(message: string | undefined, context: unknown) {
   const { t } = useI18n();
-  return (fields: Field[], get: (key: string) => unknown, message: string, context?: unknown) => {
-    const rows = fields
-      .filter((field) => !field.inspection)
-      .map(({ key, label, options, accepts }) => {
-        const value = get(key);
-        if (!accepts(value)) return undefined;
-        const choices = options?.map(plainLabel);
-        let display: string;
-        if (typeof value === 'boolean')
-          display = t(value ? 'chat.interactive.on' : 'chat.interactive.off');
-        else if (Array.isArray(value))
-          display =
-            value
-              .map((i) =>
-                typeof i === 'number' ? choices?.[i] : String(i.id) + ' = ' + String(i.amount),
-              )
-              .join(', ') || t('chat.interactive.empty');
-        else if (typeof value === 'string') display = plainLabel(value);
-        else display = choices?.[value] ?? String(value);
-        return `• ${plainLabel(label)} = ${display}`;
-      });
-    if (rows.includes(undefined)) return;
-    return [plainLabel(message), contextText(context), ...rows].filter(Boolean).join('\n');
-  };
+  const { fields, active } = use(CardActions);
+  const getValue = useGetFieldValue();
+  if (!message) return;
+  const visible = fields.filter((field) => !field.inspection && active?.has(field.label));
+  // A context expression may depend on a field from an earlier step.
+  const detail = visible.length === fields.length ? contextText(context) : '';
+  const lines = [plainLabel(message), detail];
+  for (const { key, label, options, accepts } of visible) {
+    const value = getValue(undefined, key);
+    if (!accepts(value)) return;
+    const choices = options?.map(plainLabel);
+    let display: string;
+    if (typeof value === 'boolean')
+      display = t(value ? 'chat.interactive.on' : 'chat.interactive.off');
+    else if (Array.isArray(value))
+      display = value.map((i) => choices?.[i]).join(', ') || t('chat.interactive.empty');
+    else if (typeof value === 'string') display = plainLabel(value);
+    else display = choices?.[value] ?? String(value);
+    lines.push(`• ${plainLabel(label)} = ${display}`);
+  }
+  return lines.filter(Boolean).join('\n');
 }
 
 export function useCardActions(fields: Field[], host: CardHost | undefined, enabled: boolean) {
   const continuation = use(ChatContinuationContext);
   const inFlight = useRef(false);
   const [result, setResult] = useState<Submission>();
-  const [active, setActive] = useState<ReadonlySet<string>>(new Set());
+  const [active, setActive] = useState<ReadonlySet<string>>(() => new Set());
   const mount = useCallback((label: string) => {
     setActive((previous) => new Set(previous).add(label));
     return () =>
@@ -142,7 +124,6 @@ export function useCardActions(fields: Field[], host: CardHost | undefined, enab
       if (typeof url === 'string' && /^https:\/\//i.test(url)) host?.open(url);
       return;
     }
-    // Continuations use the exact displayed preview, never a later form snapshot.
   });
   const value = useMemo(
     () => ({
@@ -214,11 +195,9 @@ function ActionButton({
   const form = useFormValidation();
   const streaming = useIsStreaming();
   const trigger = useTriggerAction();
-  const getValue = useGetFieldValue();
-  const { fields, active, enabled, result, submit } = use(CardActions);
+  const { enabled, result, submit } = use(CardActions);
   const locked = useRef(false);
   const [running, setRunning] = useState(false);
-  const submissionText = useSubmissionText();
   const outbound =
     plan?.steps.filter(
       (step) =>
@@ -230,14 +209,7 @@ function ActionButton({
   const intent = outbound[0];
   const continuation = intent?.type === 'continue_conversation' ? intent : undefined;
   const request = continuation?.message ?? (plan ? undefined : label);
-  const visible = fields.filter((field) => !field.inspection && active?.has(field.label));
-  // A context expression can refer to a now-hidden field. Omit the whole
-  // expression in that case rather than attempting to redact derived strings.
-  const context = fields.some((field) => field.inspection || !active?.has(field.label))
-    ? undefined
-    : continuation?.context;
-  const text =
-    request && submissionText(visible, (key) => getValue(undefined, key), request, context);
+  const text = useSubmissionText(request, continuation?.context);
   const sent = !!text && text === result?.text && result.status === 'sent';
   const failed = !!text && text === result?.text && result.status === 'failed';
   const submitting = !!request || intent?.type === 'run';
@@ -252,7 +224,7 @@ function ActionButton({
     (!!request && !text);
   if (outbound.length > 1 || (plan && !plan.steps.length)) return null;
   let caption = request ?? label;
-  let detail = contextText(context);
+  let detail = !invalid && text !== caption ? text : undefined;
   if (intent?.type === 'open_url') {
     if (!/^https:\/\//i.test(intent.url)) return null;
     detail = intent.url;
@@ -265,6 +237,7 @@ function ActionButton({
     setRunning(true);
     try {
       if (text) {
+        // Local steps may change fields. Send the exact preview the user tapped.
         if (plan) {
           const steps = plan.steps.filter((step) => step.type !== 'continue_conversation');
           if (steps.length) await trigger(label, undefined, { ...plan, steps });
@@ -278,11 +251,7 @@ function ActionButton({
   }
   return (
     <>
-      {text && text !== caption ? (
-        <Typography.Description>{text}</Typography.Description>
-      ) : detail ? (
-        <Typography.Description>{detail}</Typography.Description>
-      ) : null}
+      {detail ? <Typography.Description>{detail}</Typography.Description> : null}
       {failed ? (
         <Typography.Description>{t('chat.input.sendFailed')}</Typography.Description>
       ) : null}

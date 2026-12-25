@@ -615,7 +615,8 @@ test('interactive guidance stays within the native catalog and makes follow-ups 
   expect(generativeUIPrompt).toContain('No automatic submit');
   expect(generativeUIPrompt).toContain('DateRange(label: string, value: $binding<string>)');
   expect(generativeUIPrompt).toContain('Only visible fields');
-  expect(generativeUIPrompt).toContain('explicitly quoted card');
+  expect(generativeUIPrompt).toContain('complete standalone card');
+  expect(generativeUIPrompt).not.toContain('changed assignments');
   expect(generativeUIPrompt).not.toMatch(
     /FormControl\(|SelectItem\(|Confirm and continue|create_tool/,
   );

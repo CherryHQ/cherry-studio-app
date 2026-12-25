@@ -1,11 +1,8 @@
 import { z } from 'zod';
 
-import { CardTargetSchema } from '@/shared/data/types/cardRevision';
-
 export const MessageQuoteSchema = z.strictObject({
   id: z.string().refine((id) => id.trim().length > 0, 'Quote id must be nonempty.'),
   sourceMessageId: z.uuid(),
-  cardTarget: CardTargetSchema.optional(),
   text: z.string().refine((text) => text.trim().length > 0, 'Quote snapshot must be readable.'),
   reference: z
     .strictObject({ label: z.string().min(1), offset: z.number().int().nonnegative() })

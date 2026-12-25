@@ -1,19 +1,9 @@
-import * as SecureStore from 'expo-secure-store';
-
 import { BackupError } from '@/shared/contracts/backup';
 import { StorageError } from '@/shared/contracts/storage';
-import { getActiveProfile, setActiveProfile } from '@/shared/data/activeProfile';
 
 import { createStorageModule, type StorageLeaseProbe } from '..';
 import type { StorageFileSystem, StorageFsEntry, StorageFsNodeKind } from '../storageFileSystem';
 import { normalizeFileUri } from '../storagePathGuard';
-
-jest.mock('expo-secure-store', () => ({
-  getItem: jest.fn(),
-  setItem: jest.fn(),
-  deleteItemAsync: jest.fn(async () => undefined),
-  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1,
-}));
 
 type FakeNode = {
   kind: StorageFsNodeKind;
@@ -145,50 +135,6 @@ function createHarness(overrides?: {
 }
 
 describe('createStorageModule', () => {
-  test('keeps card snapshots on this device under the original profile-scoped keys', async () => {
-    const { storage } = createHarness();
-    const previous = getActiveProfile();
-    const entries = new Map<string, string>();
-    jest.mocked(SecureStore.getItem).mockImplementation((key) => entries.get(key) ?? null);
-    jest.mocked(SecureStore.setItem).mockImplementation((key, value) => {
-      entries.set(key, value);
-    });
-    jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
-      entries.delete(key);
-    });
-    try {
-      const text = { $note: 'private' };
-      const ref = storage.saveCardTextSnapshot('draft', text)!;
-      expect(SecureStore.setItem).toHaveBeenCalledWith('card.draft.' + ref, JSON.stringify(text), {
-        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-      });
-      setActiveProfile({
-        id: 'ent-1',
-        address: 'https://ent.example.com',
-        identity: { deployment: 'dep', subject: 'sub', authentication: 'password' },
-      });
-      expect(storage.readCardTextSnapshot('draft', ref)).toBeNull();
-      setActiveProfile(previous);
-      expect(storage.readCardTextSnapshot('draft', ref)).toEqual(text);
-      expect(await storage.removeCardTextSnapshot('draft', ref)).toBe(true);
-      expect(storage.readCardTextSnapshot('draft', ref)).toBeNull();
-    } finally {
-      setActiveProfile(previous);
-    }
-  });
-
-  test('reports unreadable card text and failed device writes or removals', async () => {
-    const { storage } = createHarness();
-    jest.mocked(SecureStore.getItem).mockReturnValueOnce('{"$note":42}');
-    expect(storage.readCardTextSnapshot('draft', 'ref')).toBeNull();
-    jest.mocked(SecureStore.setItem).mockImplementationOnce(() => {
-      throw new Error('locked');
-    });
-    expect(storage.saveCardTextSnapshot('draft', { $note: 'private' })).toBeNull();
-    jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error('locked'));
-    expect(await storage.removeCardTextSnapshot('draft', 'ref')).toBe(false);
-  });
-
   test('counts installed skills and both preview caches once, separately from reclaimable storage', async () => {
     const fs = new FakeStorageFileSystem();
     // Conversations: cherry.db + WAL + SHM + avatars + chat background + FilePreviewImages

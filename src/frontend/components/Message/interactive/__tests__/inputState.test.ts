@@ -1,8 +1,8 @@
 import { CacheService, createInMemoryKvStorage } from '@/frontend/data/CacheService';
 import { cardExamples } from '@/shared/data/types/generativeUI';
-import { readProgram } from '@/shared/utils/interactive';
 
 import { inputState, observeCardInputs, cachedCard } from '../inputState';
+import { readProgram } from '../program';
 
 const { fields } = readProgram(cardExamples.budget)!;
 

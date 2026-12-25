@@ -740,12 +740,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           // rows keep the moment they were originally written. Parent links
           // preserve execution order even when queued inputs were steered.
           createdAt: row.createdAt,
-          data: row.data.cardRevision
-            ? {
-                ...row.data,
-                cardRevision: { ...row.data.cardRevision, base: undefined, inherit: [] },
-              }
-            : row.data,
+          data: row.data,
           error: row.error,
           id: copiedMessageId,
           parentId: copiedParentId,
@@ -1014,7 +1009,6 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       await clearCheckpointsFrom(tx, input.sessionId, firstRow!);
       const data = { ...source.data };
       delete data.translations;
-      delete data.cardRevision;
       const [row] = await tx
         .update(agentSessionMessageTable)
         .set({
@@ -1811,7 +1805,6 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       const [existing] = await tx
         .select({
           data: agentSessionMessageTable.data,
-          parentId: agentSessionMessageTable.parentId,
           sessionId: agentSessionMessageTable.sessionId,
           stats: agentSessionMessageTable.stats,
           turnId: agentSessionMessageTable.turnId,
@@ -1825,23 +1818,6 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       if (input.turnId !== undefined && existing.turnId !== input.turnId)
         throw new Error('Cannot finalize a replaced execution.');
       const data = { ...existing.data };
-      delete data.cardRevision;
-      if (
-        input.status === 'success' &&
-        input.parts.some((p) => p.type === 'text' && /openui-lang/i.test(p.text))
-      ) {
-        // Keep card parsing off the normal chat path, including during startup.
-        const { resolveCardRevision } =
-          // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep the OpenUI parser off startup
-          require('@/backend/data/services/utils/cardRevisions') as typeof import('@/backend/data/services/utils/cardRevisions');
-        const revision = await resolveCardRevision(
-          this.dbService.getSqlite(),
-          existing.sessionId,
-          existing.parentId,
-          input.parts,
-        );
-        if (revision !== undefined) data.cardRevision = revision;
-      }
       if (input.status === 'success' && data.translations) {
         const text = messageTranslationText(input.parts);
         if (!text || data.translations.sourceHash !== sha256HexOfText(text))

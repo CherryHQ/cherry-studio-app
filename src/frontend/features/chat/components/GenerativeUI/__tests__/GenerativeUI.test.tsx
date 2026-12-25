@@ -1,8 +1,8 @@
 import { Renderer } from '@openuidev/react-lang';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { readProgram } from '@/frontend/components/Message/interactive';
 import { cardComponents, cardDefinitions, cardExamples } from '@/shared/data/types/generativeUI';
-import { readProgram } from '@/shared/utils/interactive';
 
 import { GenerativeUI } from '..';
 import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
@@ -847,6 +847,27 @@ test('streaming does not run queries or enable writes', async () => {
   expect(host.usage).not.toHaveBeenCalled();
 });
 
+test('a closed card cannot send until its original message succeeds', async () => {
+  const card = (confirmed: boolean) =>
+    withContinuation(
+      <GenerativeUI
+        scope="unconfirmed"
+        source={cardExamples.preferences}
+        host={{ ...host, confirmed }}
+        fallback={<>Original</>}
+      />,
+    );
+  act(() => {
+    renderer = create(card(false));
+  });
+  const button = () => renderer.root.findByType('Button').props;
+  expect(button().disabled).toBe(true);
+  await act(async () => button().onPress());
+  expect(send).not.toHaveBeenCalled();
+  act(() => renderer.update(card(true)));
+  expect(button().disabled).toBe(false);
+});
+
 test('an incremental update can remove a control and its stale state', () => {
   const previous = () => ({
     scope: 'base-delete',
@@ -867,7 +888,7 @@ test('an incremental update can remove a control and its stale state', () => {
   expect(renderer.root.findByType(Renderer).props.response).not.toContain('$days');
 });
 
-test('a button with only a label uses the official default submit event', async () => {
+test('a button with only a label sends the previewed fields', async () => {
   const { press, root } = await interactive(
     'root = Card("Trip", [Slider("Days", $days, 1, 5), Button("Submit")])\n$days = 3',
   );
@@ -951,6 +972,8 @@ test('failed reads can retry without losing the inputs or re-running writes', as
   await press('common.retry');
   expect(root.findByType('Result').props.children).toBe(50);
   expect(root.findByType('Slider').props.value).toBe(2);
+  await press('chat.interactive.refresh');
+  expect(host.usage).toHaveBeenCalledTimes(3);
   expect(host.copy).not.toHaveBeenCalled();
 });
 
@@ -1505,10 +1528,66 @@ go = Button("Send",@ToAssistant("Send",{note:$note}))`);
 test('choice search retains the original option index', async () => {
   const { root, press } = await interactive(`root = Card("",[options,Button("Choose")])
 $items = []
-options = CheckboxGroup("Extras",$items,["Tea","Water","Lunch","Coffee"],["t","w","l","c"])`);
+options = CheckboxGroup("Extras",$items,["Tea","Water","Lunch","Coffee"])`);
   act(() => root.findByType('Input').props.onChangeText('cof'));
   expect(root.findByType('Option').props.index).toBe(3);
   act(() => root.findByType('Option').props.onPress());
   await press('Choose');
   expect(send).toHaveBeenCalledWith('Choose\n• Extras = Coffee');
+});
+
+test('a partial range blocks submission until both local dates are selected', async () => {
+  const { root, press, button } = await interactive(
+    'root = Card("",[DateRange("Trip",$dates),Button("Plan")])\n$dates = ""',
+  );
+  const picker = () => root.findByType('DateRangePicker').props;
+  const startDate = new Date(2028, 1, 29);
+  act(() => picker().onValueChange({ startDate }));
+  expect(button('Plan')?.disabled).toBe(true);
+  await press('Plan');
+  expect(send).not.toHaveBeenCalled();
+  act(() => picker().onValueChange({ startDate, endDate: new Date(2028, 2, 1) }));
+  await press('Plan');
+  expect(send).toHaveBeenCalledWith('Plan\n• Trip = 2028-02-29/2028-03-01');
+});
+
+test.each(['2027-02-29/2027-03-01', '2028-03-01/2028-02-29', '2028-01-01'])(
+  'rejects an invalid or unordered range %s',
+  (range) => {
+    expect(
+      readProgram('root = Card("",[DateRange("Trip",$dates)])\n$dates = "' + range + '"'),
+    ).toBeNull();
+  },
+);
+
+test.each(['Button($note)', 'Button("Send",@ToAssistant($note))'])(
+  'prevents the outgoing message itself from embedding a hidden field in %s',
+  (button) => {
+    expect(
+      readProgram(
+        'root = Card("",[note,' +
+          button +
+          '])\n$note = ""\nnote = false ? TextField("Note",$note) : null',
+      ),
+    ).toBeNull();
+  },
+);
+
+test('a legacy partial answer cannot inherit unsent free text', async () => {
+  const source =
+    'root = Card("",[note,heading])\n$note = ""\nnote = TextField("Note",$note)\nheading = Text("Before")';
+  const { root } = await interactive(source);
+  act(() => root.findByType('Input').props.onChangeText('Private'));
+  const previous = () => ({ scope: source, source });
+  act(() =>
+    renderer.update(
+      <GenerativeUI
+        scope="legacy-note"
+        source={'heading = Text("After")'}
+        host={{ ...host, previous }}
+        fallback={<>Original</>}
+      />,
+    ),
+  );
+  expect(renderer.root.findByType('Input').props.value).toBe('');
 });

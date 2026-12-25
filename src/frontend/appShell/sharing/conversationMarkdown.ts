@@ -47,10 +47,7 @@ export function conversationToMarkdown(
   const sections = messages.map((message) => {
     const raw =
       interactive && message.role === 'assistant'
-        ? projectTranscriptParts(message.parts, message.id, {
-            ...interactive,
-            cardRevision: message.cardRevision,
-          })
+        ? projectTranscriptParts(message.parts, message.id, interactive)
         : message.parts;
     const parts = raw
       .filter((part) => part.type !== 'tool-summary' && part.type !== 'prepared-file')

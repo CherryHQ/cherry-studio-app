@@ -130,8 +130,6 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           message.id,
           {
             sessionId,
-            partKeys: message.data.partKeys,
-            cardRevision: message.data.cardRevision,
             labels: answerLabels(t, format),
           },
           'plain',

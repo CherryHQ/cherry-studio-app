@@ -1,10 +1,20 @@
-export {
-  canShareValues,
-  type Field,
-  type FieldValue,
-  isTextDraft,
-  MAX_PROGRAM_SOURCE_LENGTH,
-  readProgram,
-} from './program';
-export { type CardBlock, cardBlocks, mergeCard, revisionForBlock, sameCard } from './revision';
-export { cardLibraryDefinition, catalog, readValidatedStatic, schema } from './validation';
+import { createLibrary, defineComponent } from '@openuidev/lang-core';
+
+import {
+  cardDefinitions,
+  cardExtensions,
+  cardRoot,
+  type GenerativeComponent,
+} from '@/shared/data/types/generativeUI';
+
+// The prompt and native renderer share positional schemas without loading UI code in the backend.
+export function cardLibraryDefinition<R>(render: (name: GenerativeComponent) => R) {
+  return {
+    root: cardRoot,
+    components: [...cardDefinitions.values()].map(({ name, props, description }) =>
+      defineComponent<typeof props, R>({ name, props, description, component: render(name) }),
+    ),
+    ...cardExtensions,
+  };
+}
+export const catalog = createLibrary(cardLibraryDefinition(() => null));

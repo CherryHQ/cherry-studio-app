@@ -35,7 +35,7 @@ export function createLocalConversationSource(input: {
   agent: AgentProtocol;
   api: ApiClient;
   readMarks?: ConversationReadMarks;
-  onSessionChanged?: (sessionId: string, action: 'rename' | 'remove') => void;
+  onSessionChanged?: (sessionId: string) => void;
 }): ConversationSource {
   const ref = { kind: 'local' } as const;
   const scope = uuidv7() as QueryScope;
@@ -225,7 +225,7 @@ export function createLocalConversationSource(input: {
                 ? refs.issue<AgentRef>('agent', meta.agentId)
                 : undefined;
             publishCatalog('sessions', scopedAgent);
-            input.onSessionChanged?.(id, action);
+            input.onSessionChanged?.(id);
           },
         }),
       previewAgent: (agent) => {

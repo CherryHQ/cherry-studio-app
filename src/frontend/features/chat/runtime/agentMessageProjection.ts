@@ -98,7 +98,6 @@ export function toAgentMessageListItem(
         cache,
       ),
       ...(message.translations ? { translations: message.translations } : {}),
-      ...(message.cardRevision !== undefined ? { cardRevision: message.cardRevision } : {}),
     },
     id: message.id,
     ...(message.inferenceSnapshot?.status === 'supported' &&

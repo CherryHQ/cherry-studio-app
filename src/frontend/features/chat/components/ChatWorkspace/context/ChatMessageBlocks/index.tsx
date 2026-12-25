@@ -1,5 +1,4 @@
-import { Button, Typography, type MarkdownBlockRenderer } from '@cherrystudio/ui/components';
-import { createCodeBlockMarkdown } from '@cherrystudio/ui/markdown';
+import { Typography, type MarkdownBlockRenderer } from '@cherrystudio/ui/components';
 import {
   createContext,
   lazy,
@@ -14,7 +13,6 @@ import {
 
 import {
   MessageBlockContext,
-  useMessageSelectionAction,
   type MessageBlockFactory,
   type MessageListItem,
 } from '@/frontend/components/Message';
@@ -23,12 +21,9 @@ import {
   cardScope,
   interruptedSummary,
 } from '@/frontend/components/Message/interactive/text';
-import { useBackendModule } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
-import { sha256HexOfText } from '@/shared/utils/sha256';
 
-import { ChatContinuationContext } from '../../../../context/ChatContinuationContext';
 import type { CardHost } from '../../../GenerativeUI';
 import { CardLoading } from '../../../GenerativeUI/CardLoading';
 import { getMessageTokenUsage } from '../../utils/messageUsage';
@@ -90,36 +85,12 @@ export function previousCard(
   return cards.length === 1 ? cards[0] : undefined;
 }
 
-function IncompleteAnswer({ source, messageId }: { source: string; messageId?: string }) {
-  const continuation = use(ChatContinuationContext);
-  const [state, setState] = useState<'sending' | 'sent' | 'failed'>();
+function IncompleteAnswer({ source }: { source: string }) {
   const { t } = useI18n();
   return (
-    <>
-      <Typography.Description>
-        {interruptedSummary(source, t('chat.interactive.incomplete'))}
-      </Typography.Description>
-      {state === 'failed' ? (
-        <Typography.Description>{t('chat.input.sendFailed')}</Typography.Description>
-      ) : null}
-      {continuation && messageId ? (
-        <Button
-          variant="secondary"
-          disabled={continuation.busy || state === 'sending' || state === 'sent'}
-          loading={state === 'sending'}
-          onPress={() => {
-            if (continuation.busy || state === 'sending' || state === 'sent') return;
-            setState('sending');
-            void continuation.send(t('chat.interactive.regenerate')).then(
-              () => setState('sent'),
-              () => setState('failed'),
-            );
-          }}
-        >
-          {state === 'sent' ? t('chat.interactive.submitted') : t('chat.interactive.regenerate')}
-        </Button>
-      ) : null}
-    </>
+    <Typography.Description>
+      {interruptedSummary(source, t('chat.interactive.incomplete'))}
+    </Typography.Description>
   );
 }
 
@@ -135,58 +106,31 @@ function NativeCard({
   partKey: string;
 }) {
   const history = use(History);
-  const storage = useBackendModule('storage');
-  const selection = useMessageSelectionAction();
-  const item = useSyncExternalStore(history.subscribe, () =>
-    history.read().find((m) => m.id === messageId),
-  );
-  const identity = useMemo(() => {
-    if (
-      item?.role !== 'assistant' ||
-      item.status !== 'success' ||
-      item.agentSessionId !== sessionId
-    )
-      return;
-    const group = answerBlocks(item.data.parts ?? []).find((answer) => answer.partKey === partKey);
-    if (!group) return;
-    const partId = item.data.partKeys?.[group.index];
-    if (
-      !partId ||
-      !group.blocks.some(
-        (b) =>
-          b.kind === 'block' && !b.pending && b.key === block.blockKey && b.source === block.source,
-      )
-    )
-      return;
-    return {
-      sessionId,
-      messageId,
-      partId,
-      blockKey: block.blockKey,
-      revision: item.data.cardRevision,
-    };
-  }, [item, sessionId, messageId, partKey, block.blockKey, block.source]);
+  // A fence can close before its answer succeeds. Only the original, completed
+  // assistant block may issue actions, even if a translated copy is on screen.
+  const parts = useSyncExternalStore(history.subscribe, () => {
+    const item = history.read().find((message) => message.id === messageId);
+    return item?.role === 'assistant' &&
+      item.status === 'success' &&
+      item.agentSessionId === sessionId
+      ? item.data.parts
+      : undefined;
+  });
+  const confirmed = useMemo(() => {
+    const group = parts && answerBlocks(parts).find((answer) => answer.partKey === partKey);
+    return !!group?.blocks.some(
+      (entry) =>
+        entry.kind === 'block' &&
+        !entry.pending &&
+        entry.key === block.blockKey &&
+        entry.source === block.source,
+    );
+  }, [parts, partKey, block.blockKey, block.source]);
   const { copyAssistantMessage, shareAssistantMessage } = useAssistantMessageActions();
   const host = useMemo<CardHost>(
     () => ({
       ...cardMedia(history, messageId),
-      confirmed: !!identity,
-      identity,
-      snapshots: storage,
-      edit:
-        identity && selection
-          ? (content, title) =>
-              selection.onPress({
-                messageId,
-                cardTitle: title,
-                cardTarget: {
-                  partId: identity.partId,
-                  blockKey: identity.blockKey,
-                  digest: sha256HexOfText(content),
-                },
-                text: createCodeBlockMarkdown(content.trimEnd(), 'openui-lang'),
-              })
-          : undefined,
+      confirmed,
       open: (url) => void openExternalUrl(url),
       share: () => shareAssistantMessage({ messageId }),
       copy: async (text) => {
@@ -210,21 +154,12 @@ function NativeCard({
       previous: () => previousCard(history.read(), sessionId, messageId),
       subscribeHistory: history.subscribe,
     }),
-    [
-      copyAssistantMessage,
-      identity,
-      selection,
-      history,
-      messageId,
-      sessionId,
-      shareAssistantMessage,
-      storage,
-    ],
+    [confirmed, copyAssistantMessage, history, messageId, sessionId, shareAssistantMessage],
   );
   return (
     <Card
       {...block}
-      fallback={<IncompleteAnswer source={block.source} messageId={messageId} />}
+      fallback={<IncompleteAnswer source={block.source} />}
       host={host}
       scope={cardScope(sessionId, messageId, partKey, block.blockKey)}
     />

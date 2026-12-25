@@ -23,7 +23,6 @@ import { useI18n } from '@/frontend/i18n';
 import { filenameExtension } from '@/shared/data/types/file';
 
 import { getConversationToolTitle } from '../conversationToolTitle';
-import { DesktopCardPreview } from './components/DesktopCardPreview';
 
 export function ConversationMessageContent({
   children,
@@ -67,10 +66,7 @@ export function ConversationMessageContent({
             statusText={statusText}
             statusTone={statusTone}
           >
-            <ConversationToolDetail
-              tool={tool}
-              wireName={part.type === 'dynamic-tool' ? part.toolName : undefined}
-            />
+            <ConversationToolDetail tool={tool} />
           </MessagePart.Tool>
         );
       }}
@@ -98,12 +94,10 @@ function toolValue(value: ResourceValue | undefined): unknown {
 
 function ConversationToolDetail({
   tool,
-  wireName,
 }: {
-  wireName?: string;
   tool: NonNullable<ConversationMessage['tools']>[number];
 }) {
-  const { t, format } = useI18n();
+  const { t } = useI18n();
   const input = useConversationResourceValue(tool.input);
   const output = useConversationResourceValue(tool.output);
   if (input.isError || output.isError)
@@ -121,19 +115,13 @@ function ConversationToolDetail({
     );
   if (input.isPending || output.isPending)
     return <ContentState.Loading title={t('remoteAgent.loading')} />;
-  const args = toolValue(input.data);
   return (
-    <>
-      {tool.state === 'completed' && wireName === tool.title ? (
-        <DesktopCardPreview name={wireName} input={args} format={format} />
-      ) : null}
-      <ReadOnlyToolContent
-        name={tool.title}
-        input={args}
-        output={toolValue(output.data)}
-        failed={tool.state === 'failed'}
-      />
-    </>
+    <ReadOnlyToolContent
+      name={tool.title}
+      input={toolValue(input.data)}
+      output={toolValue(output.data)}
+      failed={tool.state === 'failed'}
+    />
   );
 }
 export function ConversationAttachments({

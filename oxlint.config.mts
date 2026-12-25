@@ -410,9 +410,9 @@ const frontendSharedLayer = layerPattern(
 
 const frontendImplementationPackages: BoundaryPattern = {
   regex:
-    '^(?:ai(?:/|$)|@ai-sdk/|@earendil-works/|@cherrystudio/(?:ai-core|ai-runtime|ai-sdk-provider)(?:/|$)|drizzle-orm(?:/|$)|expo-(?:sqlite|secure-store)(?:/|$))',
+    '^(?:ai(?:/|$)|@ai-sdk/|@earendil-works/|@cherrystudio/(?:ai-core|ai-runtime|ai-sdk-provider)(?:/|$)|drizzle-orm(?:/|$)|expo-sqlite(?:/|$))',
   message:
-    'Use Data API and workflow contracts. The backend owns AI SDKs, databases and device secure storage.',
+    'Frontend consumes Data API and workflow contracts; AI SDK and database implementations belong to backend.',
 };
 
 const sharedLayer = layerPattern(
