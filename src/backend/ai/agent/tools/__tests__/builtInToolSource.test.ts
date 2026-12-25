@@ -1,3 +1,5 @@
+import { estimateTokenCount } from 'tokenx';
+
 import type { PreferenceService } from '@/backend/data/preference';
 import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import { fileContent } from '@/backend/services/file';
@@ -10,7 +12,10 @@ import {
   type SystemPermissionState,
 } from '@/shared/contracts/permissions';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
-import { BUILT_IN_TOOL_DESCRIPTORS } from '@/shared/data/builtInTools/catalog';
+import {
+  BUILT_IN_TOOL_DESCRIPTORS,
+  builtInToolsWithPromptRole,
+} from '@/shared/data/builtInTools/catalog';
 import {
   PreferenceDefaults,
   type PreferenceKeyType,
@@ -20,6 +25,7 @@ import { FileEntrySchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
 
+import { prepareAgentPrompt } from '../../host/agentSystemPrompt';
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import { managedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../../runtime';
@@ -31,6 +37,7 @@ import {
   type SystemCapabilityServices,
   type SystemCapabilitySourceDependencies,
 } from '../source';
+import { createLoadWorkflowTool, getFileWorkflow, getOpenUIWorkflow } from '../workflow';
 
 jest.mock('@/backend/services/file/media', () => ({
   canRenderMedia: true,
@@ -309,6 +316,32 @@ describe('createSystemCapabilitySource', () => {
       effect: 'write',
       deferred: true,
     });
+  });
+
+  test('budgets the file discovery hints without sending processing schemas or examples', async () => {
+    const ids = builtInToolsWithPromptRole('fileWorkflow');
+    const tools = (await resolve({})).filter((tool) => ids.has(tool.providerName));
+    expect(new Set(tools.map((tool) => tool.providerName))).toEqual(ids);
+    expect(tools.every((tool) => tool.deferred)).toBe(true);
+    const file = getFileWorkflow();
+    const loader = createLoadWorkflowTool([getOpenUIWorkflow(), file]);
+    const { instructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [...tools, loader],
+    });
+    for (const tool of tools) {
+      expect(instructions).toContain(tool.providerName);
+      expect(instructions).not.toContain(tool.description);
+      expect(file.resume?.whenOffered).toContain(tool.providerName);
+    }
+    expect(instructions).not.toContain('## File workflows');
+    const names = tools.map((tool) => tool.providerName).join(' ');
+    expect(instructions).toContain(names);
+    // Stable local estimate, independent of the selected provider's tokenizer.
+    expect(estimateTokenCount(names + ' ' + loader.description)).toBeLessThanOrEqual(125);
+    expect(estimateTokenCount(file.instructions.text)).toBeLessThanOrEqual(900);
+    expect(estimateTokenCount(file.resume!.text)).toBeLessThanOrEqual(500);
   });
 
   test('defers core file and MiniApp tools without file context and exposes core file tools with workspace or attachments', async () => {

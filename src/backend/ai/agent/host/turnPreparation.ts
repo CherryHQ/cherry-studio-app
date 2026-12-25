@@ -58,6 +58,7 @@ import type {
   RuntimeMcpNamespace,
   RuntimeModel,
   RuntimeModelPreflight,
+  RuntimePromptSection,
   RuntimeTool,
   RuntimeWebTools,
 } from '../runtime';
@@ -77,6 +78,7 @@ import {
 import type { SystemCapabilitySource } from '../tools/source';
 import {
   createLoadWorkflowTool,
+  getFileWorkflow,
   getOpenUIWorkflow,
   getPluginWorkflows,
   requireLoadedWorkflows,
@@ -213,7 +215,7 @@ export type TurnPlan = {
   webTools?: RuntimeWebTools;
   pluginGuides: readonly PluginGuideSnapshot[];
   /** Plugin guides loaded earlier in the Session whose connection is still in this turn. */
-  workflowInstructions: readonly { key: string; text: string }[];
+  workflowInstructions: readonly RuntimePromptSection[];
   /** The Skills usable in this turn, with their pinned revisions. */
   skills: TurnSkillPlan;
   /** Sources whose transient discovery failure removed tools from `tools`. */
@@ -1245,7 +1247,9 @@ export async function prepareResolvedTurn(
     scope,
   );
   const workflows: PluginWorkflow[] = [
-    ...(policy.canUseStandardTools && !scope.delegated ? [getOpenUIWorkflow()] : []),
+    ...(policy.canUseStandardTools && !scope.delegated
+      ? [getOpenUIWorkflow(), getFileWorkflow()]
+      : []),
     ...getPluginWorkflows(pluginGuides),
   ];
   let workflowInstructions: TurnPlan['workflowInstructions'] = [];
@@ -1283,7 +1287,8 @@ export async function prepareResolvedTurn(
     !parsed.skillAction &&
     !skills.selected.length &&
     !skills.active?.size &&
-    !workflowInstructions.length &&
+    // A conditional guide follows tool discovery and must not make those tools eager.
+    workflowInstructions.every((section) => section.whenOffered) &&
     parsed.parts.every((part) => part.type === 'text')
   ) {
     tools = deferResourceTools(tools);

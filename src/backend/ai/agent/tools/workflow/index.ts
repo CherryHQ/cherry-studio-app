@@ -1,13 +1,16 @@
 import * as z from 'zod';
 
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
+import { builtInToolsWithPromptRole } from '@/shared/data/builtInTools/catalog';
 
 import { generativeUIPrompt } from '../../host/generativeUIPrompt';
-import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
+import type { RuntimePromptSection, RuntimeTool, RuntimeToolResult } from '../../runtime';
 import { toRuntimeInputSchema } from '../runtimeToolSchema';
+import { fileWorkflowGuide, fileWorkflowPrompt } from './files';
 
 export const LOAD_WORKFLOW_TOOL_NAME = 'load_workflow';
 export const OPENUI_WORKFLOW_ID = 'builtin:openui';
+export const FILE_WORKFLOW_ID = 'builtin:files';
 
 const inputSchema = z.strictObject({ workflow_id: z.string().min(1).max(256) });
 
@@ -16,16 +19,46 @@ export type PluginWorkflow = {
   serverId?: string;
   description: string;
   instructions: { key: string; text: string };
+  /** An explicit load always supplies the complete guide, including examples. */
+  resume?: RuntimePromptSection;
 };
 
 /** Built-in OpenUI guide loaded on demand so ordinary chat turns skip the full card spec. */
 export function getOpenUIWorkflow(): PluginWorkflow {
   return {
     id: OPENUI_WORKFLOW_ID,
-    description: 'Native interactive card (openui-lang) syntax, components, and examples.',
+    description: 'interactive cards',
     instructions: {
       key: `workflow:${OPENUI_WORKFLOW_ID}`,
       text: generativeUIPrompt,
+    },
+  };
+}
+
+const fileTools = [
+  ...new Set([
+    ...builtInToolsWithPromptRole('fileWorkflow'),
+    ...builtInToolsWithPromptRole('managedFile'),
+    'read_file',
+    'search_file_content',
+    'transcribe_audio',
+  ]),
+];
+
+// The retained section reappears on discovery, even midway through a turn.
+export function getFileWorkflow(): PluginWorkflow {
+  const key = `workflow:${FILE_WORKFLOW_ID}`;
+  return {
+    id: FILE_WORKFLOW_ID,
+    resume: {
+      key,
+      text: fileWorkflowGuide,
+      whenOffered: fileTools,
+    },
+    description: 'file analysis and batches',
+    instructions: {
+      key,
+      text: fileWorkflowPrompt,
     },
   };
 }
@@ -50,9 +83,11 @@ export function getPluginWorkflows(pluginGuides: readonly PluginGuideSnapshot[])
 export function restoreLoadedWorkflows(
   workflows: readonly PluginWorkflow[],
   loadedIds: readonly string[],
-) {
+): RuntimePromptSection[] {
   const loaded = new Set(loadedIds);
-  return workflows.flatMap((workflow) => (loaded.has(workflow.id) ? [workflow.instructions] : []));
+  return workflows.flatMap((workflow) =>
+    loaded.has(workflow.id) ? [workflow.resume ?? workflow.instructions] : [],
+  );
 }
 
 /** A connection's tools refuse to run until its guide is in system context, before any approval. */
@@ -83,12 +118,14 @@ export function requireLoadedWorkflows(
 /** Reuse trusted tool instruction sections; the model result contains a receipt, not a second body. */
 export function createLoadWorkflowTool(workflows: readonly PluginWorkflow[]): RuntimeTool {
   const catalog = new Map(workflows.map((workflow) => [workflow.id, workflow]));
+  const builtins = workflows
+    .filter((workflow) => !workflow.serverId)
+    .map((workflow) => `${workflow.id} (${workflow.description})`);
   return {
     ref: { source: 'builtin', capabilityId: LOAD_WORKFLOW_TOOL_NAME },
     providerName: LOAD_WORKFLOW_TOOL_NAME,
     displayName: LOAD_WORKFLOW_TOOL_NAME,
-    description:
-      'Load a built-in guide (e.g. builtin:openui) or plugin guide by workflow_id into system context. Loaded instructions persist for later turns; the reply is only a receipt. Finish this tool round and read them before dependent actions; do not combine loading and dependent actions in one script or round. Grants no tools, permissions or approval.',
+    description: `Load workflow_id into system context. ${builtins.length ? builtins.join(', ') + ' or a plugin guide. ' : ''}Receipt only. End this round and read the guide before dependent actions. Guides persist in session. Grants no tools or approvals.`,
     inputSchema: toRuntimeInputSchema(inputSchema),
     approval: 'auto',
     effect: 'read',
