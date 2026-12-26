@@ -43,6 +43,23 @@ Android builds the public APK followed by the stable-only Play AAB, while iOS bu
 moves embedded OTA bundle uploads out of the build critical path (`EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE=0`),
 and preserves each Android build's raw Gradle HTML profile (`gradle-profile.html`) and stage timings (`timings.json`).
 
+### Workspace runtime
+
+The runner [fetches the pinned inputs](../../modules/workspace-runner/README.md#runner-inputs)
+and verifies the bytes before generating one host and catalog for the parallel native builds.
+The APK and Play AAB both include V8 in the base module. Every target embeds the approved
+Linux bases and catalogs. Optional tools download directly from the configured Alpine mirrors.
+
+Release dry-runs prepare the same inputs without publishing plugin files. Release Retry
+prepares inputs for rebuilding a native package. Recovery and delivery of existing packages
+keep their signed contents. Reuse the same input digest for a rebuild of the same release.
+
+Preserve the seven-day workflow artifact with the channel receipt and prior catalog assets.
+To ship earlier systems for pinned projects, set `CHERRY_RUNTIME_RELEASE_INPUT_SHA256` in
+`local-release` to the digest of a [retained archive](../../modules/workspace-runner/README.md#custom-archive-with-retained-releases).
+Missing or damaged overrides stop the build. Publish and verify any custom tool attachments
+separately on GitHub and GitCode. Packaging does not publish them.
+
 ### Compiler caches and Expo Doctor
 
 Production, retry rebuilds and release dry-runs use the [local compiler cache policy](./local-builds.md#build-caching--speed-controls)
