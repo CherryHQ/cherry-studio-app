@@ -2,15 +2,13 @@ import type { JsSandbox } from '@/backend/services/jsSandbox';
 
 import { createOfficeCode, type OfficeImageInput } from './createOfficeCode';
 import { OFFICE_MAX_FILE_BYTES } from './officePackageCode';
-import type { OfficeImage, OfficeRequest } from './officeSpec';
+import { OfficeGenerationError, type OfficeImage, type OfficeRequest } from './officeSpec';
+import type { PreparedWorkbookSpec } from './workbookFormulas';
 
+export { OfficeGenerationError };
 export const OFFICE_MAX_INPUT_BYTES = 128 * 1024;
 /** Distinct images one call may embed or replace. */
 export const OFFICE_MAX_IMAGES = 50;
-
-export class OfficeGenerationError extends Error {
-  override readonly name = 'OfficeGenerationError';
-}
 
 /** The largest heap an Office job may use. */
 export const OFFICE_MAX_MEMORY_BYTES = 512 * 1024 * 1024;
@@ -31,6 +29,7 @@ export function officeLimits(inputBytes: number, maxResultBytes = 1024) {
 /** Writes the generated file to `output` and returns its size. */
 export async function generateOfficeFile(input: {
   request: OfficeRequest;
+  preparedWorkbookSpec?: PreparedWorkbookSpec;
   images: Readonly<Record<string, OfficeImage>>;
   output: string;
   sandbox: JsSandbox;
@@ -48,7 +47,7 @@ export async function generateOfficeFile(input: {
     const images: Record<string, OfficeImageInput> = Object.fromEntries(
       entries.map(([id, image], index) => [id, { index, mediaType: image.mediaType }]),
     );
-    const code = createOfficeCode(input.request, images);
+    const code = createOfficeCode(input.request, images, input.preparedWorkbookSpec);
     input.onStage?.('sandbox_queue');
     submitted = true;
     const outcome = await input.sandbox.run({

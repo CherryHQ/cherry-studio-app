@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto';
 import { strFromU8, unzipSync } from 'fflate';
 
 import { createOfficeCode } from '../createOfficeCode';
-import { officeInputSchemas, type OfficeRequest } from '../officeSpec';
+import { OfficeGenerationError, officeInputSchemas, type OfficeRequest } from '../officeSpec';
 import docx from '../vendor/docx.json';
 import pptxgenjs from '../vendor/pptxgenjs.json';
 import xlsx from '../vendor/xlsx.json';
+import { resolveWorkbookFormulas } from '../workbookFormulas';
 import { runOfficeJob } from './_officeJob';
 
 const IMAGE_ID = '00000000-0000-7000-8000-000000000001';
@@ -104,6 +105,190 @@ describe('Office generation contracts', () => {
     expect(strFromU8(files['docProps/core.xml'])).toContain(
       '<dc:creator>Cherry Studio</dc:creator>',
     );
+  });
+
+  test('writes explicit structured SUM formula cells with exact cached values while keeping "=..." strings literal', async () => {
+    const files = await render({
+      format: 'xlsx',
+      filename: 'budget.xlsx',
+      spec: {
+        version: 1,
+        sheets: [
+          {
+            name: 'Budget',
+            rows: [
+              ['Item', 'Q1', 'Q2', 'Note'],
+              ['Alpha', 1200, 0.1, '=SUM(B2:B5)'],
+              ['Beta', 2450, 0.2, null],
+              ['Gamma', null, -0, 'ok'],
+              ['Delta', 1480, 0, 'ok'],
+              [
+                'Total',
+                { op: 'sum', range: 'B2:B5' },
+                { op: 'sum', range: 'C2:C5' },
+                { op: 'sum', range: 'B2:C3' },
+              ],
+            ],
+            column_formats: ['general', 'integer', 'decimal', 'decimal'],
+          },
+        ],
+      },
+    });
+    const sheet = strFromU8(files['xl/worksheets/sheet1.xml']);
+    expect(sheet).toMatch(/r="B6"[^>]*s="[^"]+"[^>]*><f>SUM\(B2:B5\)<\/f><v>5130<\/v>/);
+    expect(sheet).toMatch(/r="C6"[^>]*s="[^"]+"[^>]*><f>SUM\(C2:C5\)<\/f><v>0\.3<\/v>/);
+    expect(sheet).toMatch(/r="D6"[^>]*s="[^"]+"[^>]*><f>SUM\(B2:C3\)<\/f><v>3650\.3<\/v>/);
+    // Plain "=SUM(B2:B5)" string in D2 stays literal text without a formula tag.
+    expect(sheet).toMatch(/<c r="D2"[^>]*t="str"><v>=SUM\(B2:B5\)<\/v><\/c>/);
+    expect(sheet).not.toMatch(/r="D2"[^>]*><f>/);
+  });
+
+  test('rejects invalid structured SUM formula schemas and unsafe range references', () => {
+    for (const badCell of [
+      { op: 'avg', range: 'B2:B5' },
+      { op: 'sum', range: 'Sheet2!B2:B5' },
+      { op: 'sum', range: 'B2' },
+      { op: 'sum', range: 'B2:B5', extra: true },
+    ]) {
+      expect(
+        officeInputSchemas.xlsx.safeParse({
+          filename: 'book.xlsx',
+          spec: { version: 1, sheets: [{ name: 'Data', rows: [[1], [badCell]] }] },
+        }).success,
+      ).toBe(false);
+    }
+
+    const expectRejected = (
+      rows: (string | number | boolean | null | { op: 'sum'; range: string })[][],
+      pattern: RegExp,
+    ) => {
+      const parsed = officeInputSchemas.xlsx.parse({
+        filename: 'book.xlsx',
+        spec: { version: 1, sheets: [{ name: 'Data', rows }] },
+      });
+      expect(() => resolveWorkbookFormulas(parsed.spec)).toThrow(OfficeGenerationError);
+      expect(() => resolveWorkbookFormulas(parsed.spec)).toThrow(pattern);
+    };
+
+    // Self-reference
+    expectRejected([[10], [{ op: 'sum', range: 'A1:A2' }]], /cannot reference itself/);
+    // Out of bounds
+    expectRejected([[10], [{ op: 'sum', range: 'A1:A9' }]], /outside the sheet bounds/);
+    expectRejected([[10], [{ op: 'sum', range: 'A1:B1' }]], /outside the sheet bounds/);
+    // Reversed range
+    expectRejected([[10], [20], [{ op: 'sum', range: 'A2:A1' }]], /reversed/);
+    // Nested formula cell
+    expectRejected(
+      [[10], [{ op: 'sum', range: 'A1:A1' }], [{ op: 'sum', range: 'A1:A2' }]],
+      /another formula cell/,
+    );
+    // Header text off-by-one
+    expectRejected([['Amount'], [10], [{ op: 'sum', range: 'A1:A2' }]], /non-numeric/);
+    // Boolean inside SUM range
+    expectRejected([[true], [10], [{ op: 'sum', range: 'A1:A2' }]], /non-numeric/);
+    // Safe integer overflow (sum and unsafe integer inputs, including cancelling unsafe integers)
+    expectRejected(
+      [[Number.MAX_SAFE_INTEGER], [1], [{ op: 'sum', range: 'A1:A2' }]],
+      /safe integer precision/,
+    );
+    expectRejected(
+      [[1_000_000_000_000_000_128], [-1_000_000_000_000_000_000], [{ op: 'sum', range: 'A1:A2' }]],
+      /safe integer precision/,
+    );
+    // Mixed-precision non-representable sum (1e15 + 0.05 cannot be represented in float64)
+    expectRejected(
+      [[1_000_000_000_000_000], [0.05], [{ op: 'sum', range: 'A1:A2' }]],
+      /exact numeric precision/,
+    );
+    // Extreme decimal exponent span (within safe integer inputs, span 15 - (-20) = 35 > 30)
+    expectRejected(
+      [[1_000_000_000_000_000], [1e-20], [{ op: 'sum', range: 'A1:A2' }]],
+      /exact decimal precision/,
+    );
+
+    // Mixed-scale cancellation preserves exact 0.05 instead of losing it in naive float order
+    const cancellationSpec = officeInputSchemas.xlsx.parse({
+      filename: 'cancel.xlsx',
+      spec: {
+        version: 1,
+        sheets: [
+          {
+            name: 'Data',
+            rows: [
+              [1_000_000_000_000_000],
+              [0.05],
+              [-1_000_000_000_000_000],
+              [{ op: 'sum', range: 'A1:A3' }],
+            ],
+          },
+          {
+            name: 'Tiny',
+            rows: [[1e-7], [2e-7], [{ op: 'sum', range: 'A1:A2' }]],
+          },
+        ],
+      },
+    }).spec;
+    const exactResolved = resolveWorkbookFormulas(cancellationSpec);
+    expect(exactResolved.formulas).toEqual([
+      { sheet: 'Data', cell: 'A4', formula: 'SUM(A1:A3)', expectedValue: 0.05 },
+      { sheet: 'Tiny', cell: 'A3', formula: 'SUM(A1:A2)', expectedValue: 3e-7 },
+    ]);
+    expect(exactResolved.sheets).toEqual([
+      { name: 'Data', nonNullCells: 4 },
+      { name: 'Tiny', nonNullCells: 3 },
+    ]);
+
+    // Empty / -0 range resolves cleanly to +0
+    const zeroSpec = officeInputSchemas.xlsx.parse({
+      filename: 'zero.xlsx',
+      spec: {
+        version: 1,
+        sheets: [{ name: 'Data', rows: [[null], [-0], [{ op: 'sum', range: 'A1:A2' }]] }],
+      },
+    }).spec;
+    const resolved = resolveWorkbookFormulas(zeroSpec);
+    expect(resolved.formulas).toHaveLength(1);
+    expect(Object.is(resolved.formulas[0]?.expectedValue, 0)).toBe(true);
+
+    // Repeated identical ranges are memoized without hitting the complexity budget
+    const memoRows = Array.from({ length: 1000 }, () => [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      { op: 'sum' as const, range: 'A1:H1000' },
+      { op: 'sum' as const, range: 'A1:H1000' },
+    ]);
+    const memoSpec = officeInputSchemas.xlsx.parse({
+      filename: 'memo.xlsx',
+      spec: { version: 1, sheets: [{ name: 'Big', rows: memoRows }] },
+    }).spec;
+    const memoResolved = resolveWorkbookFormulas(memoSpec);
+    expect(memoResolved.formulas).toHaveLength(2000);
+    expect(memoResolved.formulas[0]?.expectedValue).toBe(8000);
+    expect(memoResolved.formulas[1999]?.expectedValue).toBe(8000);
+
+    // Distinct overlapping ranges exceeding the cell-visit budget fail fast
+    const denseRows = Array.from({ length: 800 }, (_, rowIndex) => [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      { op: 'sum' as const, range: `A1:F${Math.max(1, rowIndex)}` },
+    ]);
+    // Row 0 would self-reference A1:F1 if left as formula; make row 0 scalar.
+    denseRows[0] = [1, 1, 1, 1, 1, 1, 0];
+    const denseSpec = officeInputSchemas.xlsx.parse({
+      filename: 'dense.xlsx',
+      spec: { version: 1, sheets: [{ name: 'Dense', rows: denseRows }] },
+    }).spec;
+    expect(() => resolveWorkbookFormulas(denseSpec)).toThrow(/complexity limits/);
   });
 
   test('embeds editable workbook images at the requested cell with package relationships', async () => {
@@ -205,6 +390,9 @@ describe('Office generation contracts', () => {
     'Data\0',
     'Data\ufffe',
     'Data\ud800',
+    'Q1\tSales',
+    'Q1\nSales',
+    'Q1\rSales',
   ])('rejects invalid workbook sheet name %j', (name) => {
     expect(
       officeInputSchemas.xlsx.safeParse({

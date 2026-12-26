@@ -4,6 +4,7 @@ import { FileOperationError } from '@/backend/services/file/errors';
 import {
   canDecodeMedia,
   canRenderMedia,
+  inspectImageFile,
   joinAudio,
   renderMedia,
 } from '@/backend/services/file/media';
@@ -59,7 +60,7 @@ export function createMediaTools(access: FileAccess): RuntimeTool[] {
       fileOperation(
         'process_image',
         'Process image',
-        'Save one flattened JPG or PNG. Provide images in stacking order (vertical by default) or one video with seconds for a frame. edge bounds each input before crop. crop is relative to each resized input, masks are solid black rectangles relative to the final canvas. Coordinates are fractions from top left. Verify masks visually before sharing. For separate batch outputs call once per image.',
+        'Save one flattened JPG or PNG. Provide images in stacking order (vertical by default) or one video with seconds for a frame. edge bounds each input before crop. crop is relative to each resized input, masks are solid black rectangles relative to the final canvas. Coordinates are fractions from top left. Verify masks visually before sharing. For routine resize, format conversion or stacking without masks, rely on the returned verified format and dimensions without extra read_file calls. For separate batch outputs call once per image.',
         imageSchema,
         async (input, signal) => {
           const { file_entry_ids, filename, format, seconds, ...options } = input;
@@ -94,6 +95,8 @@ export function createMediaTools(access: FileAccess): RuntimeTool[] {
               );
               for (const file of files) await checkSource(access, file);
             },
+            'generated',
+            (_entry, finalUri) => inspectImageFile(finalUri),
           );
         },
       ),

@@ -12,6 +12,7 @@ import type { FileEntry } from '@/shared/data/types/file';
 import type { ManagedFileFact } from '../../resources/managedFileResolver';
 import type { RuntimeToolResult } from '../../runtime';
 import type { managedFiles } from '../file/managedFiles';
+import type { WorkbookVerificationReceipt } from './results';
 
 /** Carried on deferred Office authoring tools so delivery checks stay intact without eager prompt prose. */
 export const OFFICE_DELIVERY_VERIFICATION_NOTE =
@@ -163,7 +164,14 @@ export function officeFailure(message: string): RuntimeToolResult {
   };
 }
 
-export function createdOfficeFileResult(entry: FileEntry, logs?: string): RuntimeToolResult {
+export function createdOfficeFileResult(
+  entry: FileEntry,
+  logs?: string,
+  extra?: {
+    sha256?: string;
+    verification?: WorkbookVerificationReceipt;
+  },
+): RuntimeToolResult {
   return {
     value: {
       status: 'created',
@@ -172,6 +180,8 @@ export function createdOfficeFileResult(entry: FileEntry, logs?: string): Runtim
       mediaType: entry.mediaType,
       size: entry.size,
       ...(logs ? { logs } : {}),
+      ...(extra?.sha256 ? { sha256: extra.sha256 } : {}),
+      ...(extra?.verification ? { verification: extra.verification } : {}),
     },
     artifacts: [
       {

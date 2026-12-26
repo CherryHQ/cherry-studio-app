@@ -1,6 +1,7 @@
 import { fromByteArray } from 'base64-js';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
+import { inspectImageHeader } from '../formats/image';
 import { createNativeModelImageProcessor } from '../modelImages';
 
 const mockFiles = new Map<string, Uint8Array>();
@@ -430,4 +431,19 @@ test('caps WebP attempts, rejects zero decoded dimensions, and serializes async 
   await expect(first).resolves.toBeUndefined();
   await expect(second).resolves.toEqual({ data: fromByteArray(png), mimeType: 'image/png' });
   expect(release).toHaveBeenCalledTimes(3);
+});
+
+test('inspectImageHeader extracts real container format and oriented dimensions without decoding', () => {
+  expect(inspectImageHeader(makePng(512, 384))).toEqual({
+    format: 'png',
+    width: 512,
+    height: 384,
+  });
+  expect(inspectImageHeader(makeJpeg(1600, 1200, 6))).toEqual({
+    format: 'jpeg',
+    width: 1200,
+    height: 1600,
+  });
+  expect(inspectImageHeader(makePng(100, 100, true))).toBeUndefined();
+  expect(inspectImageHeader(Uint8Array.of(1, 2, 3, 4))).toBeUndefined();
 });

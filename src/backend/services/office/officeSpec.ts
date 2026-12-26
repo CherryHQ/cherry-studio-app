@@ -2,6 +2,10 @@ import * as z from 'zod';
 
 import { FileEntryIdSchema, SafeNameSchema } from '@/shared/data/types/file';
 
+export class OfficeGenerationError extends Error {
+  override readonly name = 'OfficeGenerationError';
+}
+
 // XML 1.0 cannot represent these code points, including unpaired UTF-16 surrogates.
 // `excluded` joins the same character class: a second regex exports allOf, which
 // provider tool schemas may reject.
@@ -66,12 +70,28 @@ export const documentSpecSchema = z.strictObject({
     .max(200),
 });
 
+const workbookSumRangeSchema = z
+  .string()
+  .regex(/^[A-Z]{1,3}[1-9][0-9]{0,6}:[A-Z]{1,3}[1-9][0-9]{0,6}$/)
+  .describe('Contiguous same-sheet A1 numeric range such as "B2:B5".');
+
+export const workbookFormulaCellSchema = z
+  .strictObject({
+    op: z.literal('sum'),
+    range: workbookSumRangeSchema,
+  })
+  .describe(
+    'Explicit Excel formula cell supporting same-sheet contiguous numeric SUM ranges. Plain strings beginning with "=" remain literal text.',
+  );
+
+export type WorkbookFormulaCell = z.infer<typeof workbookFormulaCellSchema>;
+
 export const workbookSpecSchema = z.strictObject({
   version: z.literal(1),
   sheets: z
     .array(
       z.strictObject({
-        name: officeText(31, String.raw`\[\]:*?/\\`)
+        name: officeText(31, String.raw`\[\]:*?/\\\t\r\n`)
           .min(1)
           .refine(
             (name) =>
@@ -79,14 +99,20 @@ export const workbookSpecSchema = z.strictObject({
             'Use an Excel sheet name without edge apostrophes or the reserved name History.',
           )
           .describe(
-            'Excel sheet name: 1–31 characters; no [ ] : * ? / \\, no leading/trailing apostrophe, and not History (case-insensitive).',
+            'Excel sheet name: 1–31 characters; no [ ] : * ? / \\ or tabs/line breaks, no leading/trailing apostrophe, and not History (case-insensitive).',
           ),
         images: z
           .array(imageSchema.extend({ cell: z.string().regex(/^[A-Z]{1,3}[1-9][0-9]{0,6}$/) }))
           .max(50)
           .optional(),
         rows: rectangularRows(
-          z.union([officeText(16_000), z.number().finite(), z.boolean(), z.null()]),
+          z.union([
+            officeText(16_000),
+            z.number().finite(),
+            z.boolean(),
+            z.null(),
+            workbookFormulaCellSchema,
+          ]),
           1000,
           50,
         ),
@@ -156,6 +182,7 @@ export const officeInputSchemas = {
 };
 
 export type OfficeFormat = keyof typeof officeInputSchemas;
+export type WorkbookSpec = z.infer<typeof workbookSpecSchema>;
 export type OfficeRequest = {
   [Format in OfficeFormat]: { format: Format } & z.infer<(typeof officeInputSchemas)[Format]>;
 }[OfficeFormat];

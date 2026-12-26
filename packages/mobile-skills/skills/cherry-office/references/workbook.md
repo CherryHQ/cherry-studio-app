@@ -5,7 +5,8 @@ https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559c
 
 | Task | Approach |
 |---|---|
-| **Create** or **edit** with formulas/formatting | Use `run_office_script` with a .xlsx filename and the supplied `XLSX` for formulas. Use targeted sheet and style XML edits for unsupported formatting. |
+| **Simple table or basic same-sheet SUM total** | Use `create_workbook` with scalar cells and explicit `{ op: "sum", range: "B2:B5" }` cells (plain `"=..."` strings stay literal text). |
+| **Create** or **edit** with complex formulas/charts/rich formatting | Use `run_office_script` with a .xlsx filename and the supplied `XLSX` for formulas. Use targeted sheet and style XML edits for unsupported formatting. |
 | **Bulk data** in or out | Read `XLSX.read(inputs[id].bytes, { type: 'array' })` once, then compute locally. Preserve keys, including leading zeroes, and keep imported text literal. |
 | **Quick look** at a sheet | `inspect_office_file` for sheet names, dimensions, errors and missing caches. |
 | **Read** a model (formulas *and* values) | `read_office_content` for exact A1 ranges or inspect both `f` and `v` on cells in the script. |
@@ -15,7 +16,7 @@ https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559c
 ## Requirements for every output
 
 - **Professional font** (Arial, Times New Roman) throughout, unless the user says otherwise.
-- **Zero formula errors.** Check the saved file with `inspect_office_file` using `kind: "structure"`. Inspect every error and missing cache. If an error predates the change, establish this on the same cell in the untouched original.
+- **Zero formula errors.** Check every formula error and missing cache before delivery (see verification rules below). If an error predates an edit, establish this on the same cell in the untouched original.
 - **Use formulas, never hardcoded results.** For a SheetJS cell write `sheet.B10 = { t: 'n', f: 'SUM(B2:B9)', v: total }`. Compute the saved value independently from the inputs. The formula remains editable and must update when inputs change.
 - **Follow the user's spec literally.** Exact tab names, exact column headers, and the formula they spelled out. A redesign that computes something else fails, however elegant.
 - **Document every assumption and hardcoded number** where the reader will see it — a cell comment, or an adjacent cell at a table's end. Cite a real source when one exists (`Source: Company 10-K, FY2024, Page 45, Revenue Note, [SEC EDGAR URL]`); when the number came from the user, say so plainly.
@@ -26,7 +27,7 @@ https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559c
 
 Cherry Mobile stores formulas and their last values. It has no spreadsheet calculation engine. For each new formula, set `f` without a leading equals sign and `v` to the independently computed value. For direct XML edits update the matching `<f>` and `<v>` in the correct type. Never retain a stale value for a changed formula. Scalar edits can leave dependent caches stale until the workbook is opened and recalculated.
 
-Inspect all relevant sheets and ranges, including hidden or filtered rows in scope. Page through all findings with `finding_offset`. Compare formula, inputs, result and number format for sample rows, totals and edge cases. Check for blanks, duplicate keys, conflicting records and unmatched joins before aggregating. Preserve conflicting rows, label exclusions and avoid double-counting. Validate the original assumptions and reconcile totals independently.
+For `create_workbook` outputs with `verification.status === "passed"`, skip duplicate `inspect_office_file`/`read_office_content` calls while still verifying source figures and assumptions. For `run_office_script`, edits, missing receipts or `issues_found`, inspect all relevant sheets and ranges, including hidden or filtered rows in scope. Page through all findings with `finding_offset`. Compare formula, inputs, result and number format for sample rows, totals and edge cases. Check for blanks, duplicate keys, conflicting records and unmatched joins before aggregating. Preserve conflicting rows, label exclusions and avoid double-counting. Validate the original assumptions and reconcile totals independently.
 
 **A successful recalculation alone cannot establish correctness.** An off-by-one
 range or a reference to the wrong row yields a clean, error-free file with wrong numbers.

@@ -6,10 +6,31 @@ import { MAX_AUDIO_DURATION_SECONDS } from '@/shared/utils/audioFileTypes';
 import { fileMedia } from '../../../../../modules/file-media';
 import { getVoiceInput } from '../../../../../modules/voice-input';
 import { FileOperationError } from '../errors';
+import { inspectImageHeader, type ImageFileFacts } from '../formats/image';
 
+const IMAGE_HEADER_INSPECT_BYTES = 256 * 1024;
+
+export type { ImageFileFacts };
 export const canRenderMedia = typeof fileMedia?.render === 'function';
 export function canDecodeMedia() {
   return typeof getVoiceInput()?.decodeMediaChunk === 'function';
+}
+
+/** Reads verified container format and dimensions from the saved image file header. */
+export function inspectImageFile(uri: string): ImageFileFacts | undefined {
+  try {
+    const file = new File(uri);
+    if (!file.exists || !file.size) return undefined;
+    const handle = file.open(FileMode.ReadOnly);
+    try {
+      const length = Math.min(file.size, IMAGE_HEADER_INSPECT_BYTES);
+      return inspectImageHeader(handle.readBytesSync(length));
+    } finally {
+      handle.close();
+    }
+  } catch {
+    return undefined;
+  }
 }
 
 export async function renderMedia(job: object, output: string, signal: AbortSignal) {

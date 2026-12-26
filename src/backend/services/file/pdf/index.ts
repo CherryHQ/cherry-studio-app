@@ -1,10 +1,43 @@
 import { File } from 'expo-file-system';
 
-import { canProcessPdf, processPdf } from '../../../../../modules/pdf-text-extractor';
+import {
+  canProcessPdf,
+  extractPdfText,
+  processPdf,
+} from '../../../../../modules/pdf-text-extractor';
 import { FileOperationError } from '../errors';
 import { readImageText } from '../textExtraction';
 
 export { canProcessPdf };
+
+export type PdfFileFacts = {
+  openable: true;
+  pageCount: number;
+};
+
+/** Opens the persisted PDF with maxPages: 0 (no text stripping or OCR) to confirm page count. */
+export async function inspectPdfFile(
+  uri: string,
+  signal: AbortSignal,
+): Promise<PdfFileFacts | undefined> {
+  signal.throwIfAborted();
+  try {
+    const result = await extractPdfText(uri, { maxPages: 0 }, { signal });
+    signal.throwIfAborted();
+    if (
+      !result ||
+      result.extractionError ||
+      !Number.isSafeInteger(result.totalPages) ||
+      result.totalPages <= 0
+    ) {
+      return undefined;
+    }
+    return { openable: true, pageCount: result.totalPages };
+  } catch {
+    signal.throwIfAborted();
+    return undefined;
+  }
+}
 
 export type PdfJob = {
   sources: { uri: string; pages?: number[] }[];
