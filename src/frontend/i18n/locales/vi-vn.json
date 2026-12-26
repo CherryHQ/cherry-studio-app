@@ -549,6 +549,7 @@
   "chat.builtinTool.calendar.listEvents": "Tìm sự kiện lịch",
   "chat.builtinTool.calendar.updateEvent": "Cập nhật sự kiện lịch",
   "chat.builtinTool.code.runJs": "Chạy JavaScript",
+  "chat.builtinTool.code.workspace": "Chạy trong không gian làm việc",
   "chat.builtinTool.file.characters": "Ký tự",
   "chat.builtinTool.file.compareDocuments": "So sánh tài liệu",
   "chat.builtinTool.file.compareWorkbooks": "So sánh sổ làm việc",

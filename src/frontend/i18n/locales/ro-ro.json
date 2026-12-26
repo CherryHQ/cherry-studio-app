@@ -553,6 +553,7 @@
   "chat.builtinTool.calendar.listEvents": "Găsiți evenimente din calendar",
   "chat.builtinTool.calendar.updateEvent": "Actualizați evenimentul din calendar",
   "chat.builtinTool.code.runJs": "Rulează JavaScript",
+  "chat.builtinTool.code.workspace": "Rulează în spațiul de lucru",
   "chat.builtinTool.file.characters": "Caractere",
   "chat.builtinTool.file.compareDocuments": "Compară documente",
   "chat.builtinTool.file.compareWorkbooks": "Compară registre de lucru",

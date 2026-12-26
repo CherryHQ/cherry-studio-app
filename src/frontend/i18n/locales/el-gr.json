@@ -551,6 +551,7 @@
   "chat.builtinTool.calendar.listEvents": "Εύρεση συμβάντων ημερολογίου",
   "chat.builtinTool.calendar.updateEvent": "Ενημέρωση συμβάντος ημερολογίου",
   "chat.builtinTool.code.runJs": "Εκτέλεση JavaScript",
+  "chat.builtinTool.code.workspace": "Εκτέλεση στον χώρο εργασίας",
   "chat.builtinTool.file.characters": "Χαρακτήρες",
   "chat.builtinTool.file.compareDocuments": "Σύγκριση εγγράφων",
   "chat.builtinTool.file.compareWorkbooks": "Σύγκριση βιβλίων εργασίας",

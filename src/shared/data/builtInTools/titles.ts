@@ -116,6 +116,7 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   web_fetch: 'chat.builtinTool.web.fetch',
   http_request: 'chat.builtinTool.http.request',
   run_js: 'chat.builtinTool.code.runJs',
+  run_workspace: 'chat.builtinTool.code.workspace',
   // Pi's Code Mode executes the JavaScript capability.
   codemode: 'chat.builtinTool.code.runJs',
 } as const satisfies Record<BuiltInToolTitleName, string>;

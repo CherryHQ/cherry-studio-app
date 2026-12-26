@@ -29,6 +29,7 @@ import { fileContent } from '@/backend/services/file';
 import { createJsSandbox, type JsSandbox } from '@/backend/services/jsSandbox';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';
 import { devicePermissions } from '@/backend/services/permissions';
+import type { ProjectRunner } from '@/backend/services/runtimePlugins';
 import type { WebSearchService } from '@/backend/services/webSearch';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import {
@@ -160,6 +161,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
  * generations, so reaching for one here would capture a stale binding.
  */
 export type SystemCapabilityServices = {
+  projects?: ProjectRunner;
   mcpManagement?: McpManagementAccess;
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
   browser?: BrowserAccess;

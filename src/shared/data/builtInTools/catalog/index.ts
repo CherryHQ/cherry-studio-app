@@ -281,6 +281,11 @@ export const BUILT_IN_TOOL_CATALOG = {
   mini_app_pack: spec('auto', { promptRoles: ['managedFile'] }),
   mini_app_read: spec('auto', { effect: 'read' }),
   run_js: spec('auto'),
+  run_workspace: spec('ask', {
+    autoApprovalEligible: false,
+    delegatable: false,
+    platforms: ['ios', 'android'],
+  }),
   mcp_list_servers: spec('auto', { effect: 'read', delegatable: false }),
   mcp_get_server: spec('auto', { effect: 'read', delegatable: false }),
   mcp_create_server: spec('ask', { autoApprovalEligible: false, delegatable: false }),

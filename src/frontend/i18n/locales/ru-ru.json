@@ -555,6 +555,7 @@
   "chat.builtinTool.calendar.listEvents": "Найти события календаря",
   "chat.builtinTool.calendar.updateEvent": "Обновление события календаря",
   "chat.builtinTool.code.runJs": "Выполнить JavaScript",
+  "chat.builtinTool.code.workspace": "Запустить в рабочей области",
   "chat.builtinTool.file.characters": "Символы",
   "chat.builtinTool.file.compareDocuments": "Сравнение документов",
   "chat.builtinTool.file.compareWorkbooks": "Сравнение книг",
