@@ -42,11 +42,17 @@ export function createDisk() {
   jest.mocked(hashLocalFile).mockImplementation(async (uri) => read(uri).digest);
   jest.mocked(FileSystem.readAsStringAsync).mockImplementation(async (uri) => read(uri).text ?? '');
   jest.mocked(FileSystem.moveAsync).mockImplementation(async ({ from, to }) => {
-    contents.set(to, read(from));
-    contents.delete(from);
+    const keys = [...contents.keys()].filter((key) => key === from || key.startsWith(from + '/'));
+    if (!keys.length) throw new Error('Missing source');
+    for (const key of keys) {
+      contents.set(to + key.slice(from.length), read(key));
+      contents.delete(key);
+    }
   });
   jest.mocked(FileSystem.deleteAsync).mockImplementation(async (uri) => {
-    contents.delete(uri);
+    for (const key of contents.keys()) {
+      if (key === uri || key.startsWith(uri + '/')) contents.delete(key);
+    }
   });
   jest.mocked(FileSystem.createDownloadResumable).mockImplementation(
     (url, partial, _options, report) =>
