@@ -3,7 +3,11 @@ import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContex
 import { installLogWriter } from '@/shared/core/logger/LoggerService';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 
-import { DiagnosticBundleService } from '../DiagnosticBundleService';
+import {
+  DiagnosticBundleService,
+  uploadRecoveryDiagnosticBundle,
+} from '../DiagnosticBundleService';
+import * as diagnosticRecording from '../diagnosticRecording';
 import { profileSwitches } from './_profileSwitches';
 
 const mockWriteZip = jest.fn(
@@ -21,6 +25,7 @@ const mockCopy = jest.fn();
 let mockScreenshotSize = 123;
 let mockLogBytes = new Uint8Array();
 const mockStagedLines: string[] = [];
+let mockScreenshotEntries: { name: string; modificationTime: number }[] = [];
 const mockNative = {
   cancelOperations: jest.fn(),
   identifyFile: (uri: string) => ({ fileKey: uri, size: mockLogBytes.length, modifiedAt: 1 }),
@@ -57,6 +62,16 @@ jest.mock('@/backend/data/services/diagnosticPluginState', () => ({
 }));
 jest.mock('../systemInfo', () => ({
   collectDiagnosticSystemInfo: () => ({ operatingSystem: { platform: 'ios' } }),
+  collectDiagnosticStorageSummary: () => ({
+    availableDiskSpaceBucket: '2GB-10GB',
+    databases: {
+      'cherry.db': '1MB-10MB',
+      'cherry.db-wal': '<1MB',
+      'pi-agent.db': '<1MB',
+      'pi-agent.db-wal': 'missing',
+    },
+    storageFrozen: false,
+  }),
 }));
 jest.mock('@/backend/utils/diagnosticTemporaryFiles', () => ({
   ...jest.requireActual<typeof import('@/backend/utils/diagnosticTemporaryFiles')>(
@@ -67,6 +82,7 @@ jest.mock('@/backend/utils/diagnosticTemporaryFiles', () => ({
 jest.mock('expo-file-system', () => {
   class Entry {
     uri: string;
+    modificationTime?: number;
     constructor(...parts: (string | Entry)[]) {
       this.uri = parts.map((part) => (typeof part === 'string' ? part : part.uri)).join('/');
     }
@@ -82,6 +98,13 @@ jest.mock('expo-file-system', () => {
     list() {
       if (this.uri.endsWith('/logs-v1') && mockLogBytes.length)
         return [new Entry(this, 'app-error.2026-12-02.log')];
+      if (this.uri.endsWith('/FeedbackScreenshots')) {
+        return mockScreenshotEntries.map((item) => {
+          const entry = new Entry(this, item.name);
+          entry.modificationTime = item.modificationTime;
+          return entry;
+        });
+      }
       return [];
     }
     open() {
@@ -138,6 +161,7 @@ beforeEach(() => {
   mockDeletedPaths.length = 0;
   mockLogBytes = new Uint8Array();
   mockStagedLines.length = 0;
+  mockScreenshotEntries = [];
   mockUpload.mockResolvedValue({ status: 'submission_unknown' });
 });
 
@@ -501,3 +525,220 @@ test.each([0, 8 * 1024 * 1024 + 1])(
     expect(mockDeletedPaths).toHaveLength(1);
   },
 );
+
+test('flushes buffered logs synchronously before locking range.to and copying screenshots', async () => {
+  const order: string[] = [];
+  const dispose = installLogWriter(
+    Object.assign(() => {}, {
+      flush: () => {
+        order.push('flush');
+      },
+    }),
+  );
+  mockCopy.mockImplementationOnce(async () => {
+    order.push('copy');
+  });
+  try {
+    await service().uploadBundle({
+      ...input,
+      screenshotId: '550e8400-e29b-41d4-a716-446655440000',
+    });
+    expect(order).toEqual(['flush', 'copy']);
+  } finally {
+    dispose();
+  }
+});
+
+test('includes storage, logStorage, networkRouting, and cloud summaries and warns on log loss', async () => {
+  const statsSpy = jest
+    .spyOn(diagnosticRecording, 'getDiagnosticLogStorageStats')
+    .mockReturnValue({ scope: 'runtime', writeFailures: 1, droppedRecords: 2 });
+  try {
+    const diagnostics = service();
+    diagnostics.configureRuntimeSummary(() => ({
+      networkRouting: { egressRegion: 'CN', catalogEdition: 'cn' },
+      cloud: {
+        phase: 'ready',
+        accountIssue: null,
+        gatewayCooldownActive: false,
+        autoPolicyLoaded: true,
+      },
+    }));
+    await diagnostics.uploadBundle(input);
+    expect(manifest()).toMatchObject({
+      storage: {
+        availableDiskSpaceBucket: '2GB-10GB',
+        storageFrozen: false,
+      },
+      logStorage: { scope: 'runtime', writeFailures: 1, droppedRecords: 2 },
+      networkRouting: { egressRegion: 'CN', catalogEdition: 'cn' },
+      cloud: {
+        phase: 'ready',
+        accountIssue: null,
+        gatewayCooldownActive: false,
+        autoPolicyLoaded: true,
+      },
+      warnings: expect.arrayContaining(['log_records_lost']),
+    });
+  } finally {
+    statsSpy.mockRestore();
+  }
+});
+
+test('cleans up expired UUID feedback screenshots during initialization while preserving recent and unknown files', async () => {
+  const now = Date.now();
+  const expiredUuid = '550e8400-e29b-41d4-a716-446655440001.png';
+  const freshUuid = '550e8400-e29b-41d4-a716-446655440002.png';
+  const unknownFile = 'custom-note.png';
+  mockScreenshotEntries = [
+    { name: expiredUuid, modificationTime: now - 25 * 60 * 60 * 1000 },
+    { name: freshUuid, modificationTime: now - 10 * 60 * 1000 },
+    { name: unknownFile, modificationTime: now - 48 * 60 * 60 * 1000 },
+  ];
+  await service()._doInit();
+  expect(mockDeletedPaths).toEqual([`file:///cache/FeedbackScreenshots/${expiredUuid}`]);
+});
+
+test('uploadRecoveryDiagnosticBundle stays strictly unattributed-only before profile selection and extracts nested cause codes', async () => {
+  mockLogBytes = new TextEncoder().encode(
+    [logLine(undefined), logLine('other-profile'), logLine('local')].join(''),
+  );
+  mockUpload.mockResolvedValueOnce({ status: 'uploaded', reportId: 'recovery-report-1' });
+  const wrappedError = Object.assign(
+    new Error('ServiceInitError: DbService', {
+      cause: Object.assign(new Error('SQLITE_FULL: private path'), { code: 'SQLITE_FULL' }),
+    }),
+    { name: 'ServiceInitError' },
+  );
+  const result = await uploadRecoveryDiagnosticBundle({
+    reason: 'startup_failed',
+    error: wrappedError,
+  });
+  expect(result).toEqual({ status: 'uploaded', reportId: 'recovery-report-1' });
+  expect(mockSnapshot).not.toHaveBeenCalled();
+  expect(manifest()).toMatchObject({
+    privacy: { capture: 'metadata', containsUnredactedData: false },
+    feedback: { file: 'feedback.txt', source: 'app' },
+    selection: { includeLogs: true, includeTraces: false },
+    incident: expect.objectContaining({
+      error: { code: 'SQLITE_FULL', sourceCode: 'SQLITE_FULL' },
+    }),
+    warnings: ['recovery_mode'],
+  });
+  // Before profile selection, ONLY unattributed pre-profile boot logs are included (never 'local' or 'other-profile').
+  expect(mockStagedLines.join('')).not.toContain('other-profile');
+  expect(mockStagedLines.join('')).not.toContain('"profileId":"local"');
+  expect(mockStagedLines.join('').trim().split('\n')).toHaveLength(1);
+  expect(mockDeletedPaths).toHaveLength(1);
+});
+
+test('uploadRecoveryDiagnosticBundle includes confirmed active profile plus unattributed boot logs and omits empty error object', async () => {
+  installDiagnosticContextReader(() => ({ profileId: 'enterprise-1' }));
+  mockLogBytes = new TextEncoder().encode(
+    [logLine(undefined), logLine('enterprise-1'), logLine('local'), logLine('other-profile')].join(
+      '',
+    ),
+  );
+  mockUpload.mockResolvedValueOnce({ status: 'uploaded', reportId: 'recovery-report-2' });
+  const result = await uploadRecoveryDiagnosticBundle({
+    reason: 'render_failed',
+  });
+  expect(result).toEqual({ status: 'uploaded', reportId: 'recovery-report-2' });
+  expect(manifest().incident.error).toBeUndefined();
+  const stagedText = mockStagedLines.join('');
+  expect(stagedText).toContain('"profileId":"enterprise-1"');
+  expect(stagedText).not.toContain('"profileId":"local"');
+  expect(stagedText).not.toContain('other-profile');
+  expect(stagedText.trim().split('\n')).toHaveLength(2);
+});
+
+test('uploadRecoveryDiagnosticBundle excludes malformed or account-bearing cross-profile records', async () => {
+  installDiagnosticContextReader(() => ({ profileId: 'enterprise-1' }));
+  const malformedOtherProfile = `${JSON.stringify({
+    schemaVersion: 1,
+    capture: 'metadata',
+    timestamp: new Date(Date.now() - 1000).toISOString(),
+    level: 'error',
+    module: 'HTTP',
+    message: 'HTTP request failed.',
+    facts: { statusCode: 500 },
+    environment: { profileId: 'other-profile', profileKind: 'invalid' },
+  })}\n`;
+  const accountOnlyOtherUser = `${JSON.stringify({
+    schemaVersion: 1,
+    capture: 'metadata',
+    timestamp: new Date(Date.now() - 1000).toISOString(),
+    level: 'error',
+    module: 'HTTP',
+    message: 'HTTP request failed.',
+    facts: { statusCode: 502 },
+    environment: { accountSubjectId: 'other-user' },
+  })}\n`;
+  mockLogBytes = new TextEncoder().encode(
+    [logLine(undefined), logLine('enterprise-1'), malformedOtherProfile, accountOnlyOtherUser].join(
+      '',
+    ),
+  );
+  mockUpload.mockResolvedValueOnce({ status: 'uploaded', reportId: 'recovery-report-3' });
+  const result = await uploadRecoveryDiagnosticBundle({ reason: 'render_failed' });
+  expect(result).toEqual({ status: 'uploaded', reportId: 'recovery-report-3' });
+  const stagedText = mockStagedLines.join('');
+  expect(stagedText).not.toContain('other-profile');
+  expect(stagedText).not.toContain('other-user');
+  expect(stagedText).not.toContain('500');
+  expect(stagedText).not.toContain('502');
+  expect(stagedText.trim().split('\n')).toHaveLength(2);
+});
+
+test('standard and recovery diagnostic uploads share one process lock and isolate cancellation', async () => {
+  let finishStandard!: () => void;
+  let standardStarted!: () => void;
+  const standardReady = new Promise<void>((resolve) => {
+    standardStarted = resolve;
+  });
+  mockUpload.mockImplementationOnce(() => {
+    standardStarted();
+    return new Promise((resolve) => {
+      finishStandard = () => resolve({ status: 'uploaded', reportId: 'standard-1' });
+    });
+  });
+
+  const diagnostics = service();
+  const standardRun = diagnostics.uploadBundle(input);
+  await standardReady;
+
+  const recoveryAbort = new AbortController();
+  await expect(
+    uploadRecoveryDiagnosticBundle({ reason: 'render_failed', signal: recoveryAbort.signal }),
+  ).resolves.toEqual({ status: 'busy' });
+  recoveryAbort.abort();
+  expect(mockNative.cancelOperations).not.toHaveBeenCalled();
+
+  finishStandard();
+  await expect(standardRun).resolves.toEqual({ status: 'uploaded', reportId: 'standard-1' });
+
+  // Conversely, while a recovery upload owns the lock, standard upload returns busy and stopping
+  // a DiagnosticBundleService does not cancel the recovery upload's native transfer.
+  let finishRecovery!: () => void;
+  let recoveryStarted!: () => void;
+  const recoveryReady = new Promise<void>((resolve) => {
+    recoveryStarted = resolve;
+  });
+  mockUpload.mockImplementationOnce(() => {
+    recoveryStarted();
+    return new Promise((resolve) => {
+      finishRecovery = () => resolve({ status: 'uploaded', reportId: 'recovery-1' });
+    });
+  });
+
+  const recoveryRun = uploadRecoveryDiagnosticBundle({ reason: 'startup_failed' });
+  await recoveryReady;
+
+  const otherService = service();
+  await expect(otherService.uploadBundle(input)).resolves.toEqual({ status: 'busy' });
+  await otherService._doStop();
+  expect(mockNative.cancelOperations).not.toHaveBeenCalled();
+
+  finishRecovery();
+  await expect(recoveryRun).resolves.toEqual({ status: 'uploaded', reportId: 'recovery-1' });
+});

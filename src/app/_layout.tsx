@@ -25,6 +25,7 @@ import {
   AppBootstrapGate,
   AppBootstrapPostReady,
   AppBootstrapProvider,
+  createRecoveryDiagnosticsUploader,
   useAppBootstrapState,
 } from '@/bootstrap';
 import { AccountSessionGate, OrganizationLockAppearance } from '@/frontend/appShell/account';
@@ -63,6 +64,10 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 // runs at module scope alongside the splash screen hold rather than in an effect.
 configureReporting('layout');
 
+function resolveRenderFailureDiagnostics() {
+  return createRecoveryDiagnosticsUploader('render_failed');
+}
+
 function RootLayout() {
   return (
     <NavigationFrame.Root>
@@ -78,7 +83,9 @@ function RootLayout() {
                       <AppBootstrapGate>
                         <StartupRouteReadyReporter>
                           {/* Inside the reporter so a failed first render still lays out and ends startup. */}
-                          <AppErrorBoundary>
+                          <AppErrorBoundary
+                            resolveReportDiagnostics={resolveRenderFailureDiagnostics}
+                          >
                             <NavigationThemeProvider>
                               <AppStatusBar />
                               <BackgroundKeyboardDismissBridge />

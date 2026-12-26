@@ -16,6 +16,8 @@ import { getNativeDiagnostics } from '../../../../modules/diagnostics';
 const logger = loggerService.withContext('DiagnosticUpload');
 const ARCHIVE_LIMIT_BYTES = 100 * 1024 * 1024;
 const CLIENT_ID = 'cherry-studio';
+// Native DiagnosticsModule exposes a single global cancelOperations(); track active ownership.
+let activeNativeUploadOwner: symbol | null = null;
 const UploadResponseSchema = z.object({
   id: DiagnosticReportIdSchema,
   status: z.literal('pending'),
@@ -146,7 +148,11 @@ export class CherryDiagnosticUploadClient {
     }
 
     input.signal?.throwIfAborted();
-    const cancel = () => native.cancelOperations();
+    const nativeOwner = Symbol('native-diagnostic-upload');
+    activeNativeUploadOwner = nativeOwner;
+    const cancel = () => {
+      if (activeNativeUploadOwner === nativeOwner) native.cancelOperations();
+    };
     input.signal?.addEventListener('abort', cancel, { once: true });
     try {
       const response = await native.upload(input.filePath, input.fileName, description, headers);
@@ -229,6 +235,7 @@ export class CherryDiagnosticUploadClient {
       return { status: 'submission_unknown' };
     } finally {
       input.signal?.removeEventListener('abort', cancel);
+      if (activeNativeUploadOwner === nativeOwner) activeNativeUploadOwner = null;
     }
   }
 }

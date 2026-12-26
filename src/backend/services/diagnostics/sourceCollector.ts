@@ -90,6 +90,33 @@ function concatenate(parts: Uint8Array[], size: number): Uint8Array {
   return bytes;
 }
 
+const ENVIRONMENT_IDENTITY_KEYS = [
+  'profileId',
+  'profileKind',
+  'profileSubjectId',
+  'profileIssuerHash',
+  'deploymentId',
+  'organizationId',
+  'accountSubjectId',
+  'accountIssuerHash',
+] as const;
+
+function isUnattributedRecoveryEnvironment(
+  rawEnvironment: unknown,
+  projectedEnvironment: { profileId?: string } | undefined,
+): boolean {
+  if (rawEnvironment === undefined) return true;
+  if (!rawEnvironment || typeof rawEnvironment !== 'object' || Array.isArray(rawEnvironment))
+    return false;
+  const raw = rawEnvironment as Record<string, unknown>;
+  // Never treat an environment object rejected by schema projection as unattributed.
+  if (projectedEnvironment === undefined && Object.keys(raw).length > 0) return false;
+  for (const key of ENVIRONMENT_IDENTITY_KEYS) {
+    if (raw[key] !== undefined) return false;
+  }
+  return projectedEnvironment?.profileId === undefined;
+}
+
 /** Project on both inspection and staging; budget the bytes actually exported. */
 export function projectDiagnosticLine(
   line: RawLine,
@@ -106,7 +133,14 @@ export function projectDiagnosticLine(
           : undefined
         : projectDiagnosticTrace(value);
     if (!record) return 'malformed' as const;
-    if (kind === 'logs' && !matchesDiagnosticLogProfile(record.environment, scope.profileId))
+    if (
+      kind === 'logs' &&
+      !matchesDiagnosticLogProfile(record.environment, scope.profileId) &&
+      !(
+        scope.includeUnattributed &&
+        isUnattributedRecoveryEnvironment(value.environment, record.environment)
+      )
+    )
       return undefined;
     const timestamp =
       'timestamp' in record ? Date.parse(record.timestamp) : (record.endedAt ?? record.startedAt);

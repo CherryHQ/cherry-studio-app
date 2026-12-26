@@ -1,4 +1,4 @@
-import type { PropsWithChildren } from 'react';
+import { type PropsWithChildren, useMemo } from 'react';
 
 import { StartupFailureScreen, StartupMigrationScreen } from '@/frontend/appShell/recovery';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
@@ -6,10 +6,21 @@ import { BackupError } from '@/shared/contracts/backup';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
 import { installationAccount } from '../../profile/installationAccount';
+import { createRecoveryDiagnosticsUploader } from '../../runtime/recoveryDiagnostics';
 import { useAppBootstrapState } from '../AppBootstrapProvider';
 
 export function AppBootstrapGate({ children }: PropsWithChildren) {
   const state = useAppBootstrapState();
+  const startupError =
+    state.status === 'error' &&
+    !(state.error instanceof BackupError && state.error.code === 'restart-required')
+      ? state.error
+      : undefined;
+  const onReportDiagnostics = useMemo(
+    () =>
+      startupError ? createRecoveryDiagnosticsUploader('startup_failed', startupError) : undefined,
+    [startupError],
+  );
 
   if (state.status === 'loading') {
     return null;
@@ -27,6 +38,7 @@ export function AppBootstrapGate({ children }: PropsWithChildren) {
     return (
       <StartupFailureScreen
         error={state.error}
+        onReportDiagnostics={onReportDiagnostics}
         onRetry={state.retry}
         onSignOut={isEnterpriseProfile() ? () => void installationAccount().signOut() : undefined}
       />
