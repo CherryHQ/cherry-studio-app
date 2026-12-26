@@ -90,16 +90,29 @@ describe('useProviderModelCheck', () => {
     modelCheck = undefined;
   });
 
-  test('shows a failed check and its error in an alert instead of a toast', async () => {
-    mockCheckHealth.mockResolvedValue([{ error: 'Unauthorized', model, status: 'failed' }]);
-
+  test.each([
+    ['auth', 'onboarding.check.authentication'],
+    ['permission', 'onboarding.check.permission'],
+    ['quota', 'onboarding.check.quota'],
+    ['provider_unavailable', 'chat.errorPart.reason.providerUnavailable'],
+  ])('uses the safe %s message in a failed check alert', async (reasonCode, description) => {
+    mockCheckHealth.mockResolvedValue([{ reasonCode, model, status: 'failed' }]);
     await act(async () => modelCheck?.startCheck());
-
     expect(mockAlertShow).toHaveBeenCalledWith({
-      description: 'Unauthorized',
+      description,
       title: 'settings.provider.models.checkFailed',
     });
     expect(mockToastShow).not.toHaveBeenCalled();
+  });
+
+  test('does not expose a thrown diagnostic in the alert or state', async () => {
+    mockCheckHealth.mockRejectedValueOnce(new Error('private diagnostic'));
+    await act(async () => modelCheck?.startCheck());
+    expect(mockAlertShow).toHaveBeenCalledWith({
+      description: 'onboarding.check.unknown',
+      title: 'settings.provider.models.checkFailed',
+    });
+    expect(modelCheck?.modelStatus).toEqual({ model, status: 'failed', reasonCode: 'unknown' });
   });
 
   test('checks with the first enabled API key', async () => {
@@ -175,7 +188,7 @@ describe('useProviderModelCheck', () => {
     act(() => renderer?.update(<Probe selectedModelId={otherModel.id} />));
     expect(signal.aborted).toBe(true);
     await act(async () => {
-      finish([{ model, status: 'failed' }]);
+      finish([{ model, status: 'failed', reasonCode: 'unknown' }]);
       await pending;
     });
     expect(modelCheck?.isChecking).toBe(false);

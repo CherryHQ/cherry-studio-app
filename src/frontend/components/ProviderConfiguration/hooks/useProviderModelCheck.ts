@@ -1,9 +1,11 @@
 import { useAlert } from '@cherrystudio/ui/components';
 import { useCallback, useMemo, useState } from 'react';
 
+import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailureDetail';
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
-import { useI18n } from '@/frontend/i18n';
+import { useI18n, type TextKey } from '@/frontend/i18n';
+import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import type { Model } from '@/shared/data/types/model';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
@@ -13,6 +15,17 @@ import {
   type ProviderModelHealthCheckStatus,
   providerModelCheckTimeoutMs,
 } from '../utils/providerModelHealthCheck';
+
+const checkMessages: Partial<Record<AiFailureReason, TextKey>> = {
+  auth: 'onboarding.check.authentication',
+  model_not_found: 'onboarding.check.model',
+  network: 'onboarding.check.network',
+  permission: 'onboarding.check.permission',
+  quota: 'onboarding.check.quota',
+  rate_limit: 'onboarding.check.rateLimit',
+  timeout: 'onboarding.check.timeout',
+  unknown: 'onboarding.check.unknown',
+};
 
 type UseProviderModelCheckOptions = {
   apiKeys: readonly ApiKeyEntry[] | undefined;
@@ -88,35 +101,24 @@ export function useProviderModelCheck({
         signal,
         timeoutMs: providerModelCheckTimeoutMs,
       });
-      return results[0] ?? { model: selectedModel, status: 'failed' as const };
+      return results[0];
     });
+    if (outcome.status === 'cancelled' || outcome.status === 'ignored') return;
 
-    if (outcome.status === 'completed') {
-      const result = outcome.value;
-      setResultState({ modelStatus: result, providerId, selectionKey });
-      // Success shows where the check was started; only a failure needs an explanation.
-      if (result.status !== 'success') {
-        alert.show({
-          description: result.reason
-            ? t(`onboarding.check.${result.reason}`)
-            : result.error || t('settings.provider.models.checkFailedStatus'),
-          title: t('settings.provider.models.checkFailed'),
-        });
-      }
-    } else if (outcome.status === 'failed') {
-      const error = outcome.error;
-      setResultState({
-        modelStatus: {
-          error: error instanceof Error ? error.message : undefined,
-          model: selectedModel,
-          status: 'failed',
-        },
-        providerId,
-        selectionKey,
-      });
+    const result: ProviderModelHealthCheckStatus =
+      outcome.status === 'completed' && outcome.value
+        ? outcome.value
+        : { status: 'failed', model: selectedModel, reasonCode: 'unknown' };
+    setResultState({ modelStatus: result, providerId, selectionKey });
+    if (result.status === 'failed') {
+      const key =
+        result.issue === 'empty_response'
+          ? 'onboarding.check.model'
+          : (checkMessages[result.reasonCode] ??
+            aiFailureReasonTitleKey(result.reasonCode) ??
+            'onboarding.check.unknown');
       alert.show({
-        description:
-          error instanceof Error ? error.message : t('settings.provider.models.checkFailedStatus'),
+        description: t(key),
         title: t('settings.provider.models.checkFailed'),
       });
     }

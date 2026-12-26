@@ -4,7 +4,7 @@ import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 
 import type { PiCompactionDecision } from '@/backend/utils/diagnosticTrace';
-import type { AiFailureReason } from '@/shared/contracts/aiFailure';
+import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 import { classifyAiFailureReason } from '@/shared/utils/aiFailure';
 import { diagnosticModelIdentifier } from '@/shared/utils/diagnosticIdentifier';
 import {
@@ -20,23 +20,16 @@ import type { PiModelResolution, PiOutputPolicy } from './piModelTypes';
 
 export type PiModelFailureStage = 'configuration' | 'model_resolution' | 'stream';
 
-/** Pre-stream failures expose only safe structured facts to diagnostics. */
-function errorCategory(facts: TraceAttributes): AiFailureReason {
-  const code = facts['error.code'] === undefined ? undefined : String(facts['error.code']);
-  const status = facts['http.status_code'];
-  return classifyAiFailureReason({
-    code,
-    message: '',
-    statusCode: typeof status === 'number' ? status : undefined,
-  });
-}
-
+/** Classify the original failure before projecting only safe fields into diagnostics. */
 export function piModelErrorAttributes(
   error: unknown,
   stage: PiModelFailureStage,
 ): TraceAttributes {
-  const facts = traceErrorAttributes(error);
-  return { ...facts, 'error.stage': stage, 'error.category': errorCategory(facts) };
+  return {
+    ...traceErrorAttributes(error),
+    'error.stage': stage,
+    'error.category': classifyAiFailureReason(normalizeAiError(error)),
+  };
 }
 
 export function piModelTerminalErrorAttributes(message: AssistantMessage): TraceAttributes {
@@ -53,16 +46,18 @@ export function piModelTerminalErrorAttributes(message: AssistantMessage): Trace
       origin: 'provider',
     }),
     'error.stage': 'stream',
-    'error.category': classifyAiFailureReason({ ...error, ...error.context }),
+    'error.category': classifyAiFailureReason(error),
     'error.retry_scope': 'automatic',
   };
 }
 
 export function piCompactionDecisionAttributes(plan: PiOverflowCompactionPlan): TraceAttributes {
-  const keepRecentBytes = plan ? plan.keepRecentBytes : undefined;
+  const keepRecentBytes = typeof plan === 'object' ? plan.keepRecentBytes : undefined;
   let decision: PiCompactionDecision = 'delegate';
   if (plan === false) decision = 'attachment_too_large';
-  else if (plan) decision = keepRecentBytes === undefined ? 'context_length' : 'payload_too_large';
+  else if (plan === 'no-overflow') decision = 'no_overflow';
+  else if (typeof plan === 'object')
+    decision = keepRecentBytes === undefined ? 'context_length' : 'payload_too_large';
   return {
     'pi.compaction.decision': decision,
     'pi.compaction.keep_recent_bytes': keepRecentBytes,

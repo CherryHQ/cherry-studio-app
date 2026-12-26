@@ -1,9 +1,15 @@
-import type { AiFailureReason, AiFailureSnapshot } from '@/shared/contracts/aiFailure';
+import type {
+  AiFailureInput,
+  AiFailureReason,
+  AiFailureSnapshot,
+} from '@/shared/contracts/aiFailure';
+import type { ModelPullFailure } from '@/shared/contracts/models';
 
-import { readProviderErrorDiagnostics } from './providerDiagnostics';
+import { type readProviderErrorDiagnostics, readProviderRejection } from './providerDiagnostics';
 
 export type AiFailureFacts = {
   code?: string;
+  context?: AiFailureInput['context'];
   finishReason?: string;
   message: string;
   name?: string;
@@ -60,7 +66,23 @@ export function readKnownAiFinishReason(value: unknown): string | undefined {
   return typeof value === 'string' && KNOWN_FINISH_REASONS.has(value) ? value : undefined;
 }
 
+const REQUEST_SIZE_CODES = {
+  context_length_exceeded: 'context_length',
+  input_too_long: 'context_length',
+  payload_too_large: 'payload_too_large',
+  request_too_large: 'payload_too_large',
+} as const;
+
+const RATE_LIMIT_CODES = {
+  rate_limit: 'rate_limit',
+  rate_limit_error: 'rate_limit',
+  rate_limit_exceeded: 'rate_limit',
+  rate_limited: 'rate_limit',
+} as const;
+
 const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
+  ...REQUEST_SIZE_CODES,
+  ...RATE_LIMIT_CODES,
   cloud_signed_out: 'auth',
   cloud_subscription_required: 'permission',
   entitlement_inactive: 'permission',
@@ -82,37 +104,42 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   session_expired: 'auth',
   reauth_required: 'auth',
   model_unavailable: 'model_not_found',
-  rate_limited: 'rate_limit',
   quota_exhausted: 'quota',
   authentication_error: 'auth',
+  billing_not_active: 'quota',
   content_filter: 'content_filter',
   content_policy_violation: 'content_filter',
   contentfilter: 'content_filter',
-  context_length_exceeded: 'context_length',
   duplicate_tool_call_id: 'tool_failed',
+  eai_again: 'network',
   econnrefused: 'network',
   econnreset: 'stream_interrupted',
+  enetdown: 'network',
+  enetunreach: 'network',
   enotfound: 'network',
   etimedout: 'timeout',
   forbidden: 'permission',
+  freeusagelimiterror: 'quota',
+  gousagelimiterror: 'quota',
   host_error: 'internal',
+  insufficient_balance: 'quota',
   insufficient_credit: 'quota',
   insufficient_quota: 'quota',
   insufficient_user_quota: 'quota',
-  input_too_long: 'context_length',
   invalid_api_key: 'auth',
+  invalid_grant: 'auth',
   invalid_json: 'parse',
   invalid_response: 'parse',
   mcp_error: 'mcp',
   missing_terminal_event: 'internal',
   model_not_found: 'model_not_found',
   model_not_supported: 'model_not_found',
+  network_error: 'network',
   permission_denied: 'permission',
-  payload_too_large: 'payload_too_large',
   provider_unavailable: 'provider_unavailable',
-  rate_limit_error: 'rate_limit',
-  rate_limit_exceeded: 'rate_limit',
-  request_too_large: 'payload_too_large',
+  subscription_sharing_usage_limit_exceeded: 'quota',
+  subscription_sharing_workplace_individual_usage_limit_exceeded: 'quota',
+  timeout: 'timeout',
   tool_call_limit_exceeded: 'tool_limit',
   tool_execution_error: 'tool_failed',
   tool_step_limit_exceeded: 'tool_limit',
@@ -122,6 +149,8 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   unsupported_tools: 'invalid_input',
   unsupported_parameter: 'invalid_input',
   unsupported_value: 'invalid_input',
+  usage_limit_reached: 'quota',
+  usage_not_included: 'quota',
 };
 
 // Derived from CODE_REASONS so newly added cloud_*/amd_* codes are matched in plain-text errors too.
@@ -137,26 +166,15 @@ const CLOUD_ERROR_CODE_PATTERN = new RegExp(
 // status and message policy (for example, TLS or timeout evidence in a no_response error).
 const FALLBACK_CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   api_error: 'provider_unavailable',
-  billing_not_active: 'quota',
-  freeusagelimiterror: 'quota',
-  gousagelimiterror: 'quota',
   no_response: 'network',
   overloaded_error: 'provider_unavailable',
   permission_error: 'permission',
   server_error: 'provider_unavailable',
   stream_disconnected: 'network',
   stream_idle_timeout: 'timeout',
-  subscription_sharing_usage_limit_exceeded: 'quota',
-  usage_limit_reached: 'quota',
-  usage_not_included: 'quota',
 };
 
-const REFINABLE_PROVIDER_CODES = new Set([
-  'permission_denied',
-  'rate_limit_error',
-  'rate_limit_exceeded',
-  'rate_limited',
-]);
+const REFINABLE_PROVIDER_CODES = new Set(['permission_denied', ...Object.keys(RATE_LIMIT_CODES)]);
 
 function includesAny(text: string, values: readonly string[]): boolean {
   return values.some((value) => text.includes(value));
@@ -180,17 +198,118 @@ function providerCodeReason(
   return undefined;
 }
 
+/** Prefer a specific protocol code over a generic wrapper at any point in the cause chain. */
+export function selectAiProviderCode(codes: readonly (string | undefined)[]): string | undefined {
+  return (
+    codes.find((providerCode) =>
+      providerCodeReason({ providerCode }, CODE_REASONS, REFINABLE_PROVIDER_CODES),
+    ) ?? codes.find(Boolean)
+  );
+}
+
 const ATTACHMENT_LIMIT_CODE = /\b(?:image|attachment|file)_too_large\b/iu;
 const ATTACHMENT_LIMIT_MESSAGE =
   /\b(?:image|attachment|file) (?:is )?too large\b|\b(?:image|attachment|file) size exceeds\b|\b(?:image|attachment|file) exceeds[^\n]{0,80}\b(?:bytes?|[kmgt]i?b)\b/iu;
+const RATE_LIMIT_MESSAGE =
+  /\brate[ _-]limit|too many requests|^throttling error:|too many tokens per (?:minute|second)\b/im;
 
-export function isOversizedAiAttachment({
-  code,
-  message,
-  responseBody,
-}: Pick<AiFailureFacts, 'code' | 'message' | 'responseBody'>): boolean {
-  const text = `${code ?? ''}\n${message}\n${responseBody ?? ''}`;
-  return ATTACHMENT_LIMIT_CODE.test(text) || ATTACHMENT_LIMIT_MESSAGE.test(text);
+function readRejectionStatus(text: string) {
+  const status =
+    /\b(?:status(?: code)?|http|api error)\D{0,12}([1-5]\d{2})\b/iu.exec(text)?.[1] ??
+    /(?:^|\n)\s*([1-5]\d{2})(?=\s|:|$)/u.exec(text)?.[1];
+  return status ? Number(status) : undefined;
+}
+
+/** Interpret only the provider's rejection. Keep request echoes and metadata out of policy. */
+export function readAiRequestRejection(input: AiFailureFacts) {
+  const { code, message } = input;
+  const responseBody = input.context?.responseBody ?? input.responseBody;
+  const { provider, text } = readProviderRejection(
+    message,
+    responseBody,
+    input.context?.providerError,
+  );
+  const codes = [code, provider.providerCode, provider.providerType];
+  const statusCode = input.context?.statusCode ?? input.statusCode ?? readRejectionStatus(text);
+  return {
+    provider,
+    text,
+    statusCode,
+    isOversizedAttachment:
+      codes.some((value) => value && ATTACHMENT_LIMIT_CODE.test(value)) ||
+      ATTACHMENT_LIMIT_CODE.test(text) ||
+      ATTACHMENT_LIMIT_MESSAGE.test(text),
+    isRateLimit:
+      statusCode === 429 ||
+      codes.some(
+        (value) =>
+          value === '429' || (value && Object.hasOwn(RATE_LIMIT_CODES, value.trim().toLowerCase())),
+      ) ||
+      RATE_LIMIT_MESSAGE.test(text),
+  };
+}
+
+export function isOversizedAiAttachment(facts: AiFailureFacts): boolean {
+  return readAiRequestRejection(facts).isOversizedAttachment;
+}
+
+export function readAiRequestSizeCode(
+  code: string,
+  provider: ReturnType<typeof readProviderErrorDiagnostics>,
+) {
+  return (
+    reasonForCode(REQUEST_SIZE_CODES, code.trim().toLowerCase()) ??
+    providerCodeReason(provider, REQUEST_SIZE_CODES)
+  );
+}
+
+/** Direct size signals shared by classification and runtime recovery. */
+export function readAiRequestSizeMessage(
+  message: string,
+  statusCode?: number,
+  parameter?: string,
+): 'context_length' | 'payload_too_large' | undefined {
+  const text = message.toLowerCase();
+  if (
+    statusCode === 413 ||
+    /\b(?:payload|request)_too_large\b/u.test(text) ||
+    /\b(?:entity|body|payload) too large\b/u.test(text) ||
+    /\b(?:request|payload|body)\b[^\n]{0,60}\bexceeds?\b[^\n]{0,60}\b\d[\d,.]*\s*(?:bytes?|[kmgt]i?b)\b/u.test(
+      text,
+    )
+  ) {
+    return 'payload_too_large';
+  }
+  if (
+    includesAny(text, [
+      'context_length_exceeded',
+      'too many tokens',
+      'maximum context length',
+      'context window exceeded',
+      'exceeds the context window',
+    ]) ||
+    /\bis longer than (?:the )?model'?s context length\b/u.test(text)
+  ) {
+    return 'context_length';
+  }
+  if (/\b(?:payload|request) too large\b/u.test(text)) {
+    return 'payload_too_large';
+  }
+  const hasNonContextParameter =
+    parameter !== undefined &&
+    parameter !== 'messages' &&
+    parameter !== 'input' &&
+    parameter !== 'contents';
+  if (
+    !hasNonContextParameter &&
+    (/\bprompt\s+(?:is\s+)?too long\b/u.test(text) ||
+      /\buser\s+input\s+(?:is\s+)?too long\b/u.test(text) ||
+      /\binput\s+is\s+too long\b/u.test(text) ||
+      /(?:^|[\n:(["',;]\s*)input\s+too long\b/u.test(text))
+  ) {
+    return 'context_length';
+  }
+  return undefined;
 }
 
 /** Select the existing provider rejection copy for otherwise unclassified snapshots. */
@@ -226,14 +345,32 @@ export function isAiProviderRequestRejected({
   );
 }
 
+function isUnavailableCatalogEndpoint(status: number | undefined): boolean {
+  return status === 404 || status === 405 || status === 501;
+}
+
+/** Discovery addresses a catalog, so a missing route does not imply a missing model. */
+export function createModelPullFailure(input: AiFailureInput): ModelPullFailure {
+  const reasonCode = classifyAiFailureReason(input, 'catalog');
+  const status = input.context?.statusCode;
+  if (isUnavailableCatalogEndpoint(status)) return { reasonCode, catalogIssue: 'endpoint' };
+  if (status !== undefined && status >= 500) return { reasonCode, catalogIssue: 'server' };
+  return { reasonCode };
+}
+
 /**
  * Stable product classification derived from allowlisted failure facts.
  * Specific source codes win; generic `forbidden`, `permission_denied`, and
  * rate-limit codes still yield to more precise region, authentication, model,
  * or quota evidence in the payload.
  */
-export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason {
-  if (isOversizedAiAttachment(facts)) return 'payload_too_large';
+export function classifyAiFailureReason(
+  input: AiFailureFacts,
+  target: 'model' | 'catalog' = 'model',
+): AiFailureReason {
+  const facts = input.context ? { ...input, ...input.context } : input;
+  const rejection = readAiRequestRejection(facts);
+  if (rejection.isOversizedAttachment) return 'payload_too_large';
   const code = facts.code?.trim().toLowerCase();
   if (facts.stage === 'download') return code === 'invalid_response' ? 'parse' : 'network';
   if (facts.stage === 'poll' && facts.statusCode === 404) return 'unknown';
@@ -261,21 +398,15 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
     return 'content_filter';
   }
 
-  const provider = readProviderErrorDiagnostics(facts.responseBody, facts.message);
+  const { provider, statusCode: resolvedStatusCode } = rejection;
   const providerReason = providerCodeReason(provider, CODE_REASONS, REFINABLE_PROVIDER_CODES);
   if (providerReason) return providerReason;
-  const text = [facts.name, facts.message, facts.responseBody]
-    .filter((value): value is string => Boolean(value))
+  const text = [facts.name, rejection.text, provider.providerCode, provider.providerType]
+    .filter(Boolean)
     .join('\n')
     .toLowerCase();
   const cloudCode = CLOUD_ERROR_CODE_PATTERN.exec(text)?.[0];
   if (cloudCode && CODE_REASONS[cloudCode]) return CODE_REASONS[cloudCode];
-  const embeddedStatus = text.match(
-    /\b(?:status(?: code)?|http|api error)\D{0,12}([1-5]\d{2})\b/u,
-  )?.[1];
-  const leadingStatus = text.match(/(?:^|\n)\s*([1-5]\d{2})(?=\s|:|$)/u)?.[1];
-  const statusCode = facts.statusCode ?? (embeddedStatus ? Number(embeddedStatus) : undefined);
-  const resolvedStatusCode = statusCode ?? (leadingStatus ? Number(leadingStatus) : undefined);
 
   if (
     includesAny(text, [
@@ -307,6 +438,8 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
   ) {
     return 'auth';
   }
+  if (target === 'catalog' && isUnavailableCatalogEndpoint(facts.statusCode))
+    return 'provider_unavailable';
   if (
     resolvedStatusCode === 404 ||
     includesAny(text, [
@@ -342,66 +475,30 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
     return 'permission';
   }
   if (
-    includesAny(text, [
+    (resolvedStatusCode === undefined || resolvedStatusCode === 429 || resolvedStatusCode >= 500) &&
+    includesAny(rejection.text.toLowerCase(), [
+      'concurrency_limited',
       'concurrency limit',
       'concurrent requests limit',
-      'channel capacity',
+      'channel capacity exceeded',
+      'shared capacity exceeded',
       'channel is busy',
       'service is too busy',
-      'too many concurrent',
-      'capacity exceeded',
-      'shared capacity',
+      'too many concurrent requests',
     ])
   ) {
     return 'provider_unavailable';
   }
-  if (
-    resolvedStatusCode === 429 ||
-    includesAny(text, ['rate_limit', 'rate limit', 'too many requests'])
-  ) {
+  if (rejection.isRateLimit) {
     return 'rate_limit';
   }
-  if (resolvedStatusCode === 408) {
+  if (resolvedStatusCode === 408 || resolvedStatusCode === 504) {
     return 'timeout';
   }
-  if (
-    resolvedStatusCode === 413 ||
-    /\b(?:payload|request)_too_large\b/u.test(text) ||
-    /\b(?:entity|body|payload) too large\b/u.test(text) ||
-    /\b(?:request|payload|body)\b[^\n]{0,60}\bexceeds?\b[^\n]{0,60}\b\d[\d,.]*\s*(?:bytes?|[kmgt]i?b)\b/u.test(
-      text,
-    )
-  ) {
-    return 'payload_too_large';
-  }
-  if (
-    includesAny(text, [
-      'context_length_exceeded',
-      'too many tokens',
-      'maximum context length',
-      'context window',
-    ]) ||
-    /\bis longer than (?:the )?model'?s context length\b/u.test(text)
-  ) {
-    return 'context_length';
-  }
-  if (/\b(?:payload|request) too large\b/u.test(text)) {
-    return 'payload_too_large';
-  }
-  const hasNonContextParameter =
-    provider.parameter !== undefined &&
-    provider.parameter !== 'messages' &&
-    provider.parameter !== 'input' &&
-    provider.parameter !== 'contents';
-  if (
-    !hasNonContextParameter &&
-    (/\bprompt\s+(?:is\s+)?too long\b/u.test(text) ||
-      /\buser\s+input\s+(?:is\s+)?too long\b/u.test(text) ||
-      /\binput\s+is\s+too long\b/u.test(text) ||
-      /(?:^|[\n:(["',;]\s*)input\s+too long\b/u.test(text))
-  ) {
-    return 'context_length';
-  }
+  const sizeError = readAiRequestSizeMessage(text, resolvedStatusCode, provider.parameter);
+  if (sizeError) return sizeError;
+  // A window mention can explain the failure without proving that a smaller request will fit.
+  if (text.includes('context window')) return 'context_length';
   if (
     resolvedStatusCode === 529 ||
     (resolvedStatusCode !== undefined && resolvedStatusCode >= 500) ||
@@ -454,6 +551,7 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
       'etimedout',
       'network',
       'fetch failed',
+      'failed to fetch',
       'enotfound',
       'connection failed',
       'connection error',
@@ -465,6 +563,9 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
     return 'timeout';
   }
   if (
+    facts.name === 'AI_TypeValidationError' ||
+    facts.name === 'AI_JSONParseError' ||
+    facts.name === 'AI_NoResponseBodyError' ||
     includesAny(text, [
       'unexpected token',
       'invalid response',

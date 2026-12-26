@@ -3,27 +3,18 @@ import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 import { isVertexAuthConfigured } from '@/frontend/components/ProviderConfiguration/validation';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { ModelPullError } from '@/shared/contracts/models';
-import { ProviderSetupError } from '@/shared/contracts/providers';
 
 /** Cooldown for passive background model-list checks per provider (bypassed on credential change). */
 export const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 
-export type AutoSyncErrorClassification = 'authentication' | 'configuration' | 'quiet';
-
-/**
- * Classifies errors from background `models.pull`:
- * - `authentication` (401/403) bounces back to the config panel with an inline message
- * - `configuration` signals incomplete local setup
- * - `quiet` swallows transient passive failures (`unavailable`, `network`, `rate-limited`, timeout)
- */
-export function classifyAutoSyncPullError(error: unknown): AutoSyncErrorClassification {
-  if (error instanceof ModelPullError) {
-    return error.reason === 'authentication' ? 'authentication' : 'quiet';
-  }
-  if (error instanceof ProviderSetupError && error.reason !== 'no-models') {
-    return 'configuration';
-  }
-  return 'quiet';
+/** Passive refresh reopens configuration only for account access failures. */
+export function getAutoSyncAccessFailure(error: unknown): 'auth' | 'permission' | undefined {
+  if (
+    error instanceof ModelPullError &&
+    (error.failure.reasonCode === 'auth' || error.failure.reasonCode === 'permission')
+  )
+    return error.failure.reasonCode;
+  return undefined;
 }
 
 /**

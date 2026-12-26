@@ -22,6 +22,7 @@ import {
   planPiOverflowCompaction,
   readPiCompactionFailure,
   serializePiCompactionFailure,
+  summarizePiCompaction,
 } from '../piCompaction';
 import { withPiDeepseekFiles } from '../piDeepseekFiles';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
@@ -29,9 +30,10 @@ import {
   allocateImagePayloadBudgets,
   fitPiRequestImagesToPayloadBudget,
 } from '../piImagePayloadBudget';
+import { readPiTerminalError } from '../piModelError';
 import type { PiStreamFn } from '../piModelTypes';
 import type { PiProviderDocument } from '../piProviderDocument';
-import { emptyAssistantMessage } from '../piStreamEvents';
+import { emptyAssistantMessage, providerErrorEvent } from '../piStreamEvents';
 
 const reference = { providerId: 'provider', modelId: 'wire-model' };
 const wire: Model<'openai-completions'> = {
@@ -314,8 +316,92 @@ describe('Pi compaction failure details', () => {
 
 describe('planPiOverflowCompaction', () => {
   test.each([
+    [{ statusCode: 413 }, 'payload_too_large', { keepRecentBytes: Math.floor(limit / 4) }],
+    [{ code: 'context_length_exceeded' }, 'context_length', {}],
+  ] as const)('uses %j for recovery only on the direct attempt', (facts, reason, plan) => {
+    const partial = emptyAssistantMessage(wire);
+    const direct = providerErrorEvent(partial, { message: 'Rejected', ...facts }).error;
+    const wrapped = providerErrorEvent(partial, new Error('Rejected', { cause: facts })).error;
+    for (const failure of [direct, wrapped]) {
+      expect(toAgentErrorView(readPiTerminalError(failure)!).failure?.reasonCode).toBe(reason);
+    }
+    expect(planPiOverflowCompaction(direct, limit)).toEqual(plan);
+    expect(planPiOverflowCompaction(wrapped, limit)).toBeUndefined();
+    expect(isContextOverflow(wrapped)).toBe(false);
+  });
+
+  test.each([
+    [
+      new Error('Summary failed', { cause: { statusCode: 413 } }),
+      { message: 'Summary failed', context: { statusCode: 413 } },
+    ],
+    [
+      { code: 'rate_limit_exceeded', message: 'Too many tokens', retryable: false },
+      { code: 'rate_limit_exceeded', message: 'Too many tokens' },
+    ],
+  ] as const)(
+    'reports %j without splitting or resending a terminal summary',
+    async (error, expected) => {
+      const failure = providerErrorEvent(emptyAssistantMessage(wire), error).error;
+      const completeSimple = jest.fn(async () => failure);
+      await expect(
+        summarizePiCompaction(
+          [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+          { completeSimple },
+          wire,
+          {
+            limits: { contextWindow: 8192, maxInputTokens: 8192, maxOutputTokens: 512 },
+            sessionId: 'session',
+            signal: new AbortController().signal,
+          },
+        ),
+      ).rejects.toMatchObject({
+        name: 'PiCompactionError',
+        runtimeError: expected,
+      });
+      expect(completeSimple).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test.each([
+    [500, { keepRecentBytes: Math.floor(limit / 4) }],
+    [429, 'no-overflow'],
+    [403, undefined],
+  ] as const)(
+    'respects the direct status %i when inferring a gateway byte limit',
+    (status, plan) => {
+      const failure = providerErrorEvent(emptyAssistantMessage(wire), {
+        status,
+        message: 'Request failed',
+        body: 'Request body too large',
+      }).error;
+      expect(planPiOverflowCompaction(failure, limit)).toEqual(plan);
+    },
+  );
+
+  test.each([
+    { message: 'Rate limit exceeded: too many tokens per minute' },
+    { message: '429: {"error":{"message":"Too many tokens"}}' },
+    { message: 'Too many tokens', body: { error: { type: 'rate_limit_error' } } },
+    { message: 'Too many tokens', code: 429 },
+  ])('keeps streamed throttling out of overflow recovery for %j', (error) => {
+    const failure = providerErrorEvent(emptyAssistantMessage(wire), error).error;
+    expect(toAgentErrorView(readPiTerminalError(failure)!).failure?.reasonCode).toBe('rate_limit');
+    expect(planPiOverflowCompaction(failure, limit)).toBe('no-overflow');
+  });
+
+  test('ignores overflow words in request echoes even when Pi would match the raw message', () => {
+    const failure = providerErrorEvent(emptyAssistantMessage(wire), {
+      message: '400: {"error":{"message":"Invalid request","input":"too many tokens"}}',
+    }).error;
+    expect(isContextOverflow(failure)).toBe(true);
+    expect(planPiOverflowCompaction(failure, limit)).toBe('no-overflow');
+  });
+
+  test.each([
     ['User input too long', 'Invalid request', undefined, {}],
     ['Invalid request', 'User input too long', undefined, {}],
+    ['Invalid request', 'Context window exceeded', undefined, {}],
     ['input too long', 'Invalid request', 'tools[0].function.description', undefined],
     ['User input too long', 'The image is too large', undefined, false],
   ] as const)(
@@ -375,6 +461,36 @@ describe('planPiOverflowCompaction', () => {
 });
 
 describe('Pi request payload compaction', () => {
+  test('retries the same chat history after a streamed throttle over HTTP 200', async () => {
+    const requestId = 'throttled-question';
+    let attempts = 0;
+    const { runtime, sent, records } = await fixture((body) => {
+      if (body.includes(requestId) && ++attempts === 1) {
+        const error = { code: 'rate_limit_exceeded', message: 'Too many tokens' };
+        return new Response(`data: ${JSON.stringify({ error })}\n\n`, {
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }
+      return chatReply('Answer');
+    });
+    try {
+      await submitAndWait(runtime, 'Older history');
+      expect((await submitAndWait(runtime, requestId)).status).toBe('completed');
+      expect(attempts).toBe(2);
+      expect(summaryRequests(sent)).toHaveLength(0);
+      expect(sent.at(-1)).toContain('Older history');
+      const decision = records.find(
+        (record) =>
+          record.context.requestId === requestId &&
+          record.name === 'pi.compaction_decision' &&
+          record.status === 'ok',
+      );
+      expect(decision?.attributes['pi.compaction.decision']).toBe('no_overflow');
+    } finally {
+      await runtime.close();
+    }
+  });
+
   test('drops the older 3.09 MiB image and sends the rebuilt request with the current 0.95 MiB image', async () => {
     const { runtime, sent, records } = await fixture();
     try {
@@ -425,25 +541,28 @@ describe('Pi request payload compaction', () => {
     }
   });
 
-  test('traces a generic invalid request as delegated and sends no summary', async () => {
-    const { runtime, sent, records } = await fixture((body) =>
-      body.includes('rejected-question')
-        ? rejected(400, 'invalid_request_error', 'Invalid provider parameter')
-        : chatReply('Answer'),
-    );
-    try {
-      await submitAndWait(runtime, 'Older history');
-      expect((await submitAndWait(runtime, 'rejected-question')).status).toBe('failed');
-      expect(sent).toHaveLength(2);
-      const decision = records.find(
-        (record) => record.name === 'pi.compaction_decision' && record.status === 'ok',
+  test.each(['Invalid provider parameter', 'Context window capacity exceeded'])(
+    'delegates %s to Pi without forcing a summary or resending the question',
+    async (message) => {
+      const { runtime, sent, records } = await fixture((body) =>
+        body.includes('rejected-question')
+          ? rejected(400, 'invalid_request_error', message)
+          : chatReply('Answer'),
       );
-      expect(decision?.context.requestId).toBe('rejected-question');
-      expect(decision?.attributes).toEqual({ 'pi.compaction.decision': 'delegate' });
-    } finally {
-      await runtime.close();
-    }
-  });
+      try {
+        await submitAndWait(runtime, 'Older history');
+        expect((await submitAndWait(runtime, 'rejected-question')).status).toBe('failed');
+        expect(sent).toHaveLength(2);
+        const decision = records.find(
+          (record) => record.name === 'pi.compaction_decision' && record.status === 'ok',
+        );
+        expect(decision?.context.requestId).toBe('rejected-question');
+        expect(decision?.attributes).toEqual({ 'pi.compaction.decision': 'delegate' });
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
 
   test('escalates when the recent turn and current input still exceed the local wire limit', async () => {
     const { runtime, sent } = await fixture((body) => {

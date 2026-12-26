@@ -9,6 +9,7 @@ import { AgentProtocolError } from '@/shared/contracts/agent';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
+import { ModelPullError } from '@/shared/contracts/models';
 import { PluginError } from '@/shared/contracts/plugins';
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
@@ -1306,6 +1307,11 @@ test('unwraps nested cause chains, AggregateError, and domain error adapters wit
 
   // Domain error adapters: AiRequestError, FileAttachmentError, JobExecutionError,
   // CloudGatewayRequestError, HttpError, KeepAliveInterruptionError, ManagedTextError, PiCompactionError.
+  expect(traceErrorAttributes(new ModelPullError({ reasonCode: 'permission' }))).toEqual({
+    'error.type': 'ModelPullError',
+    'error.product_reason': 'permission',
+  });
+
   const aiFailure = createAiFailure({
     code: 'rate_limit_exceeded',
     message: 'private quota message',

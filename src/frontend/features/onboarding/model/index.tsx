@@ -169,9 +169,7 @@ function OnboardingModelSelection({ providerId }: { providerId?: string }) {
         </PageContainer>
       ) : data.loadError ? (
         <FirstUse.Group>
-          <FirstUse.Message>
-            {t(`onboarding.model.error.${data.loadError.reason}`)}
-          </FirstUse.Message>
+          <FirstUse.Message>{t(data.loadError.titleKey)}</FirstUse.Message>
           <FirstUse.Button
             disabled={progress.isSaving}
             onPress={shouldEditConnection ? editConnection : data.retry}
@@ -203,7 +201,7 @@ function OnboardingModelSelection({ providerId }: { providerId?: string }) {
             <ContentStack gap="compact">
               <Typography.Description>
                 {t('onboarding.model.savedFallback', {
-                  reason: t(`onboarding.model.error.${data.pullError.reason}`),
+                  reason: t(data.pullError.titleKey),
                 })}
               </Typography.Description>
               <FirstUse.Button
@@ -211,7 +209,11 @@ function OnboardingModelSelection({ providerId }: { providerId?: string }) {
                 onPress={data.pullError.action === 'editConnection' ? editConnection : data.retry}
                 variant="text"
               >
-                {t('common.retry')}
+                {t(
+                  data.pullError.action === 'editConnection'
+                    ? 'onboarding.connection.edit'
+                    : 'common.retry',
+                )}
               </FirstUse.Button>
             </ContentStack>
           ) : null}

@@ -23,7 +23,7 @@ import { CODEMODE_TOOL_NAME } from '@earendil-works/pi-durable/codemode';
 import { createToolSearchTool } from '@earendil-works/pi-durable/tool-search';
 import { z } from 'zod';
 
-import { normalizeAiError } from '@/backend/ai/normalizeAiError';
+import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 import { raceAbort } from '@/backend/utils/raceAbort';
 
 import {

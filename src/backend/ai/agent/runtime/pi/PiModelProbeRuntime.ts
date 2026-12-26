@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { createRegistry, GenerationTask, hook, MemoryStorage } from '@earendil-works/pi-durable';
 
-import { normalizeAiError } from '@/backend/ai/normalizeAiError';
+import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 import { raceAbort } from '@/backend/utils/raceAbort';
 
 import { runtimeLane } from '../durableTypes';

@@ -1,7 +1,7 @@
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 
 import type { AgentRuntimeSession, RuntimeEvent, RuntimeExecutionRequest } from '../../runtime';
-import { checkChatModel, classifyChatModelFailure } from '../checkChatModel';
+import { checkChatModel } from '../checkChatModel';
 
 const model = {
   id: createUniqueModelId('provider', 'chat'),
@@ -62,7 +62,8 @@ describe('chat model connection probe', () => {
     const empty = createProbe([{ type: 'completed' }]);
     await expect(checkChatModel(empty.runtime, model, empty)).resolves.toEqual({
       status: 'failed',
-      reason: 'model',
+      reasonCode: 'unknown',
+      issue: 'empty_response',
     });
   });
 
@@ -117,7 +118,7 @@ describe('chat model connection probe', () => {
     ]);
     await expect(checkChatModel(probe.runtime, model, probe)).resolves.toEqual({
       status: 'failed',
-      reason: 'authentication',
+      reasonCode: 'auth',
     });
   });
 
@@ -159,7 +160,7 @@ describe('chat model connection probe', () => {
     try {
       const result = checkChatModel(probe.runtime, model, { ...probe, timeoutMs: 30 });
       await jest.advanceTimersByTimeAsync(30);
-      await expect(result).resolves.toEqual({ status: 'failed', reason: 'timeout' });
+      await expect(result).resolves.toEqual({ status: 'failed', reasonCode: 'timeout' });
       expect(probe.session.close).toHaveBeenCalledTimes(1);
     } finally {
       jest.useRealTimers();
@@ -168,13 +169,68 @@ describe('chat model connection probe', () => {
 
   test.each([
     ['insufficient_quota', 429, 'quota'],
-    ['rate_limit_exceeded', 429, 'rateLimit'],
+    ['CONCURRENCY_LIMITED', 429, 'provider_unavailable'],
+    ['rate_limit_exceeded', 429, 'rate_limit'],
     ['forbidden', 403, 'permission'],
-    ['model_not_found', 404, 'model'],
+    ['model_not_found', 404, 'model_not_found'],
     ['network_error', undefined, 'network'],
-  ] as const)('classifies %s for actionable recovery', (code, statusCode, reason) => {
-    expect(
-      classifyChatModelFailure({ code, context: { statusCode }, message: '', retryable: false }),
-    ).toBe(reason);
+  ] as const)('classifies a failed event with %s', async (code, statusCode, reasonCode) => {
+    const probe = createProbe([
+      {
+        type: 'failed',
+        error: { code, context: { statusCode }, message: '', retryable: false },
+      },
+    ]);
+    await expect(checkChatModel(probe.runtime, model, probe)).resolves.toEqual({
+      status: 'failed',
+      reasonCode,
+    });
+  });
+
+  test('keeps embedded provider facts until classification and discards the body afterwards', async () => {
+    const probe = createProbe([
+      {
+        type: 'failed',
+        error: {
+          code: 'RATE_LIMITED',
+          message: 'Too many requests',
+          retryable: true,
+          context: {
+            statusCode: 429,
+            responseBody: '{"error":{"code":"insufficient_quota","message":"secret"}}',
+          },
+        },
+      },
+    ]);
+    await expect(checkChatModel(probe.runtime, model, probe)).resolves.toEqual({
+      status: 'failed',
+      reasonCode: 'quota',
+    });
+  });
+
+  test('a close failure cannot replace the provider failure', async () => {
+    const probe = createProbe([
+      {
+        type: 'failed',
+        error: { code: 'insufficient_quota', message: 'private', retryable: false },
+      },
+    ]);
+    jest.mocked(probe.session.close).mockRejectedValueOnce(new Error('cleanup'));
+    await expect(checkChatModel(probe.runtime, model, probe)).resolves.toEqual({
+      status: 'failed',
+      reasonCode: 'quota',
+    });
+  });
+
+  test('also classifies exceptions thrown by the probe and closes it', async () => {
+    const probe = createProbe([]);
+    probe.session.execute = () => {
+      throw Object.assign(new Error('secret'), { status: 403 });
+    };
+    await expect(checkChatModel(probe.runtime, model, probe)).resolves.toEqual({
+      status: 'failed',
+      reasonCode: 'permission',
+    });
+    expect(probe.session.close).toHaveBeenCalledTimes(1);
   });
 });

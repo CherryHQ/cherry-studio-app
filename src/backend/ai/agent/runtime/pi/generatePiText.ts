@@ -1,7 +1,8 @@
 import type { Api, AssistantMessageEvent, Model } from '@earendil-works/pi-ai';
+import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
-import { normalizeAiError } from '@/backend/ai/normalizeAiError';
+import { normalizeAiError, readAiErrorMetadata } from '@/backend/utils/normalizeAiError';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   CLOUD_AUTO_MODEL_ID,
@@ -10,16 +11,14 @@ import {
 } from '@/shared/contracts/cloud';
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { loggerService } from '@/shared/core/logger/LoggerService';
+import { diagnosticErrorCode } from '@/shared/utils/diagnosticIdentifier';
 
 import type { RuntimeModel, RuntimeTextGenerator } from '../types';
 import { createPiAutoTextStream } from './piAutoText';
 import { measuredStream } from './piDurableModels';
 import { protectPiDurableStream } from './piDurableStream';
-import {
-  piModelErrorAttributes,
-  piModelTerminalErrorAttributes,
-  type PiModelFailureStage,
-} from './piModelDiagnostics';
+import { piModelErrorAttributes, type PiModelFailureStage } from './piModelDiagnostics';
+import { readPiTerminalError } from './piModelError';
 import type { PiModelResolution, PiRuntimeDependencies } from './piModelTypes';
 import { positiveTokenCount } from './piOutputReservation';
 import { emptyAssistantMessage } from './piStreamEvents';
@@ -208,13 +207,14 @@ export async function generatePiText(
       }
       signal.throwIfAborted();
       if (event.type === 'error') {
-        const facts = piModelTerminalErrorAttributes(message);
+        const terminal = readPiTerminalError(message);
+        // Project the terminal facts directly, without putting the response body in workflow logs.
         throw Object.assign(
           new Error(message.errorMessage ?? 'The model failed to generate text.'),
+          readAiErrorMetadata(terminal, secrets),
           {
-            code: facts['error.code'],
-            statusCode: facts['http.status_code'],
-            retryable: facts['error.retryable'],
+            code: diagnosticErrorCode(terminal?.code),
+            retryable: isRetryableAssistantError(message),
             finishReason: message.stopReason,
           },
         );
