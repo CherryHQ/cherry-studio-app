@@ -335,8 +335,69 @@ function read() {
   return { anchor, text, ...(anchor.charRange ? { selected_text: text.slice(range[0], range[1]) } : {}) };
 }
 ${officeInventoryCode}
+function verifyWorkbook() {
+  const pkg = checkOfficePackage(bytes, 'xlsx');
+  request.offset = 0;
+  request.limit = Math.max(16, sheets().length);
+  request.finding_offset = 0;
+  const inventory = workbookInventory();
+  const sheetCellsByName = new Map();
+  let formulaMismatch = false;
+  const verifiedFormulas = [];
+  const expectedFormulas = request.formulas || [];
+  for (const item of expectedFormulas) {
+    let cells = sheetCellsByName.get(item.sheet);
+    if (!cells) {
+      cells = sheetCells(checkRoot(sheetPath(item.sheet), S, 'worksheet'));
+      sheetCellsByName.set(item.sheet, cells);
+    }
+    const actual = valueOfCell(cells.get(item.cell));
+    const matched =
+      actual.formula === item.formula &&
+      actual.cached === true &&
+      actual.value === item.expectedValue;
+    if (!matched) formulaMismatch = true;
+    if (verifiedFormulas.length < 50) {
+      verifiedFormulas.push({
+        sheet: item.sheet,
+        cell: item.cell,
+        formula: actual.formula ?? null,
+        saved_value: actual.value ?? null,
+        expected_value: item.expectedValue,
+        cached: Boolean(actual.cached),
+        matched,
+      });
+    }
+  }
+  const sheetsSummary = inventory.items.map(item => ({
+    sheet: item.sheet,
+    range: item.range,
+    cells: item.cells,
+    formulas: item.formulas,
+    cached_formulas: item.cached_formulas,
+    uncached_formulas: item.uncached_formulas,
+    error_cells: item.error_cells,
+  }));
+  const totalFormulas = sheetsSummary.reduce((total, s) => total + s.formulas, 0);
+  const passed =
+    pkg.errors === 0 &&
+    inventory.findings.total === 0 &&
+    sheetsSummary.every(s => s.error_cells === 0 && s.uncached_formulas === 0) &&
+    totalFormulas === expectedFormulas.length &&
+    !formulaMismatch;
+  return {
+    status: passed ? 'passed' : 'issues_found',
+    package: { errors: pkg.errors, warnings: pkg.warnings },
+    formula_values: 'saved-cache-only',
+    sheets: sheetsSummary,
+    findings_total: inventory.findings.total,
+    verified_formulas: verifiedFormulas,
+    ...(expectedFormulas.length > 50 ? { formulas_truncated: true } : {}),
+  };
+}
 if (request.operation === 'inspect') return inspect();
 if (request.operation === 'read') return read();
+if (request.operation === 'verify_workbook') return verifyWorkbook();
 if (Object.keys(parts).some(path => path.startsWith('_xmlsignatures/'))) fail('Signed Office documents cannot be edited without invalidating their signatures.');
 const paths = Object.keys(parts);
 let hasMacros = paths.some(path => /(?:^|\/)vbaProject\.bin$/i.test(path));

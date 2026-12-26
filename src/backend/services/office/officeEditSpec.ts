@@ -170,6 +170,16 @@ export type OfficeTransformRequest =
     }
   | ({ operation: 'read' } & z.infer<typeof officeReadSchema>)
   | {
+      operation: 'verify_workbook';
+      format: 'xlsx';
+      formulas: readonly {
+        sheet: string;
+        cell: string;
+        formula: string;
+        expectedValue: number;
+      }[];
+    }
+  | {
       [Format in keyof typeof officeEditSchemas]: { operation: 'edit'; format: Format } & z.infer<
         (typeof officeEditSchemas)[Format]
       >;

@@ -12,10 +12,11 @@ import type { FileEntry } from '@/shared/data/types/file';
 import type { ManagedFileFact } from '../../resources/managedFileResolver';
 import type { RuntimeToolResult } from '../../runtime';
 import type { managedFiles } from '../file/managedFiles';
+import type { WorkbookVerificationReceipt } from './results';
 
 /** Carried on deferred Office authoring tools so delivery checks stay intact without eager prompt prose. */
 export const OFFICE_DELIVERY_VERIFICATION_NOTE =
-  'Before delivery, inspect_office_file kind "structure" and kind "check" (pass against_file_entry_id for edits; package checks do not prove visual fidelity and XLSX formulas expose cached values), and read back changed content with read_office_content.';
+  'Before delivery, inspect_office_file kind "structure" and kind "check" (pass against_file_entry_id for edits; package checks do not prove visual fidelity and XLSX formulas expose cached values), and read back changed content with read_office_content (for create_workbook, a returned verification.status of "passed" already covers these checks for the saved file).';
 
 /** Office jobs read and write local files natively; bytes never pass through this runtime. */
 export type OfficeFiles = typeof managedFiles & {
@@ -163,7 +164,14 @@ export function officeFailure(message: string): RuntimeToolResult {
   };
 }
 
-export function createdOfficeFileResult(entry: FileEntry, logs?: string): RuntimeToolResult {
+export function createdOfficeFileResult(
+  entry: FileEntry,
+  logs?: string,
+  extra?: {
+    sha256?: string;
+    verification?: WorkbookVerificationReceipt;
+  },
+): RuntimeToolResult {
   return {
     value: {
       status: 'created',
@@ -172,6 +180,8 @@ export function createdOfficeFileResult(entry: FileEntry, logs?: string): Runtim
       mediaType: entry.mediaType,
       size: entry.size,
       ...(logs ? { logs } : {}),
+      ...(extra?.sha256 ? { sha256: extra.sha256 } : {}),
+      ...(extra?.verification ? { verification: extra.verification } : {}),
     },
     artifacts: [
       {

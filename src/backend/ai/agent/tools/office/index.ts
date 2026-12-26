@@ -8,9 +8,13 @@ import {
   OFFICE_MAX_IMAGES,
   OFFICE_MAX_INPUT_BYTES,
   OFFICE_MEDIA_TYPES,
+  resolveWorkbookFormulas,
+  transformOfficeFile,
   type OfficeFormat,
   type OfficeRequest,
+  type ResolvedWorkbookFormula,
 } from '@/backend/services/office';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import type { RuntimeTool } from '../../runtime';
 import { normalizeOutputFilename } from '../file/operation';
@@ -27,8 +31,14 @@ import {
   startOfficeOperation,
   type OfficeFiles,
 } from './resources';
-import { officeToolOutputSchemas } from './results';
+import {
+  officeToolOutputSchemas,
+  workbookVerificationSchema,
+  type WorkbookVerificationReceipt,
+} from './results';
 import { createOfficeScriptTool } from './script';
+
+const logger = loggerService.withContext('OfficeTools');
 
 const formats: readonly {
   format: OfficeFormat;
@@ -48,7 +58,7 @@ const formats: readonly {
     name: 'create_workbook',
     displayName: 'Create workbook',
     description:
-      'Create an Excel (.xlsx) file from version 1 sheets of typed scalar cells, with optional column widths, numeric formats and managed PNG/JPEG images anchored to cells. This tool treats strings as literal text and accepts no formulas or charts.',
+      'Create an Excel (.xlsx) file from version 1 sheets of typed scalar cells and explicit same-sheet numeric SUM formula cells ({ op: "sum", range: "B2:B5" }), with optional column widths, numeric formats and managed PNG/JPEG images anchored to cells. Plain strings starting with "=" remain literal text; complex formulas, chained formulas and charts require run_office_script. Returns a built-in post-save verification receipt (package check, sheet structure and saved formula values) for the final persisted workbook; when verification.status is "passed", deliver directly without extra inspect_office_file or read_office_content calls.',
   },
   {
     format: 'pptx',
@@ -86,6 +96,15 @@ export function createOfficeTools(
       if (!filename) return invalid(`Use a plain filename ending in .${format}.`);
       // The schema and format are selected together from officeInputSchemas above.
       const request = { ...parsed.data, filename, format } as OfficeRequest;
+      let expectedFormulas: readonly ResolvedWorkbookFormula[] = [];
+      if (request.format === 'xlsx') {
+        try {
+          expectedFormulas = resolveWorkbookFormulas(request.spec).formulas;
+        } catch (error) {
+          if (error instanceof OfficeGenerationError) return invalid(error.message);
+          throw error;
+        }
+      }
       const ids = officeImageIds(request);
       if (ids.length > OFFICE_MAX_IMAGES)
         return invalid(
@@ -129,7 +148,50 @@ export function createOfficeTools(
           },
           signal,
         );
-        return createdOfficeFileResult(entry);
+        if (format !== 'xlsx') return createdOfficeFileResult(entry);
+
+        signal.throwIfAborted();
+        let sha256: string | undefined;
+        let verification: WorkbookVerificationReceipt | undefined;
+        const finalUri = files.localUri({
+          fileEntryId: entry.id,
+          name: entry.filename,
+          mediaType: entry.mediaType,
+          size: entry.size,
+          revision: entry.updatedAt,
+        });
+        const finalSize = finalUri ? files.size(finalUri) : undefined;
+        if (finalUri && finalSize && finalSize <= OFFICE_MAX_FILE_BYTES) {
+          try {
+            timing.stage('verify_file');
+            sha256 = await files.hash(finalUri, signal);
+            signal.throwIfAborted();
+            const verified = await transformOfficeFile({
+              source: { uri: finalUri, size: finalSize },
+              request: {
+                operation: 'verify_workbook',
+                format: 'xlsx',
+                formulas: expectedFormulas,
+              },
+              sandbox,
+              signal,
+              onSettled: operation.job(),
+              onStage: timing.stage,
+            });
+            if ('content' in verified) {
+              const checked = workbookVerificationSchema.safeParse(verified.content);
+              if (checked.success) verification = checked.data;
+            }
+          } catch (verifyError) {
+            signal.throwIfAborted();
+            logger.warn(
+              'Post-save workbook verification could not complete',
+              verifyError instanceof Error ? verifyError : new Error(String(verifyError)),
+              { fileEntryId: entry.id },
+            );
+          }
+        }
+        return createdOfficeFileResult(entry, undefined, { sha256, verification });
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof OfficeGenerationError) return invalid(error.message);

@@ -9,9 +9,11 @@ import {
   officeReadSchema,
   type OfficeTransformRequest,
 } from '../officeEditSpec';
+import { officeInputSchemas } from '../officeSpec';
 import { createOfficeTransformCode } from '../transformOfficeFile';
 import fflate from '../vendor/fflate.json';
 import xmldom from '../vendor/xmldom.json';
+import { resolveWorkbookFormulas } from '../workbookFormulas';
 import { runOfficeJob, runOfficeJobSync } from './_officeJob';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -290,4 +292,151 @@ test.each([fflate, xmldom])('retains source hashes and licenses for $name', (ven
   for (const asset of Object.values(vendor.assets))
     expect(createHash('sha256').update(asset.code).digest('hex')).toBe(asset.sha256);
   expect(vendor.license.length).toBeGreaterThan(100);
+});
+
+test('verify_workbook checks package health, sheet structure, and exact saved SUM formulas', async () => {
+  const parsed = officeInputSchemas.xlsx.parse({
+    filename: 'budget.xlsx',
+    spec: {
+      version: 1,
+      sheets: [
+        {
+          name: 'Budget',
+          rows: [
+            ['Item', 'Amount'],
+            ['A', 1200],
+            ['B', 2450],
+            ['C', 1480],
+            ['Total', { op: 'sum', range: 'B2:B4' }],
+          ],
+        },
+      ],
+    },
+  });
+  const { formulas } = resolveWorkbookFormulas(parsed.spec);
+  const { output } = await runOfficeJob(createOfficeCode({ format: 'xlsx', ...parsed }, {}));
+  const passed = runOfficeJobSync(
+    createOfficeTransformCode({ operation: 'verify_workbook', format: 'xlsx', formulas }),
+    [output!],
+  ).value as Record<string, unknown>;
+  expect(passed).toEqual({
+    status: 'passed',
+    package: { errors: 0, warnings: 0 },
+    formula_values: 'saved-cache-only',
+    sheets: [
+      {
+        sheet: 'Budget',
+        range: 'A1:B5',
+        cells: 10,
+        formulas: 1,
+        cached_formulas: 1,
+        uncached_formulas: 0,
+        error_cells: 0,
+      },
+    ],
+    findings_total: 0,
+    verified_formulas: [
+      {
+        sheet: 'Budget',
+        cell: 'B5',
+        formula: 'SUM(B2:B4)',
+        saved_value: 5130,
+        expected_value: 5130,
+        cached: true,
+        matched: true,
+      },
+    ],
+  });
+
+  // Mismatched expected value flips status to issues_found.
+  const mismatch = runOfficeJobSync(
+    createOfficeTransformCode({
+      operation: 'verify_workbook',
+      format: 'xlsx',
+      formulas: [{ ...formulas[0]!, expectedValue: 9999 }],
+    }),
+    [output!],
+  ).value as { status: string; verified_formulas: { matched: boolean }[] };
+  expect(mismatch.status).toBe('issues_found');
+  expect(mismatch.verified_formulas[0]?.matched).toBe(false);
+
+  // Unexpected formulas beyond expectedFormulas also flip status to issues_found.
+  const unexpectedFormula = runOfficeJobSync(
+    createOfficeTransformCode({
+      operation: 'verify_workbook',
+      format: 'xlsx',
+      formulas: [],
+    }),
+    [output!],
+  ).value as { status: string };
+  expect(unexpectedFormula.status).toBe('issues_found');
+
+  // Uncached formula or error cell flips status to issues_found.
+  const parts = unzipSync(output!);
+  const sheetXml = strFromU8(parts['xl/worksheets/sheet1.xml']);
+  parts['xl/worksheets/sheet1.xml'] = strToU8(sheetXml.replace('<v>5130</v>', ''));
+  const uncached = runOfficeJobSync(
+    createOfficeTransformCode({ operation: 'verify_workbook', format: 'xlsx', formulas }),
+    [zipSync(parts)],
+  ).value as {
+    status: string;
+    findings_total: number;
+    verified_formulas: { cached: boolean; matched: boolean }[];
+  };
+  expect(uncached.status).toBe('issues_found');
+  expect(uncached.findings_total).toBeGreaterThanOrEqual(1);
+  expect(uncached.verified_formulas[0]).toMatchObject({ cached: false, matched: false });
+
+  const errorParts = unzipSync(output!);
+  errorParts['xl/worksheets/sheet1.xml'] = strToU8(
+    sheetXml
+      .replace('<f>SUM(B2:B4)</f><v>5130</v>', '<f>SUM(B2:B4)</f><v>#REF!</v>')
+      .replace('r="B5"', 'r="B5" t="e"'),
+  );
+  const errorResult = runOfficeJobSync(
+    createOfficeTransformCode({ operation: 'verify_workbook', format: 'xlsx', formulas }),
+    [zipSync(errorParts)],
+  ).value as { status: string; sheets: { error_cells: number }[] };
+  expect(errorResult.status).toBe('issues_found');
+  expect(errorResult.sheets[0]?.error_cells).toBe(1);
+});
+
+test('verify_workbook validates all formulas beyond the 50-item display cap', async () => {
+  const rows: (number | { op: 'sum'; range: string })[][] = Array.from({ length: 55 }, (_, i) => [
+    i + 1,
+    { op: 'sum', range: `A${i + 1}:A${i + 1}` },
+  ]);
+  const parsed = officeInputSchemas.xlsx.parse({
+    filename: 'many.xlsx',
+    spec: { version: 1, sheets: [{ name: 'Many', rows }] },
+  });
+  const { formulas } = resolveWorkbookFormulas(parsed.spec);
+  const { output } = await runOfficeJob(createOfficeCode({ format: 'xlsx', ...parsed }, {}));
+
+  const passed = runOfficeJobSync(
+    createOfficeTransformCode({ operation: 'verify_workbook', format: 'xlsx', formulas }),
+    [output!],
+  ).value as {
+    status: string;
+    verified_formulas: unknown[];
+    formulas_truncated?: boolean;
+  };
+  expect(passed.status).toBe('passed');
+  expect(passed.verified_formulas).toHaveLength(50);
+  expect(passed.formulas_truncated).toBe(true);
+
+  const tampered = formulas.map((item, idx) =>
+    idx === 54 ? { ...item, expectedValue: -1 } : item,
+  );
+  const failed = runOfficeJobSync(
+    createOfficeTransformCode({ operation: 'verify_workbook', format: 'xlsx', formulas: tampered }),
+    [output!],
+  ).value as {
+    status: string;
+    verified_formulas: unknown[];
+    formulas_truncated?: boolean;
+  };
+  expect(failed.status).toBe('issues_found');
+  expect(failed.verified_formulas).toHaveLength(50);
+  expect(failed.formulas_truncated).toBe(true);
 });

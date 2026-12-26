@@ -2,15 +2,12 @@ import type { JsSandbox } from '@/backend/services/jsSandbox';
 
 import { createOfficeCode, type OfficeImageInput } from './createOfficeCode';
 import { OFFICE_MAX_FILE_BYTES } from './officePackageCode';
-import type { OfficeImage, OfficeRequest } from './officeSpec';
+import { OfficeGenerationError, type OfficeImage, type OfficeRequest } from './officeSpec';
 
+export { OfficeGenerationError };
 export const OFFICE_MAX_INPUT_BYTES = 128 * 1024;
 /** Distinct images one call may embed or replace. */
 export const OFFICE_MAX_IMAGES = 50;
-
-export class OfficeGenerationError extends Error {
-  override readonly name = 'OfficeGenerationError';
-}
 
 /** The largest heap an Office job may use. */
 export const OFFICE_MAX_MEMORY_BYTES = 512 * 1024 * 1024;

@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto';
 import { strFromU8, unzipSync } from 'fflate';
 
 import { createOfficeCode } from '../createOfficeCode';
-import { officeInputSchemas, type OfficeRequest } from '../officeSpec';
+import { OfficeGenerationError, officeInputSchemas, type OfficeRequest } from '../officeSpec';
 import docx from '../vendor/docx.json';
 import pptxgenjs from '../vendor/pptxgenjs.json';
 import xlsx from '../vendor/xlsx.json';
+import { resolveWorkbookFormulas } from '../workbookFormulas';
 import { runOfficeJob } from './_officeJob';
 
 const IMAGE_ID = '00000000-0000-7000-8000-000000000001';
@@ -104,6 +105,104 @@ describe('Office generation contracts', () => {
     expect(strFromU8(files['docProps/core.xml'])).toContain(
       '<dc:creator>Cherry Studio</dc:creator>',
     );
+  });
+
+  test('writes explicit structured SUM formula cells with exact cached values while keeping "=..." strings literal', async () => {
+    const files = await render({
+      format: 'xlsx',
+      filename: 'budget.xlsx',
+      spec: {
+        version: 1,
+        sheets: [
+          {
+            name: 'Budget',
+            rows: [
+              ['Item', 'Q1', 'Q2', 'Note'],
+              ['Alpha', 1200, 0.1, '=SUM(B2:B5)'],
+              ['Beta', 2450, 0.2, null],
+              ['Gamma', null, -0, 'ok'],
+              ['Delta', 1480, 0, 'ok'],
+              [
+                'Total',
+                { op: 'sum', range: 'B2:B5' },
+                { op: 'sum', range: 'C2:C5' },
+                { op: 'sum', range: 'B2:C3' },
+              ],
+            ],
+            column_formats: ['general', 'integer', 'decimal', 'decimal'],
+          },
+        ],
+      },
+    });
+    const sheet = strFromU8(files['xl/worksheets/sheet1.xml']);
+    expect(sheet).toMatch(/r="B6"[^>]*s="[^"]+"[^>]*><f>SUM\(B2:B5\)<\/f><v>5130<\/v>/);
+    expect(sheet).toMatch(/r="C6"[^>]*s="[^"]+"[^>]*><f>SUM\(C2:C5\)<\/f><v>0\.3<\/v>/);
+    expect(sheet).toMatch(/r="D6"[^>]*s="[^"]+"[^>]*><f>SUM\(B2:C3\)<\/f><v>3650\.3<\/v>/);
+    // Plain "=SUM(B2:B5)" string in D2 stays literal text without a formula tag.
+    expect(sheet).toMatch(/<c r="D2"[^>]*t="str"><v>=SUM\(B2:B5\)<\/v><\/c>/);
+    expect(sheet).not.toMatch(/r="D2"[^>]*><f>/);
+  });
+
+  test('rejects invalid structured SUM formula schemas and unsafe range references', () => {
+    for (const badCell of [
+      { op: 'avg', range: 'B2:B5' },
+      { op: 'sum', range: 'Sheet2!B2:B5' },
+      { op: 'sum', range: 'B2' },
+      { op: 'sum', range: 'B2:B5', extra: true },
+    ]) {
+      expect(
+        officeInputSchemas.xlsx.safeParse({
+          filename: 'book.xlsx',
+          spec: { version: 1, sheets: [{ name: 'Data', rows: [[1], [badCell]] }] },
+        }).success,
+      ).toBe(false);
+    }
+
+    const expectRejected = (
+      rows: (string | number | boolean | null | { op: 'sum'; range: string })[][],
+      pattern: RegExp,
+    ) => {
+      const parsed = officeInputSchemas.xlsx.parse({
+        filename: 'book.xlsx',
+        spec: { version: 1, sheets: [{ name: 'Data', rows }] },
+      });
+      expect(() => resolveWorkbookFormulas(parsed.spec)).toThrow(OfficeGenerationError);
+      expect(() => resolveWorkbookFormulas(parsed.spec)).toThrow(pattern);
+    };
+
+    // Self-reference
+    expectRejected([[10], [{ op: 'sum', range: 'A1:A2' }]], /cannot reference itself/);
+    // Out of bounds
+    expectRejected([[10], [{ op: 'sum', range: 'A1:A9' }]], /outside the sheet bounds/);
+    expectRejected([[10], [{ op: 'sum', range: 'A1:B1' }]], /outside the sheet bounds/);
+    // Reversed range
+    expectRejected([[10], [20], [{ op: 'sum', range: 'A2:A1' }]], /reversed/);
+    // Nested formula cell
+    expectRejected(
+      [[10], [{ op: 'sum', range: 'A1:A1' }], [{ op: 'sum', range: 'A1:A2' }]],
+      /another formula cell/,
+    );
+    // Header text off-by-one
+    expectRejected([['Amount'], [10], [{ op: 'sum', range: 'A1:A2' }]], /non-numeric/);
+    // Boolean inside SUM range
+    expectRejected([[true], [10], [{ op: 'sum', range: 'A1:A2' }]], /non-numeric/);
+    // Safe integer overflow
+    expectRejected(
+      [[Number.MAX_SAFE_INTEGER], [1], [{ op: 'sum', range: 'A1:A2' }]],
+      /safe integer precision/,
+    );
+
+    // Empty / -0 range resolves cleanly to +0
+    const zeroSpec = officeInputSchemas.xlsx.parse({
+      filename: 'zero.xlsx',
+      spec: {
+        version: 1,
+        sheets: [{ name: 'Data', rows: [[null], [-0], [{ op: 'sum', range: 'A1:A2' }]] }],
+      },
+    }).spec;
+    const resolved = resolveWorkbookFormulas(zeroSpec);
+    expect(resolved.formulas).toHaveLength(1);
+    expect(Object.is(resolved.formulas[0]?.expectedValue, 0)).toBe(true);
   });
 
   test('embeds editable workbook images at the requested cell with package relationships', async () => {

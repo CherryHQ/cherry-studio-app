@@ -374,6 +374,8 @@ describe('buildAgentSystemPrompt', () => {
     });
     expect(scripted).toContain('`run_office_script`');
     expect(scripted).toContain('custom slide layouts, editable charts');
+    expect(scripted).toContain('same-sheet numeric SUM cells');
+    expect(scripted).toContain('verification.status "passed"');
     const editing = buildAgentSystemPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',

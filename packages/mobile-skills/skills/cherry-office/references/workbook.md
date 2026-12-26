@@ -5,7 +5,8 @@ https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559c
 
 | Task | Approach |
 |---|---|
-| **Create** or **edit** with formulas/formatting | Use `run_office_script` with a .xlsx filename and the supplied `XLSX` for formulas. Use targeted sheet and style XML edits for unsupported formatting. |
+| **Simple table or basic same-sheet SUM total** | Use `create_workbook` with scalar cells and explicit `{ op: "sum", range: "B2:B5" }` cells (plain `"=..."` strings stay literal text). When `verification.status` is `"passed"`, deliver directly without extra `inspect_office_file` or `read_office_content` calls. |
+| **Create** or **edit** with complex formulas/charts/rich formatting | Use `run_office_script` with a .xlsx filename and the supplied `XLSX` for formulas. Use targeted sheet and style XML edits for unsupported formatting. |
 | **Bulk data** in or out | Read `XLSX.read(inputs[id].bytes, { type: 'array' })` once, then compute locally. Preserve keys, including leading zeroes, and keep imported text literal. |
 | **Quick look** at a sheet | `inspect_office_file` for sheet names, dimensions, errors and missing caches. |
 | **Read** a model (formulas *and* values) | `read_office_content` for exact A1 ranges or inspect both `f` and `v` on cells in the script. |

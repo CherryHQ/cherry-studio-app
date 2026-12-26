@@ -256,6 +256,7 @@ test('Code Mode declarations expose the fields that callers previously had to gu
   expect(signature('create_document')).toContain('status: "created"');
   expect(signature('create_document')).toContain('fileEntryId: string');
   expect(signature('create_document')).toContain('status: "error"');
+  expect(signature('create_workbook')).toContain('verification?:');
   expect(signature('inspect_office_file')).toContain('excerpt: string');
   expect(signature('inspect_office_file')).toContain('anchor:');
   expect(signature('read_office_content')).toContain('rows: Array<Array<');
@@ -305,10 +306,12 @@ test('declares the file search result as a paged files object without a status',
         name: entry.filename,
         mediaType: entry.mediaType,
         size: 10,
+        processingScope: 'requires_authorization',
       },
     ],
     nextCursor: null,
   });
+  expect(result.addTools).toEqual(['library_authorize_file']);
   validateToolArguments(
     {
       name: tool.providerName,
