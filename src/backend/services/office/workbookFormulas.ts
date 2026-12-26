@@ -116,6 +116,11 @@ function sumExactNumbers(values: readonly number[], range: string): number {
   const terms: ExactDecimal[] = [];
   let minExp = Number.POSITIVE_INFINITY;
   for (const value of values) {
+    if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+      throw new OfficeGenerationError(
+        `SUM range "${range}" exceeds safe integer precision in create_workbook; use run_office_script instead.`,
+      );
+    }
     const decimal = parseExactDecimal(value);
     if (!decimal) {
       throw new OfficeGenerationError(

@@ -186,9 +186,13 @@ describe('Office generation contracts', () => {
     expectRejected([['Amount'], [10], [{ op: 'sum', range: 'A1:A2' }]], /non-numeric/);
     // Boolean inside SUM range
     expectRejected([[true], [10], [{ op: 'sum', range: 'A1:A2' }]], /non-numeric/);
-    // Safe integer overflow
+    // Safe integer overflow (sum and unsafe integer inputs, including cancelling unsafe integers)
     expectRejected(
       [[Number.MAX_SAFE_INTEGER], [1], [{ op: 'sum', range: 'A1:A2' }]],
+      /safe integer precision/,
+    );
+    expectRejected(
+      [[1_000_000_000_000_000_128], [-1_000_000_000_000_000_000], [{ op: 'sum', range: 'A1:A2' }]],
       /safe integer precision/,
     );
     // Mixed-precision non-representable sum (1e15 + 0.05 cannot be represented in float64)
@@ -196,8 +200,11 @@ describe('Office generation contracts', () => {
       [[1_000_000_000_000_000], [0.05], [{ op: 'sum', range: 'A1:A2' }]],
       /exact numeric precision/,
     );
-    // Extreme decimal exponent span
-    expectRejected([[1e200], [1e-200], [{ op: 'sum', range: 'A1:A2' }]], /exact decimal precision/);
+    // Extreme decimal exponent span (within safe integer inputs, span 15 - (-20) = 35 > 30)
+    expectRejected(
+      [[1_000_000_000_000_000], [1e-20], [{ op: 'sum', range: 'A1:A2' }]],
+      /exact decimal precision/,
+    );
 
     // Mixed-scale cancellation preserves exact 0.05 instead of losing it in naive float order
     const cancellationSpec = officeInputSchemas.xlsx.parse({
