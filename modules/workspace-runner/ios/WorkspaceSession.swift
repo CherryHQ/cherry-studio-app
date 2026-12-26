@@ -13,6 +13,10 @@ final class WorkspaceSession {
   private var cursor: UInt64 = 0
   private var marker: URL?
   private var scratch: URL?
+  private var idle: (host: String, context: JSContext)?
+  // Late callbacks from a discarded realm must never reach the next job's handles.
+  private weak var attached: JSContext?
+  var canResume: Bool { idle != nil }
 
   init?() {
     guard #available(iOS 27.2, *),
@@ -83,9 +87,16 @@ final class WorkspaceSession {
   }
 
   func run(_ mode: String, _ installation: Fields, _ operation: Fields?) throws -> Any? {
+    var retainContext = false
     defer {
+      attached = nil
+      if !retainContext { idle = nil }
       for file in files.values { try? file.close() }
+      files.removeAll()
       if let scratch { try? FileManager.default.removeItem(at: scratch) }
+      scratch = nil
+      marker = nil
+      cursor = 0
     }
     let scope = try digest(installation["scope"])
     let key = try digest(installation["key"])
@@ -139,27 +150,47 @@ final class WorkspaceSession {
     guard try journal.seekToEnd() >= cursor else { throw WorkspaceError.invalid }
     try journal.truncate(atOffset: cursor)
     try journal.seek(toOffset: cursor)
-    guard let bytes = try files["host"]?.readToEnd(), let source = String(data: bytes, encoding: .utf8) else {
-      throw WorkspaceError.invalid
-    }
+    let reuse = mode == "execute" && operation?["kind"] as? String == "run"
     let request: Fields = ["mode": mode, "installation": installation, "operation": operation ?? [:],
-                           "systemLength": systemLength, "projectLength": cursor]
-    let result = try evaluate(source, request: request)
-    guard !Thread.current.isCancelled, (result["length"] as? NSNumber)?.uint64Value == cursor else {
-      throw WorkspaceError.interrupted
-    }
+                           "systemLength": systemLength, "projectLength": cursor, "reuse": reuse]
+    let transport = WorkspaceTransport()
+    defer { transport.close() }
+    let js = try start(request, host: hash, reuse: reuse, transport: transport)
+    let result = try waitForResult(js)
+    guard !Thread.current.isCancelled, let length = result["length"] as? NSNumber,
+          UInt64(exactly: length) == cursor else { throw WorkspaceError.interrupted }
     let value = result["result"]
     try journal.synchronize()
+    guard !Thread.current.isCancelled else { throw WorkspaceError.interrupted }
     if let marker, let output = value as? Fields, output["exitCode"] as? Int == 0 {
       try Data(String(cursor).utf8).write(to: marker, options: .atomic)
+      if reuse && result["reusable"] as? Bool == true {
+        idle = (host: hash, context: js)
+        retainContext = true
+      }
     }
     return value is NSNull ? nil : value
   }
 
-  private func evaluate(_ source: String, request: Fields) throws -> Fields {
+  private func start(_ request: Fields, host: String, reuse: Bool,
+                     transport: WorkspaceTransport) throws -> JSContext {
+    if reuse, let cached = idle, cached.host == host {
+      let js = cached.context
+      attached = js
+      guard let resume = js.objectForKeyedSubscript("workspaceResume"),
+            let accepted = resume.call(withArguments: [request]), js.exception == nil,
+            accepted.isBoolean else { throw WorkspaceError.engine }
+      if accepted.toBool() { return js }
+    }
+    idle = nil
+    guard let bytes = try files["host"]?.readToEnd(), let source = String(data: bytes, encoding: .utf8) else {
+      throw WorkspaceError.invalid
+    }
     guard let js = JSContext() else { throw WorkspaceError.engine }
-    let read: @convention(block) (String, Double, Int) -> JSValue? = { [self] name, position, count in
-      guard !Thread.current.isCancelled, let context = JSContext.current(),
+    attached = js
+    let read: @convention(block) (String, Double, Int) -> JSValue? = { [weak self] name, position, count in
+      guard let self, !Thread.current.isCancelled, let context = JSContext.current(),
+            context.jsGlobalContextRef == self.attached?.jsGlobalContextRef,
             let offset = Int64(exactly: position), offset >= 0, count >= 0 else { return nil }
       let entropy = name == "entropy"
       let handle = files[name]
@@ -176,28 +207,34 @@ final class WorkspaceSession {
       guard let array else { return nil }
       return JSValue(jsValueRef: array, in: context)
     }
-    let write: @convention(block) (Double, JSValue) -> Bool = { [self] position, value in
-      guard !Thread.current.isCancelled, UInt64(exactly: position) == cursor,
-            let context = JSContext.current()?.jsGlobalContextRef, let journal = files["project"],
+    let write: @convention(block) (Double, JSValue) -> Bool = { [weak self] position, value in
+      guard let self, !Thread.current.isCancelled, UInt64(exactly: position) == self.cursor,
+            let context = JSContext.current()?.jsGlobalContextRef, context == self.attached?.jsGlobalContextRef,
+            let journal = self.files["project"],
             let array = JSValueToObject(context, value.jsValueRef, nil) else { return false }
       let length = JSObjectGetArrayBufferByteLength(context, array, nil)
       guard length > 0, let bytes = JSObjectGetArrayBufferBytesPtr(context, array, nil),
-            pwrite(journal.fileDescriptor, bytes, length, Int64(cursor)) == length else { return false }
+            pwrite(journal.fileDescriptor, bytes, length, Int64(self.cursor)) == length else { return false }
       cursor += UInt64(length)
       return true
     }
     js.setObject(read, forKeyedSubscript: "workspaceRead" as NSString)
     js.setObject(write, forKeyedSubscript: "workspaceWrite" as NSString)
-    let transport = WorkspaceTransport()
-    defer { transport.close() }
     if request["mode"] as? String == "execute",
        (request["operation"] as? Fields)?["kind"] as? String == "install" {
       transport.bind(js)
     }
     js.evaluateScript(source)
-    guard js.exception == nil, let start = js.objectForKeyedSubscript("workspaceStart"), !start.isUndefined,
-          let tick = js.objectForKeyedSubscript("workspaceTick"), !tick.isUndefined else { throw WorkspaceError.engine }
+    guard js.exception == nil, let start = js.objectForKeyedSubscript("workspaceStart"), !start.isUndefined
+    else { throw WorkspaceError.engine }
     start.call(withArguments: [request])
+    guard js.exception == nil else { throw WorkspaceError.engine }
+    return js
+  }
+
+  private func waitForResult(_ js: JSContext) throws -> Fields {
+    guard let tick = js.objectForKeyedSubscript("workspaceTick"), !tick.isUndefined
+    else { throw WorkspaceError.engine }
     var nextCollection: TimeInterval = 0
     while !Thread.current.isCancelled {
       let response = autoreleasepool { tick.call(withArguments: [])?.toString() }
