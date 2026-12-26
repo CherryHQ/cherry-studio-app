@@ -32,7 +32,6 @@ export class RuntimePluginError extends Error {
       | 'unavailable'
       | 'busy'
       | 'untrusted-catalog'
-      | 'missing-catalog'
       | 'conflict'
       | 'incompatible'
       | 'missing'
@@ -52,11 +51,7 @@ export class RuntimePluginError extends Error {
 /** Catalog digests and exact builds are the only user-selectable installation inputs. */
 export interface RuntimePluginsModule {
   availability(): { status: 'unavailable' } | { status: 'supported'; catalogs: readonly string[] };
-  readCatalog(
-    catalog: string,
-    mode: 'offline' | 'download',
-    signal: AbortSignal,
-  ): Promise<readonly RuntimeCatalogEntry[]>;
+  readCatalog(catalog: string, signal: AbortSignal): Promise<readonly RuntimeCatalogEntry[]>;
   selected(signal: AbortSignal): Promise<RuntimeSelection | null>;
   preview(selection: RuntimeSelection, signal: AbortSignal): Promise<RuntimePreview>;
   install(

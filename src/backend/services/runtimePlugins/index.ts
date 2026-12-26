@@ -67,10 +67,9 @@ export function createRuntimePluginsModule(options: {
       device && !stopped
         ? { status: 'supported', catalogs: device.catalogs.map(({ sha256 }) => sha256) }
         : { status: 'unavailable' },
-    readCatalog(digest, mode, signal) {
-      return call(signal, mode === 'download', async (owner) => {
-        if (mode !== 'download' && mode !== 'offline') throw new RuntimePluginError('invalid');
-        const catalog = await owner.readCatalog(digest, mode, signal);
+    readCatalog(digest, signal) {
+      return call(signal, false, async (owner) => {
+        const catalog = await owner.readCatalog(digest, signal);
         return catalog.releases.map(describeRelease);
       });
     },
@@ -125,7 +124,12 @@ export function createRuntimePlugins(
   const pending = new Set<Promise<unknown>>();
   const root = options.directory.replace(/\/+$/, '');
   const { engine } = options;
-  const bindings = createProjectBindings(root);
+  if (!pins[0]) throw new RuntimePluginError('untrusted-catalog');
+  const defaultBase = {
+    catalog: pins[0].sha256,
+    plugins: [{ id: 'linux', version: options.bundle.version }],
+  };
+  const bindings = createProjectBindings(root, defaultBase);
 
   function run<T>(signal: AbortSignal, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const linked = linkAbortSignals([signal, lifetime.signal]);
@@ -141,12 +145,10 @@ export function createRuntimePlugins(
     return result;
   }
 
-  async function catalog(digest: string, mode: 'download' | 'offline', signal: AbortSignal) {
+  async function catalog(digest: string, signal: AbortSignal) {
     const pin = pins.find((entry) => entry.sha256 === digest);
     if (!pin) throw new RuntimePluginError('untrusted-catalog');
-    const result = await downloads.readCatalog(pin, mode, signal);
-    if (!result) throw new RuntimePluginError('missing-catalog');
-    return result;
+    return downloads.readCatalog(pin, signal);
   }
 
   async function resolve(selection: RuntimeSelection, signal: AbortSignal) {
@@ -154,7 +156,7 @@ export function createRuntimePlugins(
     const requested = RuntimePluginPinSchema.array().parse(selection.plugins);
     // Choosing the same tools in a different order should reopen the same image.
     requested.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const source = await catalog(digest, 'offline', signal);
+    const source = await catalog(digest, signal);
     const plan = planRuntimePlugins(source, requested, engine.target);
     const key = sha256HexOfText(
       JSON.stringify([
@@ -191,7 +193,12 @@ export function createRuntimePlugins(
       else missingBytes += asset.bytes;
     }
     signal.throwIfAborted();
-    return { plan, objects, installed, missingBytes };
+    const builtIn =
+      installed.status === 'absent' &&
+      !missingBytes &&
+      selection.catalog === defaultBase.catalog &&
+      plan.releases.length === 1;
+    return { plan, objects, installed, missingBytes, builtIn };
   }
 
   async function probe(installation: Installation, signal: AbortSignal) {
@@ -219,6 +226,35 @@ export function createRuntimePlugins(
     );
     signal.throwIfAborted();
     return installation;
+  }
+
+  // Both explicit installation and first use of the bundled base run under the same writer.
+  async function prepareImage(
+    plan: Awaited<ReturnType<typeof resolve>>,
+    objects: Installation['objects'],
+    signal: AbortSignal,
+    progress?: (event: RuntimeInstallProgress) => void,
+  ) {
+    const { directory, key, releases } = plan;
+    if (plan.extraDiskBytes && (await FileSystem.getFreeDiskStorageAsync()) < plan.extraDiskBytes)
+      throw new RuntimePluginError('disk-space');
+    signal.throwIfAborted();
+    await publishInstallation(
+      directory,
+      key,
+      engine.fingerprint,
+      async (systemImage) => {
+        const installation = { key, systemImage, releases, objects };
+        progress?.({ status: 'preparing' });
+        signal.throwIfAborted();
+        await engine.prepare(installation, signal);
+        signal.throwIfAborted();
+        progress?.({ status: 'probing' });
+        signal.throwIfAborted();
+        await probe(installation, signal);
+      },
+      signal,
+    );
   }
 
   async function install(
@@ -258,42 +294,34 @@ export function createRuntimePlugins(
       }
       // Invalidation after preview requires a new plan, including all setup archives.
       if (installed.status === 'ready') throw new RuntimePluginError('not-ready');
-      if (plan.extraDiskBytes && (await FileSystem.getFreeDiskStorageAsync()) < plan.extraDiskBytes)
-        throw new RuntimePluginError('disk-space');
-      signal.throwIfAborted();
-      await publishInstallation(
-        directory,
-        key,
-        engine.fingerprint,
-        async (systemImage) => {
-          const installation = { key, systemImage, releases, objects };
-          progress?.({ status: 'preparing' });
-          signal.throwIfAborted();
-          await engine.prepare(installation, signal);
-          signal.throwIfAborted();
-          progress?.({ status: 'probing' });
-          signal.throwIfAborted();
-          await probe(installation, signal);
-        },
-        signal,
-      );
+      await prepareImage(plan, objects, signal, progress);
       return await activate();
     } finally {
       release();
     }
   }
 
-  async function open(selection: RuntimeSelection, signal: AbortSignal): Promise<Installation> {
-    const { plan, objects, installed, missingBytes } = await inspect(selection, signal);
-    if (missingBytes || installed.status !== 'ready') throw new RuntimePluginError('not-ready');
+  async function open(
+    selection: RuntimeSelection,
+    signal: AbortSignal,
+    pinned = false,
+  ): Promise<Installation> {
+    const { plan, objects, installed, missingBytes, builtIn } = await inspect(selection, signal);
+    // Never generate a new ext4 image underneath an already-bound project.
+    let current = installed;
+    if (builtIn && !pinned) {
+      await prepareImage(plan, objects, signal);
+      current = await readInstallation(plan.directory, plan.key, signal);
+    }
+    if (missingBytes || current.status !== 'ready') throw new RuntimePluginError('not-ready');
     return verified(
       plan.directory,
       {
         key: plan.key,
         releases: plan.releases,
         objects,
-        systemImage: installed.path,
-        systemDigest: installed.sha256,
+        systemImage: current.path,
+        systemDigest: current.sha256,
       },
       signal,
     );
@@ -317,7 +345,7 @@ export function createRuntimePlugins(
         const release = await writer.acquire(linked);
         try {
           const { selection, pinned } = await bindings.resolve(project);
-          const installation = await open(selection, linked);
+          const installation = await open(selection, linked, pinned);
           if (
             job.kind === 'install' &&
             !installation.releases.some(
@@ -341,17 +369,20 @@ export function createRuntimePlugins(
         }
       });
     },
-    readCatalog(digest: string, mode: 'offline' | 'download', signal: AbortSignal) {
-      return run(signal, (linked) => catalog(digest, mode, linked));
+    readCatalog(digest: string, signal: AbortSignal) {
+      return run(signal, (linked) => catalog(digest, linked));
     },
     preview(selection: RuntimeSelection, signal: AbortSignal) {
       return run(signal, async (linked) => {
-        const { plan, installed, missingBytes } = await inspect(selection, linked);
+        const { plan, installed, missingBytes, builtIn } = await inspect(selection, linked);
         return {
           key: plan.key,
           releases: plan.releases.map(({ id, version }) => ({ id, version })),
-          status:
-            missingBytes && installed.status === 'ready' ? ('repair' as const) : installed.status,
+          status: builtIn
+            ? ('ready' as const)
+            : missingBytes && installed.status === 'ready'
+              ? ('repair' as const)
+              : installed.status,
           downloadBytes: missingBytes,
           reusedBytes: plan.bytes - missingBytes,
           extraDiskBytes: installed.status === 'ready' ? 0 : plan.extraDiskBytes,

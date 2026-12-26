@@ -30,7 +30,14 @@ const installation: Installation = {
   systemImage: 'file:///private/secret',
   objects: new Map([[base.kernel.sha256, 'file:///private/kernel']]),
 };
+const bundle = {
+  version: base.version,
+  digests: [catalogPin.sha256, base.host.sha256, base.kernel.sha256, base.rootfs.sha256],
+};
+const bundledRoot = 'file:///Cherry.app/CherryWorkspace.bundle/';
 const config = {
+  bundle,
+  bundledRoot,
   ...target,
   fingerprint: 'build-1',
   host: 'ios-jsc',
@@ -41,7 +48,15 @@ const prepare = jest.fn(async () => {});
 const probe = jest.fn(async () => [0, 0, 0, 0, 0]);
 const cancel = jest.fn();
 const execute = jest.fn(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
-const binding = { configuration: () => config, prepare, probe, execute, cancel };
+const restoreBundledAsset = jest.fn(async (_hash: string) => {});
+const binding = {
+  restoreBundledAsset,
+  configuration: () => config,
+  prepare,
+  probe,
+  execute,
+  cancel,
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -77,6 +92,33 @@ test('older clients, incomplete cancellation support and mismatched distribution
   }
   expect(prepare).not.toHaveBeenCalled();
   expect(probe).not.toHaveBeenCalled();
+});
+
+test('both platforms require signed base metadata and only Android restores compressed assets', async () => {
+  const setConfig = (fields: object) =>
+    jest
+      .mocked(requireOptionalNativeModule)
+      .mockReturnValue({ ...binding, configuration: () => ({ ...config, ...fields }) });
+  setConfig({ bundle, bundledRoot });
+  expect(getRuntimeDevice()?.bundle).toEqual({ ...bundle, directory: bundledRoot.slice(0, -1) });
+  for (const invalid of [
+    { bundledRoot: undefined },
+    { bundle: undefined },
+    { bundle, bundledRoot: 'https://example.org' },
+  ]) {
+    setConfig(invalid);
+    expect(getRuntimeDevice()).toBeNull();
+  }
+  mockPlatform = 'android';
+  setConfig({ host: 'android-v8' });
+  await getRuntimeDevice()!.bundle.restore!(base.host.sha256);
+  expect(restoreBundledAsset).toHaveBeenCalledWith(base.host.sha256);
+  jest.mocked(requireOptionalNativeModule).mockReturnValue({
+    ...binding,
+    restoreBundledAsset: undefined,
+    configuration: () => ({ ...config, host: 'android-v8' }),
+  });
+  expect(getRuntimeDevice()).toBeNull();
 });
 
 test.each([

@@ -2346,7 +2346,7 @@
   "plugins.runtime.preparing": "Se pregătește…",
   "plugins.runtime.repair": "Repară",
   "plugins.runtime.storage": "Eliberează spațiu și încearcă din nou.",
-  "plugins.runtime.summary": "Lucrează offline cu fișierele proiectului. Linux se instalează odată cu Node.js sau Python.",
+  "plugins.runtime.summary": "Lucrează offline cu fișierele proiectului. Fiecare proiect păstrează instrumentele de la prima rulare. Folosește instrumentele noi într-un dosar nou.",
   "plugins.runtime.title": "Instrumente locale",
   "plugins.showCredential": "Afișați acreditările",
   "plugins.title": "Module suplimentare",

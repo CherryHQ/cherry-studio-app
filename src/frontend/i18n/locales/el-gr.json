@@ -2322,7 +2322,7 @@
   "plugins.runtime.preparing": "Προετοιμασία…",
   "plugins.runtime.repair": "Επιδιόρθωση",
   "plugins.runtime.storage": "Ελευθερώστε χώρο και δοκιμάστε ξανά.",
-  "plugins.runtime.summary": "Επεξεργαστείτε αρχεία έργου εκτός σύνδεσης. Με το Node.js ή την Python εγκαθίσταται και το Linux.",
+  "plugins.runtime.summary": "Επεξεργαστείτε αρχεία έργων εκτός σύνδεσης. Κάθε έργο διατηρεί τα εργαλεία της πρώτης εκτέλεσης. Χρησιμοποιήστε τα νέα εργαλεία σε νέο φάκελο.",
   "plugins.runtime.title": "Τοπικά εργαλεία",
   "plugins.showCredential": "Εμφάνιση διαπιστευτηρίων",
   "plugins.title": "Πρόσθετα",

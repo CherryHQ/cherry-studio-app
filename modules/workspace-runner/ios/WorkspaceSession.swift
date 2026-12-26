@@ -7,6 +7,7 @@ enum WorkspaceError: Error { case unavailable, invalid, interrupted, engine }
 final class WorkspaceSession {
   typealias Fields = [String: Any]
   private let root: URL
+  private let bundledRoot: URL
   private let pins: Fields
   private var files: [String: FileHandle] = [:]
   private var cursor: UInt64 = 0
@@ -19,9 +20,12 @@ final class WorkspaceSession {
           let data = channel.data(using: .utf8),
           let info = try? JSONSerialization.jsonObject(with: data) as? Fields,
           let hosts = info["hosts"] as? [String], !hosts.isEmpty,
+          info["bundle"] is Fields,
+          let resources = Bundle.main.url(forResource: "CherryWorkspace", withExtension: "bundle"),
           let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
     else { return nil }
     pins = info
+    bundledRoot = resources.resolvingSymlinksInPath()
     root = support.resolvingSymlinksInPath().appendingPathComponent("workspace-runtime", isDirectory: true)
   }
 
@@ -30,6 +34,7 @@ final class WorkspaceSession {
     info.removeValue(forKey: "hosts")
     info["host"] = "ios-jsc"
     info["privateRoot"] = root.absoluteString
+    info["bundledRoot"] = bundledRoot.absoluteString
     let version = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
     info["fingerprint"] = version + "/" + ProcessInfo.processInfo.operatingSystemVersionString
     return info
@@ -95,9 +100,9 @@ final class WorkspaceSession {
     try privateRoot.setResourceValues(values)
     let directory = root.appendingPathComponent(scope)
     let objects = directory.appendingPathComponent("objects")
-    try verify(host, name: "host", directory: objects)
-    try verify(kernel, name: "kernel", directory: objects)
-    try verify(rootfs, name: "root", directory: objects)
+    try verify(host, name: "host", directory: bundledRoot)
+    try verify(kernel, name: "kernel", directory: bundledRoot)
+    try verify(rootfs, name: "root", directory: bundledRoot)
     if mode == "prepare" {
       for asset in packages { try verify(asset, name: nil, directory: objects) }
     }

@@ -2346,7 +2346,7 @@
   "plugins.runtime.preparing": "Preparando…",
   "plugins.runtime.repair": "Reparar",
   "plugins.runtime.storage": "Libera espacio y vuelve a intentarlo.",
-  "plugins.runtime.summary": "Trabaja con archivos del proyecto sin conexión. Al instalar Node.js o Python también se instala Linux.",
+  "plugins.runtime.summary": "Trabaja con archivos del proyecto sin conexión. Cada proyecto conserva las herramientas de la primera ejecución. Usa las nuevas en una carpeta nueva.",
   "plugins.runtime.title": "Herramientas locales",
   "plugins.showCredential": "Mostrar credencial",
   "plugins.title": "Complementos",

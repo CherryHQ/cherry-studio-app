@@ -23,6 +23,7 @@ import java.util.Map;
 /** Only the signed engine sees these handles. No path from the guest crosses this boundary. */
 public final class WorkspaceFiles implements AutoCloseable {
   private final File root;
+  private final File bundled;
   private final JSONArray hosts;
   private final Map<String, RandomAccessFile> files = new HashMap<>();
   private final SecureRandom entropy = new SecureRandom();
@@ -30,7 +31,8 @@ public final class WorkspaceFiles implements AutoCloseable {
   private File scratch;
   private long cursor;
 
-  public WorkspaceFiles(File root, JSONArray hosts) {
+  public WorkspaceFiles(File root, File bundled, JSONArray hosts) {
+    this.bundled = bundled;
     this.root = root;
     this.hosts = hosts;
   }
@@ -120,9 +122,9 @@ public final class WorkspaceFiles implements AutoCloseable {
       if (hosts.getString(i).equals(host.getString("sha256"))) trusted = true;
     }
     require(trusted);
-    RandomAccessFile source = verify(objects, host, "host");
-    verify(objects, installation.getJSONObject("kernel"), "kernel");
-    verify(objects, installation.getJSONObject("rootfs"), "root");
+    RandomAccessFile source = verify(bundled, host, "host");
+    verify(bundled, installation.getJSONObject("kernel"), "kernel");
+    verify(bundled, installation.getJSONObject("rootfs"), "root");
     if ("prepare".equals(mode)) {
       JSONArray packages = installation.getJSONArray("packages");
       for (int i = 0; i < packages.length(); i++) verify(objects, packages.getJSONObject(i), null);

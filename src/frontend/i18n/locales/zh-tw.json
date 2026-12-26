@@ -2298,7 +2298,7 @@
   "plugins.runtime.preparing": "準備中…",
   "plugins.runtime.repair": "修復",
   "plugins.runtime.storage": "請釋出儲存空間後再試一次。",
-  "plugins.runtime.summary": "離線處理專案檔案。安裝 Node.js 或 Python 時會一併安裝 Linux。",
+  "plugins.runtime.summary": "可離線處理專案檔案。每個專案沿用首次執行時的工具。請在新資料夾中使用新安裝的工具。",
   "plugins.runtime.title": "本機工具",
   "plugins.showCredential": "顯示密鑰",
   "plugins.title": "外掛",
