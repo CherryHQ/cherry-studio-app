@@ -1688,6 +1688,13 @@ export class CloudRuntime extends BaseService implements CloudModule {
             ...ids.map((id) => `/models/${id}`),
             ...(ids.length > 0 ? ['/agents'] : []),
           ]);
+        } catch (error) {
+          if (!signal.aborted) {
+            cloudRuntimeLogger.warn('Cloud model catalog projection failed', error as Error, {
+              operation: 'cloud.runtime.project',
+            });
+          }
+          throw error;
         } finally {
           this.writingCatalog = false;
         }

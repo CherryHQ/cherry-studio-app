@@ -1,5 +1,6 @@
 import type { ModelService } from '@/backend/data/services/model';
-import { ErrorCode } from '@/shared/data/api/errors';
+import { installLogWriter, type LogRecord } from '@/shared/core/logger/LoggerService';
+import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import type { ApiImplementation, HttpMethod } from '@/shared/data/api/types';
 
 import { DataApiService } from '../api';
@@ -215,5 +216,50 @@ test('each real lazy route group declares the exact prefixes for its reachable r
     const path = template.replace(/(^|\/):\w+\*?/g, '$1route-test');
     const request = method.toLowerCase() as Lowercase<HttpMethod>;
     await expect(service[request](path, { body: undefined })).resolves.toBe(key);
+  }
+});
+
+test('logs internal and unexpected handler errors with static route template only', async () => {
+  const logs: LogRecord[] = [];
+  const dispose = installLogWriter((record: LogRecord) => {
+    logs.push(record);
+  });
+  try {
+    const service = createService({
+      '/agents/:id': {
+        GET: jest.fn(async () => {
+          throw new DataApiError(ErrorCode.INTERNAL_SERVER_ERROR, 'Database exploded', undefined, {
+            cause: Object.assign(new Error('SQLITE_CORRUPT'), { code: 'SQLITE_CORRUPT' }),
+          });
+        }),
+        DELETE: jest.fn(async () => {
+          throw new DataApiError(ErrorCode.NOT_FOUND, 'Not found');
+        }),
+      },
+    });
+    await expect(service.get('/agents/private-agent-secret')).rejects.toMatchObject({
+      code: ErrorCode.INTERNAL_SERVER_ERROR,
+    });
+    await expect(service.delete('/agents/private-agent-secret')).rejects.toMatchObject({
+      code: ErrorCode.NOT_FOUND,
+    });
+    expect(logs).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        module: 'DataApi',
+        message: 'Data API internal error',
+        data: [
+          expect.objectContaining({
+            operation: 'data_api.internal',
+            phase: 'GET',
+            capabilityId: 'agents/:id',
+            code: 'INTERNAL_SERVER_ERROR',
+          }),
+        ],
+      }),
+    ]);
+    expect(JSON.stringify(logs)).not.toContain('private-agent-secret');
+  } finally {
+    dispose();
   }
 });

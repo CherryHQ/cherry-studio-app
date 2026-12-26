@@ -730,7 +730,7 @@ test('imports legacy conversations.json mapping exports through the shared trans
   expect(sqlite.prepare('SELECT name FROM agent_session').all()).toEqual([{ name: 'Legacy chat' }]);
 });
 
-test('logs one failure summary without recording errors, paths or per-entry counts', async () => {
+test('logs one failure summary with closed error code without recording raw errors, paths or per-entry counts', async () => {
   mockArchiveFiles.delete('chat_sessions/first.json');
   mockConversations.set('chat_sessions/second.json', { messages: 'bad' });
   await expect(
@@ -745,6 +745,8 @@ test('logs one failure summary without recording errors, paths or per-entry coun
       message: 'Conversation import',
       operation: 'deepseek',
       outcome: 'failed',
+      code: 'invalid',
+      reasonCode: 'missing-file',
       durationMs: expect.any(Number),
     },
   ]);

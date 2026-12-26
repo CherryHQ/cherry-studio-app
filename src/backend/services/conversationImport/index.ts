@@ -168,23 +168,29 @@ export class ConversationImportRuntime implements ConversationImportModule {
       .finally(() => publication?.cleanup?.());
     this.pending = pending;
     let outcome: 'completed' | 'failed' | 'cancelled' = 'completed';
+    let failureCode: ConversationImportError['code'] | undefined;
+    let failureReasonCode: ConversationImportError['reasonCode'] | undefined;
     try {
       return await pending;
     } catch (cause) {
       outcome = ctx.signal.aborted ? 'cancelled' : 'failed';
       if (ctx.signal.aborted) throw ctx.signal.reason;
-      throw cause instanceof ConversationImportError
-        ? cause
-        : cause instanceof FileDownloadError
-          ? cause.reason === 'oversized'
-            ? new ConversationImportError('too-large', { cause })
-            : cause.reason === 'disk-space'
-              ? new ConversationImportError('disk-space', { cause })
-              : new ConversationImportError('download', {
-                  cause,
-                  reasonCode: cause.statusCode === 429 ? 'rate-limited' : undefined,
-                })
-          : new ConversationImportError('failed', { cause });
+      const normalized =
+        cause instanceof ConversationImportError
+          ? cause
+          : cause instanceof FileDownloadError
+            ? cause.reason === 'oversized'
+              ? new ConversationImportError('too-large', { cause })
+              : cause.reason === 'disk-space'
+                ? new ConversationImportError('disk-space', { cause })
+                : new ConversationImportError('download', {
+                    cause,
+                    reasonCode: cause.statusCode === 429 ? 'rate-limited' : undefined,
+                  })
+            : new ConversationImportError('failed', { cause });
+      failureCode = normalized.code;
+      failureReasonCode = normalized.reasonCode;
+      throw normalized;
     } finally {
       // A preview can sit open indefinitely. Only count time spent preparing and publishing.
       if (publication || outcome !== 'completed') {
@@ -192,6 +198,8 @@ export class ConversationImportRuntime implements ConversationImportModule {
           operation: ctx.source ?? 'file',
           outcome,
           durationMs: Math.round((publication?.preparationMs ?? 0) + performance.now() - startedAt),
+          ...(failureCode ? { code: failureCode } : {}),
+          ...(failureReasonCode ? { reasonCode: failureReasonCode } : {}),
         };
         if (outcome === 'failed') logger.warn('Conversation import', summary);
         else logger.info('Conversation import', summary);

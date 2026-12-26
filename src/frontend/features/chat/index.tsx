@@ -362,7 +362,7 @@ function ResolvedChatContent({
   const composerChildren = useMemo(
     () => (
       <ContentStack gap="compact" pointerEvents="box-none">
-        {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
+        {sessionId ? <LocalRuntimeStatus agentId={resolvedAgentId} sessionId={sessionId} /> : null}
         <ChatInput
           agentId={resolvedAgentId}
           controls={controls}
@@ -518,7 +518,7 @@ function ResolvedChatContent({
                     </FullScreenLayerHost>
                     {/* The transcript keeps its viewport; the keyboard adapter reserves the dock inset. */}
                     {!hasComposer && sessionId ? (
-                      <LocalRuntimeStatus sessionId={sessionId} />
+                      <LocalRuntimeStatus agentId={resolvedAgentId} sessionId={sessionId} />
                     ) : null}
                     {hasComposer ? (
                       <ChatShareComposerGuard>

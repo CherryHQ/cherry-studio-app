@@ -1,6 +1,9 @@
 import { createHash, createHmac, randomUUID as mockRandomUUID } from 'node:crypto';
 
+import { installLogWriter, type LogRecord } from '@/shared/core/logger/LoggerService';
+
 import { CherryDiagnosticUploadClient } from '../CherryDiagnosticUploadClient';
+import { projectDiagnosticLog } from '../diagnosticMetadata';
 
 const mockNative = {
   isUploadConfigured: jest.fn(),
@@ -313,4 +316,77 @@ test('cancels an in-flight native upload and releases its abort listener', async
   ).resolves.toEqual({ status: 'uploaded', reportId });
   completed.abort();
   expect(mockNative.cancelOperations).toHaveBeenCalledTimes(1);
+});
+
+test('logs structured upload failures without leaking response body, signature, or reportId', async () => {
+  const projected: unknown[] = [];
+  const dispose = installLogWriter((record: LogRecord) => {
+    const safe = projectDiagnosticLog(record);
+    if (safe) projected.push(safe);
+  });
+  try {
+    mockNative.upload.mockResolvedValueOnce({
+      status: 502,
+      body: JSON.stringify({
+        error: {
+          code: 'diagnostic_storage_failed',
+          message: 'secret-storage-token-123',
+        },
+      }),
+      invalidResponse: false,
+    });
+    await expect(new CherryDiagnosticUploadClient().upload(input)).resolves.toEqual({
+      status: 'rejected',
+      reason: 'service_unavailable',
+    });
+    expect(projected).toEqual([
+      expect.objectContaining({
+        level: 'warn',
+        module: 'DiagnosticUpload',
+        message: 'Diagnostic bundle upload failed',
+        facts: expect.objectContaining({
+          operation: 'diagnostics.upload',
+          phase: 'upload',
+          code: 'diagnostic_storage_failed',
+          reasonCode: 'service_unavailable',
+          statusCode: 502,
+        }),
+      }),
+    ]);
+    expect(JSON.stringify(projected)).not.toMatch(
+      /secret-storage-token|signature|X-Signature|reportId|file:\/\/\/tmp/i,
+    );
+
+    projected.length = 0;
+    mockNative.upload.mockResolvedValueOnce({
+      status: 500,
+      body: JSON.stringify({
+        error: {
+          code: 'unallowlisted_gateway_detail',
+          message: 'internal details',
+        },
+      }),
+      invalidResponse: false,
+    });
+    await expect(new CherryDiagnosticUploadClient().upload(input)).resolves.toEqual({
+      status: 'rejected',
+      reason: 'service_unavailable',
+    });
+    expect(projected).toEqual([
+      expect.objectContaining({
+        level: 'warn',
+        module: 'DiagnosticUpload',
+        message: 'Diagnostic bundle upload failed',
+        facts: {
+          operation: 'diagnostics.upload',
+          phase: 'upload',
+          reasonCode: 'service_unavailable',
+          statusCode: 500,
+          'http.status_code': 500,
+        },
+      }),
+    ]);
+  } finally {
+    dispose();
+  }
 });

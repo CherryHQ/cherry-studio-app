@@ -1369,7 +1369,12 @@ export class AiUsageRecordService {
         );
       }
     } catch (error) {
+      const first = inputs[0];
       logger.error('Failed to record AI usage', error as Error, {
+        operation: 'ai.usage.record',
+        requestId: first?.requestId,
+        providerId: first?.context.providerId,
+        modelId: first?.context.modelId,
         requestIds: inputs.map(({ requestId }) => requestId),
       });
     }

@@ -39,6 +39,7 @@ import { modelService } from '@/backend/services/providers/modelData';
 import { providerService } from '@/backend/services/providers/providerData';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { ServingCredentialReceipt } from '@/shared/data/types/aiUsageRecord';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import { parseUniqueModelId } from '@/shared/data/types/model';
@@ -138,6 +139,8 @@ function createCaptureContext(input: {
   });
 }
 
+const logger = loggerService.withContext('AiService');
+
 function createProviderCallHandler(
   context: AiUsageCaptureContext,
   recorder: AiServiceDependencies['aiUsageRecord'],
@@ -228,6 +231,13 @@ export class AiService extends BaseService {
             ?.endpointTypes,
         getVertexAccessToken: (input, signal) =>
           this.services.vertexAuth.getAccessToken({ ...input, providerId: provider.id }, signal),
+        diagnostics: (diagnostic) => {
+          logger.warn('Provider model list diagnostic', diagnostic.error as Error, {
+            operation: 'provider.list_models',
+            code: diagnostic.code,
+            providerId: diagnostic.providerId,
+          });
+        },
       },
       request.requestOptions?.signal,
       { throwOnError: request.throwOnError },
