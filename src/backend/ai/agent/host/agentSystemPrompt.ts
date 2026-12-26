@@ -619,9 +619,23 @@ function buildManagedFilesSection(tools: readonly RuntimeTool[], canCompute: boo
     guidance.push(
       'draft_updated confirms an in-place save without another artifact. Reuse fileEntryId and revision. Re-read on conflict or when the task needs saved content. A missing receipt or failed check alone never justifies a repeat write. After all required checks, confirm file-only tasks briefly without repeating the contents.',
     );
-  if (officeTools.length)
+  const hasProcessPdf = tools.some(
+    (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === 'process_pdf',
+  );
+  const hasProcessImage = tools.some(
+    (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === 'process_image',
+  );
+  if (officeTools.length) {
+    const canCreateWorkbook = officeTools.includes('create_workbook');
     guidance.push(
-      `Use Office tools for Office packages. Version 1 specs apply to simple create tools. Before delivery, inspect kind "structure", check kind "check" (against_file_entry_id for edits), and read back changed content. Package checks do not prove visual fidelity; XLSX formula values are cached, not recalculated.${officeTools.includes('run_office_script') ? ' Use `run_office_script` for custom slide layouts, editable charts, styled documents, formulas or whole-sheet analysis.' : ''}${canEditOffice ? ' Inspect/read before editing into a NEW copy; do not reconstruct it from AnyDoc text/IR. For selection-ref inputs, preserve file identity and anchors, read and compare current content with the excerpt before editing; ask for reselection if it differs.' : ''} Image inputs require existing managed \`file_entry_id\` references from this conversation or workspace.`,
+      `Use Office tools for Office packages. Version 1 specs apply to simple create tools${canCreateWorkbook ? ' (`create_workbook` supports typed scalar cells and explicit same-sheet numeric SUM cells)' : ''}. Before delivery, inspect kind "structure", check kind "check" (against_file_entry_id for edits), and read back changed content${canCreateWorkbook ? '—except when `create_workbook` returns verification.status "passed" for the saved file (package, sheet names/cell counts and saved SUM formulas verified)' : ''}. Package checks do not prove visual fidelity; XLSX formula values are cached, not recalculated.${officeTools.includes('run_office_script') ? ' Use `run_office_script` for custom slide layouts, editable charts, styled documents, complex/chained formulas or whole-sheet analysis.' : ''}${canEditOffice ? ' Inspect/read before editing into a NEW copy; do not reconstruct it from AnyDoc text/IR. For selection-ref inputs, preserve file identity and anchors, read and compare current content with the excerpt before editing; ask for reselection if it differs.' : ''} Image inputs require existing managed \`file_entry_id\` references from this conversation or workspace.`,
+    );
+  }
+  if (hasProcessPdf)
+    guidance.push(
+      hasProcessImage
+        ? 'Use `process_pdf` (`operation: "images"`) to convert JPG/PNG images to PDF, and `process_image` to resize, crop, stack or watermark images.'
+        : 'Use `process_pdf` (`operation: "images"`) to convert JPG/PNG images to PDF.',
     );
   return `## Managed Files\n\n${guidance.join(' ')}`;
 }

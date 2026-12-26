@@ -15,6 +15,7 @@ import {
   WIDE_RAIL_DESTINATIONS,
 } from '../../../src/frontend/appShell/navigationShell/manifest/index.ts';
 import { BUILT_IN_TOOL_TITLE_KEYS } from '../../../src/shared/data/builtInTools/titles.ts';
+import { validateDiagnosticLoggingFiles } from './diagnosticLogging.ts';
 
 const ROOT = process.cwd();
 
@@ -444,6 +445,17 @@ function checkPreferenceLifecycle(): void {
   );
 }
 
+function checkDiagnosticLoggingAndReporting(): void {
+  const files: { relPath: string; code: string }[] = [];
+  for (const fullPath of listFilesRecursively(join(ROOT, 'src'))) {
+    const relPath = relative(ROOT, fullPath).split(sep).join('/');
+    if (!/\.(ts|tsx)$/.test(relPath) || /\.(test|stories|d)\.(ts|tsx)$/.test(relPath)) continue;
+    if (relPath.split('/').some((part) => part.startsWith('__'))) continue;
+    files.push({ relPath, code: readFileSync(fullPath, 'utf8') });
+  }
+  validateDiagnosticLoggingFiles(files);
+}
+
 checkWorkflowContracts();
 checkDataApiGroups();
 checkBuiltInSkills();
@@ -452,4 +464,5 @@ checkNavigationScreens();
 checkFeatureAvatarPrefixes();
 checkStorageResources();
 checkPreferenceLifecycle();
+checkDiagnosticLoggingAndReporting();
 console.log('Registry integrity checks passed.');

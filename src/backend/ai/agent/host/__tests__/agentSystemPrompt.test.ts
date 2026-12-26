@@ -364,7 +364,8 @@ describe('buildAgentSystemPrompt', () => {
     });
     expect(prompt).toContain('Use Office tools for Office packages');
     expect(prompt).toContain('inspect kind "structure", check kind "check"');
-    expect(prompt).not.toContain('`create_workbook`');
+    expect(prompt).not.toContain('create_workbook');
+    expect(prompt).not.toContain('verification.status');
     expect(prompt).not.toContain('Inspect/read before editing');
     expect(prompt).not.toContain('run_office_script');
     const scripted = buildAgentSystemPrompt({
@@ -372,13 +373,18 @@ describe('buildAgentSystemPrompt', () => {
       appLanguage: 'en-US',
       tools: [tool('create_workbook'), tool('run_office_script')],
     });
+    expect(scripted).toContain('`create_workbook`');
     expect(scripted).toContain('`run_office_script`');
     expect(scripted).toContain('custom slide layouts, editable charts');
+    expect(scripted).toContain('same-sheet numeric SUM cells');
+    expect(scripted).toContain('verification.status "passed"');
     const editing = buildAgentSystemPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',
       tools: [tool('edit_document'), tool('inspect_office_file'), tool('read_office_content')],
     });
+    expect(editing).not.toContain('create_workbook');
+    expect(editing).not.toContain('verification.status');
     expect(editing).toContain('NEW copy');
     expect(editing).toContain('do not reconstruct it from AnyDoc text/IR');
     expect(editing).toContain('read and compare current content with the excerpt before editing');
@@ -473,6 +479,43 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).not.toContain('Line numbers are display prefixes only.');
     expect(prompt).not.toContain('draft_updated');
     expect(prompt).not.toContain('Use Office tools for Office packages');
+    expect(prompt).not.toContain('process_pdf');
+  });
+
+  test('adds the image-to-PDF routing hint in Managed Files only when process_pdf is available and active', () => {
+    const withPdfAndImage = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('write_file'),
+        { ...tool('process_pdf'), deferred: true },
+        { ...tool('process_image'), deferred: true },
+      ],
+    });
+    expect(withPdfAndImage).toContain(
+      'Use `process_pdf` (`operation: "images"`) to convert JPG/PNG images to PDF, and `process_image` to resize, crop, stack or watermark images.',
+    );
+
+    const withPdfOnly = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('write_file'), { ...tool('process_pdf'), deferred: true }],
+    });
+    expect(withPdfOnly).toContain(
+      'Use `process_pdf` (`operation: "images"`) to convert JPG/PNG images to PDF.',
+    );
+    expect(withPdfOnly).not.toContain('process_image');
+
+    const withDeniedPdf = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('write_file'),
+        { ...tool('process_pdf'), deferred: true, approval: 'deny' },
+        { ...tool('process_image'), deferred: true },
+      ],
+    });
+    expect(withDeniedPdf).not.toContain('process_pdf');
   });
 
   test('states the create-skill workflow only when the user selected it', () => {
@@ -599,7 +642,9 @@ test('interactive guidance stays within the native catalog and makes follow-ups 
     const parameters = Object.entries(props.shape).map(([key, param]) =>
       param.isOptional() ? key + '?' : key,
     );
-    expect(generativeUIPrompt).toContain(`\n${name}(${parameters.join(',')}) — ${description}`);
+    const line = generativeUIPrompt.split('\n').find((row) => row.startsWith(name + '('));
+    expect(line).toContain(') — ' + description);
+    for (const argument of parameters) expect(line).toContain(argument);
   }
   for (const source of [
     cardExamples.comparisonTrend,
@@ -611,6 +656,10 @@ test('interactive guidance stays within the native catalog and makes follow-ups 
   }
   expect(generativeUIPrompt).not.toContain(cardExamples.trend);
   expect(generativeUIPrompt).toContain('No automatic submit');
+  expect(generativeUIPrompt).toContain('DateRange(label: string, value: $binding<string>)');
+  expect(generativeUIPrompt).toContain('Only visible fields');
+  expect(generativeUIPrompt).toContain('complete standalone card');
+  expect(generativeUIPrompt).not.toContain('changed assignments');
   expect(generativeUIPrompt).not.toMatch(
     /FormControl\(|SelectItem\(|Confirm and continue|create_tool/,
   );

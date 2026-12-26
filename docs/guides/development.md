@@ -58,16 +58,39 @@ clean install.
   itself changes or that stay unique, not at the top of a file or between two functions.
   `scripts/__tests__/patchReapplication.test.ts` checks each registered patch.
 
+### Navigation And Frame Callback Patches
+
+The Screens patch checks the navigation item's minimization setter on iOS 27 before configuring
+the bar (CHERRY-STUDIO-APP-63). The OS version alone does not guarantee the setter on every build.
+Keep back items and other header updates independent of this optional feature. Retire the guard
+when Screens handles the affected builds or they leave support. This requires a new iOS client.
+
+Reanimated 4.8.1 can receive an activation or cleanup request for a callback missing from the UI
+registry (CHERRY-STUDIO-APP-46). Both native bundle entry points use the registry check from
+[upstream #11457](https://github.com/software-mansion/react-native-reanimated/pull/11457).
+Remove the patch when the installed version includes that fix.
+
+### Android Chat Scroll Interception
+
+CHERRY-STUDIO-APP-3D crashed in Android's spline lookup while a new press interrupted a fling.
+The Android 0.7.2 (358) crash in EAS Observe follows the same path through
+`ReactScrollView.onInterceptTouchEvent` and `ClippingScrollViewDecoratorView.dispatchTouchEvent`.
+Keyboard Controller's chat scroll wrapper checks the exact framework and React Native interception
+frames on an array bounds exception. It restores the touch coordinates, stops the fling and consumes
+the failed press once. Other exceptions propagate. Retire the native guard once the supported
+platforms or React Native handle this lookup safely. In a new Android client, check a press during
+inertia, the next drag, short conversations, and keyboard insets.
+
 ### WebRTC Android Package Patch
 
-`patches/react-native-webrtc@155.0.1.patch` registers `WebRTCModule` through React Native's
+`patches/react-native-webrtc@155.0.2.patch` registers `WebRTCModule` through React Native's
 `BaseReactPackage` with `needsEagerInit=false`. Package discovery reads metadata without creating
 the peer factory, EGL context, codecs or audio module; requesting `WebRTCModule` still creates the
-same legacy native module. It does not advertise a TurboModule implementation. The patch also
-preserves the R8 exclusion for Jitsi M155's orphaned `Dav1dDecoderJni` adapter.
+same legacy native module. It does not advertise a TurboModule implementation. (The earlier R8
+`Dav1dDecoderJni` exclusion hunk was retired on `155.0.2`, which ships `-dontwarn org.webrtc.**`
+upstream.)
 
-Remove the package-registration change when upstream supports lazy native registration, and the
-R8 change when the shipped WebRTC artifact no longer includes the orphaned adapter. The installed
+Remove the package-registration change when upstream supports lazy native registration. The installed
 source and lockfile guards live in `scripts/__tests__/webRtcAndroidPackage.test.ts`. A new Android
 binary is required; JavaScript lazy imports alone cannot defer native package initialization.
 
@@ -169,46 +192,44 @@ parser/formatter integration.
 
 ### Gesture Handler Pressable Patch
 
-`patches/react-native-gesture-handler@3.3.0.patch` preserves pending Android presses when
-`requireToFail` defers the native result beyond touch release. Without it, `StatefulPressable`
-resets before the context-menu long press fails, swallowing ordinary taps. The patch changes only
-the TypeScript source and published JavaScript; it does not change native inputs. Ordinary presses
-without a failure dependency keep the upstream release fallback.
+`patches/react-native-gesture-handler@3.5.2.patch` preserves pending Android mouse clicks when the
+inner long-press recognizer cancels while `requireToFail` is active and the pointer remains inside
+the pressable's hit slop. The earlier Android `onTouchesUp` reset hunk was retired on `3.5.2`, where
+upstream removed the premature `stateMachine.reset()`. The patch changes only the TypeScript source
+and published JavaScript; it does not change native inputs.
 
-Remove it when upstream preserves deferred results and the real-state-machine regression in
-`context-menu-pressable.android.test.tsx` passes without the patch. That suite covers callback
-ordering, cancellation, rearming, pressed feedback, and accessibility activation; Android device
-acceptance still owns native arbitration. `gestureHandlerPressablePatch.test.ts` and
-`patchReapplication.test.ts` guard installation and both published entry paths.
-
-### Worklets Bundle Mode Patch
-
-`patches/react-native-worklets@0.13.0.patch` makes the Babel plugin write each generated module
-to a unique temporary file in the same directory, then rename it into place. Identical worklets
-share a filename. When both Gesture Handler entry points emit the same function, a direct rewrite
-can leave Metro reading an empty module and the app calling a missing export at startup.
-
-Remove the patch when the Expo-compatible plugin no longer exposes partial modules to Metro.
-`workletPublication.test.ts` reads the published module during a duplicate write.
-
-### LegendList User-Drag Scroll Cancellation Patch
-
-`patches/@legendapp__list@3.3.3.patch` cancels queued (`pendingScrollToEnd` / `runWhenReady`) and
-in-flight non-initial imperative scrolls when `onScrollBeginDrag` fires, resolving
-`pendingScrollResolve` so awaiting callers do not leak. Without it, a `scrollToEnd()` queued just
-before the user starts dragging during streaming fires mid-drag and pulls the viewport back to the
-bottom. The patch changes only all four published `./react-native` JavaScript entry paths
-(`react-native.mjs`, `react-native.js`, `react-native.web.mjs`, `react-native.web.js`); it does not
-change native inputs.
-
-Remove it when upstream cancels queued and in-flight imperative scrolls on user drag and the real
-component regression in `legendListDragCancel.test.tsx` passes without the patch.
-`legendListDragCancelPatch.test.ts` and `patchReapplication.test.ts` guard installation and all
+Remove it when upstream preserves Android mouse clicks across inner long-press cancellation and the
+real-state-machine regression in `context-menu-pressable.android.test.tsx` passes without the patch.
+That suite covers callback ordering, cancellation, rearming, pressed feedback, and accessibility
+activation; Android device acceptance still owns native arbitration.
+`gestureHandlerPressablePatch.test.ts` and `patchReapplication.test.ts` guard installation and both
 published entry paths.
+
+### Worklets Bundle Mode
+
+Both Gesture Handler entry points can emit the same worklet file. Rewriting it in place can
+leave Metro reading an empty module and the app calling a missing export at startup. The Worklets
+Babel plugin now writes a temporary file and renames it into place atomically.
+`workletPublication.test.ts` checks that the published module stays readable during both
+successful and failed rewrites.
+
+### LegendList Item-Type Average And Prefix-Sum Patch
+
+`patches/@legendapp__list@3.10.0.patch` preserves per-type average item sizes across type changes,
+noise-filtered measurements, fixed/dynamic transitions, and cache clears, and forwards
+`preferCachedSize` through multi-column `prepareColumnStartState` across all four published
+`./react-native` JavaScript entry paths (`react-native.mjs`, `react-native.js`,
+`react-native.web.mjs`, `react-native.web.js`). It does not change native inputs. (The earlier
+user-drag scroll cancellation patch was retired on `3.10.0`, where upstream `cancelScroll` covers
+`legendListDragCancel.test.tsx`.)
+
+Remove it when upstream preserves item-type averages and prefix-sum totals and
+`legendListTailTotalSize.test.tsx` passes without the patch. `patchReapplication.test.ts` guards
+patch reapplication across all published entry paths.
 
 ### Android Offline Model Storage Patch
 
-`patches/expo-modules-core@58.0.29.patch` includes `noBackupFilesDir` in Expo's canonical internal
+`patches/expo-modules-core@58.2.4.patch` includes `noBackupFilesDir` in Expo's canonical internal
 storage roots. The offline voice model lives there to survive cache eviction without entering OS
 backups. Upstream only recognizes `filesDir` and `cacheDir`; other paths fall back to `canRead()` /
 `canWrite()` on the target itself. A new model directory or file therefore fails permission checks
@@ -223,7 +244,7 @@ retry, deletion and download after deletion in a new Android package.
 
 ### Android Fetch Request Body Patch
 
-`patches/expo@58.0.22.patch` writes byte-array request bodies through an Okio source, emitting
+`patches/expo@58.1.5.patch` writes byte-array request bodies through an Okio source, emitting
 segments as they fill. OkHttp's byte-array body writes the whole payload into its buffered sink
 before emitting, temporarily allocating another body-sized buffer. Google Play build 204 reported
 an out-of-memory crash on that exact request-body write path.

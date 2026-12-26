@@ -1,0 +1,34 @@
+diff --git a/build/module.js b/build/module.js
+index a0a10cb..fb12f77 100644
+--- a/build/module.js
++++ b/build/module.js
+@@ -1,4 +1,8 @@
+ import { requireNativeModule } from 'expo';
+-export default requireNativeModule('ExpoAppMetrics');
++const AppMetrics = requireNativeModule('ExpoAppMetrics');
++let mainSession;
++const getMainSession = AppMetrics.getMainSession.bind(AppMetrics);
++AppMetrics.getMainSession = () => (mainSession ??= getMainSession());
+ 
++export default AppMetrics;
+ //# sourceMappingURL=module.js.map
+diff --git a/src/module.ts b/src/module.ts
+index 9f994b2..378dfa4 100644
+--- a/src/module.ts
++++ b/src/module.ts
+@@ -1,5 +1,14 @@
+ import { requireNativeModule } from 'expo';
+ 
++import type { Session } from './Session';
+ import type { ExpoAppMetricsModuleType } from './types';
+ 
+-export default requireNativeModule<ExpoAppMetricsModuleType>('ExpoAppMetrics');
++const AppMetrics = requireNativeModule<ExpoAppMetricsModuleType>('ExpoAppMetrics');
++
++// Keep the process-lifetime session's JS wrapper alive so native conversion cannot race GC.
++// Backport https://github.com/expo/expo/pull/50055; resolve lazily after native initialization.
++let mainSession: Session | undefined;
++const getMainSession = AppMetrics.getMainSession.bind(AppMetrics);
++AppMetrics.getMainSession = () => (mainSession ??= getMainSession());
++
++export default AppMetrics;

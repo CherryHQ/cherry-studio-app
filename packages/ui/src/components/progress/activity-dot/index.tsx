@@ -15,21 +15,30 @@ const PULSE_ANIMATION = {
   },
   animationTimingFunction: 'ease-in-out',
 } satisfies CSSAnimationProperties;
-const IDLE_DOT_STYLE = { animationName: 'none' } satisfies CSSAnimationProperties;
+const IDLE_DOT_STYLE = {
+  animationName: 'none',
+  animationDuration: 0,
+} satisfies CSSAnimationProperties;
 
 const tones = {
   primary: 'bg-primary',
   muted: 'bg-muted-foreground',
   warning: 'bg-warning',
+  destructive: 'bg-destructive',
 } as const;
 export type ActivityDotTone = keyof typeof tones;
-export type ActivityDotProps = { active?: boolean; tone?: ActivityDotTone };
+export type ActivityDotProps = {
+  active?: boolean;
+  tone?: ActivityDotTone;
+  placement?: 'inline' | 'corner';
+};
 
-function StatusDot({ active = false, tone = 'primary' }: ActivityDotProps) {
+function StatusDot({ active = false, tone = 'primary', placement = 'inline' }: ActivityDotProps) {
   const isAnimating = useAmbientMotion(active);
   return (
     <Animated.View
-      className={`size-1.5 shrink-0 rounded-full ${tones[tone]}`}
+      pointerEvents={placement === 'corner' ? 'none' : undefined}
+      className={`size-1.5 shrink-0 rounded-full ${tones[tone]} ${placement === 'corner' ? 'absolute end-1.5 top-1.5' : ''}`}
       style={isAnimating ? PULSE_ANIMATION : IDLE_DOT_STYLE}
     />
   );

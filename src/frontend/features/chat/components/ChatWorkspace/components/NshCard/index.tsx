@@ -17,7 +17,7 @@ export function NshCard({
   messageId: string;
   bind: NshPartBinding;
 }) {
-  const host = useCardHost(card.sessionId, messageId);
+  const host = useCardHost(card.sessionId, messageId, card.scope, card.source);
   const components = useMemo(
     () => createNshPresentation({ id, name: card.key, bind }),
     [id, card.key, bind],

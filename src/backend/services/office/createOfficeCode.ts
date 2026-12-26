@@ -5,6 +5,7 @@ import type { OfficeFormat, OfficeRequest } from './officeSpec';
 import docx from './vendor/docx.json';
 import pptxgenjs from './vendor/pptxgenjs.json';
 import xlsx from './vendor/xlsx.json';
+import { resolveWorkbookFormulas, type PreparedWorkbookSpec } from './workbookFormulas';
 import { workbookImagesCode } from './workbookImagesCode';
 
 // JSZip schedules in-memory compression chunks through setImmediate. This shim is private to
@@ -179,6 +180,11 @@ export type OfficeImageInput = { index: number; mediaType: 'image/png' | 'image/
 export function createOfficeCode(
   request: OfficeRequest,
   images: Readonly<Record<string, OfficeImageInput>>,
+  preparedWorkbookSpec?: PreparedWorkbookSpec,
 ): string {
-  return `${officeRuntimeCode}\n${officeSchedulerCode}\nconst library = ${officeLibraryCode(request.format)};\nconst { spec, images } = ${JSON.stringify({ spec: request.spec, images })};\n${renderers[request.format]}`;
+  const spec =
+    request.format === 'xlsx'
+      ? (preparedWorkbookSpec ?? resolveWorkbookFormulas(request.spec).spec)
+      : request.spec;
+  return `${officeRuntimeCode}\n${officeSchedulerCode}\nconst library = ${officeLibraryCode(request.format)};\nconst { spec, images } = ${JSON.stringify({ spec, images })};\n${renderers[request.format]}`;
 }

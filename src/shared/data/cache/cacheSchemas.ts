@@ -14,6 +14,7 @@ import type { ReasoningEffortOption } from '@cherrystudio/universal/types/aiSdk'
 
 import type { DiagnosticFeedbackRecord } from '@/shared/contracts/diagnostics';
 import type { RemoteModelOption } from '@/shared/contracts/remoteAgent';
+import type { NotificationItem } from '@/shared/data/api/schemas/notifications';
 import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
 import {
   DEFAULT_FEATURE_GUIDE_STATE,
@@ -159,6 +160,7 @@ export const DefaultPersistCache: PersistCacheSchema = {
  * frontend persist cache.
  */
 export type BackendPersistCacheSchema = {
+  'notifications.feeds': Record<string, { items: NotificationItem[]; cursor?: string }>;
   // Local date (`YYYY-MM-DD`) of the last analytics activity ping, so cold starts
   // and foreground entries report at most once a day. Empty means never reported.
   'analytics.last_activity_date': string;
@@ -166,6 +168,7 @@ export type BackendPersistCacheSchema = {
 };
 
 export const DefaultBackendPersistCache: BackendPersistCacheSchema = {
+  'notifications.feeds': {},
   'analytics.last_activity_date': '',
   'internal.persist_probe': 0,
 };

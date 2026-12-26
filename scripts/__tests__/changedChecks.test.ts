@@ -104,22 +104,21 @@ describe('registered patch coverage', () => {
   );
 
   it.each([
-    ['@legendapp__list', 'legendListDragCancelPatch.test.ts'],
+    ['@legendapp__list', 'legendListTailTotalSize.test.tsx'],
     ['@legendapp__list', 'legendListDragCancel.test.tsx'],
-    ['@noble__hashes', 'metroPackageExports.test.ts'],
     ['multiformats', 'metroPackageExports.test.ts'],
     ['expo-router', 'toolbarSpacerPatch.test.ts'],
     ['react-native-keyboard-controller', 'chatComposerInset.test.ts'],
     ['react-native-keyboard-controller', 'chatKeyboardAndroid.test.ts'],
     ['react-native-quick-crypto', 'nativeDownloadCache.test.ts'],
+    ['react-native-reanimated', 'reanimatedFrameCallback.test.ts'],
     ['react-native-webrtc', 'webRtcAndroidPackage.test.ts'],
     ['@google__genai', 'piVertexNative.test.ts'],
     ['@openrouter__ai-sdk-provider', 'openRouterImagePatch.test.ts'],
     ['@react-native-masked-view__masked-view', 'nativePlatformPatches.test.ts'],
     ['expo', 'nativePlatformPatches.test.ts'],
+    ['expo-splash-screen', 'nativePlatformPatches.test.ts'],
     ['expo-widgets', 'nativePlatformPatches.test.ts'],
-    ['react-native-reanimated', 'reanimatedRefPatch.test.ts'],
-    ['react-native-worklets', 'workletPublication.test.ts'],
     ['expo-widgets', 'patchReapplication.test.ts'],
   ])('selects the %s regression suite %s', (pkg, suite) => {
     const { app } = planChangedChecks([{ path: `patches/${pkg}@1.0.0.patch`, exists: true }]).tests;
@@ -530,7 +529,7 @@ describe('planChangedChecks', () => {
 
   it('maps specific patches to their guard suites without triggering full tests', () => {
     const screensPlan = planChangedChecks([
-      { path: 'patches/react-native-screens@4.30.1.patch', exists: true },
+      { path: 'patches/react-native-screens@4.31.0.patch', exists: true },
     ]);
     expect(screensPlan.tests.aiRuntime.mode).toBe('skip');
     expect(screensPlan.tests.app).toEqual({
@@ -917,7 +916,7 @@ describe('ordinary PR contract checks', () => {
     const mixed = plan(
       'src/frontend/Screen.tsx',
       'scripts/oxlint/plugins/cherry-boundaries.cjs',
-      'patches/expo-widgets@58.0.26.patch',
+      'patches/expo-widgets@58.0.35.patch',
       'scripts/changedChecks.ts',
     );
     expect(mixed.outputs.run_test).toBe(true);
@@ -944,6 +943,15 @@ describe('ordinary PR contract checks', () => {
     expect(deps.typecheck.app).toBe(true);
     expect(plan('src/frontend/Screen.tsx', 'docs/features/README.md').outputs.run_test).toBe(false);
   });
+
+  it.each(['pnpm-lock.yaml', 'babel.config.js', 'metro.config.js'])(
+    'checks Worklets module publication when %s changes',
+    (file) => {
+      expect(plan(file).tests.app.explicitTests).toContain(
+        'scripts/__tests__/workletPublication.test.ts',
+      );
+    },
+  );
 
   it('selects contracts on direct edits, source changes and newly added or removed patches', () => {
     const runtime = 'src/backend/ai/agent/runtime/__tests__/runtimeContracts.test.ts';
@@ -976,7 +984,7 @@ describe('ordinary PR contract checks', () => {
     }
   });
 
-  it('checks the installed list patch and drag cancellation once on a version change', () => {
+  it('checks the list regressions once on a version change', () => {
     const { app } = planChangedChecks(
       [
         { path: 'patches/@legendapp__list@1.0.0.patch', exists: false },
@@ -986,9 +994,9 @@ describe('ordinary PR contract checks', () => {
     ).tests;
     expect(app.explicitTests).toEqual([
       'scripts/__tests__/changedChecks.test.ts',
-      'scripts/__tests__/legendListDragCancelPatch.test.ts',
       'scripts/__tests__/patchReapplication.test.ts',
       'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
+      'src/frontend/components/Message/list/__tests__/legendListTailTotalSize.test.tsx',
     ]);
   });
 

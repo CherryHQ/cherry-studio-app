@@ -32,12 +32,12 @@ jest.mock('uniwind', () => ({
   ),
   useResolveClassNames: (name: string) =>
     (
-      ({
+      {
         'rounded-xl': { borderRadius: 12 },
         'rounded-sm': { borderRadius: 4 },
         'font-semibold': { fontWeight: 600 },
         'font-medium': { fontWeight: 500 },
-      }) as Record<string, object>
+      } as Record<string, object>
     )[name],
   useUniwind: () => ({ theme: mockTheme }),
 }));

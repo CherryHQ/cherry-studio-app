@@ -14,6 +14,9 @@ export function attachmentNotices(
       ...(report.mode === 'image-text'
         ? [{ kind: 'imageText', text: t('attachments.notice.imageText') }]
         : []),
+      ...(report.mode === 'reference'
+        ? [{ kind: 'reference', text: t('attachments.notice.reference') }]
+        : []),
       ...(report.unrecognizedPages?.length
         ? [
             {
@@ -34,7 +37,7 @@ export function attachmentNotices(
     // Keyed by message part position: same-named attachments can produce identical text.
     return notices.map(({ kind, text }) => ({
       key: `${index}:${kind}`,
-      tone: kind === 'imageText' ? 'neutral' : 'warning',
+      tone: kind === 'imageText' || kind === 'reference' ? 'neutral' : 'warning',
       text:
         named && part.filename
           ? t('attachments.notice.withFilename', { name: part.filename, notice: text })

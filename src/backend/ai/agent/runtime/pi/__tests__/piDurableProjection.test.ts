@@ -5,8 +5,9 @@ import {
   type SubmissionRecord,
 } from '@earendil-works/pi-durable';
 
-import { normalizeAiError } from '@/backend/ai/normalizeAiError';
+import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 
 import { buildAgentSystemPrompt } from '../../../host/agentSystemPrompt';
 import { projectDurableHostTurn } from '../../../host/durableHostProjection';
@@ -20,7 +21,7 @@ import {
   failedPiToolGroups,
   PiConfigurationSchema,
   piSubmissionMetadata,
-  piToolBlueprint,
+  PiToolBlueprintSchema,
   projectPiTurn,
   readPiSubmission,
   serializePiConfiguration,
@@ -138,21 +139,48 @@ function call(content: string, timestamp: number, durationMs?: number): Assistan
   };
 }
 
+test('submission storage validates tool schemas and strips live handlers while retaining policy', () => {
+  const request = {
+    requestId: 'request',
+    turnId: 'turn',
+    userMessageId: 'question',
+    assistantMessageId: 'reply',
+    createdAt: 1,
+    input: [],
+    metadata: {},
+  };
+  const tool = {
+    ...writeFile,
+    approval: 'ask' as const,
+    deferred: true,
+    autoApprovalEligible: false,
+    execute: async () => ({ value: null, artifacts: [] }),
+    transient: 'session only',
+  };
+  const result = piSubmissionMetadata(request, [tool]);
+  expect(result.tools).toEqual([
+    { ...writeFile, approval: 'ask', deferred: true, autoApprovalEligible: false },
+  ]);
+  expect(() =>
+    piSubmissionMetadata(request, [{ ...tool, inputSchema: { nested: [NaN] } }]),
+  ).toThrow();
+});
+
 test('stored tool blueprints keep deferred discovery across restarts', () => {
-  expect(piToolBlueprint({ ...writeFile, deferred: true } as never)).toMatchObject({
+  expect(PiToolBlueprintSchema.parse({ ...writeFile, deferred: true })).toMatchObject({
     deferred: true,
   });
-  expect(piToolBlueprint(writeFile as never)).not.toHaveProperty('deferred');
+  expect(PiToolBlueprintSchema.parse(writeFile)).not.toHaveProperty('deferred');
 });
 
 test('stored tool blueprints keep declared effects across serialization while leaving legacy snapshots readable', () => {
-  expect(piToolBlueprint({ ...writeFile, effect: 'read' } as never)).toMatchObject({
+  expect(PiToolBlueprintSchema.parse({ ...writeFile, effect: 'read' })).toMatchObject({
     effect: 'read',
   });
-  expect(piToolBlueprint({ ...writeFile, effect: 'write' } as never)).toMatchObject({
+  expect(PiToolBlueprintSchema.parse({ ...writeFile, effect: 'write' })).toMatchObject({
     effect: 'write',
   });
-  expect(piToolBlueprint(writeFile as never)).not.toHaveProperty('effect');
+  expect(PiToolBlueprintSchema.parse(writeFile)).not.toHaveProperty('effect');
 
   const roundTripped = PiConfigurationSchema.parse(
     JSON.parse(
@@ -1377,47 +1405,81 @@ describe('Pi turn projection', () => {
     },
   );
 
-  test('keeps the provider source code when the stored diagnostic has no provider code', async () => {
-    const failure = Object.assign(new Error('provider API error (503): upstream unavailable'), {
-      status: 503,
-    });
-    const model: Model<Api> = {
-      api: 'openai-responses',
-      provider: 'provider',
-      id: 'model',
-      name: 'Model',
-      baseUrl: '',
-      contextWindow: 32768,
-      maxTokens: 4096,
-      input: ['text'],
-      reasoning: false,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    };
-    // Setup failures receive the same normalized diagnostic shape that Pi persists.
-    let terminal: AssistantMessage | undefined;
-    for await (const event of piDurableSetupError(model, failure, []))
-      if (event.type === 'error') terminal = event.error;
-    const turn = projectPiTurn({
-      lane: { sessionId: 'session', slot: 0 },
-      metadata,
-      record: {
-        id: 1,
-        type: 'input',
-        status: 'unanswered',
-        reason: 'model_error',
-        entry: 1,
-      } as unknown as SubmissionRecord,
-      entries: [
-        { id: 2, conversationId: 1, kind: 'pi.assistant', model: [terminal] },
-      ] as unknown as EntryRecord[],
-    });
-
-    expect(toAgentErrorView(turn.error!).failure).toMatchObject({
+  test.each([
+    {
+      failure: Object.assign(new Error('provider API error (503): upstream unavailable'), {
+        status: 503,
+      }),
+      statusCode: 503,
       reasonCode: 'provider_unavailable',
-      source: { layer: 'provider', code: 'provider_error', name: 'Error' },
-      context: { statusCode: 503 },
-    });
-  });
+      name: 'Error',
+    },
+    {
+      failure: new ProviderAccountError('authorization', {
+        detail: 'oauth_invalid_grant',
+        statusCode: 400,
+      }),
+      statusCode: 400,
+      reasonCode: 'auth',
+      name: 'ProviderAccountError',
+    },
+    {
+      failure: new ProviderAccountError('authorization', { statusCode: 403 }),
+      statusCode: 403,
+      reasonCode: 'permission',
+      name: 'ProviderAccountError',
+    },
+    {
+      failure: new Error('Catalog unavailable', {
+        cause: Object.assign(new Error('private nested message'), { status: 401 }),
+      }),
+      statusCode: 401,
+      reasonCode: 'auth',
+      name: 'Error',
+    },
+  ])(
+    'keeps the original status $statusCode through a setup error without a provider code',
+    async ({ failure, statusCode, reasonCode, name }) => {
+      const model: Model<Api> = {
+        api: 'openai-responses',
+        provider: 'provider',
+        id: 'model',
+        name: 'Model',
+        baseUrl: '',
+        contextWindow: 32768,
+        maxTokens: 4096,
+        input: ['text'],
+        reasoning: false,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      };
+      // Setup failures receive the same normalized diagnostic shape that Pi persists.
+      let terminal: AssistantMessage | undefined;
+      for await (const event of piDurableSetupError(model, failure, []))
+        if (event.type === 'error') terminal = event.error;
+      const turn = projectPiTurn({
+        lane: { sessionId: 'session', slot: 0 },
+        metadata,
+        record: {
+          id: 1,
+          type: 'input',
+          status: 'unanswered',
+          reason: 'model_error',
+          entry: 1,
+        } as unknown as SubmissionRecord,
+        entries: [
+          { id: 2, conversationId: 1, kind: 'pi.assistant', model: [terminal] },
+        ] as unknown as EntryRecord[],
+      });
+
+      const view = toAgentErrorView(turn.error!);
+      expect(view.failure).toMatchObject({
+        reasonCode,
+        source: { layer: 'provider', code: 'provider_error', name },
+        context: { statusCode },
+      });
+      expect(JSON.stringify(view)).not.toContain('private nested message');
+    },
+  );
 
   test.each([
     { api: 'cherry-image', statusCode: 403, retryable: false },
@@ -2225,13 +2287,11 @@ describe('terminal provider reason parity', () => {
       'IMAGE_SAFETY',
       'BLOCKLIST',
       'SPII',
-    ].map(
-      (rawStopReason): Scenario => ({
-        label: `Google safety finish ${rawStopReason}`,
-        rawStopReason,
-        reason: 'content_filter',
-      }),
-    ),
+    ].map((rawStopReason): Scenario => ({
+      label: `Google safety finish ${rawStopReason}`,
+      rawStopReason,
+      reason: 'content_filter',
+    })),
     ...[' CoNtEnT-FiLtEr ', ' CONTENT_FILTER ', ' safety ', ' recitation '].map(
       (rawStopReason): Scenario => ({
         label: `exact normalized raw ${rawStopReason}`,
@@ -2435,6 +2495,30 @@ describe('terminal provider reason parity', () => {
     });
     expect(turn.error).toBeNull();
     expect(piModelTerminalErrorAttributes(terminal)).toEqual({});
+  });
+
+  test('keeps the original body and source when parsed data refines a generic 429', () => {
+    const normalized = normalizeAiError({
+      code: 'RATE_LIMITED',
+      message: 'Request rejected',
+      responseBody: 'Too many requests',
+      statusCode: 429,
+      isRetryable: false,
+      data: { error: { code: 'insufficient_quota', message: 'private diagnostic' } },
+    });
+    const view = toAgentErrorView(normalized);
+    expect(view).toMatchObject({
+      retryable: false,
+      failure: {
+        reasonCode: 'quota',
+        source: { code: 'RATE_LIMITED' },
+        context: {
+          responseBody: 'Too many requests',
+          providerError: { code: 'insufficient_quota' },
+        },
+      },
+    });
+    expect(JSON.stringify(view)).not.toContain('private diagnostic');
   });
 
   test('normalization discards an upstream forged reason before host projection', () => {

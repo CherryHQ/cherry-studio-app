@@ -209,11 +209,9 @@ it('preserves the complete search window, paginates in both directions, and perm
   const row = (id: string) => test.window(id).initial.items[0];
   const older = 'older' as HistoryCursor;
   const newer = 'newer' as HistoryCursor;
-  const read = jest.fn(
-    async (cursor: HistoryCursor): Promise<HistoryPage> => ({
-      items: (cursor === older ? ['1', '2'] : ['9', '10']).map(row),
-    }),
-  );
+  const read = jest.fn(async (cursor: HistoryCursor): Promise<HistoryPage> => ({
+    items: (cursor === older ? ['1', '2'] : ['9', '10']).map(row),
+  }));
   const middle = {
     ...test.window('4'),
     initial: { items: ['3', '4', '5', '6', '7', '8'].map(row), older, newer },

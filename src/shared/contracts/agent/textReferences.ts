@@ -113,9 +113,11 @@ export function remapEditedTextReferences(
 ): TextReferenceFields & { quotes: MessageQuote[]; quoteAuthor?: QuoteAuthor } {
   const fieldEntries: InlineReferenceEntry[] = parts.flatMap((part) =>
     TEXT_REFERENCE_FIELD_NAMES.flatMap((field) =>
-      (part[field] ?? []).map(
-        (reference): InlineReferenceEntry => ({ kind: 'field', field, reference }),
-      ),
+      (part[field] ?? []).map((reference): InlineReferenceEntry => ({
+        kind: 'field',
+        field,
+        reference,
+      })),
     ),
   );
   // A quote's inline label is a truncated excerpt; the stored quote carries

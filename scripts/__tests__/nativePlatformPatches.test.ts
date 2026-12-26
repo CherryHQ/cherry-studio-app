@@ -44,6 +44,21 @@ describe('Android masked view', () => {
   });
 });
 
+test('Android 13 keeps the startup draw gate but leaves splash exit to the system', () => {
+  const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+  expect(manifest.expo.autolinking.android.buildFromSource).toContain('expo-splash-screen');
+  const source = nativeSource(
+    'expo-splash-screen/android/src/main/java/expo/modules/splashscreen/SplashScreenManager.kt',
+  );
+  const registration = source.split('fun registerOnActivity(')[1]?.split('fun hide()')[0];
+  expect(registration).toContain('mainActivity.installSplashScreen()');
+  expect(registration).toContain('ReactMarker.addListener(contentAppearedListener)');
+  expect(registration).toContain('if (keepSplashScreenOnScreen) { return false }');
+  expect(registration).toContain(
+    'removeOnPreDrawListener(this) return true } }) if (Build.VERSION.SDK_INT == Build.VERSION_CODES.TIRAMISU) return splashScreen.setOnExitAnimationListener',
+  );
+});
+
 describe('Expo Android fetch', () => {
   const body = nativeSource('expo/android/src/main/java/expo/modules/fetch/NativeRequest.kt').split(
     'internal class NativeRequest(',

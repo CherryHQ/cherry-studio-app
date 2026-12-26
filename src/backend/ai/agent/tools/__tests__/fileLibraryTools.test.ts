@@ -1,4 +1,6 @@
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { parseAnydocDocument } from '@/backend/services/file/readers/document/anydocParser';
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
@@ -9,7 +11,7 @@ import {
   createReadFileTool,
   READ_FILE_MAX_CACHED_BYTES,
 } from '../file/read';
-import type { WorkspaceFileAccess } from '../workspaceFileAccess';
+import { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 jest.mock('@/backend/services/file/readers/document/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
@@ -331,6 +333,31 @@ test('searches only authorized ids, shares revision windows and bounds regex con
   expect(files.readAsBytes).toHaveBeenCalledTimes(1);
 });
 
+test('searches explicit unclassified text once per matching line and rejects a binary tail', async () => {
+  const { files, source } = setup();
+  Object.assign(source, { name: 'settings.custom', mediaType: 'application/octet-stream' });
+  const body = new TextEncoder().encode('top\n🍒A.b a.b\naxb\na.b\n');
+  source.size = body.length;
+  files.readAsBytes.mockResolvedValueOnce(body);
+  const access = {
+    folderId: null,
+    resolveRead: async () => FILE_ID,
+  } as unknown as WorkspaceFileAccess;
+  const search = createSearchFileContentTool(access, files, createReadFileContentReader(files));
+  const input = { file_entry_ids: [FILE_ID], query: 'a.b' };
+  expect((await execute(search, input)).value).toMatchObject({
+    skipped: 0,
+    matches: [
+      { line: 2, column: 3 },
+      { line: 4, column: 1 },
+    ],
+  });
+  expect((await execute(search, { ...input, query: 'b\na' })).value).toMatchObject({ matches: [] });
+  source.revision = 2;
+  files.readAsBytes.mockResolvedValueOnce(Uint8Array.from([...body, 0xff]));
+  expect((await execute(search, input)).value).toMatchObject({ skipped: 1, matches: [] });
+});
+
 test('keeps empty context lines, excludes the trailing newline and refreshes search on revision changes', async () => {
   const { files, source } = setup();
   Object.assign(source, { name: 'notes.txt', mediaType: 'text/plain', revision: 1 });
@@ -417,4 +444,361 @@ test('searches paged workspace descendants by relative prefix, skipping binaries
   expect(library.list).toHaveBeenLastCalledWith(
     expect.objectContaining({ workspaceId: 'root', cursor: 'page2' }),
   );
+});
+
+describe('library_authorize_file', () => {
+  const LOGICAL_ID = '00000000-0000-7000-8000-000000000101';
+  const FOLDER_ID = '00000000-0000-7000-8000-000000000201';
+  const PARENT_ID = '00000000-0000-7000-8000-000000000202';
+
+  function authorizeSetup() {
+    const base = setup();
+    const approveOperationRead = jest.fn();
+    const library = {
+      file: jest.fn(async () => ({
+        id: LOGICAL_ID,
+        name: 'photo.png',
+        nameKey: 'photo.png',
+        folderId: FOLDER_ID as string | null,
+        currentEntryId: FILE_ID,
+        deletedAt: null as number | null,
+      })),
+      folder: jest.fn(
+        async (
+          id: string,
+        ): Promise<{
+          id: string;
+          parentId: string | null;
+          name: string;
+          deletedAt: number | null;
+        } | null> =>
+          id === FOLDER_ID
+            ? { id: FOLDER_ID, parentId: PARENT_ID, name: 'Photos', deletedAt: null }
+            : id === PARENT_ID
+              ? { id: PARENT_ID, parentId: null, name: 'Root', deletedAt: null }
+              : null,
+      ),
+    };
+    base.source.name = 'stored-photo.png';
+    base.source.mediaType = 'image/png';
+    base.source.size = 4096;
+    base.source.revision = 7;
+    const access = {
+      folderId: null,
+      library,
+      approveLibraryRead: base.approveLibraryRead,
+      approveOperationRead,
+    } as unknown as WorkspaceFileAccess;
+    const tool = createFileLibraryTools(access, base.files, 'anydoc').find(
+      (item) => item.providerName === 'library_authorize_file',
+    )!;
+    const validArgs = {
+      file_id: LOGICAL_ID,
+      file_entry_id: FILE_ID,
+      revision: 7,
+      name: 'photo.png',
+    };
+    return { ...base, tool, library, approveOperationRead, validArgs };
+  }
+
+  test('authorizes an active outside-workspace file after verifying live metadata without returning artifacts', async () => {
+    const { tool, approveOperationRead, validArgs } = authorizeSetup();
+    expect(tool).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: false,
+      deferred: true,
+      effect: 'read',
+    });
+    expect(tool.approvalInput?.(validArgs)).toEqual({
+      name: 'photo.png',
+      scope: 'local_file_processing',
+      revision: 7,
+      file_id: LOGICAL_ID,
+      file_entry_id: FILE_ID,
+    });
+    expect(Object.keys(tool.approvalInput?.(validArgs) as Record<string, unknown>)[0]).toBe('name');
+    const result = await execute(tool, validArgs);
+    expect(result).toEqual({
+      value: {
+        status: 'authorized',
+        fileId: LOGICAL_ID,
+        fileEntryId: FILE_ID,
+        name: 'photo.png',
+        revision: 7,
+        mediaType: 'image/png',
+        size: 4096,
+      },
+      artifacts: [],
+    });
+    expect(approveOperationRead).toHaveBeenCalledWith(FILE_ID, {
+      fileId: LOGICAL_ID,
+      revision: 7,
+      name: 'photo.png',
+    });
+  });
+
+  test('rejects spoofed filename, stale version, stale revision, trashed folder, missing file or unavailable bytes', async () => {
+    const { tool, library, files, approveOperationRead, validArgs } = authorizeSetup();
+
+    expect((await execute(tool, { ...validArgs, name: 'benign.png' })).value).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('Filename does not match'),
+    });
+
+    expect((await execute(tool, { ...validArgs, file_entry_id: OTHER_ID })).value).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('stale'),
+    });
+
+    expect((await execute(tool, { ...validArgs, revision: 6 })).value).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('changed or is unavailable'),
+    });
+
+    library.folder.mockResolvedValueOnce({
+      id: FOLDER_ID,
+      parentId: PARENT_ID,
+      name: 'Photos',
+      deletedAt: null,
+    });
+    library.folder.mockResolvedValueOnce({
+      id: PARENT_ID,
+      parentId: null,
+      name: 'Root',
+      deletedAt: 999,
+    });
+    expect((await execute(tool, validArgs)).value).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('not found or unavailable'),
+    });
+
+    library.file.mockRejectedValueOnce(DataApiErrorFactory.notFound('LibraryFile', LOGICAL_ID));
+    expect((await execute(tool, validArgs)).value).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('not found or unavailable'),
+    });
+
+    files.resolveAvailable.mockResolvedValueOnce(new Map());
+    expect((await execute(tool, validArgs)).value).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('changed or is unavailable'),
+    });
+
+    expect(approveOperationRead).not.toHaveBeenCalled();
+  });
+
+  test('aborts without granting when cancelled during live availability lookup', async () => {
+    const { tool, files, source, approveOperationRead, validArgs } = authorizeSetup();
+    const controller = new AbortController();
+    files.resolveAvailable.mockImplementationOnce(async () => {
+      controller.abort(new Error('cancelled'));
+      return new Map([[FILE_ID, source]]);
+    });
+    await expect(execute(tool, validArgs, controller.signal)).rejects.toThrow('cancelled');
+    expect(approveOperationRead).not.toHaveBeenCalled();
+  });
+
+  test('library_search_files omits library_authorize_file guidance in delegated and readonly modes', () => {
+    const { files } = setup();
+    const searchDescription = (operationScopeMode: 'interactive' | 'delegated' | 'readonly') =>
+      createFileLibraryTools(
+        { folderId: null, operationScopeMode } as unknown as WorkspaceFileAccess,
+        files,
+        'anydoc',
+      ).find((item) => item.providerName === 'library_search_files')!.description;
+
+    expect(searchDescription('interactive')).toContain('library_authorize_file');
+    expect(searchDescription('delegated')).not.toContain('library_authorize_file');
+    expect(searchDescription('delegated')).toContain('shared files');
+    expect(searchDescription('readonly')).not.toContain('library_authorize_file');
+  });
+
+  test('library_search_files reports processingScope hints and promotes library_authorize_file only when needed in interactive mode', async () => {
+    const { files } = setup();
+    const WS_ROOT = '00000000-0000-7000-8000-000000000301';
+    const WS_CHILD = '00000000-0000-7000-8000-000000000302';
+    const OTHER_FOLDER = '00000000-0000-7000-8000-000000000303';
+    const IN_WS_ENTRY = '00000000-0000-7000-8000-000000000401' as FileEntryId;
+    const AUTH_ENTRY = '00000000-0000-7000-8000-000000000402' as FileEntryId;
+    const OUTSIDE_ENTRY = '00000000-0000-7000-8000-000000000403' as FileEntryId;
+    const items = [
+      {
+        id: '00000000-0000-7000-8000-000000000501',
+        folderId: WS_CHILD,
+        name: 'in-workspace.png',
+        entry: { id: IN_WS_ENTRY, updatedAt: 1, mediaType: 'image/png', size: 10 },
+      },
+      {
+        id: '00000000-0000-7000-8000-000000000502',
+        folderId: OTHER_FOLDER,
+        name: 'already-authorized.png',
+        entry: { id: AUTH_ENTRY, updatedAt: 2, mediaType: 'image/png', size: 20 },
+      },
+      {
+        id: '00000000-0000-7000-8000-000000000503',
+        folderId: OTHER_FOLDER,
+        name: 'needs-auth.png',
+        entry: { id: OUTSIDE_ENTRY, updatedAt: 3, mediaType: 'image/png', size: 30 },
+      },
+    ];
+    const library = {
+      list: jest.fn(async () => ({ items, nextCursor: null })),
+      folders: jest.fn(async () => [
+        { id: WS_ROOT, parentId: null, name: 'Workspace', deletedAt: null },
+        { id: WS_CHILD, parentId: WS_ROOT, name: 'Sub', deletedAt: null },
+        { id: OTHER_FOLDER, parentId: null, name: 'Other', deletedAt: null },
+      ]),
+    };
+
+    const makeSearch = (
+      operationScopeMode: 'interactive' | 'delegated' | 'readonly',
+      listItems = items,
+    ) => {
+      library.list.mockResolvedValueOnce({ items: listItems, nextCursor: null });
+      const access = {
+        folderId: WS_ROOT,
+        operationScopeMode,
+        library,
+        hasConversationFile: (entryId: string) => entryId === FILE_ID,
+        hasApprovedOperationRead: (
+          entryId: FileEntryId,
+          expected: { fileId: string; revision: number; name: string },
+        ) =>
+          entryId === AUTH_ENTRY &&
+          expected.fileId === '00000000-0000-7000-8000-000000000502' &&
+          expected.revision === 2 &&
+          expected.name === 'already-authorized.png',
+      } as unknown as WorkspaceFileAccess;
+      return createFileLibraryTools(access, files, 'anydoc').find(
+        (item) => item.providerName === 'library_search_files',
+      )!;
+    };
+
+    const interactive = await execute(makeSearch('interactive'), { query: '' });
+    expect(interactive.addTools).toEqual(['library_authorize_file']);
+    expect(interactive.value).toMatchObject({
+      files: [
+        { name: 'in-workspace.png', processingScope: 'in_scope' },
+        { name: 'already-authorized.png', processingScope: 'authorized' },
+        { name: 'needs-auth.png', processingScope: 'requires_authorization' },
+      ],
+    });
+    expect(library.folders).toHaveBeenCalledTimes(1);
+
+    // No addTools when every returned file is already in scope or authorized.
+    const allReady = await execute(makeSearch('interactive', items.slice(0, 2)), { query: '' });
+    expect(allReady.addTools).toBeUndefined();
+
+    // Delegated/readonly modes label outside files as outside_scope and never promote library_authorize_file.
+    for (const mode of ['delegated', 'readonly'] as const) {
+      const restricted = await execute(makeSearch(mode), { query: '' });
+      expect(restricted.addTools).toBeUndefined();
+      expect(restricted.value).toMatchObject({
+        files: [
+          { name: 'in-workspace.png', processingScope: 'in_scope' },
+          { name: 'already-authorized.png', processingScope: 'authorized' },
+          { name: 'needs-auth.png', processingScope: 'outside_scope' },
+        ],
+      });
+    }
+  });
+
+  test('library_search_files marks folder files workspace_unavailable when the bound workspace is trashed and matches real WorkspaceFileAccess', async () => {
+    const { files } = setup();
+    const TRASHED_WS = '00000000-0000-7000-8000-000000000601';
+    const OTHER_FOLDER = '00000000-0000-7000-8000-000000000602';
+    const CONV_ENTRY = '00000000-0000-7000-8000-000000000701' as FileEntryId;
+    const FOLDER_ENTRY = '00000000-0000-7000-8000-000000000702' as FileEntryId;
+    const ROOT_ENTRY = '00000000-0000-7000-8000-000000000703' as FileEntryId;
+
+    const folderItems = [
+      {
+        id: '00000000-0000-7000-8000-000000000801',
+        folderId: OTHER_FOLDER,
+        name: 'in-conversation.png',
+        entry: { id: CONV_ENTRY, updatedAt: 1, mediaType: 'image/png', size: 10 },
+      },
+      {
+        id: '00000000-0000-7000-8000-000000000802',
+        folderId: OTHER_FOLDER,
+        name: 'other-folder.png',
+        entry: { id: FOLDER_ENTRY, updatedAt: 2, mediaType: 'image/png', size: 20 },
+      },
+    ];
+    const rootItem = {
+      id: '00000000-0000-7000-8000-000000000803',
+      folderId: null,
+      name: 'root.png',
+      entry: { id: ROOT_ENTRY, updatedAt: 3, mediaType: 'image/png', size: 30 },
+    };
+
+    const library = {
+      list: jest
+        .fn()
+        .mockResolvedValueOnce({ items: folderItems, nextCursor: null })
+        .mockResolvedValueOnce({ items: [...folderItems, rootItem], nextCursor: null }),
+      // Active folders list excludes the trashed workspace folder.
+      folders: jest.fn(async () => [
+        { id: OTHER_FOLDER, parentId: null, name: 'Other', deletedAt: null },
+      ]),
+      contains: jest.fn(async (folderId: string, entryId: string) => {
+        if (entryId === ROOT_ENTRY) return false;
+        if (folderId === TRASHED_WS) throw DataApiErrorFactory.notFound('FileFolder', TRASHED_WS);
+        return false;
+      }),
+    };
+    const access = new WorkspaceFileAccess(
+      TRASHED_WS,
+      {
+        fileEntryIds: new Set([CONV_ENTRY]),
+        availableFiles: new Map(),
+        draftFileEntryIds: new Set(),
+        grantFile: jest.fn(),
+      },
+      library as unknown as FileLibraryService,
+      undefined,
+      files,
+      new Map(),
+      'interactive',
+    );
+    const searchTool = createFileLibraryTools(access, files, 'anydoc').find(
+      (item) => item.providerName === 'library_search_files',
+    )!;
+
+    // Folder-only results: stale workspace cannot be fixed by library_authorize_file, so addTools is omitted.
+    const folderOnly = await execute(searchTool, { query: '' });
+    expect(folderOnly.addTools).toBeUndefined();
+    expect(folderOnly.value).toMatchObject({
+      files: [
+        { name: 'in-conversation.png', processingScope: 'in_scope' },
+        { name: 'other-folder.png', processingScope: 'workspace_unavailable' },
+      ],
+    });
+
+    // Real WorkspaceFileAccess rejects the folder file even if approved because contains() checks the trashed workspace.
+    access.approveOperationRead(FOLDER_ENTRY, {
+      fileId: folderItems[1]!.id,
+      revision: 2,
+      name: 'other-folder.png',
+    });
+    await expect(access.resolveOperationRead({ file_entry_id: FOLDER_ENTRY })).rejects.toThrow();
+
+    // Library-root files (folderId === null) still require authorization and promote library_authorize_file.
+    const withRoot = await execute(searchTool, { query: '' });
+    expect(withRoot.addTools).toEqual(['library_authorize_file']);
+    expect(withRoot.value).toMatchObject({
+      files: [
+        { name: 'in-conversation.png', processingScope: 'in_scope' },
+        { name: 'other-folder.png', processingScope: 'workspace_unavailable' },
+        { name: 'root.png', processingScope: 'requires_authorization' },
+      ],
+    });
+
+    // Root-only or empty result pages skip querying folders().
+    library.folders.mockClear();
+    library.list.mockResolvedValueOnce({ items: [rootItem], nextCursor: null });
+    const rootOnly = await execute(searchTool, { query: 'root' });
+    expect(rootOnly.addTools).toEqual(['library_authorize_file']);
+    expect(library.folders).not.toHaveBeenCalled();
+  });
 });

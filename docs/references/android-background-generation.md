@@ -88,8 +88,10 @@ If the desktop stays unreachable for one minute while the app is hidden, the con
 ends that background demand and stops reconnecting; the phone releases protection and retires its
 surface the same way. Foreground entry reconnects and resumes observation.
 
-Protection is best effort when service admission fails or is attempted while hidden. Work continues
-and foreground entry retries protection. A real service revocation interrupts local domain work:
+Protection is best effort when service admission fails or is attempted while hidden. Android can
+accept a service start and later deny the Headless JS wake lock. In that case the service releases
+its notification and reports a failed start for the same task. Work continues and foreground entry
+retries protection. A real service revocation interrupts local domain work:
 chat retains partial content and persists `INTERRUPTED`; painting persists `JOB_INTERRUPTED` without
 an automatic retry. Serial painting jobs retain their dispatcher lease across successor handoff.
 Cold startup clears orphaned ongoing cards and reconciles interrupted work without replaying it.
@@ -158,7 +160,7 @@ Unused boot-receiver permission is blocked. Before Play distribution, complete i
 
 Assessment date: 2026-10-01. The priority is a small application adapter over maintained open-source
 execution and Expo capabilities, with no application-owned Java/Kotlin service lifecycle.
-Expo Notifications is pinned to `58.1.7`, within the `~58.1.7` range recommended by Expo 58.0.22's
+Expo Notifications uses `~58.1.12`, matching Expo 58.1.5's
 `bundledNativeModules.json`. The maintained background-service patch belongs to
 `react-native-background-actions`; notification integration retains the same ownership.
 

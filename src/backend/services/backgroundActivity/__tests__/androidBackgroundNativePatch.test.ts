@@ -104,7 +104,12 @@ test('native decisions stay scoped to a current card and do not foreground or re
 
 test('native destruction reports the admitted task name instead of changing notification options', () => {
   expect(service).toContain('taskName = extras.getString("taskName")');
-  expect(service).toMatch(/void onDestroy\(\)[\s\S]*?\.emit\("stopped", taskName\)/);
+  const destroy = service
+    .split('void onDestroy()')[1]
+    ?.split('HeadlessJsTaskConfig getTaskConfig')[0];
+  expect(destroy).toContain('event.putString("taskName", taskName)');
+  expect(destroy).toContain('event.putString("reason", stopReason)');
+  expect(destroy).toContain('.emit("stopped", event)');
 });
 
 test('a refused foreground promotion keeps the started service and its task', () => {
@@ -114,6 +119,19 @@ test('a refused foreground promotion keeps the started service and its task', ()
   );
   expect(promotion).toContain('ForegroundServiceStartNotAllowedException');
   expect(promotion).not.toContain('stopSelf');
+});
+
+test('only a denied wake lock turns Headless JS admission into a failed start', () => {
+  const start = service
+    .split('public int onStartCommand(')[1]
+    ?.split('return START_NOT_STICKY;\n    }')[0];
+  expect(start).toMatch(
+    /super\.onStartCommand\(intent, flags, startId\);\s*} catch \(SecurityException denied\)/,
+  );
+  expect(start).toMatch(
+    /!denied\.getMessage\(\)\.contains\(android\.Manifest\.permission\.WAKE_LOCK\)\) \{\s*throw denied;/,
+  );
+  expect(start).toMatch(/stopReason = "start-denied";\s*stopSelf\(startId\);/);
 });
 
 test('both system timeouts stop every start request on the expired service', () => {

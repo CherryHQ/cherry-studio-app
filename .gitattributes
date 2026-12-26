@@ -3,7 +3,9 @@ packages/ui/nitrogen/generated/** whitespace=-blank-at-eol
 patches/@ai-sdk__google@[0-9]*.patch whitespace=-blank-at-eol
 patches/@ai-sdk__openai-compatible@[0-9]*.patch whitespace=-blank-at-eol
 patches/ai@[0-9]*.patch whitespace=-blank-at-eol
+patches/expo-splash-screen@[0-9]*.patch whitespace=-blank-at-eol
 patches/react-native@[0-9]*.patch whitespace=-blank-at-eol
+patches/react-native-background-actions@[0-9]*.patch whitespace=-blank-at-eol
 # The final Markdown patch hunk can end with an empty context line.
 patches/react-native-enriched-markdown@[0-9]*.patch whitespace=-blank-at-eol,-blank-at-eof
 patches/react-native-screens@[0-9]*.patch whitespace=-blank-at-eol

@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import { getLocales } from 'expo-localization';
+import { Platform } from 'react-native';
 
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
 import type { MobileAgentHost } from '@/backend/ai/agent/host/MobileAgentHost';
@@ -13,6 +14,7 @@ import type { DbService } from '@/backend/data/db/DbService';
 import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
 import type { BackupRuntime } from '@/backend/services/backup';
 import type { BrowserRuntime } from '@/backend/services/browser';
+import type { CloudRuntime } from '@/backend/services/cloud';
 import type {
   DesktopConnectionManager,
   DesktopConnectionRuntime,
@@ -44,6 +46,7 @@ export type BackendDataApiDependencies = Pick<
   DataApiDependencies,
   | 'agentAvatars'
   | 'mcpServerMutations'
+  | 'notifications'
   | 'pluginCatalog'
   | 'skillAvailability'
   | 'skillInstructions'
@@ -102,7 +105,7 @@ export function createBackend(
     trash: Pick<TrashRuntime, 'trashFile'>;
     account: AccountModule;
     teamAgent: TeamAgentModule;
-    cloud: CloudModule;
+    cloud: CloudModule & Pick<CloudRuntime, 'getNotificationAccount'>;
   },
 ): BackendComposition {
   const { dbService } = infrastructure;
@@ -144,19 +147,17 @@ export function createBackend(
           infrastructure.languageServing.supportsLanguageModel(provider, model)),
     });
   });
-  const getSystemModelSupport = deferModule(
-    (): SystemModelSupportFilter => ({
-      forPainting: async (models) =>
-        getModelSupport().listPaintingModels(models, await services.provider.list(), (id) =>
-          services.provider.getAuthConfig(id),
-        ),
-      filter: async (candidateModels) =>
-        getModelSupport().filterModelsSupportedBySystem(
-          candidateModels,
-          await services.provider.list(),
-        ),
-    }),
-  );
+  const getSystemModelSupport = deferModule((): SystemModelSupportFilter => ({
+    forPainting: async (models) =>
+      getModelSupport().listPaintingModels(models, await services.provider.list(), (id) =>
+        services.provider.getAuthConfig(id),
+      ),
+    filter: async (candidateModels) =>
+      getModelSupport().filterModelsSupportedBySystem(
+        candidateModels,
+        await services.provider.list(),
+      ),
+  }));
   const getModels = deferModule(() => {
     const {
       checkChatModel,
@@ -516,6 +517,20 @@ export function createBackend(
     () => infrastructure.remoteAgent,
   );
   const cloud = createLazyServicePort<Backend['cloud']>(() => infrastructure.cloud);
+  const getNotifications = deferModule(() => {
+    const {
+      NotificationRecordService,
+    }: typeof import('@/backend/data/services/notificationRecord') = require('@/backend/data/services/notificationRecord');
+    const {
+      NotificationRuntime,
+    }: typeof import('@/backend/services/notifications') = require('@/backend/services/notifications');
+    return new NotificationRuntime(
+      new NotificationRecordService(services.cache),
+      infrastructure.cloud,
+      services.preference,
+      Platform.OS,
+    );
+  });
   const ssh = createLazyServicePort<Backend['ssh']>(() => infrastructure.ssh, {
     isAvailable: infrastructure.isSshAvailable ?? (() => infrastructure.ssh.isAvailable()),
   });
@@ -755,6 +770,16 @@ export function createBackend(
       },
     },
     {
+      id: 'notifications',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: async () => {
+          getNotifications.peek()?.dispose();
+        },
+      },
+    },
+    {
       id: 'agentTemplates',
       backup: { kind: 'none' },
       dispose: {
@@ -816,6 +841,7 @@ export function createBackend(
       account: infrastructure.account,
       teamAgent,
       cloud,
+      notifications: createLazyServicePort<Backend['notifications']>(getNotifications),
       appUpdate: createLazyServicePort<Backend['appUpdate']>(getAppUpdate),
       get backgroundExecution() {
         return infrastructure.backgroundExecution;
@@ -894,6 +920,9 @@ export function createBackend(
       voice,
     },
     dataApiDependencies: {
+      get notifications() {
+        return getNotifications().records;
+      },
       get agentAvatars() {
         return getAgentAvatars();
       },

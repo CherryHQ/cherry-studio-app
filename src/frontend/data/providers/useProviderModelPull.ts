@@ -5,8 +5,8 @@ import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useI18n } from '@/frontend/i18n';
 import {
   ModelPullError,
+  type ModelPullFailure,
   type ModelPullPreview,
-  ModelPullTimeoutError,
 } from '@/shared/contracts/models';
 import { ProviderSetupError, type ProviderConfigurationIssue } from '@/shared/contracts/providers';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
@@ -18,9 +18,8 @@ export type ProviderModelPullLoadResult =
   | 'empty'
   | 'failed'
   | 'ready'
-  | 'timedOut'
   | 'cancelled'
-  | ModelPullError['reason']
+  | ModelPullFailure
   | ProviderConfigurationIssue;
 
 export function useProviderModelPull({
@@ -59,8 +58,7 @@ export function useProviderModelPull({
       return outcome.value.status === 'up-to-date' ? 'empty' : 'ready';
     }
     const error = outcome.error;
-    if (error instanceof ModelPullTimeoutError) return 'timedOut';
-    if (error instanceof ModelPullError) return error.reason;
+    if (error instanceof ModelPullError) return error.failure;
     if (error instanceof ProviderSetupError && error.reason !== 'no-models') return error.reason;
     return 'failed';
   }, [models, providerId, run]);

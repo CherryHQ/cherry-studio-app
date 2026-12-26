@@ -1,11 +1,21 @@
+import { CloudGatewayRequestError } from '@/backend/services/cloud/cloudGatewayError';
+import { ManagedTextError } from '@/backend/services/file/text';
+import { HttpError } from '@/backend/services/http';
+import { JobExecutionError } from '@/backend/services/jobs/JobExecutionError';
+import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
 import { sanitizeTraceAttributes, traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import { AgentProtocolError } from '@/shared/contracts/agent';
+import { AiRequestError } from '@/shared/contracts/aiFailure';
 import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
+import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
+import { ModelPullError } from '@/shared/contracts/models';
 import { PluginError } from '@/shared/contracts/plugins';
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { TraceSpanRecord } from '@/shared/data/types/trace';
+import { createAiFailure } from '@/shared/utils/createAiFailure';
 import { summarizeResponsesRequestParameters } from '@/shared/utils/providerDiagnostics';
 
 import { projectDiagnosticLog, projectDiagnosticTrace } from '../diagnosticMetadata';
@@ -1060,21 +1070,46 @@ test.each([
   'schema-invalid',
   'no-usable-message',
   'rate-limited',
-] as const)('persists and re-exports DeepSeek import reasonCode %s', (reasonCode) => {
-  const persisted = projectDiagnosticLog(
-    createLogRecord('warn', 'DeepSeek import failed', 'DeepSeekImport', {}, [
-      { phase: 'conversation', code: 'invalid', reasonCode, skippedConversations: 2 },
-    ]),
-  );
-  expect(persisted?.facts).toEqual({
-    phase: 'conversation',
-    code: 'invalid',
-    'error.code': 'invalid',
-    reasonCode,
-    skippedConversations: 2,
-  });
-  expect(projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)))).toEqual(persisted);
-});
+] as const)(
+  're-exports legacy persisted DeepSeek import reasonCode %s while rejecting active legacy templates',
+  (reasonCode) => {
+    const legacyPersisted = {
+      schemaVersion: 1,
+      capture: 'metadata',
+      timestamp: new Date(1000).toISOString(),
+      level: 'warn',
+      module: 'DeepSeekImport',
+      message: 'DeepSeek import failed',
+      facts: {
+        phase: 'conversation',
+        code: 'invalid',
+        'error.code': 'invalid',
+        reasonCode,
+        skippedConversations: 2,
+        skippedEntries: 3,
+      },
+    };
+    expect(projectDiagnosticLog(legacyPersisted)).toMatchObject({
+      message: 'DeepSeek import failed',
+      facts: {
+        phase: 'conversation',
+        code: 'invalid',
+        'error.code': 'invalid',
+        reasonCode,
+        skippedConversations: 2,
+        skippedEntries: 3,
+      },
+    });
+    // Active raw records no longer match retired templates or retired numeric fields.
+    const activeRaw = projectDiagnosticLog(
+      createLogRecord('warn', 'DeepSeek import failed', 'DeepSeekImport', {}, [
+        { phase: 'conversation', code: 'invalid', reasonCode, skippedEntries: 3 },
+      ]),
+    );
+    expect(activeRaw?.message).toBe('Application warning');
+    expect(activeRaw?.facts).not.toHaveProperty('skippedEntries');
+  },
+);
 
 test('retains model limit provenance and output budget diagnostics through sanitization and export', () => {
   const validAttributes = {
@@ -1107,4 +1142,332 @@ test('retains model limit provenance and output budget diagnostics through sanit
       attributes: invalidAttributes,
     })?.attributes,
   ).toEqual({});
+});
+
+test('retains JobRuntime failure messages and operation metadata without private fields', () => {
+  const error = Object.assign(new Error('private SQL text'), { code: 'ERR_INTERNAL_SQLITE_ERROR' });
+  const raw = createLogRecord('error', 'pump loop failed', 'JobRuntime', {}, [
+    { error, operation: 'job.pump', prompt: 'private prompt' },
+  ]);
+  const projected = projectDiagnosticLog({ ...raw, environment: { profileId: 'local' } });
+  const exported = projectDiagnosticLine(
+    { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(projected)) },
+    'logs',
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
+  );
+  if (!exported || exported === 'malformed') throw new Error('Expected JobRuntime log metadata');
+  const roundTripped = JSON.parse(new TextDecoder().decode(exported.data));
+  expect(roundTripped).toMatchObject({
+    level: 'error',
+    module: 'JobRuntime',
+    message: 'pump loop failed',
+    facts: {
+      operation: 'job.pump',
+      'error.type': 'Error',
+      'error.code': 'ERR_INTERNAL_SQLITE_ERROR',
+    },
+  });
+  expect(JSON.stringify(roundTripped)).not.toMatch(/private|SQL text/);
+  expect(projectDiagnosticLog({ ...raw, level: 'info' })).toBeUndefined();
+});
+
+test('retains iOS continued processing and Live Activity lifecycle metadata without private fields', () => {
+  const continuedRaw = createLogRecord(
+    'info',
+    'Continued processing state changed',
+    'IosBackgroundExecution',
+    {},
+    [
+      {
+        operation: 'background.continued_processing',
+        outcome: 'active',
+        deepLinkUrl: 'cherrystudio://private-session',
+        title: 'private chat title',
+      },
+    ],
+  );
+  const continued = projectDiagnosticLog(continuedRaw);
+  expect(continued).toMatchObject({
+    level: 'info',
+    module: 'IosBackgroundExecution',
+    message: 'Continued processing state changed',
+    facts: {
+      operation: 'background.continued_processing',
+      outcome: 'active',
+    },
+  });
+  expect(JSON.stringify(continued)).not.toMatch(/private|cherrystudio/);
+
+  const expired = projectDiagnosticLog(
+    createLogRecord('info', 'Continued processing expired', 'IosBackgroundExecution', {}, [
+      {
+        operation: 'background.continued_processing',
+        reasonCode: 'continued-processing-expired',
+      },
+    ]),
+  );
+  expect(expired).toMatchObject({
+    level: 'info',
+    module: 'IosBackgroundExecution',
+    message: 'Continued processing expired',
+    facts: {
+      operation: 'background.continued_processing',
+      reasonCode: 'continued-processing-expired',
+    },
+  });
+
+  const liveActivityRaw = createLogRecord(
+    'info',
+    'Live Activity lifecycle',
+    'LiveActivityPresenter',
+    {},
+    [
+      {
+        operation: 'background.live_activity.end',
+        outcome: 'deferred',
+        phase: 'failed',
+        deepLinkUrl: 'cherrystudio://private-session',
+      },
+    ],
+  );
+  const persisted = projectDiagnosticLog({
+    ...liveActivityRaw,
+    environment: { profileId: 'local' },
+  });
+  const exported = projectDiagnosticLine(
+    { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(persisted)) },
+    'logs',
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
+  );
+  if (!exported || exported === 'malformed') throw new Error('Expected Live Activity metadata');
+  const liveActivity = JSON.parse(new TextDecoder().decode(exported.data));
+  expect(liveActivity).toMatchObject({
+    level: 'info',
+    module: 'LiveActivityPresenter',
+    message: 'Live Activity lifecycle',
+    facts: {
+      operation: 'background.live_activity.end',
+      outcome: 'deferred',
+      phase: 'failed',
+    },
+  });
+  expect(JSON.stringify(liveActivity)).not.toMatch(/private|cherrystudio/);
+  expect(projectDiagnosticLog({ ...liveActivityRaw, module: 'UnlistedModule' })).toBeUndefined();
+
+  for (const [level, module, message] of [
+    ['warn', 'BackgroundActivity', 'Background activity failed to start'],
+    ['warn', 'BackgroundActivity', 'Background activity cleanup failed'],
+    ['error', 'IosBackgroundExecution', 'Background execution cleanup failed'],
+  ] as const) {
+    const projected = projectDiagnosticLog(
+      createLogRecord(level, message, module, {}, [new Error('private native error')]),
+    );
+    expect(projected).toMatchObject({
+      level,
+      module,
+      message,
+      facts: { 'error.type': 'Error' },
+    });
+    expect(JSON.stringify(projected)).not.toMatch(/private native error/);
+  }
+});
+
+test('unwraps nested cause chains, AggregateError, and domain error adapters without leaking private text', () => {
+  const sqliteCause = Object.assign(new Error('private SQL failure'), { code: 'SQLITE_FULL' });
+  const internal = DataApiErrorFactory.internal(sqliteCause, 'topic.save');
+  expect(traceErrorAttributes(internal)).toEqual({
+    'error.type': 'DataApiError',
+    'error.code': 'INTERNAL_SERVER_ERROR',
+    'error.source.type': 'Error',
+    'error.source.code': 'SQLITE_FULL',
+    'http.status_code': 500,
+  });
+
+  // Cycles terminate safely without throwing or leaking text.
+  const cyclic = Object.assign(new Error('private loop'), { code: 'LOOP' }) as Error & {
+    cause?: unknown;
+  };
+  cyclic.cause = cyclic;
+  expect(traceErrorAttributes(cyclic)).toEqual({
+    'error.type': 'Error',
+    'error.code': 'LOOP',
+  });
+
+  // AggregateError unwraps its first structured member.
+  const aggregate = new AggregateError(
+    [new HttpError('private timeout', { kind: 'timeout', status: 504 })],
+    'private aggregate',
+  );
+  expect(traceErrorAttributes(aggregate)).toMatchObject({
+    'error.type': 'AggregateError',
+    'error.source.type': 'HttpError',
+    'error.kind': 'timeout',
+    'http.status_code': 504,
+  });
+
+  // Domain error adapters: AiRequestError, FileAttachmentError, JobExecutionError,
+  // CloudGatewayRequestError, HttpError, KeepAliveInterruptionError, ManagedTextError, PiCompactionError.
+  expect(traceErrorAttributes(new ModelPullError({ reasonCode: 'permission' }))).toEqual({
+    'error.type': 'ModelPullError',
+    'error.product_reason': 'permission',
+  });
+
+  const aiFailure = createAiFailure({
+    code: 'rate_limit_exceeded',
+    message: 'private quota message',
+    retryable: true,
+    origin: 'provider',
+    name: 'ProviderError',
+    context: { statusCode: 429, responseBody: '{"error":{"code":"insufficient_quota"}}' },
+  }).failure;
+  expect(
+    traceErrorAttributes(
+      new AiRequestError({ message: 'private', retryable: true, failure: aiFailure }),
+    ),
+  ).toMatchObject({
+    'error.type': 'AiRequestError',
+    'error.retryable': true,
+    'error.source.code': 'rate_limit_exceeded',
+    'error.provider.code': 'insufficient_quota',
+    'error.product_reason': 'quota',
+    'error.origin': 'provider',
+    'http.status_code': 429,
+  });
+
+  expect(
+    traceErrorAttributes(
+      new FileAttachmentError({ code: 'file-bytes', name: 'private.pdf', limit: 1024 }),
+    ),
+  ).toEqual({
+    'error.type': 'FileAttachmentError',
+    'attachment.issue.code': 'file-bytes',
+  });
+
+  expect(
+    traceErrorAttributes(
+      new JobExecutionError({ code: 'JOB_TIMEOUT', message: 'private job', retryable: true }),
+    ),
+  ).toEqual({
+    'error.type': 'JobExecutionError',
+    'error.code': 'JOB_TIMEOUT',
+    'error.retryable': true,
+  });
+
+  expect(
+    traceErrorAttributes(
+      new CloudGatewayRequestError(
+        429,
+        'RATE_LIMIT',
+        '0123456789abcdef0123456789abcdef',
+        '{"error":{"code":"insufficient_quota","type":"rate_limit_error"}}',
+      ),
+    ),
+  ).toEqual({
+    'error.type': 'CloudGatewayRequestError',
+    'error.code': 'RATE_LIMIT',
+    'error.retryable': false,
+    'http.status_code': 429,
+    'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'error.provider.code': 'insufficient_quota',
+    'error.provider.type': 'rate_limit_error',
+  });
+
+  expect(traceErrorAttributes(new KeepAliveInterruptionError('execution-limit'))).toEqual({
+    'error.type': 'KeepAliveInterruptionError',
+    'error.code': 'execution-limit',
+  });
+
+  expect(traceErrorAttributes(new ManagedTextError('invalid-utf8'))).toEqual({
+    'error.type': 'ManagedTextError',
+    'error.code': 'invalid-utf8',
+  });
+
+  expect(
+    traceErrorAttributes({
+      name: 'PiCompactionError',
+      runtimeError: {
+        code: 'compaction_failed',
+        message: 'private transcript',
+        retryable: false,
+        origin: 'provider',
+        context: { statusCode: 400 },
+      },
+    }),
+  ).toEqual({
+    'error.type': 'PiCompactionError',
+    'error.code': 'compaction_failed',
+    'error.retryable': false,
+    'error.origin': 'provider',
+    'http.status_code': 400,
+  });
+});
+
+test('enforces symmetric field types on re-projection and preserves disambiguated identifiers', () => {
+  const raw = createLogRecord('warn', 'Application warning', 'FilePreview', {}, [
+    {
+      fileEntryId: '00000000-0000-7000-8000-000000000001',
+      snapshotSlot: 'a',
+      jobStatus: 'running',
+      modelId: 'claude-haiku-4-5@20251001',
+      slot: 1,
+      entryId: 42,
+      status: 503,
+    },
+  ]);
+  const persisted = projectDiagnosticLog(raw);
+  expect(persisted?.facts).toEqual({
+    fileEntryId: '00000000-0000-7000-8000-000000000001',
+    snapshotSlot: 'a',
+    jobStatus: 'running',
+    modelId: 'claude-haiku-4-5@20251001',
+    slot: 1,
+    entryId: 42,
+    status: 503,
+    'http.status_code': 503,
+  });
+
+  // Corrupted persisted records with mismatched types are dropped on re-projection too.
+  const corrupted = {
+    ...persisted,
+    facts: {
+      slot: 'not-a-number',
+      entryId: 'not-a-number',
+      fileEntryId: 999,
+      retryable: 'yes',
+      snapshotSlot: 'b',
+    },
+  };
+  expect(projectDiagnosticLog(corrupted)?.facts).toEqual({ snapshotSlot: 'b' });
+});
+
+test('drops private hostnames, IPv4 addresses, and long numeric IDs in error and provider codes', () => {
+  expect(
+    sanitizeTraceAttributes({
+      'error.code': '10.12.0.7',
+      'error.source.code': 'internal.gateway.example',
+      'error.provider.code': '123456789012',
+      'error.provider.type': 'proxy.internal',
+      'gen_ai.request.model': '10.0.0.8:5000/team/llama@001',
+    }),
+  ).toEqual({});
+
+  expect(
+    sanitizeTraceAttributes({
+      'error.code': -32602,
+      'error.source.code': 123456789012,
+    }),
+  ).toEqual({
+    'error.code': -32602,
+  });
+
+  const log = projectDiagnosticLog(
+    createLogRecord('error', 'HTTP request failed.', 'HttpTransport', {}, [
+      {
+        code: 'internal.gateway.example',
+        modelId: '/maas/10.0.0.42/private-model',
+        providerId: 'openai',
+      },
+    ]),
+  );
+  expect(log?.facts).toEqual({ providerId: 'openai' });
 });

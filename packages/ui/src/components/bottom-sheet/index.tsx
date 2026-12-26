@@ -6,7 +6,6 @@ import {
   ModalBottomSheet,
   type ModalBottomSheetProps,
   type PositionChangeEventData,
-  programmatic,
 } from '@swmansion/react-native-bottom-sheet';
 import {
   createContext,
@@ -358,18 +357,22 @@ export function BottomSheet(props: BottomSheetProps) {
     if (active && childCount === 0) dismiss();
   }, [active, childCount, dismiss]);
 
-  useNavigationOverlay(open || isPresented, dismissible ? dismiss : undefined, open);
-
-  const handleHardwareBackPress = useEffectEvent(() => {
-    if (!active || childCount > 0) return false;
+  const handleCloseRequest = useCallback(() => {
+    if (!active || childCount > 0) return;
     if (onBack) {
       onBack();
     } else if (backAction) {
       backAction.onPress();
     } else {
-      requestClose();
+      dismiss();
     }
+  }, [active, backAction, childCount, dismiss, onBack]);
 
+  useNavigationOverlay(open || isPresented, dismissible ? dismiss : undefined, open);
+
+  const handleHardwareBackPress = useEffectEvent(() => {
+    if (!active || childCount > 0) return false;
+    handleCloseRequest();
     return true;
   });
 
@@ -622,12 +625,13 @@ export function BottomSheet(props: BottomSheetProps) {
   return (
     <BottomSheetNativeHost
       // UIKit menus need the presenting controller retained by the provider's view hierarchy.
-      nativeOverlay={false}
+      windowOverlay={false}
       // Single-height keyboard avoidance animates the content height itself.
       animateContentHeight={!followsKeyboardContentHeight}
       detents={followsKeyboardContentHeight ? [detents[CLOSED_INDEX], 'content'] : detents}
-      disableScrollableNegotiation={isResizable}
+      scrollCoordination={isResizable ? 'none' : undefined}
       index={index}
+      onCloseRequest={dismissible ? handleCloseRequest : undefined}
       onIndexChange={handleIndexChange}
       onPositionChange={isResizable && hasFooter ? handlePositionChange : undefined}
       onSettle={handleSettle}
@@ -818,7 +822,7 @@ function resolveSheetHeights(
     .sort((left, right) => left.height - right.height)
     .filter((item, index, heights) => index === 0 || item.height !== heights[index - 1]?.height);
   const cardHeight = cardHeights.at(-1)?.height ?? 0;
-  const closedDetent = dismissible ? 0 : programmatic(0);
+  const closedDetent: Detent = dismissible ? 0 : { value: 0, programmatic: true };
   const detents: Detent[] = [closedDetent, ...cardHeights.map((item) => item.height)];
   const openIndex = Math.max(OPEN_INDEX, cardHeights.findIndex((item) => item.size === size) + 1);
   const sizeByIndex = [undefined, ...cardHeights.map((item) => item.size)];

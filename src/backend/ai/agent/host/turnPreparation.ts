@@ -33,7 +33,7 @@ import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/builtInTools/names';
-import { FileEntryIdSchema } from '@/shared/data/types/file';
+import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,
@@ -58,6 +58,7 @@ import type {
   RuntimeMcpNamespace,
   RuntimeModel,
   RuntimeModelPreflight,
+  RuntimePromptSection,
   RuntimeTool,
   RuntimeWebTools,
 } from '../runtime';
@@ -68,6 +69,7 @@ import type {
 } from '../sessionStore/AgentSessionStore';
 import type { AgentRuntimeToolResolver } from '../tools';
 import type { AskUserQuestion } from '../tools/askUserQuestion';
+import { createReadFileContentReader } from '../tools/file/read';
 import {
   createSkillTools,
   createSkillManagementTools,
@@ -76,12 +78,14 @@ import {
 import type { SystemCapabilitySource } from '../tools/source';
 import {
   createLoadWorkflowTool,
+  getFileWorkflow,
   getOpenUIWorkflow,
   getPluginWorkflows,
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
   type PluginWorkflow,
 } from '../tools/workflow';
+import type { ApprovedOperationRead } from '../tools/workspaceFileAccess';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
 import type { CloudAutoPolicyPort } from './agentHostTypes';
 import type { AgentImageGenerationPlan, AgentImageGenerationPort } from './agentImageGeneration';
@@ -202,6 +206,10 @@ export type TurnPlan = {
   hasSubagentHistory?: boolean;
   imageGeneration?: AgentImageGenerationPlan;
   resources: TurnResourceLedger;
+  /** Request-local outside-library file grants preserved across approval refreshes. */
+  approvedOperationReads?: Map<FileEntryId, ApprovedOperationRead>;
+  /** Request-local `library_read_file` edit grants preserved across approval refreshes. */
+  approvedLibraryReads?: Set<string>;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
   /** True when rebuilding full history without a usable checkpoint after prior compaction/rejection. */
   contextTokensStale?: boolean;
@@ -212,7 +220,7 @@ export type TurnPlan = {
   webTools?: RuntimeWebTools;
   pluginGuides: readonly PluginGuideSnapshot[];
   /** Plugin guides loaded earlier in the Session whose connection is still in this turn. */
-  workflowInstructions: readonly { key: string; text: string }[];
+  workflowInstructions: readonly RuntimePromptSection[];
   /** The Skills usable in this turn, with their pinned revisions. */
   skills: TurnSkillPlan;
   /** Sources whose transient discovery failure removed tools from `tools`. */
@@ -306,6 +314,8 @@ export type TurnScope = {
   primedTools?: readonly string[];
   recovering?: boolean;
   liveSkills?: LiveTurnSkills;
+  approvedOperationReads?: Map<FileEntryId, ApprovedOperationRead>;
+  approvedLibraryReads?: Set<string>;
 };
 
 // A native continuation already contains the prefix. Only import it when rebuilding from Cherry.
@@ -986,6 +996,10 @@ export async function prepareResolvedTurn(
   );
   assertSkillRequestSupported(dependencies, parsed, policy.canUseStandardTools);
 
+  const readContent =
+    policy.canUseStandardTools && resources.availableFiles.size > 0
+      ? createReadFileContentReader(dependencies.files, documentParserMode)
+      : undefined;
   // Freeze system capabilities, configured MCP tools, and connected plugins so
   // mid-turn changes cannot alter the active catalog. The catalog closes over
   // this turn's resource ledger, never a global file surface. System capability
@@ -1001,6 +1015,13 @@ export async function prepareResolvedTurn(
   const failedMcpServerIds = new Set<string>();
   const toolDiscoveryWarnings: string[] = [];
   let receipts: ReturnType<typeof latestSkillActivations> = [];
+  const approvedOperationReads =
+    policy.canUseStandardTools && !scope.delegated && !scope.readOnlyTools
+      ? (scope.approvedOperationReads ?? new Map<FileEntryId, ApprovedOperationRead>())
+      : undefined;
+  const approvedLibraryReads = policy.canUseStandardTools
+    ? (scope.approvedLibraryReads ?? new Set<string>())
+    : undefined;
   if (policy.canUseStandardTools) {
     // Read prior Skill receipts only when this turn can use tools and Skills.
     if (dependencies.skills && policy.canUseSkills) {
@@ -1034,12 +1055,16 @@ export async function prepareResolvedTurn(
             workspaceFolderId: session.workspaceFolderId ?? null,
             agentId: agent.id,
             delegated: scope.delegated,
+            readOnlyTools: scope.readOnlyTools,
+            approvedOperationReads,
+            approvedLibraryReads,
             askUser: dependencies.askUser,
             model: agent.model,
             acceptsImages: modelPreflight.inputModalities.includes('image'),
             resources,
             dispatchedDesktopSessions,
             documentParserMode,
+            readContent,
             resolveUsageAttribution: usageAttribution.resolve,
           }),
           signal,
@@ -1239,7 +1264,9 @@ export async function prepareResolvedTurn(
     scope,
   );
   const workflows: PluginWorkflow[] = [
-    ...(policy.canUseStandardTools && !scope.delegated ? [getOpenUIWorkflow()] : []),
+    ...(policy.canUseStandardTools && !scope.delegated
+      ? [getOpenUIWorkflow(), getFileWorkflow()]
+      : []),
     ...getPluginWorkflows(pluginGuides),
   ];
   let workflowInstructions: TurnPlan['workflowInstructions'] = [];
@@ -1277,7 +1304,8 @@ export async function prepareResolvedTurn(
     !parsed.skillAction &&
     !skills.selected.length &&
     !skills.active?.size &&
-    !workflowInstructions.length &&
+    // A conditional guide follows tool discovery and must not make those tools eager.
+    workflowInstructions.every((section) => section.whenOffered) &&
     parsed.parts.every((part) => part.type === 'text')
   ) {
     tools = deferResourceTools(tools);
@@ -1314,6 +1342,7 @@ export async function prepareResolvedTurn(
     documentParserMode,
     agent.model,
     agent.mode,
+    readContent,
   );
 
   const { model: inferenceModel, autoRouting } = await resolveTurnInferenceAndAutoRouting({
@@ -1356,6 +1385,8 @@ export async function prepareResolvedTurn(
     ...(policy.canUseSubagents ? { subagents: true } : {}),
     ...(hasSubagentHistory ? { hasSubagentHistory: true } : {}),
     resources,
+    ...(approvedOperationReads ? { approvedOperationReads } : {}),
+    ...(approvedLibraryReads ? { approvedLibraryReads } : {}),
     runtimeContextCheckpoint,
     ...(contextTokensStale ? { contextTokensStale: true } : {}),
     runtimeContentAttachments,
@@ -1631,20 +1662,19 @@ function createImageTurnPlan(
     workflowInstructions: [],
     skills: EMPTY_TURN_SKILL_PLAN,
     toolDiscoveryWarnings: [],
-    userParts: basePlan.inputParts.map(
-      (part, index): AgentMessagePart =>
-        part.type === 'text'
-          ? { ...part, id: `input-${index}`, state: 'done' }
-          : {
-              ...part,
-              id: `input-${index}`,
-              purpose: 'input-attachment',
-              attachmentReport: {
-                mode: 'image',
-                sourceTruncated: false,
-                requestTruncated: false,
-              },
+    userParts: basePlan.inputParts.map((part, index): AgentMessagePart =>
+      part.type === 'text'
+        ? { ...part, id: `input-${index}`, state: 'done' }
+        : {
+            ...part,
+            id: `input-${index}`,
+            purpose: 'input-attachment',
+            attachmentReport: {
+              mode: 'image',
+              sourceTruncated: false,
+              requestTruncated: false,
             },
+          },
     ),
   };
 }

@@ -151,13 +151,21 @@ function createChatWithAgents(mountAgents = true): TabsState {
   return { ...state, key: 'navigator:0-0-0', index: 0, history: state.history?.slice(0, 1) };
 }
 
+function resolveDestination(
+  options: Parameters<typeof resolveNavigationDestination>[0],
+): NonNullable<ReturnType<typeof resolveNavigationDestination>> {
+  const action = resolveNavigationDestination(options);
+  if (!action) throw new Error('Expected navigation destination to resolve');
+  return action;
+}
+
 function pushModuleScreen(
   state: TabsState,
   tab: string,
   screen: string,
   params?: Record<string, string>,
 ): TabsState {
-  const action = resolveNavigationDestination({
+  const action = resolveDestination({
     action: { type: 'PUSH', payload: {} },
     navigationState: state,
     registry: createTabsRegistry(state),
@@ -245,7 +253,7 @@ describe('mainTabsRouterOverride', () => {
       state: { routes: [{ name: 'remote', params: remoteParams }] },
     };
     const tabsTarget = { name: '(tabs)', state: { routes: [chatTarget] } };
-    const action = resolveNavigationDestination({
+    const action = resolveDestination({
       action: { type: 'NAVIGATE', payload: { pop: true } },
       navigationState: shellState,
       registry,
@@ -277,7 +285,7 @@ describe('mainTabsRouterOverride', () => {
       { ...chatRoute, state: { ...chatStack, index: 0, routes: chatStack.routes.slice(1) } },
       moreRoute,
     ]);
-    const action = resolveNavigationDestination({
+    const action = resolveDestination({
       action: { type: 'NAVIGATE', payload: { pop: true } },
       navigationState: state,
       registry: createTabsRegistry(state),
@@ -299,7 +307,7 @@ describe('mainTabsRouterOverride', () => {
       { ...chatRoute, state: chatStack },
       { key: 'agents-key', name: 'agents', state: agentsStack },
     ]);
-    const action = resolveNavigationDestination({
+    const action = resolveDestination({
       action: { type: 'NAVIGATE', payload: {} },
       navigationState: state,
       registry: createTabsRegistry(state),
@@ -331,7 +339,7 @@ describe('mainTabsRouterOverride', () => {
       { ...chatRoute, state: chatStack },
       { key: 'agents-key', name: 'agents', state: agentsStack },
     ]);
-    const action = resolveNavigationDestination({
+    const action = resolveDestination({
       action: { type: 'NAVIGATE', payload: {} },
       navigationState: state,
       registry: createTabsRegistry(state),
@@ -358,7 +366,7 @@ describe('mainTabsRouterOverride', () => {
     const state = createSkillLibraryOverAgents();
     const chatStack = getModuleStack(state, '(chat)');
     const params = { agentId: 'agent-1', composerHandoff: 'handoff-1' };
-    const action = resolveNavigationDestination({
+    const action = resolveDestination({
       action: { type: 'REPLACE', payload: {} },
       navigationState: state,
       registry: createTabsRegistry(state),
@@ -497,7 +505,7 @@ describe('mainTabsRouterOverride', () => {
     const agentsStack = createColdAgentsStack();
     const agentsRoute = { key: 'agents:0-0-0-1', name: 'agents', state: agentsStack };
     const state = { ...createTabsState([chatRoute, agentsRoute]), key: 'navigator:0-0-0' };
-    const action = resolveNavigationDestination({
+    const action = resolveDestination({
       action: { type: 'PUSH', payload: {} },
       navigationState: state,
       registry: new Map(),
@@ -888,7 +896,7 @@ describe('mainTabsRouterOverride', () => {
         createRouteNode('plugins', [createRouteNode('index'), createRouteNode('[pluginId]')]),
         createRouteNode('skills', [createRouteNode('index'), createRouteNode('[skillId]')]),
       ]);
-      const resolved = resolveNavigationDestination({
+      const resolved = resolveDestination({
         action: { type: 'PUSH', payload: {} },
         navigationState: state,
         registry,
@@ -948,7 +956,7 @@ describe('mainTabsRouterOverride', () => {
       createRouteNode('(chat)', [createRouteNode('index')]),
       createRouteNode('plugins', [createRouteNode('index'), createRouteNode('ssh/[profileId]')]),
     ]);
-    const pushAction = resolveNavigationDestination({
+    const pushAction = resolveDestination({
       action: { type: 'PUSH', payload: {} },
       navigationState: state,
       registry,

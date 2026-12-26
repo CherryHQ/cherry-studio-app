@@ -9,10 +9,10 @@ import { useI18n } from '@/frontend/i18n';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
-import { AUTO_SYNC_COOLDOWN_MS, classifyAutoSyncPullError } from '../utils/providerDetailAutoSync';
+import { AUTO_SYNC_COOLDOWN_MS, getAutoSyncAccessFailure } from '../utils/providerDetailAutoSync';
 
 export type ProviderAutoSyncResult = {
-  authError: boolean;
+  accessFailure?: 'auth' | 'permission';
   staleModels: Model[];
   status: 'auth-error' | 'quiet-error' | 'synced';
 };
@@ -26,7 +26,7 @@ const NOOP = () => {};
  *    API-backed providers, cancelled cleanly on unmount by TanStack Query's AbortSignal.
  * 3. First-time post-configure sync: auto-adds initial models via `models.reconcile` and
  *    auto-enables the provider via `providers.enable`.
- * 4. Detects 401 authentication errors so the screen can spring-reopen the config panel.
+ * 4. Reopens configuration for authentication or permission errors.
  */
 export function useProviderAutoSync({
   autoEnable = false,
@@ -91,7 +91,7 @@ export function useProviderAutoSync({
           : await modelsModule.pull(providerId, signal);
         signal.throwIfAborted();
         const staleModels = result.status === 'changes' ? result.preview.missing : [];
-        const synced = { authError: false, staleModels, status: 'synced' } as const;
+        const synced = { staleModels, status: 'synced' } as const;
         if (needsInitialProvision) {
           queryClient.setQueryData(passiveQueryKey, synced);
         }
@@ -101,18 +101,11 @@ export function useProviderAutoSync({
         if (signal?.aborted) {
           throw error;
         }
-        const classification = classifyAutoSyncPullError(error);
-        if (classification === 'authentication') {
-          return {
-            authError: true,
-            staleModels: [],
-            status: 'auth-error',
-          };
-        }
+        const accessFailure = getAutoSyncAccessFailure(error);
         return {
-          authError: false,
+          accessFailure,
           staleModels: [],
-          status: 'quiet-error',
+          status: accessFailure ? 'auth-error' : 'quiet-error',
         };
       }
     },
@@ -193,10 +186,10 @@ export function useProviderAutoSync({
   );
 
   return {
-    authErrorKey:
-      pullQuery.data?.authError === true
-        ? `${connectionKey ?? ''}:${pullQuery.dataUpdatedAt}`
-        : null,
+    accessFailure: pullQuery.data?.accessFailure,
+    authErrorKey: pullQuery.data?.accessFailure
+      ? `${connectionKey ?? ''}:${pullQuery.dataUpdatedAt}`
+      : null,
     cleanupStaleModels,
     isCleaningStale,
     isSyncing: shouldRunPull && pullQuery.isFetching,

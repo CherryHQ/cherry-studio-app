@@ -398,6 +398,7 @@ describe('createAppBootstrapRuntime', () => {
         { id: 'painting', backup: 'tracked', dispose: 'none' },
         { id: 'voice', backup: 'none', dispose: 'beforeHost' },
         { id: 'appUpdate', backup: 'none', dispose: 'beforeHost' },
+        { id: 'notifications', backup: 'none', dispose: 'beforeHost' },
         { id: 'agentTemplates', backup: 'none', dispose: 'beforeHost' },
         { id: 'uuRemote', backup: 'none', dispose: 'beforeHost' },
         { id: 'diagnostics', backup: 'none', dispose: 'beforeHost' },

@@ -1,4 +1,4 @@
-import { diagnosticIdentifier } from './diagnosticIdentifier';
+import { diagnosticErrorCode, MAX_DIAGNOSTIC_NUMERIC_CODE } from './diagnosticIdentifier';
 
 // Only public protocol parameters may leave the device. Nested/custom keys can be user data.
 const REQUEST_PARAMETERS = new Set([
@@ -93,13 +93,15 @@ export function diagnosticMessageRoles(value: unknown): string | undefined {
 
 export function diagnosticProviderCode(value: unknown): string | undefined {
   if (typeof value === 'number') {
-    return Number.isSafeInteger(value) ? String(value) : undefined;
+    return Number.isSafeInteger(value) && Math.abs(value) <= MAX_DIAGNOSTIC_NUMERIC_CODE
+      ? String(value)
+      : undefined;
   }
   if (typeof value !== 'string' || !/^[\w.-]{1,80}$/.test(value)) return undefined;
-  if (/^-?[1-9]\d*$/.test(value)) {
-    return Number.isSafeInteger(Number(value)) ? value : undefined;
+  if (/^-?\d+$/.test(value)) {
+    return /^(?:0|-?[1-9]\d{0,7})$/.test(value) ? value : undefined;
   }
-  return diagnosticIdentifier(value);
+  return diagnosticErrorCode(value);
 }
 
 export function diagnosticRequestParameter(value: unknown): string | undefined {
@@ -180,7 +182,7 @@ function parseJsonRecord(value: unknown): Record<string, unknown> | undefined {
   if (!trimmed || trimmed.length > 16_384) return undefined;
   let json = trimmed;
   if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
-    const wrapped = /^(?:got status:\s*[\w .-]{1,64}\.|(?:400|422))\s+([[{][\s\S]*)$/i.exec(
+    const wrapped = /^(?:got status:\s*[\w .-]{1,64}\.|400|422|429:?)\s+([[{][\s\S]*)$/i.exec(
       trimmed,
     );
     if (!wrapped?.[1]) return undefined;
@@ -219,26 +221,68 @@ export function readProviderErrorMessage(
   return typeof responseBody === 'string' ? responseBody : undefined;
 }
 
+// SDKs may prefix a serialized error with a status. Keep that status even if the JSON was truncated.
+const JSON_STATUS_PREFIX =
+  /^(?:(?:[\w.-]+\s+){1,4}API error\s*\([1-5]\d{2}\)|(?:HTTP\s+)?[1-5]\d{2}):?\s*(?=[[{])/i;
+
+function rejectionField(value = '') {
+  const trimmed = value.trimStart();
+  const prefix = JSON_STATUS_PREFIX.exec(trimmed)?.[0] ?? '';
+  const { root, error } = providerErrorEnvelope(trimmed.slice(prefix.length));
+  if (root) {
+    const reason = [error?.message, root.error, root.detail, root.message].find(
+      (field) => typeof field === 'string',
+    );
+    return { root, text: [prefix.trim(), reason].filter(Boolean).join('\n') };
+  }
+  // Ignore serialized request echoes but keep plain [REDACTED] text.
+  const serialized = value.includes('{') || (value.includes('[') && value.includes('"'));
+  return { root, text: serialized ? prefix.trim() : value };
+}
+
+/** The failure message and response can each carry provider evidence. Never export rejection text as telemetry. */
+export function readProviderRejection(
+  message: string,
+  responseBody?: string,
+  providerError?: unknown,
+) {
+  const primary = rejectionField(message);
+  const body = rejectionField(responseBody);
+  const text = [...new Set([primary.text, body.text].filter(Boolean))].join('\n');
+  const provider = readProviderErrorDiagnostics(
+    body.root ?? body.text,
+    primary.root ?? primary.text,
+    providerError,
+  );
+  return { text, provider };
+}
+
 /** Both the saved failure and the live request expose the SDK's bounded provider response. */
 export function readProviderErrorDiagnostics(
   responseBody: unknown,
   message?: unknown,
+  providerError?: unknown,
 ): {
   providerCode?: string;
   providerType?: string;
   parameter?: string;
 } {
   const { root, nestedError, error } = providerErrorEnvelope(responseBody, message);
+  const supplemental = record(providerError);
   const providerCode =
+    diagnosticProviderCode(supplemental?.code) ??
     diagnosticProviderCode(error?.code) ??
     diagnosticProviderCode(error?.err_code) ??
     diagnosticProviderCode(root?.err_code);
-  const providerType = diagnosticProviderCode(
-    error?.type ??
-      (nestedError && typeof nestedError.status === 'string' ? nestedError.status : undefined),
-  );
+  const providerType =
+    diagnosticProviderCode(supplemental?.type) ??
+    diagnosticProviderCode(
+      error?.type ??
+        (nestedError && typeof nestedError.status === 'string' ? nestedError.status : undefined),
+    );
   // Report the public root of a path such as messages[3].content, never its arbitrary suffix.
   const parameter =
+    diagnosticRequestParameter(supplemental?.param) ??
     (typeof error?.param === 'string'
       ? diagnosticRequestParameter(error.param.match(/^\w+(?=\.|\[|$)/)?.[0])
       : undefined) ??

@@ -12,6 +12,7 @@ import type { EntitySearchService } from '../../services/entitySearch';
 import type { FileEntryService } from '../../services/fileEntry';
 import type { JobService } from '../../services/job';
 import type { McpServerMutations, McpServerService } from '../../services/mcpServer';
+import type { NotificationRecordService } from '../../services/notificationRecord';
 import type { PaintingService } from '../../services/painting';
 import type { PluginAuthorizationService } from '../../services/pluginAuthorization';
 import type { ProviderService } from '../../services/provider';
@@ -50,6 +51,7 @@ export type DataApiDependencies = {
   mcpServerMutations: McpServerMutations;
   mcpServers: McpServerService;
   models: import('../../services/model').ModelService;
+  notifications: NotificationRecordService;
   systemModelSupport: SystemModelSupportFilter;
   paintings: PaintingService;
   pluginCatalog: PluginCatalogReader;
@@ -67,6 +69,15 @@ type UnionToIntersection<T> = (T extends unknown ? (value: T) => void : never) e
 export function createLazyDataApiRoutes(dependencies: DataApiDependencies): DataApiLazyRouteSource {
   const routes = {
     lazyGroups: [
+      {
+        prefixes: ['notifications'],
+        load: () => {
+          const {
+            createNotificationHandlers,
+          }: typeof import('../handlers/notifications') = require('../handlers/notifications');
+          return createNotificationHandlers(dependencies.notifications);
+        },
+      },
       {
         prefixes: ['ssh-profiles'],
         load: () => {

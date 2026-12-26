@@ -945,12 +945,10 @@ it.each(['100', '101', undefined])(
       ),
     });
     const read = jest
-      .fn(
-        async (): Promise<ReadableStreamReadResult<Uint8Array>> => ({
-          done: true,
-          value: undefined,
-        }),
-      )
+      .fn(async (): Promise<ReadableStreamReadResult<Uint8Array>> => ({
+        done: true,
+        value: undefined,
+      }))
       .mockResolvedValueOnce(message('101'))
       .mockReturnValueOnce(deliverNext.promise);
     const snapshot = jest.fn((view: TeamChatView) => firstSnapshot.resolve(view));

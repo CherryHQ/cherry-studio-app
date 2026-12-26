@@ -19,6 +19,7 @@ type MarkdownTextProps = {
   fontSizeStep?: FontSizeStep;
   isStreaming?: boolean;
   markdown: string;
+  onLinkPress?: (url: string) => void;
   selectable?: boolean;
   selectionAction?: MarkdownSelectionAction;
 };
@@ -80,6 +81,7 @@ function ConfiguredMarkdownText({
   fontSizeStep,
   isStreaming = false,
   markdown,
+  onLinkPress = handleLinkPress,
   selectable = true,
   selectionAction,
 }: MarkdownTextProps & { config: MarkdownTextConfig }) {
@@ -94,7 +96,7 @@ function ConfiguredMarkdownText({
       fontSizeStep={normalizeFontSizeStep(fontSizeStep ?? config.fontSizeStep)}
       isStreaming={isStreaming}
       markdown={markdown}
-      onLinkPress={handleLinkPress}
+      onLinkPress={onLinkPress}
       blockRenderers={renderers}
       selectable={selectable}
       selectionAction={selectionAction}

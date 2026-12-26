@@ -1,24 +1,26 @@
 import type { NshPartBinding, NshTranscriptPart } from '@cherrystudio/ui/components';
+import { createLibrary, useStateField, useDataSources, useRenderNode } from '@openuidev/react-lang';
 import {
-  createLibrary,
-  useStateField,
-  useRendererQuery,
-  useDataSources,
-  useRenderNode,
-} from '@openuidev/react-lang';
-import { createContext, use, useId, useLayoutEffect, useMemo, type ReactNode } from 'react';
+  createContext,
+  use,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import {
-  cardLibraryDefinition,
   evaluateCard,
   formatMeasurement,
   measurementFormatter,
 } from '@/frontend/components/Message/interactive';
 import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
+import { cardLibraryDefinition } from '@/shared/utils/interactive';
 
-import { useCardButton } from './cardActions';
-import { toggleChoice, useCardNumber, useCardText } from './controls';
+import { CardActions, useCardButton, useCardQuery } from './cardActions';
+import { toggleChoice, useCardNumber, useCardText, useFormField } from './controls';
 import { displayKeys } from './presentation';
 import type { CardRenderer, CardRenderers } from './renderers';
 
@@ -71,15 +73,14 @@ function Part({
 }
 
 const root: CardRenderer<'Card'> = function Root({ props, renderNode }) {
-  const { t } = useI18n();
-  const query = useRendererQuery();
+  const { action } = useCardQuery();
   const items = props.children.map((child) => renderNode(child));
-  if (query.errors.length)
+  if (action)
     items.push(
       <Part
-        key="retry"
-        part={{ kind: 'button', label: t('common.retry'), disabled: query.isRetrying }}
-        press={query.retry}
+        key="query"
+        part={{ kind: 'button', label: action.label, disabled: action.loading }}
+        press={action.onPress}
       />,
     );
   return <Part part={{ kind: 'card', label: props.title }}>{items}</Part>;
@@ -143,6 +144,7 @@ const textField: CardRenderer<'TextField'> = function TextField({ props }) {
         label: props.label,
         value: control.value,
         maxLength: control.maxLength,
+        multiline: control.multiline,
         invalid: control.invalid,
       }}
       change={(next) => {
@@ -153,9 +155,55 @@ const textField: CardRenderer<'TextField'> = function TextField({ props }) {
   );
 };
 
+const dateRange: CardRenderer<'DateRange'> = function Dates({ props: { label, value } }) {
+  const { t } = useI18n();
+  const field = useFormField(label, value);
+  const rule = use(CardActions).fields.find((item) => item.label === label);
+  if (typeof field.value !== 'string') return null;
+  return (
+    <Part
+      part={{ kind: 'dateRange', label, value: field.value }}
+      change={(next) => {
+        if (typeof next === 'string' && rule?.accepts(next, 'draft')) field.setValue(next);
+      }}
+    >
+      {[
+        <Part
+          key="clear"
+          part={{ kind: 'button', label: t('common.clear') }}
+          press={() => field.setValue('')}
+        />,
+      ]}
+    </Part>
+  );
+};
+
+// Unmount hidden fields so the shared submission preview excludes their drafts.
+const disclosure: CardRenderer<'Disclosure' | 'Details'> = function Disclosure({
+  props,
+  renderNode,
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <Part
+      part={{
+        kind: 'disclosure',
+        label: props.title,
+        expanded,
+        detail: expanded && 'text' in props ? props.text : undefined,
+      }}
+      press={() => setExpanded(!expanded)}
+    >
+      {expanded && 'children' in props
+        ? props.children.map((child) => renderNode(child))
+        : undefined}
+    </Part>
+  );
+};
+
 const stepper: CardRenderer<'Stepper'> = function Stepper({ props: { label, value, min, max } }) {
   const { t } = useI18n();
-  const field = useStateField(label, value);
+  const field = useFormField(label, value);
   if (field.value === undefined) return null;
   return (
     <Part
@@ -177,7 +225,7 @@ const stepper: CardRenderer<'Stepper'> = function Stepper({ props: { label, valu
 };
 
 const toggle: CardRenderer<'Switch'> = function Toggle({ props: { label, value } }) {
-  const field = useStateField(label, value);
+  const field = useFormField(label, value);
   if (field.value === undefined) return null;
   return (
     <Part
@@ -194,7 +242,7 @@ function choice(
   multiple = false,
 ): CardRenderer<'Select' | 'CheckboxGroup'> {
   return function Choice({ props: { label, value, options } }) {
-    const field = useStateField(label, value);
+    const field = useFormField(label, value);
     if (field.value === undefined || !options.length) return null;
     const selected = Array.isArray(field.value) ? field.value : [field.value];
     return (
@@ -315,18 +363,12 @@ const nodes = {
   Grid: group('grid'),
   Row: group('row'),
   Pages: pages,
-  Disclosure: ({ props, renderNode }) => (
-    <Part part={{ kind: 'disclosure', label: props.title }}>
-      {props.children.map((child) => renderNode(child))}
-    </Part>
-  ),
+  Disclosure: disclosure,
   Heading: text('heading'),
   Text: text('text'),
   Caption: text('caption'),
   Badge: text('badge'),
-  Details: ({ props }) => (
-    <Part part={{ kind: 'disclosure', label: props.title, detail: props.text }} />
-  ),
+  Details: disclosure,
   Steps: ({ props }) => (
     <Part
       part={{ kind: 'text', label: props.items.map((v, i) => String(i + 1) + '. ' + v).join('\n') }}
@@ -351,6 +393,7 @@ const nodes = {
   Input: number('number'),
   Slider: number('slider'),
   TextField: textField,
+  DateRange: dateRange,
   Stepper: stepper,
   Switch: toggle,
   Tabs: choice('tabs'),

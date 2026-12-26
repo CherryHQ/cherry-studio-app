@@ -66,7 +66,10 @@ import { useClipboard } from '@/frontend/hooks/useClipboard';
 import { useI18n } from '@/frontend/i18n';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import type { CreationAnnotationSnapshot, Painting } from '@/shared/data/types/painting';
-import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import {
+  diagnosticIdentifier,
+  diagnosticModelIdentifier,
+} from '@/shared/utils/diagnosticIdentifier';
 import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 import {
   hydrateImageParamDraft,
@@ -964,7 +967,13 @@ function paintingFeedbackContext(node: PaintingBoardNode | undefined): FeedbackC
   return {
     feature: 'paintings',
     executionSource: 'local',
-    ...(job?.error ? feedbackFailureContext({ ...failure, code: job.error.code }) : {}),
+    ...(job?.error
+      ? feedbackFailureContext({
+          ...failure,
+          code: job.error.code,
+          message: job.error.message,
+        })
+      : {}),
     paintingId: diagnosticIdentifier(node?.painting?.id),
     jobId: diagnosticIdentifier(job?.id),
     occurredAt: job?.status === 'failed' ? feedbackTimestamp(job.finishedAt) : undefined,
@@ -972,8 +981,8 @@ function paintingFeedbackContext(node: PaintingBoardNode | undefined): FeedbackC
       diagnosticIdentifier(node?.painting?.providerId) ??
       diagnosticIdentifier(failure?.context?.providerId),
     modelId:
-      diagnosticIdentifier(failure?.context?.modelId) ??
-      diagnosticIdentifier(
+      diagnosticModelIdentifier(failure?.context?.modelId) ??
+      diagnosticModelIdentifier(
         modelId && isUniqueModelId(modelId) ? parseUniqueModelId(modelId).modelId : modelId,
       ),
   };

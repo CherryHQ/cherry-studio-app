@@ -80,116 +80,114 @@ export function createSshFileTools(
       ? profile.aiPermissions.read
       : profile.aiPermissions.writeAndExecute,
   );
-  return enabledDefinitions.map(
-    ({ name, operation, description, schema }): RuntimeTool => ({
-      ref: { source: 'builtin', capabilityId: name },
-      providerName: name,
-      displayName: `SSH · ${destination}`,
-      description,
-      inputSchema: toRuntimeInputSchema(schema),
-      inputPreview: {
-        nameField: 'target',
-        textField: operation === 'write' ? 'content' : 'path',
-      },
-      approval: 'auto',
-      deferred: true,
-      executionSettingsKey: target.selectionId,
-      autoApprovalEligible: false,
-      effect: operation === 'list' || operation === 'read' ? 'read' : 'write',
-      failureGroup: `ssh:${profile.id}`,
-      async execute({ input, signal }): Promise<RuntimeToolResult> {
-        const parsedInput = schema.safeParse(input);
-        if (!parsedInput.success)
-          return {
-            value: { state: 'not-started', error: 'invalid-input', target: destination },
-            artifacts: [],
-          };
-        const parsed = parsedInput.data;
-        try {
-          if (operation === 'download') {
-            const { entry } = await ssh.downloadForAgent(
-              sessionId,
-              target,
-              parsed.path,
-              access.folderId,
-              signal,
-            );
-            return {
-              value: {
-                state: 'completed',
-                target: destination,
-                path: parsed.path,
-                fileEntryId: entry.id,
-                filename: entry.filename,
-                size: entry.size,
-              },
-              artifacts: [
-                {
-                  ref: { kind: 'managed-file', fileEntryId: entry.id },
-                  mediaType: entry.mediaType,
-                  name: entry.filename,
-                  kind: 'created',
-                },
-              ],
-            };
-          }
-          let result;
-          if (operation === 'upload') {
-            const upload = uploadSchema.parse(input);
-            result = await ssh.uploadForAgent(
-              sessionId,
-              target,
-              {
-                path: upload.path,
-                fileEntryId: await access.resolveRead({ file_entry_id: upload.file_entry_id }),
-                overwrite: upload.overwrite,
-              },
-              signal,
-            );
-          } else if (operation === 'write') {
-            const write = writeSchema.parse(input);
-            result = await ssh.filesForAgent(
-              sessionId,
-              target,
-              {
-                operation: 'write',
-                path: write.path,
-                content: write.content,
-                overwrite: write.overwrite,
-              },
-              signal,
-            );
-          } else {
-            result = await ssh.filesForAgent(
-              sessionId,
-              target,
-              { operation, path: parsed.path },
-              signal,
-            );
-          }
-          const { diagnostics: _diagnostics, ...output } = result;
+  return enabledDefinitions.map(({ name, operation, description, schema }): RuntimeTool => ({
+    ref: { source: 'builtin', capabilityId: name },
+    providerName: name,
+    displayName: `SSH · ${destination}`,
+    description,
+    inputSchema: toRuntimeInputSchema(schema),
+    inputPreview: {
+      nameField: 'target',
+      textField: operation === 'write' ? 'content' : 'path',
+    },
+    approval: 'auto',
+    deferred: true,
+    executionSettingsKey: target.selectionId,
+    autoApprovalEligible: false,
+    effect: operation === 'list' || operation === 'read' ? 'read' : 'write',
+    failureGroup: `ssh:${profile.id}`,
+    async execute({ input, signal }): Promise<RuntimeToolResult> {
+      const parsedInput = schema.safeParse(input);
+      if (!parsedInput.success)
+        return {
+          value: { state: 'not-started', error: 'invalid-input', target: destination },
+          artifacts: [],
+        };
+      const parsed = parsedInput.data;
+      try {
+        if (operation === 'download') {
+          const { entry } = await ssh.downloadForAgent(
+            sessionId,
+            target,
+            parsed.path,
+            access.folderId,
+            signal,
+          );
           return {
             value: {
-              ...output,
-              target: destination,
-              content: previewSshOutput(result.content),
-              truncated: result.truncated || result.content.length > 16000,
-            },
-            artifacts: [],
-          };
-        } catch (error) {
-          if (!(error instanceof SshError)) throw error;
-          return {
-            value: {
-              state: error instanceof SshDownloadError ? error.state : 'not-started',
-              error: error.code,
+              state: 'completed',
               target: destination,
               path: parsed.path,
+              fileEntryId: entry.id,
+              filename: entry.filename,
+              size: entry.size,
             },
-            artifacts: [],
+            artifacts: [
+              {
+                ref: { kind: 'managed-file', fileEntryId: entry.id },
+                mediaType: entry.mediaType,
+                name: entry.filename,
+                kind: 'created',
+              },
+            ],
           };
         }
-      },
-    }),
-  );
+        let result;
+        if (operation === 'upload') {
+          const upload = uploadSchema.parse(input);
+          result = await ssh.uploadForAgent(
+            sessionId,
+            target,
+            {
+              path: upload.path,
+              fileEntryId: await access.resolveRead({ file_entry_id: upload.file_entry_id }),
+              overwrite: upload.overwrite,
+            },
+            signal,
+          );
+        } else if (operation === 'write') {
+          const write = writeSchema.parse(input);
+          result = await ssh.filesForAgent(
+            sessionId,
+            target,
+            {
+              operation: 'write',
+              path: write.path,
+              content: write.content,
+              overwrite: write.overwrite,
+            },
+            signal,
+          );
+        } else {
+          result = await ssh.filesForAgent(
+            sessionId,
+            target,
+            { operation, path: parsed.path },
+            signal,
+          );
+        }
+        const { diagnostics: _diagnostics, ...output } = result;
+        return {
+          value: {
+            ...output,
+            target: destination,
+            content: previewSshOutput(result.content),
+            truncated: result.truncated || result.content.length > 16000,
+          },
+          artifacts: [],
+        };
+      } catch (error) {
+        if (!(error instanceof SshError)) throw error;
+        return {
+          value: {
+            state: error instanceof SshDownloadError ? error.state : 'not-started',
+            error: error.code,
+            target: destination,
+            path: parsed.path,
+          },
+          artifacts: [],
+        };
+      }
+    },
+  }));
 }

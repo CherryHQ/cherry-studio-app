@@ -2,9 +2,9 @@ import { act, create } from 'react-test-renderer';
 
 import { useWebSearchProviderCheck } from '../useWebSearchProviderCheck';
 
-const mockCheckProvider = jest.fn(
-  async (): Promise<{ error?: string; valid: boolean }> => ({ valid: true }),
-);
+const mockCheckProvider = jest.fn(async (): Promise<{ error?: string; valid: boolean }> => ({
+  valid: true,
+}));
 const mockAlertShow = jest.fn();
 const mockToastShow = jest.fn();
 

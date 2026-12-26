@@ -12,6 +12,43 @@ const created = z.strictObject({
   mediaType: z.string(),
   size: z.number(),
 });
+export const workbookVerificationSchema = z.strictObject({
+  status: z.enum(['passed', 'issues_found']),
+  package: z.strictObject({
+    errors: z.number(),
+    warnings: z.number(),
+  }),
+  formula_values: z.literal('saved-cache-only'),
+  sheets: z.array(
+    z.strictObject({
+      sheet: z.string(),
+      range: z.string(),
+      cells: z.number(),
+      formulas: z.number(),
+      cached_formulas: z.number(),
+      uncached_formulas: z.number(),
+      error_cells: z.number(),
+    }),
+  ),
+  findings_total: z.number(),
+  verified_formulas: z.array(
+    z.strictObject({
+      sheet: z.string(),
+      cell: z.string(),
+      formula: z.string().nullable(),
+      saved_value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+      expected_value: z.number(),
+      cached: z.boolean(),
+      matched: z.boolean(),
+    }),
+  ),
+  formulas_truncated: z.boolean().optional(),
+});
+export type WorkbookVerificationReceipt = z.infer<typeof workbookVerificationSchema>;
+const createdWorkbook = created.extend({
+  sha256: z.string().optional(),
+  verification: workbookVerificationSchema.optional(),
+});
 const edited = created.extend({
   source_file_entry_id: z.string(),
   source_sha256: z.string(),
@@ -255,6 +292,9 @@ const content = z.union([
 
 // These schemas describe value; the Runtime owns the { value, artifacts } envelope.
 const creationSchema = z.toJSONSchema(z.union([created, error])) as RuntimeJsonValue;
+const workbookCreationSchema = z.toJSONSchema(
+  z.union([createdWorkbook, error]),
+) as RuntimeJsonValue;
 const editSchema = z.toJSONSchema(z.union([edited, error])) as RuntimeJsonValue;
 const scriptSchema = z.toJSONSchema(
   z.union([
@@ -265,7 +305,7 @@ const scriptSchema = z.toJSONSchema(
 ) as RuntimeJsonValue;
 export const officeToolOutputSchemas = {
   create_document: creationSchema,
-  create_workbook: creationSchema,
+  create_workbook: workbookCreationSchema,
   create_presentation: creationSchema,
   inspect_office_file: z.toJSONSchema(inspect) as RuntimeJsonValue,
   read_office_content: z.toJSONSchema(content) as RuntimeJsonValue,

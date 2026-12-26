@@ -250,6 +250,36 @@ describe('AiService.listModels', () => {
       registryModels.slice(1).map((entry) => entry.id),
     );
   });
+
+  it('blocks remote model listing when EXPO_PUBLIC_DEV_MOCK_STRICT=1', async () => {
+    const previousProvider = process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER;
+    const previousStrict = process.env.EXPO_PUBLIC_DEV_MOCK_STRICT;
+    process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER = '1';
+    process.env.EXPO_PUBLIC_DEV_MOCK_STRICT = '1';
+    try {
+      const provider = createProvider({ id: 'openai', presetProviderId: 'openai' });
+      const fetchSpy = jest.spyOn(globalThis, 'fetch');
+
+      await expect(
+        new AiService(createServices({ provider })).listModels({
+          providerId: provider.id,
+          throwOnError: true,
+        }),
+      ).rejects.toThrow(/Offline strict dev-mock mode blocks remote model listing/);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      if (previousProvider === undefined) {
+        delete process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER;
+      } else {
+        process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER = previousProvider;
+      }
+      if (previousStrict === undefined) {
+        delete process.env.EXPO_PUBLIC_DEV_MOCK_STRICT;
+      } else {
+        process.env.EXPO_PUBLIC_DEV_MOCK_STRICT = previousStrict;
+      }
+    }
+  });
 });
 
 describe('AiService.generateImage', () => {
@@ -317,6 +347,41 @@ describe('AiService.generateImage', () => {
       expect(params.providerOptions?.openai).toEqual({ background: 'opaque', quality: 'high' });
     },
   );
+
+  it('blocks remote image generation when EXPO_PUBLIC_DEV_MOCK_STRICT=1', async () => {
+    const previousProvider = process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER;
+    const previousStrict = process.env.EXPO_PUBLIC_DEV_MOCK_STRICT;
+    process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER = '1';
+    process.env.EXPO_PUBLIC_DEV_MOCK_STRICT = '1';
+    try {
+      const provider = createProvider({ id: 'openai', presetProviderId: 'openai' });
+      const model = createModel('gpt-image-1', {
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        providerId: provider.id,
+      });
+
+      await expect(
+        new AiService(createServices({ model, provider })).generateImage({
+          mode: 'generate',
+          paramValues: {},
+          prompt: 'Draw a cat.',
+          uniqueModelId: model.id,
+        }),
+      ).rejects.toThrow(/Offline strict dev-mock mode blocks real provider image generation/);
+      expect(aiCoreGenerateImage).not.toHaveBeenCalled();
+    } finally {
+      if (previousProvider === undefined) {
+        delete process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER;
+      } else {
+        process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER = previousProvider;
+      }
+      if (previousStrict === undefined) {
+        delete process.env.EXPO_PUBLIC_DEV_MOCK_STRICT;
+      } else {
+        process.env.EXPO_PUBLIC_DEV_MOCK_STRICT = previousStrict;
+      }
+    }
+  });
 });
 
 function createServices({

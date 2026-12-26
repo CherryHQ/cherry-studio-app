@@ -1,267 +1,46 @@
-import * as z from 'zod';
-
 import { projectDiagnosticContext } from '@/backend/utils/diagnosticContext';
 import {
-  readAttachmentIssueCode,
-  readModelLimitSource,
-  readOutputBudgetSource,
-  readPiCompactionDecision,
-  readProviderAccountErrorDetail,
-  readProviderAccountErrorReason,
-  readTraceByteCount,
+  sanitizeTraceAttributeValue,
+  TRACE_FIELDS,
   traceErrorAttributes,
 } from '@/backend/utils/diagnosticTrace';
-import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import type { DiagnosticEventContext } from '@/shared/data/types/diagnostics';
 import { TraceSpanRecordSchema } from '@/shared/data/types/trace';
-import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
-import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
-import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
 import {
-  diagnosticGatewayRequestId,
-  diagnosticMessageRoles,
-  diagnosticProviderCode,
-  diagnosticRequestParameter,
-  diagnosticResponsesRequestOption,
-  RESPONSES_REQUEST_OPTION_ATTRIBUTES,
-} from '@/shared/utils/providerDiagnostics';
+  diagnosticErrorCode,
+  diagnosticIdentifier,
+  diagnosticModelIdentifier,
+} from '@/shared/utils/diagnosticIdentifier';
 
-const LOG_MESSAGES = new Set([
-  'Startup stage',
-  'Office stage',
-  'Service promoted to startup gate',
-  'Initial content did not report readiness before the startup timeout',
-  'Skill storage reconciliation failed',
-  'Uncaught JavaScript exception',
-  'Unhandled promise rejection',
-  'Promise rejection handled',
-  'HTTP request failed.',
-  'HTTP transport failed unexpectedly.',
-  'Provider account HTTP request failed',
-  'Failed to save image to Photos',
-  'Alipay checkout failed',
-  'WeChat Pay checkout failed',
-  'APK update transfer failed',
-  'APK installation package validation failed',
-  'DeepSeek import failed',
-  'DeepSeek import skipped archive entries',
-  'DeepSeek import completed with skips',
-  'Conversation import',
-  'MCP tools() failed, reconnecting once',
-  'Trace storage operation failed',
-  'Device tool failed',
-  'Agent operation failed',
-  'Agent storage busy',
-  'Pi working copy retirement refused',
-  'Agent cancellation requested',
-  'Agent listener failed',
-  'Agent status listener failed',
-  'Agent projection failed',
-  'Agent result remains in Pi until Cherry settlement can be retried',
-  'Agent reservation recovered as interrupted',
-  'Agent context checkpoint skipped',
-  'Agent context checkpoint rejected; replaying full history',
-  'Pi durable extension failed',
-  'Pi durable runtime reported a failure',
-  'Pi durable usage delivery failed',
-  'Pi durable task failed',
-  'Pi durable task blocked',
-  'Pi durable generation retry scheduled',
-  'Pi durable tool execution interrupted',
-  'Pi durable context compaction',
-]);
-const LOG_STRING_FIELDS = new Set([
-  'code',
-  'reasonCode',
-  'blockedReasons',
-  'operation',
-  'capabilityId',
-  'modelId',
-  'providerId',
-  'sessionId',
-  'turnId',
-  'assistantMessageId',
-  'serverId',
-  'requestId',
-  'toolCallId',
-  'taskKind',
-  'extension',
-  'callback',
-  'serviceName',
-  'requiredBy',
-  'phase',
-  'fromPhase',
-  'toPhase',
-  'outcome',
-]);
-const LOG_NUMBER_FIELDS = new Set([
-  'status',
-  'statusCode',
-  'skippedEntries',
-  'importedConversations',
-  'skippedConversations',
-  'candidateConversations',
-  'extractedConversations',
-  'missingAttachments',
-  'durationMs',
-  'totalTokens',
-  'byteLength',
-  'messageCount',
-  'writeFailures',
-  'droppedRecords',
-  'taskId',
-  'entryId',
-  'slot',
-  'retryAttempt',
-  'startupStartedAt',
-  'jsEntryStartMs',
-  'elapsedMs',
-  'rnStartupStartMs',
-  'rnRuntimeStartMs',
-  'rnBundleEntryStartMs',
-  'recoveryFailures',
-  'admissions',
-  'pendingWrites',
-  'activeLive',
-  'boundLanes',
-  'unboundConversations',
-  'unfinishedTasks',
-  'blockedTasks',
-  'sleepingTasks',
-  'queuedInputs',
-  'queuedWrites',
-  'placedInputs',
-]);
-const LOG_BOOLEAN_FIELDS = new Set(['retryable', 'isFatal', 'blocking', 'accepting']);
-const TRACE_NUMBER_FIELDS = new Set([
-  'gen_ai.model.context_window',
-  'gen_ai.model.max_input_tokens',
-  'gen_ai.model.max_output_tokens',
-  'gen_ai.request.output_budget_tokens',
-  'gen_ai.request.estimated_input_tokens',
-  'gen_ai.request.message_count',
-  'gen_ai.request.tool_count',
-  'gen_ai.request.max_tokens',
-  'agent.recovery.unbound_conversation_count',
-  'agent.recovery.task_count',
-  'agent.recovery.blocked_task_count',
-  'agent.recovery.sleeping_task_count',
-  'agent.recovery.queued_input_count',
-  'agent.recovery.queued_write_count',
-  'agent.recovery.placed_input_count',
-]);
-const UsageRequestIdSchema = z.uuidv4();
-const TRACE_FIELDS = new Set([
-  ...TRACE_NUMBER_FIELDS,
-  ...RESPONSES_REQUEST_OPTION_ATTRIBUTES,
-  'error.type',
-  'error.code',
-  'error.source.code',
-  'error.provider.code',
-  'error.provider.type',
-  'error.provider.param',
-  'error.schema.issue',
-  'cherry.gateway.request_id',
-  'cherry.usage.request_id',
-  'error.product_reason',
-  'error.origin',
-  'error.retryable',
-  'error.retry_scope',
-  'error.category',
-  'error.stage',
-  'http.status_code',
-  'plugin.error.reason',
-  'plugin.error.code',
-  'provider_account.error.reason',
-  'provider_account.error.detail',
-  'attachment.issue.code',
-  'plugin.id',
-  'plugin.auth.method',
-  'plugin.stage',
-  'plugin.state',
-  'gen_ai.model.context_window_source',
-  'gen_ai.model.max_output_tokens_source',
-  'gen_ai.request.model',
-  'gen_ai.request.model_omitted',
-  'gen_ai.request.message_roles',
-  'gen_ai.request.estimate_source',
-  'gen_ai.request.output_budget_source',
-  'gen_ai.request.output_context_clamped',
-  'gen_ai.request.max_tokens_field',
-  'gen_ai.request.payload_bytes',
-  'gen_ai.provider.id',
-  'gen_ai.provider.api',
-  'gen_ai.response.finish_reason',
-  'gen_ai.response.raw_finish_reason',
-  'pi.compaction.decision',
-  'pi.compaction.keep_recent_bytes',
-  'mcp.server.id',
-  'mcp.connection.generation',
-  'mcp.connection.temporary',
-  'mcp.tools_count',
-  'tool.name',
-  'tool.call.id',
-  'tool.result.status',
-  'trace.dropped_spans',
-  'trace.attributes_truncated',
-  'runtime.name',
-  'agent.turn.status',
-  'agent.queue.length',
-  'agent.recovery.session_count',
-  'agent.recovery.unfinished_count',
-  'agent.recovery.blocked_reasons',
-]);
+import {
+  ACTIVE_LOG_MESSAGES,
+  LEGACY_LOG_MESSAGES,
+  LEGACY_LOG_NUMBER_FIELDS,
+  LOG_BOOLEAN_FIELDS,
+  LOG_NUMBER_FIELDS,
+  LOG_STRING_FIELDS,
+} from './diagnosticLogSchema';
 
-function metadataValue(key: string, value: unknown): string | number | boolean | undefined {
-  if (key === 'error.schema.issue') return sanitizeDiagnosticSchemaIssue(value);
-  if (key === 'error.provider.code' || key === 'error.provider.type')
-    return diagnosticProviderCode(value);
-  if (key === 'error.provider.param') return diagnosticRequestParameter(value);
-  if (RESPONSES_REQUEST_OPTION_ATTRIBUTES.has(key))
-    return diagnosticResponsesRequestOption(key, value);
-  if (key === 'cherry.usage.request_id') return UsageRequestIdSchema.safeParse(value).data;
-  if (key === 'cherry.gateway.request_id') return diagnosticGatewayRequestId(value);
-  if (key === 'gen_ai.request.message_roles') return diagnosticMessageRoles(value);
-  if (key === 'gen_ai.request.model_omitted') return value === true ? true : undefined;
-  if (key === 'gen_ai.response.raw_finish_reason') return readKnownAiFinishReason(value);
-  if (key === 'pi.compaction.decision') return readPiCompactionDecision(value);
-  if (key === 'provider_account.error.reason') return readProviderAccountErrorReason(value);
-  if (key === 'provider_account.error.detail') return readProviderAccountErrorDetail(value);
-  if (key === 'attachment.issue.code') return readAttachmentIssueCode(value);
-  if (key === 'gen_ai.request.payload_bytes' || key === 'pi.compaction.keep_recent_bytes')
-    return readTraceByteCount(value);
-  if (TRACE_NUMBER_FIELDS.has(key))
-    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
-  if (key === 'error.product_reason') {
-    const reason = AiFailureReasonSchema.safeParse(value);
-    return reason.success ? reason.data : undefined;
+function projectLogFactValue(
+  key: string,
+  value: unknown,
+  allowLegacyFields: boolean,
+): string | number | boolean | undefined {
+  if (LOG_STRING_FIELDS.has(key)) {
+    if (key === 'modelId') return diagnosticModelIdentifier(value);
+    if (key === 'code') return diagnosticErrorCode(value);
+    return diagnosticIdentifier(value);
   }
-  if (key === 'error.retry_scope')
-    return value === 'automatic' || value === 'user' ? value : undefined;
-  if (key === 'gen_ai.request.estimate_source')
-    return value === 'pi_estimate' || value === 'pi_usage_and_estimate' ? value : undefined;
-  if (
-    key === 'gen_ai.model.context_window_source' ||
-    key === 'gen_ai.model.max_output_tokens_source'
-  )
-    return readModelLimitSource(value);
-  if (key === 'gen_ai.request.output_budget_source') return readOutputBudgetSource(value);
-  if (key === 'gen_ai.request.output_context_clamped')
+  if (LOG_NUMBER_FIELDS.has(key) || (allowLegacyFields && LEGACY_LOG_NUMBER_FIELDS.has(key))) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  }
+  if (LOG_BOOLEAN_FIELDS.has(key)) {
     return typeof value === 'boolean' ? value : undefined;
-  if (key === 'gen_ai.request.max_tokens_field')
-    return typeof value === 'string' &&
-      [
-        'max_tokens',
-        'max_completion_tokens',
-        'max_output_tokens',
-        'config.maxOutputTokens',
-        'omitted',
-      ].includes(value)
-      ? value
-      : undefined;
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
-  return diagnosticIdentifier(value);
+  }
+  if (TRACE_FIELDS.has(key)) {
+    return sanitizeTraceAttributeValue(key, value);
+  }
+  return undefined;
 }
 
 function projectRepetition(value: unknown, timestamp: string) {
@@ -298,7 +77,12 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
     (record.module === 'ConversationImport' && record.message === 'Conversation import') ||
     (record.module === 'Office' && record.message === 'Office stage') ||
     (record.module === 'PiDurableObserver' && record.message === 'Pi durable context compaction') ||
-    (record.module === 'DurableAgentHost' && record.message === 'Agent cancellation requested');
+    (record.module === 'DurableAgentHost' && record.message === 'Agent cancellation requested') ||
+    (record.module === 'IosBackgroundExecution' &&
+      (record.message === 'Continued processing expired' ||
+        record.message === 'Continued processing state changed' ||
+        record.message === 'Continued processing retired')) ||
+    (record.module === 'LiveActivityPresenter' && record.message === 'Live Activity lifecycle');
   if (
     record.level !== 'warn' &&
     record.level !== 'error' &&
@@ -307,6 +91,7 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
     return undefined;
   if (typeof record.timestamp !== 'string' || !Number.isFinite(Date.parse(record.timestamp)))
     return undefined;
+  const isPersistedMetadata = record.capture === 'metadata';
   const facts: Record<string, string | number | boolean> = {};
   const context = record.context && typeof record.context === 'object' ? record.context : {};
   for (const [key, value] of Object.entries(
@@ -314,63 +99,53 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
       {},
       context,
       ...(Array.isArray(record.data)
-        ? record.data.filter((value) => value && typeof value === 'object')
+        ? record.data.filter((item) => item && typeof item === 'object')
         : []),
       record,
     ),
   )) {
-    if (LOG_STRING_FIELDS.has(key)) {
-      const identifier = diagnosticIdentifier(value);
-      if (identifier) facts[key] = identifier;
-    } else if (LOG_NUMBER_FIELDS.has(key) && typeof value === 'number' && Number.isFinite(value)) {
-      facts[key] = value;
-    } else if (LOG_BOOLEAN_FIELDS.has(key) && typeof value === 'boolean') {
-      facts[key] = value;
-    }
+    const safe = projectLogFactValue(key, value, isPersistedMetadata);
+    if (safe !== undefined) facts[key] = safe;
   }
   // Re-project persisted facts too, so export never copies arbitrary JSON through this boundary.
-  const errorFacts =
-    record.capture === 'metadata' ? record.facts : traceErrorAttributes(record.error ?? record);
+  const errorFacts = isPersistedMetadata
+    ? record.facts
+    : traceErrorAttributes(record.error ?? record);
   if (errorFacts && typeof errorFacts === 'object') {
     for (const [key, value] of Object.entries(errorFacts)) {
-      if (
-        !TRACE_FIELDS.has(key) &&
-        !LOG_STRING_FIELDS.has(key) &&
-        !LOG_NUMBER_FIELDS.has(key) &&
-        !LOG_BOOLEAN_FIELDS.has(key)
-      )
-        continue;
-      const safe = metadataValue(key, value);
+      const safe = projectLogFactValue(key, value, isPersistedMetadata);
       if (safe !== undefined) facts[key] = safe;
     }
   }
+  const allowedMessage =
+    typeof record.message === 'string' &&
+    (ACTIVE_LOG_MESSAGES.has(record.message) ||
+      (isPersistedMetadata && LEGACY_LOG_MESSAGES.has(record.message)));
   return {
     schemaVersion: 1,
     capture: 'metadata' as const,
     timestamp: new Date(record.timestamp).toISOString(),
     level: record.level,
     module: diagnosticIdentifier(record.module) ?? 'unknown',
-    message:
-      typeof record.message === 'string' && LOG_MESSAGES.has(record.message)
-        ? record.message
-        : record.level === 'error'
-          ? 'Application error'
-          : 'Application warning',
+    message: allowedMessage
+      ? (record.message as string)
+      : record.level === 'error'
+        ? 'Application error'
+        : 'Application warning',
     facts,
     environment: projectDiagnosticContext(record.environment),
-    repetition:
-      record.capture === 'metadata'
-        ? projectRepetition(record.repetition, record.timestamp)
-        : undefined,
+    repetition: isPersistedMetadata
+      ? projectRepetition(record.repetition, record.timestamp)
+      : undefined,
   };
 }
 
 /** Compare revalidated log context only. Unattributed events have no profile, even on local. */
 export function matchesDiagnosticLogProfile(
   environment: DiagnosticEventContext | undefined,
-  profileId: string,
+  profileId: string | undefined,
 ): boolean {
-  return environment?.profileId === profileId;
+  return profileId !== undefined && environment?.profileId === profileId;
 }
 
 /** Only the documented request metadata crosses the archive boundary. */
@@ -386,8 +161,7 @@ export function projectDiagnosticTrace(value: unknown) {
     return undefined;
   const attributes: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(record.attributes)) {
-    if (!TRACE_FIELDS.has(key)) continue;
-    const safe = metadataValue(key, value);
+    const safe = sanitizeTraceAttributeValue(key, value);
     if (safe !== undefined) attributes[key] = safe;
   }
   return {

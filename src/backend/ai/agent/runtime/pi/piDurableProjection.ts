@@ -9,6 +9,7 @@ import { CODEMODE_TOOL_NAME } from '@earendil-works/pi-durable/codemode';
 import { TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import { z } from 'zod';
 
+import { ProviderErrorFactsSchema } from '@/shared/contracts/aiFailure';
 import { McpAppReferenceSchema } from '@/shared/contracts/mcpApp';
 import { McpModelContentSchema, McpResultSourceSchema } from '@/shared/contracts/mcpContent';
 import { deepEqual } from '@/shared/utils/deepEqual';
@@ -181,6 +182,7 @@ const ErrorSchema = z.object({
       modelId: z.string().optional(),
       finishReason: z.string().optional(),
       responseBody: z.string().optional(),
+      providerError: ProviderErrorFactsSchema.optional(),
     })
     .optional(),
 });
@@ -216,10 +218,6 @@ const MetaDetailsSchema = z.object({
   output: OutputSchema,
 });
 
-export function piToolBlueprint(tool: RuntimeTool): z.infer<typeof PiToolBlueprintSchema> {
-  return PiToolBlueprintSchema.parse(tool);
-}
-
 export function piSubmissionMetadata(
   input: RuntimeDurableSubmission,
   tools: readonly RuntimeTool[],
@@ -229,7 +227,7 @@ export function piSubmissionMetadata(
       ...input,
       kind: 'cherry.input',
       version: 1,
-      tools: tools.map(piToolBlueprint),
+      tools,
     }),
   );
 }

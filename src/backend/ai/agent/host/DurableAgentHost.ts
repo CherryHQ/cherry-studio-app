@@ -62,6 +62,7 @@ import {
   type AgentTurnView,
 } from '@/shared/contracts/agent';
 import { BackupError } from '@/shared/contracts/backup';
+import { reportAppFailure } from '@/shared/core/logger/appFailureReporting';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { isHealthToolRef } from '@/shared/data/builtInTools/catalog';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
@@ -110,6 +111,7 @@ import type {
 } from '../sessionStore/AgentSessionStore';
 import { settleInterruptedAssistantParts } from '../sessionStore/messageSettlement';
 import { resolveWriteFilePath, WRITE_FILE_TOOL_NAME } from '../tools/file/write';
+import type { ApprovedOperationRead } from '../tools/workspaceFileAccess';
 import type { MobileAgentHostNaming, MobileAgentHostPorts } from './agentHostTypes';
 import { createImageRequestTool } from './agentImageGeneration';
 import {
@@ -291,6 +293,8 @@ export class DurableAgentHost implements AgentProtocol {
     {
       files?: Set<FileEntryId>;
       skills?: TurnPlan['skills']['live'];
+      libraryReads?: Set<string>;
+      operationReads?: Map<FileEntryId, ApprovedOperationRead>;
     }
   >();
   /** Branch alternatives by {@link siblingKey}, refreshed when a sibling set changes. */
@@ -877,7 +881,7 @@ export class DurableAgentHost implements AgentProtocol {
           !this.controller.signal.aborted &&
           isStorageOutOfMemoryError(error)
         )
-          this.storageOutOfMemory = true;
+          this.markStorageOutOfMemory(error);
         throw error;
       }
     };
@@ -1115,6 +1119,9 @@ export class DurableAgentHost implements AgentProtocol {
     } catch (cause) {
       const error = cause instanceof Error ? cause : new Error(String(cause));
       logger.error('Agent operation failed', error, { operation: 'ai.storage_recovery' });
+      if (!this.storageOutOfMemory) {
+        reportAppFailure(error, { module: 'DurableAgentHost', operation: 'ai.storage_recovery' });
+      }
     }
     if (operation && this.autoReopen === operation) this.autoReopen = undefined;
     if (operation?.kind === 'storage-failed') return;
@@ -1322,16 +1329,27 @@ export class DurableAgentHost implements AgentProtocol {
     }));
   }
 
+  private markStorageOutOfMemory(error: unknown) {
+    if (this.storageOutOfMemory) return;
+    this.storageOutOfMemory = true;
+    reportAppFailure(error instanceof Error ? error : new Error(String(error)), {
+      module: 'DurableAgentHost',
+      operation: 'ai.storage_oom',
+    });
+  }
+
   private async recoverStorageFailure(error: { code: string; message: string }, cause?: unknown) {
     if (this.controller.signal.aborted || this.storageOutOfMemory) return;
-    this.storageOutOfMemory = isStorageOutOfMemoryError(cause) || isStorageOutOfMemoryError(error);
+    const failure = new Error(error.message, { cause });
+    if (isStorageOutOfMemoryError(cause) || isStorageOutOfMemoryError(error)) {
+      this.markStorageOutOfMemory(cause instanceof Error ? cause : failure);
+    }
     if (this.storageRecovery === 'scheduled') return;
     const isForegroundStorageFailure =
       !this.storageOutOfMemory &&
       error.code === 'runtime_storage_failed' &&
       Boolean(this.ports.shouldRecoverStorage?.()) &&
       !storageMutationGate.isFrozen;
-    const failure = new Error(error.message, { cause });
     if (this.autoReopen) {
       if (this.autoReopen.kind === 'lease' && !this.autoReopen.cancelled) {
         logger.error('Durable Agent storage failed', failure);
@@ -2182,8 +2200,15 @@ export class DurableAgentHost implements AgentProtocol {
         signal.throwIfAborted();
         plan.usageAttribution.bindMessage({ id: assistant.id, kind: 'agent-session' });
         const key = executionKey(target.lane, requestId);
-        if (!target.reuseActiveConfiguration && plan.skills.live) {
-          this.admittedResources.set(key, { skills: plan.skills.live });
+        if (
+          !target.reuseActiveConfiguration &&
+          (plan.skills.live || plan.approvedLibraryReads || plan.approvedOperationReads)
+        ) {
+          this.admittedResources.set(key, {
+            ...(plan.skills.live ? { skills: plan.skills.live } : {}),
+            ...(plan.approvedLibraryReads ? { libraryReads: plan.approvedLibraryReads } : {}),
+            ...(plan.approvedOperationReads ? { operationReads: plan.approvedOperationReads } : {}),
+          });
         }
         if (!target.reuseActiveConfiguration && !hasPlanToolDiscoveryFailure(plan)) {
           this.prepared.set(key, { sessionId, turnId, plan });
@@ -3588,6 +3613,8 @@ export class DurableAgentHost implements AgentProtocol {
             delegated,
             readOnlyTools: facts.readOnlyTools === true,
             liveSkills: admitted?.skills,
+            approvedLibraryReads: admitted?.libraryReads,
+            approvedOperationReads: admitted?.operationReads,
           },
           facts.workspaceFolderId,
           {
@@ -3601,6 +3628,21 @@ export class DurableAgentHost implements AgentProtocol {
             plan.resources.grantFile(FileEntryIdSchema.parse(part.ref.fileEntryId));
         for (const fileEntryId of this.admittedResources.get(key)?.files ?? []) {
           plan.resources.grantFile(fileEntryId);
+        }
+        if (plan.approvedLibraryReads || plan.approvedOperationReads) {
+          const current = this.admittedResources.get(key);
+          if (
+            (plan.approvedLibraryReads && current?.libraryReads !== plan.approvedLibraryReads) ||
+            (plan.approvedOperationReads && current?.operationReads !== plan.approvedOperationReads)
+          ) {
+            this.admittedResources.set(key, {
+              ...current,
+              ...(plan.approvedLibraryReads ? { libraryReads: plan.approvedLibraryReads } : {}),
+              ...(plan.approvedOperationReads
+                ? { operationReads: plan.approvedOperationReads }
+                : {}),
+            });
+          }
         }
         const prepared = { sessionId, turnId: identity.turnId, plan };
         signal.throwIfAborted();
@@ -3764,7 +3806,8 @@ export class DurableAgentHost implements AgentProtocol {
           isHealthToolRef(approval.toolRef) ||
           (approval.toolRef.source === 'builtin' &&
             (approval.toolRef.capabilityId.startsWith('ssh_') ||
-              approval.toolRef.capabilityId.startsWith('browser_'))),
+              approval.toolRef.capabilityId.startsWith('browser_') ||
+              approval.toolRef.capabilityId === 'library_authorize_file')),
         respond: (decision) =>
           this.respondApproval({
             sessionId: approval.sessionId,

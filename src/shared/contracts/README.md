@@ -130,6 +130,7 @@ Private disposers stay with bootstrap, and callers release their own observation
 | `account` | Sign-in, session observation and account switching | The account service owns the current identity and credentials |
 | `teamAgent` | Discover enterprise agents and observe team sessions | Team drafts and uncertain submissions stay in memory |
 | `cloud` | Observe Cloud policy, availability and billing | Cloud owns the current policy snapshot and request admission |
+| `notifications` | [NotificationRuntime](../../backend/services/notifications) refreshes mobile announcements and cloud account events. The Data API owns list reads and read receipts. | The app shell releases the connection on language or profile changes. Bootstrap disposes the runtime before host shutdown. |
 | `browser` | Control browser sessions and observe changes | The browser runtime owns native tabs and session cleanup |
 | `ssh` | Connect to remote hosts and manage terminal sessions | The SSH runtime owns active connections and credentials |
 | `uuRemote` | Bind a target, open UU Remote and handle its callback | The workflow resolves the binding for each connection |

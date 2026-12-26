@@ -36,7 +36,7 @@ export async function transcribeAudioFile(
     {
       data: `${result.text}\n`,
       name: readableFilename(source.entry.filename.replace(/\.[^.]+$/, ''), {
-        extension: 'txt',
+        extension: options.subtitles ? 'srt' : 'txt',
         fallback: 'transcript',
       }),
       mediaType: 'text/plain',

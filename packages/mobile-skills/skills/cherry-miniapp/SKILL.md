@@ -29,12 +29,13 @@ A `.miniapp` archive is a standard ZIP with `manifest.json` and the entry HTML a
 
 ## App Icon (`./icon.svg`)
 
-Generate a bespoke static `./icon.svg` by default for new MiniApps (and update it whenever the user asks to design or customize the icon). Declare `"icon": { "path": "icon.svg" }` in `manifest.json` — `mini_app_pack` automatically computes/updates its SHA-256 checksum (and auto-wires `icon.svg` if omitted).
+Generate a bespoke static `./icon.svg` by default for new MiniApps (and update it whenever the user asks to design or customize the icon). Declare `"icon": { "path": "icon.svg" }` in `manifest.json` — `mini_app_pack` automatically computes/updates its SHA-256 checksum, rasterizes a universal `128x128` `icon.png` for Cherry Studio Desktop compatibility when Skia is active, and keeps `icon.svg` in the archive for future edits.
 
 SVG icon rules:
 - Include `xmlns="http://www.w3.org/2000/svg"` and a square `viewBox="0 0 64 64"`.
+- Always draw a **full-bleed `64x64` background plate** first (`<rect width="64" height="64" fill="..." />` using a cohesive solid color or `linearGradient` / `radialGradient`) so the icon reads as a finished App Icon in lists, sheets, and the bottom navigation dock in both Light and Dark modes—never leave a bare transparent background with thin dark strokes.
 - Use only pure static vector primitives (`rect`, `circle`, `ellipse`, `path`, `polygon`, `line`, `g`, `defs`, `linearGradient`, `radialGradient`, `clipPath`, `stop`).
-- Keep the main motif centered with roughly 15% safe padding on all sides so rounded-square clipping never crops it.
+- Keep the foreground motif high-contrast and centered within roughly 15% safe padding (`10..54`) on all sides so rounded-square (`25%` radius) clipping never crops it.
 - Never use `<script>`, `<foreignObject>`, event-handler attributes (`on*`), `<!DOCTYPE>`/`<!ENTITY>`, or external URLs.
 - Keep the icon compact (target <= 8 KB).
 
@@ -43,8 +44,8 @@ SVG icon rules:
 ```json
 {
   "id": "local.cherry.my-tool",
-  "name": { "en": "My Tool", "zh-CN": "我的工具" },
-  "description": { "en": "Short description", "zh-CN": "简短说明" },
+  "name": { "zh": "我的工具", "en": "My Tool" },
+  "description": { "zh": "简短说明", "en": "Short description" },
   "version": "1.0.0",
   "entry": "index.html",
   "permissions": ["storage.get", "storage.set"],
@@ -54,7 +55,8 @@ SVG icon rules:
 ```
 
 Rules:
-- `id`: lowercase reverse-DNS (`a-z0-9.-`, at least 2 segments, <= 120 chars).
+- `id`: lowercase reverse-DNS (`a-z0-9.-`, at least 2 segments, <= 120 chars). Never use the reserved `com.cherrystudio.*` prefix.
+- `name` / `description` / optional `releaseNotes`: provide localized `{ "zh": "...", "en": "..." }` maps by default so the package works seamlessly across Chinese (Simplified & Traditional fallback via `"zh"`, plus optional `"zh-TW"` when dedicated Traditional copy is needed) and international users on both Mobile and Desktop. Keep `name` <= 64 chars, `description` <= 200 chars, and `releaseNotes` <= 500 chars.
 - `version`: valid semver (e.g. `1.0.0`).
 - `permissions` / `optionalPermissions`: only request permissions the app actually uses; never overlap between the two lists.
   - Leaves: `ai.chat`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `file.save`, `file.load`, `file.list`, `file.delete`, `file.export`, `notification.show`, `network.fetch`, `clipboard.read`, `clipboard.write`.
@@ -127,14 +129,16 @@ On Cherry Mobile, MiniApps can also call existing app capabilities safely withou
 - Shorthands: `cherry.host.webSearch(args)`, `cherry.host.webFetch(args)`, `cherry.host.translate({ text, language? })`, `cherry.host.generateImage(args)`.
 - `cherry.host.listMcpTools()` -> requires `host.mcp` and lists enabled MCP servers and built-in plugins (Feishu, Notion, GitHub, Amap, DingTalk, WeCom, etc.) with credential fields stripped.
 - `cherry.host.callMcpTool({ serverId, toolName, args })` -> requires `host.mcp` and per-call user confirmation. Image generation also requires per-call confirmation.
+- Local file tools such as `query_data` are build-time Agent tools, not runtime `window.cherry.host` APIs. When pre-aggregating local CSV/XLSX/SQLite tables into a MiniApp before packaging, compare `rows.length` against `total` and `matched` (`query_data` defaults to 20 rows and caps at 100) and label any Top-N subset explicitly.
 
-## Theming & Mobile Ergonomics
+## Theming, Localization & Mobile Ergonomics
 
 1. Include `<link rel="stylesheet" href="/__cherry/theme.css" />` in `<head>` and style with Cherry semantic tokens (`var(--background)`, `var(--foreground)`, `var(--card)`, `var(--primary)`, `var(--primary-foreground)`, `var(--muted)`, `var(--muted-foreground)`, `var(--border)`, `var(--destructive)`, `var(--success)`, `var(--warning)`, `var(--info)`). Both Light and Dark modes follow automatically.
-2. Design mobile-first responsive layouts (`min-height: 100dvh`, touch targets >= 44px, readable typography, no horizontal overflow on 375px viewports). The WebView renders edge-to-edge under floating glass top capsule buttons and (when pinned) the bottom dock: full-bleed hero backgrounds may extend to `y = 0`, while top titles/controls should clear `var(--cherry-top-inset, env(safe-area-inset-top, 0px))` and bottom actions/content should clear `max(env(safe-area-inset-bottom, 0px), var(--cherry-dock-inset, 0px))`.
-3. Never rely on external CDN scripts, external fonts, or unguarded `fetch('https://...')` — the WebView enforces strict CSP (`connect-src 'none'`). Use pure vanilla HTML/CSS/JS and `window.cherry.*`.
-4. Always handle permission denials (`err.name === 'PermissionDenied'`) and AI unavailability (`!caps.available`) gracefully in the UI, and provide a Stop button wired to `cherry.ai.cancel(callId)` during streaming.
-5. Escape user or AI text safely (use `textContent` instead of raw `innerHTML` for untrusted text).
+2. Follow the host UI language inside the MiniApp (`zh` / `en` bilingual UI by default, unless the user explicitly asks for another language set): read `(await cherry.app.getInfo()).locale` on startup (`locale.toLowerCase().startsWith('zh') ? 'zh' : 'en'`), subscribe to `cherry.on('app.localeChange', ({ locale }) => ...)` to update visible labels/placeholders live, and instruct `cherry.ai.chat` system prompts to reply in the user's input language (falling back to the active host `locale`).
+3. Design mobile-first responsive layouts (`min-height: 100dvh`, touch targets >= 44px, readable typography, no horizontal overflow on 375px viewports). The WebView renders edge-to-edge under floating glass top capsule buttons and (when pinned) the bottom dock: full-bleed hero backgrounds may extend to `y = 0`, while top titles/controls should clear `var(--cherry-top-inset, env(safe-area-inset-top, 0px))` and bottom actions/content should clear `max(env(safe-area-inset-bottom, 0px), var(--cherry-dock-inset, 0px))`.
+4. Never rely on external CDN scripts, external fonts, or unguarded `fetch('https://...')` — the WebView enforces strict CSP (`connect-src 'none'`). Use pure vanilla HTML/CSS/JS and `window.cherry.*`.
+5. Always handle permission denials (`err.name === 'PermissionDenied'`) and AI unavailability (`!caps.available`) gracefully in the UI, and provide a Stop button wired to `cherry.ai.cancel(callId)` during streaming.
+6. Escape user or AI text safely (use `textContent` instead of raw `innerHTML` for untrusted text).
 
 ## Editing Existing MiniApps & Delivery
 

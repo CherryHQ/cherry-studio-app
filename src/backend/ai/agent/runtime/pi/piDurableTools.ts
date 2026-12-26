@@ -23,7 +23,7 @@ import { CODEMODE_TOOL_NAME } from '@earendil-works/pi-durable/codemode';
 import { createToolSearchTool } from '@earendil-works/pi-durable/tool-search';
 import { z } from 'zod';
 
-import { normalizeAiError } from '@/backend/ai/normalizeAiError';
+import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 import { raceAbort } from '@/backend/utils/raceAbort';
 
 import {
@@ -1373,8 +1373,10 @@ function resultWithDetails(tool: RuntimeTool, output: RuntimeToolResult): ToolEx
   };
 }
 
+const toolParameterSchema = z.record(z.string(), RuntimeJsonValueSchema);
+
 function toolParameters(tool: RuntimeTool) {
-  const parameters = z.record(z.string(), RuntimeJsonValueSchema).parse(tool.inputSchema);
+  const parameters = toolParameterSchema.parse(tool.inputSchema);
   // Some compatible endpoints require properties even for a parameterless MCP tool.
   return parameters.type === 'object' &&
     parameters.$ref === undefined &&

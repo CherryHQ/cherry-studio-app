@@ -178,7 +178,9 @@ class McpTimeoutError extends Error {
 }
 
 /** Runtime work superseded by invalidation; it must not count as a server failure. */
-class McpEvictedError extends Error {}
+class McpEvictedError extends Error {
+  override readonly name = 'McpEvictedError';
+}
 
 function isNonReconnectableDiscoveryError(error: unknown, signal?: AbortSignal): boolean {
   return (

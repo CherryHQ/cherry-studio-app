@@ -1,0 +1,26 @@
+diff --git a/dist/metro/index.cjs b/dist/metro/index.cjs
+index d92a39eb63..2b2b5c205b 100644
+--- a/dist/metro/index.cjs
++++ b/dist/metro/index.cjs
+@@ -138,7 +138,7 @@ const nativeResolver = ({
+   const isInternal = isInternalOrigin(context.originModulePath);
+   const nodeModulesPath = context.originModulePath.split(`${node_path.sep}node_modules${node_path.sep}`).at(-1) ?? "";
+   const isFromNodeModules = nodeModulesPath !== context.originModulePath;
+-  const isFromReactNative = nodeModulesPath.startsWith(`react-native${node_path.sep}`) || nodeModulesPath.startsWith(`@react-native${node_path.sep}`);
++  const isFromReactNative = nodeModulesPath.startsWith(`react-native${node_path.sep}`) || nodeModulesPath.startsWith(`@react-native${node_path.sep}`) || nodeModulesPath.startsWith(`react-native-worklets${node_path.sep}`);
+   const isReactNativeAnimated = context.originModulePath.includes(`${node_path.sep}Animated${node_path.sep}components${node_path.sep}`);
+   if (isInternal || resolution.type !== "sourceFile" || isFromReactNative && isFromNodeModules && !isReactNativeAnimated) {
+     return resolution;
+diff --git a/dist/metro/index.mjs b/dist/metro/index.mjs
+index ae2c31c9db..6c245803d7 100644
+--- a/dist/metro/index.mjs
++++ b/dist/metro/index.mjs
+@@ -130,7 +130,7 @@ const nativeResolver = ({
+   const isInternal = isInternalOrigin(context.originModulePath);
+   const nodeModulesPath = context.originModulePath.split(`${sep}node_modules${sep}`).at(-1) ?? "";
+   const isFromNodeModules = nodeModulesPath !== context.originModulePath;
+-  const isFromReactNative = nodeModulesPath.startsWith(`react-native${sep}`) || nodeModulesPath.startsWith(`@react-native${sep}`);
++  const isFromReactNative = nodeModulesPath.startsWith(`react-native${sep}`) || nodeModulesPath.startsWith(`@react-native${sep}`) || nodeModulesPath.startsWith(`react-native-worklets${sep}`);
+   const isReactNativeAnimated = context.originModulePath.includes(`${sep}Animated${sep}components${sep}`);
+   if (isInternal || resolution.type !== "sourceFile" || isFromReactNative && isFromNodeModules && !isReactNativeAnimated) {
+     return resolution;

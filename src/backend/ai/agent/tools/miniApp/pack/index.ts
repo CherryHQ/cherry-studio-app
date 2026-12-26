@@ -13,6 +13,7 @@ import { fileContent } from '@/backend/services/file';
 import {
   getDefaultMiniAppStore,
   inspectMiniAppFileUri,
+  rasterizeMiniAppSvgIconToPng,
   validateMiniAppFiles,
   writeMiniAppZipFile,
   type MiniAppStore,
@@ -26,8 +27,8 @@ import {
 import {
   isMiniAppError,
   MINI_APP_LIMITS,
+  normalizeLocalizedManifestField,
   normalizePackagePath,
-  resolveLocalizedText,
 } from '@/shared/miniApp';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 import { sha256Hex } from '@/shared/utils/sha256';
@@ -173,7 +174,7 @@ export function createMiniAppPackTool(
     displayName: 'Pack MiniApp',
     deferred: true,
     description:
-      'Validate and package a Cherry Studio MiniApp (manifest.json, index.html, static icon.svg with xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 64 64", and optional relative CSS/JS assets) into a standard installable .miniapp archive. Each file accepts either inline content or an authorized file_entry_id from write_file (preferred for large multi-file apps). Automatically overwrites the previous archive for the same app so only the latest version is kept.',
+      'Validate and package a Cherry Studio MiniApp (manifest.json with localized { zh, en } text, index.html, static full-bleed icon.svg with xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 64 64", and optional relative CSS/JS assets) into a standard installable .miniapp archive. Automatically rasterizes icon.svg into a cross-platform icon.png when Skia is active and overwrites the previous archive for the same app so only the latest version is kept.',
     inputSchema: toRuntimeInputSchema(miniAppPackInputSchema),
     approval: 'auto',
     async execute({ input, signal }) {
@@ -256,6 +257,9 @@ export function createMiniAppPackTool(
               `Referenced file "${item.path}" (${item.file_entry_id}) is unavailable.`,
             );
           }
+          const tooLarge = () =>
+            invalid('file_too_large', `File "${safePath}" exceeds the 5 MiB per-file limit.`);
+          if (fact.size > MINI_APP_LIMITS.maxIconBytes) return tooLarge();
           const loaded = await sourceFiles.resolver.readAsBytes(fact, signal);
           if (!loaded) {
             return invalid(
@@ -263,12 +267,7 @@ export function createMiniAppPackTool(
               `Could not read bytes for "${item.path}" (${item.file_entry_id}).`,
             );
           }
-          if (loaded.byteLength > MINI_APP_LIMITS.maxIconBytes) {
-            return invalid(
-              'file_too_large',
-              `File "${safePath}" exceeds the 5 MiB per-file limit.`,
-            );
-          }
+          if (loaded.byteLength > MINI_APP_LIMITS.maxIconBytes) return tooLarge();
           bytes = loaded;
         } else {
           const content = item.content ?? '';
@@ -291,8 +290,9 @@ export function createMiniAppPackTool(
         fileMap.set(safePath, bytes);
       }
 
-      // Always refresh the icon SHA-256 checksum from the bundled icon bytes (and auto-wire
-      // icon.svg when omitted) so AI-authored packages and icon edits never fail with stale hashes.
+      // Normalize localized fields for Desktop/Mobile compatibility, auto-rasterize static
+      // icon.svg into a universal 128x128 icon.png when Skia is active (keeping icon.svg in
+      // the archive for future edits), and refresh icon SHA-256 digests so hashes never go stale.
       const manifestRawBytes = fileMap.get('manifest.json');
       if (manifestRawBytes) {
         const parsedManifestJson = safeParseJson(new TextDecoder().decode(manifestRawBytes));
@@ -302,35 +302,74 @@ export function createMiniAppPackTool(
           typeof parsedManifestJson.value === 'object' &&
           !Array.isArray(parsedManifestJson.value)
         ) {
-          const obj = parsedManifestJson.value as Record<string, unknown>;
-          if (obj.icon && typeof obj.icon === 'object' && !Array.isArray(obj.icon)) {
-            const iconObj = obj.icon as Record<string, unknown>;
-            const iconPath =
-              typeof iconObj.path === 'string' ? normalizePackagePath(iconObj.path) : null;
-            const iconBytes = iconPath ? fileMap.get(iconPath) : undefined;
-            if (iconPath && iconBytes) {
-              const updatedManifest = {
-                ...obj,
-                icon: { path: iconPath, sha256: sha256Hex(iconBytes) },
-              };
-              fileMap.set(
-                'manifest.json',
-                utf8Encoder.encode(`${JSON.stringify(updatedManifest, null, 2)}\n`),
+          const obj = { ...(parsedManifestJson.value as Record<string, unknown>) };
+          try {
+            if (obj.name !== undefined) {
+              obj.name = normalizeLocalizedManifestField(
+                obj.name,
+                'name',
+                MINI_APP_LIMITS.maxNameLength,
+                true,
               );
             }
-          } else if (obj.icon === undefined) {
-            const defaultIconBytes = fileMap.get('icon.svg');
-            if (defaultIconBytes) {
-              const updatedManifest = {
-                ...obj,
-                icon: { path: 'icon.svg', sha256: sha256Hex(defaultIconBytes) },
-              };
-              fileMap.set(
-                'manifest.json',
-                utf8Encoder.encode(`${JSON.stringify(updatedManifest, null, 2)}\n`),
+            if (obj.description !== undefined) {
+              obj.description = normalizeLocalizedManifestField(
+                obj.description,
+                'description',
+                MINI_APP_LIMITS.maxDescriptionLength,
+                true,
               );
             }
+            if (obj.releaseNotes !== undefined) {
+              obj.releaseNotes = normalizeLocalizedManifestField(
+                obj.releaseNotes,
+                'releaseNotes',
+                MINI_APP_LIMITS.maxReleaseNotesLength,
+                false,
+              );
+              if (obj.releaseNotes === undefined) delete obj.releaseNotes;
+            }
+          } catch (error) {
+            return invalid(
+              isMiniAppError(error) ? error.code : 'invalid_manifest',
+              error instanceof Error ? error.message : 'MiniApp manifest localization is invalid.',
+            );
           }
+
+          const rawIcon =
+            obj.icon && typeof obj.icon === 'object' && !Array.isArray(obj.icon)
+              ? (obj.icon as Record<string, unknown>)
+              : null;
+          const declaredPath =
+            rawIcon && typeof rawIcon.path === 'string' ? normalizePackagePath(rawIcon.path) : null;
+          const freshSvg = overlaidPaths.has('icon.svg') && !overlaidPaths.has('icon.png');
+          const svgPath =
+            freshSvg &&
+            (!declaredPath ||
+              declaredPath === 'icon.svg' ||
+              (Boolean(parsed.data.base_app_id) && declaredPath === 'icon.png'))
+              ? 'icon.svg'
+              : declaredPath?.toLowerCase().endsWith('.svg') && !overlaidPaths.has('icon.png')
+                ? declaredPath
+                : obj.icon === undefined && fileMap.has('icon.svg')
+                  ? 'icon.svg'
+                  : null;
+
+          const svgBytes = svgPath ? fileMap.get(svgPath) : undefined;
+          if (svgPath && svgBytes) {
+            const pngBytes = rasterizeMiniAppSvgIconToPng(svgBytes);
+            if (pngBytes) {
+              fileMap.set('icon.png', pngBytes);
+              obj.icon = { path: 'icon.png', sha256: sha256Hex(pngBytes) };
+            } else {
+              obj.icon = { path: svgPath, sha256: sha256Hex(svgBytes) };
+            }
+          } else if (declaredPath) {
+            const iconBytes = fileMap.get(declaredPath);
+            if (iconBytes) obj.icon = { path: declaredPath, sha256: sha256Hex(iconBytes) };
+          }
+
+          fileMap.set('manifest.json', utf8Encoder.encode(`${JSON.stringify(obj, null, 2)}\n`));
         }
       }
 
@@ -449,8 +488,8 @@ export function createMiniAppPackTool(
           iconDataUrl: validated.iconDataUrl,
           manifest: {
             id: validated.manifest.id,
-            name: resolveLocalizedText(validated.manifest.name, 'en'),
-            description: resolveLocalizedText(validated.manifest.description, 'en'),
+            name: validated.manifest.name as RuntimeJsonValue,
+            description: validated.manifest.description as RuntimeJsonValue,
             version: validated.manifest.version,
             entry: validated.manifest.entry,
             permissions: [...validated.requiredPermissions],

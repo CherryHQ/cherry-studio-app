@@ -94,6 +94,11 @@ export function databaseDirectory(id = getStorageBoot().storageId): string {
     : new Directory(storageDirectory(id), 'database').uri;
 }
 
+/** Pure read-only lookup for diagnostics; never initializes boot state or writes control files. */
+export function peekDatabaseDirectory(): string | undefined {
+  return boot ? databaseDirectory(boot.storageId) : undefined;
+}
+
 export function stageStorage(id: string): void {
   const state = getStorageBoot();
   if (state.restoring || state.restartRequired || state.control.pending || id === 'legacy')

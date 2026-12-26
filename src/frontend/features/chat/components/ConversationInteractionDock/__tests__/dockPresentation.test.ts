@@ -3,6 +3,7 @@ import type { InteractionForm } from '@/shared/contracts/interaction';
 import type { PendingToolApproval } from '../../ToolApprovalContent';
 import {
   extractDockPreview,
+  formatCollapsedToolApprovalTitle,
   isApprovalReasonField,
   isCompactSegmentedSelect,
   isQuestionInteractionForm,
@@ -218,5 +219,60 @@ describe('dockPresentation', () => {
     expect(
       summarizeToolApproval({ approvalId: 'a3', displayName: 'Tool', input: {} }, identityT),
     ).toBeUndefined();
+
+    expect(
+      summarizeToolApproval(
+        {
+          approvalId: 'a4',
+          displayName: 'Authorize library file',
+          toolName: 'library_authorize_file',
+          input: {
+            file_id: '00000000-0000-7000-8000-000000000001',
+            file_entry_id: '00000000-0000-7000-8000-000000000002',
+            revision: 7,
+            name: 'quarterly-photo.png',
+            scope: 'local_file_processing',
+          },
+        },
+        identityT,
+      ),
+    ).toEqual({
+      hasDetails: true,
+      kind: 'summary',
+      text: 'quarterly-photo.png · chat.builtinTool.library.authorizeScope',
+      title: 'chat.builtinTool.library.authorize',
+    });
+
+    expect(
+      formatCollapsedToolApprovalTitle(
+        {
+          approvalId: 'a4',
+          displayName: 'Authorize library file',
+          toolName: 'library_authorize_file',
+          input: {
+            file_id: '00000000-0000-7000-8000-000000000001',
+            file_entry_id: '00000000-0000-7000-8000-000000000002',
+            revision: 7,
+            name: 'quarterly-photo.png',
+            scope: 'local_file_processing',
+          },
+        },
+        identityT,
+      ),
+    ).toBe('quarterly-photo.png · chat.builtinTool.library.authorize');
+
+    expect(
+      formatCollapsedToolApprovalTitle(
+        {
+          approvalId: 'a5',
+          displayName: 'Authorize library file',
+          toolName: 'library_authorize_file',
+          input: undefined,
+        },
+        identityT,
+      ),
+    ).toBe('chat.builtinTool.library.authorize');
+
+    expect(formatCollapsedToolApprovalTitle(commandApproval, identityT)).toBe('Shell');
   });
 });

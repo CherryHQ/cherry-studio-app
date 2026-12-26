@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type PropsWithChildren,
 } from 'react';
 
@@ -108,23 +109,49 @@ function NativeCard({
   messageId: string;
   partKey: string;
 }) {
-  const host = useCardHost(sessionId, messageId);
+  const scope = cardScope(sessionId, messageId, partKey, block.blockKey);
+  const host = useCardHost(sessionId, messageId, scope, block.source);
   return (
     <Card
       {...block}
       fallback={<IncompleteAnswer source={block.source} />}
       host={host}
-      scope={cardScope(sessionId, messageId, partKey, block.blockKey)}
+      scope={scope}
     />
   );
 }
 
-export function useCardHost(sessionId: string, messageId: string) {
+export function useCardHost(sessionId: string, messageId: string, scope: string, source: string) {
   const history = use(History);
+  // A fence can close before its answer succeeds. Only the original, completed
+  // assistant block may issue actions, even if a translated copy is on screen.
+  const parts = useSyncExternalStore(history.subscribe, () => {
+    const item = history.read().find((message) => message.id === messageId);
+    return item?.role === 'assistant' &&
+      item.status === 'success' &&
+      item.agentSessionId === sessionId
+      ? item.data.parts
+      : undefined;
+  });
+  const confirmed = useMemo(
+    () =>
+      !!parts &&
+      answerBlocks(parts).some(({ partKey, blocks }) =>
+        blocks.some(
+          (entry) =>
+            entry.kind === 'block' &&
+            !entry.pending &&
+            entry.source === source &&
+            cardScope(sessionId, messageId, partKey, entry.key) === scope,
+        ),
+      ),
+    [parts, sessionId, messageId, scope, source],
+  );
   const { copyAssistantMessage, shareAssistantMessage } = useAssistantMessageActions();
   const host = useMemo<CardHost>(
     () => ({
       ...cardMedia(history, messageId),
+      confirmed,
       open: (url) => void openExternalUrl(url),
       share: () => shareAssistantMessage({ messageId }),
       copy: async (text) => {
@@ -148,7 +175,7 @@ export function useCardHost(sessionId: string, messageId: string) {
       previous: () => previousCard(history.read(), sessionId, messageId),
       subscribeHistory: history.subscribe,
     }),
-    [copyAssistantMessage, history, messageId, sessionId, shareAssistantMessage],
+    [confirmed, copyAssistantMessage, history, messageId, sessionId, shareAssistantMessage],
   );
   return host;
 }

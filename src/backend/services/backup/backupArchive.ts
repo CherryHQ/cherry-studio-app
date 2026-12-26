@@ -36,14 +36,12 @@ export async function packBackup(
     output,
     [
       { name: 'manifest.json', file: manifestFile, expectedSize: manifestBytes, compression: 1 },
-      ...manifest.entries.map(
-        ({ path, size }): ZipWriteEntry => ({
-          name: path,
-          file: archiveFile(root, path),
-          expectedSize: size,
-          compression: path.startsWith('database/') ? 1 : 'store',
-        }),
-      ),
+      ...manifest.entries.map(({ path, size }): ZipWriteEntry => ({
+        name: path,
+        file: archiveFile(root, path),
+        expectedSize: size,
+        compression: path.startsWith('database/') ? 1 : 'store',
+      })),
     ],
     {
       signal,

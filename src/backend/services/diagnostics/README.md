@@ -5,8 +5,8 @@
 Error Details → Diagnose this problem opens a shared full-height sheet and checks application
 data reads, the existing task-runtime storage, related configuration and endpoint reachability.
 It binds the producing model and incident metadata;
-it never substitutes the current default for a missing incident model. Desktop incidents remain
-explicitly remote: phone checks do not claim to diagnose the desktop execution.
+it never substitutes the current default for a missing incident model. Desktop and Team incidents
+remain explicitly remote: phone checks do not claim to diagnose remote execution.
 
 `createDiagnosticsModule` extends `Backend.diagnostics` with a caller-owned `DiagnosticSession`.
 The sheet disposes it on exit; bootstrap cancels and joins every remaining session before stopping
@@ -47,12 +47,13 @@ pure `DiagnosticAgent` interface. The service supplies scoped `DiagnosticFactRea
 it does not assemble prompts, tool names/descriptions, model events, or answer parsing. The Agent's
 bundled definition owns its deadline and execution limits. The session enforces that declared deadline
 across configuration revalidation, model lookup and AI execution, keeping the same total time bound.
-The Agent receives the projected failure, check results and credential-free configuration summary.
+The Agent receives the projected failure, check results and credential-free configuration summary
+(classifying endpoints as default, custom, missing or invalid without disclosing custom hostnames).
 Four fixed-target read tools expose configuration, recent metadata logs, origin reachability and
 cached plugin states. They cannot select arbitrary URLs/files, read credentials or chat text, invoke
 plugins, reconnect them, modify settings, or mount normal Agent tools. Technical log reads inspect
 at most two 32 KiB tails and return at most twelve allowlisted warnings or errors from the last
-24 hours. The reader checks profile ownership before removing `environment` from each AI result.
+24 hours that fit within the 8 KiB tool result budget. The reader checks profile ownership before removing `environment` from each AI result.
 The UI presents the one-shot cause, tool evidence and suggested next steps; it offers no chat input.
 
 The probe counts all model-issued tool calls before validation, including unknown tools and invalid
@@ -189,8 +190,16 @@ and a stable WebView source prevent status writes from reloading the page.
   observed compaction lifecycle facts. Estimates are labeled by source and are not exact provider
   counts. Product reasons remain separate from classifications based only on provider codes/status.
 - System summary: app/build/runtime version, device model, OS and locale. No device name or unique
-  hardware identifier is read. Plugin configuration includes server/plugin identifiers, enabled
-  state, authorization method and disabled-tool count; no names, accounts, endpoints or credentials.
+  hardware identifier is read. Coarse storage summary records bucketed available disk space,
+  database/WAL file size buckets (`cherry.db`, `cherry.db-wal`, `pi-agent.db`, `pi-agent.db-wal`,
+  read directly via file metadata without opening SQLite) and whether `storageMutationGate` is
+  frozen. Runtime log storage counters (`logStorage: { scope: 'runtime', writeFailures, droppedRecords }`)
+  emit a `log_records_lost` warning whenever records were dropped or failed to persist. Optional
+  read-only `networkRouting` (cached egress region and catalog edition, never triggering network I/O)
+  and `cloud` summaries (phase, account issue, active cooldown flag, auto-policy loaded flag, read
+  only if `CloudRuntime` was already initialized) are included when available. Plugin configuration
+  includes server/plugin identifiers, enabled state, authorization method and disabled-tool count;
+  no names, accounts, endpoints or credentials.
 
 Chat text, checkpoints, tool arguments/results, request/response bodies, headers, credentials,
 raw Agent events and native crash reports are not diagnostic sources. The old text-rule scan is
@@ -201,8 +210,9 @@ existing [Sentry integration](../../../frontend/appShell/observability/README.md
 
 The process-owned logger and JS exception/rejection observer are installed before router imports.
 They preserve React Native's existing handlers and persist projected warning/error metadata plus
-the fixed `Startup` / `Startup stage` and `PiDurableObserver` / `Pi durable context compaction`
-info events. Other info logs remain excluded. Lifecycle events
+allowlisted lifecycle `info` events (`Startup`, `ConversationImport`, `Office`,
+`PiDurableObserver`, `DurableAgentHost`, `IosBackgroundExecution`, and `LiveActivityPresenter`).
+Other info logs remain excluded. Lifecycle events
 use the same local retention and submission path; they do not add an external reporting channel.
 Logs live under `Diagnostics/logs-v1`, rotate at 1 MiB and retain at most 7 days / 20 MiB.
 The files are shared across the installation. Feedback collection and each AI log read pin the
@@ -217,6 +227,10 @@ Bootstrap supplies the in-memory identity/version reader through
 `backend/utils/diagnosticContext`; common diagnostics and tracing code never import enterprise
 implementation or restore credentials. The `diagnosticRecording` leaf is the public early-boot entry,
 and `appUpdate/runningUpdate` supplies the optional native update identity without loading update services.
+Pre-profile startup events (such as `startup.react_native.milestones`, `startup.javascript`, and early
+`sentry.*` warnings) stay in a bounded 64-record in-memory buffer until `selectActiveProfile()` calls
+`setDiagnosticProfile(profile)`, at which point they receive the confirmed profile context while
+retaining their original timestamps (fatal exceptions bypass buffering and flush immediately).
 Lifecycle events retain separate records without repetition aggregation, preserving retry timings.
 They share a bounded 64 KiB buffer and append together after 100 ms, before crossing a UTC day or
 the buffer limit, or on explicit flush. [Database startup](../../data/db/DbService.ts) records
@@ -226,7 +240,10 @@ writes drain preceding startup events in the same append, so fatal exceptions re
 File inspection and history pruning start with the first flush, outside the ordinary startup
 logging call path.
 The first matching error is written immediately. Within a 30-second window, repeated records with
-matching level/module/template and stable error/context facts are summarized.
+matching level/module/template and stable error/context facts are summarized. Generic fallback
+messages (`Application error` / `Application warning`) without any distinguishing fact (such as
+`operation`, `code`, `reasonCode`, or structured `error.*` / `http.status_code`) are written
+individually instead of merged across unrelated failures.
 Identity, account state and version changes always split groups. Request/turn/message
 ids, elapsed time, token totals and cumulative storage counters do not split a group; summaries omit
 those per-occurrence values. `repetition.count` counts **additional** occurrences, with their first
@@ -301,10 +318,34 @@ redirects are not followed.
 Each upload attempt owns its temporary directory under `Caches/Diagnostics/run-<runtime-id>/`.
 The shared `backend/utils/diagnosticTemporaryFiles` owner allocates the parent once per JS runtime
 for both bundles and trace snapshots. During PostReady initialization, the bundle service removes
-previous runs and the legacy flat UUID/`trace-<uuid>` directories left by interrupted attempts.
+previous runs and the legacy flat UUID/`trace-<uuid>` directories left by interrupted attempts, and
+sweeps UUID-named `.png` files older than 24 hours under `Caches/FeedbackScreenshots`.
 It preserves the current runtime's parent even if capture or upload overlaps startup cleanup, and
 leaves unknown files/directories alone. Host replacement reuses the current parent. Cleanup failure
 is logged without disabling feedback; a later initialization retries it.
+Bundle preparation flushes the diagnostic log writer synchronously before locking the 24-hour
+collection window (`scope.toMs`) and before asynchronous screenshot staging, so pending repetition
+summaries stay inside the exported range.
+
+## Recovery upload
+
+`uploadRecoveryDiagnosticBundle` shares the metadata bundle builder without requiring `DbService`
+or `TraceStorageService`, allowing `StartupFailureScreen` and `AppErrorBoundary` to offer an
+explicit diagnostic log upload when startup or root rendering fails. Recovery bundles record the
+`recovery_mode` warning, include only truly unattributed pre-profile boot logs (verifying the raw
+`environment` object before projection so malformed or identity-bearing records from another
+profile are never misclassified as unattributed, and never falling back to `local`) when no profile
+has been selected yet, or the confirmed active profile's logs plus unattributed pre-profile logs
+once profile selection succeeded (while strictly excluding other profiles), alongside coarse
+storage/system summaries (read via pure `peekDatabaseDirectory()` with no boot-state mutations),
+and upload through `CherryDiagnosticUploadClient` with temporary archive cleanup in `finally`.
+Standard `DiagnosticBundleService.uploadBundle` and `uploadRecoveryDiagnosticBundle` share a single
+process-wide upload lock returning `{ status: 'busy' }` on contention, and native cancellation
+(`cancelOperations`) is guarded by active upload ownership so one path cannot abort another's
+in-flight transfer. Synchronous failures occurring in `index.ts` before the React root mounts
+(such as pre-React `selectActiveProfile()` crashes) occur outside React UI rendering and remain
+covered by the early-boot JS exception/rejection observer, local log persistence, and Sentry rather
+than the recovery screen.
 A `finally` block removes the ZIP on success,
 rejection, an uncertain result, an exception, or service cancellation. Preparation failures also
 remove staged files. There is no retained ZIP, save-original action, or automatic retry. The form

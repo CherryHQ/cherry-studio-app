@@ -2,10 +2,11 @@ import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import { callableCloudModels } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { parseAnydocDocument } from '@/backend/services/file/readers/document/anydocParser';
-import type {
-  AgentMessageView,
-  AgentSessionView,
-  AgentSubmitMessageInput,
+import {
+  AgentMessagePartSchema,
+  type AgentMessageView,
+  type AgentSessionView,
+  type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import {
   CLOUD_AUTO_MODEL_ID,
@@ -392,12 +393,10 @@ describe('queued turn preparation', () => {
   test('prepares an image follow-up under the active model and rejects a switch back to chat', async () => {
     const harness = createHarness();
     const settings = { mode: 'generate' as const, paramValues: {} };
-    const prepare = jest.fn(
-      async (): Promise<AgentImageGenerationPlan | null> => ({
-        settings,
-        execute: async () => [],
-      }),
-    );
+    const prepare = jest.fn(async (): Promise<AgentImageGenerationPlan | null> => ({
+      settings,
+      execute: async () => [],
+    }));
     harness.dependencies.imageGeneration = { prepare };
     const active = { ...ACTIVE_CONFIGURATION, kind: 'image' as const };
     const signal = new AbortController().signal;
@@ -631,6 +630,124 @@ describe('turn preparation', () => {
     ]);
   });
 
+  test('standard mode keeps a managed reference alongside readable files and replays it without reading the binary', async () => {
+    const harness = createHarness();
+    const archive = fact(FILE_ENTRY_ID, 'archive.zip', 'application/zip', 80 * 1024 * 1024);
+    const notes = fact('00000000-0000-7000-8000-000000000002', 'notes.txt', 'text/plain', 5);
+    const files = [archive, notes];
+    harness.files.resolveAvailable = async () =>
+      new Map(files.map((file) => [file.fileEntryId, file]));
+    const readBytes = jest.fn(async () => new TextEncoder().encode('hello'));
+    harness.files.readAsBytes = readBytes;
+    const signal = new AbortController().signal;
+    const plan = await prepareTurn(
+      harness.dependencies,
+      {
+        ...textInput(),
+        parts: files.map(({ fileEntryId, mediaType }) => ({
+          type: 'file',
+          fileEntryId,
+          mediaType,
+        })),
+      },
+      signal,
+    );
+
+    expect(plan.resources.fileEntryIds.has(archive.fileEntryId)).toBe(true);
+    const reference = plan.runtimeContentAttachments.get(archive.fileEntryId);
+    expect(reference).toMatchObject({
+      type: 'text-attachment',
+      fileEntryId: archive.fileEntryId,
+      name: archive.name,
+      mediaType: archive.mediaType,
+      trust: 'untrusted-user-content',
+      text: expect.stringContaining('File reference only'),
+    });
+    expect(reference).not.toHaveProperty('inlinePdf');
+    expect(plan.runtimeContentAttachments.get(notes.fileEntryId)).toMatchObject({ text: 'hello' });
+    expect(readBytes).toHaveBeenCalledTimes(1);
+    expect(readBytes).toHaveBeenCalledWith(notes, signal);
+    const stored = AgentMessagePartSchema.parse(plan.userParts[0]);
+    expect(stored).toMatchObject({
+      type: 'file',
+      fileEntryId: archive.fileEntryId,
+      purpose: 'input-attachment',
+      attachmentReport: { mode: 'reference' },
+    });
+
+    harness.loadRuntimeTurnContext.mockResolvedValue({
+      anchorFound: true,
+      hasMessages: true,
+      history: [{ ...textMessage('old-input', 'old-turn'), parts: [stored] }],
+      referencedFileEntryIds: [archive.fileEntryId],
+    });
+    const next = await prepareTurn(harness.dependencies, textInput(), signal);
+    expect(
+      toRuntimeHistory(next.history, next.runtimeContentAttachments)[0]?.messages[0]?.parts,
+    ).toEqual([reference]);
+    expect(readBytes).toHaveBeenCalledTimes(1);
+  });
+
+  test('the tool can continue beyond the sent excerpt without another read until the revision changes', async () => {
+    const harness = createHarness();
+    const body = new TextEncoder().encode('x'.repeat(200_000) + '\ntail');
+    const source = { ...fact(FILE_ENTRY_ID, 'large.txt', 'text/plain', body.length), revision: 1 };
+    harness.files.resolveAvailable = async () => new Map([[FILE_ENTRY_ID, source]]);
+    const read = jest.fn(async () => body);
+    harness.files.readAsBytes = read;
+    harness.getSystemTools.mockImplementation(async ({ resources, readContent }) => [
+      createReadFileTool(harness.files, resources, 'anydoc', undefined, true, readContent),
+    ]);
+    const signal = new AbortController().signal;
+    const plan = await prepareTurn(
+      harness.dependencies,
+      {
+        ...textInput(),
+        parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType: source.mediaType }],
+      },
+      signal,
+    );
+    expect(plan.runtimeContentAttachments.get(FILE_ENTRY_ID)).toMatchObject({ truncated: true });
+    const secondLine = () =>
+      plan.tools[0]!.execute({
+        input: { file_entry_id: FILE_ENTRY_ID, start_line: 2 },
+        signal,
+        toolCallId: 'read-' + source.revision,
+        turnId: 'turn-1',
+      });
+    expect((await secondLine()).value).toMatchObject({ text: 'tail', revision: 1 });
+    expect(read).toHaveBeenCalledTimes(1);
+    source.revision++;
+    read.mockResolvedValueOnce(new TextEncoder().encode('first\nupdated'));
+    expect((await secondLine()).value).toMatchObject({ text: 'updated', revision: 2 });
+  });
+
+  test('a standard-mode tool can read an unclassified text file on demand', async () => {
+    const harness = createHarness();
+    const file = fact(FILE_ENTRY_ID, 'settings.custom', 'application/octet-stream', 26);
+    harness.files.resolveAvailable = async () => new Map([[FILE_ENTRY_ID, file]]);
+    harness.getSystemTools.mockImplementation(async ({ resources }) => [
+      createReadFileTool(harness.files, resources),
+    ]);
+    const signal = new AbortController().signal;
+    const plan = await prepareTurn(
+      harness.dependencies,
+      {
+        ...textInput(),
+        parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType: file.mediaType }],
+      },
+      signal,
+    );
+    expect(harness.files.readAsBytes).not.toHaveBeenCalled();
+    const result = await plan.tools[0]!.execute({
+      input: { file_entry_id: FILE_ENTRY_ID },
+      signal,
+      toolCallId: 'read-1',
+      turnId: 'turn-1',
+    });
+    expect(result.value).toMatchObject({ status: 'ok', text: 'trusted only as user input' });
+  });
+
   test('minimal mode sends text files without discovering tools', async () => {
     const harness = createHarness();
     harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
@@ -821,13 +938,21 @@ describe('turn preparation', () => {
       const ir = { unknownFutureField: { text: '原始结果🍒' } };
       jest
         .mocked(parseAnydocDocument)
+        .mockClear()
         .mockResolvedValue({ status: 'ok', ir, assets: [], warnings: ['unchanged'] });
       harness.getAgent.mockImplementationOnce(async () => {
         mode = 'builtin';
         return AGENT;
       });
       harness.getSystemTools.mockImplementation(async (input) => [
-        createReadFileTool(harness.files, input.resources, input.documentParserMode),
+        createReadFileTool(
+          harness.files,
+          input.resources,
+          input.documentParserMode,
+          undefined,
+          true,
+          input.readContent,
+        ),
       ]);
       const parts = [{ type: 'file' as const, fileEntryId: FILE_ENTRY_ID, mediaType }];
       const plan =
@@ -874,6 +999,7 @@ describe('turn preparation', () => {
         format: 'json-fragment',
         text: JSON.stringify(ir),
       });
+      expect(parseAnydocDocument).toHaveBeenCalledTimes(1);
 
       const history = [{ ...textMessage('old-input', 'old-turn'), parts: plan.userParts }];
       const originalHistory = JSON.parse(JSON.stringify(history));
@@ -979,14 +1105,19 @@ describe('turn preparation', () => {
       workspaceFolderId: null,
       sessionId: SESSION_ID,
       agentId: AGENT.id,
+      approvedOperationReads: plan.approvedOperationReads,
+      approvedLibraryReads: plan.approvedLibraryReads,
       askUser: harness.askUser,
       model: OVERRIDE_MODEL,
       acceptsImages: true,
       resources: plan.resources,
       dispatchedDesktopSessions: [],
       documentParserMode: 'anydoc',
+      readContent: expect.objectContaining({ documentParserMode: 'anydoc' }),
       resolveUsageAttribution: plan.usageAttribution.resolve,
     });
+    expect(plan.approvedOperationReads).toBeInstanceOf(Map);
+    expect(plan.approvedLibraryReads).toBeInstanceOf(Set);
     // Tools read the attribution when they run; the Host binds the message after reservation.
     expect(plan.usageAttribution.resolve()).toEqual({
       source: { type: 'agent', id: AGENT_ID, name: AGENT.name, icon: null },
@@ -1717,6 +1848,19 @@ describe('Skill turn preparation', () => {
 
   test.each([
     '帮我用交互卡片比较东站和西站',
+    '帮我总结这个网页的内容',
+    '打开这个网页看看',
+    '这个网页文件里写了什么',
+    '读取这个离线网页并提取重点',
+    '把这份独立网页转成 PDF',
+    '请生成这个离线网页的摘要',
+    '帮我导出这个网页文件里的表格为 CSV',
+    '写一份关于独立网页的使用说明',
+    '帮我生成一个离线网页摘要',
+    '请生成一份离线网页使用说明',
+    '请生成一份离线网页使用教程',
+    '请导出网页文件为 PDF',
+    '请生成当前离线网页的摘要',
     'Save the trip planner as notes.md',
     'Summarize https://example.org/report.html',
     'Explain this snippet:\n```html\n<h1>Title</h1>\n```',
@@ -1900,7 +2044,20 @@ describe('Skill turn preparation', () => {
     expect(plan.tools.some((tool) => tool.description.includes(h.id))).toBe(false);
   });
 
-  test.each(['帮我保存为单文件HTML网页', 'Create report.HTML', 'Save a web deck as slides.htm'])(
+  test.each([
+    '帮我保存为单文件HTML网页',
+    '帮我生成一个独立网页，展示季度销售数据',
+    '请把这份报告保存成网页文件',
+    '帮我做个可分享的离线网页',
+    '写一份带筛选器的单页网页',
+    '帮我做一个关于旅行的独立网页',
+    '请生成一个显示当前时间的独立网页',
+    '帮我做一个独立网页为用户展示产品',
+    '帮我做一个独立网页为 VIP 用户展示产品',
+    '请生成一个介绍这款产品的独立网页',
+    'Create report.HTML',
+    'Save a web deck as slides.htm',
+  ])(
     'advertises one HTML option on the writer, then loads only after confirmation: %s',
     async (message) => {
       const h = suggestionHarness('cherry-html');
@@ -2708,19 +2865,26 @@ describe('Skill turn preparation', () => {
     expect(rebuiltAfterCompaction.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
   });
 
-  test('exposes progressive OpenUI workflow loading on standard non-delegated turns and restores prior loads', async () => {
+  test('exposes progressive built-in workflow loading on standard non-delegated turns and restores prior loads', async () => {
     const harness = createHarness();
-    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui']);
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui', 'builtin:files']);
     const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
-    expect(plan.tools.some((item) => item.providerName === 'load_workflow')).toBe(true);
+    expect(plan.tools.find((item) => item.providerName === 'load_workflow')?.description).toContain(
+      'builtin:files',
+    );
     expect(plan.workflowInstructions).toEqual([
       {
         key: 'workflow:builtin:openui',
         text: expect.stringContaining('### Components'),
       },
+      {
+        key: 'workflow:builtin:files',
+        text: expect.stringContaining('query_data'),
+        whenOffered: expect.arrayContaining(['read_file', 'query_data', 'process_pdf']),
+      },
     ]);
 
-    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui']);
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui', 'builtin:files']);
     const delegated = await prepareTurn(
       harness.dependencies,
       textInput(),
@@ -2730,6 +2894,16 @@ describe('Skill turn preparation', () => {
     );
     expect(delegated.tools.some((item) => item.providerName === 'load_workflow')).toBe(false);
     expect(delegated.workflowInstructions).toEqual([]);
+  });
+
+  test('a restored file guide alone keeps plain chat resource tools deferred', async () => {
+    const harness = createHarness();
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:files', 'builtin:files']);
+    harness.getSystemTools.mockResolvedValueOnce([tool('read_file', 'auto')]);
+    const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
+    expect(plan.tools.find((item) => item.providerName === 'read_file')?.deferred).toBe(true);
+    expect(plan.workflowInstructions).toHaveLength(1);
+    expect(plan.workflowInstructions[0]!.text).not.toContain('```js');
   });
 
   test('applies progressive Skill tool exposure tiers and detects existing subagent history', async () => {

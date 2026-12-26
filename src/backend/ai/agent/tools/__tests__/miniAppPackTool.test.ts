@@ -1,3 +1,5 @@
+import { Skia } from '@shopify/react-native-skia';
+
 import { createMiniAppPackTool, MINI_APP_MEDIA_TYPE } from '../miniApp/pack';
 
 jest.mock('expo-file-system', () => {
@@ -293,6 +295,31 @@ describe('mini_app_pack tool', () => {
     });
   });
 
+  it('rejects a large authorized resource before allocating its body', async () => {
+    const id = '66666666-6666-4666-8666-666666666666';
+    const readAsBytes = jest.fn();
+    const tool = createMiniAppPackTool({ createFileEntry: jest.fn() }, null, undefined, {
+      access: { resolveRead: jest.fn().mockResolvedValue(id) },
+      resolver: {
+        resolveAvailable: jest.fn().mockResolvedValue(new Map([[id, { size: 32 * 1024 * 1024 }]])),
+        readAsBytes,
+      },
+    });
+    const result = await tool.execute({
+      toolCallId: 'pack-large',
+      turnId: 'turn-1',
+      signal: new AbortController().signal,
+      input: {
+        files: [
+          { path: 'large.bin', file_entry_id: id },
+          { path: 'manifest.json', content: '{}' },
+        ],
+      },
+    });
+    expect(result.value).toMatchObject({ status: 'error', code: 'file_too_large' });
+    expect(readAsBytes).not.toHaveBeenCalled();
+  });
+
   it('packs files referenced by managed file_entry_id and rejects unauthorized or ambiguous entries', async () => {
     const manifestId = '66666666-6666-4666-8666-666666666666';
     const htmlId = '77777777-7777-4777-8777-777777777777';
@@ -436,5 +463,79 @@ describe('mini_app_pack tool', () => {
       status: 'error',
     });
     expect(result.artifacts).toEqual([]);
+  });
+
+  it('normalizes localized manifest maps and rasterizes icon.svg to icon.png when Skia is active', async () => {
+    const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7, 7]);
+    const skiaRecord = Skia as unknown as Record<string, unknown>;
+    skiaRecord.SVG = {
+      MakeFromString: jest.fn(() => ({ dispose: jest.fn() })),
+    };
+    skiaRecord.Surface = {
+      Make: jest.fn(() => ({
+        getCanvas: () => ({ clear: jest.fn(), drawSvg: jest.fn() }),
+        flush: jest.fn(),
+        makeImageSnapshot: () => ({
+          encodeToBytes: () => fakePng,
+          dispose: jest.fn(),
+        }),
+        dispose: jest.fn(),
+      })),
+    };
+
+    try {
+      const createFileEntry = jest.fn(async (input) => ({
+        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        filename: input.name,
+        mediaType: input.mediaType,
+        size: 1500,
+        provenance: input.provenance,
+        createdAt: 1,
+        updatedAt: 1,
+      }));
+      const tool = createMiniAppPackTool({ createFileEntry } as never, null);
+      const result = await tool.execute({
+        toolCallId: 'call-skia',
+        turnId: 'turn-1',
+        signal: new AbortController().signal,
+        input: {
+          files: [
+            {
+              path: 'manifest.json',
+              content: JSON.stringify({
+                id: 'local.cherry.bilingual',
+                name: { 'zh-CN': '双语记账', 'en-US': 'Bilingual Ledger' },
+                description: {
+                  'zh-CN': '支持双端图标与双语',
+                  'en-US': 'Cross-platform icon & i18n',
+                },
+                version: '1.0.0',
+                entry: 'index.html',
+              }),
+            },
+            { path: 'index.html', content: '<!doctype html><html><body>Ledger</body></html>' },
+            {
+              path: 'icon.svg',
+              content:
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#4F46E5"/><circle cx="32" cy="32" r="16" fill="#FFFFFF"/></svg>',
+            },
+          ],
+        },
+      });
+
+      expect(result.value).toMatchObject({
+        status: 'packed',
+        fileCount: 4, // manifest.json + index.html + icon.svg + rasterized icon.png
+        iconDataUrl: expect.stringContaining('data:image/png;base64,'),
+        manifest: {
+          id: 'local.cherry.bilingual',
+          name: { zh: '双语记账', en: 'Bilingual Ledger' },
+          description: { zh: '支持双端图标与双语', en: 'Cross-platform icon & i18n' },
+        },
+      });
+    } finally {
+      delete skiaRecord.SVG;
+      delete skiaRecord.Surface;
+    }
   });
 });

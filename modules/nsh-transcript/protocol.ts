@@ -58,6 +58,7 @@ export type TranscriptPart = {
     | 'slider'
     | 'stepper'
     | 'input'
+    | 'dateRange'
     | 'number'
     | 'choice'
     | 'tabs';
@@ -67,6 +68,8 @@ export type TranscriptPart = {
   thumbnail?: string;
   value?: TranscriptValue;
   maxLength?: number;
+  multiline?: boolean;
+  expanded?: boolean;
   min?: number;
   max?: number;
   invalid?: boolean;

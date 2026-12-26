@@ -1,12 +1,13 @@
 import type { File } from 'expo-file-system';
 
 import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
+import { FileOperationError } from '@/backend/services/file/errors';
 import { FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import type { RuntimeJsonValue } from '../../runtime';
 import { createWriteFileTool } from '../file/write';
-import { WorkspaceFileAccess } from '../workspaceFileAccess';
+import { FileScopeError, WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const id = (n: number) => `00000000-0000-7000-8000-${n.toString().padStart(12, '0')}`;
 const folderId = id(9);
@@ -22,6 +23,21 @@ function setup(workspace: string | null = folderId) {
   };
   const library = {
     contains: jest.fn(async () => false),
+    folder: jest.fn(
+      async (
+        folder: string,
+      ): Promise<{
+        id: string;
+        parentId: string | null;
+        name: string;
+        deletedAt: number | null;
+      } | null> => ({
+        id: folder,
+        parentId: null,
+        name: 'Folder',
+        deletedAt: null,
+      }),
+    ),
     fileForEntry: jest.fn(
       async (
         _id: string,
@@ -29,8 +45,9 @@ function setup(workspace: string | null = folderId) {
         id: string;
         name: string;
         nameKey: string;
-        folderId: null;
+        folderId: string | null;
         currentEntryId: string;
+        deletedAt?: number | null;
       } | null> => ({
         id: sourceId,
         name: 'Notes.md',
@@ -832,6 +849,126 @@ describe('turn workspace file access', () => {
     expect(content.rewriteTextEntry).toHaveBeenLastCalledWith(
       expect.objectContaining({ id: derivedId, saveToLibrary: false, data: '<p>v3</p>' }),
       signal,
+    );
+  });
+
+  it('authorizes resolveOperationRead only via explicit operation grants without widening resolveRead or resolveEdit', async () => {
+    const { access, fileEntryIds, library } = setup();
+    await expect(access.resolveOperationRead({ file_entry_id: sourceId })).rejects.toThrow(
+      FileScopeError,
+    );
+
+    // library_read_file grants never widen resolveOperationRead.
+    access.approveLibraryRead(sourceId);
+    await expect(access.resolveOperationRead({ file_entry_id: sourceId })).rejects.toThrow(
+      FileScopeError,
+    );
+
+    // Conversation references and workspace members still work directly.
+    fileEntryIds.add(sourceId);
+    await expect(access.resolveOperationRead({ file_entry_id: sourceId })).resolves.toEqual({
+      id: sourceId,
+    });
+    fileEntryIds.clear();
+    library.contains.mockResolvedValueOnce(true);
+    await expect(access.resolveOperationRead({ file_entry_id: sourceId })).resolves.toEqual({
+      id: sourceId,
+    });
+
+    // Explicit operation approval on a fresh instance authorizes resolveOperationRead only,
+    // without widening resolveRead or resolveEdit.
+    const fresh = setup();
+    const nestedFolder = id(20);
+    const parentFolder = id(21);
+    fresh.library.fileForEntry.mockResolvedValue({
+      id: sourceId,
+      name: 'Notes.md',
+      nameKey: 'notes.md',
+      folderId: nestedFolder,
+      currentEntryId: sourceId,
+      deletedAt: null,
+    });
+    fresh.library.folder.mockImplementation(async (current: string) =>
+      current === nestedFolder
+        ? { id: nestedFolder, parentId: parentFolder, name: 'Sub', deletedAt: null }
+        : current === parentFolder
+          ? { id: parentFolder, parentId: null, name: 'Parent', deletedAt: null }
+          : null,
+    );
+    fresh.access.approveOperationRead(sourceId, {
+      fileId: sourceId,
+      revision: 1,
+      name: 'Notes.md',
+    });
+    await expect(fresh.access.resolveOperationRead({ file_entry_id: sourceId })).resolves.toEqual({
+      id: sourceId,
+      approvedRevision: 1,
+    });
+    await expect(fresh.access.resolveRead({ file_entry_id: sourceId })).rejects.toThrow();
+    await expect(fresh.access.resolveEdit({ file_entry_id: sourceId })).rejects.toThrow();
+    expect(fresh.resources.grantFile).not.toHaveBeenCalled();
+
+    // Revision drift rejects and revokes the grant.
+    fresh.files.resolveAvailable.mockResolvedValueOnce(
+      new Map([
+        [
+          sourceId,
+          {
+            fileEntryId: sourceId as FileEntryId,
+            name: 'Notes.md',
+            size: 3,
+            mediaType: 'text/markdown',
+            revision: 2,
+          },
+        ],
+      ]),
+    );
+    await expect(fresh.access.resolveOperationRead({ file_entry_id: sourceId })).rejects.toThrow(
+      FileOperationError,
+    );
+    await expect(fresh.access.resolveOperationRead({ file_entry_id: sourceId })).rejects.toThrow(
+      FileScopeError,
+    );
+
+    // A trashed ancestor folder or renamed logical file revokes the grant too.
+    fresh.access.approveOperationRead(sourceId, {
+      fileId: sourceId,
+      revision: 1,
+      name: 'Notes.md',
+    });
+    fresh.library.folder.mockImplementation(async (current: string) =>
+      current === nestedFolder
+        ? { id: nestedFolder, parentId: parentFolder, name: 'Sub', deletedAt: null }
+        : { id: parentFolder, parentId: null, name: 'Parent', deletedAt: 100 },
+    );
+    await expect(fresh.access.resolveOperationRead({ file_entry_id: sourceId })).rejects.toThrow(
+      FileOperationError,
+    );
+    await expect(fresh.access.resolveOperationRead({ file_entry_id: sourceId })).rejects.toThrow(
+      FileScopeError,
+    );
+
+    fresh.library.folder.mockImplementation(async (current: string) => ({
+      id: current,
+      parentId: null,
+      name: 'Active',
+      deletedAt: null,
+    }));
+    fresh.access.approveOperationRead(sourceId, {
+      fileId: sourceId,
+      revision: 1,
+      name: 'Notes.md',
+    });
+    fresh.library.fileForEntry.mockResolvedValueOnce({
+      id: sourceId,
+      name: 'Renamed.md',
+      nameKey: 'renamed.md',
+      folderId: nestedFolder,
+      currentEntryId: sourceId,
+      deletedAt: null,
+    });
+    await expect(fresh.access.resolveOperationRead({ file_entry_id: sourceId })).rejects.toThrow(
+      FileOperationError,
     );
   });
 });

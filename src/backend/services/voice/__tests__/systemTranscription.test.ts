@@ -34,9 +34,9 @@ function setup() {
     systemTranscriptionStatus: jest.fn(
       async (): Promise<'ready' | 'needs-setup' | 'unsupported'> => 'ready',
     ),
-    transcribeAudioChunk: jest.fn(
-      async (): Promise<SystemTranscriptionResult> => ({ text: 'Recognized speech.' }),
-    ),
+    transcribeAudioChunk: jest.fn(async (): Promise<SystemTranscriptionResult> => ({
+      text: 'Recognized speech.',
+    })),
     cancelTranscription: jest.fn(async () => {}),
   };
   jest

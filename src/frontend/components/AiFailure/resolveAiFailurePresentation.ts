@@ -1,5 +1,6 @@
 import type { Translate, TextKey } from '@/frontend/i18n';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
+import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { isAiProviderRequestRejected, isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
 import {
@@ -40,6 +41,8 @@ const AMD_MESSAGE_KEYS: Readonly<Record<string, TextKey>> = {
 
 type FailureFlags = {
   code: string | undefined;
+  modelBusy: boolean;
+  cloudRateLimited: boolean;
   rejectedRequest: boolean;
   streamDisconnected: boolean;
   streamingRequired: boolean;
@@ -52,9 +55,21 @@ function getFailureFlags(
   sourceLayer: string | undefined,
   code: string | undefined,
 ): FailureFlags {
-  const { reasonCode } = data;
+  const { reasonCode, context } = data;
   return {
     code,
+    modelBusy:
+      sourceLayer === 'provider' &&
+      code === 'concurrency_limited' &&
+      (reasonCode === 'provider_unavailable' || reasonCode === 'rate_limit'),
+    cloudRateLimited:
+      sourceLayer === 'provider' &&
+      reasonCode === 'rate_limit' &&
+      code === 'rate_limited' &&
+      context !== null &&
+      typeof context === 'object' &&
+      'providerId' in context &&
+      context.providerId === CLOUD_PROVIDER_ID,
     rejectedRequest: isAiProviderRequestRejected(data),
     streamDisconnected:
       code === 'stream_disconnected' &&
@@ -82,6 +97,8 @@ export function resolveAiFailureTitle({
   if (flags.streamingRequired) return t('chat.errorPart.reason.streamingRequired');
   if (flags.outputLengthLimit) return t('chat.errorPart.reason.outputLengthLimit');
   if (flags.webLookupFailed) return t('chat.errorPart.reason.webLookupFailed');
+  if (flags.modelBusy) return t('chat.errorPart.reason.modelBusy');
+  if (flags.cloudRateLimited) return t('chat.errorPart.reason.requestLimited');
   if (flags.rejectedRequest) return t('chat.errorPart.reason.requestRejected');
   if (flags.streamDisconnected) {
     const key = aiFailureReasonTitleKey('stream_interrupted');
@@ -155,6 +172,8 @@ export function resolveAiFailureMessage({
   if (parameterMessage) return parameterMessage;
   if (fallbackMessage !== undefined) return fallbackMessage;
 
+  if ((flags.modelBusy || flags.cloudRateLimited) && data.retryable === true)
+    return t('chat.errorPart.message.retryLater');
   if (code && Object.hasOwn(AMD_MESSAGE_KEYS, code)) {
     return t(AMD_MESSAGE_KEYS[code]);
   }

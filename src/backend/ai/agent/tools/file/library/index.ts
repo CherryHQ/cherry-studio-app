@@ -1,13 +1,15 @@
 import * as z from 'zod';
 
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
-import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
+import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
+import { FileEntryIdSchema, type FileEntryId, SafeNameSchema } from '@/shared/data/types/file';
 import {
   workspacePathSegments,
   fileNameKey,
   type FileFolder,
   type LibraryFile,
 } from '@/shared/data/types/fileLibrary';
+import { fileAttachmentMode } from '@/shared/utils/fileAttachmentPolicy';
 import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 import { isSupportedTextAttachment } from '@/shared/utils/textFileTypes';
 import { yieldToRuntime } from '@/shared/utils/yieldToRuntime';
@@ -15,11 +17,12 @@ import { yieldToRuntime } from '@/shared/utils/yieldToRuntime';
 import type { ManagedFileResolver } from '../../../resources/managedFileResolver';
 import type { RuntimeJsonValue, RuntimeTool, RuntimeToolResult } from '../../../runtime';
 import { toRuntimeInputSchema, toolValidationError } from '../../runtimeToolSchema';
-import type { WorkspaceFileAccess } from '../../workspaceFileAccess';
+import { hasActiveLibraryFolderChain, type WorkspaceFileAccess } from '../../workspaceFileAccess';
 import {
   buildFileReadInstructions,
   createReadFileContentReader,
   createReadFileTool,
+  FILE_SCAN_SLICE_MS,
   lineEnd,
   readFileByIdSchema,
   READ_FILE_MAX_SOURCE_BYTES,
@@ -35,6 +38,25 @@ const directorySchema = z.strictObject({
   cursor: z.string().optional(),
 });
 const createFolderSchema = z.strictObject({ path: z.string().min(1).max(4096) });
+const authorizeFileSchema = z.strictObject({
+  name: SafeNameSchema.describe(
+    'Exact active filename from library_search_files shown in the approval prompt.',
+  ),
+  file_id: z.uuid().describe('Logical fileId from library_search_files; not a fileEntryId.'),
+  file_entry_id: FileEntryIdSchema.describe(
+    'Current version fileEntryId from library_search_files.',
+  ),
+  revision: z.int().nonnegative().describe('Current revision from library_search_files.'),
+});
+const processingScopeSchema = z.enum([
+  'in_scope',
+  'authorized',
+  'requires_authorization',
+  'outside_scope',
+  'workspace_unavailable',
+]);
+type ProcessingScopeHint = z.infer<typeof processingScopeSchema>;
+
 const searchOutputSchema = z.toJSONSchema(
   z.strictObject({
     files: z.array(
@@ -46,11 +68,46 @@ const searchOutputSchema = z.toJSONSchema(
         name: z.string(),
         mediaType: z.string(),
         size: z.number(),
+        processingScope: processingScopeSchema,
       }),
     ),
     nextCursor: z.string().nullable(),
   }),
 ) as RuntimeTool['outputSchema'];
+
+function workspaceSubtreeFolderIds(
+  rootId: string,
+  folders: readonly FileFolder[],
+): Set<string> | null {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  // Verify the workspace folder itself and its ancestor chain are active.
+  const visited = new Set<string>();
+  let current: string | null = rootId;
+  while (current !== null) {
+    if (visited.has(current)) return null;
+    visited.add(current);
+    const folder = byId.get(current);
+    if (!folder) return null;
+    current = folder.parentId;
+  }
+  const childrenByParent = new Map<string, string[]>();
+  for (const folder of folders) {
+    if (folder.parentId === null) continue;
+    const list = childrenByParent.get(folder.parentId);
+    if (list) list.push(folder.id);
+    else childrenByParent.set(folder.parentId, [folder.id]);
+  }
+  const subtree = new Set<string>([rootId]);
+  const queue = [rootId];
+  for (let i = 0; i < queue.length; i++) {
+    for (const childId of childrenByParent.get(queue[i]!) ?? []) {
+      if (subtree.has(childId)) continue;
+      subtree.add(childId);
+      queue.push(childId);
+    }
+  }
+  return subtree;
+}
 
 export const LIST_WORKSPACE_TOOL_NAME = 'list_workspace';
 
@@ -63,6 +120,13 @@ export function createFileLibraryTools(
   acceptsImages = true,
   readContent = createReadFileContentReader(files, parser),
 ): RuntimeTool[] {
+  const scopeMode = access.operationScopeMode ?? 'interactive';
+  const outsideAccessHint =
+    scopeMode === 'interactive'
+      ? "Each item includes processingScope ('in_scope' or 'authorized' can be passed to local file-processing tools directly; 'requires_authorization' needs library_authorize_file after user approval; 'workspace_unavailable' means the linked workspace folder is no longer active and must be restored or reselected first). Use library_read_file to read files outside the workspace, or library_authorize_file (requires user approval) to authorize one library file for local file-processing tools in this turn."
+      : scopeMode === 'delegated'
+        ? "Each item includes processingScope ('in_scope' can be used directly; 'outside_scope' or 'workspace_unavailable' cannot be processed). Use library_read_file to read files outside the workspace. Local file-processing tools only accept shared files or workspace members in a delegated task."
+        : "Each item includes processingScope ('in_scope' can be used directly; 'outside_scope' or 'workspace_unavailable' cannot be processed). Use library_read_file to read files outside the workspace.";
   const tools: RuntimeTool[] = [
     {
       ref: { source: 'builtin', capabilityId: 'library_search_files' },
@@ -70,27 +134,75 @@ export function createFileLibraryTools(
       displayName: 'Search file library',
       deferred: true,
       approval: 'auto',
-      description:
-        'Search active file names across the file library. An empty query lists files. In Code Mode, read result.value.files and use each fileEntryId; this result has no status field. Pass nextCursor as cursor to read the next page; null ends the list. Use library_read_file to read files outside the workspace. To organize the library, find library_list_folders, library_create_folder, library_move_item, library_rename_item, library_trash_item, library_list_trash and library_restore_item through tool_search.',
+      description: `Search active file names across the file library. An empty query lists files. In Code Mode, read result.value.files and use each fileEntryId; this result has no status field. Pass nextCursor as cursor to read the next page; null ends the list. ${outsideAccessHint} To organize the library, find library_list_folders, library_create_folder, library_move_item, library_rename_item, library_trash_item, library_list_trash and library_restore_item through tool_search.`,
       inputSchema: toRuntimeInputSchema(searchSchema),
       outputSchema: searchOutputSchema,
-      async execute({ input }) {
+      async execute({ input, signal }) {
+        signal.throwIfAborted();
         const parsed = searchSchema.parse(input);
         const result = await access.library.list({ search: parsed.query, cursor: parsed.cursor });
-        return {
-          value: {
-            files: result.items.map((file) => ({
+        signal.throwIfAborted();
+        let workspaceState: Set<string> | 'none' | 'stale' = 'none';
+        if (
+          access.folderId &&
+          result.items.some(
+            (file) => file.folderId !== null && !access.hasConversationFile(file.entry.id),
+          )
+        ) {
+          workspaceState =
+            workspaceSubtreeFolderIds(access.folderId, await access.library.folders()) ?? 'stale';
+          signal.throwIfAborted();
+        }
+        let needsAuthorization = false;
+        const listed = result.items.map((file) => {
+          const entryId = file.entry.id;
+          let processingScope: ProcessingScopeHint;
+          if (
+            access.hasConversationFile(entryId) ||
+            (workspaceState instanceof Set &&
+              file.folderId !== null &&
+              workspaceState.has(file.folderId))
+          ) {
+            processingScope = 'in_scope';
+          } else if (workspaceState === 'stale' && file.folderId !== null) {
+            // resolveOperationRead checks live workspace membership for folder-scoped files and fails when the linked workspace folder is trashed.
+            processingScope = 'workspace_unavailable';
+          } else if (
+            access.hasApprovedOperationRead(entryId, {
               fileId: file.id,
-              folderId: file.folderId,
-              fileEntryId: file.entry.id,
               revision: file.entry.updatedAt,
               name: file.name,
-              mediaType: file.entry.mediaType,
-              size: file.entry.size,
-            })),
+            })
+          ) {
+            processingScope = 'authorized';
+          } else if (scopeMode === 'interactive') {
+            processingScope = 'requires_authorization';
+          } else {
+            processingScope = 'outside_scope';
+          }
+          if (processingScope === 'requires_authorization') {
+            needsAuthorization = true;
+          }
+          return {
+            fileId: file.id,
+            folderId: file.folderId,
+            fileEntryId: entryId,
+            revision: file.entry.updatedAt,
+            name: file.name,
+            mediaType: file.entry.mediaType,
+            size: file.entry.size,
+            processingScope,
+          };
+        });
+        return {
+          value: {
+            files: listed,
             nextCursor: result.nextCursor ?? null,
           },
           artifacts: [],
+          ...(scopeMode === 'interactive' && needsAuthorization
+            ? { addTools: ['library_authorize_file'] }
+            : {}),
         };
       },
     },
@@ -124,6 +236,83 @@ export function createFileLibraryTools(
         )
           access.approveLibraryRead(id);
         return result;
+      },
+    },
+    {
+      ref: { source: 'builtin', capabilityId: 'library_authorize_file' },
+      providerName: 'library_authorize_file',
+      displayName: 'Authorize library file',
+      deferred: true,
+      approval: 'ask',
+      autoApprovalEligible: false,
+      effect: 'read',
+      description:
+        'After user approval, authorize one active file outside the workspace for local file-processing tools during this turn (process_image, process_pdf, process_media, scan_text, read_archive, extract_archive, query_data, diff_files, compare_documents, compare_workbooks and read_pdf_page). Supply the exact fileId, fileEntryId, revision and name from library_search_files. Leaves the original untouched and never authorizes file_history, restore_version, read_file, edit_file or remote transfers.',
+      inputSchema: toRuntimeInputSchema(authorizeFileSchema),
+      approvalInput(input) {
+        const parsed = authorizeFileSchema.safeParse(input);
+        if (!parsed.success) return input;
+        return {
+          name: parsed.data.name,
+          scope: 'local_file_processing',
+          revision: parsed.data.revision,
+          file_id: parsed.data.file_id,
+          file_entry_id: parsed.data.file_entry_id,
+        };
+      },
+      async execute({ input, signal }) {
+        const fail = (message: string): RuntimeToolResult => ({
+          value: { status: 'error', message },
+          artifacts: [],
+        });
+        const parsed = authorizeFileSchema.safeParse(input);
+        if (!parsed.success) return fail(toolValidationError(parsed.error));
+        signal.throwIfAborted();
+        let file;
+        try {
+          file = await access.library.file(parsed.data.file_id);
+        } catch (error) {
+          if (isDataApiError(error) && error.code === ErrorCode.NOT_FOUND)
+            return fail('Library file not found or unavailable.');
+          throw error;
+        }
+        signal.throwIfAborted();
+        if (file.deletedAt != null) return fail('Library file not found or unavailable.');
+        if (file.name !== parsed.data.name)
+          return fail(
+            'Filename does not match the current library file. Search the file library again.',
+          );
+        if (file.currentEntryId !== parsed.data.file_entry_id)
+          return fail(
+            'File version is stale. Search the file library again and authorize the current version.',
+          );
+        if (!(await hasActiveLibraryFolderChain(access.library, file.folderId)))
+          return fail('Library file not found or unavailable.');
+        signal.throwIfAborted();
+        const entryId = FileEntryIdSchema.parse(parsed.data.file_entry_id);
+        const fact = (await files.resolveAvailable([entryId])).get(entryId);
+        signal.throwIfAborted();
+        if (!fact || fact.revision !== parsed.data.revision)
+          return fail(
+            'File changed or is unavailable. Search the file library again and authorize the current version.',
+          );
+        access.approveOperationRead(entryId, {
+          fileId: file.id,
+          revision: parsed.data.revision,
+          name: file.name,
+        });
+        return {
+          value: {
+            status: 'authorized',
+            fileId: file.id,
+            fileEntryId: entryId,
+            name: file.name,
+            revision: parsed.data.revision,
+            mediaType: fact.mediaType,
+            size: fact.size,
+          },
+          artifacts: [],
+        };
       },
     },
   ];
@@ -309,6 +498,8 @@ export function createSearchFileContentTool(
       const workspace = access.folderId;
       if (!workspace && (!ids || path !== undefined))
         return invalid('Provide authorized file_entry_ids or link a workspace.');
+      // A literal cannot span a line boundary. Regex anchors and escapes stay line-relative.
+      const findInText = !is_regex && !query.includes('\n');
       let pattern: RegExp;
       try {
         if (is_regex && /\\[1-9]|\)[*+{]|\(\?[=!<]/.test(query))
@@ -317,7 +508,7 @@ export function createSearchFileContentTool(
           );
         pattern = new RegExp(
           is_regex ? query : query.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&'),
-          case_sensitive ? 'u' : 'iu',
+          (case_sensitive ? 'u' : 'iu') + (findInText ? 'g' : ''),
         );
       } catch {
         return invalid('Invalid regular expression.');
@@ -325,6 +516,9 @@ export function createSearchFileContentTool(
       const matches: RuntimeJsonValue[] = [];
       const seen = new Set<string>();
       const encoder = new TextEncoder();
+      // A timer can cost an entire display frame. Check elapsed work across files
+      // so short scans can finish while long ones still yield to input and cancellation.
+      let sliceStart = performance.now();
       let bytes = 0;
       let skipped = 0;
       const result = (truncated: boolean) => ({
@@ -342,7 +536,10 @@ export function createSearchFileContentTool(
           if (
             !source ||
             source.size > READ_FILE_MAX_SOURCE_BYTES ||
-            (!isSupportedTextAttachment(source) && !isSvgMediaType(source.mediaType))
+            // Only explicitly requested files may try strict UTF-8 for an unfamiliar type.
+            (!isSupportedTextAttachment(source) &&
+              !isSvgMediaType(source.mediaType) &&
+              (relativePath !== undefined || fileAttachmentMode(source) !== undefined))
           ) {
             skipped++;
             continue;
@@ -357,25 +554,35 @@ export function createSearchFileContentTool(
           }
           if (content.kind !== 'text') continue;
           const { text } = content;
+          let nextHit = -1;
           for (let i = 0, next = 0; i === 0 || next < text.length; i++) {
-            if (i > 0 && i % 8192 === 0) {
+            if (i % 8192 === 0 && performance.now() - sliceStart >= FILE_SCAN_SLICE_MS) {
               await yieldToRuntime();
               signal.throwIfAborted();
+              sliceStart = performance.now();
             }
             const from = next;
+            // Seek only once per matching line. A miss skips the remaining line slices.
+            if (findInText && nextHit < from) {
+              pattern.lastIndex = from;
+              const hit = pattern.exec(text);
+              if (!hit) break;
+              nextHit = hit.index;
+            }
             const end = lineEnd(text, from);
-            const line = text.slice(from, end);
             next = end + 1;
-            const hit = pattern.exec(line);
-            if (!hit) continue;
+            if (findInText && nextHit >= end) continue;
+            const line = text.slice(from, end);
+            const column = findInText ? nextHit - from : pattern.exec(line)?.index;
+            if (column === undefined) continue;
             if (matches.length >= max_matches) return true;
-            const start = Math.max(0, hit.index - 120);
+            const start = Math.max(0, column - 120);
             const match = {
               fileEntryId: id,
               ...(source.revision !== undefined ? { revision: source.revision } : {}),
               path: relativePath ?? source.name,
               line: i + 1,
-              column: hit.index + 1,
+              column: column + 1,
               text: line.slice(start, start + 800),
               ...(start || line.length > 800 ? { lineTruncated: true } : {}),
               ...(context_lines ? matchContext(text, from, next, context_lines) : {}),

@@ -20,14 +20,6 @@ const multiformatsRoot = realpathSync(
 
 const packages = [
   {
-    name: '@noble/hashes',
-    version: '1.8.0',
-    root: realpathSync('node_modules/@noble/hashes'),
-    request: '@noble/hashes/crypto',
-    target: 'crypto.js',
-    patch: 'patches/@noble__hashes@1.8.0.patch',
-  },
-  {
     name: 'multiformats',
     version: '14.0.5',
     root: multiformatsRoot,

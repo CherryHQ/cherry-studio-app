@@ -83,6 +83,7 @@ import {
   CloudGatewayRequestError,
   cloudRetryDeadline,
   cloudSessionIssue,
+  decodeCloudControlPlaneError,
   readCloudGatewayCode,
   readCloudUpstreamErrorBody,
 } from './cloudGatewayError';
@@ -201,6 +202,35 @@ const CloudServiceConfigSchema = z.object({
 });
 type CloudServiceConfig = z.infer<typeof CloudServiceConfigSchema>;
 
+export type CloudDiagnosticSummary = Readonly<{
+  phase: CloudState['phase'];
+  accountIssue: NonNullable<CloudState['accountIssue']> | null;
+  gatewayCooldownActive: boolean;
+  autoPolicyLoaded: boolean;
+}>;
+
+type GatewayCooldown = { until: number; code: string };
+
+// Guest throttling applies to every model. Replaying an arbitrary catalog code
+// (e.g. MODEL_UNAVAILABLE) could make Auto try another model during the same block.
+function guestRateLimitCode(code: string | undefined) {
+  return code === 'CONCURRENCY_LIMITED' ? code : 'RATE_LIMITED';
+}
+
+function extendGatewayCooldown(
+  current: GatewayCooldown | undefined,
+  retryAfter: string | null,
+  code = 'RATE_LIMITED',
+): GatewayCooldown {
+  const until = cloudRetryDeadline(retryAfter, Date.now());
+  return current && current.until > until ? current : { until, code };
+}
+
+function checkGatewayCooldown(cooldown: GatewayCooldown | undefined): void {
+  if (cooldown && cooldown.until > Date.now())
+    throw new CloudGatewayRequestError(429, cooldown.code);
+}
+
 @Injectable('CloudRuntime')
 @ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
@@ -215,7 +245,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private version = '';
   private distributionChannel: CloudDistributionChannel | null = null;
   private identityKey: string | null = null;
-  private gatewayCooldown: { until: number; code: string } | undefined;
+  private gatewayCooldown: GatewayCooldown | undefined;
   private pendingDefaultAdoption = false;
   private pendingPlanActivationAdoption = false;
   private hadActivePaidEntitlement: boolean | undefined;
@@ -226,14 +256,14 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private refreshing: Promise<void> | undefined;
   private checkingAccountClosure: Promise<boolean> | undefined;
   private guestOrigin: string | undefined;
-  private guestRetryUntil = 0;
+  private guestCooldown: GatewayCooldown | undefined;
   private loadingPlans: Promise<void> | undefined;
   private loadingBillingMethods: Promise<void> | undefined;
   private billingRefreshedAt = 0;
   private pendingBillingRefresh = false;
   private legacyReentered = false;
   private loadingAmd: Promise<void> | undefined;
-  private readonly modelRetryUntil = new Map<string, number>();
+  private readonly modelCooldowns = new Map<string, { until: number; body?: string }>();
   private projection: Promise<void> = Promise.resolve();
   private modelRefreshedAt = 0;
   private quotaRevision = 0;
@@ -356,7 +386,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     this.legacyReentered = false;
     this.guestOrigin = undefined;
     this.loadingAmd = undefined;
-    this.modelRetryUntil.clear();
+    this.modelCooldowns.clear();
     this.modelRefreshedAt = 0;
     this.projectedCatalog = undefined;
     this.publish(
@@ -446,6 +476,35 @@ export class CloudRuntime extends BaseService implements CloudModule {
     if (enabled !== this.snapshot.accountClosure?.enabled)
       this.publish({ ...this.snapshot, accountClosure: { target, enabled } });
     return enabled;
+  }
+
+  /** This port stays in the backend and expires along with the account that created it. */
+  getNotificationAccount() {
+    const source = this.source;
+    const identity = source?.getIdentity();
+    const origin = this.configuration?.apiOrigin;
+    if (
+      !this.started ||
+      this.stopped ||
+      !source ||
+      !identity ||
+      !origin ||
+      this.getIdentityKey(identity) !== this.identityKey
+    )
+      return null;
+
+    const { signal } = this.lifetime;
+    return {
+      scope: JSON.stringify([origin, identity.region, identity.profileId]),
+      signal,
+      list: async (after?: string) => {
+        const session = await this.getSession(source, identity, origin, signal);
+        signal.throwIfAborted();
+        const path = '/api/v1/notifications';
+        const query = after ? '?' + new URLSearchParams({ after }).toString() : '';
+        return session.get(path + query, { logPath: path });
+      },
+    };
   }
 
   getAutoIdentityKey(): string {
@@ -849,8 +908,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     let resolvedPlans: CloudPlans | null = this.snapshot.plans;
     let resolvedOrigin: string | undefined = this.snapshot.apiOrigin;
     try {
-      if (this.guestRetryUntil > Date.now())
-        throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
+      checkGatewayCooldown(this.guestCooldown);
       const apiOrigin = await this.source?.getGuestCatalogOrigin?.(signal);
       signal.throwIfAborted();
       const config = CloudServiceConfigSchema.safeParse({ apiOrigin });
@@ -884,6 +942,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
             method: 'GET',
             path,
             headers,
+            errorDecoder: (response) =>
+              response.status === 429 ? decodeCloudControlPlaneError(response) : undefined,
             signal,
             credentials: 'omit',
             redirect: 'error',
@@ -929,7 +989,13 @@ export class CloudRuntime extends BaseService implements CloudModule {
     } catch (error) {
       signal.throwIfAborted();
       const http429 = isHttpError(error) && error.status === 429;
-      if (http429) this.rememberGuestRateLimit(error.retryAfter ?? null);
+      if (http429) {
+        this.guestCooldown = extendGatewayCooldown(
+          this.guestCooldown,
+          error.retryAfter ?? null,
+          guestRateLimitCode(error.code),
+        );
+      }
       if (
         (http429 || (error instanceof CloudGatewayRequestError && error.statusCode === 429)) &&
         this.snapshot.guestCatalog === 'ready' &&
@@ -950,13 +1016,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
       await this.project([], signal);
       throw error;
     }
-  }
-
-  private rememberGuestRateLimit(retryAfter: string | null): void {
-    this.guestRetryUntil = Math.max(
-      this.guestRetryUntil,
-      cloudRetryDeadline(retryAfter, Date.now()),
-    );
   }
 
   readonly refreshAmd = async (): Promise<void> => {
@@ -1379,23 +1438,27 @@ export class CloudRuntime extends BaseService implements CloudModule {
       lifetime.throwIfAborted();
       if (identityKey !== this.identityKey || this.stopped || !this.started)
         throw new CloudAccessError('signed_out');
-      if (!identityKey && this.guestRetryUntil > Date.now())
-        throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
-      if (identityKey && this.gatewayCooldown && this.gatewayCooldown.until > Date.now())
-        throw new CloudGatewayRequestError(429, this.gatewayCooldown.code);
-      if ((this.modelRetryUntil.get(modelId) ?? 0) > Date.now())
-        throw new CloudGatewayRequestError(429, 'RATE_LIMITED', undefined, undefined, true);
+      checkGatewayCooldown(identityKey ? this.gatewayCooldown : this.guestCooldown);
+      const modelCooldown = this.modelCooldowns.get(modelId);
+      if (modelCooldown && modelCooldown.until > Date.now())
+        throw new CloudGatewayRequestError(
+          429,
+          'RATE_LIMITED',
+          undefined,
+          modelCooldown.body,
+          true,
+        );
       if (this.needsModelRefresh()) {
         try {
           // Sending revalidates account/model admission without refreshing badge metadata.
           await this.refreshState('admission');
         } catch (error) {
           lifetime.throwIfAborted();
-          if (
-            !identityKey &&
-            (this.guestRetryUntil > Date.now() || (isHttpError(error) && error.status === 429))
-          )
-            throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
+          if (!identityKey) {
+            checkGatewayCooldown(this.guestCooldown);
+            if (isHttpError(error) && error.status === 429)
+              throw new CloudGatewayRequestError(429, guestRateLimitCode(error.code));
+          }
           throw new CloudAccessError(this.snapshot.accountIssue ?? 'unavailable');
         }
       }
@@ -1571,21 +1634,23 @@ export class CloudRuntime extends BaseService implements CloudModule {
       }
       const { status } = response;
       const isUpstream429 = status === 429 && !code && payload !== undefined;
+      const upstreamBody = isUpstream429 ? readCloudUpstreamErrorBody(payload) : undefined;
       if (status === 429 && code !== 'QUOTA_EXHAUSTED') {
         const retryAfter = response.headers.get('retry-after');
-        if (isUpstream429)
-          this.modelRetryUntil.set(
-            modelId,
-            Math.max(
-              this.modelRetryUntil.get(modelId) ?? 0,
-              cloudRetryDeadline(retryAfter, Date.now()),
-            ),
-          );
-        else if (session) {
+        if (isUpstream429) {
           const until = cloudRetryDeadline(retryAfter, Date.now());
-          if (!this.gatewayCooldown || until >= this.gatewayCooldown.until)
-            this.gatewayCooldown = { until, code: code ?? 'RATE_LIMITED' };
-        } else this.rememberGuestRateLimit(retryAfter);
+          const current = this.modelCooldowns.get(modelId);
+          if (!current || until >= current.until)
+            this.modelCooldowns.set(modelId, { until, body: upstreamBody });
+        } else if (session) {
+          this.gatewayCooldown = extendGatewayCooldown(this.gatewayCooldown, retryAfter, code);
+        } else {
+          this.guestCooldown = extendGatewayCooldown(
+            this.guestCooldown,
+            retryAfter,
+            guestRateLimitCode(code),
+          );
+        }
       }
       if (session && code === 'QUOTA_EXHAUSTED') {
         void this.refreshState('background').catch(() => {});
@@ -1617,7 +1682,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
         status,
         failureCode,
         readGatewayRequestId(response.headers),
-        isUpstream429 ? readCloudUpstreamErrorBody(payload) : undefined,
+        upstreamBody,
         isUpstream429,
       );
     }
@@ -1659,6 +1724,13 @@ export class CloudRuntime extends BaseService implements CloudModule {
             ...ids.map((id) => `/models/${id}`),
             ...(ids.length > 0 ? ['/agents'] : []),
           ]);
+        } catch (error) {
+          if (!signal.aborted) {
+            cloudRuntimeLogger.warn('Cloud model catalog projection failed', error as Error, {
+              operation: 'cloud.runtime.project',
+            });
+          }
+          throw error;
         } finally {
           this.writingCatalog = false;
         }
@@ -1713,6 +1785,18 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return this.writingCatalog;
   }
 
+  /** Read-only metadata snapshot for diagnostic manifests; never triggers I/O or network work. */
+  getDiagnosticSummary(): CloudDiagnosticSummary {
+    return {
+      phase: this.snapshot.phase,
+      accountIssue: this.snapshot.accountIssue ?? null,
+      gatewayCooldownActive: Boolean(
+        this.gatewayCooldown && this.gatewayCooldown.until > Date.now(),
+      ),
+      autoPolicyLoaded: Boolean(this.snapshot.autoPolicy),
+    };
+  }
+
   private publish(state: CloudState): void {
     const becameReady = state.phase === 'ready' && this.snapshot.phase !== 'ready';
     this.snapshot = state;
@@ -1723,7 +1807,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
   protected override async onStop(): Promise<void> {
     this.stopped = true;
     this.gatewayCooldown = undefined;
-    this.modelRetryUntil.clear();
+    this.modelCooldowns.clear();
     this.lifetime.abort();
     this.session = undefined;
     this.pendingBillingRefresh = false;

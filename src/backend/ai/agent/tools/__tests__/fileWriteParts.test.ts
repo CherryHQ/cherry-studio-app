@@ -257,12 +257,13 @@ test('an interruption before acknowledging the new part leaves the previous boun
   await call(first);
   const controller = new AbortController();
   const original = File.prototype.write;
-  const spy = jest
-    .spyOn(File.prototype, 'write')
-    .mockImplementationOnce(async function (this: File, content) {
-      await original.call(this, content);
-      controller.abort(new Error('cancelled'));
-    });
+  const spy = jest.spyOn(File.prototype, 'write').mockImplementationOnce(async function (
+    this: File,
+    content,
+  ) {
+    await original.call(this, content);
+    controller.abort(new Error('cancelled'));
+  });
   try {
     await expect(call(finish, controller.signal)).rejects.toThrow('cancelled');
     expect((await call(status)).value).toMatchObject({ nextPart: 2, tail: first.content });

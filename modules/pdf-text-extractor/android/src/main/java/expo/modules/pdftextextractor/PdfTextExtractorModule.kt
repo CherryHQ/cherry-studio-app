@@ -93,6 +93,22 @@ class PdfTextExtractorModule : Module() {
         }
 
         // Plain AsyncFunctions share one serial thread with every Expo module.
+        AsyncFunction("processPdf") Coroutine { input: String, output: String, requestId: String ->
+            val cancelled = requests[requestId] ?: throw PdfExtractionCancelledException()
+            try {
+                withContext(Dispatchers.IO) {
+                    documentMutex.withLock {
+                        initializePdfBox()
+                        PdfOperations.run(input, output, context.cacheDir, ::loadDocument) {
+                            if (cancelled.get()) throw PdfExtractionCancelledException()
+                        }
+                    }
+                }
+            } finally {
+                requests.remove(requestId)
+            }
+        }
+
         AsyncFunction("extractText") Coroutine { filePath: String, options: ExtractOptions?, requestId: String ->
             val cancelled = requests[requestId] ?: throw PdfExtractionCancelledException()
             try {

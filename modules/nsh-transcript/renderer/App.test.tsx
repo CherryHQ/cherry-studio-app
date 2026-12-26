@@ -425,6 +425,32 @@ test('renders inline image bytes without fetching model-provided network or file
   expect(app.shows('external')).toBe(true);
 });
 
+test('reports a single calendar day before the completed local range', async () => {
+  const app = await reader('a');
+  const dates = (value: string) => ({
+    id: 'a',
+    key: 'dates',
+    revision: 1,
+    part: { kind: 'dateRange' as const, label: 'Trip', field: 'trip', value },
+  });
+  await patch(app, {
+    sequence: 2,
+    rows: [
+      {
+        id: 'a',
+        revision: 1,
+        row: { role: 'assistant', text: '', sections: [{ key: 'dates', fallback: '' }] },
+      },
+    ],
+    parts: [dates('2028-02-10/2028-02-11')],
+  });
+  await app.press('label:2028-02-14');
+  expect(events(app).findLast((e) => e.kind === 'action')?.value).toBe('2028-02-14');
+  await patch(app, { sequence: 3, parts: [dates('2028-02-14')] });
+  await app.press('label:2028-02-29');
+  expect(events(app).findLast((e) => e.kind === 'action')?.value).toBe('2028-02-14/2028-02-29');
+});
+
 test('reports text edits and toggle changes to the owning fields, without submitting the form', async () => {
   const app = await reader('a');
   await patch(app, {

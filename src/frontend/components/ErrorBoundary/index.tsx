@@ -1,13 +1,15 @@
 import { loggerService } from '@logger';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
+import { reportAppFailure } from '@/shared/core/logger/appFailureReporting';
+
 const logger = loggerService.withContext('ErrorBoundary');
 
 type ErrorBoundaryProps = {
   children: ReactNode;
   /** Rendered in place of the failed subtree. `reset` renders the children again. */
   fallback: (reset: () => void) => ReactNode;
-  /** Fixed reporting operation; production error logs that name one reach crash reporting. */
+  /** Fixed reporting operation; render crashes caught here reach the safety-net crash reporter. */
   operation: string;
   /** Any change renders the children again, so new data gets its own attempt. */
   resetKeys?: readonly unknown[];
@@ -38,8 +40,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   override componentDidCatch(error: unknown, info: ErrorInfo) {
-    logger.error('Render failed', toError(error), {
+    const normalized = toError(error);
+    logger.error('Render failed', normalized, {
       componentStack: info.componentStack,
+      operation: this.props.operation,
+    });
+    reportAppFailure(normalized, {
+      module: 'ErrorBoundary',
       operation: this.props.operation,
     });
   }

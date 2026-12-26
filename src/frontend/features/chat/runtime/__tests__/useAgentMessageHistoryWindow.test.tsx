@@ -208,22 +208,19 @@ describe('useAgentMessageHistoryWindow', () => {
   });
 
   function makeTestMessages(sessionId: string, count: number, prefix = 'm') {
-    return Array.from(
-      { length: count },
-      (_, index): AgentMessageView => ({
-        id: `${prefix}-${index}`,
-        sessionId,
-        turnId: `t-${Math.floor(index / 2)}`,
-        role: index % 2 === 0 ? 'user' : 'assistant',
-        status: 'success',
-        parts: [],
-        stats: null,
-        modelId: null,
-        inferenceSnapshot: null,
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      }),
-    );
+    return Array.from({ length: count }, (_, index): AgentMessageView => ({
+      id: `${prefix}-${index}`,
+      sessionId,
+      turnId: `t-${Math.floor(index / 2)}`,
+      role: index % 2 === 0 ? 'user' : 'assistant',
+      status: 'success',
+      parts: [],
+      stats: null,
+      modelId: null,
+      inferenceSnapshot: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }));
   }
 
   test('preserves loaded head across live-edge single-page invalidation when new turns settle', async () => {

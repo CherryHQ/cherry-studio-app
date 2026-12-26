@@ -21,10 +21,13 @@ import type {
   RemoteStartInput,
   RemoteStartOperation,
 } from '@/shared/contracts/remoteAgent';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { RemoteAgentError } from './RemoteAgentError';
 import { uploadProgressSchema, type SavedUpload } from './remoteUploads';
+
+const logger = loggerService.withContext('RemoteAgent');
 
 const AttachmentSchema = z.object({
   fileEntryId: FileEntryIdSchema,
@@ -612,6 +615,13 @@ export class RemoteAgentActions {
       }
       if (!this.stopped) return this.finishStart(entry, sent, true);
     } catch (error) {
+      if (!this.stopped) {
+        logger.warn('Remote agent command failed', error as Error, {
+          operation: 'remote_agent.command',
+          phase: 'start',
+          code: error instanceof RemoteAgentError ? error.code : undefined,
+        });
+      }
       const current = this.starts.find((value) => value.id === entry.id);
       if (!current || current.status !== 'pending') {
         const archived = entry.dispatch ? this.getDispatch(entry.draftId, entry.id) : undefined;
@@ -745,6 +755,13 @@ export class RemoteAgentActions {
         ...(parsed.sessionId ? { sessionId: parsed.sessionId } : {}),
       };
     } catch (error) {
+      if (!this.stopped) {
+        logger.warn('Remote agent command failed', error as Error, {
+          operation: 'remote_agent.command',
+          phase: 'execute',
+          code: error instanceof RemoteAgentError ? error.code : undefined,
+        });
+      }
       if (
         error instanceof RemoteAgentError &&
         !error.retryable &&

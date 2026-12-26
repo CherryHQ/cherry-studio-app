@@ -6,6 +6,17 @@ import { MAX_AUDIO_DURATION_SECONDS } from '@/shared/utils/audioFileTypes';
 
 import { getVoiceInput, type VoiceAudioChunk } from '../../../../modules/voice-input';
 
+function cueTime(seconds: number) {
+  const ms = Math.round(seconds * 1000);
+  return (
+    [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60]
+      .map((v) => String(v).padStart(2, '0'))
+      .join(':') +
+    ',' +
+    String(ms % 1000).padStart(3, '0')
+  );
+}
+
 const CHUNK_SECONDS = 30;
 const logger = loggerService.withContext('AudioTranscription');
 
@@ -13,7 +24,7 @@ const logger = loggerService.withContext('AudioTranscription');
 export async function transcribeAudioChunks(
   uri: string,
   recognize: (uri: string) => Promise<string>,
-  { signal, onProgress }: AudioTranscriptionOptions & { signal: AbortSignal },
+  { signal, onProgress, subtitles }: AudioTranscriptionOptions & { signal: AbortSignal },
 ) {
   const native = getVoiceInput();
   if (!native?.decodeAudioChunk)
@@ -49,7 +60,12 @@ export async function transcribeAudioChunks(
           throw new VoiceError('audio-too-long', 'Audio exceeds the two-hour transcription limit.');
         onProgress?.({ completedSeconds: offset, totalSeconds });
         const text = await recognize(chunk.uri);
-        if (text) paragraphs.push(text);
+        if (text.trim())
+          paragraphs.push(
+            subtitles
+              ? `${paragraphs.length + 1}\n${cueTime(offset)} --> ${cueTime(chunk.endSeconds)}\n${text.trim().replace(/\s+/g, ' ')}`
+              : text,
+          );
         offset = chunk.endSeconds;
         onProgress?.({ completedSeconds: offset, totalSeconds });
       } finally {

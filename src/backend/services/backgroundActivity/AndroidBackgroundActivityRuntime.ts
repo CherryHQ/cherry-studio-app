@@ -198,9 +198,21 @@ export class AndroidBackgroundActivityRuntime
     this.nativeDisposables.push(
       this.registerDisposable(() => background.off('protectionChanged', handleProtectionChanged)),
     );
-    const handleServiceStopped = () => {
+    const handleServiceStopped = (reason?: 'start-denied' | null) => {
+      // The system can deny the wake lock after accepting the service start.
+      if (reason === 'start-denied') {
+        this.clearDeadline();
+        this.lastServiceContent = undefined;
+        this.continueUnprotected(this.admissionGeneration);
+        return;
+      }
       void this.interruptLeases(new KeepAliveInterruptionError('service-stopped')).catch(
-        (error: unknown) => logger.warn('Background service interruption failed', { error }),
+        (error: unknown) =>
+          logger.warn('Background service interruption failed', error as Error, {
+            operation: 'background.interrupt.service_stopped',
+            appState: AppState.currentState,
+            leaseCount: this.leases.size,
+          }),
       );
     };
     background.on('stopped', handleServiceStopped);
@@ -239,7 +251,13 @@ export class AndroidBackgroundActivityRuntime
     if (this.backgroundLimitReached && AppState.currentState !== 'active') {
       void Promise.resolve()
         .then(() => onInterrupt?.(new KeepAliveInterruptionError('execution-limit')))
-        .catch((error: unknown) => logger.warn('Background task interruption failed', { error }));
+        .catch((error: unknown) =>
+          logger.warn('Background task interruption failed', error as Error, {
+            operation: 'background.interrupt.limit',
+            appState: AppState.currentState,
+            leaseCount: this.leases.size,
+          }),
+        );
       return { release() {} };
     }
     this.interrupted = false;
@@ -379,7 +397,11 @@ export class AndroidBackgroundActivityRuntime
     if (this.disposed) return;
     if (retryAdmission) this.admissionGeneration++;
     void this.enqueue(() => this.reconcile()).catch((error: unknown) => {
-      logger.warn('Background service update failed', error as Error);
+      logger.warn('Background service update failed', error as Error, {
+        operation: 'background.reconcile',
+        appState: AppState.currentState,
+        leaseCount: this.leases.size,
+      });
     });
   }
 
@@ -439,7 +461,11 @@ export class AndroidBackgroundActivityRuntime
           })
           .catch((error: unknown) => {
             this.permissionRequested = false;
-            logger.warn('Notification permission request failed', error as Error);
+            logger.warn('Notification permission request failed', error as Error, {
+              operation: 'background.notification.permission',
+              appState: AppState.currentState,
+              leaseCount: this.leases.size,
+            });
           });
       }
     }
@@ -457,7 +483,7 @@ export class AndroidBackgroundActivityRuntime
       appState: AppState.currentState,
       leaseCount: this.leases.size,
     };
-    // A hidden request or a spent platform budget is an expected limit; only a failed start reports.
+    // Record both expected platform limits and failed native starts in local diagnostics only.
     if (cause === undefined) logger.warn('Background execution is unprotected', context);
     else logger.error('Background execution is unprotected', cause as Error, context);
   }
@@ -518,7 +544,11 @@ export class AndroidBackgroundActivityRuntime
       await this.background.updateNotification(content);
       this.lastServiceContent = content;
     } catch (error) {
-      logger.warn('Background service update failed', error as Error);
+      logger.warn('Background service update failed', error as Error, {
+        operation: 'background.settle_anchor',
+        appState: AppState.currentState,
+        leaseCount: this.leases.size,
+      });
     }
   }
 
@@ -549,14 +579,22 @@ export class AndroidBackgroundActivityRuntime
         );
         connection.delivered = content;
       } catch (error) {
-        logger.warn('Connection notification delivery failed', error as Error);
+        logger.warn('Connection notification delivery failed', error as Error, {
+          operation: 'background.notification.connection',
+          appState: AppState.currentState,
+          leaseCount: this.leases.size,
+        });
       }
     }
     for (const record of this.activities) {
       try {
         await this.publishNotification(record);
       } catch (error) {
-        logger.warn('Task notification delivery failed', error as Error);
+        logger.warn('Task notification delivery failed', error as Error, {
+          operation: 'background.notification.task',
+          appState: AppState.currentState,
+          leaseCount: this.leases.size,
+        });
       }
     }
   }
@@ -668,7 +706,11 @@ export class AndroidBackgroundActivityRuntime
       () => {
         this.deadlineTimer = undefined;
         void this.interruptAtDeadline().catch((error: unknown) => {
-          logger.warn('Background execution deadline cleanup failed', error as Error);
+          logger.warn('Background execution deadline cleanup failed', error as Error, {
+            operation: 'background.deadline.cleanup',
+            appState: AppState.currentState,
+            leaseCount: this.leases.size,
+          });
         });
       },
       Math.max(0, remaining),
@@ -694,7 +736,7 @@ export class AndroidBackgroundActivityRuntime
       // visible in development diagnostics without sending them to Sentry as errors.
       logger.warn('Background execution interrupted', reason, {
         operation: 'background.execution.interrupt',
-        reason: reason.reason,
+        reasonCode: reason.reason,
         appState: AppState.currentState,
         leaseCount: leases.length,
       });
@@ -705,15 +747,24 @@ export class AndroidBackgroundActivityRuntime
         leases.map((lease) => Promise.resolve().then(() => lease.onInterrupt?.(reason))),
       ).then((results) => {
         for (const result of results) {
-          if (result.status === 'rejected')
-            logger.warn('Background task interruption failed', result.reason);
+          if (result.status === 'rejected') {
+            logger.warn('Background task interruption failed', result.reason, {
+              operation: 'background.interrupt.handler',
+              reasonCode: reason.reason,
+              appState: AppState.currentState,
+              leaseCount: leases.length,
+            });
+          }
         }
       });
       const expired = new Promise<void>((resolve) => {
         graceTimer = setTimeout(() => {
           logger.warn('Background task interruption exceeded its grace', {
-            graceMs: INTERRUPT_DRAIN_GRACE_MS,
-            reason: reason.reason,
+            operation: 'background.interrupt.grace',
+            durationMs: INTERRUPT_DRAIN_GRACE_MS,
+            reasonCode: reason.reason,
+            appState: AppState.currentState,
+            leaseCount: leases.length,
           });
           resolve();
         }, INTERRUPT_DRAIN_GRACE_MS);

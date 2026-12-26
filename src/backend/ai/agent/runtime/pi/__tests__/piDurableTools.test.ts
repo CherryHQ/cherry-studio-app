@@ -46,7 +46,7 @@ import { PiCodemodeArtifactsEntry, PiCodemodeFiles } from '../piCodemodeFiles';
 import { PI_CODEMODE_STORE_CHARACTERS, retainPiCodemodeOutput } from '../piCodemodeOutput';
 import { PiCodemodeMcpResultEntry } from '../piCodemodeResults';
 import { PI_CODEMODE_VM_SOURCE } from '../piCodemodeSandbox';
-import { piToolBlueprint, projectPiTurn } from '../piDurableProjection';
+import { PiToolBlueprintSchema, projectPiTurn } from '../piDurableProjection';
 import { createPiDurableToolExtension, extractPiToolSubject } from '../piDurableTools';
 import {
   PiCodemodeDeadlineDoc,
@@ -548,7 +548,7 @@ describe('durable capability boundary', () => {
     let harness!: Harness;
     const extension = createPiDurableToolExtension({
       name: 'cherry',
-      tools: [piToolBlueprint(questionTool) as unknown as RuntimeTool],
+      tools: [PiToolBlueprintSchema.parse(questionTool) as unknown as RuntimeTool],
       resolve: async () => {
         resolveCalls += 1;
         if (resolveCalls === 1) return { tool: questionTool, turnId: 'turn' };
@@ -2759,7 +2759,7 @@ describe('durable capability boundary', () => {
     const local = capability({ approval: 'auto', executionSettingsKey: 'sensevoice' });
     const extension = createPiDurableToolExtension({
       name: 'cherry',
-      tools: [{ ...piToolBlueprint(local), execute: local.execute }],
+      tools: [{ ...PiToolBlueprintSchema.parse(local), execute: local.execute }],
       resolve: async () => ({
         tool: { ...local, executionSettingsKey: 'deepseek', execute },
         turnId: 'turn',

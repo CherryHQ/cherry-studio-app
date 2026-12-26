@@ -167,6 +167,18 @@ never created.
 `FileAttachmentReport`; importing a file does not parse it, and failed submission does not delete
 the imported entry. Painting still admits images only.
 
+In standard chat, a managed file outside the image, document, audio and text classifications
+travels as a `reference`. The Host verifies the entry and its local bytes exist. The model receives
+the managed ID, name, media type, size and a notice that the contents were omitted. Preparing and
+replaying this reference never reads or uploads the body. The transcript shows the delivery notice
+from the stored report. A compatible tool may use the ID under its own authorization and size
+checks. For example, `read_file` can read a UTF-8 config file with an unfamiliar extension.
+Standard chat also sends otherwise supported text larger than 5 MiB as a reference. The original
+entry stays in the library. A later `scan_text` or `query_data` request resolves the entry again
+and reads it locally. Minimal and pure chat retain the text limit and reject unclassified attachments.
+Documents, audio, images and painting keep their existing limits. Tool results and any text quoted
+in replies can enter later model requests.
+
 `readAttachmentContent` is the common controlled reader for attachments and file tools. Its
 document parser setting is supplied by the caller, with AnyDoc as the default. With a local parser
 and on-device OCR selected, PDF uses
@@ -190,7 +202,7 @@ image formats are not converted. Asset delivery descriptors state whether pixels
 unsupported by the model/type, or omitted for budget. Reports persist only delivery facts and
 omission reasons, never IR or image bytes.
 
-AnyDoc uses published native libraries with Nitro/Nitrogen 0.36.4. A new development client is
+AnyDoc uses published native libraries with Nitro/Nitrogen 0.37.2. A new development client is
 required; installing JavaScript dependencies alone does not register the native module. The
 package's permitted postinstall downloads the iOS XCFramework; Android obtains its library during
 the native build. Native conversion has no hard cancellation; aborted reads discard late results.
@@ -212,9 +224,8 @@ path when switching to a text-only model; unavailable historical content keeps t
 notice. Painting references still require a model that accepts image input. For
 text, the Host accepts an explicit text/source allowlist, validates bounded managed bytes as strict
 UTF-8, and projects a bounded structured Runtime part that Pi JSON-escapes as untrusted user
-content. A leading UTF-8 BOM is accepted and stripped; NUL, binary controls, invalid UTF-8, and
-unsupported binary media types fail closed before reservation. Text sources have a 5 MiB ceiling;
-PDFs have a 50 MiB source ceiling and other documents retain a 20 MiB ceiling. PDFs use the existing
+content. The decoder strips a leading UTF-8 BOM and rejects NUL or invalid UTF-8 before reservation.
+Inline extraction limits are 5 MiB for text, 50 MiB for PDFs and 20 MiB for other documents. PDFs use the existing
 Expo native extractor (at most 100 pages and one million UTF-16 units). Android serializes PDF extraction and page-count reads,
 with PDFBox stream buffers limited to 16 MiB in memory and 128 MiB across memory and temporary
 storage in the app cache. Closing the document releases its scratch file. These are stream-buffer
@@ -393,7 +404,11 @@ on its first entry when the storage extension is unchanged. Earlier entries reta
 `read_file` and `edit_file` accept conversation references and workspace files. Outside-library
 search and reads use `library_search_files` and `library_read_file`, which are `auto` like other
 reads. A successful read permits editing that source during the turn, but never grants unrestricted
-reads. Editing an outside source creates a workspace copy.
+reads. Editing an outside source creates a workspace copy. Local file-processing tools resolve
+inputs through `WorkspaceFileAccess.resolveOperationRead`, which additionally accepts an active
+outside-workspace library file explicitly approved in the current turn via `library_authorize_file`
+(`ask`, never auto-approved, non-delegatable, re-verified live on each use) without widening
+`read_file`, `edit_file`, `file_history`, `restore_version`, Office tools, or remote transfers.
 `generate_image`, direct image generation, Code Mode tool calls and saved script outputs, and stored
 MCP results use the captured workspace destination. Tool outputs contain managed ids and revisions,
 never device paths. A workspace turn names its folder in `list_workspace`, and the system prompt

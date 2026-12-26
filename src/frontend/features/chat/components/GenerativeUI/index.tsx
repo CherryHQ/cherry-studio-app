@@ -13,6 +13,7 @@ import {
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 import {
   inputState,
+  isTextDraft,
   cachedCard,
   type CardRevision,
   type FieldValue,
@@ -63,9 +64,9 @@ function validatedProgram(
   return { ...parsed, inputs, result: validated.result };
 }
 
-// Merge only finished edits. A complete standalone answer always owns fresh state.
-// Keep a merged revision in memory while the original answer is offscreen.
-function applyEdit(
+// Compatibility for older replies containing only changed assignments.
+// Standalone cards never consult earlier answers or inherit their drafts.
+function applyLegacyEdit(
   source: string,
   scope?: string,
   host?: CardHost,
@@ -99,6 +100,7 @@ function applyEdit(
       const prior = original.fields.find((f) => f.key === key);
       if (
         prior?.label === label &&
+        !isTextDraft(prior) &&
         prior.inspection === inspection &&
         JSON.stringify(prior.options) === JSON.stringify(options)
       )
@@ -133,7 +135,10 @@ function nextFrame(
 ): Frame {
   const append = previous?.streaming && source.startsWith(previous.source);
   const standalone = validatedProgram(source, streaming, scope);
-  const edit = !standalone && !streaming ? applyEdit(source, scope, host) : null;
+  const edit =
+    !standalone && !streaming && host?.confirmed !== false
+      ? applyLegacyEdit(source, scope, host)
+      : null;
   const program = standalone ?? edit?.program ?? null;
   return {
     source,
@@ -161,7 +166,11 @@ const Program = memo(function Program({
   onFail: () => void;
 }) {
   const form = useCreateFormValidation();
-  const actions = useCardActions(program.fields, host, !!scope && !streaming);
+  const actions = useCardActions(
+    program.fields,
+    host,
+    !!scope && !streaming && host?.confirmed !== false,
+  );
   const tools = useMemo(
     () =>
       host

@@ -483,7 +483,7 @@ export type { AttachmentImageProps } from './image-viewport/attachment-image';
 export { MediaBoard } from './media-board';
 export type { MediaBoardCard, MediaBoardNode, MediaBoardProps } from './media-board';
 export { BrandAvatar } from './avatar/brand-avatar';
-export type { BrandAvatarProps, BrandTileProps } from './avatar/brand-avatar';
+export type { BrandAppIconProps, BrandAvatarProps, BrandTileProps } from './avatar/brand-avatar';
 export { IdentityAvatar } from './avatar/identity-avatar';
 export type { IdentityAvatarProps } from './avatar/identity-avatar';
 export { CherryIpAvatar } from './avatar/cherry-ip-avatar';

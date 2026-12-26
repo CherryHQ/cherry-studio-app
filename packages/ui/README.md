@@ -1486,8 +1486,9 @@ gesture arbitration. Pan and pinch suppress accidental card actions. Selection a
 of a second press are controlled by the feature.
 
 `BrandAvatar` supplies a hairline frame with a deterministic initial. Use `BrandAvatar.Icon`
-for a resolved light/dark asset, `BrandAvatar.Photo` for a crop, and `BrandAvatar.Mark` for a
-small unframed round control. The `fitProviderIcon` helper in `@cherrystudio/ui/icons` returns
+for a resolved light/dark asset, `BrandAvatar.Photo` for a crop, `BrandAvatar.Mark` for a
+small unframed round control, and `BrandAvatar.App` for a squircle app icon with cached URI
+rendering and initial fallback. The `fitProviderIcon` helper in `@cherrystudio/ui/icons` returns
 the optical inset for a resolved provider mark. Supply raw artwork for a full canvas. Component
 imports stay independent of the generated icon registries.
 

@@ -72,7 +72,9 @@ type ConnectionEntry = {
   relayAdmissionFailed?: boolean;
 };
 
-class DesktopAuthorizationError extends RemoteFailureError {}
+class DesktopAuthorizationError extends RemoteFailureError {
+  override readonly name = 'DesktopAuthorizationError';
+}
 
 const logger = loggerService.withContext('DesktopConnectionManager');
 const IDLE_GRACE_MS = 3000;
@@ -541,7 +543,12 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
           ...(snapshot.relay !== undefined ? { relay: snapshot.relay } : {}),
         };
     } catch (error) {
-      if (!signal.aborted) logger.warn('Could not sync desktop addresses', { error });
+      if (!signal.aborted) {
+        logger.warn('Could not sync desktop addresses', {
+          operation: 'desktop.sync_endpoints',
+          error,
+        });
+      }
     }
   }
 
@@ -883,6 +890,10 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
           session?.close();
           if (!controller.signal.aborted && this.entries.get(id) === entry) {
             if (error instanceof DesktopAuthorizationError) {
+              logger.warn('Desktop connection needs repair', error, {
+                operation: 'desktop.connect',
+                reasonCode: 'needs-repair',
+              });
               entry.connectionToken = undefined;
               for (const listener of this.invalidations) listener({ connectionId: id });
               for (const lease of entry.leases) this.retire(lease, 'needs-repair');
@@ -902,9 +913,10 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
                   : 'unreachable';
               entry.relayAdmissionBlocked = error instanceof RelayAdmissionError;
               retry = !(error instanceof RelayAdmissionError) || error.retryable;
-              logger.debug('Desktop connection unavailable', {
-                connectionId: id,
-                reason,
+              logger.warn('Desktop connection unavailable', error as Error, {
+                operation: 'desktop.connect',
+                reasonCode: reason,
+                retryAttempt: entry.retry,
               });
               for (const lease of entry.leases)
                 this.update(lease, {

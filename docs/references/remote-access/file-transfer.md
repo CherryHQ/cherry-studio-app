@@ -15,11 +15,11 @@ It defines the shared schemas, receiver checkpoint/recovery rules, compatibility
 acceptance cases. Mobile consumes the [published packages](./README.md#shared-packages)
 directly from npm.
 
-Use `@preeternal/react-native-file-hash@3.0.1`, default native engine and SHA-256. Its
+Use `@preeternal/react-native-file-hash@3.0.3`, default native engine and SHA-256. Its
 [published-source API](https://github.com/Preeternal/react-native-file-hash/blob/c0f799a456b80850d9d355842fb13003ac5c5f57/README.md)
-supports streamed native hashing and cancellation. A local patch makes the iOS SHA-256 loop honor
-cancellation per chunk and fail on read errors instead of hashing a prefix; upstream checks
-cancellation only after the last read and treats a read error as end of file. The Expo plugin is
+supports streamed native hashing and cancellation; `3.0.3` checks cancellation per chunk and
+propagates read errors natively via `FileHashStreamSupport.forEachChunk` (retiring our earlier iOS
+patch). The Expo plugin is
 configured; rebuild Android/iOS
 development clients. JS hot reload alone is insufficient. No custom Expo module is planned; backup
 and diagnostics share the same `hashLocalFile` port.

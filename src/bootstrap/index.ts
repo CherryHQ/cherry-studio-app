@@ -4,3 +4,4 @@ export {
   AppBootstrapProvider,
   useAppBootstrapState,
 } from './components/AppBootstrapProvider';
+export { createRecoveryDiagnosticsUploader } from './runtime/recoveryDiagnostics';

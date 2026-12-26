@@ -35,18 +35,24 @@ export function trackNativeAbortSignals() {
   const timers = new Set<unknown>();
   const add = EventTarget.prototype.addEventListener;
   const remove = EventTarget.prototype.removeEventListener;
-  jest
-    .spyOn(EventTarget.prototype, 'addEventListener')
-    .mockImplementation(function (this: EventTarget, type, listener, options) {
-      if (type === 'abort') listeners.add(listener);
-      add.call(this, type, listener, options);
-    });
-  jest
-    .spyOn(EventTarget.prototype, 'removeEventListener')
-    .mockImplementation(function (this: EventTarget, type, listener, options) {
-      listeners.delete(listener);
-      remove.call(this, type, listener, options);
-    });
+  jest.spyOn(EventTarget.prototype, 'addEventListener').mockImplementation(function (
+    this: EventTarget,
+    type,
+    listener,
+    options,
+  ) {
+    if (type === 'abort') listeners.add(listener);
+    add.call(this, type, listener, options);
+  });
+  jest.spyOn(EventTarget.prototype, 'removeEventListener').mockImplementation(function (
+    this: EventTarget,
+    type,
+    listener,
+    options,
+  ) {
+    listeners.delete(listener);
+    remove.call(this, type, listener, options);
+  });
   const set = globalThis.setTimeout;
   const clear = globalThis.clearTimeout;
   jest.spyOn(globalThis, 'setTimeout').mockImplementation(((

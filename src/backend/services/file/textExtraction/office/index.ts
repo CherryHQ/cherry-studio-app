@@ -29,11 +29,7 @@ export type ExtractedDocumentText = {
   unrecognizedPages?: number[];
 };
 
-/** Local OOXML extraction; ZIP entries never become filesystem paths. */
-export function extractOfficeText(
-  bytes: Uint8Array,
-  type: BuiltinOfficeFileType,
-): ExtractedDocumentText {
+function openOfficeParts(bytes: Uint8Array, type: BuiltinOfficeFileType) {
   let entryCount = 0;
   let totalBytes = 0;
   const directory = new Map<string, UnzipFileInfo>();
@@ -58,6 +54,30 @@ export function extractOfficeText(
   });
   if (!directory.has('[Content_Types].xml')) throw new Error('Not an Office Open XML document.');
 
+  return { entries, directory };
+}
+
+export function readWorkbook(
+  bytes: Uint8Array,
+  directory = openOfficeParts(bytes, 'xlsx').directory,
+) {
+  if (!directory.has('xl/workbook.xml')) throw new Error('Excel workbook is missing.');
+  // SheetJS re-reads ZIP headers; give it only stored entries built from bounded XML.
+  const workbookBytes = zipSync(unzipWorkbookXml(bytes, directory), { level: 0 });
+  const workbook = read(workbookBytes, {
+    type: 'array',
+    sheetRows: MAX_SHEET_ROWS,
+    cellFormula: true,
+  });
+  return workbook;
+}
+
+/** Local OOXML extraction; ZIP entries never become filesystem paths. */
+export function extractOfficeText(
+  bytes: Uint8Array,
+  type: BuiltinOfficeFileType,
+): ExtractedDocumentText {
+  const { entries, directory } = openOfficeParts(bytes, type);
   const xml = (path: string): Document => {
     const content = entries[path];
     if (!content) throw new Error('An Office document part is missing.');
@@ -74,14 +94,7 @@ export function extractOfficeText(
   let hasContent = false;
 
   if (type === 'xlsx') {
-    if (!directory.has('xl/workbook.xml')) throw new Error('Excel workbook is missing.');
-    // SheetJS re-reads ZIP headers; give it only stored entries built from bounded XML.
-    const workbookBytes = zipSync(unzipWorkbookXml(bytes, directory), { level: 0 });
-    const workbook = read(workbookBytes, {
-      type: 'array',
-      sheetRows: MAX_SHEET_ROWS,
-      cellFormula: true,
-    });
+    const workbook = readWorkbook(bytes, directory);
     if (workbook.SheetNames.length > MAX_SHEETS) output.truncated = true;
     for (const name of workbook.SheetNames.slice(0, MAX_SHEETS)) {
       const sheet = workbook.Sheets[name];

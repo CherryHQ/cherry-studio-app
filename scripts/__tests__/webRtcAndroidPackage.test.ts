@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-const version = '155.0.1';
+const version = '155.0.2';
 const patchPath = `patches/react-native-webrtc@${version}.patch`;
 const packageRoot = dirname(require.resolve('react-native-webrtc/package.json'));
 const source = readFileSync(
@@ -35,9 +35,9 @@ test('registers a lazy legacy module with no eager package constructor path', ()
   expect(source.match(/new WebRTCModule\(/g)).toHaveLength(1);
 });
 
-test('retains the video view registration and the production Dav1d exclusion', () => {
+test('retains the video view registration and upstream R8 WebRTC dontwarn rule', () => {
   expect(source).toContain('new RTCVideoViewManager()');
   expect(readFileSync(join(packageRoot, 'android/consumer-rules.pro'), 'utf8')).toContain(
-    '-keep class !org.webrtc.Dav1dDecoderJni,org.webrtc.** { *; }',
+    '-dontwarn org.webrtc.**',
   );
 });

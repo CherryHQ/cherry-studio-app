@@ -47,7 +47,9 @@ Applying `testID:sidebar-background-reset` restores the plain sidebar without ch
 ## Verification Driver
 
 - Follow the [Maestro workflow](../../.maestro/README.md#run) to record
-  `.maestro/flows/appearance-persistence.yaml` for theme selection and a full app restart.
+  `.maestro/flows/appearance-persistence.yaml` (cold first-run on a disposable simulator) or
+  `.maestro/flows/appearance-persistence-warm.yaml` (warm-reuse full restart persistence without
+  `clearState`).
 - i18n resource contract check: `pnpm i18n:check` and design contract check: `pnpm design:check`.
 
 ## Observable Acceptance

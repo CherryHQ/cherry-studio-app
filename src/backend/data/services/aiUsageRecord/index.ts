@@ -877,12 +877,10 @@ async function getAiUsageRecordTimeline(
     }, new Map<Currency, number>()),
     ([currency, total]) => ({ currency, total }),
   ).sort((left, right) => left.currency.localeCompare(right.currency));
-  const ungrouped = dailyTotals.map(
-    (row): AiUsageRecordTimelineBucket => ({
-      date: row.date,
-      ...toTimelineMetrics(row, query.currency),
-    }),
-  );
+  const ungrouped = dailyTotals.map((row): AiUsageRecordTimelineBucket => ({
+    date: row.date,
+    ...toTimelineMetrics(row, query.currency),
+  }));
   if (!query.groupBy || dailyTotals.length === 0) {
     return { buckets: ungrouped, costTotals, dailyCosts };
   }
@@ -899,13 +897,11 @@ async function getAiUsageRecordTimeline(
       GROUP BY ${sql.join([dayBucket, ...groupIdentityColumns(query.groupBy)], sql`, `)}
       ORDER BY ${asc(dayBucket)}`,
   );
-  const selected = selectedRows.map(
-    (row): AiUsageRecordTimelineBucket => ({
-      ...toGroupIdentity(row, query.groupBy),
-      date: row.date,
-      ...toTimelineMetrics(row, query.currency),
-    }),
-  );
+  const selected = selectedRows.map((row): AiUsageRecordTimelineBucket => ({
+    ...toGroupIdentity(row, query.groupBy),
+    date: row.date,
+    ...toTimelineMetrics(row, query.currency),
+  }));
   const selectedByDate = new Map<string, AiUsageRecordTimelineBucket[]>();
   for (const bucket of selected) {
     const dateBuckets = selectedByDate.get(bucket.date) ?? [];
@@ -1373,7 +1369,12 @@ export class AiUsageRecordService {
         );
       }
     } catch (error) {
+      const first = inputs[0];
       logger.error('Failed to record AI usage', error as Error, {
+        operation: 'ai.usage.record',
+        requestId: first?.requestId,
+        providerId: first?.context.providerId,
+        modelId: first?.context.modelId,
         requestIds: inputs.map(({ requestId }) => requestId),
       });
     }

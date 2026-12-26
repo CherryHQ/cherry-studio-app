@@ -38,7 +38,10 @@ export async function readAgentTemplateSnapshot(
         throw new Error('Saved template language mismatch');
       snapshots.push({ ...snapshot, slot });
     } catch (error) {
-      logger.warn('Could not read a saved template catalog', error as Error, { language, slot });
+      logger.warn('Could not read a saved template catalog', error as Error, {
+        language,
+        snapshotSlot: slot,
+      });
     }
   }
   return snapshots.sort((left, right) => right.fetchedAt - left.fetchedAt)[0] ?? null;

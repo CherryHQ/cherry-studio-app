@@ -1,4 +1,4 @@
-import type { TFunction } from 'i18next';
+import type { Translate } from '@/frontend/i18n';
 
 import { preparePaintingAnnotationPrompts } from '../paintingAnnotations';
 
@@ -9,7 +9,7 @@ describe('painting annotation coordinates', () => {
         ? 'Original image coordinates'
         : key.endsWith('annotationSummary')
           ? `Note ${values?.number}: ${values?.instruction}`
-          : `${values?.number}: ${values?.x}%, ${values?.y}% — ${values?.instruction}`) as TFunction;
+          : `${values?.number}: ${values?.x}%, ${values?.y}% — ${values?.instruction}`) as unknown as Translate;
     const annotations = [
       { id: 1, x: 0.25, y: 0.4, text: ' Soften the edge ' },
       { id: 2, x: 0.5, y: 0.5, text: ' ' },

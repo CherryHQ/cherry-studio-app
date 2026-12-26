@@ -1,5 +1,14 @@
-import { computed, Image, Text, View, signal } from 'nsh';
-import { Checkbox, Input, Progress, Radio, Slider, Switch } from 'nsh/base';
+import { computed, Image, Text, View } from 'nsh';
+import {
+  Calendar,
+  type CalendarValue,
+  Checkbox,
+  Input,
+  Progress,
+  Radio,
+  Slider,
+  Switch,
+} from 'nsh/base';
 
 import type { TranscriptAppearance, TranscriptEvent, TranscriptValue } from '../protocol';
 import { Icon } from './icons';
@@ -16,7 +25,6 @@ type Props = {
 // The embedded document only sees values and control identities. The host owns
 // all field rules, file resolution and submission.
 export function PartView(props: Props) {
-  const collapsed = signal(true);
   const update = computed(() => props.cell.parts().get(props.name));
   const theme = () => props.theme;
   const color = computed(() => ({ color: theme().foreground, fontSize: theme().fontSize }));
@@ -32,6 +40,9 @@ export function PartView(props: Props) {
       action: current.part.field ?? 'press',
       value,
     });
+  };
+  const selectDates = ({ value }: { value: CalendarValue }) => {
+    if (Array.isArray(value)) send(value.filter(Boolean).join('/'));
   };
   return (
     <If
@@ -60,13 +71,13 @@ export function PartView(props: Props) {
             <If when={kind() === 'disclosure'}>
               <View
                 role="button"
-                accessibilityState={{ expanded: !collapsed() }}
+                accessibilityState={{ expanded: !!part().expanded }}
                 accessibilityLabel={label()}
-                onPress={() => collapsed.set(!collapsed())}
+                onPress={() => send()}
                 class="py-1"
               >
                 <Text class="font-medium" style={color()}>
-                  {(collapsed() ? '▸ ' : '▾ ') + label()}
+                  {(part().expanded ? '▾ ' : '▸ ') + label()}
                 </Text>
               </View>
             </If>
@@ -181,9 +192,28 @@ export function PartView(props: Props) {
                 />
               </View>
             </If>
+            <If when={kind() === 'dateRange'}>
+              {() => {
+                const dates = computed(() => String(part().value ?? '').split('/'));
+                return (
+                  <Calendar
+                    range
+                    value={[dates()[0] || null, dates()[1] || null]}
+                    accessibilityLabel={label()}
+                    headerClass="flex-row items-center justify-between"
+                    rowClass="flex-row justify-between"
+                    itemClass="h-10 items-center justify-center rounded-lg selected:bg-primary/20 selected:font-semibold data-outside:opacity-50"
+                    itemStyle={color()}
+                    onChangeStart={selectDates}
+                    onChange={selectDates}
+                  />
+                );
+              }}
+            </If>
             <If when={kind() === 'input' || kind() === 'number'}>
               <Input
                 accessibilityLabel={label()}
+                multiline={part().multiline}
                 keyboardType={kind() === 'number' ? 'number-pad' : 'default'}
                 value={String(part().value ?? '')}
                 maxLength={part().maxLength}
@@ -298,7 +328,7 @@ export function PartView(props: Props) {
                 </Each>
               </View>
             </If>
-            <If when={kind() !== 'file' && (kind() !== 'disclosure' || !collapsed()) && !!detail()}>
+            <If when={kind() !== 'file' && !!detail()}>
               <Text style={muted()}>{detail()}</Text>
             </If>
             <If when={kind() === 'button'}>
@@ -315,7 +345,7 @@ export function PartView(props: Props) {
                 </Text>
               </View>
             </If>
-            <If when={(kind() !== 'disclosure' || !collapsed()) && part().children?.length}>
+            <If when={part().children?.length}>
               <View
                 class="gap-3"
                 style={{

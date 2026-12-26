@@ -2,8 +2,8 @@ import { DiagnosticAiContextSchema, DiagnosticToolResultSchema } from '../diagno
 
 const configuration = {
   provider: 'provider',
-  model: 'model',
-  endpointHost: 'provider.example',
+  model: 'claude-haiku-4-5@20251001',
+  endpointScope: 'custom' as const,
   configurationIssue: null,
   remoteExecution: false,
 };
@@ -31,7 +31,12 @@ test('each diagnostic tool result has one closed data shape selected by its tool
           level: 'error',
           module: 'Module',
           message: 'Application error',
-          facts: { statusCode: 401, providerId: 'provider' },
+          facts: {
+            statusCode: 401,
+            providerId: 'provider',
+            modelId: 'deepseek/deepseek-v3.2(free)',
+            'error.schema.issue': '_:invalid_type',
+          },
         },
       ],
     },
@@ -39,6 +44,7 @@ test('each diagnostic tool result has one closed data shape selected by its tool
   for (const result of results) expect(DiagnosticToolResultSchema.parse(result)).toEqual(result);
   for (const unsafe of [
     { tool: 'configuration', data: { ...configuration, apiKey: 'sk-private' } },
+    { tool: 'configuration', data: { ...configuration, endpointHost: 'internal.corp.local' } },
     { tool: 'configuration', data: { ...configuration, provider: 'https://private.example' } },
     { tool: 'endpoint', data: { id: 'model', status: 'pass' } },
     { tool: 'endpoint', data: { id: 'endpoint', status: 'pass', responseBody: 'private' } },

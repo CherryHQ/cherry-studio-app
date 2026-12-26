@@ -4,7 +4,8 @@ import background from 'react-native-background-actions';
 
 import { devicePermissions } from '@/backend/services/permissions';
 import type { BackgroundReplyActivityProps } from '@/shared/backgroundActivity/chatReply';
-import { loggerService } from '@/shared/core/logger/LoggerService';
+import { installAppFailureReporter } from '@/shared/core/logger/appFailureReporting';
+import { installLogWriter } from '@/shared/core/logger/LoggerService';
 
 import { BackgroundActivityManager } from '..';
 import { AndroidBackgroundActivityRuntime } from '../AndroidBackgroundActivityRuntime';
@@ -73,7 +74,7 @@ const environment = {
 let running: boolean;
 let runtime: AndroidBackgroundActivityRuntime;
 const listeners = new Set<(state: AppStateStatus) => void>();
-const serviceStoppedListeners = new Set<() => void>();
+const serviceStoppedListeners = new Set<(reason?: 'start-denied' | null) => void>();
 
 beforeEach(async () => {
   jest.clearAllMocks();
@@ -97,8 +98,8 @@ beforeEach(async () => {
   });
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   native.isRunning.mockImplementation(() => running);
-  native.on.mockImplementation((_event, listener) => {
-    serviceStoppedListeners.add(listener);
+  native.on.mockImplementation((event, listener) => {
+    if (event === 'stopped') serviceStoppedListeners.add(listener);
     return background;
   });
   native.off.mockImplementation((_event, listener) => {
@@ -212,6 +213,22 @@ test('a failed service start leaves work running unprotected and retries after t
   await flush();
   expect(native.start).toHaveBeenCalledTimes(2);
   expect(running).toBe(true);
+  expect(interrupted).not.toHaveBeenCalled();
+});
+
+test('a late wake lock refusal keeps the task alive and retries protection on foreground entry', async () => {
+  const interrupted = jest.fn();
+  const surface = runtime.createPresenter<BackgroundReplyActivityProps>().start(props('preparing'));
+  runtime.acquire('chat', interrupted);
+  await flush();
+  running = false;
+  for (const listener of serviceStoppedListeners) listener('start-denied');
+  await surface.update(props('responding'));
+  expect(native.start).toHaveBeenCalledTimes(1);
+  setAppState('background');
+  setAppState('active');
+  await flush();
+  expect(native.start).toHaveBeenCalledTimes(2);
   expect(interrupted).not.toHaveBeenCalled();
 });
 
@@ -570,9 +587,11 @@ test('unexpected native destruction interrupts every protected task without rest
   expect(native.start).toHaveBeenCalledTimes(2);
 });
 
-test('a hidden admission stays local while a failed service start is reported', async () => {
+test('hidden admissions and failed service starts stay in local diagnostics without entering Sentry', async () => {
   const reporter = jest.fn();
-  const removeReporter = loggerService.setErrorReporter(reporter);
+  const writer = jest.fn();
+  const removeReporter = installAppFailureReporter(reporter);
+  const removeWriter = installLogWriter(writer);
   try {
     setAppState('background');
     const hidden = runtime.acquire('chat');
@@ -585,19 +604,23 @@ test('a hidden admission stays local while a failed service start is reported', 
     runtime.acquire('next-task');
     await flush();
 
-    expect(reporter).toHaveBeenCalledTimes(1);
-    expect(reporter).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({ operation: 'background.start' }),
+    expect(reporter).not.toHaveBeenCalled();
+    expect(writer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'error',
+        message: 'Background execution is unprotected',
+        data: [expect.objectContaining({ operation: 'background.start' })],
+      }),
     );
   } finally {
+    removeWriter();
     removeReporter();
   }
 });
 
 test('expected native interruption does not enter error reporting', async () => {
   const reporter = jest.fn();
-  const removeReporter = loggerService.setErrorReporter(reporter);
+  const removeReporter = installAppFailureReporter(reporter);
   try {
     runtime.acquire('chat');
     await flush();

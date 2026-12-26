@@ -44,6 +44,7 @@ import type {
   RemoteResourceValue,
   RemoteTaskQueries,
 } from '@/shared/contracts/remoteAgent';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { formatConversationTurnPreview } from '@/shared/utils/conversationTurnPreview';
 import { deepEqual } from '@/shared/utils/deepEqual';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
@@ -970,15 +971,11 @@ export class RemoteAgentScope implements RemoteAgentSource {
           parts.push(
             ...(await Promise.all(
               page.items.map(async (part): Promise<AgentPart> => {
-                if (
-                  !(
-                    (part.kind === 'text' ||
-                      part.kind === 'reasoning' ||
-                      isPresentationData(part)) &&
-                    'content' in part &&
-                    'ref' in part.content
-                  )
-                )
+                if (!(
+                  (part.kind === 'text' || part.kind === 'reasoning' || isPresentationData(part)) &&
+                  'content' in part &&
+                  'ref' in part.content
+                ))
                   return part;
                 try {
                   return {
@@ -1607,6 +1604,16 @@ export class RemoteAgentScope implements RemoteAgentSource {
           },
           (error) => {
             if (observation.subscription?.sync !== sync) return;
+            if (!this.stopped && !this.lease.signal.aborted) {
+              loggerService
+                .withContext('RemoteAgent')
+                .warn('Remote agent session sync failed', error as Error, {
+                  operation: 'remote_agent.sync',
+                  sessionId,
+                  code: error instanceof RemoteAgentError ? error.code : undefined,
+                  retryAttempt: observation.retries ?? 0,
+                });
+            }
             this.stopObservation(observation);
             const sessionUnavailable =
               error instanceof RemoteAgentError &&

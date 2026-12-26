@@ -13,23 +13,14 @@ import {
   useMessageListDisclosureToggle,
 } from '@cherrystudio/ui/layout';
 import { isElementNode } from '@openuidev/lang-core';
-import {
-  createLibrary,
-  useDataSources,
-  useIsStreaming,
-  useRendererQuery,
-  useStateField,
-} from '@openuidev/react-lang';
-import { use } from 'react';
+import { createLibrary, useStateField } from '@openuidev/react-lang';
 
-import {
-  cardLibraryDefinition,
-  formatMeasurement,
-} from '@/frontend/components/Message/interactive';
+import { formatMeasurement } from '@/frontend/components/Message/interactive';
 import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
+import { cardLibraryDefinition } from '@/shared/utils/interactive';
 
-import { CardActions, CardButton } from './cardActions';
+import { CardButton, useCardQuery } from './cardActions';
 import { charts } from './charts';
 import { controls } from './controls';
 import { illustrations } from './illustrations';
@@ -127,12 +118,7 @@ const renderers = {
     </Inline>
   ),
   Card: function Answer({ props, renderNode }) {
-    const { t } = useI18n();
-    const query = useRendererQuery();
-    const streaming = useIsStreaming();
-    const sources = useDataSources();
-    const { fields } = use(CardActions);
-    const busy = streaming || fields.some(({ key }) => sources?.state[key] === undefined);
+    const { busy, action } = useCardQuery();
     const first = props.children?.[0];
     const hasTabs = isElementNode(first) && first.typeName === 'Tabs';
     return (
@@ -142,9 +128,14 @@ const renderers = {
         navigation={hasTabs ? renderNode(first) : undefined}
         busy={busy}
         footer={
-          query.errors.length ? (
-            <Button variant="secondary" loading={query.isRetrying} onPress={query.retry}>
-              {t('common.retry')}
+          action ? (
+            <Button
+              variant="secondary"
+              disabled={action.loading}
+              loading={action.loading}
+              onPress={action.onPress}
+            >
+              {action.label}
             </Button>
           ) : null
         }

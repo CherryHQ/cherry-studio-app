@@ -51,7 +51,7 @@ function fixture(execute: AgentRuntimeSession['execute']) {
       configuration: {
         provider: 'provider',
         model: 'model',
-        endpointHost: 'provider.example',
+        endpointScope: 'custom',
         configurationIssue: null,
         remoteExecution: false,
       },

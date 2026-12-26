@@ -1,5 +1,7 @@
 import {
   Input,
+  Button,
+  DateRangePicker,
   InteractionCard,
   SelectField,
   Slider,
@@ -11,12 +13,23 @@ import {
 import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { parseStructuredRules, validate } from '@openuidev/lang-core';
 import { useFormValidation, useIsStreaming, useStateField } from '@openuidev/react-lang';
-import { useLayoutEffect, useMemo, useState } from 'react';
+import dayjs from 'dayjs';
+import { use, useLayoutEffect, useMemo, useState } from 'react';
 
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useI18n } from '@/frontend/i18n';
 
+import { CardActions } from './cardActions';
 import type { CardRenderer, CardRenderers } from './renderers';
+
+// OpenUI keeps bindings even when a conditional or page removes the control.
+export function useFormField<TValue>(label: string, value: TValue) {
+  const field = useStateField(label, value);
+  const { mount } = use(CardActions);
+  const ready = field.value !== undefined;
+  useLayoutEffect(() => (ready ? mount?.(label) : undefined), [label, mount, ready]);
+  return field;
+}
 
 function useValidation(label: string, value: string | number | undefined, constraints: unknown) {
   const form = useFormValidation();
@@ -49,11 +62,13 @@ export function useCardText({
   label,
   value,
   rules,
+  multiline,
 }: Parameters<CardRenderer<'TextField'>>[0]['props']) {
-  const field = useStateField(label, value);
+  const field = useFormField(label, value);
   const streaming = useIsStreaming();
   const validation = useValidation(label, field.value, rules);
   return {
+    multiline,
     editable: !streaming,
     accessibilityLabel: label,
     value: field.value,
@@ -83,7 +98,7 @@ export function useCardNumber({
   min,
   max,
 }: Parameters<CardRenderer<'Input'>>[0]['props']) {
-  const field = useStateField(label, value);
+  const field = useFormField(label, value);
   const streaming = useIsStreaming();
   const [draft, setDraft] = useState<string>();
   const validation = useValidation(label, draft === undefined ? field.value : undefined, {
@@ -153,7 +168,7 @@ function numberControl(name: 'Input' | 'Slider'): CardRenderer<typeof name> {
 }
 
 const toggle: CardRenderer<'Switch'> = function Toggle({ props: { label, value } }) {
-  const field = useStateField(label, value);
+  const field = useFormField(label, value);
   if (field.value === undefined) return null;
   return (
     <Inline align="center" justify="between" gap="compact">
@@ -165,7 +180,7 @@ const toggle: CardRenderer<'Switch'> = function Toggle({ props: { label, value }
 
 const stepper: CardRenderer<'Stepper'> = function Count({ props: { label, value, min, max } }) {
   const { t } = useI18n();
-  const field = useStateField(label, value);
+  const field = useFormField(label, value);
   if (field.value === undefined) return null;
   return (
     <Inline justify="between" gap="compact" wrap>
@@ -183,7 +198,7 @@ const stepper: CardRenderer<'Stepper'> = function Count({ props: { label, value,
 };
 
 const tabs: CardRenderer<'Tabs'> = function Views({ props: { label, value, options } }) {
-  const field = useStateField(label, value);
+  const field = useFormField(label, value);
   const preserveReadingPosition = useMessageListDisclosureToggle();
   if (field.value === undefined || !Array.isArray(options) || !options.length) return null;
   return (
@@ -208,10 +223,18 @@ export function toggleChoice(selected: number[], index: number) {
 
 function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<typeof name> {
   return function Choice({ props: { label, value, options } }) {
-    const field = useStateField(label, value);
+    const { t, locale } = useI18n();
+    const [filter, setFilter] = useState('');
+    const field = useFormField(label, value);
     const [expanded, setExpanded] = useState(false);
     const preserveReadingPosition = useMessageListDisclosureToggle();
     if (field.value === undefined || !Array.isArray(options) || !options.length) return null;
+    const show = name !== 'Select' || expanded;
+    const searchable = name !== 'RadioGroup' && options.length > 3;
+    const query = searchable ? filter.trim().toLocaleLowerCase(locale) : '';
+    const matches = options
+      .map((option, index) => ({ option, index }))
+      .filter(({ option }) => option.toLocaleLowerCase(locale).includes(query));
     const selected = Array.isArray(field.value) ? field.value : [field.value];
     return (
       <ContentStack gap="tight">
@@ -232,8 +255,19 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<t
         ) : (
           <Typography.Body emphasis="medium">{label}</Typography.Body>
         )}
-        {name !== 'Select' || expanded
-          ? options.map((option, index) => {
+        {show && searchable ? (
+          <Input
+            accessibilityLabel={t('navigation.search')}
+            placeholder={t('navigation.search')}
+            value={filter}
+            onChangeText={setFilter}
+          />
+        ) : null}
+        {show && !matches.length ? (
+          <Typography.Description>{t('chat.webSearch.noResults')}</Typography.Description>
+        ) : null}
+        {show
+          ? matches.map(({ option, index }) => {
               const checked = selected.includes(index);
               return (
                 <InteractionCard.Option
@@ -250,6 +284,7 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<t
                       if (name === 'Select') preserveReadingPosition();
                       field.setValue(index);
                       setExpanded(false);
+                      setFilter('');
                     }
                   }}
                 />
@@ -261,7 +296,36 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<t
   };
 }
 
+const dateRange: CardRenderer<'DateRange'> = function Dates({ props: { label, value } }) {
+  const { t, locale } = useI18n();
+  const field = useFormField(label, value);
+  const streaming = useIsStreaming();
+  if (typeof field.value !== 'string') return null;
+  const [start, end] = field.value.split('/');
+  return (
+    <ContentStack gap="compact">
+      <Typography.Body>{label}</Typography.Body>
+      <DateRangePicker
+        locale={locale}
+        value={{
+          startDate: start ? dayjs(start).toDate() : undefined,
+          endDate: end ? dayjs(end).toDate() : undefined,
+        }}
+        onValueChange={({ startDate, endDate }) => {
+          if (streaming) return;
+          const first = startDate ? dayjs(startDate).format('YYYY-MM-DD') : '';
+          field.setValue(endDate ? first + '/' + dayjs(endDate).format('YYYY-MM-DD') : first);
+        }}
+      />
+      <Button variant="secondary" disabled={streaming} onPress={() => field.setValue('')}>
+        {t('common.clear')}
+      </Button>
+    </ContentStack>
+  );
+};
+
 export const controls = {
+  DateRange: dateRange,
   TextField: textField,
   Stepper: stepper,
   Tabs: tabs,

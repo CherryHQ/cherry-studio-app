@@ -1,5 +1,6 @@
-import { hmac } from '@noble/hashes/hmac';
-import { sha256 } from '@noble/hashes/sha256';
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { utf8ToBytes } from '@noble/hashes/utils.js';
 import { fromByteArray, toByteArray } from 'base64-js';
 import * as Application from 'expo-application';
 import * as Crypto from 'expo-crypto';
@@ -46,8 +47,8 @@ export async function loadCloudDevice(): Promise<CloudDevice> {
   const machineCode = base64url(
     hmac(
       sha256,
-      'cherry-studio:cloud-machine-code:v1',
-      `${platform}\0${identifier.toLowerCase().replace(/-/g, '')}`,
+      utf8ToBytes('cherry-studio:cloud-machine-code:v1'),
+      utf8ToBytes(`${platform}\0${identifier.toLowerCase().replace(/-/g, '')}`),
     ),
   );
   return {

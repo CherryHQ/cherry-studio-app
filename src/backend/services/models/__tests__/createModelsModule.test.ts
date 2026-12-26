@@ -3,6 +3,7 @@ import { providerRegistryService } from '@/backend/data/services/providerRegistr
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import type { ModelsModule } from '@/shared/contracts/models';
 import { ModelPullError, ModelPullTimeoutError } from '@/shared/contracts/models';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { ProviderSetupError } from '@/shared/contracts/providers';
 import {
   createUniqueModelId,
@@ -284,7 +285,7 @@ describe('createModelsModule', () => {
     jest.mocked(dependencies.models.get).mockResolvedValueOnce(first).mockResolvedValueOnce(second);
     jest
       .mocked(dependencies.checkChatModel)
-      .mockResolvedValueOnce({ status: 'failed', reason: 'authentication' })
+      .mockResolvedValueOnce({ status: 'failed', reasonCode: 'auth' })
       .mockResolvedValueOnce({ status: 'success', latency: 18 });
 
     await expect(
@@ -294,10 +295,63 @@ describe('createModelsModule', () => {
         providerId: 'openai',
       }),
     ).resolves.toEqual([
-      { reason: 'authentication', model: first, status: 'failed' },
+      { reasonCode: 'auth', model: first, status: 'failed' },
       { latency: 18, model: second, status: 'success' },
     ]);
+    expect(onResult).toHaveBeenNthCalledWith(
+      1,
+      { reasonCode: 'auth', model: first, status: 'failed' },
+      0,
+    );
     expect(onResult).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the same safe cause for single, incremental and final health results', async () => {
+    const { backend, dependencies } = createSubject();
+    const candidate = model('chat');
+    jest.mocked(dependencies.checkChatModel).mockRejectedValue(
+      new Error('private diagnostic', {
+        cause: new ProviderAccountError('authorization', { statusCode: 403 }),
+      }),
+    );
+    const single = await backend.checkChat({ modelId: candidate.id });
+    const onResult = jest.fn();
+    const batch = await backend.checkHealth({
+      modelIds: [candidate.id],
+      providerId: 'openai',
+      onResult,
+    });
+    expect(single).toEqual({ status: 'failed', reasonCode: 'permission' });
+    expect(batch).toEqual([{ ...single, model: candidate }]);
+    expect(onResult.mock.calls[0]?.[0]).toBe(batch[0]);
+  });
+
+  it('requires sign-in after a rejected refresh grant in both discovery and a wrapped probe', async () => {
+    const { backend, dependencies } = createSubject();
+    const rejection = new ProviderAccountError('authorization', {
+      detail: 'oauth_invalid_grant',
+      statusCode: 400,
+    });
+    jest.mocked(dependencies.ai.listModels).mockRejectedValue(rejection);
+    jest
+      .mocked(dependencies.checkChatModel)
+      .mockRejectedValue(new Error('Setup failed', { cause: rejection }));
+
+    await expect(backend.pull('openai')).rejects.toMatchObject({ failure: { reasonCode: 'auth' } });
+    await expect(backend.checkChat({ modelId: model('chat').id })).resolves.toEqual({
+      status: 'failed',
+      reasonCode: 'auth',
+    });
+  });
+
+  it('does not report a local provider lookup failure as a rejected API key', async () => {
+    const { backend, dependencies } = createSubject();
+    jest.mocked(dependencies.providers.get).mockRejectedValue({ statusCode: 401 });
+    await expect(backend.checkChat({ modelId: model('chat').id })).resolves.toEqual({
+      status: 'failed',
+      reasonCode: 'internal',
+    });
+    expect(dependencies.checkChatModel).not.toHaveBeenCalled();
   });
 
   it('stops a health check when its external signal aborts', async () => {
@@ -362,7 +416,7 @@ describe('createModelsModule', () => {
         modelIds: [model('chat').id],
         providerId: 'openai',
       }),
-    ).resolves.toEqual([{ model: model('chat'), reason: 'model', status: 'failed' }]);
+    ).resolves.toEqual([{ model: model('chat'), reasonCode: 'model_not_found', status: 'failed' }]);
     expect(dependencies.checkChatModel).not.toHaveBeenCalled();
   });
 
@@ -384,16 +438,118 @@ describe('createModelsModule', () => {
   });
 
   it.each([
-    [401, 'authentication'],
-    [403, 'authentication'],
-    [404, 'unavailable'],
-    [429, 'rate-limited'],
-  ] as const)('maps HTTP %s to a recoverable model-list error', async (statusCode, reason) => {
+    [{ statusCode: 401 }, 'auth'],
+    [{ statusCode: 403 }, 'permission'],
+    [
+      {
+        statusCode: 403,
+        responseBody: '{"error":{"message":"Forbidden","metadata":{"quota_remaining":100}}}',
+      },
+      'permission',
+    ],
+    [{ statusCode: 408 }, 'timeout'],
+    [{ statusCode: 504 }, 'timeout'],
+    [{ statusCode: 500 }, 'provider_unavailable'],
+    [{ statusCode: 503 }, 'provider_unavailable'],
+    [{ statusCode: 429 }, 'rate_limit'],
+    [{ statusCode: 429, responseBody: 'Channel capacity exceeded' }, 'provider_unavailable'],
+    [{ statusCode: 429, code: 'CONCURRENCY_LIMITED' }, 'provider_unavailable'],
+    [
+      { statusCode: 429, code: 'RATE_LIMITED', data: { error: { code: 'insufficient_quota' } } },
+      'quota',
+    ],
+    [
+      {
+        name: 'CloudGatewayRequestError',
+        statusCode: 429,
+        code: 'RATE_LIMITED',
+        body: '{"error":{"code":"insufficient_quota","message":"private diagnostic"}}',
+      },
+      'quota',
+    ],
+    [
+      {
+        statusCode: 429,
+        code: 'RATE_LIMITED',
+        responseBody: 'Too many requests',
+        cause: { data: { error: { code: 'insufficient_quota' } } },
+      },
+      'quota',
+    ],
+    [
+      {
+        statusCode: 429,
+        code: 'RATE_LIMITED',
+        responseBody: '{"error":{"code":"rate_limit_error"}}',
+        cause: {
+          code: 'ERR_BAD_RESPONSE',
+          cause: { data: { error: { code: 'usage_limit_reached' } } },
+        },
+      },
+      'quota',
+    ],
+    [{ statusCode: 200, cause: { name: 'AI_TypeValidationError' } }, 'parse'],
+    [{ cause: new TypeError('Network request failed') }, 'network'],
+    [{ cause: { code: 'ECONNRESET' } }, 'stream_interrupted'],
+    [new AggregateError([new ProviderAccountError('network')]), 'network'],
+    [{ cause: { status: 429, data: { error: { code: 'insufficient_quota' } } } }, 'quota'],
+    [new ProviderAccountError('authorization', { statusCode: 403 }), 'permission'],
+    [new ProviderAccountError('network', { detail: 'http_timeout' }), 'timeout'],
+    [new ProviderAccountError('authorization'), 'auth'],
+  ] as const)('returns only the safe catalog failure for %j', async (failure, reasonCode) => {
     const { backend, dependencies } = createSubject();
-    jest
-      .mocked(dependencies.ai.listModels)
-      .mockRejectedValue({ statusCode, message: 'private diagnostic' });
-    await expect(backend.pull('openai')).rejects.toEqual(new ModelPullError(reason));
+    jest.mocked(dependencies.ai.listModels).mockRejectedValue(
+      Object.assign(failure, {
+        message: 'private diagnostic',
+        requestHeaders: { Authorization: 'secret' },
+      }),
+    );
+    const error = await backend.pull('openai').catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(ModelPullError);
+    expect(error).toMatchObject({ failure: { reasonCode } });
+    expect(JSON.stringify(error)).not.toMatch(/private|secret/);
+  });
+
+  it.each([404, 405, 501])(
+    'retains the list endpoint recovery action for %s',
+    async (statusCode) => {
+      const { backend, dependencies } = createSubject();
+      jest.mocked(dependencies.ai.listModels).mockRejectedValue({ statusCode });
+      await expect(backend.pull('openai')).rejects.toMatchObject({
+        failure: { reasonCode: 'provider_unavailable', catalogIssue: 'endpoint' },
+      });
+    },
+  );
+
+  it.each([500, 503, 504])(
+    'retains the catalog server recovery hint for %s',
+    async (statusCode) => {
+      const { backend, dependencies } = createSubject();
+      jest.mocked(dependencies.ai.listModels).mockRejectedValue({ statusCode });
+      await expect(backend.pull('openai')).rejects.toMatchObject({
+        failure: {
+          reasonCode: statusCode === 504 ? 'timeout' : 'provider_unavailable',
+          catalogIssue: 'server',
+        },
+      });
+    },
+  );
+
+  it('does not classify a local read failure as a provider error', async () => {
+    const { backend, dependencies } = createSubject();
+    const error = Object.assign(new Error('storage failed'), { statusCode: 403 });
+    jest.mocked(dependencies.models.list).mockRejectedValue(error);
+    await expect(backend.pull('openai')).rejects.toBe(error);
+  });
+
+  it('stops safely on circular causes', async () => {
+    const { backend, dependencies } = createSubject();
+    const error: { cause?: unknown } = {};
+    error.cause = error;
+    jest.mocked(dependencies.ai.listModels).mockRejectedValue(error);
+    await expect(backend.pull('openai')).rejects.toMatchObject({
+      failure: { reasonCode: 'unknown' },
+    });
   });
 
   it('does not publish a completed preview after cancellation', async () => {

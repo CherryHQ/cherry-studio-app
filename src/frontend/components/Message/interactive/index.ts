@@ -1,6 +1,7 @@
-export { evaluateCard, cardLibraryDefinition, readValidatedStatic } from './validation';
+export { evaluateCard, readValidatedStatic } from './validation';
 export {
   canShareValues,
+  isTextDraft,
   type Field,
   type FieldValue,
   MAX_PROGRAM_SOURCE_LENGTH,

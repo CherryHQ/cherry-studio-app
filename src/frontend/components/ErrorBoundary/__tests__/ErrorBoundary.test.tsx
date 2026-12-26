@@ -1,7 +1,7 @@
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { loggerService } from '@/shared/core/logger/LoggerService';
+import { installAppFailureReporter } from '@/shared/core/logger/appFailureReporting';
 
 import { ErrorBoundary } from '..';
 
@@ -46,7 +46,7 @@ afterEach(() => {
 describe('ErrorBoundary', () => {
   test('renders the fallback in place of a throwing subtree and reports the failure', async () => {
     const reporter = jest.fn();
-    const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeReporter = installAppFailureReporter(reporter);
     let renderer: ReactTestRenderer | undefined;
 
     try {
