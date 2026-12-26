@@ -12,6 +12,7 @@ const ACCOUNT_ERROR_KEYS = {
   credentials: 'account.error.credentials',
   failed: 'account.error.failed',
   response: 'account.error.response',
+  staleCallback: 'account.error.failed',
   rejected: 'account.error.rejected',
   ssoUnavailable: 'account.error.ssoUnavailable',
 } as const satisfies Record<AccountErrorCode, string>;

@@ -16,6 +16,8 @@ export type AccountErrorCode =
   | 'credentials'
   | 'failed'
   | 'response'
+  /** A different cloud sign-in returned. The active attempt can still receive its callback. */
+  | 'staleCallback'
   /** The enterprise server rejected the account or organization. */
   | 'rejected'
   /** The private deployment does not offer single sign-on. */

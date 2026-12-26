@@ -1,7 +1,10 @@
+import { loggerService } from '@logger';
 import * as z from 'zod';
 
 import { createHttpClient } from '@/backend/services/http';
 import { AccountError } from '@/shared/contracts/account';
+
+const logger = loggerService.withContext('PrivateAccountApi');
 
 export const PrivateUserSchema = z.object({
   id: z.union([z.string().min(1), z.number()]).transform(String),
@@ -38,7 +41,37 @@ const ClientVersionSchema = z.object({
 const SSO_PATH = '/auth/casdoor';
 const SSO_AUTHORIZATION_PATH = '/login/oauth/authorize';
 const SSO_START_PATH = '/auth/sso/start';
-const SSO_EXCHANGE_PATH = '/auth/sso/exchange';
+const exchangePaths = {
+  password: '/auth/login',
+  refresh: '/auth/refresh',
+  sso: '/auth/sso/exchange',
+} as const;
+
+/** Only fixed categories may enter diagnostics. A private server can return arbitrary content. */
+function exchangeFailureReason(data: unknown, field: string | undefined) {
+  if (typeof data === 'string') return 'text_response';
+  switch (field) {
+    case undefined:
+      return 'missing_access_token';
+    case 'accessToken':
+    case 'access_token':
+      return 'invalid_access_token';
+    case 'refreshToken':
+    case 'refresh_token':
+      return 'invalid_refresh_token';
+    case 'serverUniqueId':
+    case 'server_unique_id':
+      return 'invalid_server_id';
+    case 'user':
+      return 'invalid_user';
+    case 'user.id':
+      return 'invalid_user_id';
+    case 'user.username':
+      return 'invalid_username';
+    default:
+      return 'invalid_response';
+  }
+}
 
 /**
  * `code` returns an authorization code that the app redeems with its PKCE verifier; `token`
@@ -67,20 +100,27 @@ export type PrivateSsoExchange = {
 export function createPrivateAccountApi(baseUrl: string) {
   const client = createHttpClient({ baseUrl, timeoutMs: 20_000 });
   const probe = createHttpClient({ baseUrl, timeoutMs: 20_000, statusPolicy: 'all' });
-  const exchange = async (path: string, body: Record<string, string>) => {
+  const exchange = async (phase: keyof typeof exchangePaths, body: Record<string, string>) => {
     const response = await client.request<unknown>({
       method: 'POST',
-      path,
+      path: exchangePaths[phase],
       body,
       credentials: 'omit',
       redirect: 'error',
       maxResponseBytes: 1024 * 1024,
     });
     const parsed = TokenResponseSchema.safeParse(response.data);
-    if (!parsed.success) throw new AccountError('response', { cause: parsed.error });
+    const accessToken = parsed.data?.accessToken ?? parsed.data?.access_token;
+    if (!parsed.success || !accessToken) {
+      logger.warn('Invalid private account response', {
+        operation: 'account.private.exchange',
+        phase,
+        reasonCode: exchangeFailureReason(response.data, parsed.error?.issues[0]?.path.join('.')),
+        statusCode: response.status,
+      });
+      throw new AccountError('response', { cause: parsed.error });
+    }
     const value = parsed.data;
-    const accessToken = value.accessToken ?? value.access_token;
-    if (!accessToken) throw new AccountError('response');
     return {
       accessToken,
       refreshToken: value.refreshToken ?? value.refresh_token ?? null,
@@ -107,8 +147,8 @@ export function createPrivateAccountApi(baseUrl: string) {
     );
   };
   return {
-    signIn: (username: string, password: string) => exchange('/auth/login', { username, password }),
-    refresh: (refreshToken: string) => exchange('/auth/refresh', { refreshToken }),
+    signIn: (username: string, password: string) => exchange('password', { username, password }),
+    refresh: (refreshToken: string) => exchange('refresh', { refreshToken }),
     /**
      * The single sign-on this deployment offers. `/client/version` names PKCE when the server has
      * it and null when it has none; a server that names neither is probed at `/auth/casdoor`.
@@ -155,6 +195,6 @@ export function createPrivateAccountApi(baseUrl: string) {
         code_challenge_method: 'S256',
       })}`,
     /** Redeems a single sign-on code once, with the verifier of the challenge it was issued for. */
-    exchangeSsoCode: (input: PrivateSsoExchange) => exchange(SSO_EXCHANGE_PATH, input),
+    exchangeSsoCode: (input: PrivateSsoExchange) => exchange('sso', input),
   };
 }
