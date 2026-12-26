@@ -1445,6 +1445,15 @@ test('drops private hostnames, IPv4 addresses, and long numeric IDs in error and
     }),
   ).toEqual({});
 
+  expect(
+    sanitizeTraceAttributes({
+      'error.code': -32602,
+      'error.source.code': 123456789012,
+    }),
+  ).toEqual({
+    'error.code': -32602,
+  });
+
   const log = projectDiagnosticLog(
     createLogRecord('error', 'HTTP request failed.', 'HttpTransport', {}, [
       {
