@@ -33,7 +33,13 @@ const EXPECTED_ERROR_NAMES = new Set([
   'VoiceError',
   'WebSocketOpeningError',
 ]);
-const EXPECTED_HTTP_KINDS = new Set(['http', 'invalid_response', 'network', 'timeout']);
+const EXPECTED_HTTP_KINDS = new Set([
+  'cancelled',
+  'http',
+  'invalid_response',
+  'network',
+  'timeout',
+]);
 const EXPECTED_AXIOS_CODES = new Set([
   'ECONNABORTED',
   'ECONNREFUSED',
@@ -77,27 +83,15 @@ const CONTEXT_FIELDS: Record<string, string[]> = {
 };
 type DebugImage = NonNullable<NonNullable<ErrorEvent['debug_meta']>['images']>[number];
 
-/** RN's global handler marks an escaping exception before forwarding it to the native bridge. */
-function isUncaughtFatal(event?: Event): boolean {
-  return (
-    event?.level === 'fatal' &&
-    event.exception?.values?.some(
-      ({ mechanism }) => mechanism?.type === 'onerror' && mechanism.handled === false,
-    ) === true
-  );
-}
-
-export function isExpectedSentryError(error: unknown, event?: Event): boolean {
+export function isExpectedSentryError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  if (CANCELED_ERRORS.has(error.name)) return true;
+  if (CANCELED_ERRORS.has(error.name) || EXPECTED_ERROR_NAMES.has(error.name)) return true;
   const code = 'code' in error ? error.code : undefined;
   if (typeof code === 'string' && CANCELED_CODES.has(code)) return true;
-  const httpKind = error.name === 'HttpError' && 'kind' in error ? error.kind : undefined;
-  if (httpKind === 'cancelled') return true;
-  // A normally handled failure can also terminate rendering. Only the JS event has its original frames.
-  if (isUncaughtFatal(event)) return false;
-  if (EXPECTED_ERROR_NAMES.has(error.name)) return true;
-  if (typeof httpKind === 'string' && EXPECTED_HTTP_KINDS.has(httpKind)) return true;
+  if (error.name === 'HttpError') {
+    const kind = 'kind' in error ? error.kind : undefined;
+    return typeof kind === 'string' && EXPECTED_HTTP_KINDS.has(kind);
+  }
   if (error.name === 'AxiosError' && typeof code === 'string' && EXPECTED_AXIOS_CODES.has(code)) {
     return true;
   }
@@ -268,10 +262,9 @@ export function sanitizeSentryEvent(event: Event, originalException?: unknown): 
   };
 }
 
-/** An earlier handled error at the same position must not consume the first fatal report. */
+/** Identify repeats of one error by its operation, exception types, and stack positions. */
 export function sentryEventKey(event: ErrorEvent): string {
   return JSON.stringify([
-    isUncaughtFatal(event),
     event.tags?.operation,
     event.exception?.values?.map((error) => [
       error.type,

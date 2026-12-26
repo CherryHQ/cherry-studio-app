@@ -78,17 +78,12 @@ test('expected stops and late events from an older service cannot interrupt a ne
   mockNativeListeners.get('stopped')?.(oldName);
   expect(interrupted).not.toHaveBeenCalled();
   await background.start(hold, options);
-  mockNativeListeners.get('stopped')?.({ taskName: oldName, reason: 'expired' });
+  mockNativeListeners.get('stopped')?.({ taskName: oldName, reason: 'start-denied' });
   expect(background.isRunning()).toBe(true);
   expect(interrupted).not.toHaveBeenCalled();
   const delayedOldTask = mockHeadlessFactories.get(oldName)!()();
   await delayedOldTask;
   expect(background.isRunning()).toBe(true);
-  const taskName = mockNativeStart.mock.calls[1]![0].taskName;
-  mockNativeListeners.get('stopped')?.({ taskName, reason: 'expired' });
-  expect(interrupted).toHaveBeenCalledTimes(1);
-  expect(interrupted).toHaveBeenCalledWith('expired');
-  expect(background.isRunning()).toBe(false);
 });
 
 test('a wake lock refusal clears native protection before notifying the active task', async () => {
@@ -135,20 +130,13 @@ test('a previously running task finishing late cannot stop its replacement', asy
   expect(mockNativeStop).toHaveBeenCalledTimes(1);
 });
 
-test('preserves the native timeout, notification identity and task generation on content updates', async () => {
-  await background.start(hold, {
-    ...options,
-    notificationId: 100_000,
-    taskOngoing: true,
-    backgroundStopTimeoutMs: 5000,
-  });
+test('preserves notification identity and admitted task generation on content updates', async () => {
+  await background.start(hold, { ...options, notificationId: 100_000, taskOngoing: true });
   const admitted = mockNativeStart.mock.calls[0]![0];
-  expect(admitted.backgroundStopTimeoutMs).toBe(5000);
   await background.updateNotification({ taskTitle: 'Done', taskOngoing: false });
   expect(mockNativeUpdate).toHaveBeenCalledWith(
     expect.objectContaining({
       taskName: admitted.taskName,
-      backgroundStopTimeoutMs: 5000,
       notificationId: 100_000,
       taskOngoing: false,
     }),

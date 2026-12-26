@@ -1,9 +1,8 @@
-import { clearInitialURL, getLinkingURL, useLinkingURL } from 'expo-linking';
+import { clearInitialURL, useLinkingURL } from 'expo-linking';
 import { type Href, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 
 import { usePreference } from '@/frontend/data';
-import { AccountError } from '@/shared/contracts/account';
 
 import { getAccountReturnTo } from './accountNavigation';
 import { accountSignInHref } from './accountRoute';
@@ -24,36 +23,17 @@ export function useAccountCallback() {
         : '/settings/profile',
     ),
   );
-  const completion = useRef<{ url: string; result: Promise<boolean> } | null>(null);
+  const completion = useRef<Promise<boolean> | null>(null);
 
   useEffect(() => {
-    function receive(link: string) {
-      // Clear only this callback before activation. A newer link may already be waiting.
-      if (getLinkingURL() === link) clearInitialURL();
-      const callback = { url: link, result: account.receiveRedirect(link) };
-      completion.current = callback;
-      return callback;
+    if (!completion.current) {
+      if (!url) return;
+      // Clear before activation so a profile reload cannot redeem the callback again.
+      clearInitialURL();
+      completion.current = account.receiveRedirect(url);
     }
-
-    const current = completion.current ?? (url && receive(url));
-    if (!current) return;
     let active = true;
-    // A second link can arrive while the SDK is reading the first attempt from storage.
-    // Only the account owner can tell us that the first link left the active attempt intact.
-    const result = current.result.catch((error: unknown) => {
-      if (
-        active &&
-        error instanceof AccountError &&
-        error.code === 'staleCallback' &&
-        url &&
-        url !== current.url &&
-        url.split(/[?#]/, 1)[0] === current.url.split(/[?#]/, 1)[0]
-      ) {
-        return receive(url).result;
-      }
-      throw error;
-    });
-    void result.then(
+    void completion.current.then(
       (stayed) => {
         if (active && stayed) router.dismissTo(returnTo as Href);
       },

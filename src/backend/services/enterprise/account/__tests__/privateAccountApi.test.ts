@@ -1,5 +1,4 @@
 import { createHttpClient, type HttpResponse } from '@/backend/services/http';
-import { installLogWriter } from '@/shared/core/logger/LoggerService';
 
 import { createPrivateAccountApi } from '../privateAccountApi';
 
@@ -198,38 +197,16 @@ describe('private account protocol', () => {
     });
   });
 
-  it.each<[string, unknown]>([
-    ['text_response', '<html>secret</html>'],
-    ['invalid_response', null],
-    ['missing_access_token', { user: { id: 'secret' } }],
-    ['invalid_access_token', { access_token: '', user: { id: 'secret' } }],
-    ['invalid_refresh_token', { accessToken: 'secret', refreshToken: 1, user: { id: 1 } }],
-    ['invalid_server_id', { access_token: 'secret', server_unique_id: 1, user: { id: 1 } }],
-    ['invalid_user', { access_token: 'secret' }],
-    ['invalid_user_id', { accessToken: 'secret', user: {} }],
-    ['invalid_username', { accessToken: 'secret', user: { id: 1, username: ['secret'] } }],
-  ])('rejects %s with only a fixed local diagnostic', async (reasonCode, data) => {
-    request.mockResolvedValue({ data, status: 200, headers: {} });
+  it('rejects malformed authentication responses without exposing their content', async () => {
+    request.mockResolvedValue({
+      data: { accessToken: 'secret', user: {} },
+      status: 200,
+      headers: {},
+    });
     const api = createPrivateAccountApi('https://private.example.com');
-    const writer = jest.fn();
-    const dispose = installLogWriter(writer);
-    try {
-      await expect(api.signIn('Ada', 'secret')).rejects.toMatchObject({
-        code: 'response',
-        message: 'Account response',
-      });
-      expect(writer).toHaveBeenCalledWith(
-        expect.objectContaining({
-          level: 'warn',
-          operation: 'account.private.exchange',
-          phase: 'password',
-          reasonCode,
-          statusCode: 200,
-        }),
-      );
-      expect(JSON.stringify(writer.mock.calls)).not.toMatch(/secret|Ada|private\.example\.com/);
-    } finally {
-      dispose();
-    }
+    await expect(api.signIn('Ada', 'secret')).rejects.toMatchObject({
+      code: 'response',
+      message: 'Account response',
+    });
   });
 });

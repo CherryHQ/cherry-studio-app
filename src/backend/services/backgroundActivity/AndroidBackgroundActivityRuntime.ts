@@ -198,7 +198,7 @@ export class AndroidBackgroundActivityRuntime
     this.nativeDisposables.push(
       this.registerDisposable(() => background.off('protectionChanged', handleProtectionChanged)),
     );
-    const handleServiceStopped = (reason?: 'expired' | 'start-denied' | null) => {
+    const handleServiceStopped = (reason?: 'start-denied' | null) => {
       // The system can deny the wake lock after accepting the service start.
       if (reason === 'start-denied') {
         this.clearDeadline();
@@ -206,17 +206,13 @@ export class AndroidBackgroundActivityRuntime
         this.continueUnprotected(this.admissionGeneration);
         return;
       }
-      // The service can expire before JS receives its background event or timer.
-      const interruption =
-        reason === 'expired' && AppState.currentState !== 'active'
-          ? this.interruptAtDeadline()
-          : this.interruptLeases(new KeepAliveInterruptionError('service-stopped'));
-      void interruption.catch((error: unknown) =>
-        logger.warn('Background service interruption failed', error as Error, {
-          operation: 'background.interrupt.service_stopped',
-          appState: AppState.currentState,
-          leaseCount: this.leases.size,
-        }),
+      void this.interruptLeases(new KeepAliveInterruptionError('service-stopped')).catch(
+        (error: unknown) =>
+          logger.warn('Background service interruption failed', error as Error, {
+            operation: 'background.interrupt.service_stopped',
+            appState: AppState.currentState,
+            leaseCount: this.leases.size,
+          }),
       );
     };
     background.on('stopped', handleServiceStopped);
@@ -439,8 +435,6 @@ export class AndroidBackgroundActivityRuntime
             // The notification bridge names the same channel; task content never does.
             channelName: this.environment.translate('notifications.android.runningTitle'),
             foregroundServiceType: ['dataSync'],
-            // Native service teardown must not wait on JS timers or the notification queue.
-            backgroundStopTimeoutMs: BACKGROUND_EXECUTION_LIMIT_MS + INTERRUPT_DRAIN_GRACE_MS,
             progressBar: { max: 1, value: 0, indeterminate: true },
           });
         } catch (error) {

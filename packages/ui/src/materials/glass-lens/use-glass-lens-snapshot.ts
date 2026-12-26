@@ -38,8 +38,9 @@ export function useGlassLensSnapshot(
     retainWhenInactive?: boolean;
   },
 ): SkImage | null {
-  const shouldKeep = enabled && (retainWhenInactive || active);
-  const shouldCapture = enabled && active;
+  const hasShader = Boolean(getGlassLensEffect());
+  const shouldKeep = enabled && hasShader && (retainWhenInactive || active);
+  const shouldCapture = enabled && active && hasShader;
   const [prevShouldKeep, setPrevShouldKeep] = useState(shouldKeep);
   const [entry, setEntry] = useState<SnapshotEntry | null>(null);
   const capturedKeyRef = useRef<{ hasKey: boolean; key: string | number | undefined }>({
@@ -68,7 +69,7 @@ export function useGlassLensSnapshot(
       return;
     }
 
-    if (!targetRef.current || typeof makeImageFromView !== 'function' || !getGlassLensEffect()) {
+    if (!targetRef.current || typeof makeImageFromView !== 'function') {
       return;
     }
 
@@ -76,27 +77,25 @@ export function useGlassLensSnapshot(
     let rafOuter = 0;
     let rafInner = 0;
 
-    async function capture() {
-      if (cancelled || !targetRef.current) return;
-      try {
-        // Resolving the native view can throw before Skia returns a promise.
-        const nextImage = await makeImageFromView(
-          targetRef as unknown as RefObject<Component<unknown, unknown> | null>,
-        );
-        if (!nextImage) return;
-        if (cancelled) {
-          nextImage.dispose();
-          return;
-        }
-        capturedKeyRef.current = { hasKey: true, key: cacheKey };
-        setEntry({ image: nextImage, key: cacheKey });
-      } catch {
-        // Retain the resting native surface if snapshot capture is unavailable.
-      }
-    }
-
     rafOuter = requestAnimationFrame(() => {
-      rafInner = requestAnimationFrame(() => void capture());
+      rafInner = requestAnimationFrame(() => {
+        if (cancelled || !targetRef.current) return;
+        void makeImageFromView(
+          targetRef as unknown as RefObject<Component<unknown, unknown> | null>,
+        )
+          .then((nextImage) => {
+            if (!nextImage) return;
+            if (cancelled) {
+              nextImage.dispose();
+              return;
+            }
+            capturedKeyRef.current = { hasKey: true, key: cacheKey };
+            setEntry({ image: nextImage, key: cacheKey });
+          })
+          .catch(() => {
+            // Retain the crisp resting native surface if snapshot capture is unavailable.
+          });
+      });
     });
 
     return () => {

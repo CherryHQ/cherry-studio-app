@@ -59,15 +59,6 @@ test('Android 13 keeps the startup draw gate but leaves splash exit to the syste
   );
 });
 
-test('Android only requests synchronous region delivery for a fold on the first measurement', () => {
-  const view = nativeSource(
-    'react-native-reserved-regions/android/src/main/java/com/appandflow/reservedregions/ReservedRegionsView.kt',
-  );
-  expect(view).toContain(
-    'val synchronous = !hasDispatchedRegions && regions.any { it.kind == "division" } handler(this, regions, synchronous) hasDispatchedRegions = true',
-  );
-});
-
 describe('Expo Android fetch', () => {
   const body = nativeSource('expo/android/src/main/java/expo/modules/fetch/NativeRequest.kt').split(
     'internal class NativeRequest(',

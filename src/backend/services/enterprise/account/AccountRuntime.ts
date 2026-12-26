@@ -295,7 +295,7 @@ export class AccountRuntime implements AccountModule {
       // The SDK leaves the pending sign-in intact when a different attempt's state arrives.
       const stale = await previous.result.then(
         () => false,
-        (error: unknown) => error instanceof AccountError && error.code === 'staleCallback',
+        (error: unknown) => isPortalError(error) && error.code === 'state_mismatch',
       );
       if (!stale || redirects !== this.redirects) throw new AccountError('rejected');
       if (redirects.callback === previous) delete redirects.callback;
@@ -398,8 +398,6 @@ export class AccountRuntime implements AccountModule {
         this.reportRejected();
       // Other candidate failures leave the old session intact and never lift a prior rejection.
       if (error instanceof AccountError) throw error;
-      if (isPortalError(error) && error.code === 'state_mismatch')
-        throw new AccountError('staleCallback', { cause: error });
       if (isAuthenticationRejection(error)) throw new AccountError('rejected', { cause: error });
       if (isConnectionFailure(error)) throw new AccountError('connection', { cause: error });
       if (isPortalError(error) && error.code === 'invalid_response')

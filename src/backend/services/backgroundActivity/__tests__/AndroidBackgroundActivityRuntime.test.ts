@@ -74,7 +74,7 @@ const environment = {
 let running: boolean;
 let runtime: AndroidBackgroundActivityRuntime;
 const listeners = new Set<(state: AppStateStatus) => void>();
-const serviceStoppedListeners = new Set<(reason?: 'expired' | 'start-denied' | null) => void>();
+const serviceStoppedListeners = new Set<(reason?: 'start-denied' | null) => void>();
 
 beforeEach(async () => {
   jest.clearAllMocks();
@@ -401,7 +401,6 @@ test('shares the library service across concurrent tasks and stops on the last r
     expect.any(Function),
     expect.objectContaining({
       foregroundServiceType: ['dataSync'],
-      backgroundStopTimeoutMs: 359 * 60_000 + 30_000,
       taskIcon: { name: 'notification_icon', type: 'drawable' },
       // Conversation titles must not rename the shared notification channel.
       channelName: 'notifications.android.runningTitle',
@@ -509,30 +508,6 @@ test('the background deadline drains cancellation before stopping and rejects mo
   expect(native.start).toHaveBeenCalledTimes(1);
   setAppState('active');
   runtime.acquire('new-user-task');
-  await flush();
-  expect(native.start).toHaveBeenCalledTimes(2);
-});
-
-test('native expiry before a suspended JS timer keeps new work blocked until foreground entry', async () => {
-  const interrupted = jest.fn();
-  runtime.acquire('chat', interrupted);
-  await flush();
-  setAppState('background');
-  // JS has only just processed the background transition. The service has used its budget.
-  running = false;
-  for (const listener of serviceStoppedListeners) listener('expired');
-  await flush();
-
-  const queued = jest.fn();
-  runtime.acquire('queued', queued);
-  await flush();
-  expect(interrupted).toHaveBeenCalledWith(expect.objectContaining({ reason: 'execution-limit' }));
-  expect(queued).toHaveBeenCalledWith(expect.objectContaining({ reason: 'execution-limit' }));
-  expect(native.start).toHaveBeenCalledTimes(1);
-  expect(native.stop).not.toHaveBeenCalled();
-
-  setAppState('active');
-  runtime.acquire('next');
   await flush();
   expect(native.start).toHaveBeenCalledTimes(2);
 });

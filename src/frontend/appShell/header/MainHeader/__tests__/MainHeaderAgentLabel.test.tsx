@@ -12,6 +12,7 @@ import { MainHeaderAgentLabel, useMainHeaderAgent } from '../MainHeaderAgentLabe
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockSetParams = jest.fn();
+const mockScreenSetParams = jest.fn();
 const mockStartNewChat = jest.fn();
 const mockOpenLocal = jest.fn();
 const mockOpenTeam = jest.fn();
@@ -54,8 +55,8 @@ jest.mock('expo-router', () => ({
     agentId: mockAgentId,
     sessionId: mockSessionId,
   }),
-  useNavigation: () => ({ setParams: mockSetParams }),
-  useRouter: () => ({ push: mockPush, replace: mockReplace }),
+  useNavigation: () => ({ setParams: mockScreenSetParams }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace, setParams: mockSetParams }),
 }));
 
 jest.mock('@/frontend/appShell/sidebar', () => ({
@@ -636,7 +637,8 @@ describe('MainHeaderAgentLabel', () => {
       await act(async () => button?.props.onPress());
 
       expect(mockCreateHandoff).toHaveBeenCalledWith({ attachments: [], draft: '' });
-      expect(mockSetParams).toHaveBeenCalledWith(
+      expect(mockSetParams).not.toHaveBeenCalled();
+      expect(mockScreenSetParams).toHaveBeenCalledWith(
         expect.objectContaining({
           agentId: 'agent-1',
           composerHandoff: 'blank-composer',
@@ -659,6 +661,7 @@ describe('MainHeaderAgentLabel', () => {
     await act(async () => button?.props.onPress());
 
     expect(mockSetParams).not.toHaveBeenCalled();
+    expect(mockScreenSetParams).not.toHaveBeenCalled();
     expect(mockStartNewChat).toHaveBeenCalledTimes(1);
   });
 });

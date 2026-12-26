@@ -16,13 +16,6 @@ data profile. Navigation never treats a community guest as an expired enterprise
   login and callback pages together, or replaces a standalone cold entry when its target is absent.
   The last target remains until another attempt replaces it, so duplicate delivery has the same
   destination. `AccountRuntime` still owns one-use callback validation and deduplication.
-- A second return to the same callback address can arrive while the first is being checked.
-  Only a `staleCallback` result leaves the active attempt eligible. The mounted callback route
-  then hands the newer link to the account owner for full validation. Unrelated links, duplicate
-  deliveries and other failures cannot replace the result.
-- The callback route clears only its own Expo URL. On an Android profile reload, the original
-  activity intent can outlive that URL. If the initial account link has already been consumed,
-  the new profile opens at the root without mounting a callback page that has no link to redeem.
 - An expired callback failure returns to the retryable login route. Other failures return to the
   saved target. Without saved intent, interrupted onboarding resumes from its persisted
   status; an ordinary cold entry falls back to profile settings.

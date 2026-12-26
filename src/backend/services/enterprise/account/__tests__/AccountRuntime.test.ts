@@ -248,8 +248,7 @@ describe('AccountRuntime', () => {
     );
     options.openBrowser.mockImplementationOnce(async () => {
       await expect(runtime.receiveRedirect('cb://?state=old')).rejects.toMatchObject({
-        code: 'staleCallback',
-        cause: { code: 'state_mismatch' },
+        code: 'state_mismatch',
       });
       return 'cb://?state=current';
     });
@@ -275,9 +274,9 @@ describe('AccountRuntime', () => {
       runtime.receiveRedirect('cb://?state=current'),
     ]);
 
-    expect(results).toMatchObject([
-      { status: 'rejected', reason: { code: 'staleCallback', cause: stale } },
-      { status: 'rejected', reason: { code: 'staleCallback', cause: stale } },
+    expect(results).toEqual([
+      { status: 'rejected', reason: stale },
+      { status: 'rejected', reason: stale },
       { status: 'fulfilled', value: true },
     ]);
   });

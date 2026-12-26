@@ -160,7 +160,7 @@ jest.mock('@/frontend/data', () => ({
 }));
 jest.mock('expo-router', () => ({
   useFocusEffect: jest.fn(),
-  useNavigation: () => ({ setParams: mockNoop }),
+  useRouter: () => ({ setParams: mockNoop }),
   useLocalSearchParams: () => ({}),
   useIsFocused: () =>
     jest

@@ -13,7 +13,6 @@ export const REPORT_APP_FAILURE_OWNERS = new Set([
   'src/shared/core/logger/appFailureReporting.ts',
   'src/frontend/components/ErrorBoundary/index.tsx',
   'src/bootstrap/components/AppBootstrapProvider/index.tsx',
-  'src/bootstrap/profile/registerProfileFailure.tsx',
   'src/bootstrap/runtime/diagnosticRecording.ts',
   'src/backend/data/db/DbService.ts',
   'src/backend/ai/agent/host/DurableAgentHost.ts',

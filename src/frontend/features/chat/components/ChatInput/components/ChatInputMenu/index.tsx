@@ -9,7 +9,6 @@ import { type ViewInstance } from 'react-native';
 import { v7 as uuidv7 } from 'uuid';
 
 import {
-  type ChatRouteNavigation,
   type ChatRouteParamsInput,
   chatRouteParams,
   parseChatRoute,
@@ -61,7 +60,7 @@ export function ChatInputMenu({
   sshContextId?: string;
 }) {
   const { t } = useI18n();
-  const navigation = useNavigation<ChatRouteNavigation>();
+  const navigation = useNavigation<{ setParams(params: ChatRouteParamsInput): void }>();
   const router = useRouter();
   const route = parseChatRoute(useLocalSearchParams<ChatRouteParamsInput>());
   const target = route.status === 'ready' ? route.target : undefined;

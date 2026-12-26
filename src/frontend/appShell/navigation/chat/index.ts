@@ -2,7 +2,6 @@ export {
   chatHref,
   chatReturnToHref,
   chatRouteParams,
-  type ChatRouteNavigation,
   type ChatRouteParamsInput,
   type ChatTarget,
   getLocalDraftNavigationEpoch,

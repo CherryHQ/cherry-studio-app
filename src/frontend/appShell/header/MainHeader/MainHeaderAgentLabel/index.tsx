@@ -7,7 +7,6 @@ import { Keyboard } from 'react-native';
 
 import { FeatureGuideTarget, useRecordGuideAction } from '@/frontend/appShell/featureGuide';
 import {
-  type ChatRouteNavigation,
   type ChatRouteParamsInput,
   createChatComposerHandoff,
   createNewConversationHref,
@@ -23,7 +22,7 @@ import { useI18n } from '@/frontend/i18n';
 import type { Agent } from '@/shared/data/types/agent';
 
 export function useMainHeaderAgent() {
-  const navigation = useNavigation<ChatRouteNavigation>();
+  const navigation = useNavigation<{ setParams(params: ChatRouteParamsInput): void }>();
   const params = useLocalSearchParams<ChatRouteParamsInput>();
   const route = parseChatRoute(params);
   const [lastAgentId] = usePersistCache('chat.last_agent_id');

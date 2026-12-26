@@ -3,6 +3,4 @@ import { recordSentryBreadcrumb } from './configureSentry';
 import { configureReporting } from './reportingRegistry';
 
 configureReporting('entry');
-recordSentryBreadcrumb('startup.profile');
-
-export { recordSentryBreadcrumb };
+recordSentryBreadcrumb('startup.router');

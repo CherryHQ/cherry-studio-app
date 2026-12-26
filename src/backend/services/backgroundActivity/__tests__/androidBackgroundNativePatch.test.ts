@@ -121,50 +121,26 @@ test('a refused foreground promotion keeps the started service and its task', ()
   expect(promotion).not.toContain('stopSelf');
 });
 
-test('native background expiry follows visibility and cannot be extended by notification updates', () => {
-  const timer = service
-    .split('private void armBackgroundStop() {')[1]
-    ?.split('public void onDestroy()')[0];
-  expect(timer).toContain('Build.VERSION.SDK_INT < 35 || !foreground || isAppVisible()');
-  expect(timer).toContain('deadlineHandler.hasCallbacks(backgroundStop)');
-  expect(timer).toContain('get("backgroundStopTimeoutMs")');
-  expect(timer).toContain('deadlineHandler.postDelayed(backgroundStop,');
-  expect(service).toMatch(
-    /void onStart\([^)]*\) \{\s*deadlineHandler.removeCallbacks\(backgroundStop\)/,
+test('only a denied wake lock turns Headless JS admission into a failed start', () => {
+  const start = service
+    .split('public int onStartCommand(')[1]
+    ?.split('return START_NOT_STICKY;\n    }')[0];
+  expect(start).toMatch(
+    /super\.onStartCommand\(intent, flags, startId\);\s*} catch \(SecurityException denied\)/,
   );
-  expect(service).toMatch(
-    /void onDestroy\(\) \{\s*deadlineHandler.removeCallbacks\(backgroundStop\)/,
+  expect(start).toMatch(
+    /!denied\.getMessage\(\)\.contains\(android\.Manifest\.permission\.WAKE_LOCK\)\) \{\s*throw denied;/,
   );
-  expect(service).toMatch(/void onStop\([^)]*\) \{[^}]*armBackgroundStop\(\)/);
-  expect(service).toContain('if (!isAppVisible()) finishService("expired");');
-  expect(service).toMatch(/foreground = true;\s*armBackgroundStop\(\);/);
+  expect(start).toMatch(/stopReason = "start-denied";\s*stopSelf\(startId\);/);
 });
 
-test('a denied Headless JS wake lock stops the service as a failed admission', () => {
-  expect(service).toMatch(
-    /try \{\s*super\.onStartCommand\(intent, flags, startId\);\s*} catch \(SecurityException denied\) \{[^}]*finishService\("start-denied"\);/,
-  );
-});
-
-test('both system timeouts demote and stop the whole service before late updates can promote it', () => {
+test('both system timeouts stop every start request on the expired service', () => {
   const callbacks = service.slice(
     service.indexOf('public void onTimeout(int startId)'),
     service.indexOf('private void createNotificationChannel('),
   );
-  expect(callbacks).toMatch(/onTimeout\(int startId\) \{\s*finishService\("expired"\);/);
-  expect(callbacks).toMatch(
-    /onTimeout\(int startId, int fgsType\) \{\s*finishService\("expired"\);/,
-  );
-  expect(callbacks).toMatch(
-    /stopReason = reason;[^}]*leaveForeground\(\);\s*} finally \{\s*stopSelf\(\);/,
-  );
-  expect(service).toContain('if (stopReason != null || currentOptions == null) return;');
-  expect(service).toMatch(
-    /int onStartCommand\([^)]*\) \{\s*if \(stopReason != null\) \{\s*stopSelf\(\);\s*return START_NOT_STICKY;/,
-  );
-  expect(service).toContain(
-    'retainResult ? ServiceCompat.STOP_FOREGROUND_DETACH : ServiceCompat.STOP_FOREGROUND_REMOVE',
-  );
+  expect(callbacks).toMatch(/detachFinishedResult\(\);\s*} finally \{\s*stopSelf\(\);/);
+  expect(callbacks).toMatch(/onTimeout\(int startId, int fgsType\) \{\s*onTimeout\(startId\);/);
   expect(callbacks).not.toContain('emitProtection(');
 });
 

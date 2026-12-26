@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useIsFocused, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 
 import { useApiClient } from '@/frontend/data';
@@ -9,7 +9,7 @@ import type { OffsetPaginationResponse } from '@/shared/data/api/types';
 import type { Agent } from '@/shared/data/types/agent';
 
 import { createChatComposerHandoff } from './chatComposerHandoff';
-import { type ChatRouteNavigation, type ChatRouteParamsInput, parseChatRoute } from './chatRoute';
+import { type ChatRouteParamsInput, parseChatRoute } from './chatRoute';
 import { createNewConversationHref } from './conversationRoute';
 
 const agentsQuery = { limit: AGENTS_MAX_LIMIT };
@@ -17,7 +17,6 @@ const agentsQueryKey = ['/agents', agentsQuery] as const;
 
 /** Opens a draft for the current available Agent, then falls back to the first Agent. */
 export function useStartNewChat() {
-  const navigation = useNavigation<ChatRouteNavigation>();
   const router = useRouter();
   const params = useLocalSearchParams<ChatRouteParamsInput>();
   const route = parseChatRoute(params);
@@ -83,9 +82,9 @@ export function useStartNewChat() {
     }
 
     const { params } = createNewConversationHref({ agentId, source: { kind: 'local' } });
-    navigation.setParams({
+    router.setParams({
       ...params,
       composerHandoff: createChatComposerHandoff({ attachments: [], draft: '' }),
     });
-  }, [api, currentAgentId, navigation, queryClient, router]);
+  }, [api, currentAgentId, queryClient, router]);
 }

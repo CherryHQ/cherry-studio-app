@@ -1,7 +1,7 @@
 import { redirectSystemPath } from '@/app/+native-intent';
 
 jest.mock('@/frontend/appShell/account/nativeIntent', () => ({
-  redirectAccountSystemPath: jest.fn(),
+  redirectPrivateSsoSystemPath: jest.fn(),
 }));
 jest.mock('@/frontend/appShell/cloud/nativeIntent', () => ({
   redirectCloudAmdSystemPath: jest.fn(),
@@ -14,8 +14,8 @@ const intent = { path: 'cherry-studio://example', initial: false };
 type Destination = string | null | undefined;
 type Redirect = jest.Mock<Destination, [typeof intent]>;
 
-const { redirectAccountSystemPath } = jest.requireMock<{
-  redirectAccountSystemPath: Redirect;
+const { redirectPrivateSsoSystemPath } = jest.requireMock<{
+  redirectPrivateSsoSystemPath: Redirect;
 }>('@/frontend/appShell/account/nativeIntent');
 const { redirectCloudAmdSystemPath } = jest.requireMock<{
   redirectCloudAmdSystemPath: Redirect;
@@ -70,7 +70,7 @@ test.each([
 ])('routes a native intent with $label', ({ results, expected, calls }) => {
   const callsInOrder: string[] = [];
   const redirects = [
-    ['sso', redirectAccountSystemPath],
+    ['sso', redirectPrivateSsoSystemPath],
     ['cloud', redirectCloudAmdSystemPath],
     ['uu', redirectUuRemoteSystemPath],
   ] as const;

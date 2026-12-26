@@ -226,7 +226,7 @@ function initializeJavaScriptReporting() {
         Sentry.debugMetaIntegration(),
       ],
       beforeSend: (event, hint) => {
-        if (!status.active || isExpectedSentryError(hint.originalException, event)) return null;
+        if (!status.active || isExpectedSentryError(hint.originalException)) return null;
         const clean = sanitizeSentryEvent(event, hint.originalException);
         if (!clean) return null;
         const key = sentryEventKey(clean);

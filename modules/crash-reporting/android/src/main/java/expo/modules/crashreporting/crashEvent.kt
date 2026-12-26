@@ -1,12 +1,7 @@
 package expo.modules.crashreporting
 
-import android.app.ActivityManager
-import android.app.ApplicationExitInfo
-import android.content.Context
-import android.os.Build
-import android.os.Looper
-import io.sentry.Breadcrumb
 import io.sentry.SentryEvent
+import io.sentry.Breadcrumb
 import io.sentry.SentryLevel
 import io.sentry.protocol.Device
 import io.sentry.protocol.OperatingSystem
@@ -38,33 +33,8 @@ private fun cleanStack(stack: SentryStackTrace?) {
   }
 }
 
-// Sentry keeps the exit timestamp and thread dump, but the main thread can already be idle.
-// System descriptions can contain intent data. Only a recognized timeout kind may leave here.
-private fun anrKind(context: Context, timestamp: Long): String? {
-  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Looper.myLooper() == Looper.getMainLooper()) return null
-  val description = try {
-    val manager = context.getSystemService(ActivityManager::class.java) ?: return null
-    manager.getHistoricalProcessExitReasons(context.packageName, 0, 0)
-      .singleOrNull { it.timestamp == timestamp && it.reason == ApplicationExitInfo.REASON_ANR }
-      ?.description ?: return null
-  } catch (_: Exception) {
-    return null
-  }
-  val reason = description.removePrefix("bg anr: ").removePrefix("anr: ").removePrefix("user request after error: ")
-  return when {
-    reason.startsWith("Broadcast of Intent ") -> "anr_broadcast"
-    reason.startsWith("executing service ") -> "anr_service"
-    reason.startsWith("Context.startForegroundService() did not then call ") -> "anr_foreground_start"
-    reason.startsWith("Input dispatching timed out") -> "anr_input"
-    reason == "No response to onStartJob" -> "anr_job_start"
-    reason == "No response to onStopJob" -> "anr_job_stop"
-    reason == "ContentProvider not responding" -> "anr_content_provider"
-    else -> null
-  }
-}
-
-/** Delete free-form fields in place. Stacks and debug images stay as produced. */
-internal fun sanitizeCrashEvent(event: SentryEvent, context: Context): SentryEvent? {
+/** Delete free-form fields in place. Error classification, stacks, and debug images stay as produced. */
+internal fun sanitizeCrashEvent(event: SentryEvent): SentryEvent? {
   // A native fatal is still useful when the JS handler could not initialize or deliver its event.
   val isJavaScriptFatal = event.exceptions?.any { it.type == "JavascriptException" } == true
 
@@ -82,12 +52,6 @@ internal fun sanitizeCrashEvent(event: SentryEvent, context: Context): SentryEve
   event.unknown = null
   event.tags = mapOf("event.origin" to "native", "event.platform" to "android")
   if (isJavaScriptFatal) event.setTag("error.kind", "javascript_fatal")
-  if (event.exceptions?.any {
-      it.type == "ApplicationNotResponding" &&
-        (it.mechanism?.type == "AppExitInfo" || it.mechanism?.type == "HistoricalAppExitInfo")
-    } == true) {
-    anrKind(context, event.timestamp.time)?.let { event.setTag("error.kind", it) }
-  }
 
   val os = event.contexts.operatingSystem?.let { original ->
     OperatingSystem().apply {

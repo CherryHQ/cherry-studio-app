@@ -1,9 +1,7 @@
 import { useLocales } from 'expo-localization';
 import { useEffect } from 'react';
 
-// The i18n runtime also loads before profile selection on the recovery path.
-// The hooks barrel opens the profile's persistent cache.
-import { usePreference } from '@/frontend/data/hooks/usePreference';
+import { usePreference } from '@/frontend/data/hooks';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { resolveAppLanguage } from '@/shared/utils/languages';
 

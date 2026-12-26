@@ -18,7 +18,6 @@ export const ACTIVE_LOG_MESSAGES = new Set([
   'HTTP request failed.',
   'HTTP transport failed unexpectedly.',
   'Provider account HTTP request failed',
-  'Invalid private account response',
   'Failed to save image to Photos',
   'Alipay checkout failed',
   'WeChat Pay checkout failed',

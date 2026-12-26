@@ -338,68 +338,6 @@ describe('Sentry consent lifecycle', () => {
     expect(mockBeforeSend?.(thrownAt(10), {})).toBeNull();
     expect(mockBeforeSend?.(thrownAt(20), {})).not.toBeNull();
     expect(mockBeforeSend?.(thrownAt(10, 'app.render'), {})).not.toBeNull();
-    const fatal = {
-      level: 'fatal',
-      exception: {
-        values: [
-          { ...thrownAt(10).exception.values[0], mechanism: { type: 'onerror', handled: false } },
-        ],
-      },
-    };
-    expect(mockBeforeSend?.(fatal, {})).not.toBeNull();
-    expect(mockBeforeSend?.(fatal, {})).toBeNull();
-  });
-
-  test('keeps scrubbed frames when a normally handled failure escapes to the fatal JS handler', async () => {
-    mockStatus.enabled = true;
-    mockStatus.active = true;
-    await loadReporting().configureSentry();
-    const hint = {
-      originalException: Object.assign(new Error('private'), { name: 'AccountError' }),
-    };
-    const failure = (level: string, handled: boolean, type = 'onerror') => ({
-      level,
-      exception: {
-        values: [
-          {
-            type: 'AccountError',
-            value: 'private',
-            mechanism: { type, handled },
-            stacktrace: {
-              frames: [{ filename: 'app:///index.android.bundle', lineno: 1, colno: 42 }],
-            },
-          },
-        ],
-      },
-    });
-    expect(mockBeforeSend?.(failure('error', false), hint)).toBeNull();
-    expect(mockBeforeSend?.(failure('fatal', true), hint)).toBeNull();
-    expect(mockBeforeSend?.(failure('fatal', false, 'generic'), hint)).toBeNull();
-    const fatal = failure('fatal', false);
-    for (const cancellation of [
-      { name: 'AbortError' },
-      { code: 'ERR_CANCELED' },
-      { name: 'HttpError', kind: 'cancelled' },
-    ]) {
-      expect(
-        mockBeforeSend?.(fatal, { originalException: Object.assign(new Error(), cancellation) }),
-      ).toBeNull();
-    }
-    const report = mockBeforeSend?.(fatal, hint);
-    expect(report).toMatchObject({
-      level: 'fatal',
-      exception: {
-        values: [
-          {
-            type: 'AccountError',
-            mechanism: { type: 'onerror', handled: false },
-            stacktrace: { frames: [{ lineno: 1, colno: 42 }] },
-          },
-        ],
-      },
-    });
-    expect(JSON.stringify(report)).not.toContain('private');
-    expect(mockBeforeSend?.(fatal, hint)).toBeNull();
   });
 
   test('excludes attachment and telemetry items from outgoing JS envelopes', async () => {

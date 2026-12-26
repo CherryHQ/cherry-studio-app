@@ -8,12 +8,6 @@ Missing policy, development, preview, and Storybook configurations stay disabled
 before screens mount. Insights starts natively. Business code keeps its existing logging and
 startup markers; the privacy switch still controls Sentry alone.
 
-With consent, `startup.profile` precedes profile selection, `startup.router` precedes loading Expo
-Router after selection succeeds, and `startup.layout` records evaluation of the root layout after
-its imports. `startup.bootstrap` marks the start of runtime initialization. These are fixed stage
-names. They carry no account, route, or storage details. Older binaries recorded `startup.router`
-before selection and do not allow the two stages to be distinguished.
-
 Sentry's app-owned native module enforces its embedded enable flag and rejects debug binaries.
 [withReportingAutolinking.js](../../../../plugins/withReportingAutolinking/index.js) excludes disabled
 Observe and Insights modules through Expo's iOS/Android autolinking options. This removes their
@@ -125,8 +119,7 @@ categories and Data API error codes supplement stacks without retaining free-for
 `appFailureReporting.ts` provides the explicit `reportAppFailure` safety-net hook (with no Sentry
 dependency in shared or backend layers). Only production errors with a stack from calibrated
 safety-net sentinels cross into Sentry: `ErrorBoundary` (`app.render`, `message.render`,
-`chat.generativeUI`), unrecoverable startup failures (`profile.select`, `profile.reload`,
-`app.initialize`), SQLite connection
+`chat.generativeUI`), unrecoverable startup failures (`app.initialize`), SQLite connection
 poisoning (`db.connection.poisoned`), Agent storage recovery (`ai.storage_recovery`), JobRuntime
 persistence failures (`job.recover`, `job.finalize.persist`, `job.timeout.persist`), and unexpected
 unhandled JS rejections (`unhandled.rejection`). Only the fixed `module` and `operation` tags cross
@@ -137,13 +130,8 @@ background errors are excluded by `isExpectedSentryError` and stay in local diag
 `diagnosticRecording` remains the single Hermes `enablePromiseRejectionTracker` owner, preserving
 local diagnostic logs while forwarding only unexpected rejections through `reportAppFailure`.
 
-If a normally handled failure escapes to React Native's fatal handler, the SDK marks it as
-`fatal` with an unhandled `onerror` mechanism. Keep its sanitized JS stack even if its error class
-is ordinarily filtered. Cancellation, consent and payload filters still apply. The native bridge
-may only retain the exception forwarding location.
-
-The JS `beforeSend` sends each error once per JS runtime, keyed by fatal-handler status, its
-`operation` tag, exception types, and stack positions. Every event counts against the shared organization quota, and repeats
+The JS `beforeSend` sends each error once per JS runtime, keyed by its `operation` tag, exception
+types, and stack positions. Every event counts against the shared organization quota, and repeats
 from loops, list rows, or retries add no diagnostic signal. Native crashes and hangs are outside this
 filter.
 
