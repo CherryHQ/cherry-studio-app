@@ -1,7 +1,7 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
-import { installLogWriter, loggerService } from '@logger';
+import { installLogWriter } from '@logger';
 
 import { uninstallTestHost } from '@/backend/core/testHost';
 import type { Database } from '@/backend/data/db/DbService';
@@ -9,6 +9,7 @@ import { type InsertJobRow, jobTable } from '@/backend/data/db/schemas/job';
 import { JobService } from '@/backend/data/services/job';
 import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
 import type { KeepAliveTask } from '@/backend/services/keepAlive';
+import { installAppFailureReporter } from '@/shared/core/logger/appFailureReporting';
 import { JOB_ERROR_CODES, type JobProgress } from '@/shared/data/api/schemas/jobs';
 
 import { JobExecutionError } from '../JobExecutionError';
@@ -850,7 +851,7 @@ describe('JobRuntime', () => {
     const { jobService, runtime } = await setup([['internal.flaky', makeFlakyHandler(1)]]);
     const reporter = jest.fn();
     const writer = jest.fn(projectDiagnosticLog);
-    const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeReporter = installAppFailureReporter(reporter);
     const removeWriter = installLogWriter(writer);
     try {
       const dbError = Object.assign(new Error('private SQL detail'), {
@@ -930,6 +931,15 @@ describe('JobRuntime', () => {
 
       expect(reporter).not.toHaveBeenCalled();
       expect(JSON.stringify(writer.mock.results)).not.toMatch(/private SQL detail/);
+
+      // Terminal persistence failure remains an explicit Sentry sentinel.
+      jest.spyOn(jobService, 'setTerminalTx').mockRejectedValueOnce(dbError);
+      const finalizeFail = await enqueueTest(runtime, 'internal.flaky', {}, { maxAttempts: 1 });
+      expect((await finalizeFail.finished).status).toBe('failed');
+      expect(reporter).toHaveBeenCalledWith(dbError, {
+        module: 'JobRuntime',
+        operation: 'job.finalize.persist',
+      });
     } finally {
       removeWriter();
       removeReporter();

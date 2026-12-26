@@ -47,7 +47,9 @@ separately from Observe performance metrics and the Sentry privacy switch.
 
 `configureSentry` connects JavaScript error reporting to the app-owned
 [native crash reporting module](../../../../modules/crash-reporting/README.md). JavaScript errors
-reach Sentry through uncaught-error handlers, `AppErrorBoundary`, and the logger's error reporter.
+reach Sentry through uncaught-error handlers (`onerror` and filtered Hermes unhandled promise
+rejections owned by `diagnosticRecording`), `ErrorBoundary`, and the explicit `reportAppFailure`
+safety-net hook.
 The root layout uses `ObserveRoot.wrap` for first-render metrics when Observe is linked. iOS
 crashes, Android Java/NDK crashes, and native hang detection remain supported. Performance
 tracing, session replay, session tracking, automatic breadcrumbs, screenshots, view hierarchies,
@@ -113,16 +115,20 @@ JS and native filters rebuild these entries from the shared allowlist; RN's scop
 forwards them to native. Revocation clears JS breadcrumbs and native caches. Fixed framework error
 categories and Data API error codes supplement stacks without retaining free-form messages.
 
-`LoggerService` has a disposable error reporter without a Sentry dependency. Only production error
-logs that pass an actual `Error` with a stack and name a fixed `operation` are reported; every other
-error log stays local. Only the fixed `module` and `operation` tags cross that boundary, and
-cancellation errors are excluded. Startup, service initialization, task recovery, task
-finalization, Agent storage recovery (`ai.storage_recovery`), chat terminal persistence, and
-render failures caught by an `ErrorBoundary` name their operations today. Existing service
-initialization errors include database migration failures through their call stacks. Adding a call
-site to the upload set means adding an `operation` to its log context; keep the documented collection
-scope accurate when the set grows. Expected platform limits, such as Android refusing background
-protection while the app is hidden, log a warning instead.
+`LoggerService` records strictly local diagnostic logs and never reports directly to Sentry.
+`appFailureReporting.ts` provides the explicit `reportAppFailure` safety-net hook (with no Sentry
+dependency in shared or backend layers). Only production errors with a stack from calibrated
+safety-net sentinels cross into Sentry: `ErrorBoundary` (`app.render`, `message.render`,
+`chat.generativeUI`), unrecoverable startup failures (`app.initialize`), SQLite connection
+poisoning (`db.connection.poisoned`), Agent storage recovery (`ai.storage_recovery`), JobRuntime
+persistence failures (`job.recover`, `job.finalize.persist`, `job.timeout.persist`), and unexpected
+unhandled JS rejections (`unhandled.rejection`). Only the fixed `module` and `operation` tags cross
+that boundary; cancellations, ordinary network/HTTP errors, and handled business/account/desktop/
+background errors are excluded by `isExpectedSentryError` and stay in local diagnostics.
+
+`configureSentry` passes `onunhandledrejection: false` to `reactNativeErrorHandlersIntegration` so
+`diagnosticRecording` remains the single Hermes `enablePromiseRejectionTracker` owner, preserving
+local diagnostic logs while forwarding only unexpected rejections through `reportAppFailure`.
 
 The JS `beforeSend` sends each error once per JS runtime, keyed by its `operation` tag, exception
 types, and stack positions. Every event counts against the shared organization quota, and repeats
@@ -168,10 +174,9 @@ Production EAS Update exports also require uploading their exact source maps wit
 bundle. Preserve native release/dist values and match each export by its debug IDs; see
 [Application Updates](../../../../docs/guides/app-updates.md#publishing).
 
-`sentryDebugMeta.ts` backports SDK 8's `debugMetaIntegration` for SDK 7.11's Hermes
-stack-matching gap: it stamps the single Metro-injected bundle debug ID when core found no match,
-and skips ambiguous multiple-bundle registrations. Replace it with the SDK integration when
-upgrading. The privacy filter retains both platforms' canonical bundle filenames.
+`Sentry.debugMetaIntegration()` (built into SDK 8.x) stamps the single Metro-injected bundle debug
+ID when core found no match, and skips ambiguous multiple-bundle registrations. The privacy filter
+retains both platforms' canonical bundle filenames.
 
 `expoContextIntegration` attaches the running update's `ota_updates` context, which the JS and
 native filters keep (minus the free-form emergency reason) and expose as `ota.update_id`,

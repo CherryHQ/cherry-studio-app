@@ -457,7 +457,7 @@ export class AndroidBackgroundActivityRuntime
       appState: AppState.currentState,
       leaseCount: this.leases.size,
     };
-    // A hidden request or a spent platform budget is an expected limit; only a failed start reports.
+    // Record both expected platform limits and failed native starts in local diagnostics only.
     if (cause === undefined) logger.warn('Background execution is unprotected', context);
     else logger.error('Background execution is unprotected', cause as Error, context);
   }

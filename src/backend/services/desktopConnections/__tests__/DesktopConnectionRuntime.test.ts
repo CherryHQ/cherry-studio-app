@@ -1,10 +1,11 @@
 import { connectRelayStream } from '@cherrystudio/relay-client';
 import type { RemoteAuthorization } from '@cherrystudio/remote-protocol';
-import { loggerService } from '@logger';
+import { installLogWriter } from '@logger';
 import { AppState } from 'react-native';
 
 import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
 import { HttpError } from '@/backend/services/http';
+import { installAppFailureReporter } from '@/shared/core/logger/appFailureReporting';
 import { DataApiErrorFactory, ErrorCode } from '@/shared/data/api/errors';
 import type { DesktopConnectionFailure } from '@/shared/data/api/schemas/desktopConnections';
 
@@ -247,11 +248,13 @@ describe('DesktopConnectionRuntime', () => {
     await manager._doDestroy();
   });
 
-  it('rejects a missing re-pair target before contacting the desktop or creating a record', async () => {
+  it('rejects a missing re-pair target before contacting the desktop and keeps diagnostics local', async () => {
     const failure = DataApiErrorFactory.notFound('DesktopConnection', id);
     store.getRow.mockRejectedValueOnce(failure);
     const report = jest.fn();
-    const removeReporter = loggerService.setErrorReporter(report);
+    const writer = jest.fn();
+    const removeReporter = installAppFailureReporter(report);
+    const removeWriter = installLogWriter(writer);
     try {
       await expect(runtime.pair(pairing, signal())).rejects.toMatchObject({
         code: ErrorCode.NOT_FOUND,
@@ -259,13 +262,17 @@ describe('DesktopConnectionRuntime', () => {
       });
       expect(connect).not.toHaveBeenCalled();
       expect(store.savePair).not.toHaveBeenCalled();
-      // The stale ID's origin is unknown, so the classified failure is still reported once.
-      expect(report).toHaveBeenCalledTimes(1);
-      expect(report).toHaveBeenCalledWith(failure, {
-        module: 'DesktopConnection',
-        operation: 'desktop.pair.load-existing',
-      });
+      expect(report).not.toHaveBeenCalled();
+      expect(writer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'error',
+          module: 'DesktopConnection',
+          error: failure,
+          data: [expect.objectContaining({ operation: 'desktop.pair.load-existing' })],
+        }),
+      );
     } finally {
+      removeWriter();
       removeReporter();
     }
   });

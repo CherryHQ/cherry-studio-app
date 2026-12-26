@@ -3,16 +3,68 @@ import type { Breadcrumb, ErrorEvent, Event, StackFrame } from '@sentry/react-na
 import policy from '../../../../modules/crash-reporting/reportingPolicy.json';
 
 const IDENTIFIER = /^[a-zA-Z_$][a-zA-Z0-9_$.-]{0,99}$/;
-const SYMBOL = /^[a-zA-Z0-9_$ .:<>()[\]+*~&,-]{1,200}$/;
+// Include `?` and `#` for Hermes anonymous frames (`?anon_0_*`) and JS `#private` methods.
+const SYMBOL = /^[a-zA-Z0-9_$ ?#.:<>()[\]+*~&,-]{1,200}$/;
 const CANCELED_ERRORS = new Set(['AbortError', 'CanceledError', 'CancellationError']);
-const CANCELED_CODES = new Set(['ABORT_ERR', 'ERR_CANCELED']);
+const CANCELED_CODES = new Set(['ABORT_ERR', 'ERR_CANCELED', 'REQUEST_CANCELLED']);
+/** Ordinary network, transport, and handled business errors stay in local diagnostics only. */
+const EXPECTED_ERROR_NAMES = new Set([
+  'AccountError',
+  'AccountsPortalError',
+  'AgentProtocolError',
+  'AiRequestError',
+  'CloudAccessError',
+  'CloudGatewayRequestError',
+  'ConversationImportError',
+  'DesktopAuthorizationError',
+  'DesktopUnreachableError',
+  'DiagnosticSessionError',
+  'FileAttachmentError',
+  'McpAuthorizationError',
+  'ModelPullError',
+  'ModelPullTimeoutError',
+  'PluginError',
+  'ProviderAccountError',
+  'ProviderSetupError',
+  'RelayAdmissionError',
+  'RemoteFailureError',
+  'RemoteTransportError',
+  'TranslationError',
+  'VoiceError',
+  'WebSocketOpeningError',
+]);
+const EXPECTED_HTTP_KINDS = new Set([
+  'cancelled',
+  'http',
+  'invalid_response',
+  'network',
+  'timeout',
+]);
+const EXPECTED_AXIOS_CODES = new Set([
+  'ECONNABORTED',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EPIPE',
+  'ERR_BAD_REQUEST',
+  'ERR_BAD_RESPONSE',
+  'ERR_NETWORK',
+  'ETIMEDOUT',
+]);
 const ERROR_CODES = new Set([
   'BAD_REQUEST',
   'CONFLICT',
+  'ERR_INTERNAL_SQLITE_ERROR',
   'INTERNAL_SERVER_ERROR',
   'INVALID_OPERATION',
   'METHOD_NOT_ALLOWED',
   'NOT_FOUND',
+  'SQLITE_BUSY',
+  'SQLITE_CANTOPEN',
+  'SQLITE_CORRUPT',
+  'SQLITE_FULL',
+  'SQLITE_IOERR',
+  'SQLITE_READONLY',
+  'STORAGE_UNAVAILABLE',
   'VALIDATION_ERROR',
 ]);
 const UPDATE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -33,8 +85,20 @@ type DebugImage = NonNullable<NonNullable<ErrorEvent['debug_meta']>['images']>[n
 
 export function isExpectedSentryError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
+  if (CANCELED_ERRORS.has(error.name) || EXPECTED_ERROR_NAMES.has(error.name)) return true;
   const code = 'code' in error ? error.code : undefined;
-  return CANCELED_ERRORS.has(error.name) || (typeof code === 'string' && CANCELED_CODES.has(code));
+  if (typeof code === 'string' && CANCELED_CODES.has(code)) return true;
+  if (error.name === 'HttpError') {
+    const kind = 'kind' in error ? error.kind : undefined;
+    return typeof kind === 'string' && EXPECTED_HTTP_KINDS.has(kind);
+  }
+  if (error.name === 'AxiosError' && typeof code === 'string' && EXPECTED_AXIOS_CODES.has(code)) {
+    return true;
+  }
+  if (error.name === 'TypeError' && error.message === 'Network request failed') {
+    return true;
+  }
+  return false;
 }
 
 export function sentryIdentifier(value: unknown): string | undefined {
@@ -105,6 +169,20 @@ function sanitizeDebugImage(image: DebugImage): DebugImage[] {
   return file ? [{ type: image.type, debug_id: image.debug_id, code_file: file }] : [];
 }
 
+function extractAllowlistedErrorCode(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const candidates: unknown[] = [error];
+  if ('cause' in error) candidates.push(error.cause);
+  if ('errors' in error && Array.isArray(error.errors)) candidates.push(...error.errors);
+  for (const candidate of candidates) {
+    if (candidate instanceof Error && 'code' in candidate) {
+      const code = candidate.code;
+      if (typeof code === 'string' && ERROR_CODES.has(code)) return code;
+    }
+  }
+  return undefined;
+}
+
 /** Construct the payload from allowed fields. Free-form messages can contain complete AI responses. */
 export function sanitizeSentryEvent(event: Event, originalException?: unknown): ErrorEvent | null {
   const exceptions = event.exception?.values;
@@ -123,11 +201,8 @@ export function sanitizeSentryEvent(event: Event, originalException?: unknown): 
   }
   const kind = errorKind(exceptions[0]?.value);
   if (kind) tags['error.kind'] = kind;
-  const code =
-    originalException instanceof Error && 'code' in originalException
-      ? originalException.code
-      : undefined;
-  if (typeof code === 'string' && ERROR_CODES.has(code)) tags['error.code'] = code;
+  const code = extractAllowlistedErrorCode(originalException);
+  if (code) tags['error.code'] = code;
 
   const contexts: ErrorEvent['contexts'] = {};
   for (const [key, fields] of Object.entries(CONTEXT_FIELDS)) {

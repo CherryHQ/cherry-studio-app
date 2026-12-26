@@ -1,9 +1,10 @@
 import { loggerService } from '@logger';
 
+import { installAppFailureReporter } from '@/shared/core/logger/appFailureReporting';
+
 import { getCrashReporting, type CrashReportingStatus } from '../../../../modules/crash-reporting';
 import policy from '../../../../modules/crash-reporting/reportingPolicy.json';
 import { getReportingPolicy } from './reportingPolicy';
-import { debugMetaIntegration } from './sentryDebugMeta';
 import {
   isExpectedSentryError,
   sanitizeSentryBreadcrumb,
@@ -210,7 +211,8 @@ function initializeJavaScriptReporting() {
       beforeBreadcrumb: sanitizeSentryBreadcrumb,
       defaultIntegrations: false,
       integrations: [
-        Sentry.reactNativeErrorHandlersIntegration(),
+        // diagnosticRecording owns Hermes promise rejection tracking so local logs and Sentry share one hook.
+        Sentry.reactNativeErrorHandlersIntegration({ onunhandledrejection: false }),
         Sentry.nativeLinkedErrorsIntegration(),
         Sentry.inboundFiltersIntegration(),
         Sentry.functionToStringIntegration(),
@@ -221,7 +223,7 @@ function initializeJavaScriptReporting() {
         Sentry.sdkInfoIntegration(),
         Sentry.createReactNativeRewriteFrames(),
         // Must follow the rewrite so the canonical bundle filename is in place.
-        debugMetaIntegration(),
+        Sentry.debugMetaIntegration(),
       ],
       beforeSend: (event, hint) => {
         if (!status.active || isExpectedSentryError(hint.originalException)) return null;
@@ -247,7 +249,7 @@ function initializeJavaScriptReporting() {
   }
 
   removeErrorReporter?.();
-  removeErrorReporter = loggerService.setErrorReporter((error, context) => {
+  removeErrorReporter = installAppFailureReporter((error, context) => {
     if (!status.active || isExpectedSentryError(error)) return;
     Sentry.captureException(error, {
       tags: {
