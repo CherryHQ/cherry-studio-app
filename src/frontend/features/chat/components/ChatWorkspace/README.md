@@ -2,7 +2,7 @@
 
 This module owns Agent Session workspace orchestration: structurally shared runtime message
 projection, older-message loading state, initial restore cover, message actions, and composer
-placement. The standard list lives in `@/frontend/components/Message`. The development-only
+placement. The standard list lives in `@/frontend/components/Message`. The opt-in
 NSH reader draws its own rows from the same conversation state.
 
 ## Public Interface

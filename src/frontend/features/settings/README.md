@@ -23,7 +23,7 @@ This page tree owns the settings home and every page reached beneath `/settings`
   direct child page.
 - `appearance/` is presented as General settings and owns theme, app language, font size, Share
   watermark, sidebar conversation branch display, document parser, process auto-collapse and the
-  development-only [high-performance message list](../../../../modules/nsh-transcript/README.md).
+  opt-in [high-performance message list](../../../../modules/nsh-transcript/README.md).
   It retains the existing `/settings/appearance` route.
 - `model/` and `provider/` remain under `settings/` because they implement `/settings/*` page flows.
   Their own nested routes continue as child directories.

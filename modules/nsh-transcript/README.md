@@ -4,7 +4,7 @@ The **High-performance message list** setting selects an embedded [Native Shell]
 
 ## Using the reader
 
-In a [development client](../../docs/guides/local-builds.md#build-commands), open **Settings → General → High-performance message list**. The row has a **Beta** badge. The switch starts off. The device-local preference `ui.chat.nsh_transcript_enabled` applies to the current profile across chats and restarts. Turn it off in the same place to use the standard list. Both readers share the conversation’s in-memory scroll anchor. The exact line can move when text wraps differently.
+In [development and production builds](../../docs/guides/local-builds.md#app-variants), open **Settings → General → High-performance message list**. The row has a **Beta** badge. The switch starts off. The device-local preference `ui.chat.nsh_transcript_enabled` applies to the current profile across chats and restarts. Turn it off in the same place to use the standard list. Both readers share the conversation’s in-memory scroll anchor. The exact line can move when text wraps differently.
 
 NSH draws the header, user bubble, Markdown, code, tables, tool status, quote preview,
 translation, selection and toolbar. Both modes use the existing Cherry message state and action
@@ -24,7 +24,7 @@ thumbnails and attachment rows. Generated images stay in the answer and other fi
 Markdown can show embedded raster image data. External image links show alternative text.
 The reader has no network or filesystem grant.
 
-The setting alone selects the list in development clients. Local, team and connected desktop
+The setting alone selects the list. Local, team and connected desktop
 conversations use NSH throughout a reply, including approvals, editing, share selection and
 quote navigation. A load error, render failure or missing acknowledgement shows the existing
 retry banner. Retry remounts NSH for that window. Only turning the setting off selects the
@@ -57,9 +57,9 @@ standard list.
 
 ## Native integration
 
-Development prebuild uses [the pinned release](upstream.json) for the CLI and SDK. It verifies downloads with SHA-256, compiles `renderer/App.tsx` with the matching CLI and packages only the embedded runtime, bytecode, manifests and license. The runtime has no development server connection. The CLI is a build tool. Its TSX uses the NSH compiler and generated declarations under `renderer/.nsh`, separate from Metro and the root React Native TypeScript configuration.
+Prebuild uses [the pinned release](upstream.json) for the CLI and SDK. It verifies downloads with SHA-256, compiles `renderer/App.tsx` with the matching CLI and packages only the embedded runtime, bytecode, manifests and license. The runtime has no development server connection. The CLI is a build tool. Its TSX uses the NSH compiler and generated declarations under `renderer/.nsh`, separate from Metro and the root React Native TypeScript configuration.
 
-Verified archives are cached under `$XDG_CACHE_HOME/cherry-studio-app/nsh/<tag>` or `~/.cache/cherry-studio-app/nsh/<tag>`. The generated platform trees under `.cache/` are disposable. Rebuild the development client after changing the renderer, native bridge, manifest or SDK. Preview and production exclude the module and the setting.
+Verified archives are cached under `$XDG_CACHE_HOME/cherry-studio-app/nsh/<tag>` or `~/.cache/cherry-studio-app/nsh/<tag>`. The generated platform trees under `.cache/` are disposable. Rebuild the app after changing the renderer, native bridge, manifest or SDK. Preview builds exclude the module and the setting.
 
 ## Renderer checks
 

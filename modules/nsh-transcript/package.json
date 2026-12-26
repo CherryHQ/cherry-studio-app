@@ -1,7 +1,7 @@
 {
   "name": "@cherrystudio/nsh-transcript",
   "version": "1.0.0",
-  "description": "Development client bridge for the embedded NSH chat transcript",
+  "description": "Native bridge for the embedded NSH chat transcript",
   "main": "index.ts",
   "private": true,
   "license": "UNLICENSED"

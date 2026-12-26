@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name = 'NshTranscript'
   s.version = '1.0.0'
-  s.summary = 'Embedded NSH transcript for Cherry development clients'
+  s.summary = 'Embedded NSH transcript for Cherry Studio'
   s.author = 'Cherry Studio'
   s.homepage = 'https://github.com/CherryHQ/cherry-studio-app'
   s.platforms = { :ios => '17.0' }

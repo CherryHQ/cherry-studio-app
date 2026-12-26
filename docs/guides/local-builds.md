@@ -96,11 +96,11 @@ project ID stays unchanged. Store uploads read the Android package and iOS bundl
 `scripts/release/appStoreDirect.ts`. Before production submission, point it at the App Store Connect
 app for the new production bundle identifier; `verify-store-credentials` fails when they disagree.
 
-Development prebuild also prepares the [NSH transcript beta](../../modules/nsh-transcript/README.md).
+Development and production builds include the [NSH transcript beta](../../modules/nsh-transcript/README.md).
 On the first build, the plugin fetches the pinned CLI and the target platform's SDK from GitHub
 Releases and verifies their checksums. Subsequent local builds reuse the verified archive cache.
-Changing the embedded reader requires a new client. Preview and production skip the download and
-exclude the native module.
+The reader defaults to off in General settings. Changing the embedded reader requires a new
+native build. Preview skips the download and excludes the native module.
 
 ## App Icons
 

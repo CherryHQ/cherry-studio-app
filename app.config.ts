@@ -33,7 +33,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   }
 
   const suffix = profile === 'development' ? '.dev' : profile === 'preview' ? '.preview' : '';
-  const includeNshTranscript = profile === 'development';
+  const includeNshTranscript = profile !== 'preview';
   const bundleIdentifier = `${config.ios!.bundleIdentifier}${suffix}`;
   const groupIdentifier = `group.${bundleIdentifier}`;
   const widgetBundleIdentifier = `${bundleIdentifier}.ExpoWidgetsTarget`;

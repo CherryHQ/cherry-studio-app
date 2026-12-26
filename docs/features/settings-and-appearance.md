@@ -14,7 +14,7 @@ AI usage, voice, data management, privacy, and diagnostics.
     (`testID:settings-export-watermark`), keep screen on (`testID:settings-keep-screen-on`),
     chat toggles (`testID:settings-multi-model-cards`, `testID:settings-auto-collapse-process`,
     `testID:settings-session-branch-tree`, `testID:settings-enter-to-send`).
-    Development clients also offer **High-performance message list** with a **Beta** badge
+    Development and production builds offer **High-performance message list** with a **Beta** badge
     (`testID:settings-nsh-transcript`). It starts off and applies to local, team and connected desktop chats.
   - Other top-level entries: `testID:settings-ai-usage`, `testID:settings-voice`,
     `testID:settings-data`, and privacy shake-to-feedback (`testID:settings-shake-feedback`).

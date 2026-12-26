@@ -139,7 +139,7 @@ async function prepare(platform) {
   }
 }
 
-// Run only for the selected native platform during development prebuild, never during app config reads.
+// Prepare only the selected platform during prebuild, never during app config reads.
 module.exports = (config) => {
   for (const platform of ['ios', 'android']) {
     config = withDangerousMod(config, [
