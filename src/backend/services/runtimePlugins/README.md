@@ -49,10 +49,30 @@ Each native call takes a fresh attempt ID. Cancellation must interrupt pending a
 an independent path. Resolve or reject only once handles, workers and timers are released. A caller
 can then reclaim the candidate safely.
 
+## One project per workspace folder
+
+The plugin page lists compatible tools and previews missing bytes before a user starts a download.
+The active installation is the default for new projects. The first approved job binds its folder
+to exact builds before executing, so changing the default cannot change an existing project's base.
+
+`run_workspace` always asks for approval. Ordinary commands have no network. Only their selected
+UTF-8 file revisions appear in the read-only `/workspace` mount. An optional stdout destination
+uses the existing `write_file` owner for authorization, version checks, conflicts and artifacts.
+This is explicit import and publication. It does not synchronize every file in a folder. A failed
+publication leaves a successful local command committed, so the caller must inspect the result
+before retrying. A package job receives the selected registry and no mounted Cherry files.
+
+Each successful command syncs Linux and the block device before publishing the project's committed
+byte length. Uncommitted tails are discarded on the next open. A host fingerprint change requires
+a new offline probe against the existing image. A project rejects a different system image digest,
+including a rebuilt image with the same version. Moving such a project requires explicit migration.
+Install archives are optional at execution time. The catalog, authenticated host, kernel, root
+filesystem and installed image remain necessary.
+
 ## Release boundary
 
-Unit suites exercise the resolver, actual transfer orchestration, lifecycle and optional binding
-with simulated storage, native calls and transport. Shipping still requires channel approval,
-licensed release artifacts, native implementations, physical-device resource and interruption
-evidence, and workspace and Agent integration. Previous standalone experiments with preloaded
-assets cannot establish those properties.
+The [native module](../../../../modules/workspace-runner/README.md) has no published catalog pins.
+Eligible builds still require channel delivery, licensing review, real-device resource and
+interruption checks, and end-to-end acceptance in Cherry. The independent test applications
+exercise the guest and native file and socket adapters. They do not exercise app distribution,
+the Expo wrappers or the production Agent approval UI.

@@ -1,0 +1,145 @@
+package expo.modules.workspacerunner;
+
+import com.caoccao.javet.annotations.V8Function;
+import com.caoccao.javet.enums.V8AwaitMode;
+import com.caoccao.javet.interop.V8Host;
+import com.caoccao.javet.interop.V8Runtime;
+import com.caoccao.javet.interop.options.V8RuntimeOptions;
+import com.caoccao.javet.values.reference.V8ValueArrayBuffer;
+import com.caoccao.javet.values.reference.V8ValueGlobalObject;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.channels.SocketChannel;
+import java.util.HashMap;
+import java.util.Map;
+
+public final class WorkspaceV8 {
+  private V8Runtime current;
+
+  public synchronized void cancel() {
+    if (current != null) current.terminateExecution();
+  }
+
+  public String run(String source, String request, WorkspaceFiles files, boolean online) throws Exception {
+    V8RuntimeOptions.V8_FLAGS.setMemorySaverMode(true);
+    try (V8Runtime runtime = V8Host.getV8Instance().createV8Runtime();
+         Bridge bridge = new Bridge(runtime, files, online)) {
+      synchronized (this) { current = runtime; }
+      try {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+        V8ValueGlobalObject global = runtime.getGlobalObject();
+        global.bind(bridge);
+        runtime.getExecutor(source).executeVoid();
+        global.invokeVoid("workspaceStart", request);
+        while (!Thread.currentThread().isInterrupted()) {
+          String value = global.invokeString("workspaceTick");
+          if (!value.isEmpty()) return value;
+          runtime.await(V8AwaitMode.RunNoWait);
+          Thread.sleep(1);
+        }
+        throw new InterruptedException();
+      } finally {
+        synchronized (this) { current = null; }
+      }
+    }
+  }
+
+  public static final class Bridge implements AutoCloseable {
+    private final V8Runtime runtime;
+    private final WorkspaceFiles files;
+    private final boolean online;
+    private final Map<Integer, SocketChannel> sockets = new HashMap<>();
+    private final ByteBuffer input = ByteBuffer.allocate(65536);
+    private int sequence;
+
+    Bridge(V8Runtime runtime, WorkspaceFiles files, boolean online) {
+      this.runtime = runtime;
+      this.files = files;
+      this.online = online;
+    }
+
+    private static ByteBuffer view(V8ValueArrayBuffer data) {
+      ByteBuffer buffer = data.getByteBuffer().duplicate();
+      buffer.clear();
+      return buffer;
+    }
+
+    private V8ValueArrayBuffer copy(ByteBuffer bytes) throws Exception {
+      V8ValueArrayBuffer result = runtime.createV8ValueArrayBuffer(bytes.remaining());
+      result.getByteBuffer().put(bytes);
+      return result;
+    }
+
+    @V8Function public V8ValueArrayBuffer workspaceRead(String name, double offset, int length) throws Exception {
+      return copy(ByteBuffer.wrap(files.read(name, offset, length)));
+    }
+
+    @V8Function public boolean workspaceWrite(double offset, V8ValueArrayBuffer bytes) throws IOException {
+      return files.write(offset, view(bytes));
+    }
+
+    @V8Function public int workspaceOpen(String host) {
+      if (!online) return 0;
+      int id = ++sequence;
+      try {
+        SocketChannel client = SocketChannel.open();
+        sockets.put(id, client);
+        client.socket().connect(new InetSocketAddress(host, 443), 15000);
+        client.socket().setTcpNoDelay(true);
+        client.configureBlocking(false);
+        return id;
+      } catch (IOException error) {
+        workspaceClose(id);
+        return 0;
+      }
+    }
+
+    @V8Function public boolean workspaceSend(int id, V8ValueArrayBuffer data) {
+      SocketChannel client = sockets.get(id);
+      if (client == null) return false;
+      try {
+        ByteBuffer view = view(data);
+        client.configureBlocking(true);
+        while (view.hasRemaining()) client.write(view);
+        client.configureBlocking(false);
+        return true;
+      } catch (IOException error) {
+        workspaceClose(id);
+        return false;
+      }
+    }
+
+    @V8Function public V8ValueArrayBuffer workspaceReceive(int id) throws Exception {
+      SocketChannel client = sockets.get(id);
+      if (client == null) return null;
+      try {
+        input.clear();
+        if (client.read(input) < 0) return null;
+        input.flip();
+        return copy(input);
+      } catch (IOException error) {
+        workspaceClose(id);
+        return null;
+      }
+    }
+
+    @V8Function public void workspaceEnd(int id) {
+      SocketChannel client = sockets.get(id);
+      if (client == null) return;
+      try { client.shutdownOutput(); } catch (IOException error) { workspaceClose(id); }
+    }
+
+    @V8Function public void workspaceClose(int id) {
+      SocketChannel client = sockets.remove(id);
+      if (client != null) {
+        try { client.close(); } catch (IOException ignored) {}
+      }
+    }
+
+    @Override public void close() {
+      for (int id : sockets.keySet().toArray(new Integer[0])) workspaceClose(id);
+    }
+  }
+}

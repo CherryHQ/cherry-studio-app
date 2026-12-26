@@ -1,0 +1,220 @@
+import CryptoKit
+import Foundation
+import JavaScriptCore
+
+enum WorkspaceError: Error { case unavailable, invalid, interrupted, engine }
+
+final class WorkspaceSession {
+  typealias Fields = [String: Any]
+  private let root: URL
+  private let pins: Fields
+  private var files: [String: FileHandle] = [:]
+  private var cursor: UInt64 = 0
+  private var marker: URL?
+  private var scratch: URL?
+
+  init?() {
+    guard #available(iOS 27.2, *),
+          let channel = Bundle.main.object(forInfoDictionaryKey: "CherryWorkspaceRunner") as? String,
+          let data = channel.data(using: .utf8),
+          let info = try? JSONSerialization.jsonObject(with: data) as? Fields,
+          let hosts = info["hosts"] as? [String], !hosts.isEmpty,
+          let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+    else { return nil }
+    pins = info
+    root = support.resolvingSymlinksInPath().appendingPathComponent("workspace-runtime", isDirectory: true)
+  }
+
+  var configuration: Fields {
+    var info = pins
+    info.removeValue(forKey: "hosts")
+    info["host"] = "ios-jsc"
+    info["privateRoot"] = root.absoluteString
+    let version = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+    info["fingerprint"] = version + "/" + ProcessInfo.processInfo.operatingSystemVersionString
+    return info
+  }
+
+  private func digest(_ value: Any?) throws -> String {
+    guard let text = value as? String, text.utf8.count == 64,
+          text.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+    else { throw WorkspaceError.invalid }
+    return text
+  }
+
+  private func file(_ url: URL, writable: Bool = false) throws -> FileHandle {
+    guard url.resolvingSymlinksInPath().standardizedFileURL.path == url.standardizedFileURL.path else {
+      throw WorkspaceError.invalid
+    }
+    let descriptor = Darwin.open(url.path, (writable ? O_RDWR | O_CREAT : O_RDONLY) | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard descriptor >= 0 else { throw WorkspaceError.invalid }
+    let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    var status = stat()
+    guard fstat(descriptor, &status) == 0, (status.st_mode & S_IFMT) == S_IFREG, status.st_nlink == 1 else {
+      throw WorkspaceError.invalid
+    }
+    return file
+  }
+
+  private func verify(_ asset: Fields, name: String?, directory: URL) throws {
+    let hash = try digest(asset["sha256"])
+    let object = try file(directory.appendingPathComponent(hash))
+    // Expo can bridge JS numbers as Double. Reject booleans and lossy conversions.
+    guard let bytes = asset["bytes"] as? NSNumber, CFGetTypeID(bytes) != CFBooleanGetTypeID(),
+          let count = UInt64(exactly: bytes), count > 0, try object.seekToEnd() == count else {
+      throw WorkspaceError.invalid
+    }
+    try object.seek(toOffset: 0)
+    var sha = SHA256()
+    while let data = try object.read(upToCount: 512 * 1024), !data.isEmpty {
+      if Thread.current.isCancelled { throw WorkspaceError.interrupted }
+      sha.update(data: data)
+    }
+    guard sha.finalize().map({ String(format: "%02x", $0) }).joined() == hash else {
+      throw WorkspaceError.invalid
+    }
+    try object.seek(toOffset: 0)
+    files[name ?? hash] = object
+  }
+
+  func run(_ mode: String, _ installation: Fields, _ operation: Fields?) throws -> Any? {
+    defer {
+      for file in files.values { try? file.close() }
+      if let scratch { try? FileManager.default.removeItem(at: scratch) }
+    }
+    let scope = try digest(installation["scope"])
+    let key = try digest(installation["key"])
+    guard let host = installation["host"] as? Fields, let hash = host["sha256"] as? String,
+          (pins["hosts"] as? [String])?.contains(hash) == true,
+          let kernel = installation["kernel"] as? Fields, let rootfs = installation["rootfs"] as? Fields,
+          let packages = installation["packages"] as? [Fields]
+    else { throw WorkspaceError.invalid }
+    var privateRoot = root
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try privateRoot.setResourceValues(values)
+    let directory = root.appendingPathComponent(scope)
+    let objects = directory.appendingPathComponent("objects")
+    try verify(host, name: "host", directory: objects)
+    try verify(kernel, name: "kernel", directory: objects)
+    try verify(rootfs, name: "root", directory: objects)
+    if mode == "prepare" {
+      for asset in packages { try verify(asset, name: nil, directory: objects) }
+    }
+    let published = mode == "execute" || (mode == "probe" && installation["systemDigest"] != nil)
+    let image = directory.appendingPathComponent("installations")
+      .appendingPathComponent(key + (published ? "" : ".part"))
+      .appendingPathComponent("system.img")
+    var systemLength: UInt64 = 0
+    if mode != "prepare" {
+      let system = try file(image)
+      systemLength = try system.seekToEnd()
+      files["system"] = system
+    }
+    var destination = image
+    if mode == "execute" {
+      let project = try digest(operation?["project"])
+      let folder = directory.appendingPathComponent("projects").appendingPathComponent(project)
+      destination = folder.appendingPathComponent("project.img")
+      let receipt = folder.appendingPathComponent("committed")
+      marker = receipt
+      if FileManager.default.fileExists(atPath: receipt.path) {
+        let data = try file(receipt).read(upToCount: 32)
+        guard let data, let text = String(data: data, encoding: .utf8), let length = UInt64(text), length > 0 else {
+          throw WorkspaceError.invalid
+        }
+        cursor = length
+      }
+    } else if mode == "probe" {
+      destination = image.deletingLastPathComponent().appendingPathComponent("probe.img")
+      scratch = destination
+    }
+    let journal = try file(destination, writable: true)
+    files["project"] = journal
+    guard try journal.seekToEnd() >= cursor else { throw WorkspaceError.invalid }
+    try journal.truncate(atOffset: cursor)
+    try journal.seek(toOffset: cursor)
+    guard let bytes = try files["host"]?.readToEnd(), let source = String(data: bytes, encoding: .utf8) else {
+      throw WorkspaceError.invalid
+    }
+    let request: Fields = ["mode": mode, "installation": installation, "operation": operation ?? [:],
+                           "systemLength": systemLength, "projectLength": cursor]
+    let result = try evaluate(source, request: request)
+    guard !Thread.current.isCancelled, (result["length"] as? NSNumber)?.uint64Value == cursor else {
+      throw WorkspaceError.interrupted
+    }
+    let value = result["result"]
+    try journal.synchronize()
+    if let marker, let output = value as? Fields, output["exitCode"] as? Int == 0 {
+      try Data(String(cursor).utf8).write(to: marker, options: .atomic)
+    }
+    return value is NSNull ? nil : value
+  }
+
+  private func evaluate(_ source: String, request: Fields) throws -> Fields {
+    guard let js = JSContext() else { throw WorkspaceError.engine }
+    let read: @convention(block) (String, Double, Int) -> JSValue? = { [self] name, position, count in
+      guard !Thread.current.isCancelled, let context = JSContext.current(),
+            let offset = Int64(exactly: position), offset >= 0, count >= 0 else { return nil }
+      let entropy = name == "entropy"
+      let handle = files[name]
+      var length = count
+      if length == 0, name == "kernel", let file = handle, let end = try? file.seekToEnd() {
+        length = Int(clamping: end)
+      }
+      guard length > 0, length <= (entropy ? 65536 : 32 * 1024 * 1024), let buffer = malloc(length) else { return nil }
+      if entropy { arc4random_buf(buffer, length) }
+      else if let file = handle, pread(file.fileDescriptor, buffer, length, offset) == length {}
+      else { free(buffer); return nil }
+      let array = JSObjectMakeArrayBufferWithBytesNoCopy(context.jsGlobalContextRef, buffer, length,
+        { bytes, _ in free(bytes) }, nil, nil)
+      guard let array else { return nil }
+      return JSValue(jsValueRef: array, in: context)
+    }
+    let write: @convention(block) (Double, JSValue) -> Bool = { [self] position, value in
+      guard !Thread.current.isCancelled, UInt64(exactly: position) == cursor,
+            let context = JSContext.current()?.jsGlobalContextRef, let journal = files["project"],
+            let array = JSValueToObject(context, value.jsValueRef, nil) else { return false }
+      let length = JSObjectGetArrayBufferByteLength(context, array, nil)
+      guard length > 0, let bytes = JSObjectGetArrayBufferBytesPtr(context, array, nil),
+            pwrite(journal.fileDescriptor, bytes, length, Int64(cursor)) == length else { return false }
+      cursor += UInt64(length)
+      return true
+    }
+    js.setObject(read, forKeyedSubscript: "workspaceRead" as NSString)
+    js.setObject(write, forKeyedSubscript: "workspaceWrite" as NSString)
+    let transport = WorkspaceTransport()
+    defer { transport.close() }
+    if request["mode"] as? String == "execute",
+       (request["operation"] as? Fields)?["kind"] as? String == "install" {
+      transport.bind(js)
+    }
+    js.evaluateScript(source)
+    guard js.exception == nil, let start = js.objectForKeyedSubscript("workspaceStart"), !start.isUndefined,
+          let tick = js.objectForKeyedSubscript("workspaceTick"), !tick.isUndefined else { throw WorkspaceError.engine }
+    start.call(withArguments: [request])
+    var nextCollection: TimeInterval = 0
+    while !Thread.current.isCancelled {
+      let response = autoreleasepool { tick.call(withArguments: [])?.toString() }
+      guard js.exception == nil, let response else { throw WorkspaceError.engine }
+      if !response.isEmpty {
+        guard let data = response.data(using: .utf8), let result = try JSONSerialization.jsonObject(with: data) as? Fields else {
+          throw WorkspaceError.engine
+        }
+        return result
+      }
+      // JavaScriptCore schedules asynchronous Wasm completions on the owning run loop.
+      autoreleasepool {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now >= nextCollection {
+          JSGarbageCollect(js.jsGlobalContextRef)
+          nextCollection = now + 0.25
+        }
+        if CFRunLoopRunInMode(.defaultMode, 0.001, true) == .finished {
+          Thread.sleep(forTimeInterval: 0.001)
+        }
+      }
+    }
+    throw WorkspaceError.interrupted
+  }
+}
