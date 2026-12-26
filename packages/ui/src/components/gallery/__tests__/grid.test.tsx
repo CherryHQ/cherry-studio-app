@@ -9,7 +9,7 @@ jest.mock('react-native', () => {
   return {
     Platform: { OS: 'ios' },
     Pressable: (props: object) => createElement('Pressable', props),
-    StyleSheet: { absoluteFill: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 } },
+    StyleSheet: jest.requireActual('react-native').StyleSheet,
     Text: (props: object) => createElement('Text', props),
     View: (props: object) => createElement('View', props),
   };
