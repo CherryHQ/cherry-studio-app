@@ -1,12 +1,13 @@
 import BotIcon from '@cherrystudio/app-icons/icons/bot';
 import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { AvatarNamePill, Toolbar } from '@cherrystudio/ui/components';
-import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useCallback, useLayoutEffect, useState } from 'react';
 import { Keyboard } from 'react-native';
 
 import { FeatureGuideTarget, useRecordGuideAction } from '@/frontend/appShell/featureGuide';
 import {
+  type ChatRouteNavigation,
   type ChatRouteParamsInput,
   createChatComposerHandoff,
   createNewConversationHref,
@@ -22,7 +23,7 @@ import { useI18n } from '@/frontend/i18n';
 import type { Agent } from '@/shared/data/types/agent';
 
 export function useMainHeaderAgent() {
-  const router = useRouter();
+  const navigation = useNavigation<ChatRouteNavigation>();
   const params = useLocalSearchParams<ChatRouteParamsInput>();
   const route = parseChatRoute(params);
   const [lastAgentId] = usePersistCache('chat.last_agent_id');
@@ -46,7 +47,7 @@ export function useMainHeaderAgent() {
         agentId: agent.id,
         source: { kind: 'local' },
       });
-      router.setParams({
+      navigation.setParams({
         ...params,
         composerHandoff: createChatComposerHandoff({ attachments: [], draft: '' }),
       });
@@ -54,7 +55,7 @@ export function useMainHeaderAgent() {
     }
 
     void startNewChat();
-  }, [agent, router, startNewChat]);
+  }, [agent, navigation, startNewChat]);
 
   return { agent, openNewSession };
 }

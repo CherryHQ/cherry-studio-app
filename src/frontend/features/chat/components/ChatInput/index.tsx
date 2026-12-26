@@ -7,7 +7,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { ConversationImageResult } from '@/frontend/appShell/conversation';
@@ -15,6 +15,7 @@ import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import {
   chatReturnToHref,
   parseChatRoute,
+  type ChatRouteNavigation,
   type ChatRouteParamsInput,
 } from '@/frontend/appShell/navigation/chat';
 import {
@@ -506,7 +507,7 @@ const TextChatInput = memo(function TextChatInput({
 }) {
   const quoteActions = useChatQuoteActions();
   const { t } = useI18n();
-  const router = useRouter();
+  const navigation = useNavigation<ChatRouteNavigation>();
   const ssh = useBackendModule('ssh');
   const sshContextId = sessionId ?? (sshDraftId ? `draft:${sshDraftId}` : undefined);
   const [sshPickerContext, setSshPickerContext] = useState<string | null>(null);
@@ -538,11 +539,11 @@ const TextChatInput = memo(function TextChatInput({
     let contextId = sshContextId;
     if (!contextId) {
       const id = randomUUID();
-      router.setParams({ sshDraftId: id });
+      navigation.setParams({ sshDraftId: id });
       contextId = `draft:${id}`;
     }
     setSshPickerContext(contextId);
-  }, [router, sshContextId]);
+  }, [navigation, sshContextId]);
   const isSshAvailable = mode === 'standard' && ssh.isAvailable();
   const modelPicker = useChatInputModelPicker({
     agentId,
@@ -579,9 +580,9 @@ const TextChatInput = memo(function TextChatInput({
     }, [cloudAnswerMessage, cloudModel, openModelPicker]),
   );
   const dismissPicker = useCallback(() => {
-    if (cloudModel && !cloudAnswerMessage) router.setParams({ cloudModel: undefined });
+    if (cloudModel && !cloudAnswerMessage) navigation.setParams({ cloudModel: undefined });
     closeModelPicker();
-  }, [closeModelPicker, cloudAnswerMessage, cloudModel, router]);
+  }, [closeModelPicker, cloudAnswerMessage, cloudModel, navigation]);
   const handleStop = useCallback(() => {
     void cancel();
   }, [cancel]);

@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useMemo } from 'react';
 
 import {
@@ -11,6 +11,7 @@ import {
   useOptionalTeamCatalogOverlay,
 } from '@/frontend/appShell/conversation/team';
 import {
+  type ChatRouteNavigation,
   type ChatRouteParamsInput,
   chatHref,
   chatRouteParams,
@@ -65,6 +66,7 @@ function UnifiedAgentPickerContent({
   const localCatalog = useConversationAgents(open);
   const teamOverlay = useOptionalTeamCatalogOverlay();
   const chatSource = useOptionalChatSource();
+  const navigation = useNavigation<ChatRouteNavigation>();
   const router = useRouter();
   const route = parseChatRoute(useLocalSearchParams<ChatRouteParamsInput>());
   const workspaceDraftId =
@@ -119,7 +121,7 @@ function UnifiedAgentPickerContent({
           workspaceDraftId,
         };
         if (chatSource) chatSource.openLocal(target);
-        else if (currentAgentSource === 'local') router.setParams(chatRouteParams(target));
+        else if (currentAgentSource === 'local') navigation.setParams(chatRouteParams(target));
         else router.replace(chatHref(target));
       }}
     />

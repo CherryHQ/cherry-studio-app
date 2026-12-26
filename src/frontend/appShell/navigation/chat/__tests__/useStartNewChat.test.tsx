@@ -16,7 +16,8 @@ let mockIsFocused = true;
 jest.mock('expo-router', () => ({
   useIsFocused: () => mockIsFocused,
   useLocalSearchParams: () => mockParams,
-  useRouter: () => ({ push: mockPush, setParams: mockSetParams }),
+  useNavigation: () => ({ setParams: mockSetParams }),
+  useRouter: () => ({ push: mockPush }),
 }));
 jest.mock('@/frontend/data', () => ({ useApiClient: () => ({ get: mockGet }) }));
 jest.mock('@/frontend/hooks/agent', () => ({

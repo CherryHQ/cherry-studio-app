@@ -54,7 +54,8 @@ jest.mock('expo-router', () => ({
     agentId: mockAgentId,
     sessionId: mockSessionId,
   }),
-  useRouter: () => ({ push: mockPush, replace: mockReplace, setParams: mockSetParams }),
+  useNavigation: () => ({ setParams: mockSetParams }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 
 jest.mock('@/frontend/appShell/sidebar', () => ({

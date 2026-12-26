@@ -3,12 +3,13 @@ import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
 import { ActionList, Glyph, Picker } from '@cherrystudio/ui/components';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { type RefObject, useRef, useState } from 'react';
 import { type ViewInstance } from 'react-native';
 import { v7 as uuidv7 } from 'uuid';
 
 import {
+  type ChatRouteNavigation,
   type ChatRouteParamsInput,
   chatRouteParams,
   parseChatRoute,
@@ -60,6 +61,7 @@ export function ChatInputMenu({
   sshContextId?: string;
 }) {
   const { t } = useI18n();
+  const navigation = useNavigation<ChatRouteNavigation>();
   const router = useRouter();
   const route = parseChatRoute(useLocalSearchParams<ChatRouteParamsInput>());
   const target = route.status === 'ready' ? route.target : undefined;
@@ -89,7 +91,7 @@ export function ChatInputMenu({
     } else {
       const workspaceDraftId = target.workspaceDraftId ?? uuidv7();
       if (!target.workspaceDraftId)
-        router.setParams(chatRouteParams({ ...target, workspaceDraftId }));
+        navigation.setParams(chatRouteParams({ ...target, workspaceDraftId }));
       setWorkspaceAddress({ workspaceDraftId });
     }
     openPanel('workspace');

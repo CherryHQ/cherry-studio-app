@@ -25,7 +25,8 @@ const mockReplaceInput = jest.fn(async (present: () => void) => present());
 jest.mock('expo-router', () => ({
   useIsFocused: () => true,
   useLocalSearchParams: () => mockParams,
-  useRouter: () => ({ push: mockPush, setParams: mockSetParams }),
+  useNavigation: () => ({ setParams: mockSetParams }),
+  useRouter: () => ({ push: mockPush }),
 }));
 jest.mock('@/frontend/appShell/navigation/chat', () =>
   jest.requireActual('@/frontend/appShell/navigation/chat/chatRoute'),
@@ -183,10 +184,14 @@ test.each([
     expected ? ['library.folders.title', expected] : ['library.folders.title'],
   );
   act(() => row.props.onPress());
-  expect(renderer.root.findByType('WorkspaceSheet' as never).props.address).toEqual({
+  const address = renderer.root.findByType('WorkspaceSheet' as never).props.address;
+  expect(address).toEqual({
     workspaceDraftId: expect.any(String),
     defaultFolderId: 'reports',
   });
+  expect(mockSetParams).toHaveBeenCalledWith(
+    expect.objectContaining({ agentId: 'agent-b', workspaceDraftId: address.workspaceDraftId }),
+  );
 });
 
 test.each(['minimal', 'standard'] as const)(

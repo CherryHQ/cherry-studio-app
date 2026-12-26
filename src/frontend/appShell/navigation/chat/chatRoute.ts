@@ -51,6 +51,11 @@ export type ChatRouteParamsInput = {
   messageRequestId?: string | string[];
 };
 
+/** The mounted chat screen can update its own params before the root router registers. */
+export type ChatRouteNavigation = {
+  setParams(params: ChatRouteParamsInput & { cloudModel?: string }): void;
+};
+
 export type ParsedChatRoute =
   | { status: 'empty' }
   | { status: 'invalid' }
