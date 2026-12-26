@@ -379,22 +379,128 @@ describe('createWebTools', () => {
     },
   );
 
-  test('stops after a target-page failure instead of trying another URL', async () => {
+  test.each([
+    ['HTTP 404', new HttpError('Page not found', { kind: 'http', status: 404 })],
+    ['HTTP 410', new HttpError('Gone', { kind: 'http', status: 410 })],
+    [
+      'HTTP 422',
+      new HttpError("Failed to resolve domain 'bad.example' (EAI_AGAIN)", {
+        kind: 'http',
+        status: 422,
+      }),
+    ],
+    ['HTTP 451', new HttpError('Unavailable for legal reasons', { kind: 'http', status: 451 })],
+    [
+      'empty_content',
+      new HttpError('Jina Reader returned empty content', {
+        kind: 'invalid_response',
+        code: 'empty_content',
+      }),
+    ],
+    [
+      'extraction_empty',
+      new HttpError('The downloaded page has no extractable main content.', {
+        kind: 'invalid_response',
+        code: 'extraction_empty',
+      }),
+    ],
+    [
+      'page_content_type',
+      new HttpError('The URL did not return a supported HTML or text page.', {
+        kind: 'invalid_response',
+        code: 'page_content_type',
+      }),
+    ],
+  ] as const)(
+    'keeps web_fetch available for other URLs after a target-page %s failure while caching the failed URL',
+    async (_label, error) => {
+      const webSearch = createWebSearch({
+        fetchUrls: async ({ urls }) => {
+          if (urls[0].endsWith('/missing')) {
+            throw error;
+          }
+          return pageResponse(urls[0]);
+        },
+      });
+      const tool = toolNamed(webSearch, 'web_fetch');
+
+      const failed = await execute(tool, { urls: ['https://example.com/missing'] });
+      const repeated = await execute(tool, { urls: ['https://example.com/missing'] });
+      const other = await execute(tool, { urls: ['https://example.com/other'] });
+
+      expect(failed.failure).toMatchObject({
+        scope: 'call',
+        error: { code: 'web_lookup_failed', retryable: false },
+      });
+      expect(failed.failure?.failureGroup).toBeUndefined();
+      expect((failed.value as { message: string }).message).toContain(
+        'you may still call web_fetch for other URLs',
+      );
+      expect((failed.value as { message: string }).message).not.toContain(scopedNote);
+      expect((failed.value as { message: string }).message).not.toContain(globalNote);
+      expect(repeated).toEqual(failed);
+      expect(other.failure).toBeUndefined();
+      expect(other.value).toEqual([
+        expect.objectContaining({ url: 'https://example.com/other', content: 'Body' }),
+      ]);
+      expect(webSearch.fetchUrls).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  test('still stops the service when a web_fetch batch mixes a target-page 404 with a service-level 429', async () => {
     const webSearch = createWebSearch({
-      fetchUrls: async () => {
-        throw new HttpError('Page not found', { kind: 'http', status: 404 });
+      fetchUrls: async ({ urls }) => {
+        if (urls[0].endsWith('/missing')) {
+          throw new HttpError('Page not found', { kind: 'http', status: 404 });
+        }
+        throw new HttpError('Rate limited', { kind: 'http', status: 429 });
       },
     });
-
-    const result = await execute(toolNamed(webSearch, 'web_fetch'), {
-      urls: ['https://example.com/missing'],
+    const [, fetch] = createWebTools({
+      webSearch,
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
     });
 
-    expect(result.failure).toMatchObject({
-      scope: 'tool',
-      error: { message: expect.stringContaining('Page not found') },
+    const result = await execute(fetch, {
+      urls: ['https://example.com/missing', 'https://example.com/limited'],
     });
+
+    expect(result.failure?.scope).toBe('tool');
+    expect((result.value as { message: string }).message).toContain(scopedNote);
   });
+
+  test.each([
+    ['HTTP 400', new HttpError('Bad request', { kind: 'http', status: 400 })],
+    ['HTTP 401', new HttpError('Unauthorized', { kind: 'http', status: 401 })],
+    ['HTTP 403', new HttpError('Forbidden', { kind: 'http', status: 403 })],
+    ['HTTP 429', new HttpError('Too many requests', { kind: 'http', status: 429 })],
+    ['HTTP 503', new HttpError('Service unavailable', { kind: 'http', status: 503 })],
+    [
+      'invalid_json',
+      new HttpError('Provider returned invalid JSON', {
+        kind: 'invalid_response',
+        code: 'invalid_json',
+      }),
+    ],
+  ] as const)(
+    'still stops web_fetch at tool scope for service-level %s failures',
+    async (_label, error) => {
+      const webSearch = createWebSearch({
+        fetchUrls: async () => {
+          throw error;
+        },
+      });
+      const [, fetch] = createWebTools({
+        webSearch,
+        serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+      });
+
+      const result = await execute(fetch, { urls: ['https://example.com/a'] });
+
+      expect(result.failure?.scope).toBe('tool');
+      expect((result.value as { message: string }).message).toContain(scopedNote);
+    },
+  );
 
   test('keeps citable content and failed inputs together when only part of a lookup succeeds', async () => {
     const webSearch = createWebSearch({
@@ -422,7 +528,7 @@ describe('createWebTools', () => {
       ],
       retryable: false,
     });
-    expect(result.failure?.scope).toBe('tool');
+    expect(result.failure?.scope).toBe('call');
   });
 
   test('retains sources inside an individual partial provider response', async () => {

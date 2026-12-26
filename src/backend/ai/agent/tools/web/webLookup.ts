@@ -6,7 +6,9 @@
  * the two readable side by side.
  *
  * Failed lookups retain diagnostics and any successful sources, then stop web
- * access for the affected service this turn. Cancellation still propagates to the caller.
+ * access for the affected service this turn—except target-page `web_fetch`
+ * failures, which stay call-scoped while caching the failed URL. Cancellation
+ * still propagates to the caller.
  */
 
 import {
@@ -58,6 +60,9 @@ export const WEB_LOOKUP_ERROR_NOTE =
 
 const WEB_SERVICE_LOOKUP_ERROR_NOTE =
   'Stop using the failed web service for this turn. Do not retry, reformulate queries, or switch providers. The other web tool uses an independent service and remains available if authorized (for example, web_fetch for a known URL). Otherwise, answer from the content already obtained and explain which sources are missing.';
+
+const WEB_TARGET_PAGE_ERROR_NOTE =
+  'The failed URL could not be read. Do not retry that URL; you may still call web_fetch for other URLs or answer from content already obtained and explain which sources could not be read.';
 
 /**
  * Permanent failure: no usable web-search provider for the requested capability. Retrying can never
@@ -154,6 +159,40 @@ function hasOnlyUnclassifiedNetworkFailures(failures: WebSearchFailure[]): boole
   );
 }
 
+const TARGET_PAGE_HTTP_STATUSES = new Set([404, 410, 422, 451]);
+const TARGET_PAGE_INVALID_RESPONSE_CODES = new Set([
+  'empty_content',
+  'extraction_empty',
+  'page_empty',
+  'page_content_type',
+  'page_charset',
+  'page_invalid_url',
+  'page_unsupported_url',
+  'page_redirect_limit',
+  'page_redirect_missing',
+  'page_redirect_invalid',
+  'page_invalid_body',
+]);
+
+function isTargetPageFetchFailure(failure: WebSearchFailure): boolean {
+  if (failure.kind === 'http') {
+    return failure.status !== undefined && TARGET_PAGE_HTTP_STATUSES.has(failure.status);
+  }
+  return (
+    failure.kind === 'invalid_response' &&
+    failure.code !== undefined &&
+    TARGET_PAGE_INVALID_RESPONSE_CODES.has(failure.code)
+  );
+}
+
+function isTargetPageOnlyFailure(output: Pick<WebLookupError, 'capability' | 'failures'>): boolean {
+  return (
+    output.capability === 'fetchUrls' &&
+    output.failures.length > 0 &&
+    output.failures.every(isTargetPageFetchFailure)
+  );
+}
+
 function isGlobalWebFailure(output: Pick<WebLookupError, 'failures' | 'results'>): boolean {
   if (hasProxyFakeIpFailure(output.failures)) return true;
   return output.results.length === 0 && hasOnlyUnclassifiedNetworkFailures(output.failures);
@@ -229,8 +268,10 @@ export function webLookupToolResult(
 ): RuntimeToolResult {
   if (isWebLookupError(output)) {
     const globalFailure = isGlobalWebFailure(output);
-    const stopNote =
-      !globalFailure && options?.serviceScoped
+    const targetPageOnly = !globalFailure && isTargetPageOnlyFailure(output);
+    const stopNote = targetPageOnly
+      ? WEB_TARGET_PAGE_ERROR_NOTE
+      : !globalFailure && options?.serviceScoped
         ? WEB_SERVICE_LOOKUP_ERROR_NOTE
         : WEB_LOOKUP_ERROR_NOTE;
     return {
@@ -248,7 +289,7 @@ export function webLookupToolResult(
       },
       artifacts: [],
       failure: {
-        scope: 'tool',
+        scope: targetPageOnly ? 'call' : 'tool',
         ...(globalFailure ? { failureGroup: WEB_FAILURE_GROUP } : {}),
         error: {
           code: 'web_lookup_failed',

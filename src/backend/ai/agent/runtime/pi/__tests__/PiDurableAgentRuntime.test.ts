@@ -7905,6 +7905,59 @@ describe('Client web service isolation', () => {
     },
   );
 
+  test('keeps web_fetch open for another URL after a target-page 422 while still blocking after 429', async () => {
+    const state = fixture();
+    const deadUrl = 'https://dead.example/article';
+    const limitedUrl = 'https://limited.example/article';
+    const blockedUrl = 'https://after-limit.example/article';
+    const webSearch = webToolFixture();
+    webSearch.fetchUrls.mockImplementation(async ({ urls }: { urls: string[] }) => {
+      if (urls[0] === deadUrl) {
+        throw new HttpError(
+          "jina request failed: HTTP 422 Failed to resolve domain 'dead.example'",
+          {
+            kind: 'http',
+            status: 422,
+          },
+        );
+      }
+      if (urls[0] === limitedUrl) {
+        throw new HttpError('jina request failed: HTTP 429 Per IP rate limit exceeded', {
+          kind: 'http',
+          status: 429,
+        });
+      }
+      return {
+        query: urls[0],
+        inputs: urls,
+        providerId: 'jina',
+        capability: 'fetchUrls',
+        results: [
+          { title: 'Example', url: urls[0], content: 'Readable page', sourceInput: urls[0] },
+        ],
+      };
+    });
+    const [search, fetch] = createWebTools({
+      webSearch,
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    });
+    scriptedToolRequests(state, [
+      [{ name: 'web_fetch', arguments: { urls: [deadUrl] } }],
+      [fetchCall()],
+      [{ name: 'web_fetch', arguments: { urls: [limitedUrl] } }],
+      [{ name: 'web_fetch', arguments: { urls: [blockedUrl] } }],
+    ]);
+    const parts = await runClientWebTurn(state, [search, fetch]);
+    expect(webSearch.fetchUrls).toHaveBeenCalledTimes(3);
+    expect(
+      parts
+        .filter((part) => part.type === 'tool' && part.providerName === 'web_fetch')
+        .map((part) => (part.type === 'tool' ? part.state : undefined)),
+    ).toEqual(['error', 'output-available', 'error', 'denied']);
+    expect(JSON.stringify(parts)).toContain('Readable page');
+    expect(JSON.stringify(parts)).toContain('This tool group stopped after an earlier failure.');
+  });
+
   test.each([
     ['independent', exaIdentity, jinaIdentity, true],
     ['shared', exaIdentity, exaIdentity, false],
