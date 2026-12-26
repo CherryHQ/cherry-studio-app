@@ -1,0 +1,38 @@
+name: Prepare workspace runtime
+description: Generate the workspace host, catalog and native trust pins from reviewed inputs
+inputs:
+  inputs_sha256:
+    description: Optional SHA-256 of a retained archive in the runner cache. Defaults to repository pins.
+    required: false
+    default: ''
+  archive:
+    description: Keep the generated channel files with this workflow run
+    default: 'true'
+outputs:
+  assets:
+    description: Absolute staging directory for Android and iOS bases and catalog history
+    value: ${{ steps.prepare.outputs.assets }}
+  channel:
+    description: Channel JSON for native project generation
+    value: ${{ steps.prepare.outputs.channel }}
+runs:
+  using: composite
+  steps:
+    - name: Generate and verify workspace runtime
+      id: prepare
+      shell: bash
+      env:
+        CHERRY_RUNTIME_INPUT_SHA256: ${{ inputs.inputs_sha256 }}
+      run: |
+        cd "$GITHUB_ACTION_PATH/../../.."
+        node --import tsx scripts/prepareRuntimeBuild.ts
+    - name: Archive current plugin attachments and channel receipt
+      if: inputs.archive == 'true'
+      uses: actions/upload-artifact@v7
+      with:
+        name: workspace-${{ steps.prepare.outputs.tag }}-attempt-${{ github.run_attempt }}
+        path: |
+          ${{ steps.prepare.outputs.attachments }}
+          ${{ steps.prepare.outputs.assets }}/workspace-runner.json
+        if-no-files-found: error
+        retention-days: 7

@@ -411,6 +411,30 @@ selected branch's `pnpm build:local`. [Workflow source](../../.github/workflows/
 
 Download the package from **Artifacts** on the workflow run page within 7 days.
 
+### Workspace development builds
+
+Branch Build and Test Build use the existing `android-dev` and `ios-dev` targets with the
+`development` profile. Both keep the regular `.dev` identifiers, app data, URL scheme and iOS
+signing configuration. The artifact-only `android-production` target in Branch Build uses
+the same preparation step. Published releases use the [release workflow](./cloud-releases.md#workspace-runtime).
+
+1. Choose the usual development target and source branch. Branch Build uses the workflow on
+   the default branch. Test Build can run the workflow from a source ref before merging.
+2. The runner [fetches and checks the pinned inputs](../../modules/workspace-runner/README.md#runner-inputs)
+   automatically, then generates the host and channel. A failed check stops the job before
+   native packaging. No archive, repository variable or package upload is required.
+3. The APK and IPA embed the approved catalogs, host script, kernel and root image.
+   Android includes V8 in the base module. Both platforms download language tools on demand.
+
+The matching `workspace-…` artifact contains the current tag and `workspace-runner.json`.
+Keep it for projects pinned to this system. To include older systems, set the repository
+variable `CHERRY_RUNTIME_INPUT_SHA256` to the digest of a [retained archive](../../modules/workspace-runner/README.md#custom-archive-with-retained-releases).
+An explicit override must be available and pass verification.
+
+For local device builds, [prepare the signed inputs](../../modules/workspace-runner/README.md#authenticated-host-artifact)
+and export `CHERRY_RUNTIME_CHANNEL` and an absolute `CHERRY_RUNTIME_ASSETS` directory
+before running `pnpm build:local`. The simulator target and older branches are unchanged.
+
 ## Test Environment Builds on Mac Studio
 
 Test-environment packaging and distribution use the dedicated
@@ -439,6 +463,10 @@ optionally set `branch` (defaults to the selected workflow ref), pick `target`, 
 | `ios-testflight` | `production-test` | Production-identity IPA (`test-ios`) | Uploaded automatically to App Store Connect / **TestFlight** |
 | `android-dev` | `development` | Android development client APK | GitHub Actions **Artifacts** (retained 7 days) |
 | `ios-dev` | `development` | iOS development client IPA | GitHub Actions **Artifacts** (retained 7 days) |
+
+All targets use the checked-out pins by default. For a retained archive on `android-test-apk`,
+`android-test-google-play` or `ios-testflight`, set `CHERRY_RUNTIME_TEST_INPUT_SHA256`
+in `local-test`. Development targets use only the optional repository override.
 
 After `build` finishes, `Inspect built package` unpacks the built APK/AAB/IPA to verify its
 package/bundle identifier, embedded `extra.configServiceOrigin`, and embedded `expo-channel-name`

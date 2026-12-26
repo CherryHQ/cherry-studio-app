@@ -172,7 +172,7 @@ jobs:
           SECRET_ORIGIN: ${{ secrets.CONFIG_SERVICE_ORIGIN }}
           SECRET_CLOUD_CLIENT_SECRET: ${{ secrets.CHERRY_CLOUD_CLIENT_SECRET }}
         run: |
-          node -e '
+          node <<'NODE'
             const fs = require("node:fs");
             const eas = JSON.parse(fs.readFileSync("eas.json", "utf8"));
             const profile = process.env.TARGET_PROFILE;
@@ -180,7 +180,7 @@ jobs:
               console.error(`::error::Branch "${process.env.SOURCE_BRANCH}" eas.json does not define build profile "${profile}". Rebase or merge main before building.`);
               process.exit(1);
             }
-          '
+          NODE
 
           raw_origin="$ORIGIN_OVERRIDE"
           if [[ -z "$raw_origin" ]]; then
@@ -229,9 +229,18 @@ jobs:
             printf 'config_host=%s\n' "$config_host"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Prepare workspace runtime
+        id: workspace
+        if: hashFiles('modules/workspace-runner/package.json') != ''
+        uses: ./.github/actions/prepare-workspace
+        with:
+          inputs_sha256: ${{ vars[needs.validate.outputs.profile == 'development' && 'CHERRY_RUNTIME_INPUT_SHA256' || 'CHERRY_RUNTIME_TEST_INPUT_SHA256'] }}
+
       - name: Build test package
         id: build
         env:
+          CHERRY_RUNTIME_CHANNEL: ${{ steps.workspace.outputs.channel }}
+          CHERRY_RUNTIME_ASSETS: ${{ steps.workspace.outputs.assets }}
           CHERRY_DISABLE_XCODE_CAS: ${{ vars.CHERRY_DISABLE_XCODE_CAS }}
           CHERRY_DISABLE_ANDROID_CCACHE: ${{ vars.CHERRY_DISABLE_ANDROID_CCACHE }}
           BUILD_TARGET: ${{ needs.validate.outputs.target }}
@@ -284,8 +293,12 @@ jobs:
           COMMIT_SHORT: ${{ steps.build.outputs.commit_short }}
           CONFIG_HOST: ${{ steps.config.outputs.config_host }}
         run: |
-          expected_android_pkg="$(node -e 'const app = JSON.parse(require("node:fs").readFileSync("app.json", "utf8")); const suffix = process.env.PROFILE_NAME === "development" ? ".dev" : ""; process.stdout.write(`${app.expo.android.package}${suffix}`);')"
-          expected_ios_bundle="$(node -e 'const app = JSON.parse(require("node:fs").readFileSync("app.json", "utf8")); const suffix = process.env.PROFILE_NAME === "development" ? ".dev" : ""; process.stdout.write(`${app.expo.ios.bundleIdentifier}${suffix}`);')"
+          case "$PROFILE_NAME" in
+            development) suffix=.dev ;;
+            *) suffix='' ;;
+          esac
+          expected_android_pkg="$(node -p 'require("./app.json").expo.android.package')$suffix"
+          expected_ios_bundle="$(node -p 'require("./app.json").expo.ios.bundleIdentifier')$suffix"
 
           inspect_args=(
             --kind "$INSPECT_KIND"

@@ -143,10 +143,19 @@ jobs:
         if: ${{ needs.validate.outputs.needs_full_install != 'true' }}
         run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
 
+      - name: Prepare workspace runtime
+        id: workspace
+        if: hashFiles('modules/workspace-runner/package.json') != '' && startsWith(inputs.action, 'rebuild-')
+        uses: ./.github/actions/prepare-workspace
+        with:
+          inputs_sha256: ${{ vars.CHERRY_RUNTIME_RELEASE_INPUT_SHA256 }}
+
       - name: Execute build, recovery, staging, or OTA action
         id: primary
         if: ${{ inputs.action != 'resume-google-play' && inputs.action != 'resume-ios' }}
         env:
+          CHERRY_RUNTIME_CHANNEL: ${{ steps.workspace.outputs.channel }}
+          CHERRY_RUNTIME_ASSETS: ${{ steps.workspace.outputs.assets }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}

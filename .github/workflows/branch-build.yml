@@ -48,9 +48,18 @@ jobs:
           ANYDOC_SKIP_IOS_CORE: ${{ startsWith(inputs.target, 'android-') && '1' || '' }}
         run: pnpm install --frozen-lockfile
 
+      - name: Prepare workspace runtime
+        id: workspace
+        if: hashFiles('branch-source/modules/workspace-runner/package.json') != '' && (inputs.target == 'android-dev' || inputs.target == 'ios-dev' || inputs.target == 'android-production')
+        uses: ./branch-source/.github/actions/prepare-workspace
+        with:
+          inputs_sha256: ${{ vars.CHERRY_RUNTIME_INPUT_SHA256 }}
+
       - name: Build package
         id: build
         env:
+          CHERRY_RUNTIME_CHANNEL: ${{ steps.workspace.outputs.channel }}
+          CHERRY_RUNTIME_ASSETS: ${{ steps.workspace.outputs.assets }}
           CHERRY_DISABLE_XCODE_CAS: ${{ vars.CHERRY_DISABLE_XCODE_CAS }}
           CHERRY_DISABLE_ANDROID_CCACHE: ${{ vars.CHERRY_DISABLE_ANDROID_CCACHE }}
           BUILD_TARGET: ${{ inputs.target }}

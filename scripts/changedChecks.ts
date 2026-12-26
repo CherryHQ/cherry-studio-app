@@ -269,6 +269,23 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ['scripts/__tests__/changedChecks.test.ts'],
   },
   {
+    description: 'Workspace runtime preparation and channel configuration',
+    matches: (file) =>
+      file === '.github/actions/prepare-workspace/action.yml' ||
+      file.startsWith('scripts/runtimePlugins/') ||
+      file.startsWith('plugins/withWorkspaceRunner/') ||
+      file === 'modules/workspace-runner/android/build.gradle' ||
+      /^scripts\/(?:prepareRuntimeBuild|stageRuntimePlugins)\.ts$/.test(file) ||
+      file === 'scripts/bundleRuntimeHost.mjs',
+    tests: ['scripts/__tests__/stageRuntimePlugins.test.ts'],
+  },
+  {
+    description: 'Branch and test build target selection and distribution',
+    matches: (file) =>
+      file === '.github/workflows/branch-build.yml' || file === '.github/workflows/test-build.yml',
+    tests: ['scripts/__tests__/distributeBranchTest.test.ts'],
+  },
+  {
     description: 'iOS share extension prebuild',
     matches: (file) =>
       file === 'plugins/withSystemIntegration/index.js' ||
