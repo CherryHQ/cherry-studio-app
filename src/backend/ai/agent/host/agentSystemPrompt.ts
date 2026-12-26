@@ -175,7 +175,7 @@ function buildWebSections(tools: readonly RuntimeTool[]): string[] {
     `## Web Research
 
 - Batch independent calls. For ordinary lookups use one round of search and necessary reads. Reuse this turn's evidence. Stop when sufficient. Expand only for material gaps or requested depth. For follow-ups fetch the relevant known URLs to obtain citation IDs for the current turn, never reuse citation IDs from earlier turns.
-- After a lookup failure, stop using the failed web service for this turn. Do not retry, reformulate queries, or switch providers. Only use another tool if confirmed to have an independent, authorized service and there is no global network failure. Otherwise state the limitation and answer from available results.`,
+- After a lookup failure, stop using the failed web service for this turn. Do not retry, reformulate queries, or switch providers. Only use another tool if confirmed to have an independent, authorized service and there is no global network failure. If a web_fetch error is limited to a target URL, do not retry that URL; other URLs may still be fetched. Otherwise state the limitation and answer from available results.`,
     buildCitationsSection(citableTools),
   ];
 }

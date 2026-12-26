@@ -319,11 +319,14 @@ including when it uses a custom host; Jina's two built-in hosts are the same pro
 Jina reader calls allow 60 seconds each; Exa keyword search retains its 25-second limit. Caller
 cancellation propagates without becoming a lookup error.
 
-A lookup failure stops new calls to the failed service for the turn, including failures in a
-partially successful batch. The other authorized web route can continue when its service is known
-to be independent. Site-specific connection resets stay within the affected service. A shared
-backend, an endpoint of unknown identity, a Fake-IP proxy failure, or an unclassified network
-failure with no successful results stops both routes.
+A service-level lookup failure stops new calls to the failed service for the turn, including
+failures in a partially successful batch. Target-page `web_fetch` failures (HTTP 404, 410, 422,
+451, or per-page unreadable/empty content) stay scoped to the failing call (`scope: 'call'`): the
+failed URL is cached and not retried, while `web_fetch` remains available for other URLs. A mixed
+batch containing any service-level failure still stops the service. The other authorized web route
+can continue when its service is known to be independent. Site-specific connection resets stay
+within the affected service. A shared backend, an endpoint of unknown identity, a Fake-IP proxy
+failure, or an unclassified network failure with no successful results stops both routes.
 
 Already running requests may finish and contribute content. Failed services are never retried by
 changing the query or switching providers. Invalid tool arguments remain correctable before a
@@ -358,9 +361,9 @@ and is never selected by default.
   HTML documents do not accumulate in memory behind the sandbox.
 
 Pages that build their content with client-side JavaScript have no main content in the downloaded
-HTML and fail as an empty extraction; a remote reader is the choice for those. A client built
-without the native sandbox reports the provider as unsupported on the platform. Both are ordinary
-lookup failures under the stop policy above.
+HTML and fail as an empty extraction (`scope: 'call'` so other URLs remain readable); a remote
+reader is the choice for those. A client built without the native sandbox reports the provider as
+unsupported on the platform and stops the service under the policy above.
 
 The bundled libraries live under `src/backend/services/webSearch/extraction/vendor`, each recorded
 with its version, registry source, checksum, and license.
