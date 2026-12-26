@@ -142,7 +142,7 @@ files and callback routes, plus the 7 known legacy pure redirect routes.
 | Role | Usage | Normal (iOS / Android) | Reduce Motion | Gesture |
 | --- | --- | --- | --- | --- |
 | `drill` | Hierarchical push (settings children, details, editors, file viewer, AI usage, pushed chat, `/subscription`, non-expired `/login`) | iOS `default` / Android `slide_from_right` | `fade` (iOS `200ms`, Android `150ms` XML) | Inherits stack default (omits `gestureEnabled` so locks are never clobbered) |
-| `peer` | Dock/rail `(tabs)` switches, chat root source switches (`/`, `/remote`, `/team`) | Cross-fade (iOS `140ms` / Android `Tabs` `150ms`) | `none` | `gestureEnabled: false` |
+| `peer` | Dock/rail `(tabs)` switches, chat root source switches (`/`, `/remote`, `/team`) | Cross-fade (iOS `140ms` / Android `Tabs` `150ms`), instant for iOS tabs using native glass | `none` | `gestureEnabled: false` |
 | `step` | Linear wizard entry & replacement (`onboarding` root & steps) | `fade` (iOS `200ms`, Android `150ms` XML) | `none` | `gestureEnabled: false` |
 | `search` | `/search` root route | `fade_from_bottom` (iOS `250ms`, Android XML `350ms` in / `250ms` out; Android `transparentModal`) | `fade` (iOS `200ms`, Android `150ms` XML) | `gestureEnabled: true` |
 | `hostOverlay` | Child-owned dismissal surfaces (`/share`, `/drawings/templates`) | `transparentModal` + `none` | Owned by child | `gestureEnabled: false` |
@@ -169,10 +169,12 @@ postures, `resolveIosTabTransitionMode` plays a horizontal push/pop slide (`250m
 for `More` ↔ unpinned module transitions (distinguishing the Mini Apps Hub `index` from pinned
 `pinned/[appId]` runners, skipping replay after an interactive edge-back commit, and returning
 `'instant'` to snap cleanly and detach exiting tabs immediately when their nested stack was
-synchronously mutated),
-and a `140ms` DOM-ordered cross-fade for all peer switches. Under Reduce Motion, `peer` snaps
-immediately (keeping cached hidden screens at `opacity: 1` to avoid blank first frames) and
-`More` ↔ unpinned module transitions degrade to `200ms` fade.
+synchronously mutated). Peer switches normally cross-fade in paint order over `140ms`. Under
+Reduce Motion, peers switch immediately and `More` ↔ unpinned modules fade over `200ms`.
+
+With native Liquid Glass active, `IosTabDeck` replaces both fades with immediate switches.
+It keeps each screen opaque even while detached so UIKit can install glass as soon as the
+screen reattaches. Horizontal slides and interactive edge-back keep their usual motion.
 
 ## Window Sizes
 

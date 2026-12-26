@@ -77,7 +77,9 @@ function Row({
           {value}
         </Text>
       ) : null}
-      {onPress ? <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" /> : null}
+      {onPress && value ? (
+        <ChevronRightIcon className="size-4 shrink-0 text-foreground-tertiary" />
+      ) : null}
     </>
   );
 

@@ -16,6 +16,7 @@ import { Composer } from '../components/composer';
 import { RecordingControl } from '../components/recording-control';
 import type { ComposerInputHandle, ComposerProps } from '../composer.types';
 import { ComposerMorphContext } from '../hooks/use-composer-context';
+import { surfaceRadius } from '../utils/composer-layout';
 
 jest.mock('../../background-press/background-press-adapter', () => ({
   BackgroundPressAdapter: ({ children, ...props }: { children?: React.ReactNode }) =>
@@ -1050,7 +1051,7 @@ describe('Composer', () => {
     { gpu: true, view: false, shadow: 'android:shadow-sm' },
     { gpu: true, view: true, shadow: undefined },
   ])(
-    'matches the Android shadow to the scoped surface (GPU $gpu, view $view)',
+    'keeps a visible Android edge with either a glass outline or a fallback shadow (GPU $gpu, view $view)',
     ({ gpu, view, shadow }) => {
       jest.replaceProperty(Platform, 'OS', 'android');
       mockAndroidGpu = gpu;
@@ -1068,6 +1069,18 @@ describe('Composer', () => {
         (node) => node.type === View && node.props.pointerEvents === 'auto',
       );
       expect(shell.props.className).toBe(shadow);
+      const outlines = shell.findAll(
+        (node) => node.type === View && node.props.className === 'border-border-selected',
+      );
+      expect(outlines).toHaveLength(gpu && view ? 1 : 0);
+      if (gpu && view) {
+        expect(outlines[0].props.pointerEvents).toBe('none');
+        expect(StyleSheet.flatten(outlines[0].props.style)).toMatchObject({
+          ...StyleSheet.absoluteFill,
+          borderRadius: surfaceRadius,
+          borderWidth: StyleSheet.hairlineWidth,
+        });
+      }
     },
   );
 

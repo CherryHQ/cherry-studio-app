@@ -235,7 +235,6 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
             disabled={busy}
             label={summary.bucket}
             onPress={() => setIsEditing(true)}
-            showChevron
             testID="cloud-backup-edit-s3"
             trailing={<Typography.Span tone="muted">{t('common.edit')}</Typography.Span>}
           />

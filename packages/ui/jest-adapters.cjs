@@ -51,6 +51,7 @@ const adapters = {
   surface: 'components/surface',
   'tactile-pressable': 'components/tactile-pressable',
   'use-breathing-opacity': 'motion/use-breathing-opacity',
+  'use-glass-capabilities': 'materials/use-glass-capabilities',
   'use-layout-width': 'layout/use-layout-width',
   'use-theme-color': 'utils/use-theme-color',
   'zoomable-image': 'components/image-viewport/zoomable-image',

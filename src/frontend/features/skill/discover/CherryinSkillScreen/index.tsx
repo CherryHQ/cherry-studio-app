@@ -188,7 +188,6 @@ function CherryinSkill({ id }: { id: string }) {
                     : undefined
                 }
                 accessibilityRole={rejected ? undefined : installedId ? 'button' : 'checkbox'}
-                showChevron={Boolean(installedId)}
                 accessibilityState={
                   installedId
                     ? undefined

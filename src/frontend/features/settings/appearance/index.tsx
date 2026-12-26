@@ -1,13 +1,10 @@
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import {
   OptionPickerBottomSheet,
   Section,
   useToast,
   Typography,
   ThemeChoices,
-  Glyph,
 } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -111,13 +108,11 @@ export function AppearanceSettingsScreen() {
           <Section.Item
             label={t('settings.items.fontSize')}
             onPress={() => router.push('/settings/font-size')}
+            showChevron
             trailing={
-              <Inline gap="tight">
-                <Typography.Body align="right">
-                  {t(FONT_SIZE_STEP_LABEL_KEYS[normalizedFontSizeStep])}
-                </Typography.Body>
-                <Glyph icon={ChevronRightIcon} size="control" tone="muted" />
-              </Inline>
+              <Typography.Body align="right">
+                {t(FONT_SIZE_STEP_LABEL_KEYS[normalizedFontSizeStep])}
+              </Typography.Body>
             }
           />
         </Section>

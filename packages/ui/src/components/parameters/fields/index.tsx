@@ -175,14 +175,14 @@ export function Hint({
       <Typography.Caption fit="compress">{label}</Typography.Caption>
       <Pressable
         accessibilityRole="button"
-        className="min-h-8 flex-row items-center gap-1 rounded-full bg-secondary px-2.5 active:opacity-70"
+        className="min-h-8 justify-center rounded-full bg-secondary px-2.5 active:opacity-70"
+        hitSlop={8}
         onPress={onPress}
         testID={testID}
       >
         <Typography.Caption emphasis="medium" tone="default">
           {actionLabel}
         </Typography.Caption>
-        <Glyph icon={ChevronRightIcon} size="indicator" tone="muted" fixed />
       </Pressable>
     </View>
   );

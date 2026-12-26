@@ -138,7 +138,6 @@ export function SettingsScreen() {
                 )
               }
               onPress={openProfileSettings}
-              showChevron
             />
           )}
           {!account.isEnterprise && (summary.isSubscribed || canShowUpgrade) ? (
@@ -150,7 +149,6 @@ export function SettingsScreen() {
                   ? router.push('/settings/usage')
                   : openSubscriptionSheet({ source: 'settings' })
               }
-              showChevron
               testID="settings-cloud-subscription"
               trailing={
                 <Typography.Description format="numeric">

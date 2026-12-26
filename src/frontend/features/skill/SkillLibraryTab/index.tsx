@@ -1,11 +1,9 @@
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import {
   Button,
   ContentState,
   Section,
   Typography,
   EmptyIllustration,
-  Glyph,
   Catalog,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
@@ -133,7 +131,6 @@ function InstalledSkillRowView({ onPress, skill }: { onPress: () => void; skill:
       }
       onPress={onPress}
       testID={`skill-${skill.id}`}
-      trailing={<Glyph icon={ChevronRightIcon} size="control" tone="muted" />}
     />
   );
 }

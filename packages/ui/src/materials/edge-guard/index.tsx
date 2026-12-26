@@ -1,4 +1,4 @@
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import { ProgressiveBlur } from '../../components/progressive-blur';
@@ -44,45 +44,44 @@ function Controls({ height }: { height: number }) {
   );
 }
 
-function Sidebar({
-  edge,
-  fadeHeight,
-  height,
-}: {
-  edge: 'top' | 'bottom';
-  fadeHeight: number;
-  height: number;
-}) {
+function Sidebar(
+  props:
+    | { edge: 'top'; fadeHeight: number; height: number }
+    | { edge: 'bottom'; fadeHeight: number; bottomInset: number },
+) {
   const { theme } = useUniwind();
   const surface = getSidebarSurface(theme);
   const surfaceColor = useThemeColor(surface.token);
   const { backgroundColor: transparentSurfaceColor } = useResolveClassNames(
     surface.transparentClassName,
   );
-  if (height <= 0) return null;
-  const fade = Math.min(height, Math.max(0, fadeHeight));
-  // iOS needs the surface RGB at zero alpha to avoid interpolating through black.
-  const fadeStartColor =
-    Platform.OS === 'ios' ? (transparentSurfaceColor ?? 'transparent') : 'transparent';
-
-  if (edge === 'top')
+  // Fade to the same RGB at zero alpha so neither edge interpolates through black.
+  const clear = transparentSurfaceColor ?? 'transparent';
+  if (props.edge === 'top') {
+    const { height, fadeHeight } = props;
+    if (height <= 0) return null;
+    const fade = Math.min(height, Math.max(0, fadeHeight));
     return (
       <EdgeScrim
-        colors={[surfaceColor, surfaceColor, transparentSurfaceColor ?? 'transparent']}
+        colors={[surfaceColor, surfaceColor, clear]}
         locations={[0, (height - fade) / height, 1]}
         pointerEvents="none"
         style={{ height }}
       />
     );
+  }
   return (
-    <View className="absolute right-0 bottom-0 left-0" pointerEvents="none" style={{ height }}>
-      <EdgeScrim
-        colors={[fadeStartColor, surfaceColor, surfaceColor]}
-        locations={[0, fade / height, 1]}
-        pointerEvents="auto"
-        style={StyleSheet.absoluteFill}
-      />
-    </View>
+    <EdgeScrim
+      colors={[clear, surfaceColor]}
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: props.bottomInset,
+        height: props.fadeHeight,
+      }}
+    />
   );
 }
 

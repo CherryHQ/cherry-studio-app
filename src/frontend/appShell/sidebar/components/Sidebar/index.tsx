@@ -422,7 +422,6 @@ function SidebarContent({
             overPhoto={Boolean(photo)}
             accountMenuCovered={isSearching}
             covered={isSearching || (isOverlay && isRouteCovered)}
-            dockHeight={dockHeight}
             onDockHeightChange={setDockHeight}
           />
         </Drawer.Panel>

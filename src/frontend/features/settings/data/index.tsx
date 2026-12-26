@@ -92,7 +92,6 @@ export function DataScreen() {
           label={t('backup.cloud.webdav.title')}
           onPress={() => router.push('/settings/data/webdav')}
           disabled={!available || busy}
-          showChevron
           testID="settings-data-cloud-webdav"
           trailing={
             cloudSettings?.webdav ? (
@@ -104,7 +103,6 @@ export function DataScreen() {
           label={t('backup.cloud.s3.title')}
           onPress={() => router.push('/settings/data/s3')}
           disabled={!available || busy}
-          showChevron
           testID="settings-data-cloud-s3"
           trailing={
             cloudSettings?.s3 ? (
@@ -133,7 +131,6 @@ export function DataScreen() {
             }
             onPress={() => router.push(`/settings/data/${source}`)}
             disabled={busy}
-            showChevron
           />
         ))}
       </Section>

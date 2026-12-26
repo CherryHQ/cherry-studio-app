@@ -205,7 +205,7 @@ The caller decides whether a workspace retains editing and owns its draft.
 
 Use `FoldRegionProvider` with `FoldRegionReporter` for a pane and `WindowFoldRegion` for the entire window. Discard stale snapshots when the current dimensions change. `useWindowClass` accounts for safe areas and text scaling. `resolveNavigationShellMode` selects dock or rail. `MasterDetail` consumes the top inset at both pane boundaries. Route ownership and the selected item stay in the app.
 
-`IosTabDeck` presents already-visited iOS tabs in host-supplied static paint order. Each mounted screen keeps a single permanent `useAnimatedStyle` over its own UI-thread shared values (`opacity`, `translateX`, `scrimOpacity`), initialized cleanly to avoid first-frame flashes and stale transforms. Programmatic `transitionMode` supports peer cross-fade (`140ms` DOM-ordered dissolve, instant under Reduce Motion) and `push`/`pop` horizontal slides (`250ms` `easing.sheet` with underlay parallax/scrim, degrading to `200ms` fade under Reduce Motion), with token-guarded interruption and zero replay after interactive edge-back commits. It tracks the foreground, the revealed layer and their gesture, including right-to-left and live Reduce Motion paths (`pendingValue: 'native'`), while matching route fields (`key`, `state`, `params`, `path`) so recreated Expo Router wrappers still skip inactive renders. The host supplies the history identity, validates pending commits against current navigation state and dispatches the return action.
+`IosTabDeck` presents already-visited iOS tabs in host-supplied static paint order. Each mounted screen keeps a single permanent `useAnimatedStyle` over its own UI-thread shared values (`opacity`, `translateX`, `scrimOpacity`), initialized cleanly to avoid first-frame flashes and stale transforms. Programmatic `transitionMode` supports peer cross-fade (`140ms` DOM-ordered dissolve, instant under Reduce Motion) and `push`/`pop` horizontal slides (`250ms` `easing.sheet` with underlay parallax/scrim, degrading to `200ms` fade under Reduce Motion), with token-guarded interruption and zero replay after interactive edge-back commits. When native Liquid Glass is active, the deck skips both fades and keeps cached screens opaque so glass renders on reattachment. It tracks the foreground, the revealed layer and their gesture, including right-to-left and live Reduce Motion paths (`pendingValue: 'native'`), while matching route fields (`key`, `state`, `params`, `path`) so recreated Expo Router wrappers still skip inactive renders. The host supplies the history identity, validates pending commits against current navigation state and dispatches the return action.
 
 Use `useStackAppearance` for native header, scene surfaces, and unified route transitions (with automatic live Reduce Motion degradation). `routeOptions` holds static header/chrome constants, semantic frozen helpers (`authLock`, `mediaViewerMode`, `headerVisibility`), and search transition/exit-fallback timings. `useNavigationTheme` applies the semantic palette to a native theme. Keep route declarations, history and destinations with the host.
 
@@ -825,7 +825,8 @@ drag only previews, and scrolling cancels the pending action. Live reduced motio
 preview fade. Map the returned index to the corresponding list item in the data owner.
 
 `ActionList.Tiles` groups large `ActionList.Tile` actions above `ActionList.Row` items inside
-`ActionList`. A row without an action exposes its value as static text. Route focus, uploads,
+`ActionList`. Only an actionable row with a value shows a chevron. A row without an action
+exposes its value as static text. Route focus, uploads,
 permissions, attachment selection and cancellation stay in the host.
 
 Use `Section.IdentityItem` for a single-line title with an optional mark, one-line detail,
@@ -850,6 +851,9 @@ intent to the supplied range and emits selection feedback only for a changed val
 `Section` receives the grouped title inset from the root; a standalone header receives placement
 from its immediate parent. `Section.Item` and its semantic row variants use `density="compact"`,
 `"default"`, or `"comfortable"` for intrinsic vertical spacing.
+Pressable rows omit the right chevron by default. Pass `showChevron` when an editable value
+sits beside read-only data or the row leads deeper into a folder. Selectors and disclosure
+controls own their directional indicators.
 `Section` styles only its own row kinds. A component that always renders exactly one of them, such
 as a wrapper choosing between a selectable and a read-only row, sets the static `sectionItem = true`
 (typed by `SectionItemComponent`) and passes `onPressedChange` through, so its separators follow
@@ -1511,9 +1515,11 @@ including its selected background.
 
 Use `Drawer.Body` with a header and optional virtual list. It provides one scroll owner and measures
 visible branches in content coordinates. Pass the host header height to `Drawer.Header` and
-`Drawer.Body`. Omit body dock height only when the dock is absent. `Drawer.Footer` aligns its
+`Drawer.Body`. Pass the height reported by `Drawer.Footer` to the body so the scroll viewport
+ends above the controls. Omit the height when the dock is absent. The footer aligns its
 controls to the composer. Use `Drawer.Button` for taps in the pan gesture arena.
-Group the dock avatar and its adjacent actions in one `AvatarTrigger.Capsule`. Use
+Group the dock avatar and its adjacent actions in one `AvatarTrigger.Capsule`. Set `overPhoto`
+from the same photo as the body so the group gets a local contrast surface only over artwork. Use
 `AvatarTrigger variant="dock"` for the menu anchor and `AvatarTrigger.CapsuleButton` for
 each direct action so they keep separate touch targets and accessibility states.
 Pair `Drawer.Button variant="dockAction"` with `Drawer.Glyph` and `Drawer.Caption role="dock"`
