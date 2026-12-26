@@ -88,7 +88,6 @@ export function DeviceConnectionsScreen() {
                 accessibilityLabel={[connection.name, status, description]
                   .filter(Boolean)
                   .join(', ')}
-                showChevron
                 trailing={
                   connection.status === 'paired' ? (
                     <Badge.Status label={status} />

@@ -135,7 +135,7 @@ function SidebarSample({
         >
           {compact ? (
             <View className="flex-1 items-start">
-              <AvatarTrigger.Capsule>
+              <AvatarTrigger.Capsule overPhoto={Boolean(photo)}>
                 <View className="size-11 android:size-12 items-center justify-center">
                   <DrawerGlyph icon={CircleUserRoundIcon} />
                 </View>
@@ -146,7 +146,7 @@ function SidebarSample({
               </AvatarTrigger.Capsule>
             </View>
           ) : null}
-          <Surface shape="pill">
+          <Surface shape="pill" tone="chrome">
             <DrawerPressable variant="dockAction">
               <DrawerGlyph icon={SquarePenIcon} />
               <DrawerCaption role="dock">{labels.newChat}</DrawerCaption>
@@ -162,13 +162,13 @@ function SidebarSample({
           </Button>
         ) : (
           <>
-            <Surface shape="circle">
+            <Surface shape="circle" tone="chrome">
               <View className="size-10 items-center justify-center">
                 <DrawerGlyph icon={SearchIcon} />
               </View>
             </Surface>
             {compact ? (
-              <Surface shape="circle">
+              <Surface shape="circle" tone="chrome">
                 <View className="size-10 items-center justify-center">
                   <DrawerGlyph icon={XIcon} />
                 </View>

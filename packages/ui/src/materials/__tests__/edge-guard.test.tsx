@@ -10,13 +10,8 @@ jest.mock('@react-native-masked-view/masked-view', () => () => mockMaskedView())
 jest.mock('../edge-scrim', () => ({ EdgeScrim: 'EdgeScrim' }));
 
 jest.mock('uniwind', () => ({
-  useResolveClassNames: (className: string) => ({
-    backgroundColor: className.startsWith('bg-constant-black/')
-      ? className
-      : className === 'bg-card/70'
-        ? 'rgba(30, 30, 30, 0.7)'
-        : 'rgba(30, 30, 30, 0)',
-  }),
+  useCSSVariable: (names: string[]) => names,
+  useResolveClassNames: (className: string) => ({ backgroundColor: className }),
   useUniwind: () => ({ theme: mockTheme }),
 }));
 
@@ -61,6 +56,24 @@ test('delegates preview controls guard to scoped bottom ProgressiveBlur matching
     edge: 'bottom',
     surface: 'popover',
     tintStrength: 'subtle',
+  });
+  act(() => renderer?.unmount());
+});
+
+test.each(['light', 'dark'] as const)('ends the %s sidebar fade above the dock', (theme) => {
+  mockTheme = theme;
+  let renderer: ReactTestRenderer | undefined;
+  act(() => {
+    renderer = create(<EdgeGuard.Sidebar edge="bottom" bottomInset={56} fadeHeight={16} />);
+  });
+  const fade = renderer!.root.findByType('EdgeScrim' as never);
+  expect(fade.props).toMatchObject({
+    colors:
+      theme === 'light'
+        ? ['bg-background/0', '--color-background']
+        : ['bg-sidebar/0', '--color-sidebar'],
+    pointerEvents: 'none',
+    style: { bottom: 56, height: 16 },
   });
   act(() => renderer?.unmount());
 });

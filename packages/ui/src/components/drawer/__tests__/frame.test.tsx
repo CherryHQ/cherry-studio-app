@@ -132,6 +132,31 @@ describe('Drawer frame optical scroll edge', () => {
     const target = renderer!.root.findByType('ProgressiveBlurTarget' as never);
     expect(target.props.className).toBe('bg-background dark:bg-sidebar');
     expect(target.findAllByType('ConversationPhoto' as never)).toHaveLength(0);
+    expect(target.findAllByType('EdgeGuardSidebar' as never)).toHaveLength(0);
+    const list = target.findByType('DrawerBranchScrollView' as never);
+    expect(list.props.style.marginBottom).toBe(0);
+    expect(list.props.contentContainerStyle.paddingBottom).toBe(12);
+  });
+
+  test('the plain list and its fade end above the measured dock without reserving its height twice', () => {
+    const body = (dockHeight: number) => (
+      <DrawerBody headerHeight={100} dockHeight={dockHeight} onEndReached={jest.fn()}>
+        {(renderViewport) => <>{renderViewport(<Text>Header</Text>, undefined)}</>}
+      </DrawerBody>
+    );
+    act(() => {
+      renderer = create(body(44));
+    });
+    const list = renderer!.root.findByType('DrawerBranchScrollView' as never);
+    const guard = renderer!.root.findByType('EdgeGuardSidebar' as never);
+    expect(list.props.style).toMatchObject({ marginBottom: 56, marginTop: 0 });
+    expect(list.props.contentContainerStyle).toMatchObject({ paddingBottom: 8, paddingTop: 100 });
+    expect(guard.props).toMatchObject({ edge: 'bottom', bottomInset: 56, fadeHeight: 16 });
+
+    act(() => renderer!.update(body(48)));
+    expect(list.props.style.marginBottom).toBe(60);
+    expect(guard.props.bottomInset).toBe(60);
+    expect(list.props.contentContainerStyle.paddingBottom).toBe(8);
   });
 
   test('the sidebar photo stays inside the native backdrop and outside the scrolling list', () => {
@@ -149,9 +174,11 @@ describe('Drawer frame optical scroll edge', () => {
     expect(target.children[0]).toBe(background);
     expect(background.props).toMatchObject({ photo, scene: 'sidebar' });
     const list = target.findByType('DrawerBranchScrollView' as never);
-    expect(list.props.style.marginBottom).toBe(56);
+    expect(list.props.style.marginBottom).toBe(64);
     expect(list.props.style.marginTop).toBeGreaterThan(44);
     expect(list.props.contentContainerStyle.paddingTop).toBe(list.props.topInset);
+    expect(list.props.contentContainerStyle.paddingBottom).toBe(0);
+    expect(target.findAllByType('EdgeGuardSidebar' as never)).toHaveLength(0);
   });
 
   test('DrawerFooter isolates dock touches behind an Android gesture barrier while preserving dock height measurement', () => {
@@ -161,7 +188,6 @@ describe('Drawer frame optical scroll edge', () => {
     act(() => {
       renderer = create(
         <DrawerFooter
-          dockHeight={44}
           isSelecting={false}
           isWideRail={false}
           leading={<Text testID="dock-avatar">Avatar</Text>}
@@ -176,11 +202,12 @@ describe('Drawer frame optical scroll edge', () => {
 
     const outer = renderer!.root.findAll((node) => node.type === View)[0]!;
     expect(outer.props.pointerEvents).toBe('box-none');
-    expect(renderer!.root.findByType('EdgeGuardSidebar' as never)).toBeTruthy();
+    expect(renderer!.root.findAllByType('EdgeGuardSidebar' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByType('ProgressiveBlur' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByType('ProgressiveBlurEdgeContainer' as never)).toHaveLength(0);
 
     const detector = renderer!.root.findByType('GestureDetectorMock' as never);
     expect(detector.props.gesture).toEqual({ disableReanimated: true, enabled: false });
-    expect(detector.findAllByType('EdgeGuardSidebar' as never)).toHaveLength(0);
 
     const dockContainer = detector.children[0] as ReactTestInstance;
     expect(dockContainer.props.style).toEqual({
@@ -208,7 +235,6 @@ describe('Drawer frame optical scroll edge', () => {
     jest.replaceProperty(Platform, 'OS', 'android');
     const renderFooter = (isSelecting: boolean) => (
       <DrawerFooter
-        dockHeight={44}
         isSelecting={isSelecting}
         isWideRail={false}
         onDockHeightChange={jest.fn()}

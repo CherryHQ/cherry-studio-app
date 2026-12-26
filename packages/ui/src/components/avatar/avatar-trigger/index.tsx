@@ -221,13 +221,20 @@ function CapsuleButton({
   );
 }
 
-/** Keep the menu anchor and each action separate inside a single floating surface. */
-function Capsule({ children }: PropsWithChildren) {
+/** The account actions need a shared contrast surface only over a custom photo. */
+function Capsule({ children, overPhoto }: PropsWithChildren<{ overPhoto: boolean }>) {
+  const actions = (
+    <View className="min-h-11 android:min-h-12 flex-row items-center">{children}</View>
+  );
   return (
     <View className="min-w-0 shrink">
-      <Surface interactive shape="pill">
-        <View className="min-h-11 android:min-h-12 flex-row items-center">{children}</View>
-      </Surface>
+      {overPhoto ? (
+        <Surface interactive shape="pill" tone="chrome">
+          {actions}
+        </Surface>
+      ) : (
+        actions
+      )}
     </View>
   );
 }

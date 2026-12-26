@@ -74,6 +74,7 @@ export type IosTabScreenProps = {
   activityState: 0 | 1 | 2;
   baseScreenStyle: StyleProp<ViewStyle>;
   dragOffset: SharedValue<number>;
+  hasNativeGlass: boolean;
   isDraggingEdge: SharedValue<number>;
   isEdgeForeground: boolean;
   isEdgeUnderlay: boolean;
@@ -134,6 +135,7 @@ function areIosTabScreenPropsEqual(prev: IosTabScreenProps, next: IosTabScreenPr
     prev.activityState !== next.activityState ||
     prev.baseScreenStyle !== next.baseScreenStyle ||
     prev.dragOffset !== next.dragOffset ||
+    prev.hasNativeGlass !== next.hasNativeGlass ||
     prev.isDraggingEdge !== next.isDraggingEdge ||
     prev.isEdgeForeground !== next.isEdgeForeground ||
     prev.isEdgeUnderlay !== next.isEdgeUnderlay ||
@@ -330,6 +332,7 @@ export const IosTabScreen = memo(function IosTabScreen({
   activityState,
   baseScreenStyle,
   dragOffset,
+  hasNativeGlass,
   isDraggingEdge,
   isEdgeForeground,
   isEdgeUnderlay,
@@ -348,6 +351,7 @@ export const IosTabScreen = memo(function IosTabScreen({
   const motionKind = motion.kind;
   const motionToken = motion.token;
   const fastDuration = Boolean(motion.fastDuration);
+  const isGlassPush = hasNativeGlass && motionKind === 'push-in' && !reducedMotion;
   const showScrim =
     isEdgeUnderlay || motionKind === 'push-underlay' || motionKind === 'pop-underlay';
   const pointerEvents = activityState === 2 ? 'auto' : 'none';
@@ -393,9 +397,13 @@ export const IosTabScreen = memo(function IosTabScreen({
     } else if (isEdgeUnderlay) {
       const progress = Math.min(1, Math.max(0, dragOffset.get() / safeWidth));
       x = -safeWidth * IOS_EDGE_BACK_UNDERLAY_PARALLAX * (1 - progress) * rtlSign;
+    } else if (isGlassPush && opacity.get() === 0) {
+      // Start offscreen even before the slide worklet runs on a newly attached screen.
+      x = safeWidth * rtlSign;
     }
     return {
-      opacity: opacity.get(),
+      // activityState detaches inactive screens. Glass needs full opacity on reattachment.
+      opacity: hasNativeGlass ? 1 : opacity.get(),
       transform: [{ translateX: x }],
     };
   });

@@ -195,6 +195,7 @@ function ComposerRoot({
   );
 
   const isAndroid = Platform.OS === 'android';
+  const hasAndroidGlass = isAndroid && resolveAndroidGlassSurface(backdropId) !== null;
   const [focusStore] = useState(() => new ComposerFocusStore());
   const [isMorphHeld, setIsMorphHeld] = useState(false);
   const morphShift = useSharedValue(0);
@@ -216,6 +217,13 @@ function ComposerRoot({
         cornerRadius={surfaceRadius}
         style={styles.surfaceFill}
       />
+      {hasAndroidGlass && !isExpansionPresented ? (
+        <View
+          className="border-border-selected"
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, styles.surfaceShape, styles.glassOutline]}
+        />
+      ) : null}
       <ComposerExpansionBackground />
     </>
   );
@@ -249,7 +257,7 @@ function ComposerRoot({
       {isAndroid ? (
         <View
           className={
-            isExpansionPresented || isAndroidMorphActive || resolveAndroidGlassSurface(backdropId)
+            isExpansionPresented || isAndroidMorphActive || hasAndroidGlass
               ? undefined
               : 'android:shadow-sm'
           }
@@ -257,7 +265,7 @@ function ComposerRoot({
           pointerEvents="auto"
           style={[
             styles.surfaceBackground,
-            !isExpansionPresented && styles.surfaceShadowShape,
+            !isExpansionPresented && styles.surfaceShape,
             isAndroidMorphActive && styles.surfaceMorphClip,
           ]}
         >
@@ -269,7 +277,7 @@ function ComposerRoot({
         <View
           className={isExpansionPresented ? undefined : 'ios:shadow-field android:shadow-sm'}
           pointerEvents="auto"
-          style={[styles.surfaceBackground, !isExpansionPresented && styles.surfaceShadowShape]}
+          style={[styles.surfaceBackground, !isExpansionPresented && styles.surfaceShape]}
         >
           {surfaceLayer}
         </View>
@@ -292,6 +300,9 @@ const styles = StyleSheet.create({
   fieldFocusOverlay: {
     position: 'absolute',
   },
+  glassOutline: {
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   surfaceBackground: {
     bottom: 0,
     left: 0,
@@ -306,7 +317,7 @@ const styles = StyleSheet.create({
   surfaceMorphClip: {
     overflow: 'hidden',
   },
-  surfaceShadowShape: {
+  surfaceShape: {
     borderCurve: 'continuous',
     borderRadius: surfaceRadius,
   },

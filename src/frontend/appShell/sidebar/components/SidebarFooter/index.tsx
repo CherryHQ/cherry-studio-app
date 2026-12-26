@@ -22,19 +22,16 @@ import { useSidebarPresence } from '../../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../../SidebarSelectionProvider';
 import { SidebarProfileButton } from '../SidebarProfileButton';
 
-// Floats over the session list while the body owns enough bottom padding to
-// keep its final row reachable.
+// The body reserves the measured row height above the bottom safe area.
 export const SidebarFooter = memo(function SidebarFooter({
   accountMenuCovered,
-  overPhoto,
+  overPhoto = false,
   covered,
-  dockHeight,
   onDockHeightChange,
 }: {
   accountMenuCovered?: boolean;
   overPhoto?: boolean;
   covered: boolean;
-  dockHeight: number;
   onDockHeightChange: (height: number) => void;
 }) {
   const { t } = useI18n();
@@ -59,15 +56,13 @@ export const SidebarFooter = memo(function SidebarFooter({
 
   return (
     <Drawer.Footer
-      overPhoto={overPhoto}
-      dockHeight={dockHeight}
       onDockHeightChange={onDockHeightChange}
       isSelecting={isSelecting}
       progress={progress}
       isWideRail={isWideRail}
       leading={
         !isWideRail ? (
-          <AvatarTrigger.Capsule>
+          <AvatarTrigger.Capsule overPhoto={overPhoto}>
             <SidebarProfileButton disabled={accountMenuDisabled} />
             <SidebarFooterSettingsButton disabled={normalDisabled} onPress={openSettings} />
           </AvatarTrigger.Capsule>
@@ -75,7 +70,7 @@ export const SidebarFooter = memo(function SidebarFooter({
       }
       selection={
         <>
-          <Surface interactive shape="pill">
+          <Surface interactive shape="pill" tone="chrome">
             <Drawer.Button
               accessibilityLabel={t('common.cancel')}
               accessibilityRole="button"
@@ -88,7 +83,7 @@ export const SidebarFooter = memo(function SidebarFooter({
               <Drawer.Caption role="cancel">{t('common.cancel')}</Drawer.Caption>
             </Drawer.Button>
           </Surface>
-          <Surface interactive shape="circle">
+          <Surface interactive shape="circle" tone="chrome">
             <Drawer.Button
               accessibilityLabel={
                 isDeleting
@@ -290,7 +285,7 @@ function NewChatButton({ disabled, onPress }: { disabled: boolean; onPress?: () 
   const label = t('navigation.newChatShort');
 
   return (
-    <Surface interactive shape="pill">
+    <Surface interactive shape="pill" tone="chrome">
       <Drawer.Button
         accessibilityLabel={label}
         accessibilityRole="button"

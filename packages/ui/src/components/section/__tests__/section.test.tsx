@@ -1,3 +1,4 @@
+import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -288,7 +289,7 @@ describe('Section', () => {
     ).toHaveLength(1);
   });
 
-  test('uses Pressable only for interactive items and shows a default chevron', () => {
+  test('makes the full row pressable without adding a chevron by default', () => {
     const onPress = jest.fn();
     const onPressIn = jest.fn();
     const onPressOut = jest.fn();
@@ -319,7 +320,7 @@ describe('Section', () => {
     );
 
     expect(interactiveRow.props.accessibilityLabel).toBe('Models');
-    expect(tree.root.findAllByProps({ testID: 'section-chevron' }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByType(ChevronRightIcon)).toHaveLength(0);
     expect(staticRow.props.accessibilityRole).toBeUndefined();
     const separators = () =>
       tree.root.findAll((node) => node.type === View && node.props.testID === 'section-separator');
@@ -336,6 +337,26 @@ describe('Section', () => {
     expect(onPressOut).toHaveBeenCalledTimes(1);
     expect(separators()).toHaveLength(1);
     expect(separators()[0].props.className).not.toContain('opacity-0');
+  });
+
+  test('only an actionable row that requests a chevron gets one beside its value', () => {
+    const tree = render(
+      <Section>
+        <Section.Item
+          label="Font size"
+          onPress={jest.fn()}
+          showChevron
+          trailing={<Text>Large</Text>}
+        />
+        <Section.Item label="Version" showChevron trailing={<Text>1.0</Text>} />
+        <Section.IdentityItem label="Device" onPress={jest.fn()} />
+      </Section>,
+    );
+    expect(tree.root.findAllByType(ChevronRightIcon)).toHaveLength(1);
+    const chevron = tree.root
+      .findByProps({ accessibilityLabel: 'Font size' })
+      .findByType(ChevronRightIcon);
+    expect(chevron.props.className).toBe('size-4 text-foreground-tertiary');
   });
 
   test('supports disabled, destructive, description, and custom trailing content', () => {
@@ -501,11 +522,10 @@ describe('Section', () => {
     expect(row.props.accessibilityValue).toEqual({ text: 'English' });
     expect(value.props.className).toContain('text-right text-base text-foreground');
     expect(tree.root.findByProps({ testID: 'language-value-icon' })).toBeDefined();
-    expect(
-      tree.root.findAll(
-        (node) => node.type === View && node.props.testID === 'section-select-chevron',
-      ),
-    ).toHaveLength(1);
+    const chevron = tree.root.find(
+      (node) => node.type === View && node.props.testID === 'section-select-chevron',
+    );
+    expect(chevron.props.className).toBe('size-4 shrink-0 text-foreground-tertiary');
     expect(tree.root.findAllByProps({ testID: 'section-chevron' })).toHaveLength(0);
 
     act(() => row.props.onPress());
@@ -603,7 +623,7 @@ describe('Section', () => {
   test('marks a locked row on its own in place of its chevron', () => {
     const tree = render(
       <Section>
-        <Section.Item label="Import" locked onPress={jest.fn()} />
+        <Section.Item label="Import" locked onPress={jest.fn()} showChevron />
       </Section>,
     );
     const host = (match: (node: ReactTestInstance) => boolean) =>

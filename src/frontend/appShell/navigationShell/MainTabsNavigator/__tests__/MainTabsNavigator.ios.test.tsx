@@ -27,7 +27,12 @@ let mockHasLocalEdgeBack: boolean;
 let mockFocusedTab: NavTabId;
 let mockRouterHistory: { key: string; type: 'route' }[] | undefined;
 let mockReducedMotion = false;
+let mockNativeGlass = false;
 let mockDescriptorRenderFactory: ((key: string) => () => ReactNode) | undefined;
+
+jest.mock('@test/cherry-ui/use-glass-capabilities', () => ({
+  useNativeLiquidGlass: () => mockNativeGlass,
+}));
 
 jest.mock('react-native-worklets', () => ({
   // Clone arrays like Worklets' SerializableArray so tests catch accidental reference checks.
@@ -249,6 +254,7 @@ describe('MainTabsNavigator on iOS', () => {
     mockFocusedTab = 'chat';
     mockRouterHistory = [{ key: 'chat', type: 'route' }];
     mockReducedMotion = false;
+    mockNativeGlass = false;
     mockDescriptorRenderFactory = undefined;
     reduceMotionListener = undefined;
     jest
@@ -563,6 +569,51 @@ describe('MainTabsNavigator on iOS', () => {
     mockFocusedTab = 'chat';
     update();
     expect(renderCalls.chat).toBe(chatCallsAfterBlur + 1);
+  });
+
+  test('keeps glass opaque on the first frame when revisiting chat and drawings', () => {
+    mockNativeGlass = true;
+    mockPinnedTabs = ['drawings'];
+    for (const tab of ['drawings', 'chat', 'drawings'] as const) {
+      mockFocusedTab = tab;
+      update();
+      const focused = screens().find((screen) => screen.props.activityState === 2)!;
+      expect(focused.findByType('AnimatedView' as never).props.style[1].opacity).toBe(1);
+      expect(screens().filter((screen) => screen.props.activityState === 0)).toHaveLength(1);
+    }
+    expect(withTiming).not.toHaveBeenCalled();
+  });
+
+  test('preserves glass on More slides and skips their reduced-motion fade', () => {
+    mockNativeGlass = true;
+    mockFocusedTab = 'more';
+    update();
+    let finishPush: (() => void) | undefined;
+    jest
+      .mocked(scheduleOnRN)
+      .mockImplementationOnce((callback: (...args: unknown[]) => void, ...args: unknown[]) => {
+        finishPush = () => callback(...args);
+      });
+    mockFocusedTab = 'plugins';
+    update();
+    const entering = screens().find((screen) => screen.props.activityState === 2)!;
+    const firstFrame = entering.findByType('AnimatedView' as never).props.style[1];
+    expect(firstFrame.opacity).toBe(1);
+    expect(Math.abs(firstFrame.transform[0].translateX)).toBeGreaterThan(0);
+    expect(withTiming).toHaveBeenCalledWith(
+      0,
+      expect.objectContaining({ duration: 250 }),
+      expect.any(Function),
+    );
+
+    act(() => finishPush?.());
+    act(() => reduceMotionListener?.(true));
+    jest.mocked(withTiming).mockClear();
+    mockFocusedTab = 'more';
+    update();
+    expect(withTiming).not.toHaveBeenCalled();
+    expect(screens()[0].props.activityState).toBe(2);
+    expect(screens()[0].findByType('AnimatedView' as never).props.style[1].opacity).toBe(1);
   });
 
   test('runs peer fade on dock switches, horizontal slides on More <-> unpinned, skips replay after edge-back, and snaps fade under Reduce Motion', () => {

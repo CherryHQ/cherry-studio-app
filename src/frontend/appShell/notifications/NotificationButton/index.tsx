@@ -50,7 +50,7 @@ export const NotificationButton = memo(function NotificationButton({
           testID="wide-rail-notifications"
         />
       ) : (
-        <Surface interactive shape="circle">
+        <Surface interactive shape="circle" tone="chrome">
           <Drawer.Button
             accessibilityLabel={label}
             accessibilityRole="button"

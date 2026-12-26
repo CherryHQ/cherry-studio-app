@@ -50,7 +50,6 @@ export function ProviderVertexAuthSection({
           label={t('settings.provider.vertex.importJson')}
           onPress={() => setEdit({ field: 'json', text: '', touched: false })}
           testID="provider-vertex-import"
-          showChevron
         />
         {(['project', 'location'] as const).map((field) => (
           // Free-text values open an editor, so the row navigates rather than selects.

@@ -233,7 +233,7 @@ describe('SettingsScreen', () => {
     expect(mockPush).toHaveBeenLastCalledWith('/settings/profile');
   });
 
-  it('navigates the merged subscription row to details when signed in and subscribed', () => {
+  it('keeps the signed-in overview free of chevrons and opens the subscription details', () => {
     mockAccount = { isEnterprise: false, isSignedIn: true };
     mockSummary = {
       ...mockSummary,
@@ -246,6 +246,7 @@ describe('SettingsScreen', () => {
       renderer = create(<SettingsScreen />);
     });
 
+    expect(renderer!.root.findAllByProps({ showChevron: true })).toHaveLength(0);
     const subRow = renderer!.root.findByProps({ testID: 'settings-cloud-subscription' });
     expect(subRow.props.trailing.props.children).toBe('Cherry Plus · cloud.remainingPercent');
 

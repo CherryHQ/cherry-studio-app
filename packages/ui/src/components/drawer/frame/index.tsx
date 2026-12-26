@@ -1,5 +1,5 @@
 import { Fragment, type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -98,21 +98,23 @@ export function DrawerBody({
   const insets = useSafeAreaInsets();
   const { headerInset } = useHeader(headerHeight);
   const { bottomPadding: dockBottomPadding } = useDockMetrics();
-  // Keep the photo behind the floating controls, but clip moving titles before they reach them.
+  // Only the backdrop extends under the dock. Clip moving titles before they enter the buttons.
   const dockInset = dockHeight === undefined ? 0 : dockBottomPadding + dockHeight;
   const topInset = photo ? drawerMetrics.headerGapY : headerInset;
+  // A photo has no solid fade. Keep the gap outside the viewport even while the list scrolls.
+  const photoGap = photo && dockInset > 0 ? drawerMetrics.headerGapY : 0;
   const bottomGap = dockHeight === undefined ? insets.bottom + 12 : drawerMetrics.headerGapY;
   const scrollStyle = useMemo(
-    () => (photo ? { marginTop: headerInset - topInset, marginBottom: dockInset } : undefined),
-    [dockInset, headerInset, photo, topInset],
+    () => ({ marginTop: headerInset - topInset, marginBottom: dockInset + photoGap }),
+    [dockInset, headerInset, photoGap, topInset],
   );
   const contentContainerStyle = useMemo(
     () => ({
-      paddingBottom: photo ? bottomGap : dockInset + bottomGap,
+      paddingBottom: bottomGap - photoGap,
       paddingLeft: insets.left,
       paddingTop: topInset,
     }),
-    [bottomGap, dockInset, insets.left, photo, topInset],
+    [bottomGap, insets.left, photoGap, topInset],
   );
   return (
     <ProgressiveBlur.Target className="bg-background dark:bg-sidebar">
@@ -135,13 +137,14 @@ export function DrawerBody({
           ))
         }
       </ScrollInteractionBoundary>
+      {!photo && dockInset > 0 ? (
+        <EdgeGuard.Sidebar edge="bottom" bottomInset={dockInset} fadeHeight={bottomGap * 2} />
+      ) : null}
     </ProgressiveBlur.Target>
   );
 }
 
 export function DrawerFooter({
-  dockHeight,
-  overPhoto,
   onDockHeightChange,
   isSelecting,
   progress,
@@ -150,8 +153,6 @@ export function DrawerFooter({
   children,
   selection,
 }: {
-  dockHeight: number;
-  overPhoto?: boolean;
   onDockHeightChange: (height: number) => void;
   isSelecting: boolean;
   progress: SharedValue<number>;
@@ -170,8 +171,6 @@ export function DrawerFooter({
     const timer = setTimeout(() => setSelectionMounted(false), duration.selectionExit);
     return () => clearTimeout(timer);
   }, [isSelecting, selectionMounted]);
-  const fadeHeight = drawerMetrics.headerGapY * 2;
-  const backgroundHeight = bottomPadding + dockHeight + fadeHeight;
   const normalStyle = useAnimatedStyle(() => ({
     opacity: 1 - progress.get(),
     transform: [{ translateY: -8 * progress.get() }],
@@ -182,23 +181,6 @@ export function DrawerFooter({
   }));
   return (
     <View className="absolute right-0 bottom-0 left-0 z-2" pointerEvents="box-none">
-      {overPhoto ? (
-        <View
-          className="absolute inset-x-0 bottom-0"
-          pointerEvents="none"
-          style={{ height: backgroundHeight }}
-        >
-          <ProgressiveBlur edge="bottom" surface="sidebar" tintStrength="subtle" />
-          <ProgressiveBlur.EdgeContainer
-            edge="bottom"
-            effectStyle="soft"
-            style={StyleSheet.absoluteFill}
-            testID="sidebar-footer-edge-container"
-          />
-        </View>
-      ) : (
-        <EdgeGuard.Sidebar edge="bottom" height={backgroundHeight} fadeHeight={fadeHeight} />
-      )}
       <GestureTouchBarrier>
         <View
           style={{

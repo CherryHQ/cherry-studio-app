@@ -6,7 +6,6 @@ import { ContentStack } from '../../../layout/content-stack';
 import { layoutWidths } from '../../../layout/content-width';
 import { PageContainer } from '../../../layout/page-container';
 import { useLayoutWidth } from '../../../layout/use-layout-width';
-import { useThemeColor } from '../../../utils/use-theme-color';
 import { ContentState } from '../../content-state';
 import { Spinner } from '../../loading/spinner';
 import { ScrollShadow } from '../../scroll-shadow';
@@ -64,7 +63,6 @@ export function GalleryGrid<T>({
     width > galleryWidth ? Math.max(pageEdge, Math.floor((width - galleryWidth) / 2)) : pageEdge;
   const contentWidth = Math.max(0, galleryWidth - pageEdge * 2);
   const columnWidth = Math.max(1, (contentWidth - columnGap * (columns - 1)) / columns);
-  const backgroundColor = useThemeColor('background');
 
   const latest = items[0];
   const rest = useMemo(() => items.slice(1), [items]);
@@ -106,7 +104,6 @@ export function GalleryGrid<T>({
       {/* Keep gallery content beneath the floating composer. */}
       <ScrollShadow
         className="flex-1"
-        color={backgroundColor}
         isEnabled={!selection}
         size={bottomInset}
         visibility={selection ? 'none' : 'bottom'}

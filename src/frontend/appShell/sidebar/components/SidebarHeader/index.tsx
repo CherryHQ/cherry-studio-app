@@ -41,7 +41,7 @@ export const SidebarHeader = memo(function SidebarHeader({ overPhoto }: { overPh
       {!wide && <NotificationButton beforeOpen={prepareAccountNavigation} disabled={disabled} />}
       {openSearch ? (
         <ContentStack size="fixed">
-          <Surface interactive shape="circle">
+          <Surface interactive shape="circle" tone="chrome">
             <Drawer.Button
               accessibilityLabel={t('session.search.placeholder')}
               accessibilityRole="button"
@@ -58,7 +58,7 @@ export const SidebarHeader = memo(function SidebarHeader({ overPhoto }: { overPh
       ) : null}
       {showCloseButton ? (
         <ContentStack size="fixed">
-          <Surface interactive shape="circle">
+          <Surface interactive shape="circle" tone="chrome">
             <Drawer.Button
               accessibilityLabel={t('navigation.closeSidebar')}
               accessibilityRole="button"

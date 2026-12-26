@@ -227,7 +227,6 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
             disabled={busy}
             label={formatHost(summary.url)}
             onPress={() => setIsEditing(true)}
-            showChevron
             testID="cloud-backup-edit-webdav"
             trailing={<Typography.Span tone="muted">{t('common.edit')}</Typography.Span>}
           />

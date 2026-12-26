@@ -127,7 +127,7 @@ function SectionItem({
   const inLockedGroup = useIsInLockedGroup();
   const surface: SectionSurface = inLockedGroup ? 'card' : sectionSurface;
   const showsLockMark = isLocked && !marksItself && !inLockedGroup;
-  const shouldShowChevron = !isLocked && (showChevron ?? (Boolean(onPress) && trailing == null));
+  const shouldShowChevron = showChevron && Boolean(onPress) && !isLocked;
   const resolvedAccessibilityLabel =
     accessibilityLabel ?? (typeof label === 'string' ? label : undefined);
   const resolvedAccessibilityState = {
@@ -165,7 +165,7 @@ function SectionItem({
         ) : null}
         {shouldShowChevron ? (
           <View className="shrink-0" testID="section-chevron">
-            <ChevronRightIcon className="size-5 text-muted-foreground" />
+            <ChevronRightIcon className="size-4 text-foreground-tertiary" />
           </View>
         ) : null}
         {showsLockMark ? (
@@ -293,7 +293,6 @@ function SectionRadioItem({ onPressedChange, selected, ...props }: InternalSecti
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
       onPressedChange={onPressedChange}
-      showChevron={false}
       trailing={selected ? <CheckIcon className="size-5 text-foreground" /> : undefined}
     />
   );
@@ -317,7 +316,6 @@ function SectionSelectItem({
       }
       locked={isLocked}
       onPressedChange={onPressedChange}
-      showChevron={false}
       trailing={
         <View className="min-w-0 flex-row items-center justify-end gap-1">
           {valueLeading ? (
@@ -326,7 +324,7 @@ function SectionSelectItem({
           {renderTextSlot(value, 'min-w-0 shrink text-right text-base text-foreground', 1)}
           {isLocked ? null : (
             <ChevronDownIcon
-              className="size-5 shrink-0 text-muted-foreground"
+              className="size-4 shrink-0 text-foreground-tertiary"
               testID="section-select-chevron"
             />
           )}
@@ -358,7 +356,6 @@ function SectionSwitchItem({
         onValueChange(!value);
       }}
       onPressedChange={onPressedChange}
-      showChevron={false}
       trailing={<SwitchIndicator disabled={disabled} locked={isLocked} value={value} />}
     />
   );
