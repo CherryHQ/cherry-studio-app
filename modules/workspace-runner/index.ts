@@ -16,11 +16,23 @@ export type WorkspaceInstallation = {
   checks: string[][];
 };
 
+export type WorkspaceOperation = {
+  project: string;
+} & (
+  | { kind: 'run'; argv: string[]; files: { name: string; text: string }[] }
+  | { kind: 'install'; manager: 'pip' | 'npm'; packages: string[]; registry: string }
+);
+
 export interface NativeWorkspaceRunner {
   /** Local build and channel metadata only. No engine load, network or storage mutation. */
   configuration(): unknown;
   prepare(id: string, installation: WorkspaceInstallation): Promise<void>;
   probe(id: string, installation: WorkspaceInstallation): Promise<readonly number[]>;
+  execute(
+    id: string,
+    installation: WorkspaceInstallation,
+    operation: WorkspaceOperation,
+  ): Promise<{ exitCode: number | null; stdout: string; stderr: string }>;
   /** Must interrupt both pending and running work independently of the engine thread. */
   cancel(id: string): void;
 }
@@ -31,6 +43,7 @@ export function getWorkspaceRunner(): NativeWorkspaceRunner | null {
     typeof native.configuration === 'function' &&
     typeof native.prepare === 'function' &&
     typeof native.probe === 'function' &&
+    typeof native.execute === 'function' &&
     typeof native.cancel === 'function'
     ? native
     : null;
