@@ -34,6 +34,12 @@ restore flat `create*`, provider, runtime-task, or polyfill files beside `index.
 
 ## Startup Sequence
 
+Before importing Expo Router, `index.ts` selects the installation's active profile and clears
+caches owned by a different profile. If selection fails, only the startup failure root is
+registered. It uses the device language and offers a manual reload. It cannot open a database,
+sign out, upload a diagnostic bundle, or assume the local profile. Reloading repeats selection
+and any unfinished cleanup before the router and profile-owned stores can load.
+
 1. `src/app/_layout.tsx` imports each required `preboot` module for side effects.
 2. `AppBootstrapProvider` creates one stable `AppBootstrapRuntime`, which constructs an
    `ApplicationHost` and assembles stable workflow, data, and preference ports. Services that

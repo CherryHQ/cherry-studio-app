@@ -45,7 +45,7 @@ implement its own crash recorder or upload protocol.
 - Android combines consent with Sentry's connection-status provider at the transport gate. Requests
   already handed to the network can finish; already transmitted data cannot be withdrawn.
 
-Sentry React Native 8.33.0 uses Cocoa 9.32.0 and Android 8.62.0. Cocoa ships only as a prebuilt
+Sentry React Native 8.41.0 uses Cocoa 9.38.0 and Android 8.69.1. Cocoa ships only as a prebuilt
 xcframework that RNSentry downloads; the podspec reads RNSentry's Cocoa version and reuses that
 xcframework's search paths, so iOS follows Sentry upgrades automatically. The Gradle dependency pins
 the Android version. Recheck the native APIs and update the Android pin when upgrading Sentry.
@@ -60,6 +60,11 @@ without its free-form emergency reason), which also becomes `ota.*` tags as in t
 release/environment, and debug images stay as the SDK produced them. Fatal exceptions emitted by
 React Native's native bridge remain as a fallback when JS delivery is missing. iOS exception names
 that embed the JS message are replaced with `ReactNativeFatal`.
+
+For a consented Android ANR recovered by Sentry on a worker, the filter looks up this package's
+exit record with the exact event timestamp. System descriptions can contain private intent data.
+Only a recognized timeout category becomes `error.kind`. Missing, ambiguous or unrecognized
+records leave the event unchanged. No system description is logged, attached, or sent.
 
 The shared policy permits at most 20 breadcrumbs containing fixed startup-stage codes and timestamps.
 The native owner records `startup.native`; RN scope synchronization forwards the JS entries. Native

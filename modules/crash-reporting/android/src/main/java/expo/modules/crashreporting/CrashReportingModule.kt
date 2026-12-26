@@ -213,7 +213,7 @@ internal object CrashReportingState {
       options.setBeforeSend { event, _ ->
         // Android can recover ANRs from OS history even when Sentry was not running at the time.
         if (active && granted && event.timestamp.time >= captureStartedAt) {
-          sanitizeCrashEvent(event)
+          sanitizeCrashEvent(event, context)
         } else null
       }
     }

@@ -7,6 +7,7 @@ const androidDirectory = join(__dirname, '../android/src/main');
 const kotlinDirectory = join(androidDirectory, 'java/expo/modules/crashreporting');
 const android = readFileSync(join(kotlinDirectory, 'CrashReportingModule.kt'), 'utf8');
 const androidLaunch = readFileSync(join(kotlinDirectory, 'CrashReportingPackage.kt'), 'utf8');
+const androidEvent = readFileSync(join(kotlinDirectory, 'crashEvent.kt'), 'utf8');
 const ios = readFileSync(join(__dirname, '../ios/CrashReportingModule.swift'), 'utf8');
 
 // The app-owned native gate cannot be enabled by JS in a non-production binary.
@@ -15,6 +16,32 @@ describe('production binary reporting gates', () => {
     expect(ios).toContain('canCapture = isCrashReportingAllowed && isProduction && !dsn.isEmpty');
     expect(android).toContain('applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0');
     expect(android).toContain(`metadata?.getBoolean("${services.sentry.nativeFlag}") == true`);
+  });
+
+  test('only classifies consented Android ANRs and keeps exit descriptions out of the event', () => {
+    expect(android).toMatch(
+      /if \(active && granted && event\.timestamp\.time >= captureStartedAt\) \{\s*sanitizeCrashEvent\(event, context\)/,
+    );
+    const lookup = androidEvent
+      .split('private fun anrKind(')[1]
+      ?.split('internal fun sanitizeCrashEvent')[0];
+    expect(lookup).toContain('Looper.myLooper() == Looper.getMainLooper()');
+    expect(lookup).toContain('getHistoricalProcessExitReasons(context.packageName, 0, 0)');
+    expect(lookup).toContain(
+      'singleOrNull { it.timestamp == timestamp && it.reason == ApplicationExitInfo.REASON_ANR }',
+    );
+    expect(lookup).not.toMatch(/\b(?:Log|Sentry|event)\./);
+    const branches = lookup
+      ?.split('return when {')[1]
+      ?.trim()
+      .split('\n')
+      .filter((line) => line.includes('->'));
+    expect(branches).toContainEqual(expect.stringContaining('else -> null'));
+    for (const line of branches ?? []) expect(line).toMatch(/-> (?:"anr_[a-z_]+"|null)$/);
+    expect(androidEvent).toContain('it.type == "ApplicationNotResponding"');
+    expect(androidEvent).toContain(
+      'anrKind(context, event.timestamp.time)?.let { event.setTag("error.kind", it) }',
+    );
   });
 });
 

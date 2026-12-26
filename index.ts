@@ -18,9 +18,22 @@ recordJavaScriptEntry();
 if (process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === 'true') {
   require('./.rnstorybook');
 } else {
+  startApp();
+}
+
+function startApp() {
   // Install reporting before Expo Router evaluates route modules and the root layout.
-  require('./src/frontend/appShell/observability/startup');
+  const { recordSentryBreadcrumb } = require('./src/frontend/appShell/observability/startup');
   // Profile-owned stores open while route modules load, so the profile is chosen first.
-  require('./src/bootstrap/profile/installationProfiles').selectActiveProfile();
+  const { selectActiveProfile } = require('./src/bootstrap/profile/installationProfiles');
+  try {
+    selectActiveProfile();
+  } catch (error) {
+    recordSentryBreadcrumb('startup.failed');
+    require('./src/bootstrap/profile/registerProfileFailure').registerProfileFailure(error);
+    return;
+  }
+
+  recordSentryBreadcrumb('startup.router');
   require('expo-router/entry');
 }

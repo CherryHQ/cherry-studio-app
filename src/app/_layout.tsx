@@ -38,17 +38,23 @@ import { HapticsPreferenceObserver } from '@/frontend/appShell/haptics';
 import { RouteHeaderProvider } from '@/frontend/appShell/header';
 import { NavigationThemeProvider, useFirstUseAdmission } from '@/frontend/appShell/navigation';
 import { AppStatusBar, BackgroundKeyboardDismissBridge } from '@/frontend/appShell/navigationShell';
-import { configureReporting, wrapReportingRoot } from '@/frontend/appShell/observability';
+import {
+  configureReporting,
+  recordSentryBreadcrumb,
+  wrapReportingRoot,
+} from '@/frontend/appShell/observability';
 import { PrivacyConsentGate, usePrivacyConsentPending } from '@/frontend/appShell/privacy';
 import { AppErrorBoundary } from '@/frontend/appShell/recovery';
 import { MarkdownClipboardFeedback } from '@/frontend/appShell/sharing';
 import {
-  StartupChatInputMeasurement,
   StartupCoordinator,
-  StartupRouteReadyReporter,
   useAfterStartupIdle,
   useStartupCoverVisible,
 } from '@/frontend/appShell/startup';
+import {
+  StartupChatInputMeasurement,
+  StartupRouteReadyReporter,
+} from '@/frontend/appShell/startup/router';
 import { SystemEntryBridge } from '@/frontend/appShell/systemEntry';
 import { UuRemoteCallbackBridge } from '@/frontend/appShell/uuRemote';
 import { MermaidRendererHost } from '@/frontend/components/MermaidDiagram/host';
@@ -62,6 +68,7 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 // The router integration has to be live before the first screen mounts, so this
 // runs at module scope alongside the splash screen hold rather than in an effect.
+recordSentryBreadcrumb('startup.layout');
 configureReporting('layout');
 
 function resolveRenderFailureDiagnostics() {
