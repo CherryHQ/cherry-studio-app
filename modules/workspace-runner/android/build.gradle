@@ -1,0 +1,18 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'expo.modules.workspacerunner'
+version = '1.0.0'
+android {
+  namespace 'expo.modules.workspacerunner'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+}
+
+dependencies {
+  implementation 'com.caoccao.javet:javet-v8-android:6.0.5'
+}
