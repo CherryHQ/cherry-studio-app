@@ -346,6 +346,7 @@ test('a failed publication leaves no ready receipt and can retry without refetch
 
 function createWorkflow() {
   const fixture = setup();
+  const releaseWorkspace = jest.fn();
   const gate = new StorageMutationGate();
   jest.mocked(getRuntimeDevice).mockReturnValue({
     bundle,
@@ -353,6 +354,7 @@ function createWorkflow() {
     directory,
     engine: {
       target,
+      releaseWorkspace,
       execute: fixture.execute,
       prepare: fixture.prepare,
       probe: fixture.probe,
@@ -363,7 +365,7 @@ function createWorkflow() {
     getRegion: fixture.getRegion,
     assertWritable: () => gate.assertWritable(),
   });
-  return { ...fixture, workflow, gate };
+  return { ...fixture, workflow, gate, releaseWorkspace };
 }
 
 test('the workflow exposes only catalog metadata and permits local reads during backup', async () => {
@@ -404,7 +406,7 @@ test('the public workflow hides native paths and keeps actionable compatibility 
 });
 
 test('teardown cancels an active installation and drains work before releasing the host', async () => {
-  const { workflow, prepare, probe } = createWorkflow();
+  const { workflow, prepare, probe, releaseWorkspace } = createWorkflow();
   const started = Promise.withResolvers<AbortSignal>();
   const stopped = Promise.withResolvers<void>();
   prepare.mockImplementationOnce(async (_, nativeSignal) => {
@@ -417,9 +419,11 @@ test('teardown cancels an active installation and drains work before releasing t
   const disposing = workflow.dispose();
   expect(nativeSignal.aborted).toBe(true);
   expect(workflow.busy()).toBe(true);
+  expect(releaseWorkspace).not.toHaveBeenCalled();
   stopped.resolve();
   await disposing;
   await rejected;
+  expect(releaseWorkspace).toHaveBeenCalledTimes(1);
   expect(workflow.busy()).toBe(false);
   expect(probe).not.toHaveBeenCalled();
 });
