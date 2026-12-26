@@ -491,3 +491,44 @@ test('verify_workbook accepts legal U+FFFD replacement characters alongside SUM 
   expect(verified.status).toBe('passed');
   expect(verified.verified_formulas[0]?.matched).toBe(true);
 });
+
+test('verify_workbook validates workbooks with embedded images via xmlOnly package reuse', async () => {
+  const image = new Uint8Array(
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aBE8AAAAASUVORK5CYII=',
+      'base64',
+    ),
+  );
+  const parsed = officeInputSchemas.xlsx.parse({
+    filename: 'chart.xlsx',
+    spec: {
+      version: 1,
+      sheets: [
+        {
+          name: 'Summary',
+          rows: [
+            ['Item', 'Amount'],
+            ['A', 10],
+            ['Total', { op: 'sum', range: 'B2:B2' }],
+          ],
+          images: [{ file_entry_id: ID, cell: 'D2', width_px: 100, height_px: 100 }],
+        },
+      ],
+    },
+  });
+  const { spec, formulas, sheets } = resolveWorkbookFormulas(parsed.spec);
+  const { output } = await runOfficeJob(
+    createOfficeCode(
+      { format: 'xlsx', ...parsed },
+      { [ID]: { index: 0, mediaType: 'image/png' } },
+      spec,
+    ),
+    [image],
+  );
+  const verified = runOfficeJobSync(
+    createOfficeTransformCode({ operation: 'verify_workbook', format: 'xlsx', sheets, formulas }),
+    [output!],
+  ).value as { status: string; package: { errors: number; warnings: number } };
+  expect(verified.status).toBe('passed');
+  expect(verified.package).toEqual({ errors: 0, warnings: 0 });
+});

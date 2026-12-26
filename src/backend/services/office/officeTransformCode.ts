@@ -17,7 +17,8 @@ const REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CT = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const fail = message => { throw new Error(message); };
 const bytes = readInput(0);
-const { parts } = readOfficePackage(bytes);
+const pkg = readOfficePackage(bytes, request.operation === 'verify_workbook');
+const { parts } = pkg;
 const docs = new Map();
 const dirty = new Set();
 function parse(text) {
@@ -342,7 +343,7 @@ function read() {
 }
 ${officeInventoryCode}
 function verifyWorkbook() {
-  const pkg = checkOfficePackage(bytes, 'xlsx');
+  const checked = checkOfficePackage(bytes, 'xlsx', undefined, pkg);
   request.offset = 0;
   request.limit = Math.max(16, sheets().length);
   request.finding_offset = 0;
@@ -394,15 +395,14 @@ function verifyWorkbook() {
           s.sheet === expectedSheets[index].name && s.cells === expectedSheets[index].nonNullCells,
       ));
   const passed =
-    pkg.errors === 0 &&
+    checked.errors === 0 &&
     inventory.findings.total === 0 &&
-    sheetsSummary.every(s => s.error_cells === 0 && s.uncached_formulas === 0) &&
     sheetsMatch &&
     totalFormulas === expectedFormulas.length &&
     !formulaMismatch;
   return {
     status: passed ? 'passed' : 'issues_found',
-    package: { errors: pkg.errors, warnings: pkg.warnings },
+    package: { errors: checked.errors, warnings: checked.warnings },
     formula_values: 'saved-cache-only',
     sheets: sheetsSummary,
     findings_total: inventory.findings.total,

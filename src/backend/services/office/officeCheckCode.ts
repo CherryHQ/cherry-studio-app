@@ -131,8 +131,8 @@ function scanOfficeXml(data, handlers = {}) {
   }
   new xml.DOMParser({ domHandler: Handler, locator: false }).parseFromString(text, 'application/xml');
 }
-function collectOfficeFindings(bytes, format) {
-  const { names, parts } = readOfficePackage(bytes, true);
+function collectOfficeFindings(bytes, format, pkg) {
+  const { names, parts } = pkg ?? readOfficePackage(bytes, true);
   const findings = [];
   const occurrences = new Map();
   const add = (rule, part, location, message, severity = 'error') => {
@@ -294,10 +294,10 @@ function collectOfficeFindings(bytes, format) {
     add('missing-comment', ref.part, ref.id || '', 'A comment anchor has no comment definition.');
   return findings;
 }
-function checkOfficePackage(bytes, format, original) {
+function checkOfficePackage(bytes, format, original, pkg) {
   const before = original ? collectOfficeFindings(original, format) : [];
   const beforeKeys = new Set(before.map(item => item.key));
-  const all = collectOfficeFindings(bytes, format);
+  const all = collectOfficeFindings(bytes, format, pkg);
   const findings = original ? all.filter(item => !beforeKeys.has(item.key)) : all;
   return {
     findings,

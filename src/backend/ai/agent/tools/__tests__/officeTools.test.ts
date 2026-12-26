@@ -507,4 +507,15 @@ describe('Office tools', () => {
     settleSecondJob?.();
     expect(files.discard).toHaveBeenCalledWith('file:///cache/1.xlsx');
   });
+
+  test('keeps create_workbook verification receipt guidance scoped only to create_workbook', () => {
+    const { tools } = setup();
+    for (const candidate of tools) {
+      if (candidate.providerName === 'create_workbook') {
+        expect(candidate.description).toContain('verification.status is "passed"');
+      } else {
+        expect(candidate.description).not.toContain('verification.status');
+      }
+    }
+  });
 });

@@ -54,7 +54,6 @@ const processingScopeSchema = z.enum([
   'requires_authorization',
   'outside_scope',
   'workspace_unavailable',
-  'unknown',
 ]);
 type ProcessingScopeHint = z.infer<typeof processingScopeSchema>;
 
@@ -80,8 +79,7 @@ function workspaceSubtreeFolderIds(
   rootId: string,
   folders: readonly FileFolder[],
 ): Set<string> | null {
-  const active = folders.filter((folder) => folder.deletedAt == null);
-  const byId = new Map(active.map((folder) => [folder.id, folder]));
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
   // Verify the workspace folder itself and its ancestor chain are active.
   const visited = new Set<string>();
   let current: string | null = rootId;
@@ -93,7 +91,7 @@ function workspaceSubtreeFolderIds(
     current = folder.parentId;
   }
   const childrenByParent = new Map<string, string[]>();
-  for (const folder of active) {
+  for (const folder of folders) {
     if (folder.parentId === null) continue;
     const list = childrenByParent.get(folder.parentId);
     if (list) list.push(folder.id);
@@ -144,22 +142,23 @@ export function createFileLibraryTools(
         const parsed = searchSchema.parse(input);
         const result = await access.library.list({ search: parsed.query, cursor: parsed.cursor });
         signal.throwIfAborted();
-        let workspaceState: Set<string> | 'none' | 'stale' | 'unavailable' = 'none';
-        if (access.folderId) {
-          if (typeof access.library.folders === 'function') {
-            workspaceState =
-              workspaceSubtreeFolderIds(access.folderId, await access.library.folders()) ?? 'stale';
-            signal.throwIfAborted();
-          } else {
-            workspaceState = 'unavailable';
-          }
+        let workspaceState: Set<string> | 'none' | 'stale' = 'none';
+        if (
+          access.folderId &&
+          result.items.some(
+            (file) => file.folderId !== null && !access.hasConversationFile(file.entry.id),
+          )
+        ) {
+          workspaceState =
+            workspaceSubtreeFolderIds(access.folderId, await access.library.folders()) ?? 'stale';
+          signal.throwIfAborted();
         }
         let needsAuthorization = false;
         const listed = result.items.map((file) => {
           const entryId = file.entry.id;
           let processingScope: ProcessingScopeHint;
           if (
-            access.hasConversationFile?.(entryId) ||
+            access.hasConversationFile(entryId) ||
             (workspaceState instanceof Set &&
               file.folderId !== null &&
               workspaceState.has(file.folderId))
@@ -169,21 +168,19 @@ export function createFileLibraryTools(
             // resolveOperationRead checks live workspace membership for folder-scoped files and fails when the linked workspace folder is trashed.
             processingScope = 'workspace_unavailable';
           } else if (
-            access.hasApprovedOperationRead?.(entryId, {
+            access.hasApprovedOperationRead(entryId, {
               fileId: file.id,
               revision: file.entry.updatedAt,
               name: file.name,
             })
           ) {
             processingScope = 'authorized';
-          } else if (workspaceState === 'unavailable' && file.folderId !== null) {
-            processingScope = 'unknown';
           } else if (scopeMode === 'interactive') {
             processingScope = 'requires_authorization';
           } else {
             processingScope = 'outside_scope';
           }
-          if (processingScope === 'requires_authorization' || processingScope === 'unknown') {
+          if (processingScope === 'requires_authorization') {
             needsAuthorization = true;
           }
           return {

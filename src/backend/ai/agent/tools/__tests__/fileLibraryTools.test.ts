@@ -793,5 +793,12 @@ describe('library_authorize_file', () => {
         { name: 'root.png', processingScope: 'requires_authorization' },
       ],
     });
+
+    // Root-only or empty result pages skip querying folders().
+    library.folders.mockClear();
+    library.list.mockResolvedValueOnce({ items: [rootItem], nextCursor: null });
+    const rootOnly = await execute(searchTool, { query: 'root' });
+    expect(rootOnly.addTools).toEqual(['library_authorize_file']);
+    expect(library.folders).not.toHaveBeenCalled();
   });
 });

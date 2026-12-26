@@ -5,7 +5,7 @@ https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559c
 
 | Task | Approach |
 |---|---|
-| **Simple table or basic same-sheet SUM total** | Use `create_workbook` with scalar cells and explicit `{ op: "sum", range: "B2:B5" }` cells (plain `"=..."` strings stay literal text). When `verification.status` is `"passed"`, deliver directly without extra `inspect_office_file` or `read_office_content` calls. |
+| **Simple table or basic same-sheet SUM total** | Use `create_workbook` with scalar cells and explicit `{ op: "sum", range: "B2:B5" }` cells (plain `"=..."` strings stay literal text). |
 | **Create** or **edit** with complex formulas/charts/rich formatting | Use `run_office_script` with a .xlsx filename and the supplied `XLSX` for formulas. Use targeted sheet and style XML edits for unsupported formatting. |
 | **Bulk data** in or out | Read `XLSX.read(inputs[id].bytes, { type: 'array' })` once, then compute locally. Preserve keys, including leading zeroes, and keep imported text literal. |
 | **Quick look** at a sheet | `inspect_office_file` for sheet names, dimensions, errors and missing caches. |
@@ -16,7 +16,7 @@ https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559c
 ## Requirements for every output
 
 - **Professional font** (Arial, Times New Roman) throughout, unless the user says otherwise.
-- **Zero formula errors.** When `create_workbook` returns `verification.status === "passed"`, package health, sheet names/cell counts and saved `SUM` formulas are already verified on the final file (still check business numbers and assumptions against the brief). For `run_office_script`, edits, missing receipts or `issues_found`, check the saved file with `inspect_office_file` using `kind: "structure"` and `kind: "check"`. Inspect every error and missing cache. If an error predates the change, establish this on the same cell in the untouched original.
+- **Zero formula errors.** Check every formula error and missing cache before delivery (see verification rules below). If an error predates an edit, establish this on the same cell in the untouched original.
 - **Use formulas, never hardcoded results.** For a SheetJS cell write `sheet.B10 = { t: 'n', f: 'SUM(B2:B9)', v: total }`. Compute the saved value independently from the inputs. The formula remains editable and must update when inputs change.
 - **Follow the user's spec literally.** Exact tab names, exact column headers, and the formula they spelled out. A redesign that computes something else fails, however elegant.
 - **Document every assumption and hardcoded number** where the reader will see it — a cell comment, or an adjacent cell at a table's end. Cite a real source when one exists (`Source: Company 10-K, FY2024, Page 45, Revenue Note, [SEC EDGAR URL]`); when the number came from the user, say so plainly.

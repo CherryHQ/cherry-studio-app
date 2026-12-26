@@ -89,7 +89,6 @@ function normalizeDecimal(coeff: bigint, exp: number): ExactDecimal {
 }
 
 function parseExactDecimal(value: number): ExactDecimal | null {
-  if (!Number.isFinite(value)) return null;
   if (value === 0) return { coeff: 0n, exp: 0 };
   const match = DECIMAL_NUMBER_PATTERN.exec(String(value));
   if (!match) return null;
@@ -97,17 +96,7 @@ function parseExactDecimal(value: number): ExactDecimal | null {
   const intPart = match[2]!;
   const fracPart = match[3] ?? '';
   const expPart = match[4] ? Number(match[4]) : 0;
-  if (!Number.isSafeInteger(expPart)) return null;
   return normalizeDecimal(BigInt(`${sign}${intPart}${fracPart}`), expPart - fracPart.length);
-}
-
-function formatExactDecimal(decimal: ExactDecimal): string {
-  if (decimal.coeff === 0n) return '0';
-  const negative = decimal.coeff < 0n;
-  const abs = (negative ? -decimal.coeff : decimal.coeff).toString();
-  const sign = negative ? '-' : '';
-  if (decimal.exp === 0) return `${sign}${abs}`;
-  return `${sign}${abs}e${decimal.exp > 0 ? '+' : ''}${decimal.exp}`;
 }
 
 function sumExactNumbers(values: readonly number[], range: string): number {
@@ -148,7 +137,7 @@ function sumExactNumbers(values: readonly number[], range: string): number {
   const normalized = normalizeDecimal(totalCoeff, minExp);
   if (normalized.coeff === 0n) return 0;
 
-  const numeric = Number(formatExactDecimal(normalized));
+  const numeric = Number(`${normalized.coeff}e${normalized.exp}`);
   if (!Number.isFinite(numeric)) {
     throw new OfficeGenerationError(
       `SUM range "${range}" exceeds exact numeric bounds in create_workbook; use run_office_script instead.`,
@@ -165,7 +154,7 @@ function sumExactNumbers(values: readonly number[], range: string): number {
       `SUM range "${range}" exceeds exact numeric precision in create_workbook; use run_office_script instead.`,
     );
   }
-  return Object.is(numeric, -0) ? 0 : numeric;
+  return numeric;
 }
 
 /**
@@ -213,8 +202,7 @@ export function resolveWorkbookFormulas(spec: WorkbookSpec): {
           );
         }
 
-        const rangeKey = `${start.col}:${start.row}:${end.col}:${end.row}`;
-        let expectedValue = rangeCache.get(rangeKey);
+        let expectedValue = rangeCache.get(cell.range);
         if (expectedValue === undefined) {
           const rangeSize = (end.row - start.row + 1) * (end.col - start.col + 1);
           totalCellVisits += rangeSize;
@@ -245,7 +233,7 @@ export function resolveWorkbookFormulas(spec: WorkbookSpec): {
           }
 
           expectedValue = sumExactNumbers(values, cell.range);
-          rangeCache.set(rangeKey, expectedValue);
+          rangeCache.set(cell.range, expectedValue);
         }
 
         const formula = `SUM(${formatCoordinate(start.col, start.row)}:${formatCoordinate(end.col, end.row)})`;
