@@ -60,6 +60,8 @@ function Catalog<T, S extends SectionBase<T>>(
     | 'extraData'
     | 'keyExtractor'
     | 'ListEmptyComponent'
+    | 'onRefresh'
+    | 'refreshing'
     | 'ListFooterComponent'
     | 'testID'
   >,

@@ -177,6 +177,7 @@ export type Interpolations = {
   'miniApps.runner.fixErrorPrompt': 'appId' | 'error' | 'name';
   'modelPicker.multiSelect.title': 'max' | 'selected';
   'navigation.deviceSwitcher': 'name';
+  'notificationCenter.unreadLabel': 'total';
   'onboarding.model.savedFallback': 'reason';
   'onboarding.step': 'current';
   'painting.board.deleteMessage': 'count';
