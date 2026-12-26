@@ -275,6 +275,7 @@ test.each([
   { activationRequired: false, status: 400, code: 'unsupported_parameter' },
   { activationRequired: false, status: 403, code: 'AMD_ACCESS_DENIED' },
   { activationRequired: false, status: 429, code: 'RATE_LIMITED' },
+  { activationRequired: false, status: 429, code: 'CONCURRENCY_LIMITED' },
   { activationRequired: true, status: undefined, code: 'cloud_activation_required' },
 ])(
   'preserves a terminal AMD $code through the OpenAI stream',
@@ -378,6 +379,18 @@ test.each([
         expect(JSON.stringify(attributes)).not.toContain('private provider text');
       }
       expect(isRetryableAssistantError(result)).toBe(false);
+      if (status === 429) {
+        const reasonCode = code === 'CONCURRENCY_LIMITED' ? 'provider_unavailable' : 'rate_limit';
+        expect(attributes?.['error.category']).toBe(reasonCode);
+        expect(toAgentErrorView(readPiTerminalError(result)!)).toMatchObject({
+          retryable: true,
+          failure: {
+            reasonCode,
+            source: { layer: 'provider', code },
+            context: { statusCode: 429, providerId: CLOUD_PROVIDER_ID },
+          },
+        });
+      }
       if (code === 'AMD_ACCESS_DENIED') {
         const turn = projectPiTurn({
           lane: { sessionId: 'session', slot: 0 },

@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import * as asyncAction from '@/frontend/utils/asyncAction';
-import { ModelPullTimeoutError } from '@/shared/contracts/models';
+import { ModelPullError, ModelPullTimeoutError } from '@/shared/contracts/models';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 
 import { useProviderModelPull, type ProviderModelPullLoadResult } from '../useProviderModelPull';
@@ -109,7 +109,13 @@ describe('useProviderModelPull', () => {
     mockPull.mockRejectedValue(new ModelPullTimeoutError(30_000));
     mount();
 
-    expect(await load()).toBe('timedOut');
+    expect(await load()).toEqual({ reasonCode: 'timeout' });
+    const endpoint = new ModelPullError({
+      reasonCode: 'provider_unavailable',
+      catalogIssue: 'endpoint',
+    });
+    mockPull.mockRejectedValue(endpoint);
+    expect(await load()).toBe(endpoint.failure);
 
     mockPull.mockRejectedValue(new Error('offline'));
 

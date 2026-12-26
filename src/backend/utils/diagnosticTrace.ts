@@ -35,6 +35,8 @@ import {
   RESPONSES_REQUEST_OPTION_ATTRIBUTES,
 } from '@/shared/utils/providerDiagnostics';
 
+import { getErrorChain } from './errorChain';
+
 export type TraceAttributes = Record<string, string | number | boolean | undefined>;
 export type TraceEndStatus = Exclude<TraceSpanStatus, 'running'>;
 
@@ -113,7 +115,6 @@ const REASON_CODE_ERROR_NAMES = new Set([
   'DiagnosticSessionError',
   'KeepAliveInterruptionError',
   'McpAuthorizationError',
-  'ModelPullError',
   'ProviderSetupError',
   'RelayAdmissionError',
   'RemoteFailureError',
@@ -127,7 +128,6 @@ const STRING_FAILURE_ERROR_NAMES = new Set([
 ]);
 
 const MAX_TRACE_ATTRIBUTES = 32;
-const MAX_CAUSE_DEPTH = 3;
 
 const PI_COMPACTION_DECISIONS = [
   'delegate',
@@ -447,6 +447,7 @@ function extractSingleErrorAttributes(error: unknown): TraceAttributes {
   const provider = readProviderErrorDiagnostics(
     responseBody,
     origin === 'provider' ? source.message : undefined,
+    context?.providerError,
   );
   const accountDiagnostic = readProviderAccountErrorDiagnostic(error);
   const directCode =
@@ -530,30 +531,13 @@ function extractSingleErrorAttributes(error: unknown): TraceAttributes {
   };
 }
 
-function nextNestedError(error: unknown): object | undefined {
-  const rec = record(error);
-  if (!rec) return undefined;
-  const cause = record(rec.cause);
-  if (cause) return cause;
-  if (Array.isArray(rec.errors)) {
-    for (const item of rec.errors) {
-      const nested = record(item);
-      if (nested) return nested;
-    }
-  }
-  return undefined;
-}
-
 /** Error messages, causes, stacks, and response bodies can contain user content or credentials. */
 export function traceErrorAttributes(error: unknown): TraceAttributes {
   try {
-    if (!error || typeof error !== 'object') return {};
-    const merged: TraceAttributes = { ...extractSingleErrorAttributes(error) };
-    const seen = new Set<object>([error]);
-    let current = nextNestedError(error);
-    for (let depth = 0; depth < MAX_CAUSE_DEPTH && current; depth += 1) {
-      if (seen.has(current)) break;
-      seen.add(current);
+    const [outer, ...causes] = getErrorChain(error);
+    if (!outer) return {};
+    const merged: TraceAttributes = { ...extractSingleErrorAttributes(outer) };
+    for (const current of causes) {
       const nested = extractSingleErrorAttributes(current);
       const hasStructuredFacts =
         nested['error.code'] !== undefined ||
@@ -586,7 +570,6 @@ export function traceErrorAttributes(error: unknown): TraceAttributes {
           continue;
         if (merged[key] === undefined && value !== undefined) merged[key] = value;
       }
-      current = nextNestedError(current);
     }
     return sanitizeTraceAttributes(merged);
   } catch {

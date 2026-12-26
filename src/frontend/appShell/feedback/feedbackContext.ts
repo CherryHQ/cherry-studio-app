@@ -74,6 +74,7 @@ export function feedbackFailureContext(data: {
       ...readProviderErrorDiagnostics(
         context?.responseBody,
         source?.layer === 'provider' ? data.message : undefined,
+        context?.providerError,
       ),
       reason: reason.success ? reason.data : undefined,
       statusCode:

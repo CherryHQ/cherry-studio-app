@@ -1,4 +1,5 @@
-import { classifyAiFailureReason } from '../aiFailure';
+import { classifyAiFailureReason, createModelPullFailure } from '../aiFailure';
+import { createAiFailure } from '../createAiFailure';
 
 describe('classifyAiFailureReason', () => {
   test('classifies CherryAI context length overflow wording as context_length', () => {
@@ -44,4 +45,70 @@ describe('classifyAiFailureReason', () => {
       }),
     ).toBe('rate_limit');
   });
+
+  test('allows an explicit channel limit in the provider message to refine a generic 429', () => {
+    expect(
+      classifyAiFailureReason({
+        code: 'RATE_LIMITED',
+        statusCode: 429,
+        message: 'Too many requests',
+        responseBody: JSON.stringify({ error: { message: 'Channel capacity exceeded' } }),
+      }),
+    ).toBe('provider_unavailable');
+  });
+
+  test.each([
+    [{ message: 'Context window capacity exceeded' }, 'context_length'],
+    [{ statusCode: 413, message: 'Capacity exceeded' }, 'payload_too_large'],
+    [{ statusCode: 429, message: 'Capacity exceeded' }, 'rate_limit'],
+    [{ statusCode: 429, message: 'Shared capacity is available' }, 'rate_limit'],
+    [{ statusCode: 400, message: 'Invalid concurrency limit' }, 'unknown'],
+    [{ code: 'QUOTA_EXHAUSTED', message: 'Channel is busy' }, 'quota'],
+    [
+      {
+        statusCode: 429,
+        message: 'Too many requests',
+        responseBody: JSON.stringify({
+          error: { message: 'Rate limit', input: 'Channel is busy' },
+        }),
+      },
+      'rate_limit',
+    ],
+  ] as const)(
+    'keeps specific failures and unrelated capacity mentions intact: %j',
+    (facts, reason) => {
+      expect(classifyAiFailureReason(facts)).toBe(reason);
+    },
+  );
+});
+
+describe('shared model request failure contract', () => {
+  test.each([
+    ['CONCURRENCY_LIMITED', undefined, 'provider_unavailable'],
+    ['RATE_LIMITED', 'insufficient_quota', 'quota'],
+    ['RATE_LIMITED', undefined, 'rate_limit'],
+  ] as const)(
+    'keeps %s and %s consistent for chat, probe and catalog',
+    (code, nestedCode, reasonCode) => {
+      const error = {
+        code,
+        message: 'Too many requests',
+        origin: 'provider' as const,
+        retryable: false,
+        context: {
+          statusCode: 429,
+          ...(nestedCode && { responseBody: JSON.stringify({ error: { code: nestedCode } }) }),
+        },
+      };
+      const chat = createAiFailure(error);
+      expect(chat.failure).toMatchObject({
+        reasonCode,
+        source: { code },
+        context: { statusCode: 429 },
+      });
+      expect(chat.retryable).toBe(false);
+      expect(classifyAiFailureReason(error)).toBe(reasonCode);
+      expect(createModelPullFailure(error)).toEqual({ reasonCode });
+    },
+  );
 });

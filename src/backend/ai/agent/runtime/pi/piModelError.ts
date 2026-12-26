@@ -1,6 +1,6 @@
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 
-import { normalizeAiError } from '@/backend/ai/normalizeAiError';
+import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 
 import type { RuntimeError } from '../types';
 import { isPiNonStreamingError } from './piNonStreamingFetch';
@@ -33,6 +33,7 @@ export function readPiTerminalError(
         'The provider request failed.',
       statusCode: diagnostic?.details?.statusCode ?? diagnostic?.details?.status,
       responseBody: typeof body === 'string' ? body : JSON.stringify(body),
+      cause: diagnostic?.details?.modelError,
       finishReason:
         typeof message.rawStopReason === 'string' ? message.rawStopReason : message.stopReason,
       // Finite mode/protocol errors stay terminal; keep the existing user-retry policy otherwise.

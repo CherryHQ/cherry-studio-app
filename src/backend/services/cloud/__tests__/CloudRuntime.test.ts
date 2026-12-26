@@ -8,7 +8,7 @@ import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate'
 import type { DbService } from '@/backend/data/db/DbService';
 import type { PreferenceService } from '@/backend/data/preference';
 import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
-import { HttpError } from '@/backend/services/http';
+import { HttpError, type HttpRequest } from '@/backend/services/http';
 import type {
   CloudBillingMethods,
   CloudDistributionChannel,
@@ -1495,7 +1495,13 @@ test('retains allowlisted upstream details on 429 while honoring cooldown and om
     });
     expect(JSON.stringify(rejected)).not.toContain('private');
     await jest.advanceTimersByTimeAsync(59_999);
-    await expect(send()).rejects.toMatchObject({ statusCode: 429, retryable: false });
+    await expect(send()).rejects.toMatchObject({
+      statusCode: 429,
+      code: 'RATE_LIMITED',
+      isUpstreamRateLimit: true,
+      retryable: false,
+      body: JSON.stringify({ error: { code: 'insufficient_quota', type: 'rate_limit_error' } }),
+    });
     expect(mockInference).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(1);
     await expect(send()).resolves.toMatchObject({ status: 200 });
@@ -1832,12 +1838,13 @@ test('a missing guest HMAC stops the catalog request but still loads public plan
 });
 
 test.each([
-  { retryAfter: '60', cooldownMs: 60_000 },
-  { retryAfter: undefined, cooldownMs: 30_000 },
-  { retryAfter: 'invalid', cooldownMs: 30_000 },
+  { code: 'CONCURRENCY_LIMITED', retryAfter: '60', cooldownMs: 60_000 },
+  { code: 'RATE_LIMITED', retryAfter: '60', cooldownMs: 60_000 },
+  { code: undefined, retryAfter: undefined, cooldownMs: 30_000 },
+  { code: undefined, retryAfter: 'invalid', cooldownMs: 30_000 },
 ])(
-  'guest inference honors the gateway IP cooldown across model IDs: $retryAfter',
-  async ({ retryAfter, cooldownMs }) => {
+  'guest inference preserves the gateway IP cooldown across models and discovery: $code, $retryAfter',
+  async ({ code, retryAfter, cooldownMs }) => {
     const model = {
       ...cloudSnapshot().models[0],
       requires_login: false,
@@ -1856,17 +1863,18 @@ test.each([
           body: JSON.stringify({ model: id }),
         });
       mockInference.mockResolvedValueOnce(
-        new Response(null, {
+        new Response(code ? JSON.stringify({ error: { code } }) : null, {
           status: 429,
           headers: retryAfter === undefined ? {} : { 'retry-after': retryAfter },
         }),
       );
-      await expect(send(model.id)).rejects.toMatchObject({ statusCode: 429 });
-      await expect(send('another')).rejects.toMatchObject({ statusCode: 429 });
+      const limit = { statusCode: 429, code: code ?? 'RATE_LIMITED', isUpstreamRateLimit: false };
+      await expect(send(model.id)).rejects.toMatchObject(limit);
+      await expect(send('another')).rejects.toMatchObject(limit);
       expect(mockInference).toHaveBeenCalledTimes(1);
       const catalogCalls = mockPublicRequest.mock.calls.length;
       const projectCalls = mockProject.mock.calls.length;
-      await expect(runtime.refresh()).rejects.toMatchObject({ statusCode: 429 });
+      await expect(runtime.refresh()).rejects.toMatchObject(limit);
       expect(mockPublicRequest).toHaveBeenCalledTimes(catalogCalls);
       expect(mockProject).toHaveBeenCalledTimes(projectCalls);
       expect(runtime.getState()).toMatchObject({
@@ -1876,7 +1884,7 @@ test.each([
       });
       mockInference.mockResolvedValue(new Response(null, { status: 200 }));
       await jest.advanceTimersByTimeAsync(cooldownMs - 1);
-      await expect(send('another')).rejects.toMatchObject({ statusCode: 429 });
+      await expect(send('another')).rejects.toMatchObject(limit);
       expect(mockInference).toHaveBeenCalledTimes(1);
       await jest.advanceTimersByTimeAsync(1);
       await expect(send('another')).resolves.toMatchObject({ status: 200 });
@@ -3928,6 +3936,35 @@ describe('auto model policy', () => {
       await runtime._doStop();
     }
   });
+});
+
+test.each([
+  ['CONCURRENCY_LIMITED', 'CONCURRENCY_LIMITED'],
+  ['MODEL_UNAVAILABLE', 'RATE_LIMITED'],
+])('keeps guest catalog cooldown global for %s', async (code, cooldownCode) => {
+  mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+  mockPublicRequest.mockImplementation(async ({ path, errorDecoder }: HttpRequest) => {
+    if (path !== '/v1/models?limit=1000&catalog=full') return { data: {} };
+    const failure = errorDecoder?.({
+      status: 429,
+      headers: { 'cherry-error-code': code },
+      data: { code: 'RATE_LIMITED' },
+    });
+    throw new HttpError('rate limited', { kind: 'http', status: 429, code: failure?.code });
+  });
+  const { runtime } = await setup(null);
+  try {
+    await expect(runtime.refresh()).rejects.toMatchObject({ code });
+    await expect(
+      runtime.createModelFetch('guest-a', 'agent')('https://cloud.example/v1/messages', {
+        method: 'POST',
+        body: JSON.stringify({ model: 'guest-a' }),
+      }),
+    ).rejects.toMatchObject({ statusCode: 429, code: cooldownCode, isUpstreamRateLimit: false });
+    expect(mockInference).not.toHaveBeenCalled();
+  } finally {
+    await runtime._doStop();
+  }
 });
 
 test('preserves guest apiOrigin when catalog fails so H5 URL can still resolve', async () => {

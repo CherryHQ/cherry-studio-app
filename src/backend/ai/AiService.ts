@@ -38,6 +38,7 @@ import { decodeManagedUtf8 } from '@/backend/services/file/text';
 import { modelService } from '@/backend/services/providers/modelData';
 import { providerService } from '@/backend/services/providers/providerData';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
+import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { ServingCredentialReceipt } from '@/shared/data/types/aiUsageRecord';
@@ -60,7 +61,6 @@ import {
 } from './generation/downloadGeneratedImage';
 import { listModels as listProviderModels } from './generation/listModels';
 import { resolveAiSdkServing } from './generation/providerConfig';
-import { normalizeAiError } from './normalizeAiError';
 
 // ── Request types ──────────────────────────────────────────────────
 

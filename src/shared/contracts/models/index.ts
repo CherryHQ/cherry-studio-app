@@ -1,3 +1,4 @@
+import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
 export type ModelPullPreview = {
@@ -9,29 +10,25 @@ export type ModelPullResult =
   | { status: 'up-to-date' }
   | { preview: ModelPullPreview; status: 'changes' };
 
+/** Catalog recovery depends on the failed route as well as the product reason. */
+export type ModelPullFailure = {
+  reasonCode: AiFailureReason;
+  catalogIssue?: 'endpoint' | 'server';
+};
+
 export class ModelPullError extends Error {
-  constructor(
-    public readonly reason:
-      | 'authentication'
-      | 'unavailable'
-      | 'rate-limited'
-      | 'network'
-      | 'failed',
-  ) {
-    super(`Model list request failed: ${reason}`);
+  constructor(readonly failure: ModelPullFailure) {
+    super(`Model list request failed: ${failure.reasonCode}`);
     this.name = 'ModelPullError';
   }
 }
 
-export class ModelPullTimeoutError extends Error {
+export class ModelPullTimeoutError extends ModelPullError {
   constructor(timeoutMs: number) {
-    super(`Pull models timed out after ${timeoutMs}ms`);
+    super({ reasonCode: 'timeout' });
+    this.message = `Pull models timed out after ${timeoutMs}ms`;
     this.name = 'ModelPullTimeoutError';
   }
-}
-
-export function isModelPullTimeoutError(error: unknown): error is ModelPullTimeoutError {
-  return error instanceof ModelPullTimeoutError;
 }
 
 export type ReconcileModelsInput = {
@@ -44,15 +41,14 @@ export type ReconcileModelsResult = {
   removedIds: UniqueModelId[];
 };
 
-export type ModelHealthStatus = 'checking' | 'failed' | 'pending' | 'success';
+export type ChatModelCheckResult =
+  | { status: 'success'; latency: number }
+  | { status: 'failed'; reasonCode: AiFailureReason; issue?: 'empty_response' };
 
-export type ModelHealthResult = {
-  reason?: ChatModelCheckFailure;
-  error?: string;
-  latency?: number;
-  model: Model;
-  status: ModelHealthStatus;
-};
+export type ModelHealthResult = { model: Model } & (
+  | { status: 'checking' | 'pending' }
+  | ChatModelCheckResult
+);
 
 export type CheckModelsHealthInput = {
   apiKey?: string;
@@ -62,20 +58,6 @@ export type CheckModelsHealthInput = {
   signal?: AbortSignal;
   timeoutMs?: number;
 };
-
-export type ChatModelCheckFailure =
-  | 'authentication'
-  | 'permission'
-  | 'quota'
-  | 'rateLimit'
-  | 'network'
-  | 'timeout'
-  | 'model'
-  | 'unknown';
-
-export type ChatModelCheckResult =
-  | { status: 'success'; latency: number }
-  | { status: 'failed'; reason: ChatModelCheckFailure };
 
 export interface ModelsModule {
   checkChat(input: { modelId: UniqueModelId; signal?: AbortSignal }): Promise<ChatModelCheckResult>;

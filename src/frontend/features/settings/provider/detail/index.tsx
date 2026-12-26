@@ -184,7 +184,13 @@ function ProviderDetailSettings({
   if (!isSyncMode && autoSync.authErrorKey && lastHandledAuthErrorKey !== autoSync.authErrorKey) {
     setLastHandledAuthErrorKey(autoSync.authErrorKey);
     setIsConfigPanelOpen(true);
-    setConfigInlineError(t('settings.provider.models.syncRecovery.authentication'));
+    setConfigInlineError(
+      t(
+        autoSync.accessFailure === 'permission'
+          ? 'onboarding.model.error.permission'
+          : 'settings.provider.models.syncRecovery.authentication',
+      ),
+    );
   }
 
   const { allowNavigation, requestClose } = useProviderEditGuard({
@@ -216,7 +222,11 @@ function ProviderDetailSettings({
   const configureAfterSync = () => {
     sync.close();
     setIsConfigPanelOpen(true);
-    if (sync.syncLoadResult === 'authentication') {
+    const failure = sync.syncLoadResult;
+    if (typeof failure !== 'object') return;
+    if (failure.reasonCode === 'permission') {
+      setConfigInlineError(t('onboarding.model.error.permission'));
+    } else if (failure.reasonCode === 'auth') {
       setConfigInlineError(t('settings.provider.models.syncRecovery.authentication'));
     }
   };

@@ -12,7 +12,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { DEFAULT_RETRY_POLICY, type CompactionPolicy } from '@earendil-works/pi-durable';
 import { z } from 'zod';
 
-import { sanitizeErrorText } from '@/backend/ai/normalizeAiError';
+import { sanitizeErrorText } from '@/backend/utils/normalizeAiError';
 import { AiFailureSnapshotSchema } from '@/shared/contracts/aiFailure';
 import { classifyAiFailureReason, isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
@@ -55,6 +55,7 @@ const failureContextSchema = AiFailureSnapshotSchema.shape.context.unwrap().pick
   modelId: true,
   finishReason: true,
   responseBody: true,
+  providerError: true,
 });
 const compactionFailureSchema = z.strictObject({
   kind: z.literal('pi_compaction_failure'),
@@ -117,6 +118,7 @@ export function serializePiCompactionFailure(error: RuntimeError) {
           ...(modelId !== undefined && { modelId }),
           ...(finishReason !== undefined && { finishReason }),
           ...(responseBody !== undefined && { responseBody }),
+          ...(context.providerError && { providerError: context.providerError }),
         },
       }),
     },
@@ -243,7 +245,7 @@ async function runCompactionCompletion(
         const failure = FINITE_COMPACTION_FAILURES.find((failure) => failure.code === error?.code);
         if (failure) throw new PiCompactionError(failure);
       }
-      const reason = error ? classifyAiFailureReason({ ...error, ...error.context }) : undefined;
+      const reason = error ? classifyAiFailureReason(error) : undefined;
       const responseBody = error?.context?.responseBody;
       const overflow =
         isContextOverflow(result, limits.contextWindow) ||

@@ -1,9 +1,15 @@
-import type { AiFailureReason, AiFailureSnapshot } from '@/shared/contracts/aiFailure';
+import type {
+  AiFailureInput,
+  AiFailureReason,
+  AiFailureSnapshot,
+} from '@/shared/contracts/aiFailure';
+import type { ModelPullFailure } from '@/shared/contracts/models';
 
-import { readProviderErrorDiagnostics } from './providerDiagnostics';
+import { readProviderErrorDiagnostics, readProviderErrorMessage } from './providerDiagnostics';
 
 export type AiFailureFacts = {
   code?: string;
+  context?: AiFailureInput['context'];
   finishReason?: string;
   message: string;
   name?: string;
@@ -85,17 +91,24 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   rate_limited: 'rate_limit',
   quota_exhausted: 'quota',
   authentication_error: 'auth',
+  billing_not_active: 'quota',
   content_filter: 'content_filter',
   content_policy_violation: 'content_filter',
   contentfilter: 'content_filter',
   context_length_exceeded: 'context_length',
   duplicate_tool_call_id: 'tool_failed',
+  eai_again: 'network',
   econnrefused: 'network',
   econnreset: 'stream_interrupted',
+  enetdown: 'network',
+  enetunreach: 'network',
   enotfound: 'network',
   etimedout: 'timeout',
   forbidden: 'permission',
+  freeusagelimiterror: 'quota',
+  gousagelimiterror: 'quota',
   host_error: 'internal',
+  insufficient_balance: 'quota',
   insufficient_credit: 'quota',
   insufficient_quota: 'quota',
   insufficient_user_quota: 'quota',
@@ -107,12 +120,16 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   missing_terminal_event: 'internal',
   model_not_found: 'model_not_found',
   model_not_supported: 'model_not_found',
+  network_error: 'network',
   permission_denied: 'permission',
   payload_too_large: 'payload_too_large',
   provider_unavailable: 'provider_unavailable',
   rate_limit_error: 'rate_limit',
   rate_limit_exceeded: 'rate_limit',
   request_too_large: 'payload_too_large',
+  subscription_sharing_usage_limit_exceeded: 'quota',
+  subscription_sharing_workplace_individual_usage_limit_exceeded: 'quota',
+  timeout: 'timeout',
   tool_call_limit_exceeded: 'tool_limit',
   tool_execution_error: 'tool_failed',
   tool_step_limit_exceeded: 'tool_limit',
@@ -122,6 +139,8 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   unsupported_tools: 'invalid_input',
   unsupported_parameter: 'invalid_input',
   unsupported_value: 'invalid_input',
+  usage_limit_reached: 'quota',
+  usage_not_included: 'quota',
 };
 
 // Derived from CODE_REASONS so newly added cloud_*/amd_* codes are matched in plain-text errors too.
@@ -137,18 +156,12 @@ const CLOUD_ERROR_CODE_PATTERN = new RegExp(
 // status and message policy (for example, TLS or timeout evidence in a no_response error).
 const FALLBACK_CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   api_error: 'provider_unavailable',
-  billing_not_active: 'quota',
-  freeusagelimiterror: 'quota',
-  gousagelimiterror: 'quota',
   no_response: 'network',
   overloaded_error: 'provider_unavailable',
   permission_error: 'permission',
   server_error: 'provider_unavailable',
   stream_disconnected: 'network',
   stream_idle_timeout: 'timeout',
-  subscription_sharing_usage_limit_exceeded: 'quota',
-  usage_limit_reached: 'quota',
-  usage_not_included: 'quota',
 };
 
 const REFINABLE_PROVIDER_CODES = new Set([
@@ -178,6 +191,15 @@ function providerCodeReason(
     if (reason) return reason;
   }
   return undefined;
+}
+
+/** Prefer a specific protocol code over a generic wrapper at any point in the cause chain. */
+export function selectAiProviderCode(codes: readonly (string | undefined)[]): string | undefined {
+  return (
+    codes.find((providerCode) =>
+      providerCodeReason({ providerCode }, CODE_REASONS, REFINABLE_PROVIDER_CODES),
+    ) ?? codes.find(Boolean)
+  );
 }
 
 const ATTACHMENT_LIMIT_CODE = /\b(?:image|attachment|file)_too_large\b/iu;
@@ -226,13 +248,30 @@ export function isAiProviderRequestRejected({
   );
 }
 
+function isUnavailableCatalogEndpoint(status: number | undefined): boolean {
+  return status === 404 || status === 405 || status === 501;
+}
+
+/** Discovery addresses a catalog, so a missing route does not imply a missing model. */
+export function createModelPullFailure(input: AiFailureInput): ModelPullFailure {
+  const reasonCode = classifyAiFailureReason(input, 'catalog');
+  const status = input.context?.statusCode;
+  if (isUnavailableCatalogEndpoint(status)) return { reasonCode, catalogIssue: 'endpoint' };
+  if (status !== undefined && status >= 500) return { reasonCode, catalogIssue: 'server' };
+  return { reasonCode };
+}
+
 /**
  * Stable product classification derived from allowlisted failure facts.
  * Specific source codes win; generic `forbidden`, `permission_denied`, and
  * rate-limit codes still yield to more precise region, authentication, model,
  * or quota evidence in the payload.
  */
-export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason {
+export function classifyAiFailureReason(
+  input: AiFailureFacts,
+  target: 'model' | 'catalog' = 'model',
+): AiFailureReason {
+  const facts = input.context ? { ...input, ...input.context } : input;
   if (isOversizedAiAttachment(facts)) return 'payload_too_large';
   const code = facts.code?.trim().toLowerCase();
   if (facts.stage === 'download') return code === 'invalid_response' ? 'parse' : 'network';
@@ -261,7 +300,11 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
     return 'content_filter';
   }
 
-  const provider = readProviderErrorDiagnostics(facts.responseBody, facts.message);
+  const provider = readProviderErrorDiagnostics(
+    facts.responseBody,
+    facts.message,
+    input.context?.providerError,
+  );
   const providerReason = providerCodeReason(provider, CODE_REASONS, REFINABLE_PROVIDER_CODES);
   if (providerReason) return providerReason;
   const text = [facts.name, facts.message, facts.responseBody]
@@ -307,6 +350,8 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
   ) {
     return 'auth';
   }
+  if (target === 'catalog' && isUnavailableCatalogEndpoint(facts.statusCode))
+    return 'provider_unavailable';
   if (
     resolvedStatusCode === 404 ||
     includesAny(text, [
@@ -342,15 +387,16 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
     return 'permission';
   }
   if (
-    includesAny(text, [
+    (resolvedStatusCode === undefined || resolvedStatusCode === 429 || resolvedStatusCode >= 500) &&
+    includesAny(readProviderErrorMessage(facts.responseBody, facts.message)?.toLowerCase() ?? '', [
+      'concurrency_limited',
       'concurrency limit',
       'concurrent requests limit',
-      'channel capacity',
+      'channel capacity exceeded',
+      'shared capacity exceeded',
       'channel is busy',
       'service is too busy',
-      'too many concurrent',
-      'capacity exceeded',
-      'shared capacity',
+      'too many concurrent requests',
     ])
   ) {
     return 'provider_unavailable';
@@ -361,7 +407,7 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
   ) {
     return 'rate_limit';
   }
-  if (resolvedStatusCode === 408) {
+  if (resolvedStatusCode === 408 || resolvedStatusCode === 504) {
     return 'timeout';
   }
   if (
@@ -454,6 +500,7 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
       'etimedout',
       'network',
       'fetch failed',
+      'failed to fetch',
       'enotfound',
       'connection failed',
       'connection error',
@@ -465,6 +512,9 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
     return 'timeout';
   }
   if (
+    facts.name === 'AI_TypeValidationError' ||
+    facts.name === 'AI_JSONParseError' ||
+    facts.name === 'AI_NoResponseBodyError' ||
     includesAny(text, [
       'unexpected token',
       'invalid response',

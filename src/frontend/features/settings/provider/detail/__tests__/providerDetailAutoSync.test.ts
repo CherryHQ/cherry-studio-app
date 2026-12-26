@@ -13,7 +13,7 @@ import {
 
 import { getRemovableModelIds } from '../../models/utils/providerModelPullPreview';
 import {
-  classifyAutoSyncPullError,
+  getAutoSyncAccessFailure,
   isProviderConfigurationReady,
 } from '../utils/providerDetailAutoSync';
 
@@ -82,22 +82,24 @@ function createConfigValue(
   };
 }
 
-describe('classifyAutoSyncPullError', () => {
-  it('detects authentication failures for bounce-back', () => {
-    expect(classifyAutoSyncPullError(new ModelPullError('authentication'))).toBe('authentication');
-  });
+describe('getAutoSyncAccessFailure', () => {
+  it.each(['auth', 'permission'] as const)(
+    'returns %s to the configuration panel',
+    (reasonCode) => {
+      expect(getAutoSyncAccessFailure(new ModelPullError({ reasonCode }))).toBe(reasonCode);
+    },
+  );
 
-  it('keeps transient pull errors quiet', () => {
-    expect(classifyAutoSyncPullError(new ModelPullError('network'))).toBe('quiet');
-    expect(classifyAutoSyncPullError(new ModelPullError('unavailable'))).toBe('quiet');
-    expect(classifyAutoSyncPullError(new ModelPullError('rate-limited'))).toBe('quiet');
-    expect(classifyAutoSyncPullError(new Error('unknown'))).toBe('quiet');
-  });
-
-  it('identifies setup configuration issues', () => {
-    expect(classifyAutoSyncPullError(new ProviderSetupError('missing-api-key'))).toBe(
-      'configuration',
-    );
+  it('keeps transient failures and incomplete local setups quiet', () => {
+    expect(getAutoSyncAccessFailure(new ModelPullError({ reasonCode: 'network' }))).toBeUndefined();
+    expect(
+      getAutoSyncAccessFailure(new ModelPullError({ reasonCode: 'provider_unavailable' })),
+    ).toBeUndefined();
+    expect(
+      getAutoSyncAccessFailure(new ModelPullError({ reasonCode: 'rate_limit' })),
+    ).toBeUndefined();
+    expect(getAutoSyncAccessFailure(new ProviderSetupError('missing-api-key'))).toBeUndefined();
+    expect(getAutoSyncAccessFailure(new Error('unknown'))).toBeUndefined();
   });
 });
 

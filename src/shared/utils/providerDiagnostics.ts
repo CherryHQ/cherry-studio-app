@@ -225,22 +225,28 @@ export function readProviderErrorMessage(
 export function readProviderErrorDiagnostics(
   responseBody: unknown,
   message?: unknown,
+  providerError?: unknown,
 ): {
   providerCode?: string;
   providerType?: string;
   parameter?: string;
 } {
   const { root, nestedError, error } = providerErrorEnvelope(responseBody, message);
+  const supplemental = record(providerError);
   const providerCode =
+    diagnosticProviderCode(supplemental?.code) ??
     diagnosticProviderCode(error?.code) ??
     diagnosticProviderCode(error?.err_code) ??
     diagnosticProviderCode(root?.err_code);
-  const providerType = diagnosticProviderCode(
-    error?.type ??
-      (nestedError && typeof nestedError.status === 'string' ? nestedError.status : undefined),
-  );
+  const providerType =
+    diagnosticProviderCode(supplemental?.type) ??
+    diagnosticProviderCode(
+      error?.type ??
+        (nestedError && typeof nestedError.status === 'string' ? nestedError.status : undefined),
+    );
   // Report the public root of a path such as messages[3].content, never its arbitrary suffix.
   const parameter =
+    diagnosticRequestParameter(supplemental?.param) ??
     (typeof error?.param === 'string'
       ? diagnosticRequestParameter(error.param.match(/^\w+(?=\.|\[|$)/)?.[0])
       : undefined) ??

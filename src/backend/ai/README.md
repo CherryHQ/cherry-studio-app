@@ -20,6 +20,25 @@ The [vendor package](../../../packages/ai-runtime/README.md) supplies portable c
 image and discovery adapters. [CloudRuntime](../services/cloud/README.md#session-and-transport)
 owns managed Cloud admission and inference requests.
 
+## Model request failures
+
+Chat, connection checks and catalog discovery share
+[`classifyAiFailureReason`](../../shared/utils/aiFailure.ts). At the point of failure, pass the
+Runtime error directly or use [`normalizeAiError`](../utils/normalizeAiError.ts) on the original
+exception. Copying an exception first can lose its non-enumerable cause and account diagnostics.
+
+- Chat stores the source and product reason in the existing [failure snapshot](../../shared/utils/createAiFailure.ts).
+  Pi keeps the direct attempt's retry inputs separate from supplemental failure metadata.
+  The terminal projection records missing status and allowlisted provider fields in the context
+  without replacing the source code or the original redacted body.
+- Checks return the closed reason to the caller. Individual and batch results use the same contract.
+- Discovery uses `createModelPullFailure` for remote errors. A missing catalog endpoint can prompt
+  connection editing. A server error retains the onboarding recovery action. Local reads and incomplete configuration stay separate from remote failures.
+
+[Model workflows](../../shared/contracts/models/index.ts) expose no provider message or body to
+settings. Screens select copy and recovery actions from the result. The runtime still owns key and
+model fallback, Cloud owns cooldowns, and each operation owns cancellation and deadlines.
+
 ## Backend Ownership
 
 - `generation/` is the private implementation of `AiService`: AI SDK request assembly, provider

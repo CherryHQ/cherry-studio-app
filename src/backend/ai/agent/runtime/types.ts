@@ -505,6 +505,7 @@ export type RuntimeErrorContext = {
   modelId?: string;
   finishReason?: string;
   responseBody?: string;
+  providerError?: { code?: string; type?: string; param?: string };
 };
 
 export const RUNTIME_EXECUTION_LIMIT_CODE = 'RUNTIME_EXECUTION_LIMIT';
