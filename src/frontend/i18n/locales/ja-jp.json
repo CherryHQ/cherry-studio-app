@@ -2298,7 +2298,7 @@
   "plugins.runtime.preparing": "準備中…",
   "plugins.runtime.repair": "修復",
   "plugins.runtime.storage": "空き容量を増やしてから再試行してください。",
-  "plugins.runtime.summary": "プロジェクトのファイルをオフラインで処理できます。Node.js または Python と一緒に Linux もインストールされます。",
+  "plugins.runtime.summary": "プロジェクトのファイルをオフラインで処理できます。各プロジェクトでは初回実行時のツールを使い続けます。追加したツールは新しいフォルダで使ってください。",
   "plugins.runtime.title": "ローカルツール",
   "plugins.showCredential": "資格情報を表示",
   "plugins.title": "プラグイン",

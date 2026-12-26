@@ -3,7 +3,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { hashLocalFile } from '@/backend/services/file/hash';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
-import { manifest } from './_fixtures';
+import { base, manifest } from './_fixtures';
 
 export const directory = 'file:///private/profile/runtime';
 export const catalogText = JSON.stringify(manifest);
@@ -13,6 +13,14 @@ export const catalogPin = {
   bytes: catalogText.length,
   sha256: sha256HexOfText(catalogText),
 };
+const assets = [catalogPin, base.host, base.kernel, base.rootfs];
+export const bundle = {
+  directory: 'file:///Cherry.app/CherryWorkspace.bundle',
+  version: base.version,
+  digests: assets.map((asset) => asset.sha256),
+  restore: undefined,
+};
+export const bundleUri = (digest: string) => `${bundle.directory}/${digest}`;
 export const objectUri = (digest: string) => `${directory}/objects/${digest}`;
 type Stored = { bytes: number; digest: string; text?: string };
 
@@ -20,12 +28,13 @@ type Stored = { bytes: number; digest: string; text?: string };
 export function createDisk() {
   const contents = new Map<string, Stored>();
   const requests: string[] = [];
-  const receive = jest.fn(
-    async (digest: string): Promise<Stored> =>
-      digest === catalogPin.sha256
-        ? { bytes: catalogPin.bytes, digest, text: catalogText }
-        : { bytes: 10, digest },
-  );
+  for (const { sha256, bytes } of assets)
+    contents.set(bundleUri(sha256), {
+      bytes,
+      digest: sha256,
+      ...(sha256 === catalogPin.sha256 ? { text: catalogText } : {}),
+    });
+  const receive = jest.fn(async (digest: string): Promise<Stored> => ({ bytes: 10, digest }));
   const cancel = jest.fn(async () => {});
   const read = (uri: string) => {
     const file = contents.get(uri);

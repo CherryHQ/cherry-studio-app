@@ -2298,7 +2298,7 @@
   "plugins.runtime.preparing": "Đang chuẩn bị…",
   "plugins.runtime.repair": "Sửa chữa",
   "plugins.runtime.storage": "Hãy giải phóng dung lượng rồi thử lại.",
-  "plugins.runtime.summary": "Xử lý tệp dự án khi ngoại tuyến. Linux sẽ được cài đặt cùng Node.js hoặc Python.",
+  "plugins.runtime.summary": "Xử lý tệp dự án khi ngoại tuyến. Mỗi dự án giữ bộ công cụ từ lần chạy đầu tiên. Hãy dùng công cụ mới cài trong thư mục mới.",
   "plugins.runtime.title": "Công cụ cục bộ",
   "plugins.showCredential": "Hiển thị thông tin xác thực",
   "plugins.title": "Plugin",

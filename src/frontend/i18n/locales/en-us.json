@@ -2322,7 +2322,7 @@
   "plugins.runtime.preparing": "Preparing…",
   "plugins.runtime.repair": "Repair",
   "plugins.runtime.storage": "Free up space and try again.",
-  "plugins.runtime.summary": "Work offline with files in a project. Node.js and Python include Linux.",
+  "plugins.runtime.summary": "Work with project files offline. Each project keeps the tools from its first run. Use newly installed tools in a new folder.",
   "plugins.runtime.title": "Local tools",
   "plugins.showCredential": "Show credential",
   "plugins.title": "Plugins",

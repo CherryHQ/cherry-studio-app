@@ -2370,7 +2370,7 @@
   "plugins.runtime.preparing": "Подготовка…",
   "plugins.runtime.repair": "Восстановить",
   "plugins.runtime.storage": "Освободите место и повторите попытку.",
-  "plugins.runtime.summary": "Работайте с файлами проекта без интернета. Вместе с Node.js или Python установится Linux.",
+  "plugins.runtime.summary": "Работайте с файлами проекта без интернета. Проект сохраняет набор инструментов первого запуска. Для новых инструментов создайте новую папку.",
   "plugins.runtime.title": "Локальные инструменты",
   "plugins.showCredential": "Показать учетные данные",
   "plugins.title": "Плагины",

@@ -2322,7 +2322,7 @@
   "plugins.runtime.preparing": "Vorbereitung…",
   "plugins.runtime.repair": "Reparieren",
   "plugins.runtime.storage": "Speicherplatz freigeben und erneut versuchen.",
-  "plugins.runtime.summary": "Projektdateien offline bearbeiten. Mit Node.js oder Python wird auch Linux installiert.",
+  "plugins.runtime.summary": "Projektdateien offline bearbeiten. Jedes Projekt behält die Werkzeuge vom ersten Start. Verwende neu installierte Werkzeuge in einem neuen Ordner.",
   "plugins.runtime.title": "Lokale Werkzeuge",
   "plugins.showCredential": "Anmeldedaten anzeigen",
   "plugins.title": "Plugins",

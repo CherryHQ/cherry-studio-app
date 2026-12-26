@@ -2298,7 +2298,7 @@
   "plugins.runtime.preparing": "准备中…",
   "plugins.runtime.repair": "修复",
   "plugins.runtime.storage": "请释放存储空间后重试。",
-  "plugins.runtime.summary": "离线处理项目文件。安装 Node.js 或 Python 时会一并安装 Linux。",
+  "plugins.runtime.summary": "可离线处理项目文件。每个项目沿用首次运行时的工具。请在新文件夹中使用新安装的工具。",
   "plugins.runtime.title": "本地工具",
   "plugins.showCredential": "显示密钥",
   "plugins.title": "插件",

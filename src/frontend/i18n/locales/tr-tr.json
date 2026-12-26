@@ -2322,7 +2322,7 @@
   "plugins.runtime.preparing": "Hazırlanıyor…",
   "plugins.runtime.repair": "Onar",
   "plugins.runtime.storage": "Yer açıp tekrar deneyin.",
-  "plugins.runtime.summary": "Proje dosyalarını çevrimdışı işleyin. Node.js veya Python ile birlikte Linux da kurulur.",
+  "plugins.runtime.summary": "Proje dosyalarını çevrimdışı işleyin. Her proje ilk çalıştırmadaki araçları kullanmaya devam eder. Yeni araçları yeni bir klasörde kullanın.",
   "plugins.runtime.title": "Yerel araçlar",
   "plugins.showCredential": "Kimlik bilgilerini göster",
   "plugins.title": "Eklentiler",

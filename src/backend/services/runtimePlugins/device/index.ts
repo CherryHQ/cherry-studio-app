@@ -43,13 +43,19 @@ export type RuntimePluginEngine = {
   probe(installation: Installation, signal: AbortSignal): Promise<readonly number[]>;
 };
 
+const FileUri = z.string().regex(/^file:\/\/\/[^/?#][^?#]*$/);
 const Configuration = z.object({
   protocol: z.literal(1),
   host: z.enum(['ios-jsc', 'android-v8']),
   architecture: z.string().min(1),
   kernelAbi: z.int().positive(),
   fingerprint: z.string().min(1),
-  privateRoot: z.string().regex(/^file:\/\/\/[^/?#][^?#]*$/),
+  privateRoot: FileUri,
+  bundledRoot: FileUri,
+  bundle: z.object({
+    version: z.string().min(1),
+    digests: z.array(RuntimeAssetSchema.shape.sha256).min(1),
+  }),
   catalogs: z.array(RuntimeAssetSchema).min(1),
 });
 
@@ -98,6 +104,9 @@ export function getRuntimeDevice() {
     parsed.data;
   if (Platform.OS !== (host === 'ios-jsc' ? 'ios' : 'android')) return null;
 
+  const { bundle, bundledRoot } = parsed.data;
+  if (host === 'android-v8' && typeof native.restoreBundledAsset !== 'function') return null;
+
   // Both values are selected at boot. A profile switch or restore creates a new owner.
   const scope = sha256HexOfText(
     JSON.stringify([getActiveProfile().id, getStorageBoot().storageId]),
@@ -129,5 +138,14 @@ export function getRuntimeDevice() {
       invoke(signal, (id) => native.probe(id, toNative(scope, installation))),
   };
 
-  return { directory: `${privateRoot.replace(/\/+$/, '')}/${scope}`, catalogs, engine };
+  return {
+    directory: `${privateRoot.replace(/\/+$/, '')}/${scope}`,
+    catalogs,
+    engine,
+    bundle: {
+      ...bundle,
+      directory: bundledRoot.replace(/\/+$/, ''),
+      restore: host === 'android-v8' ? native.restoreBundledAsset?.bind(native) : undefined,
+    },
+  };
 }

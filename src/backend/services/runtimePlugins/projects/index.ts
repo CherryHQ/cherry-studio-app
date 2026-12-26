@@ -52,10 +52,11 @@ async function read(uri: string) {
 }
 
 /** Called under the installer's single writer. Expo move removes its destination before renaming. */
-export function createProjectBindings(root: string) {
+export function createProjectBindings(root: string, builtIn: RuntimeSelection) {
   const active = root + '/active.json';
   const backup = root + '/previous.json';
-  const current = async () => (await read(active)) ?? read(backup);
+  const current = async () =>
+    (await read(active)) ?? (await read(backup)) ?? Selection.parse(builtIn);
   async function write(to: string, selection: RuntimeSelection, signal: AbortSignal) {
     const from = to + '.part';
     await FileSystem.writeAsStringAsync(from, JSON.stringify(selection));
@@ -73,7 +74,6 @@ export function createProjectBindings(root: string) {
     async resolve(project: string) {
       const pinned = await read(`${root}/projects/${project}/selection.json`);
       const selection = pinned ?? (await current());
-      if (!selection) throw new RuntimePluginError('not-ready');
       return { selection, pinned: !!pinned };
     },
     async bind(project: string, selection: RuntimeSelection, signal: AbortSignal) {

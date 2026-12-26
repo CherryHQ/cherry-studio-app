@@ -2346,7 +2346,7 @@
   "plugins.runtime.preparing": "Préparation…",
   "plugins.runtime.repair": "Réparer",
   "plugins.runtime.storage": "Libérez de l’espace puis réessayez.",
-  "plugins.runtime.summary": "Traitez les fichiers du projet hors ligne. Linux est installé avec Node.js ou Python.",
+  "plugins.runtime.summary": "Traitez vos fichiers hors ligne. Chaque projet conserve les outils de la première exécution. Utilisez les outils ajoutés dans un nouveau dossier.",
   "plugins.runtime.title": "Outils locaux",
   "plugins.showCredential": "Afficher les informations d'identification",
   "plugins.title": "Greffons",
