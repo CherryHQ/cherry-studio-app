@@ -6,6 +6,7 @@ const DOTTED_PATH_PREFIX_PATTERN = /(?:^|\/)[^/]*\.[^/]*\//;
 const HOSTNAME_SUFFIX_PATTERN =
   /\.(?:com|net|org|io|co|ai|cn|dev|app|cloud|gov|edu|mil|int|info|biz|me|xyz|top|cc|tv|gg|sh|uk|de|fr|jp|kr|au|ca|sg|hk|tw|ru|eu|us|local|localhost|internal|corp|lan|home|arpa|localdomain|example|test|invalid)(?:$|\/|:|@|\(|\[)/i;
 const LONG_NUMERIC_ID_PATTERN = /\d{9,}/;
+export const MAX_DIAGNOSTIC_NUMERIC_CODE = 99_999_999;
 const UUID_OR_LONG_HEX_PATTERN =
   /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{24,}/i;
 

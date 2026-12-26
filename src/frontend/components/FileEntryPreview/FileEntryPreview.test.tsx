@@ -233,7 +233,7 @@ describe('FileEntryPreview', () => {
     act(() => onError(error, 'thumbnail'));
 
     expect(mockLoggerWarn).toHaveBeenCalledWith('File preview operation failed', error, {
-      entryId: entry.id,
+      fileEntryId: entry.id,
       operation: 'thumbnail',
     });
   });

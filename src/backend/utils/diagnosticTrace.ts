@@ -22,6 +22,7 @@ import {
   diagnosticErrorCode,
   diagnosticIdentifier,
   diagnosticModelIdentifier,
+  MAX_DIAGNOSTIC_NUMERIC_CODE,
 } from '@/shared/utils/diagnosticIdentifier';
 import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
 import {
@@ -286,7 +287,14 @@ export function sanitizeTraceAttributeValue(
 ): string | number | boolean | undefined {
   if (!TRACE_FIELDS.has(key)) return undefined;
   if (key === 'error.schema.issue') return sanitizeDiagnosticSchemaIssue(value);
-  if (key === 'error.code' || key === 'error.source.code') return diagnosticErrorCode(value);
+  if (key === 'error.code' || key === 'error.source.code') {
+    if (typeof value === 'number') {
+      return Number.isSafeInteger(value) && Math.abs(value) <= MAX_DIAGNOSTIC_NUMERIC_CODE
+        ? value
+        : undefined;
+    }
+    return diagnosticErrorCode(value);
+  }
   if (key === 'error.provider.code' || key === 'error.provider.type')
     return diagnosticProviderCode(value);
   if (key === 'error.provider.param') return diagnosticRequestParameter(value);
