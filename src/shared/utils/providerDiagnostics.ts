@@ -182,7 +182,7 @@ function parseJsonRecord(value: unknown): Record<string, unknown> | undefined {
   if (!trimmed || trimmed.length > 16_384) return undefined;
   let json = trimmed;
   if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
-    const wrapped = /^(?:got status:\s*[\w .-]{1,64}\.|(?:400|422))\s+([[{][\s\S]*)$/i.exec(
+    const wrapped = /^(?:got status:\s*[\w .-]{1,64}\.|400|422|429:?)\s+([[{][\s\S]*)$/i.exec(
       trimmed,
     );
     if (!wrapped?.[1]) return undefined;
@@ -219,6 +219,20 @@ export function readProviderErrorMessage(
   if (typeof error?.message === 'string') return error.message;
   if (typeof message === 'string') return message;
   return typeof responseBody === 'string' ? responseBody : undefined;
+}
+
+/** Clients may put the rejection in either field. Ignore serialized request echoes. */
+export function readProviderRejectionText(message: string, responseBody?: string): string {
+  function rejection(value: string | undefined) {
+    if (!value) return '';
+    const { error } = providerErrorEnvelope(value);
+    if (typeof error?.message === 'string') return error.message;
+    // Exclude truncated envelopes and status-prefixed JSON. Keep plain [REDACTED] text.
+    return value.includes('{') || (value.includes('[') && value.includes('"')) ? '' : value;
+  }
+  const primary = rejection(message);
+  const body = rejection(responseBody);
+  return primary && body && primary !== body ? `${primary}\n${body}` : primary || body;
 }
 
 /** Both the saved failure and the live request expose the SDK's bounded provider response. */

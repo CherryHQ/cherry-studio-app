@@ -1415,6 +1415,15 @@ describe('Pi turn projection', () => {
       name: 'Error',
     },
     {
+      failure: new ProviderAccountError('authorization', {
+        detail: 'oauth_invalid_grant',
+        statusCode: 400,
+      }),
+      statusCode: 400,
+      reasonCode: 'auth',
+      name: 'ProviderAccountError',
+    },
+    {
       failure: new ProviderAccountError('authorization', { statusCode: 403 }),
       statusCode: 403,
       reasonCode: 'permission',

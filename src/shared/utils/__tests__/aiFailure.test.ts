@@ -57,11 +57,46 @@ describe('classifyAiFailureReason', () => {
     ).toBe('provider_unavailable');
   });
 
+  test('classifies the same plain-text 429 across the chat and catalog clients', () => {
+    const input = {
+      code: 'provider_error',
+      message: '429 Channel capacity exceeded',
+      retryable: false,
+      context: { statusCode: 429 },
+    };
+    expect(createAiFailure(input).failure.reasonCode).toBe('provider_unavailable');
+    expect(classifyAiFailureReason(input)).toBe('provider_unavailable');
+    expect(
+      createModelPullFailure({
+        ...input,
+        message: 'Too many requests',
+        context: { ...input.context, responseBody: 'Channel capacity exceeded' },
+      }),
+    ).toEqual({ reasonCode: 'provider_unavailable' });
+  });
+
   test.each([
     [{ message: 'Context window capacity exceeded' }, 'context_length'],
     [{ statusCode: 413, message: 'Capacity exceeded' }, 'payload_too_large'],
     [{ statusCode: 429, message: 'Capacity exceeded' }, 'rate_limit'],
     [{ statusCode: 429, message: 'Shared capacity is available' }, 'rate_limit'],
+    [
+      { statusCode: 429, message: 'Too many requests', responseBody: 'Channel is busy [REDACTED]' },
+      'provider_unavailable',
+    ],
+    [
+      {
+        statusCode: 429,
+        message: 'Too many requests',
+        responseBody: '{"input":"Channel is busy"…',
+      },
+      'rate_limit',
+    ],
+    [{ statusCode: 429, message: '429 {"input":"Channel is busy"}' }, 'rate_limit'],
+    [
+      { statusCode: 429, message: '429: {"error":{"message":"Channel is busy"}}' },
+      'provider_unavailable',
+    ],
     [{ statusCode: 400, message: 'Invalid concurrency limit' }, 'unknown'],
     [{ code: 'QUOTA_EXHAUSTED', message: 'Channel is busy' }, 'quota'],
     [

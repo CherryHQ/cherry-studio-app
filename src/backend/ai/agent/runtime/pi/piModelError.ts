@@ -1,15 +1,11 @@
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 
-import { normalizeAiError } from '@/backend/utils/normalizeAiError';
+import { normalizeAiError, normalizeAiErrorSource } from '@/backend/utils/normalizeAiError';
 
 import type { RuntimeError } from '../types';
 import { isPiNonStreamingError } from './piNonStreamingFetch';
 
-/** Adapt Pi's terminal provider facts without deciding their product meaning. */
-export function readPiTerminalError(
-  message: AssistantMessage,
-  { preferDiagnosticMessage = false } = {},
-): RuntimeError | undefined {
+function piErrorSource(message: AssistantMessage, preferDiagnosticMessage = false) {
   if (message.stopReason !== 'error') return undefined;
   const diagnostic = message.diagnostics?.findLast(
     (entry) =>
@@ -22,24 +18,36 @@ export function readPiTerminalError(
       : String(diagnostic.error.code);
   const body = diagnostic?.details?.body;
   const diagnosticMessage = diagnostic?.error?.message;
-  return normalizeAiError(
-    {
-      code,
-      name: diagnostic?.error?.name,
-      message:
-        (preferDiagnosticMessage ? diagnosticMessage : undefined) ??
-        message.errorMessage ??
-        diagnosticMessage ??
-        'The provider request failed.',
-      statusCode: diagnostic?.details?.statusCode ?? diagnostic?.details?.status,
-      responseBody: typeof body === 'string' ? body : JSON.stringify(body),
-      cause: diagnostic?.details?.modelError,
-      finishReason:
-        typeof message.rawStopReason === 'string' ? message.rawStopReason : message.stopReason,
-      // Finite mode/protocol errors stay terminal; keep the existing user-retry policy otherwise.
-      retryable: !isPiNonStreamingError(diagnostic?.error) && message.api !== 'cherry-image',
-    },
-    [],
-    { providerId: message.provider, modelId: message.model },
+  return {
+    code,
+    name: diagnostic?.error?.name,
+    message:
+      (preferDiagnosticMessage ? diagnosticMessage : undefined) ??
+      message.errorMessage ??
+      diagnosticMessage ??
+      'The provider request failed.',
+    statusCode: diagnostic?.details?.statusCode ?? diagnostic?.details?.status,
+    responseBody: typeof body === 'string' ? body : JSON.stringify(body),
+    cause: diagnostic?.details?.modelError,
+    finishReason:
+      typeof message.rawStopReason === 'string' ? message.rawStopReason : message.stopReason,
+    // Finite mode/protocol errors stay terminal; keep the existing user-retry policy otherwise.
+    retryable: !isPiNonStreamingError(diagnostic?.error) && message.api !== 'cherry-image',
+  };
+}
+
+/** Recovery can only use the direct attempt. Wrapped diagnostics are for reporting. */
+export function readPiAttemptError(message: AssistantMessage) {
+  const source = piErrorSource(message);
+  return source && normalizeAiErrorSource(source);
+}
+
+export function readPiTerminalError(
+  message: AssistantMessage,
+  { preferDiagnosticMessage = false } = {},
+): RuntimeError | undefined {
+  const source = piErrorSource(message, preferDiagnosticMessage);
+  return (
+    source && normalizeAiError(source, [], { providerId: message.provider, modelId: message.model })
   );
 }

@@ -124,7 +124,9 @@ export function readAiErrorMetadata(error: unknown, secrets: readonly string[] =
       param ??= response.parameter;
     }
     if (record instanceof ProviderAccountError) {
-      if (account?.detail === 'http_timeout') fallbackCode ??= 'timeout';
+      // A rejected refresh grant is a confirmed protocol error even on HTTP 400.
+      if (account?.detail === 'oauth_invalid_grant') codes.push('invalid_grant');
+      else if (account?.detail === 'http_timeout') fallbackCode ??= 'timeout';
       else if (record.reason === 'network') fallbackCode ??= 'network_error';
       else if (record.reason === 'authorization' && statusCode === undefined)
         fallbackCode ??= 'authentication_error';

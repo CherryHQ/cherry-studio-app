@@ -28,7 +28,9 @@ Runtime error directly or use [`normalizeAiError`](../utils/normalizeAiError.ts)
 exception. Copying an exception first can lose its non-enumerable cause and account diagnostics.
 
 - Chat stores the source and product reason in the existing [failure snapshot](../../shared/utils/createAiFailure.ts).
-  Pi keeps the direct attempt's retry inputs separate from supplemental failure metadata.
+  Pi uses the [direct attempt](./agent/runtime/pi/piModelError.ts) for retry and
+  [overflow recovery](./agent/runtime/pi/piCompaction.ts), including summary requests.
+  A wrapped 413 can explain a rejection without triggering compaction or another request.
   The terminal projection records missing status and allowlisted provider fields in the context
   without replacing the source code or the original redacted body.
 - Checks return the closed reason to the caller. Individual and batch results use the same contract.

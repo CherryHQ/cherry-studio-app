@@ -326,6 +326,24 @@ describe('createModelsModule', () => {
     expect(onResult.mock.calls[0]?.[0]).toBe(batch[0]);
   });
 
+  it('requires sign-in after a rejected refresh grant in both discovery and a wrapped probe', async () => {
+    const { backend, dependencies } = createSubject();
+    const rejection = new ProviderAccountError('authorization', {
+      detail: 'oauth_invalid_grant',
+      statusCode: 400,
+    });
+    jest.mocked(dependencies.ai.listModels).mockRejectedValue(rejection);
+    jest
+      .mocked(dependencies.checkChatModel)
+      .mockRejectedValue(new Error('Setup failed', { cause: rejection }));
+
+    await expect(backend.pull('openai')).rejects.toMatchObject({ failure: { reasonCode: 'auth' } });
+    await expect(backend.checkChat({ modelId: model('chat').id })).resolves.toEqual({
+      status: 'failed',
+      reasonCode: 'auth',
+    });
+  });
+
   it('does not report a local provider lookup failure as a rejected API key', async () => {
     const { backend, dependencies } = createSubject();
     jest.mocked(dependencies.providers.get).mockRejectedValue({ statusCode: 401 });
@@ -427,6 +445,7 @@ describe('createModelsModule', () => {
     [{ statusCode: 500 }, 'provider_unavailable'],
     [{ statusCode: 503 }, 'provider_unavailable'],
     [{ statusCode: 429 }, 'rate_limit'],
+    [{ statusCode: 429, responseBody: 'Channel capacity exceeded' }, 'provider_unavailable'],
     [{ statusCode: 429, code: 'CONCURRENCY_LIMITED' }, 'provider_unavailable'],
     [
       { statusCode: 429, code: 'RATE_LIMITED', data: { error: { code: 'insufficient_quota' } } },

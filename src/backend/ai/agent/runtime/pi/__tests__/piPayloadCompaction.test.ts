@@ -22,6 +22,7 @@ import {
   planPiOverflowCompaction,
   readPiCompactionFailure,
   serializePiCompactionFailure,
+  summarizePiCompaction,
 } from '../piCompaction';
 import { withPiDeepseekFiles } from '../piDeepseekFiles';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
@@ -29,9 +30,10 @@ import {
   allocateImagePayloadBudgets,
   fitPiRequestImagesToPayloadBudget,
 } from '../piImagePayloadBudget';
+import { readPiTerminalError } from '../piModelError';
 import type { PiStreamFn } from '../piModelTypes';
 import type { PiProviderDocument } from '../piProviderDocument';
-import { emptyAssistantMessage } from '../piStreamEvents';
+import { emptyAssistantMessage, providerErrorEvent } from '../piStreamEvents';
 
 const reference = { providerId: 'provider', modelId: 'wire-model' };
 const wire: Model<'openai-completions'> = {
@@ -314,8 +316,64 @@ describe('Pi compaction failure details', () => {
 
 describe('planPiOverflowCompaction', () => {
   test.each([
+    [{ statusCode: 413 }, 'payload_too_large', { keepRecentBytes: Math.floor(limit / 4) }],
+    [{ code: 'context_length_exceeded' }, 'context_length', {}],
+  ] as const)('uses %j for recovery only on the direct attempt', (facts, reason, plan) => {
+    const partial = emptyAssistantMessage(wire);
+    const direct = providerErrorEvent(partial, { message: 'Rejected', ...facts }).error;
+    const wrapped = providerErrorEvent(partial, new Error('Rejected', { cause: facts })).error;
+    for (const failure of [direct, wrapped]) {
+      expect(toAgentErrorView(readPiTerminalError(failure)!).failure?.reasonCode).toBe(reason);
+    }
+    expect(planPiOverflowCompaction(direct, limit)).toEqual(plan);
+    expect(planPiOverflowCompaction(wrapped, limit)).toBeUndefined();
+    expect(isContextOverflow(wrapped)).toBe(false);
+  });
+
+  test('reports a wrapped size failure without splitting or resending the summary', async () => {
+    const failure = providerErrorEvent(
+      emptyAssistantMessage(wire),
+      new Error('Summary failed', { cause: { statusCode: 413 } }),
+    ).error;
+    const completeSimple = jest.fn(async () => failure);
+    await expect(
+      summarizePiCompaction(
+        [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+        { completeSimple },
+        wire,
+        {
+          limits: { contextWindow: 8192, maxInputTokens: 8192, maxOutputTokens: 512 },
+          sessionId: 'session',
+          signal: new AbortController().signal,
+        },
+      ),
+    ).rejects.toMatchObject({
+      name: 'PiCompactionError',
+      runtimeError: { message: 'Summary failed', context: { statusCode: 413 } },
+    });
+    expect(completeSimple).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    [500, { keepRecentBytes: Math.floor(limit / 4) }],
+    [429, undefined],
+    [403, undefined],
+  ] as const)(
+    'respects the direct status %i when inferring a gateway byte limit',
+    (status, plan) => {
+      const failure = providerErrorEvent(emptyAssistantMessage(wire), {
+        status,
+        message: 'Request failed',
+        body: 'Request body too large',
+      }).error;
+      expect(planPiOverflowCompaction(failure, limit)).toEqual(plan);
+    },
+  );
+
+  test.each([
     ['User input too long', 'Invalid request', undefined, {}],
     ['Invalid request', 'User input too long', undefined, {}],
+    ['Invalid request', 'Context window exceeded', undefined, {}],
     ['input too long', 'Invalid request', 'tools[0].function.description', undefined],
     ['User input too long', 'The image is too large', undefined, false],
   ] as const)(
@@ -425,25 +483,28 @@ describe('Pi request payload compaction', () => {
     }
   });
 
-  test('traces a generic invalid request as delegated and sends no summary', async () => {
-    const { runtime, sent, records } = await fixture((body) =>
-      body.includes('rejected-question')
-        ? rejected(400, 'invalid_request_error', 'Invalid provider parameter')
-        : chatReply('Answer'),
-    );
-    try {
-      await submitAndWait(runtime, 'Older history');
-      expect((await submitAndWait(runtime, 'rejected-question')).status).toBe('failed');
-      expect(sent).toHaveLength(2);
-      const decision = records.find(
-        (record) => record.name === 'pi.compaction_decision' && record.status === 'ok',
+  test.each(['Invalid provider parameter', 'Context window capacity exceeded'])(
+    'delegates %s to Pi without forcing a summary or resending the question',
+    async (message) => {
+      const { runtime, sent, records } = await fixture((body) =>
+        body.includes('rejected-question')
+          ? rejected(400, 'invalid_request_error', message)
+          : chatReply('Answer'),
       );
-      expect(decision?.context.requestId).toBe('rejected-question');
-      expect(decision?.attributes).toEqual({ 'pi.compaction.decision': 'delegate' });
-    } finally {
-      await runtime.close();
-    }
-  });
+      try {
+        await submitAndWait(runtime, 'Older history');
+        expect((await submitAndWait(runtime, 'rejected-question')).status).toBe('failed');
+        expect(sent).toHaveLength(2);
+        const decision = records.find(
+          (record) => record.name === 'pi.compaction_decision' && record.status === 'ok',
+        );
+        expect(decision?.context.requestId).toBe('rejected-question');
+        expect(decision?.attributes).toEqual({ 'pi.compaction.decision': 'delegate' });
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
 
   test('escalates when the recent turn and current input still exceed the local wire limit', async () => {
     const { runtime, sent } = await fixture((body) => {
