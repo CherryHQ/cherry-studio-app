@@ -462,9 +462,10 @@ describe('planPiOverflowCompaction', () => {
 
 describe('Pi request payload compaction', () => {
   test('retries the same chat history after a streamed throttle over HTTP 200', async () => {
+    const requestId = 'throttled-question';
     let attempts = 0;
     const { runtime, sent, records } = await fixture((body) => {
-      if (body.includes('Throttled question') && ++attempts === 1) {
+      if (body.includes(requestId) && ++attempts === 1) {
         const error = { code: 'rate_limit_exceeded', message: 'Too many tokens' };
         return new Response(`data: ${JSON.stringify({ error })}\n\n`, {
           headers: { 'Content-Type': 'text/event-stream' },
@@ -474,11 +475,16 @@ describe('Pi request payload compaction', () => {
     });
     try {
       await submitAndWait(runtime, 'Older history');
-      expect((await submitAndWait(runtime, 'Throttled question')).status).toBe('completed');
+      expect((await submitAndWait(runtime, requestId)).status).toBe('completed');
       expect(attempts).toBe(2);
       expect(summaryRequests(sent)).toHaveLength(0);
       expect(sent.at(-1)).toContain('Older history');
-      const decision = records.find((record) => record.name === 'pi.compaction_decision');
+      const decision = records.find(
+        (record) =>
+          record.context.requestId === requestId &&
+          record.name === 'pi.compaction_decision' &&
+          record.status === 'ok',
+      );
       expect(decision?.attributes['pi.compaction.decision']).toBe('no_overflow');
     } finally {
       await runtime.close();
