@@ -305,6 +305,7 @@ describe('planChangedChecks', () => {
     ['.github/workflows/test-build.yml', 'distributeBranchTest'],
     ['.github/actions/prepare-workspace/action.yml', 'stageRuntimePlugins'],
     ['scripts/prepareRuntimeBuild.ts', 'stageRuntimePlugins'],
+    ['scripts/verifyRuntimePackage.ts', 'stageRuntimePlugins'],
     ['plugins/withWorkspaceRunner/index.js', 'stageRuntimePlugins'],
     ['modules/workspace-runner/android/build.gradle', 'stageRuntimePlugins'],
   ])('runs the native packaging contract when %s changes', (path, suite) => {

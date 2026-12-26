@@ -271,7 +271,17 @@ jobs:
           output_dir="$(mktemp -d "$RUNNER_TEMP/test-build.XXXXXX")"
           artifact_name="$name.$EXTENSION"
           output="$output_dir/$artifact_name"
+          # Pin Test Build's validated origin through both EAS evaluations. Older source refs
+          # still read CONFIG_SERVICE_ORIGIN. An absent override must leave the EAS default intact.
+          if [[ -n "$CONFIG_SERVICE_ORIGIN" ]]; then
+            export CHERRY_TEST_CONFIG_SERVICE_ORIGIN="$CONFIG_SERVICE_ORIGIN"
+          else
+            unset CONFIG_SERVICE_ORIGIN
+          fi
           pnpm build:local --platform "$PLATFORM" --profile "$PROFILE_NAME" --non-interactive --output "$output"
+          if [[ -n "$CHERRY_RUNTIME_CHANNEL" ]]; then
+            node --import tsx scripts/verifyRuntimePackage.ts "$output"
+          fi
           {
             printf 'path=%s\n' "$output"
             printf 'artifact_name=%s\n' "$artifact_name"

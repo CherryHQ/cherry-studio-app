@@ -759,6 +759,28 @@ describe('test build configuration and test-build.yml invariants', () => {
     const build = steps.find((step: { id: string }) => step.id === 'build');
     expect(build.env.CHERRY_RUNTIME_CHANNEL).toBe('${{ steps.workspace.outputs.channel }}');
     expect(build.env.CHERRY_RUNTIME_ASSETS).toBe('${{ steps.workspace.outputs.assets }}');
+    expect(build.run).toContain('scripts/verifyRuntimePackage.ts');
+  });
+
+  it('keeps the selected test origin across both EAS environment merge orders', () => {
+    const previous = process.env;
+    try {
+      const profile = { PROFILE: 'development', CONFIG_SERVICE_ORIGIN: 'https://eas.example.org' };
+      const job = {
+        CONFIG_SERVICE_ORIGIN: 'https://workflow.example.org',
+        CHERRY_TEST_CONFIG_SERVICE_ORIGIN: 'https://workflow.example.org',
+      };
+      const configure = () => configureApp({ config: appConfig.expo } as unknown as ConfigContext);
+      process.env = { ...previous, ...job, ...profile };
+      const submit = configure();
+      expect(submit.extra?.configServiceOrigin).toBe(job.CONFIG_SERVICE_ORIGIN);
+      process.env = { ...previous, ...profile, ...job };
+      expect(configure()).toEqual(submit);
+      process.env = { ...previous, ...profile, CHERRY_TEST_CONFIG_SERVICE_ORIGIN: '' };
+      expect(configure().extra?.configServiceOrigin).toBe(profile.CONFIG_SERVICE_ORIGIN);
+    } finally {
+      process.env = previous;
+    }
   });
 
   it('keeps the same development app, widget, group and URL scheme with a workspace channel', () => {
@@ -837,8 +859,16 @@ describe('test build configuration and test-build.yml invariants', () => {
     expect(buildSerialized).not.toContain('ASC_APP_SPECIFIC_PASSWORD');
     expect(buildSerialized).not.toContain('local-release');
     const buildStep = buildJob.steps?.find((step) => step.env?.EXPO_PUBLIC_SENTRY_DSN === '');
+    expect(buildStep?.env?.CONFIG_SERVICE_ORIGIN).toBe(
+      '${{ steps.config.outputs.resolved_origin }}',
+    );
+    expect(buildStep?.run).toContain(
+      'export CHERRY_TEST_CONFIG_SERVICE_ORIGIN="$CONFIG_SERVICE_ORIGIN"',
+    );
+    expect(buildStep?.run).toContain('unset CONFIG_SERVICE_ORIGIN');
     expect(buildStep?.env?.CHERRY_RUNTIME_CHANNEL).toBe('${{ steps.workspace.outputs.channel }}');
     expect(buildStep?.env?.CHERRY_RUNTIME_ASSETS).toBe('${{ steps.workspace.outputs.assets }}');
+    expect(buildStep?.run).toContain('scripts/verifyRuntimePackage.ts');
     const inspectStep = buildJob.steps?.find((step) =>
       step.run?.includes('scripts/distributeBranchTest.ts inspect'),
     );

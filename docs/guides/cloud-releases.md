@@ -49,6 +49,8 @@ The runner [fetches the pinned inputs](../../modules/workspace-runner/README.md#
 and verifies the bytes before generating one host and catalog for the parallel native builds.
 The APK and Play AAB both include V8 in the base module. Every target embeds the approved
 Linux bases and catalogs. Optional tools download directly from the configured Alpine mirrors.
+The runner checks embedded resource bytes, the channel receipt and the location of the
+Android engine before delivery.
 
 Release dry-runs prepare the same inputs without publishing plugin files. Release Retry
 prepares inputs for rebuilding a native package. Recovery and delivery of existing packages

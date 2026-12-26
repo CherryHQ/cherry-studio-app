@@ -424,7 +424,8 @@ the same preparation step. Published releases use the [release workflow](./cloud
    automatically, then generates the host and channel. A failed check stops the job before
    native packaging. No archive, repository variable or package upload is required.
 3. The APK and IPA embed the approved catalogs, host script, kernel and root image.
-   Android includes V8 in the base module. Both platforms download language tools on demand.
+   Android includes V8 in the base module. The runner checks each device package before upload.
+   Both platforms download language tools on demand.
 
 The matching `workspace-…` artifact contains the current tag and `workspace-runner.json`.
 Keep it for projects pinned to this system. To include older systems, set the repository
