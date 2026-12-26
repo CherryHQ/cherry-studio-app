@@ -10,9 +10,11 @@ const { bundleName, stageWorkspaceBase } = require('./base');
 
 module.exports = function withWorkspaceRunner(config) {
   const channel = process.env.CHERRY_RUNTIME_CHANNEL;
-  if (!channel) return config;
-  const pins = JSON.parse(channel);
+  const profile = process.env.EAS_BUILD_PROFILE;
+  if (!channel && (!profile || profile === 'development-simulator')) return config;
+  const pins = channel && JSON.parse(channel);
   function stage(projectRoot, directory) {
+    if (!pins) throw new Error('Missing CHERRY_RUNTIME_CHANNEL for native packaging');
     const assets = process.env.CHERRY_RUNTIME_ASSETS;
     const bundle = stageWorkspaceBase(pins, assets && path.resolve(projectRoot, assets), directory);
     return JSON.stringify({ ...pins, bundle });

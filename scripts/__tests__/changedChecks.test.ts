@@ -279,8 +279,10 @@ describe('planChangedChecks', () => {
     expect(plan.specialized.registries).toBe(true);
   });
 
-  it('runs only actionlint for non-release workflow changes', () => {
-    const plan = planChangedChecks([{ path: '.github/workflows/branch-build.yml', exists: true }]);
+  it('runs only actionlint for workflow changes without a contract suite', () => {
+    const plan = planChangedChecks([
+      { path: '.github/workflows/ci-cancel-closed-pr.yml', exists: true },
+    ]);
 
     expect(plan.outputs).toEqual({
       mode: 'incremental',
@@ -296,6 +298,18 @@ describe('planChangedChecks', () => {
     expect(commands.test).toEqual([]);
     expect(commands.typecheck).toEqual([]);
     expect(commands.lint).toEqual([]);
+  });
+
+  it.each([
+    ['.github/workflows/branch-build.yml', 'distributeBranchTest'],
+    ['.github/workflows/test-build.yml', 'distributeBranchTest'],
+    ['.github/actions/prepare-workspace/action.yml', 'stageRuntimePlugins'],
+    ['scripts/prepareRuntimeBuild.ts', 'stageRuntimePlugins'],
+    ['plugins/withWorkspaceRunner/index.js', 'stageRuntimePlugins'],
+    ['modules/workspace-runner/android/build.gradle', 'stageRuntimePlugins'],
+  ])('runs the native packaging contract when %s changes', (path, suite) => {
+    const plan = planChangedChecks([{ path, exists: true }], { contractsOnly: true });
+    expect(plan.tests.app.explicitTests).toContain(`scripts/__tests__/${suite}.test.ts`);
   });
 
   it('maps release.yml changes to actionlint and release workflow tests', () => {

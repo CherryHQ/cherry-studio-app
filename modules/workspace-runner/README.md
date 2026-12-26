@@ -42,6 +42,12 @@ a project or an over-the-air change.
 
 ## Runner inputs
 
+[Branch and test builds](../../docs/guides/local-builds.md#workspace-development-builds)
+and [native releases](../../docs/guides/cloud-releases.md#workspace-runtime) use the
+[same action](../../.github/actions/prepare-workspace/action.yml) to generate the host,
+channel and base resources from the selected source before EAS starts. Both platforms
+receive `CHERRY_RUNTIME_CHANNEL` and `CHERRY_RUNTIME_ASSETS`.
+
 With no override the Mac arm64 runner reads [the pinned inputs](../../scripts/runtimePlugins/inputs.json).
 It fetches the unkernel SDK, Alpine root image, encoding and streams support and the native
 esbuild tool over HTTPS. It checks byte counts and digests before extraction and checks the
@@ -53,9 +59,9 @@ the reviewed package set together or provide a retained channel before retiring 
 
 ### Custom archive with retained releases
 
-A distribution that already has pinned projects can supply an approved input archive. Its SHA-256 identifies the reviewed
-toolchain and Linux inputs independently of the branch being built. Start from the extracted
-tools and recipe below. The tar root contains these directories.
+To support previously pinned projects, supply a reviewed archive with the older catalogs
+and bases. Its SHA-256 identifies the toolchain and Linux inputs independently of the branch.
+Start from the extracted tools and recipe below. The tar root contains these directories.
 
 - `tools/` contains `unkernel/`, `fast-text-encoding/`, `web-streams-polyfill/` and `esbuild/`.
   Include a working, executable `esbuild/bin/esbuild` for the runner architecture.
@@ -86,8 +92,8 @@ extraction, then runs the checked-out host producer. Each generated tag combines
 with a digest of the approved input pin and generated host bytes. Retries with identical inputs
 and host bytes yield the same paths. A changed host gets a new path. The channel places the new
 catalog first and keeps compatible older pins. Invalid inputs or incomplete history stop the job.
-For a custom archive, publish its local tool packages under the current tag. The runner removes its extracted tools and input
-copy before passing the channel to the native build.
+Publish any custom tool packages under the current tag. The runner removes its extracted
+tools and input copy before passing the channel to the native build.
 
 ## Authenticated host artifact
 

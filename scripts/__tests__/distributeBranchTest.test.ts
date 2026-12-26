@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -684,6 +685,100 @@ describe('test build configuration and test-build.yml invariants', () => {
     }
   });
 
+  it.each([
+    ['android-dev', 'android', 'apk', 'android-apk'],
+    ['ios-dev', 'ios', 'ipa', 'ios-ipa'],
+  ])(
+    'keeps %s as a directly installable development artifact',
+    (target, platform, extension, inspectKind) => {
+      const workflow = parseYaml(
+        readFileSync(join(REPO_ROOT, '.github/workflows/test-build.yml'), 'utf8'),
+      );
+      const output = join(makeTempDir(), 'resolved');
+      // Exercise only the secret-free input resolver. No build or delivery steps are executed.
+      const resolveInputs = workflow.jobs.validate.steps.find(
+        (step: { id: string }) => step.id === 'resolve',
+      );
+      execFileSync('bash', ['-e', '-c', resolveInputs.run], {
+        env: {
+          NODE_ENV: 'test',
+          PATH: process.env.PATH,
+          INPUT_TARGET: target,
+          INPUT_BRANCH: 'test/runtime',
+          INPUT_ORIGIN: '',
+          GITHUB_OUTPUT: output,
+        },
+      });
+      const fields = Object.fromEntries(
+        readFileSync(output, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => line.split('=')),
+      );
+      expect(fields).toMatchObject({
+        platform,
+        profile: 'development',
+        extension,
+        inspect_kind: inspectKind,
+        distribute_mode: 'artifact',
+        expected_channel: '',
+      });
+    },
+  );
+
+  it('uses repository pins when a build has no retained workspace archive', () => {
+    const action = parseYaml(
+      readFileSync(join(REPO_ROOT, '.github/actions/prepare-workspace/action.yml'), 'utf8'),
+    );
+    expect(action.inputs.inputs_sha256).toMatchObject({ required: false, default: '' });
+    const prepare = action.runs.steps.find((step: { id: string }) => step.id === 'prepare');
+    expect(prepare.env.CHERRY_RUNTIME_INPUT_SHA256).toBe('${{ inputs.inputs_sha256 }}');
+    expect(prepare.run).toContain('scripts/prepareRuntimeBuild.ts');
+  });
+
+  it('prepares the same embedded workspace through the existing Branch Build menu', () => {
+    const workflow = parseYaml(
+      readFileSync(join(REPO_ROOT, '.github/workflows/branch-build.yml'), 'utf8'),
+    );
+    expect(workflow.on.workflow_dispatch.inputs.target.options).toEqual([
+      'android-dev',
+      'ios-dev',
+      'ios-simulator',
+      'android-production',
+    ]);
+    const steps = workflow.jobs.build.steps;
+    const prepare = steps.find((step: { id: string }) => step.id === 'workspace');
+    expect(prepare.if).toContain("inputs.target == 'android-dev'");
+    expect(prepare.if).toContain("inputs.target == 'ios-dev'");
+    expect(prepare.if).toContain("inputs.target == 'android-production'");
+    expect(prepare.if).toContain(
+      "hashFiles('branch-source/modules/workspace-runner/package.json')",
+    );
+    expect(prepare.if).not.toContain('vars.');
+    expect(prepare.with.inputs_sha256).toBe('${{ vars.CHERRY_RUNTIME_INPUT_SHA256 }}');
+    const build = steps.find((step: { id: string }) => step.id === 'build');
+    expect(build.env.CHERRY_RUNTIME_CHANNEL).toBe('${{ steps.workspace.outputs.channel }}');
+    expect(build.env.CHERRY_RUNTIME_ASSETS).toBe('${{ steps.workspace.outputs.assets }}');
+  });
+
+  it('keeps the same development app, widget, group and URL scheme with a workspace channel', () => {
+    const previous = process.env;
+    try {
+      process.env = { ...previous, PROFILE: 'development' };
+      delete process.env.CHERRY_RUNTIME_CHANNEL;
+      const configure = () => configureApp({ config: appConfig.expo } as unknown as ConfigContext);
+      const ordinary = configure();
+      process.env.CHERRY_RUNTIME_CHANNEL = '{}';
+      const app = configure();
+      expect(app.ios?.bundleIdentifier).toBe(appConfig.expo.ios.bundleIdentifier + '.dev');
+      expect(app.android?.package).toBe(appConfig.expo.android.package + '.dev');
+      expect(app.scheme).toBe('cherrystudio-dev');
+      expect(app).toEqual(ordinary);
+    } finally {
+      process.env = previous;
+    }
+  });
+
   it('uses pure workflow_dispatch and isolates local-test from local-release in test-build.yml', () => {
     const rawWorkflow = readFileSync(join(REPO_ROOT, '.github/workflows/test-build.yml'), 'utf8');
     const workflow = parseYaml(rawWorkflow) as {
@@ -727,6 +822,10 @@ describe('test build configuration and test-build.yml invariants', () => {
 
     const buildJob = workflow.jobs.build!;
     expect(buildJob.environment).toBe('local-test');
+    const workspace = buildJob.steps?.find((step) => step.uses?.endsWith('/prepare-workspace'));
+    expect(workspace?.with?.inputs_sha256).toBe(
+      "${{ vars[needs.validate.outputs.profile == 'development' && 'CHERRY_RUNTIME_INPUT_SHA256' || 'CHERRY_RUNTIME_TEST_INPUT_SHA256'] }}",
+    );
     const buildCheckouts =
       buildJob.steps?.filter((step) => step.uses?.startsWith('actions/checkout@')) ?? [];
     expect(buildCheckouts).toHaveLength(1);
@@ -738,7 +837,8 @@ describe('test build configuration and test-build.yml invariants', () => {
     expect(buildSerialized).not.toContain('ASC_APP_SPECIFIC_PASSWORD');
     expect(buildSerialized).not.toContain('local-release');
     const buildStep = buildJob.steps?.find((step) => step.env?.EXPO_PUBLIC_SENTRY_DSN === '');
-    expect(buildStep).toBeDefined();
+    expect(buildStep?.env?.CHERRY_RUNTIME_CHANNEL).toBe('${{ steps.workspace.outputs.channel }}');
+    expect(buildStep?.env?.CHERRY_RUNTIME_ASSETS).toBe('${{ steps.workspace.outputs.assets }}');
     const inspectStep = buildJob.steps?.find((step) =>
       step.run?.includes('scripts/distributeBranchTest.ts inspect'),
     );

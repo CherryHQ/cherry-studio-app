@@ -383,9 +383,19 @@ jobs:
           ANYDOC_SKIP_IOS_CORE: ${{ inputs.mode == 'android-public' && '1' || '' }}
         run: pnpm install --frozen-lockfile
 
+      - name: Prepare workspace runtime
+        id: workspace
+        if: hashFiles('modules/workspace-runner/package.json') != ''
+        uses: ./.github/actions/prepare-workspace
+        with:
+          inputs_sha256: ${{ vars.CHERRY_RUNTIME_RELEASE_INPUT_SHA256 }}
+          archive: 'false'
+
       - name: Run isolated dry-run native build
         id: build
         env:
+          CHERRY_RUNTIME_CHANNEL: ${{ steps.workspace.outputs.channel }}
+          CHERRY_RUNTIME_ASSETS: ${{ steps.workspace.outputs.assets }}
           MODE: ${{ inputs.mode }}
           TEST_SENTRY_UPLOAD: ${{ inputs.test_sentry_upload }}
           IOS_COMPILER_CACHE: ${{ inputs.ios_compiler_cache }}

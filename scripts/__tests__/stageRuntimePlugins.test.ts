@@ -131,7 +131,16 @@ describe('runtime plugin channel', () => {
       delete process.env.CHERRY_RUNTIME_ASSETS;
       await expect(android.dangerous({ modRequest })).rejects.toThrow('Missing');
       delete process.env.CHERRY_RUNTIME_CHANNEL;
+      delete process.env.EAS_BUILD_PROFILE;
       expect(withWorkspaceRunner({}).mods).toBeUndefined();
+      process.env.EAS_BUILD_PROFILE = 'development';
+      const missing = withWorkspaceRunner({}).mods;
+      await expect(missing.android.dangerous({ modRequest })).rejects.toThrow(
+        'CHERRY_RUNTIME_CHANNEL',
+      );
+      await expect(missing.ios.infoPlist({ modRequest, modResults: {} })).rejects.toThrow(
+        'CHERRY_RUNTIME_CHANNEL',
+      );
     } finally {
       process.env = original;
     }
