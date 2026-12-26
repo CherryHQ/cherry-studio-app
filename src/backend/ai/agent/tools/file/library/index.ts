@@ -53,6 +53,7 @@ const processingScopeSchema = z.enum([
   'authorized',
   'requires_authorization',
   'outside_scope',
+  'workspace_unavailable',
   'unknown',
 ]);
 type ProcessingScopeHint = z.infer<typeof processingScopeSchema>;
@@ -124,10 +125,10 @@ export function createFileLibraryTools(
   const scopeMode = access.operationScopeMode ?? 'interactive';
   const outsideAccessHint =
     scopeMode === 'interactive'
-      ? "Each item includes processingScope ('in_scope' or 'authorized' can be passed to local file-processing tools directly; 'requires_authorization' needs library_authorize_file after user approval). Use library_read_file to read files outside the workspace, or library_authorize_file (requires user approval) to authorize one library file for local file-processing tools in this turn."
+      ? "Each item includes processingScope ('in_scope' or 'authorized' can be passed to local file-processing tools directly; 'requires_authorization' needs library_authorize_file after user approval; 'workspace_unavailable' means the linked workspace folder is no longer active and must be restored or reselected first). Use library_read_file to read files outside the workspace, or library_authorize_file (requires user approval) to authorize one library file for local file-processing tools in this turn."
       : scopeMode === 'delegated'
-        ? "Each item includes processingScope ('in_scope' can be used directly; 'outside_scope' cannot be processed). Use library_read_file to read files outside the workspace. Local file-processing tools only accept shared files or workspace members in a delegated task."
-        : "Each item includes processingScope ('in_scope' can be used directly; 'outside_scope' cannot be processed). Use library_read_file to read files outside the workspace.";
+        ? "Each item includes processingScope ('in_scope' can be used directly; 'outside_scope' or 'workspace_unavailable' cannot be processed). Use library_read_file to read files outside the workspace. Local file-processing tools only accept shared files or workspace members in a delegated task."
+        : "Each item includes processingScope ('in_scope' can be used directly; 'outside_scope' or 'workspace_unavailable' cannot be processed). Use library_read_file to read files outside the workspace.";
   const tools: RuntimeTool[] = [
     {
       ref: { source: 'builtin', capabilityId: 'library_search_files' },
@@ -143,16 +144,14 @@ export function createFileLibraryTools(
         const parsed = searchSchema.parse(input);
         const result = await access.library.list({ search: parsed.query, cursor: parsed.cursor });
         signal.throwIfAborted();
-        let workspaceFolders: Set<string> | null | 'unavailable' = null;
+        let workspaceState: Set<string> | 'none' | 'stale' | 'unavailable' = 'none';
         if (access.folderId) {
           if (typeof access.library.folders === 'function') {
-            workspaceFolders = workspaceSubtreeFolderIds(
-              access.folderId,
-              await access.library.folders(),
-            );
+            workspaceState =
+              workspaceSubtreeFolderIds(access.folderId, await access.library.folders()) ?? 'stale';
             signal.throwIfAborted();
           } else {
-            workspaceFolders = 'unavailable';
+            workspaceState = 'unavailable';
           }
         }
         let needsAuthorization = false;
@@ -161,11 +160,14 @@ export function createFileLibraryTools(
           let processingScope: ProcessingScopeHint;
           if (
             access.hasConversationFile?.(entryId) ||
-            (workspaceFolders instanceof Set &&
+            (workspaceState instanceof Set &&
               file.folderId !== null &&
-              workspaceFolders.has(file.folderId))
+              workspaceState.has(file.folderId))
           ) {
             processingScope = 'in_scope';
+          } else if (workspaceState === 'stale' && file.folderId !== null) {
+            // resolveOperationRead checks live workspace membership for folder-scoped files and fails when the linked workspace folder is trashed.
+            processingScope = 'workspace_unavailable';
           } else if (
             access.hasApprovedOperationRead?.(entryId, {
               fileId: file.id,
@@ -174,7 +176,7 @@ export function createFileLibraryTools(
             })
           ) {
             processingScope = 'authorized';
-          } else if (workspaceFolders === 'unavailable' && file.folderId !== null) {
+          } else if (workspaceState === 'unavailable' && file.folderId !== null) {
             processingScope = 'unknown';
           } else if (scopeMode === 'interactive') {
             processingScope = 'requires_authorization';

@@ -279,6 +279,9 @@ describe('Office tools', () => {
       output: undefined,
     });
     expect(sandbox.run.mock.calls[1][0].code).toContain('"operation":"verify_workbook"');
+    expect(sandbox.run.mock.calls[1][0].code).toContain(
+      '"sheets":[{"name":"Budget","nonNullCells":8}]',
+    );
     expect(sandbox.run.mock.calls[1][0].code).toContain('"expectedValue":300');
     expect(files.hash).toHaveBeenCalledWith(`file:///managed/${ENTRY_ID}`, expect.any(AbortSignal));
     expect(output).toEqual({
@@ -460,6 +463,48 @@ describe('Office tools', () => {
         controller.signal,
       ),
     ).rejects.toBe(reason);
+    expect(files.discard).toHaveBeenCalledWith('file:///cache/1.xlsx');
+  });
+
+  test('create_workbook keeps temporary files alive until a cancelled verification job settles', async () => {
+    const workbookEntry = FileEntrySchema.parse({
+      id: ENTRY_ID,
+      filename: 'Budget.xlsx',
+      size: 256,
+      mediaType: OFFICE_MEDIA_TYPES.xlsx,
+      provenance: 'generated',
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    const { files, sandbox, workbookTool } = setup(null, workbookEntry);
+    files.sizes.set(`file:///managed/${ENTRY_ID}`, 256);
+    const controller = new AbortController();
+    const reason = new Error('cancelled before verify settles');
+    let settleSecondJob: (() => void) | undefined;
+    sandbox.run
+      .mockImplementationOnce(async ({ onSettled }) => {
+        onSettled?.();
+        return { status: 'ok', result: '256', logs: '', logsTruncated: false, durationMs: 1 };
+      })
+      .mockImplementationOnce(async ({ onSettled }) => {
+        settleSecondJob = onSettled;
+        controller.abort(reason);
+        throw reason;
+      });
+
+    await expect(
+      execute(
+        workbookTool,
+        {
+          filename: 'Budget.xlsx',
+          spec: { version: 1, sheets: [{ name: 'Data', rows: [[1]] }] },
+        },
+        controller.signal,
+      ),
+    ).rejects.toBe(reason);
+    // Native verification job has not settled yet, so temp file cleanup must wait.
+    expect(files.discard).not.toHaveBeenCalled();
+    settleSecondJob?.();
     expect(files.discard).toHaveBeenCalledWith('file:///cache/1.xlsx');
   });
 });

@@ -172,6 +172,10 @@ export type OfficeTransformRequest =
   | {
       operation: 'verify_workbook';
       format: 'xlsx';
+      sheets?: readonly {
+        name: string;
+        nonNullCells: number;
+      }[];
       formulas: readonly {
         sheet: string;
         cell: string;

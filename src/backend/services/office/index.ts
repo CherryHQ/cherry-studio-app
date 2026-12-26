@@ -16,7 +16,12 @@ export {
   type WorkbookFormulaCell,
   type WorkbookSpec,
 } from './officeSpec';
-export { resolveWorkbookFormulas, type ResolvedWorkbookFormula } from './workbookFormulas';
+export {
+  resolveWorkbookFormulas,
+  type ExpectedWorkbookSheet,
+  type PreparedWorkbookSpec,
+  type ResolvedWorkbookFormula,
+} from './workbookFormulas';
 
 export {
   officeAnchorSchemas,

@@ -191,6 +191,45 @@ describe('Office generation contracts', () => {
       [[Number.MAX_SAFE_INTEGER], [1], [{ op: 'sum', range: 'A1:A2' }]],
       /safe integer precision/,
     );
+    // Mixed-precision non-representable sum (1e15 + 0.05 cannot be represented in float64)
+    expectRejected(
+      [[1_000_000_000_000_000], [0.05], [{ op: 'sum', range: 'A1:A2' }]],
+      /exact numeric precision/,
+    );
+    // Extreme decimal exponent span
+    expectRejected([[1e200], [1e-200], [{ op: 'sum', range: 'A1:A2' }]], /exact decimal precision/);
+
+    // Mixed-scale cancellation preserves exact 0.05 instead of losing it in naive float order
+    const cancellationSpec = officeInputSchemas.xlsx.parse({
+      filename: 'cancel.xlsx',
+      spec: {
+        version: 1,
+        sheets: [
+          {
+            name: 'Data',
+            rows: [
+              [1_000_000_000_000_000],
+              [0.05],
+              [-1_000_000_000_000_000],
+              [{ op: 'sum', range: 'A1:A3' }],
+            ],
+          },
+          {
+            name: 'Tiny',
+            rows: [[1e-7], [2e-7], [{ op: 'sum', range: 'A1:A2' }]],
+          },
+        ],
+      },
+    }).spec;
+    const exactResolved = resolveWorkbookFormulas(cancellationSpec);
+    expect(exactResolved.formulas).toEqual([
+      { sheet: 'Data', cell: 'A4', formula: 'SUM(A1:A3)', expectedValue: 0.05 },
+      { sheet: 'Tiny', cell: 'A3', formula: 'SUM(A1:A2)', expectedValue: 3e-7 },
+    ]);
+    expect(exactResolved.sheets).toEqual([
+      { name: 'Data', nonNullCells: 4 },
+      { name: 'Tiny', nonNullCells: 3 },
+    ]);
 
     // Empty / -0 range resolves cleanly to +0
     const zeroSpec = officeInputSchemas.xlsx.parse({
@@ -203,6 +242,46 @@ describe('Office generation contracts', () => {
     const resolved = resolveWorkbookFormulas(zeroSpec);
     expect(resolved.formulas).toHaveLength(1);
     expect(Object.is(resolved.formulas[0]?.expectedValue, 0)).toBe(true);
+
+    // Repeated identical ranges are memoized without hitting the complexity budget
+    const memoRows = Array.from({ length: 1000 }, () => [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      { op: 'sum' as const, range: 'A1:H1000' },
+      { op: 'sum' as const, range: 'A1:H1000' },
+    ]);
+    const memoSpec = officeInputSchemas.xlsx.parse({
+      filename: 'memo.xlsx',
+      spec: { version: 1, sheets: [{ name: 'Big', rows: memoRows }] },
+    }).spec;
+    const memoResolved = resolveWorkbookFormulas(memoSpec);
+    expect(memoResolved.formulas).toHaveLength(2000);
+    expect(memoResolved.formulas[0]?.expectedValue).toBe(8000);
+    expect(memoResolved.formulas[1999]?.expectedValue).toBe(8000);
+
+    // Distinct overlapping ranges exceeding the cell-visit budget fail fast
+    const denseRows = Array.from({ length: 800 }, (_, rowIndex) => [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      { op: 'sum' as const, range: `A1:F${Math.max(1, rowIndex)}` },
+    ]);
+    // Row 0 would self-reference A1:F1 if left as formula; make row 0 scalar.
+    denseRows[0] = [1, 1, 1, 1, 1, 1, 0];
+    const denseSpec = officeInputSchemas.xlsx.parse({
+      filename: 'dense.xlsx',
+      spec: { version: 1, sheets: [{ name: 'Dense', rows: denseRows }] },
+    }).spec;
+    expect(() => resolveWorkbookFormulas(denseSpec)).toThrow(/complexity limits/);
   });
 
   test('embeds editable workbook images at the requested cell with package relationships', async () => {
@@ -304,6 +383,9 @@ describe('Office generation contracts', () => {
     'Data\0',
     'Data\ufffe',
     'Data\ud800',
+    'Q1\tSales',
+    'Q1\nSales',
+    'Q1\rSales',
   ])('rejects invalid workbook sheet name %j', (name) => {
     expect(
       officeInputSchemas.xlsx.safeParse({

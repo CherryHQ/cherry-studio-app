@@ -55,7 +55,7 @@ export function createPdfTools(access: FileAccess) {
     fileOperation(
       'process_pdf',
       'Process PDF',
-      'Create a managed PDF or PNG output. images converts JPG/PNG images to PDF. compose merges PDFs in source and 1-based page order (omit pages for all, or select to split, delete and reorder). compress flattens pages, losing searchable text, links and forms; only compress supports target_bytes. render saves one page as PNG. extract_image saves one direct embedded image by resource name order (1-based) as PNG. For routine images-to-PDF, compose or compress outputs, rely on the returned verified metadata (openable, pageCount, contentKind, size) instead of calling read_file or creating extra render preview files; use render only when the user asks for an image or a task genuinely requires visual inspection.',
+      'Create a managed PDF or PNG output. images converts JPG/PNG images to PDF. compose merges PDFs in source and 1-based page order (omit pages for all, or select to split, delete and reorder). compress flattens pages, losing searchable text, links and forms; only compress supports target_bytes. render saves one page as PNG. extract_image saves one direct embedded image by resource name order (1-based) as PNG. For routine images-to-PDF, compose or compress outputs, rely on the returned top-level size and verified metadata (openable and pageCount; images/compress also report contentKind and hasTextLayer) instead of calling read_file or creating extra render preview files; use render only when the user asks for an image or a task genuinely requires visual inspection.',
       schema,
       async (input, signal) => {
         const { operation, sources } = input;

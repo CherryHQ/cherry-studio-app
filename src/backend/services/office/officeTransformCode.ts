@@ -22,7 +22,13 @@ const docs = new Map();
 const dirty = new Set();
 function parse(text) {
   if (/<!DOCTYPE/i.test(text)) fail('Office XML with a DOCTYPE is unsupported.');
-  const doc = new xml.DOMParser({ onError: (level, message) => fail('Invalid Office XML: ' + message) }).parseFromString(text, 'application/xml');
+  const doc = new xml.DOMParser({
+    onError: (level, message) => {
+      // U+FFFD is a legal character; match officeCheckCode's warning exception.
+      if (level === 'warning' && String(message).startsWith('Unicode replacement character detected')) return;
+      fail('Invalid Office XML: ' + message);
+    },
+  }).parseFromString(text, 'application/xml');
   if (!doc.documentElement || (doc.documentElement.namespaceURI || '').startsWith('http://purl.oclc.org/ooxml/'))
     fail('Strict OOXML is unsupported. Save a standard Office Open XML copy first.');
   return doc;
@@ -379,10 +385,19 @@ function verifyWorkbook() {
     error_cells: item.error_cells,
   }));
   const totalFormulas = sheetsSummary.reduce((total, s) => total + s.formulas, 0);
+  const expectedSheets = request.sheets;
+  const sheetsMatch =
+    !expectedSheets ||
+    (sheetsSummary.length === expectedSheets.length &&
+      sheetsSummary.every(
+        (s, index) =>
+          s.sheet === expectedSheets[index].name && s.cells === expectedSheets[index].nonNullCells,
+      ));
   const passed =
     pkg.errors === 0 &&
     inventory.findings.total === 0 &&
     sheetsSummary.every(s => s.error_cells === 0 && s.uncached_formulas === 0) &&
+    sheetsMatch &&
     totalFormulas === expectedFormulas.length &&
     !formulaMismatch;
   return {

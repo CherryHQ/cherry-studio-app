@@ -16,7 +16,7 @@ import type { WorkbookVerificationReceipt } from './results';
 
 /** Carried on deferred Office authoring tools so delivery checks stay intact without eager prompt prose. */
 export const OFFICE_DELIVERY_VERIFICATION_NOTE =
-  'Before delivery, inspect_office_file kind "structure" and kind "check" (pass against_file_entry_id for edits; package checks do not prove visual fidelity and XLSX formulas expose cached values), and read back changed content with read_office_content (for create_workbook, a returned verification.status of "passed" already covers these checks for the saved file).';
+  'Before delivery, inspect_office_file kind "structure" and kind "check" (pass against_file_entry_id for edits; package checks do not prove visual fidelity and XLSX formulas expose cached values), and read back changed content with read_office_content (for create_workbook, a returned verification.status of "passed" already verifies package health, sheet names/cell counts and saved SUM formulas on the final file so extra inspect/read calls are unnecessary).';
 
 /** Office jobs read and write local files natively; bytes never pass through this runtime. */
 export type OfficeFiles = typeof managedFiles & {

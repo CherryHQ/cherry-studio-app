@@ -313,10 +313,10 @@ test('verify_workbook checks package health, sheet structure, and exact saved SU
       ],
     },
   });
-  const { formulas } = resolveWorkbookFormulas(parsed.spec);
+  const { formulas, sheets } = resolveWorkbookFormulas(parsed.spec);
   const { output } = await runOfficeJob(createOfficeCode({ format: 'xlsx', ...parsed }, {}));
   const passed = runOfficeJobSync(
-    createOfficeTransformCode({ operation: 'verify_workbook', format: 'xlsx', formulas }),
+    createOfficeTransformCode({ operation: 'verify_workbook', format: 'xlsx', sheets, formulas }),
     [output!],
   ).value as Record<string, unknown>;
   expect(passed).toEqual({
@@ -365,11 +365,35 @@ test('verify_workbook checks package health, sheet structure, and exact saved SU
     createOfficeTransformCode({
       operation: 'verify_workbook',
       format: 'xlsx',
+      sheets,
       formulas: [],
     }),
     [output!],
   ).value as { status: string };
   expect(unexpectedFormula.status).toBe('issues_found');
+
+  // Mismatched expected sheet name or cell count flips status to issues_found.
+  const wrongSheetName = runOfficeJobSync(
+    createOfficeTransformCode({
+      operation: 'verify_workbook',
+      format: 'xlsx',
+      sheets: [{ name: 'WrongName', nonNullCells: 10 }],
+      formulas,
+    }),
+    [output!],
+  ).value as { status: string };
+  expect(wrongSheetName.status).toBe('issues_found');
+
+  const wrongCellCount = runOfficeJobSync(
+    createOfficeTransformCode({
+      operation: 'verify_workbook',
+      format: 'xlsx',
+      sheets: [{ name: 'Budget', nonNullCells: 9 }],
+      formulas,
+    }),
+    [output!],
+  ).value as { status: string };
+  expect(wrongCellCount.status).toBe('issues_found');
 
   // Uncached formula or error cell flips status to issues_found.
   const parts = unzipSync(output!);
@@ -439,4 +463,31 @@ test('verify_workbook validates all formulas beyond the 50-item display cap', as
   expect(failed.status).toBe('issues_found');
   expect(failed.verified_formulas).toHaveLength(50);
   expect(failed.formulas_truncated).toBe(true);
+});
+
+test('verify_workbook accepts legal U+FFFD replacement characters alongside SUM formulas', async () => {
+  const parsed = officeInputSchemas.xlsx.parse({
+    filename: 'replacement.xlsx',
+    spec: {
+      version: 1,
+      sheets: [
+        {
+          name: 'Data',
+          rows: [
+            ['Label', 'Amount'],
+            ['Bad UTF-8 \ufffd note', 42],
+            ['Total', { op: 'sum', range: 'B2:B2' }],
+          ],
+        },
+      ],
+    },
+  });
+  const { spec, formulas, sheets } = resolveWorkbookFormulas(parsed.spec);
+  const { output } = await runOfficeJob(createOfficeCode({ format: 'xlsx', ...parsed }, {}, spec));
+  const verified = runOfficeJobSync(
+    createOfficeTransformCode({ operation: 'verify_workbook', format: 'xlsx', sheets, formulas }),
+    [output!],
+  ).value as { status: string; verified_formulas: { matched: boolean }[] };
+  expect(verified.status).toBe('passed');
+  expect(verified.verified_formulas[0]?.matched).toBe(true);
 });

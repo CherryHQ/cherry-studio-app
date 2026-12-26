@@ -364,7 +364,8 @@ describe('buildAgentSystemPrompt', () => {
     });
     expect(prompt).toContain('Use Office tools for Office packages');
     expect(prompt).toContain('inspect kind "structure", check kind "check"');
-    expect(prompt).not.toContain('`create_workbook`');
+    expect(prompt).not.toContain('create_workbook');
+    expect(prompt).not.toContain('verification.status');
     expect(prompt).not.toContain('Inspect/read before editing');
     expect(prompt).not.toContain('run_office_script');
     const scripted = buildAgentSystemPrompt({
@@ -372,6 +373,7 @@ describe('buildAgentSystemPrompt', () => {
       appLanguage: 'en-US',
       tools: [tool('create_workbook'), tool('run_office_script')],
     });
+    expect(scripted).toContain('`create_workbook`');
     expect(scripted).toContain('`run_office_script`');
     expect(scripted).toContain('custom slide layouts, editable charts');
     expect(scripted).toContain('same-sheet numeric SUM cells');
@@ -381,6 +383,8 @@ describe('buildAgentSystemPrompt', () => {
       appLanguage: 'en-US',
       tools: [tool('edit_document'), tool('inspect_office_file'), tool('read_office_content')],
     });
+    expect(editing).not.toContain('create_workbook');
+    expect(editing).not.toContain('verification.status');
     expect(editing).toContain('NEW copy');
     expect(editing).toContain('do not reconstruct it from AnyDoc text/IR');
     expect(editing).toContain('read and compare current content with the excerpt before editing');

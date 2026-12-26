@@ -12,7 +12,6 @@ import {
   transformOfficeFile,
   type OfficeFormat,
   type OfficeRequest,
-  type ResolvedWorkbookFormula,
 } from '@/backend/services/office';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
@@ -58,7 +57,7 @@ const formats: readonly {
     name: 'create_workbook',
     displayName: 'Create workbook',
     description:
-      'Create an Excel (.xlsx) file from version 1 sheets of typed scalar cells and explicit same-sheet numeric SUM formula cells ({ op: "sum", range: "B2:B5" }), with optional column widths, numeric formats and managed PNG/JPEG images anchored to cells. Plain strings starting with "=" remain literal text; complex formulas, chained formulas and charts require run_office_script. Returns a built-in post-save verification receipt (package check, sheet structure and saved formula values) for the final persisted workbook; when verification.status is "passed", deliver directly without extra inspect_office_file or read_office_content calls.',
+      'Create an Excel (.xlsx) file from version 1 sheets of typed scalar cells and explicit same-sheet numeric SUM formula cells ({ op: "sum", range: "B2:B5" }), with optional column widths, numeric formats and managed PNG/JPEG images anchored to cells. Plain strings starting with "=" remain literal text; complex formulas, chained formulas and charts require run_office_script. Returns a built-in post-save verification receipt (package check, sheet names/structure/cell counts and exact saved SUM formula values) for the final persisted workbook; when verification.status is "passed", deliver directly without extra inspect_office_file or read_office_content calls.',
   },
   {
     format: 'pptx',
@@ -96,10 +95,10 @@ export function createOfficeTools(
       if (!filename) return invalid(`Use a plain filename ending in .${format}.`);
       // The schema and format are selected together from officeInputSchemas above.
       const request = { ...parsed.data, filename, format } as OfficeRequest;
-      let expectedFormulas: readonly ResolvedWorkbookFormula[] = [];
+      let preparedWorkbook: ReturnType<typeof resolveWorkbookFormulas> | undefined;
       if (request.format === 'xlsx') {
         try {
-          expectedFormulas = resolveWorkbookFormulas(request.spec).formulas;
+          preparedWorkbook = resolveWorkbookFormulas(request.spec);
         } catch (error) {
           if (error instanceof OfficeGenerationError) return invalid(error.message);
           throw error;
@@ -127,6 +126,7 @@ export function createOfficeTools(
         const output = operation.output(format);
         await generateOfficeFile({
           request,
+          preparedWorkbookSpec: preparedWorkbook?.spec,
           images,
           output,
           sandbox,
@@ -171,7 +171,8 @@ export function createOfficeTools(
               request: {
                 operation: 'verify_workbook',
                 format: 'xlsx',
-                formulas: expectedFormulas,
+                sheets: preparedWorkbook?.sheets,
+                formulas: preparedWorkbook?.formulas ?? [],
               },
               sandbox,
               signal,

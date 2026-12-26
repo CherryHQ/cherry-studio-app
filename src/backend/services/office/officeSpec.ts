@@ -91,7 +91,7 @@ export const workbookSpecSchema = z.strictObject({
   sheets: z
     .array(
       z.strictObject({
-        name: officeText(31, String.raw`\[\]:*?/\\`)
+        name: officeText(31, String.raw`\[\]:*?/\\\t\r\n`)
           .min(1)
           .refine(
             (name) =>
@@ -99,7 +99,7 @@ export const workbookSpecSchema = z.strictObject({
             'Use an Excel sheet name without edge apostrophes or the reserved name History.',
           )
           .describe(
-            'Excel sheet name: 1–31 characters; no [ ] : * ? / \\, no leading/trailing apostrophe, and not History (case-insensitive).',
+            'Excel sheet name: 1–31 characters; no [ ] : * ? / \\ or tabs/line breaks, no leading/trailing apostrophe, and not History (case-insensitive).',
           ),
         images: z
           .array(imageSchema.extend({ cell: z.string().regex(/^[A-Z]{1,3}[1-9][0-9]{0,6}$/) }))
