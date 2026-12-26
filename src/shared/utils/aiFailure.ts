@@ -68,7 +68,7 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   cloud_account_disabled: 'permission',
   account_disabled: 'permission',
   cloud_reauth_required: 'auth',
-  concurrency_limited: 'rate_limit',
+  concurrency_limited: 'provider_unavailable',
   upstream_unavailable: 'provider_unavailable',
   cloud_service_unavailable: 'provider_unavailable',
   cloud_unavailable: 'provider_unavailable',
@@ -340,6 +340,20 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
   }
   if (resolvedStatusCode === 403 || includesAny(text, ['forbidden', 'access denied'])) {
     return 'permission';
+  }
+  if (
+    includesAny(text, [
+      'concurrency limit',
+      'concurrent requests limit',
+      'channel capacity',
+      'channel is busy',
+      'service is too busy',
+      'too many concurrent',
+      'capacity exceeded',
+      'shared capacity',
+    ])
+  ) {
+    return 'provider_unavailable';
   }
   if (
     resolvedStatusCode === 429 ||
