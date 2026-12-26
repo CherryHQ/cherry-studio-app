@@ -1357,7 +1357,7 @@
   "diagnosis.issue.missing_model": "Không có mô hình để kiểm tra",
   "diagnosis.issue.network": "Kết nối thất bại",
   "diagnosis.issue.not_initialized": "Bộ lưu trữ của môi trường chạy chưa được khởi tạo nên bước kiểm tra này đã được bỏ qua.",
-  "diagnosis.issue.remote": "Tác vụ chạy trên máy tính; tại đây chỉ có thể chẩn đoán điện thoại",
+  "diagnosis.issue.remote": "Tác vụ chạy từ xa; tại đây chỉ có thể chẩn đoán điện thoại",
   "diagnosis.issue.runtime": "Môi trường chạy tác vụ hiện không khả dụng.",
   "diagnosis.issue.timeout": "Yêu cầu hết thời gian chờ",
   "diagnosis.issue.unavailable": "Dịch vụ chưa khả dụng",

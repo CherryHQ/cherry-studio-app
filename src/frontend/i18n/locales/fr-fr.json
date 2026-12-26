@@ -1395,7 +1395,7 @@
   "diagnosis.issue.missing_model": "Aucun modèle disponible à vérifier",
   "diagnosis.issue.network": "Échec de la connexion",
   "diagnosis.issue.not_initialized": "Le stockage d’exécution n’est pas initialisé ; cette vérification a été ignorée.",
-  "diagnosis.issue.remote": "L’exécution a lieu sur ordinateur ; seul le téléphone est diagnostiqué ici",
+  "diagnosis.issue.remote": "L’exécution a lieu à distance ; seul le téléphone est diagnostiqué ici",
   "diagnosis.issue.runtime": "Le moteur d’exécution des tâches est actuellement indisponible.",
   "diagnosis.issue.timeout": "La requête a dépassé le délai",
   "diagnosis.issue.unavailable": "Le service est indisponible",

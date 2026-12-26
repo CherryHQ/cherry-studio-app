@@ -1376,7 +1376,7 @@
   "diagnosis.issue.missing_model": "Kein Modell für die Prüfung verfügbar",
   "diagnosis.issue.network": "Verbindung fehlgeschlagen",
   "diagnosis.issue.not_initialized": "Der Laufzeitspeicher wurde noch nicht initialisiert. Diese Prüfung wurde übersprungen.",
-  "diagnosis.issue.remote": "Die Ausführung erfolgt am Desktop; hier ist nur die Telefondiagnose verfügbar",
+  "diagnosis.issue.remote": "Die Ausführung erfolgt remote; hier ist nur die Telefondiagnose verfügbar",
   "diagnosis.issue.runtime": "Die Aufgabenlaufzeit ist derzeit nicht verfügbar.",
   "diagnosis.issue.timeout": "Zeitüberschreitung der Anfrage",
   "diagnosis.issue.unavailable": "Der Dienst ist nicht verfügbar",

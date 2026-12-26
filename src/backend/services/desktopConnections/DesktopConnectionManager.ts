@@ -72,7 +72,9 @@ type ConnectionEntry = {
   relayAdmissionFailed?: boolean;
 };
 
-class DesktopAuthorizationError extends RemoteFailureError {}
+class DesktopAuthorizationError extends RemoteFailureError {
+  override readonly name = 'DesktopAuthorizationError';
+}
 
 const logger = loggerService.withContext('DesktopConnectionManager');
 const IDLE_GRACE_MS = 3000;

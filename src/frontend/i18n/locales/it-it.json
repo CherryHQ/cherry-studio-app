@@ -1395,7 +1395,7 @@
   "diagnosis.issue.missing_model": "Nessun modello disponibile da verificare",
   "diagnosis.issue.network": "Connessione non riuscita",
   "diagnosis.issue.not_initialized": "Archivio di esecuzione non inizializzato. Controllo saltato.",
-  "diagnosis.issue.remote": "L’attività viene eseguita sul desktop. Qui è disponibile solo la diagnostica del telefono",
+  "diagnosis.issue.remote": "L’attività viene eseguita da remoto. Qui è disponibile solo la diagnostica del telefono",
   "diagnosis.issue.runtime": "Ambiente di esecuzione dell’attività al momento non disponibile.",
   "diagnosis.issue.timeout": "Tempo di attesa scaduto",
   "diagnosis.issue.unavailable": "Servizio non disponibile",

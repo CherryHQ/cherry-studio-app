@@ -56,7 +56,7 @@ export function useOpenFileEntry(options: FileExportOptions = {}) {
       });
     } catch (error) {
       logger.warn('File preview operation failed', error as Error, {
-        entryId: entry.id,
+        fileEntryId: entry.id,
         operation: 'open',
       });
       toast.show({ label: t('filePreview.openFailed'), variant: 'danger' });

@@ -105,5 +105,18 @@ describe('standalone database reads', () => {
     await expect(
       readDiagnosticDataState(db, undefined, new AbortController().signal),
     ).resolves.toEqual({ missingCount: 0 });
+    await expect(
+      readDiagnosticDataState(
+        db,
+        {
+          entry: 'error',
+          feature: 'chat',
+          capturedAt: '2026-12-01T00:00:00.000Z',
+          executionSource: 'team',
+          sessionId: 'remote-team-session',
+        },
+        new AbortController().signal,
+      ),
+    ).resolves.toEqual({ missingCount: 0 });
   });
 });

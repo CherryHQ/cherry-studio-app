@@ -44,7 +44,7 @@ export function FileTextViewer({
       try {
         return await readFileText(file.uri);
       } catch (error) {
-        logger.warn('File text read failed', error as Error, { entryId: file.entry.id });
+        logger.warn('File text read failed', error as Error, { fileEntryId: file.entry.id });
         throw error;
       }
     },

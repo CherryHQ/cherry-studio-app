@@ -1395,7 +1395,7 @@
   "diagnosis.issue.missing_model": "Nenhum modelo disponível para verificar",
   "diagnosis.issue.network": "Falha de ligação",
   "diagnosis.issue.not_initialized": "O armazenamento de execução ainda não foi inicializado; esta verificação foi ignorada.",
-  "diagnosis.issue.remote": "A execução ocorre num computador; aqui só é possível diagnosticar o telemóvel",
+  "diagnosis.issue.remote": "A execução ocorre remotamente; aqui só é possível diagnosticar o telemóvel",
   "diagnosis.issue.runtime": "O ambiente de execução de tarefas está atualmente indisponível.",
   "diagnosis.issue.timeout": "O pedido excedeu o tempo limite",
   "diagnosis.issue.unavailable": "O serviço não está disponível",

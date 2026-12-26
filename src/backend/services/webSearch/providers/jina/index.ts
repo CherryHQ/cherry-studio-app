@@ -47,9 +47,7 @@ export class JinaProvider extends RemoteWebSearchProvider {
       ) {
         throw error;
       }
-      logger.warn('Jina host unreachable; retrying its alternate built-in host', {
-        error: error.message,
-      });
+      logger.warn('Jina host unreachable; retrying its alternate built-in host', error);
       return this.executeRemote(capability, input, config, options, {
         apiHost: alternateHost,
         credentials,

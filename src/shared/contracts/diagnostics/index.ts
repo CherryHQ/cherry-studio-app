@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import {
+  diagnosticIdentifier,
+  diagnosticModelIdentifier,
+} from '@/shared/utils/diagnosticIdentifier';
 
 import {
   DiagnosticFailureSchema,
@@ -84,6 +87,9 @@ export type DiagnosticFeedbackProblem = z.infer<typeof DiagnosticFeedbackProblem
 const DiagnosticIdentifierSchema = z
   .string()
   .refine((value) => diagnosticIdentifier(value) === value);
+const DiagnosticModelIdentifierSchema = z
+  .string()
+  .refine((value) => diagnosticModelIdentifier(value) === value);
 /** Only app-owned metadata crosses this boundary; error messages and response bodies never do. */
 export const DiagnosticFeedbackContextSchema = z.strictObject({
   entry: z.enum(['error', 'shake']),
@@ -100,10 +106,16 @@ export const DiagnosticFeedbackContextSchema = z.strictObject({
   jobId: DiagnosticIdentifierSchema.optional(),
   paintingId: DiagnosticIdentifierSchema.optional(),
   providerId: DiagnosticIdentifierSchema.optional(),
-  modelId: DiagnosticIdentifierSchema.optional(),
+  modelId: DiagnosticModelIdentifierSchema.optional(),
   error: DiagnosticFailureSchema.optional(),
 });
 export type DiagnosticFeedbackContext = z.infer<typeof DiagnosticFeedbackContextSchema>;
+
+export function isRemoteExecutionSource(
+  source: DiagnosticFeedbackContext['executionSource'],
+): boolean {
+  return source === 'desktop' || source === 'team';
+}
 
 const DiagnosticFeedbackSchema = z.strictObject({
   feature: DiagnosticFeedbackFeatureSchema,

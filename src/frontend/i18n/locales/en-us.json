@@ -1376,7 +1376,7 @@
   "diagnosis.issue.missing_model": "No model is available to check",
   "diagnosis.issue.network": "Connection failed",
   "diagnosis.issue.not_initialized": "Runtime storage has not been initialized, so this check was skipped.",
-  "diagnosis.issue.remote": "This runs on a desktop; only phone diagnostics are available here",
+  "diagnosis.issue.remote": "This runs remotely; only phone diagnostics are available here",
   "diagnosis.issue.runtime": "The task runtime is currently unavailable.",
   "diagnosis.issue.timeout": "Request timed out",
   "diagnosis.issue.unavailable": "The service is unavailable",

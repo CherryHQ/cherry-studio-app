@@ -278,3 +278,45 @@ test('rejects an already aborted read', async () => {
   await expect(readDiagnosticLogSummary(undefined, controller.signal)).rejects.toBe(reason);
   expect(mockDirectory.list).not.toHaveBeenCalled();
 });
+
+test('accepts underscore-prefixed error.schema.issue facts and skips non-metadata lines', async () => {
+  const valid = logRecord({
+    level: 'error',
+    facts: {
+      'error.type': 'RuntimeCorruptLaneError',
+      'error.schema.issue': '_:invalid_type',
+    },
+  });
+  const nonMetadata = { ...valid, capture: 'raw' };
+  const { file } = logFile([localLine(nonMetadata), localLine(valid)]);
+  mockDirectory.list.mockReturnValue([file]);
+
+  await expect(readSummary()).resolves.toEqual([valid]);
+});
+
+test('keeps the newest records within the 8 KiB tool result byte budget instead of overflowing', async () => {
+  const largeFacts = Object.fromEntries(
+    [
+      'providerId',
+      'requestId',
+      'sessionId',
+      'turnId',
+      'assistantMessageId',
+      'serverId',
+      'toolCallId',
+      'taskKind',
+      'operation',
+    ].map((key) => [key, 'x'.repeat(160)]),
+  );
+  const records = Array.from({ length: 12 }, (_, durationMs) =>
+    logRecord({ level: 'error', facts: { ...largeFacts, durationMs } }),
+  );
+  const { file } = logFile(records.map(localLine));
+  mockDirectory.list.mockReturnValue([file]);
+
+  const result = await readSummary();
+  expect(result.length).toBeGreaterThan(0);
+  expect(result.length).toBeLessThan(12);
+  expect(result[0]?.facts.durationMs).toBe(11);
+  expect(new TextEncoder().encode(JSON.stringify(result)).byteLength).toBeLessThanOrEqual(8192);
+});

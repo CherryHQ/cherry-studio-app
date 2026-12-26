@@ -158,7 +158,9 @@ it('shows a danger toast on failure and ignores overlapping save calls', async (
     await current.save();
   });
 
-  expect(mockWarn).toHaveBeenCalledWith('Failed to save file to library', error, { entryId });
+  expect(mockWarn).toHaveBeenCalledWith('Failed to save file to library', error, {
+    fileEntryId: entryId,
+  });
   expect(mockToastShow).toHaveBeenCalledWith({
     label: 'library.actionFailed',
     variant: 'danger',

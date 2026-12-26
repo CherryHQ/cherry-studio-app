@@ -8,7 +8,10 @@ import {
   useFeedbackSource,
 } from '@/frontend/appShell/feedback';
 import type { MessageListItem } from '@/frontend/components/Message';
-import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import {
+  diagnosticIdentifier,
+  diagnosticModelIdentifier,
+} from '@/shared/utils/diagnosticIdentifier';
 
 export function useConversationFeedback({
   executionSource,
@@ -65,7 +68,7 @@ export function useConversationFeedback({
           messageCreatedAt: feedbackTimestamp(message.createdAt),
           ...failure,
           providerId: diagnosticIdentifier(message.model?.providerId) ?? failure?.providerId,
-          modelId: diagnosticIdentifier(message.model?.modelId) ?? failure?.modelId,
+          modelId: diagnosticModelIdentifier(message.model?.modelId) ?? failure?.modelId,
         },
         { destination },
       );

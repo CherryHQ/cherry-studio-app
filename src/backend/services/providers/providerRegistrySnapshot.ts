@@ -79,7 +79,7 @@ export async function readParsedProviderRegistryCache(
     const parsed = ParsedCacheEnvelopeSchema.parse(JSON.parse(await file.text()));
     return { ...parsed, slot };
   } catch (error) {
-    logger.warn('Could not read parsed registry cache', error as Error, { slot });
+    logger.warn('Could not read parsed registry cache', error as Error, { snapshotSlot: slot });
     return null;
   }
 }
@@ -93,7 +93,7 @@ export async function readProviderRegistrySnapshotSlot(
     const snapshot = SnapshotSchema.parse(JSON.parse(await file.text()));
     return { ...snapshot, slot };
   } catch (error) {
-    logger.warn('Could not read a saved registry snapshot', error as Error, { slot });
+    logger.warn('Could not read a saved registry snapshot', error as Error, { snapshotSlot: slot });
     return null;
   }
 }
@@ -120,7 +120,9 @@ async function writeActiveSlotPointer(
       }),
     );
   } catch (error) {
-    logger.warn('Could not persist active registry slot pointer', error as Error, { slot });
+    logger.warn('Could not persist active registry slot pointer', error as Error, {
+      snapshotSlot: slot,
+    });
   }
 }
 
@@ -142,7 +144,7 @@ export async function writeParsedProviderRegistryCache(
     );
   } catch (error) {
     deleteFileIfExists(parsedCacheFile(slot));
-    logger.warn('Could not persist parsed registry cache', error as Error, { slot });
+    logger.warn('Could not persist parsed registry cache', error as Error, { snapshotSlot: slot });
   }
   await writeActiveSlotPointer(slot, manifest);
 }

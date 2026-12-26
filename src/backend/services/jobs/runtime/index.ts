@@ -1181,7 +1181,7 @@ export class JobRuntime extends BaseService {
       } else {
         logger.warn('finalizeJob fenced: row is not in an expected state', {
           jobId,
-          status: persisted?.status,
+          jobStatus: persisted?.status,
         });
       }
       this.schedulePump();

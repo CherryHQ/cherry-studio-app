@@ -1,11 +1,14 @@
+import { findMobileProvider } from '@/backend/data/services/mobileProviderCatalog';
 import type { ModelService } from '@/backend/data/services/model';
 import type { ProviderService } from '@/backend/data/services/provider';
 import { createHttpClient, isHttpError } from '@/backend/services/http';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
+import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import {
   DiagnosticFeedbackContextSchema,
+  isRemoteExecutionSource,
   type DiagnosticsModule,
   type DiagnosticFeedbackContext,
 } from '@/shared/contracts/diagnostics';
@@ -18,13 +21,17 @@ import {
   type DiagnosticAgent,
   type DiagnosticConfiguration,
   type DiagnosticEndpointCheck,
+  type DiagnosticEndpointScope,
   type DiagnosticPlugins,
 } from '@/shared/contracts/diagnosticSession';
 import type { McpServerRuntimeSummary } from '@/shared/contracts/mcp';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import type { AuthConfig, Provider } from '@/shared/data/types/provider';
-import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import {
+  diagnosticIdentifier,
+  diagnosticModelIdentifier,
+} from '@/shared/utils/diagnosticIdentifier';
 import { isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
 import { readDiagnosticLogSummary } from './diagnosticLogSummary';
@@ -70,6 +77,31 @@ type Target = {
   endpoint?: URL;
 };
 
+/** Classify whether the resolved service host is a catalog default without disclosing hostnames to AI. */
+function classifyDiagnosticEndpointScope(target: Target | undefined): DiagnosticEndpointScope {
+  if (!target) return 'missing';
+  if (!target.endpoint) return target.issue === 'invalid-endpoint' ? 'invalid' : 'missing';
+  if (target.provider.id === CLOUD_PROVIDER_ID) return 'default';
+  const host = target.endpoint.hostname.toLowerCase();
+  if (
+    target.provider.authType === 'iam-gcp' &&
+    (host === 'aiplatform.googleapis.com' || host.endsWith('-aiplatform.googleapis.com'))
+  )
+    return 'default';
+  const catalog = findMobileProvider(target.provider.id);
+  if (catalog?.endpointConfigs) {
+    for (const config of Object.values(catalog.endpointConfigs)) {
+      if (!config?.baseUrl) continue;
+      try {
+        if (new URL(config.baseUrl).hostname.toLowerCase() === host) return 'default';
+      } catch {
+        continue;
+      }
+    }
+  }
+  return 'custom';
+}
+
 /** Bootstrap owns admission; each diagnostic sheet owns its cancellable session. */
 export function createDiagnosticsModule(dependencies: Dependencies) {
   const sessions = new Set<DiagnosticSession>();
@@ -112,7 +144,7 @@ function createSession(
         ? createUniqueModelId(context.providerId, context.modelId)
         : null);
     signal.throwIfAborted();
-    if (!selected || context.executionSource === 'desktop') return undefined;
+    if (!selected || isRemoteExecutionSource(context.executionSource)) return undefined;
     const model = await raceAbort(deps.model.getById(selected), signal);
     if (!model) return undefined;
     signal.throwIfAborted();
@@ -288,7 +320,7 @@ function createSession(
             id: 'model',
             status: target ? (target.issue ? 'fail' : 'pass') : 'skipped',
             issue: !target
-              ? context.executionSource === 'desktop'
+              ? isRemoteExecutionSource(context.executionSource)
                 ? 'remote'
                 : 'missing_model'
               : target.issue
@@ -338,10 +370,10 @@ function createSession(
           throw new DiagnosticSessionError('unsupported_model');
         const configuration = (): DiagnosticConfiguration => ({
           provider: diagnosticIdentifier(bound?.provider.id) ?? null,
-          model: diagnosticIdentifier(bound?.model.modelId) ?? null,
-          endpointHost: diagnosticIdentifier(bound?.endpoint?.hostname) ?? null,
+          model: diagnosticModelIdentifier(bound?.model.modelId) ?? null,
+          endpointScope: classifyDiagnosticEndpointScope(bound),
           configurationIssue: bound?.issue ?? null,
-          remoteExecution: context.executionSource === 'desktop',
+          remoteExecution: isRemoteExecutionSource(context.executionSource),
         });
         return deps.agent.run({
           model,

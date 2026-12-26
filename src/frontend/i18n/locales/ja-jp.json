@@ -1357,7 +1357,7 @@
   "diagnosis.issue.missing_model": "確認できるモデルが見つかりません",
   "diagnosis.issue.network": "接続に失敗しました",
   "diagnosis.issue.not_initialized": "実行用ストレージが初期化されていないため、この検査はスキップされました。",
-  "diagnosis.issue.remote": "デスクトップでの実行です。ここでは端末側のみ診断できます",
+  "diagnosis.issue.remote": "リモートでの実行です。ここでは端末側のみ診断できます",
   "diagnosis.issue.runtime": "タスクの実行環境は現在利用できません。",
   "diagnosis.issue.timeout": "リクエストがタイムアウトしました",
   "diagnosis.issue.unavailable": "サービスを利用できません",

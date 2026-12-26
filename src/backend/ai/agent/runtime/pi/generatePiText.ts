@@ -225,15 +225,14 @@ export async function generatePiText(
   } catch (error) {
     signal.throwIfAborted();
     const failure = normalizeAiError(error, secrets, activeModel);
+    const diagnosticError = error instanceof ProviderAccountError ? error : failure;
     logger.warn('Text generation failed', {
+      operation: 'pi.text_generation',
       requestId,
       providerId: activeModel.providerId,
       modelId: activeModel.modelId,
-      ...(error instanceof ProviderAccountError ? { error } : {}),
-      ...piModelErrorAttributes(
-        error instanceof ProviderAccountError ? error : failure,
-        failureStage,
-      ),
+      error: diagnosticError,
+      ...piModelErrorAttributes(diagnosticError, failureStage),
     });
     // oxlint-disable-next-line preserve-caught-error -- Raw provider errors can contain OAuth tokens.
     throw new Error(failure.message, { cause: failure });

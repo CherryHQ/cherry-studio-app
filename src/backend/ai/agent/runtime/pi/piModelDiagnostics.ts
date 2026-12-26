@@ -6,7 +6,7 @@ import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import type { PiCompactionDecision } from '@/backend/utils/diagnosticTrace';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { classifyAiFailureReason } from '@/shared/utils/aiFailure';
-import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import { diagnosticModelIdentifier } from '@/shared/utils/diagnosticIdentifier';
 import {
   diagnosticResponsesRequestOption,
   summarizeMessageRoles,
@@ -157,7 +157,7 @@ export function piModelPayloadAttributes(
           ? 'max_completion_tokens'
           : 'max_tokens';
   const limit = field === 'config.maxOutputTokens' ? config?.maxOutputTokens : body[field];
-  const model = diagnosticIdentifier(body.model);
+  const model = diagnosticModelIdentifier(body.model);
   return {
     'gen_ai.request.message_roles': summarizeMessageRoles(
       body.messages ?? body.contents ?? body.input,

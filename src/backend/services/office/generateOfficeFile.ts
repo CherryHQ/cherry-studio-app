@@ -8,7 +8,9 @@ export const OFFICE_MAX_INPUT_BYTES = 128 * 1024;
 /** Distinct images one call may embed or replace. */
 export const OFFICE_MAX_IMAGES = 50;
 
-export class OfficeGenerationError extends Error {}
+export class OfficeGenerationError extends Error {
+  override readonly name = 'OfficeGenerationError';
+}
 
 /** The largest heap an Office job may use. */
 export const OFFICE_MAX_MEMORY_BYTES = 512 * 1024 * 1024;

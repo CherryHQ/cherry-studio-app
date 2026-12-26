@@ -13,15 +13,18 @@ import { useState } from 'react';
 
 import { useCopyDetailText } from '@/frontend/components/MessageDetail';
 import { useI18n } from '@/frontend/i18n';
+import type { DiagnosticFeedbackContext } from '@/shared/contracts/diagnostics';
 import type { DiagnosticEvidence, DiagnosticReport } from '@/shared/contracts/diagnosticSession';
 
 import { configurationIssueKeys, factKeys, issueKeys, statusKeys } from '../diagnosticLabels';
 
 export function DiagnosticEvidenceDetail({
   evidence,
+  executionSource,
   target,
 }: {
   evidence: DiagnosticEvidence;
+  executionSource?: DiagnosticFeedbackContext['executionSource'];
   target: DiagnosticReport['target'];
 }) {
   const { t, format } = useI18n();
@@ -64,10 +67,16 @@ export function DiagnosticEvidenceDetail({
         });
         facts.push({
           label: t('diagnosis.executionLocation'),
-          value: t(data.remoteExecution ? 'diagnosis.onDesktop' : 'diagnosis.onDevice'),
+          value: t(
+            executionSource === 'team'
+              ? 'teamAgent.cloudExecution'
+              : data.remoteExecution
+                ? 'diagnosis.onDesktop'
+                : 'diagnosis.onDevice',
+          ),
         });
-        if (data.endpointHost)
-          facts.push({ label: t('diagnosis.endpointHost'), value: data.endpointHost });
+        if (target?.endpointHost)
+          facts.push({ label: t('diagnosis.endpointHost'), value: target.endpointHost });
         break;
       }
       case 'endpoint': {
