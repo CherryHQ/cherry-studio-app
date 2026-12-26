@@ -25,11 +25,16 @@ disks, tool installations and selections outside these resources.
 
 ## Offline session lifetime
 
-The iOS runner starts its JavaScriptCore thread on demand. It can retain one successfully
-committed offline kernel on that same thread, sleeping between calls. An iOS memory warning
-releases an idle context or asks the active command to release it when finished. Leaving
-the chat screen does not end a project. Switching storage generations releases the context.
-After process death the next approved command boots from disk.
+iOS (JavaScriptCore) and Android (V8) start their workers on demand. Each can retain one
+successfully committed offline kernel on its owning thread, sleeping between calls. File
+handles are reopened and verified for each command. Leaving a chat does not end the session.
+Switching storage generations releases it. After process death the next approved command
+boots from disk.
+
+On iOS a memory warning releases the idle context or schedules its release after the current
+command. Android also checks system memory after each eligible command and on background
+memory callbacks. Backgrounding alone does not force a reboot. Neither worker runs a guest
+timer loop between commands.
 
 Use an updated host from the producer below and sign its new digest into the channel to enable
 reuse. Older pinned host scripts still run one command per instance. They cannot opt in through
