@@ -1,6 +1,12 @@
 import type { RuntimeAsset, RuntimeCatalog, RuntimePluginPin, RuntimeRelease } from './manifest';
 
-export { RuntimeAssetSchema, RuntimeCatalogSchema, RuntimePluginPinSchema } from './manifest';
+export {
+  RuntimeAssetSchema,
+  RuntimeCatalogSchema,
+  RuntimeLinuxSchema,
+  RuntimeToolSchema,
+  RuntimePluginPinSchema,
+} from './manifest';
 export type { RuntimeAsset, RuntimeCatalog, RuntimePluginPin, RuntimeRelease } from './manifest';
 
 /** Guest capabilities reported by the engine. The phone CPU alone cannot establish compatibility. */

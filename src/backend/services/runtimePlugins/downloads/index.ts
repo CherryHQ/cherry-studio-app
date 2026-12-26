@@ -31,8 +31,16 @@ export type RuntimeDownloadOptions = {
   getRegion(): Promise<NetworkRegion | null>;
 };
 
+// Only an opt-in development client can use the local release fixture over loopback.
+const localFixture =
+  typeof __DEV__ !== 'undefined' && __DEV__ && process.env.EXPO_PUBLIC_RUNTIME_FIXTURE === '1';
+
 function releaseUrl(source: RepositorySource, asset: RuntimeAsset) {
-  const origin = source === 'github' ? 'https://github.com' : 'https://gitcode.com';
+  const origin = localFixture
+    ? 'http://127.0.0.1:18867'
+    : source === 'github'
+      ? 'https://github.com'
+      : 'https://gitcode.com';
   return `${origin}/CherryHQ/cherry-studio-app/releases/download/${encodeURIComponent(asset.tag)}/${encodeURIComponent(asset.name)}`;
 }
 
@@ -70,13 +78,15 @@ export function createRuntimeDownloads({ directory, getRegion }: RuntimeDownload
   async function transfer(asset: RuntimeAsset, signal: AbortSignal, observers: Set<Observer>) {
     const local = await inspect(asset, signal);
     if (local) return local;
-    const region = await raceAbort(getRegion(), signal);
-    const sources = repositorySourceOrder(region);
+    const sources: readonly RepositorySource[] = localFixture
+      ? ['github']
+      : repositorySourceOrder(await raceAbort(getRegion(), signal));
     for (const source of sources) {
       checkActive(signal);
       try {
         return await downloadFile({
           url: releaseUrl(source, asset),
+          allowHttp: localFixture,
           destination: destination(asset),
           reuseCached: false,
           bytes: asset.bytes,

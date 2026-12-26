@@ -25,7 +25,7 @@ const Release = RuntimePluginPinSchema.extend({
   checks: z.array(z.array(z.string().min(1)).min(1)).min(1),
 });
 
-const Linux = Release.extend({
+export const RuntimeLinuxSchema = Release.extend({
   kind: z.literal('linux'),
   id: z.literal('linux'),
   protocol: z.int().positive(),
@@ -37,7 +37,7 @@ const Linux = Release.extend({
   rootfs: RuntimeAssetSchema,
 });
 
-const Tool = Release.extend({
+export const RuntimeToolSchema = Release.extend({
   kind: z.literal('tool'),
   id: Identifier.refine((id) => id !== 'linux'),
   requires: z.array(RuntimePluginPinSchema).min(1),
@@ -47,7 +47,7 @@ const Tool = Release.extend({
 /** Only for release manifests authenticated by the distribution owner. Project packages are separate. */
 export const RuntimeCatalogSchema = z.strictObject({
   format: z.literal(1),
-  releases: z.array(z.discriminatedUnion('kind', [Linux, Tool])).min(1),
+  releases: z.array(z.discriminatedUnion('kind', [RuntimeLinuxSchema, RuntimeToolSchema])).min(1),
 });
 
 export type RuntimeAsset = z.infer<typeof RuntimeAssetSchema>;
