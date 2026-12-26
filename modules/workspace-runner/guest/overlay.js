@@ -35,7 +35,7 @@ function indexOf(file, identity) {
 }
 
 /** The published system is immutable. Each project records only the blocks it changes. */
-export function createOverlay(system, project) {
+export function createOverlay(system, project, systemDigest) {
   let base;
   let changes;
   let identity;
@@ -51,6 +51,8 @@ export function createOverlay(system, project) {
       identity = id;
       base = new Map(indexOf(system, id).entries);
       const local = indexOf(project, id);
+      if (project.length && local.systemDigest !== systemDigest)
+        throw new Error('Project requires the original system image');
       changes = new Map(local.entries);
       generation = local.gen;
       const keys = new Set();
@@ -117,7 +119,13 @@ export function createOverlay(system, project) {
     // Only a successful sync and teardown may advance the native owner's durable cursor.
     finish() {
       const index = encoder.encode(
-        JSON.stringify({ format: 1, identity, gen: generation, entries: [...changes] }),
+        JSON.stringify({
+          format: 1,
+          identity,
+          systemDigest,
+          gen: generation,
+          entries: [...changes],
+        }),
       );
       append(index);
       const size = new Uint8Array(4);
