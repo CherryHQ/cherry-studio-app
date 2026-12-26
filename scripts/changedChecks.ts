@@ -246,7 +246,7 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   ),
   patchRule(
-    ['@react-native-masked-view/masked-view', 'expo', 'expo-widgets'],
+    ['@react-native-masked-view/masked-view', 'expo', 'expo-splash-screen', 'expo-widgets'],
     [
       'scripts/__tests__/nativePlatformPatches.test.ts',
       'scripts/__tests__/patchReapplication.test.ts',
@@ -469,6 +469,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     ],
   ),
   patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
+  patchRule(['react-native-reanimated'], ['scripts/__tests__/reanimatedFrameCallback.test.ts']),
   patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
   patchRule(
     ['react-native-enriched-markdown'],

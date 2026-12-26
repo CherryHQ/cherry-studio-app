@@ -43,7 +43,7 @@ exclusion is used to hide patch-version mismatches.
 | Expo Observe | 58.0.17 → 58.1.2 | Retain worker-thread scheduling to avoid main-thread WorkManager initialization; preserve upstream `internal const val WORK_NAME` and consent revocation cleanup. |
 | React Native | 0.88.1 → 0.88.2 | Retain iOS text-cache generation outside the mutex and its native regression cases; retire all five iOS renderer shutdown hunks now upstream in 0.88.2. |
 | React Native Screens | 4.30.1 → 4.31.0 | Retain Material 1.14.0, Android screen/header removal guards, and iOS orientation traversal; retire `RNSScreenStackHeaderConfig.mm` copied-subview hunk now upstream in 4.31.0. |
-| React Native Reanimated | 4.7.1 → 4.8.1 | Retire entire patch; upstream `findHostInstance.native` checks `componentRef instanceof Component`. |
+| React Native Reanimated | 4.7.1 → 4.8.1 | Retire the ref patch. Upstream `findHostInstance.native` checks `componentRef instanceof Component`. Retain the [frame callback guard](./development.md#navigation-and-frame-callback-patches) until upstream #11457 ships. |
 | Nitro Modules / Nitrogen | 0.36.4 → 0.37.2 | Retire both patches; Nitro #1824 (iOS 17 exception compatibility) and Nitro #1506 (`defaultSharedProps`) are upstream. Regenerated `packages/ui/nitrogen/generated/`. |
 | React Native File Hash | 3.0.1 → 3.0.3 | Retire entire patch; upstream `FileHashStreamSupport.forEachChunk` checks cancellation per chunk and propagates read errors. |
 | React Native Gesture Handler | 3.3.0 → 3.5.2 | Retire Android `onTouchesUp` hunk (upstream fixed); retain only Android `PointerType.MOUSE` `onTouchesCancel` guard. |

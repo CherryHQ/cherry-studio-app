@@ -541,8 +541,9 @@ and the Metro Runtime patch for module access and Fast Refresh on worklet runtim
 
 `react-native-streamdown` requires Bundle Mode and the `remend` import forwarding configured in
 Babel. Keep those settings when updating Hermes. Reanimated 4.8.1 supports Worklets 0.14.x and
-upstreamed the Fabric `findHostInstance.native` `Component` check, retiring our local Reanimated
-patch (`scripts/__tests__/reanimatedRefPatch.test.ts` continues to guard the installed runtime).
+upstreamed the Fabric `findHostInstance.native` `Component` check, retiring the ref patch
+(`scripts/__tests__/reanimatedRefPatch.test.ts` continues to guard the installed runtime).
+Keep the separate [frame callback registry guard](./development.md#navigation-and-frame-callback-patches).
 Removing Bundle Mode requires a separate change to streaming Markdown processing.
 
 Uniwind 1.13+ forwards React Native's `AssetRegistry` (and remaining native exports) upstream
@@ -550,7 +551,7 @@ through its native styling entry; the local `AssetRegistry` patch hunk has been 
 `patches/uniwind@1.14.1.patch` retains only the `react-native-worklets` Metro resolver exclusion.
 `scripts/__tests__/uniwindAssetRegistry.test.ts` continues to guard the installed entry.
 
-Android builds compile `expo-app-metrics` and `expo-observe` from source through
+Android builds compile `expo-app-metrics`, `expo-observe`, and `expo-splash-screen` from source through
 `expo.autolinking.android.buildFromSource` in `package.json`, so their native patches are included
 instead of using Expo's precompiled binaries. Observe's source build requires App Metrics to be
 available as a Gradle project, so both must build from source. The App Metrics patch retains the main session's
@@ -628,8 +629,8 @@ clang++ -std=c++20 -fsanitize=thread -I"$GTEST/include" -I"$GTEST" -I"$RN/ReactC
 ### iOS Build 26 Crash Patches
 
 - Screens 4.31.0 upstreamed the header-subview copy fix
-  (`software-mansion/react-native-screens#4811`), retiring our local `RNSScreenStackHeaderConfig.mm`
-  hunk.
+  (`software-mansion/react-native-screens#4811`). The remaining `RNSScreenStackHeaderConfig.mm`
+  hunk guards the iOS 27 navigation item minimization setter.
 - React Native 0.88.2 upstreamed [react/react-native#59754](https://github.com/react/react-native/pull/59754)
   (retaining the renderer scheduler across surface suspension, stopping its run-loop observer on
   main, and releasing it on the JS thread before destroying the runtime), retiring all five iOS

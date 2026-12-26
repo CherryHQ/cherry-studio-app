@@ -15,7 +15,8 @@
       "android": {
         "buildFromSource": [
           "expo-app-metrics",
-          "expo-observe"
+          "expo-observe",
+          "expo-splash-screen"
         ]
       }
     },
@@ -223,7 +224,7 @@
     "expo-sharing": "~58.0.25",
     "expo-speech": "~58.0.4",
     "expo-speech-recognition": "~58.0.0",
-    "expo-splash-screen": "~58.0.16",
+    "expo-splash-screen": "58.0.16",
     "expo-sqlite": "~58.0.20",
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",

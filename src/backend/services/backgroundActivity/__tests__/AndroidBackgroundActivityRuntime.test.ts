@@ -74,7 +74,7 @@ const environment = {
 let running: boolean;
 let runtime: AndroidBackgroundActivityRuntime;
 const listeners = new Set<(state: AppStateStatus) => void>();
-const serviceStoppedListeners = new Set<() => void>();
+const serviceStoppedListeners = new Set<(reason?: 'start-denied' | null) => void>();
 
 beforeEach(async () => {
   jest.clearAllMocks();
@@ -98,8 +98,8 @@ beforeEach(async () => {
   });
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   native.isRunning.mockImplementation(() => running);
-  native.on.mockImplementation((_event, listener) => {
-    serviceStoppedListeners.add(listener);
+  native.on.mockImplementation((event, listener) => {
+    if (event === 'stopped') serviceStoppedListeners.add(listener);
     return background;
   });
   native.off.mockImplementation((_event, listener) => {
@@ -213,6 +213,22 @@ test('a failed service start leaves work running unprotected and retries after t
   await flush();
   expect(native.start).toHaveBeenCalledTimes(2);
   expect(running).toBe(true);
+  expect(interrupted).not.toHaveBeenCalled();
+});
+
+test('a late wake lock refusal keeps the task alive and retries protection on foreground entry', async () => {
+  const interrupted = jest.fn();
+  const surface = runtime.createPresenter<BackgroundReplyActivityProps>().start(props('preparing'));
+  runtime.acquire('chat', interrupted);
+  await flush();
+  running = false;
+  for (const listener of serviceStoppedListeners) listener('start-denied');
+  await surface.update(props('responding'));
+  expect(native.start).toHaveBeenCalledTimes(1);
+  setAppState('background');
+  setAppState('active');
+  await flush();
+  expect(native.start).toHaveBeenCalledTimes(2);
   expect(interrupted).not.toHaveBeenCalled();
 });
 

@@ -111,11 +111,13 @@ describe('registered patch coverage', () => {
     ['react-native-keyboard-controller', 'chatComposerInset.test.ts'],
     ['react-native-keyboard-controller', 'chatKeyboardAndroid.test.ts'],
     ['react-native-quick-crypto', 'nativeDownloadCache.test.ts'],
+    ['react-native-reanimated', 'reanimatedFrameCallback.test.ts'],
     ['react-native-webrtc', 'webRtcAndroidPackage.test.ts'],
     ['@google__genai', 'piVertexNative.test.ts'],
     ['@openrouter__ai-sdk-provider', 'openRouterImagePatch.test.ts'],
     ['@react-native-masked-view__masked-view', 'nativePlatformPatches.test.ts'],
     ['expo', 'nativePlatformPatches.test.ts'],
+    ['expo-splash-screen', 'nativePlatformPatches.test.ts'],
     ['expo-widgets', 'nativePlatformPatches.test.ts'],
     ['expo-widgets', 'patchReapplication.test.ts'],
   ])('selects the %s regression suite %s', (pkg, suite) => {

@@ -56,6 +56,23 @@ describe('react-native-screens Android removal transition patch', () => {
   });
 });
 
+test('iOS only configures navigation bar minimization on items that implement the setter', () => {
+  const source = readFileSync(
+    'node_modules/react-native-screens/ios/RNSScreenStackHeaderConfig.mm',
+    'utf8',
+  );
+  const header = source
+    .split('navctr.navigationBar.overrideUserInterfaceStyle = config.userInterfaceStyle;')[1]
+    ?.split('[config configureBackItem:prevItem withPrevVC:prevVC];')[0]
+    ?.replace(/\s+/g, ' ');
+  const guard = 'if ([navitem respondsToSelector:@selector(setNavigationBarMinimization:)]) {';
+  expect(header).toContain(`if (@available(iOS 27.0, *)) { ${guard}`);
+  expect(header?.split(guard)[1]?.split('}')[0]).toContain(
+    'navitem.navigationBarMinimization = minimization;',
+  );
+  expect(header).not.toContain('return;');
+});
+
 describe('react-native-screens iOS orientation traversal patch', () => {
   const iosSourceRoot = `${process.cwd()}/node_modules/react-native-screens/ios`;
   const uiViewControllerSource = readFileSync(

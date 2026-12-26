@@ -58,6 +58,29 @@ clean install.
   itself changes or that stay unique, not at the top of a file or between two functions.
   `scripts/__tests__/patchReapplication.test.ts` checks each registered patch.
 
+### Navigation And Frame Callback Patches
+
+The Screens patch checks the navigation item's minimization setter on iOS 27 before configuring
+the bar (CHERRY-STUDIO-APP-63). The OS version alone does not guarantee the setter on every build.
+Keep back items and other header updates independent of this optional feature. Retire the guard
+when Screens handles the affected builds or they leave support. This requires a new iOS client.
+
+Reanimated 4.8.1 can receive an activation or cleanup request for a callback missing from the UI
+registry (CHERRY-STUDIO-APP-46). Both native bundle entry points use the registry check from
+[upstream #11457](https://github.com/software-mansion/react-native-reanimated/pull/11457).
+Remove the patch when the installed version includes that fix.
+
+### Android Chat Scroll Interception
+
+CHERRY-STUDIO-APP-3D crashed in Android's spline lookup while a new press interrupted a fling.
+The Android 0.7.2 (358) crash in EAS Observe follows the same path through
+`ReactScrollView.onInterceptTouchEvent` and `ClippingScrollViewDecoratorView.dispatchTouchEvent`.
+Keyboard Controller's chat scroll wrapper checks the exact framework and React Native interception
+frames on an array bounds exception. It restores the touch coordinates, stops the fling and consumes
+the failed press once. Other exceptions propagate. Retire the native guard once the supported
+platforms or React Native handle this lookup safely. In a new Android client, check a press during
+inertia, the next drag, short conversations, and keyboard insets.
+
 ### WebRTC Android Package Patch
 
 `patches/react-native-webrtc@155.0.2.patch` registers `WebRTCModule` through React Native's

@@ -15,6 +15,11 @@ The native surface uses the desktop-aligned [app icon](../../assets/icon.png) at
 appearance and `#000000` in Dark appearance, with no attribution, JS startup cover, artificial
 minimum display hold, or exit animation.
 
+Android 13 uses the system's default exit after the same first-draw gate. A custom exit listener
+requests a splash window transfer that can crash in Android 13 before Expo receives its callback
+(CHERRY-STUDIO-APP-1C). Keep `expo-splash-screen` in Android's `buildFromSource` list until Expo
+avoids this transfer or the app drops Android 13. Other versions keep Expo's existing behavior.
+
 This lifecycle is process-owned state. Background-to-foreground transitions do not remount or reset
 `StartupCoordinator`, so they do not re-hold the launch surface.
 
