@@ -73,6 +73,7 @@ import {
   submitStoreArtifactDirect,
 } from './release/storeSubmission';
 import { readMachOSlices, verifyIosSymbolPackage } from './verifyIosSymbolPackage';
+import { verifyRuntimePackage } from './verifyRuntimePackage';
 
 export {
   assertNoSecretLeak,
@@ -565,6 +566,7 @@ async function inspectApk({
     throw new Error(`APK is missing AndroidManifest.xml: ${artifactPath}`);
   }
 
+  if (env.CHERRY_RUNTIME_CHANNEL) verifyRuntimePackage(artifactPath, env);
   const buildToolsDir = resolveAndroidBuildToolsDir(env);
   const apksigner = buildToolsDir ? join(buildToolsDir, 'apksigner') : 'apksigner';
   const certs = await runChecked(run, apksigner, ['verify', '--print-certs-pem', artifactPath], {
@@ -635,6 +637,7 @@ async function inspectAab({
   await runChecked(run, 'unzip', ['-tq', artifactPath], { env, secrets });
   const zipList = await runChecked(run, 'unzip', ['-Z1', artifactPath], { env, secrets });
   const entries = zipList.stdout.split(/\r?\n/).map((line) => line.trim());
+  if (env.CHERRY_RUNTIME_CHANNEL) verifyRuntimePackage(artifactPath, env);
   if (!entries.includes('base/manifest/AndroidManifest.xml')) {
     throw new Error(`AAB is missing base/manifest/AndroidManifest.xml: ${artifactPath}`);
   }
@@ -873,6 +876,7 @@ async function inspectIpa({
     throw new Error(`Expected exactly one app Info.plist in IPA, found ${plistEntries.length}.`);
   }
 
+  if (env.CHERRY_RUNTIME_CHANNEL) verifyRuntimePackage(artifactPath, env);
   const plistScratch = join(stagingDir, '.plist-extract');
   mkdirSync(plistScratch, { recursive: true });
   let parsedPlist: { CFBundleIdentifier?: string; CFBundleVersion?: string };

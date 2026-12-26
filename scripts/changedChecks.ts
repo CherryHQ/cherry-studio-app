@@ -275,7 +275,9 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       file.startsWith('scripts/runtimePlugins/') ||
       file.startsWith('plugins/withWorkspaceRunner/') ||
       file === 'modules/workspace-runner/android/build.gradle' ||
-      /^scripts\/(?:prepareRuntimeBuild|stageRuntimePlugins)\.ts$/.test(file) ||
+      /^scripts\/(?:prepareRuntimeBuild|verifyRuntimePackage|stageRuntimePlugins)\.ts$/.test(
+        file,
+      ) ||
       file === 'scripts/bundleRuntimeHost.mjs',
     tests: ['scripts/__tests__/stageRuntimePlugins.test.ts'],
   },
