@@ -38,7 +38,7 @@ test.each([
           `https://${source}.com/CherryHQ/cherry-studio-app/releases/download/runtime-1/kernel.wasm`,
       ),
     );
-    expect(progress).toHaveBeenCalledWith({ status: 'verifying', source: second });
+    expect(progress).toHaveBeenCalledWith({ status: 'verifying' });
     expect(disk.contents.get(uri)?.digest).toBe(kernel.sha256);
   },
 );
