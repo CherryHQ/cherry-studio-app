@@ -1,9 +1,13 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { createRuntimePlugins, type RuntimePluginEngine } from '..';
+import { StorageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+
+import { createRuntimePlugins, createRuntimePluginsModule, type RuntimePluginEngine } from '..';
+import { getRuntimeDevice } from '../device';
 import { catalogPin, createDisk, directory, objectUri } from './_files';
 import { base, linux, node, python, target } from './_fixtures';
 
+jest.mock('../device', () => ({ getRuntimeDevice: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({
   makeDirectoryAsync: jest.fn(async () => {}),
   deleteAsync: jest.fn(),
@@ -214,4 +218,101 @@ test('a failed publication leaves no ready receipt and can retry without refetch
   move.mockImplementation(original);
   await runtime.install(selection, signal);
   expect(requests).toHaveLength(6);
+});
+
+function createWorkflow() {
+  const fixture = setup();
+  const gate = new StorageMutationGate();
+  jest.mocked(getRuntimeDevice).mockReturnValue({
+    catalogs: [catalogPin],
+    directory,
+    engine: { target, prepare: fixture.prepare, probe: fixture.probe, fingerprint: 'engine-1' },
+  });
+  const workflow = createRuntimePluginsModule({
+    getRegion: fixture.getRegion,
+    assertWritable: () => gate.assertWritable(),
+  });
+  return { ...fixture, workflow, gate };
+}
+
+test('the workflow exposes only catalog metadata and permits local reads during backup', async () => {
+  const { workflow, gate, requests } = createWorkflow();
+  const plugins = workflow.module;
+  expect(plugins.availability()).toEqual({ status: 'supported', catalogs: [catalog] });
+  expect(requests).toHaveLength(0);
+  const entries = await plugins.readCatalog(catalog, 'download', signal);
+  expect(entries[1]).toMatchObject({ ...node, kind: 'tool', requires: [linux] });
+  expect(JSON.stringify(entries)).not.toMatch(/sha256|kernel.wasm|host.js|checks|packages/);
+  const thaw = gate.freeze();
+  await expect(plugins.readCatalog(catalog, 'download', signal)).rejects.toMatchObject({
+    code: 'busy',
+  });
+  await expect(plugins.install(selection, signal)).rejects.toMatchObject({ code: 'busy' });
+  expect(await plugins.readCatalog(catalog, 'offline', signal)).toEqual(entries);
+  expect((await plugins.preview(selection, signal)).status).toBe('absent');
+  expect(requests).toHaveLength(1);
+  thaw();
+  const install = plugins.install(selection, signal);
+  expect(workflow.busy()).toBe(true);
+  await install;
+  expect(workflow.busy()).toBe(false);
+  expect((await plugins.preview(selection, signal)).status).toBe('ready');
+  await workflow.dispose();
+  expect(plugins.availability().status).toBe('unavailable');
+  await expect(plugins.install(selection, signal)).rejects.toMatchObject({ code: 'unavailable' });
+});
+
+test('the public workflow hides native paths and keeps actionable compatibility errors', async () => {
+  const { workflow, prepare } = createWorkflow();
+  const plugins = workflow.module;
+  await plugins.readCatalog(catalog, 'download', signal);
+  const missing = { catalog, plugins: [{ ...node, version: 'future' }] };
+  await expect(plugins.preview(missing, signal)).rejects.toMatchObject({ code: 'missing' });
+  prepare.mockRejectedValueOnce(new Error('Cannot open file:///private/customer'));
+  await expect(plugins.install(selection, signal)).rejects.toMatchObject({
+    code: 'failed',
+    message: 'failed',
+  });
+  expect(workflow.busy()).toBe(false);
+});
+
+test('teardown cancels an active installation and drains work before releasing the host', async () => {
+  const { workflow, prepare, probe } = createWorkflow();
+  const started = Promise.withResolvers<AbortSignal>();
+  const stopped = Promise.withResolvers<void>();
+  prepare.mockImplementationOnce(async (_, nativeSignal) => {
+    started.resolve(nativeSignal);
+    await stopped.promise;
+  });
+  await workflow.module.readCatalog(catalog, 'download', signal);
+  const pending = workflow.module.install(selection, signal);
+  const rejected = expect(pending).rejects.toMatchObject({ code: 'unavailable' });
+  const nativeSignal = await started.promise;
+  const disposing = workflow.dispose();
+  expect(nativeSignal.aborted).toBe(true);
+  expect(workflow.busy()).toBe(true);
+  stopped.resolve();
+  await disposing;
+  await rejected;
+  expect(workflow.busy()).toBe(false);
+  expect(probe).not.toHaveBeenCalled();
+});
+
+test('a failing progress subscriber cannot break a shared download or publication', async () => {
+  const { workflow, requests, prepare } = createWorkflow();
+  const plugins = workflow.module;
+  await plugins.readCatalog(catalog, 'download', signal);
+  const broken = jest.fn(() => {
+    throw new Error('page detached');
+  });
+  const current = jest.fn();
+  const [first, second] = await Promise.all([
+    plugins.install(selection, signal, broken),
+    plugins.install(selection, signal, current),
+  ]);
+  expect(first).toBe(second);
+  expect(broken).toHaveBeenCalledTimes(1);
+  expect(current).toHaveBeenCalledWith(expect.objectContaining({ status: 'verifying' }));
+  expect(requests).toHaveLength(6);
+  expect(prepare).toHaveBeenCalledTimes(1);
 });
