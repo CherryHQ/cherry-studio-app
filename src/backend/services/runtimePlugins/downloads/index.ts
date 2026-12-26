@@ -28,6 +28,13 @@ type Transfer = {
 export type RuntimeDownloadOptions = {
   /** Profile generation directory supplied by the app, private and excluded from backup. */
   directory: string;
+  /** Signed app resources. An integrity failure must never trigger a network repair. */
+  bundle: {
+    directory: string;
+    version: string;
+    digests: readonly string[];
+    restore?(sha256: string): Promise<void>;
+  };
   getRegion(): Promise<NetworkRegion | null>;
 };
 
@@ -45,9 +52,10 @@ function releaseUrl(source: RepositorySource, asset: RuntimeAsset) {
 }
 
 /** Owns transfers for one storage generation. Only a content digest is used as a local file name. */
-export function createRuntimeDownloads({ directory, getRegion }: RuntimeDownloadOptions) {
+export function createRuntimeDownloads({ directory, bundle, getRegion }: RuntimeDownloadOptions) {
   const root = directory.replace(/\/+$/, '');
   if (!root.startsWith('file:///')) throw new FileDownloadError('invalid-request');
+  const bundled = new Set(bundle.digests);
   const active = new Map<string, Transfer>();
   let disposed = false;
 
@@ -57,7 +65,9 @@ export function createRuntimeDownloads({ directory, getRegion }: RuntimeDownload
   }
 
   function destination(asset: RuntimeAsset) {
-    return `${root}/objects/${asset.sha256}`;
+    return bundled.has(asset.sha256)
+      ? `${bundle.directory}/${asset.sha256}`
+      : `${root}/objects/${asset.sha256}`;
   }
 
   // Offline inspection must never trigger region lookup, even when the file needs repair.
@@ -65,14 +75,24 @@ export function createRuntimeDownloads({ directory, getRegion }: RuntimeDownload
     checkActive(signal);
     const asset = RuntimeAssetSchema.parse(input);
     const uri = destination(asset);
-    const info = await FileSystem.getInfoAsync(uri);
-    const valid =
-      info.exists &&
-      !info.isDirectory &&
-      info.size === asset.bytes &&
-      (await hashLocalFile(uri, signal)) === asset.sha256;
-    checkActive(signal);
-    return valid ? uri : null;
+    async function matches() {
+      const info = await FileSystem.getInfoAsync(uri);
+      const valid =
+        info.exists &&
+        !info.isDirectory &&
+        info.size === asset.bytes &&
+        (await hashLocalFile(uri, signal)) === asset.sha256;
+      checkActive(signal);
+      return valid;
+    }
+    if (await matches()) return uri;
+    if (!bundled.has(asset.sha256)) return null;
+    if (bundle.restore) {
+      await bundle.restore(asset.sha256);
+      checkActive(signal);
+      if (await matches()) return uri;
+    }
+    throw new FileDownloadError('verification');
   }
 
   async function transfer(asset: RuntimeAsset, signal: AbortSignal, observers: Set<Observer>) {
@@ -155,15 +175,11 @@ export function createRuntimeDownloads({ directory, getRegion }: RuntimeDownload
     }
   }
 
-  /** The catalog pin comes from the trusted channel. Its digest is never read from the mirror. */
-  async function readCatalog(
-    input: RuntimeAsset,
-    mode: 'offline' | 'download',
-    signal: AbortSignal,
-  ) {
+  async function readCatalog(input: RuntimeAsset, signal: AbortSignal) {
     const pin = RuntimeAssetSchema.parse(input);
-    const uri = mode === 'offline' ? await inspect(pin, signal) : await acquire(pin, signal);
-    if (!uri) return null;
+    if (!bundled.has(pin.sha256)) throw new FileDownloadError('verification');
+    const uri = await inspect(pin, signal);
+    if (!uri) throw new FileDownloadError('verification');
     const raw = await FileSystem.readAsStringAsync(uri);
     checkActive(signal);
     // Authenticate the exact text being parsed even if the object changed after native verification.
@@ -171,6 +187,14 @@ export function createRuntimeDownloads({ directory, getRegion }: RuntimeDownload
     const result = safeParseJson(raw);
     const parsed = result.ok && RuntimeCatalogSchema.safeParse(result.value);
     if (!parsed || !parsed.success) throw new FileDownloadError('verification');
+    for (const release of parsed.data.releases) {
+      if (
+        release.kind === 'linux' &&
+        [release.host, release.kernel, release.rootfs].some((asset) => !bundled.has(asset.sha256))
+      ) {
+        throw new FileDownloadError('verification');
+      }
+    }
     return parsed.data;
   }
 

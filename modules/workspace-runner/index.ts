@@ -27,6 +27,8 @@ export type WorkspaceOperation = {
 export interface NativeWorkspaceRunner {
   /** Local build and channel metadata only. No engine load, network or storage mutation. */
   configuration(): unknown;
+  /** Android exposes a seekable copy of a signed app asset at its digest. */
+  restoreBundledAsset?(sha256: string): Promise<void>;
   prepare(id: string, installation: WorkspaceInstallation): Promise<void>;
   probe(id: string, installation: WorkspaceInstallation): Promise<readonly number[]>;
   execute(

@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -11,6 +12,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import withWorkspaceRunner from '../../plugins/withWorkspaceRunner';
+import { stageWorkspaceBase, bundleName } from '../../plugins/withWorkspaceRunner/base';
 import { stageRuntime } from '../runtimePlugins/stage';
 
 const base = { id: 'linux', version: '1' };
@@ -91,6 +94,72 @@ describe('runtime plugin channel', () => {
     expect(() => stage(linux)).toThrow();
     expect(readFileSync(join(dir, 'catalog.json'))).toEqual(manifest);
   });
+  it('puts identical base files and pins into the Android base module and iOS resource bundle', async () => {
+    const original = process.env;
+    try {
+      const channel = stage(linux, node, python);
+      process.env = {
+        ...original,
+        CHERRY_RUNTIME_CHANNEL: JSON.stringify(channel),
+        CHERRY_RUNTIME_ASSETS: 'channel',
+      };
+      const { android, ios } = withWorkspaceRunner({}).mods;
+      const modRequest = { projectRoot: input, platformProjectRoot: input, projectName: 'Cherry' };
+      await android.dangerous({ modRequest });
+      const plist = await ios.infoPlist({ modRequest, modResults: {} });
+      const assets = join(input, 'app/src/main/assets');
+      const json = readFileSync(join(assets, 'workspace-runner.json'), 'utf8');
+      expect(json).toBe(plist.modResults.CherryWorkspaceRunner);
+      const { bundle } = JSON.parse(json);
+      expect(bundle.digests).toHaveLength(4);
+      for (const folder of [join(assets, bundleName), join(input, 'Cherry', bundleName)]) {
+        expect(readdirSync(folder).sort()).toEqual([...bundle.digests].sort());
+        for (const digest of bundle.digests)
+          expect(
+            createHash('sha256')
+              .update(readFileSync(join(folder, digest)))
+              .digest('hex'),
+          ).toBe(digest);
+      }
+      delete process.env.CHERRY_RUNTIME_ASSETS;
+      await expect(android.dangerous({ modRequest })).rejects.toThrow('Missing');
+      delete process.env.CHERRY_RUNTIME_CHANNEL;
+      expect(withWorkspaceRunner({}).mods).toBeUndefined();
+    } finally {
+      process.env = original;
+    }
+  });
+
+  it('embeds authenticated bases and both catalogs, sharing identical binaries and excluding tool packages', () => {
+    const previous = stage(linux, node);
+    const next = join(input, 'new-channel');
+    writeFileSync(
+      join(input, 'recipe.json'),
+      JSON.stringify({ tag: 'plugins-2', releases: [{ ...linux, version: '2' }] }),
+    );
+    const current = stageRuntime(input, next);
+    const combined = { ...current, catalogs: [...current.catalogs, ...previous.catalogs] };
+    const project = join(input, 'ios');
+    const folder = join(project, bundleName);
+    // Keep both approved releases under the same build input directory.
+    renameSync(join(next, 'plugins-2'), join(output, 'plugins-2'));
+    const bundle = stageWorkspaceBase(combined, output, project);
+    expect(bundle.version).toBe('2');
+    expect(bundle.digests).toHaveLength(5);
+    expect(readdirSync(folder).sort()).toEqual([...bundle.digests].sort());
+    const script = previous.hosts[0]!;
+    expect(readFileSync(join(folder, script), 'utf8')).toBe('host.js');
+    expect(bundle.digests).toContain(previous.catalogs[0]!.sha256);
+    stageWorkspaceBase(current, output, project);
+    expect(readdirSync(folder)).toHaveLength(4);
+    writeFileSync(join(output, 'plugins-2', 'host.js'), 'host.JS');
+    expect(() => stageWorkspaceBase(current, output, project)).toThrow('integrity');
+    expect(() => stageWorkspaceBase({ ...current, hosts: [] }, output, project)).toThrow(
+      'Incompatible',
+    );
+    expect(() => stageWorkspaceBase(current, '', project)).toThrow('Missing');
+  });
+
   it('rejects an unusable dependency and leaves no partial release', () => {
     expect(() => stage(linux, { ...node, requires: [{ ...base, version: 'missing' }] })).toThrow(
       'missing',

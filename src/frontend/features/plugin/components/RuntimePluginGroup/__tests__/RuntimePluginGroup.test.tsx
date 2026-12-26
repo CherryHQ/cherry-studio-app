@@ -13,7 +13,10 @@ const mockRuntime = {
 const mockConfirm = jest.fn();
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => mockRuntime }));
 jest.mock('@/frontend/i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key, format: { number: String } }),
+  useI18n: () => ({
+    t: (key: string, params?: { tools: string }) => params?.tools ?? key,
+    format: { number: String },
+  }),
 }));
 jest.mock('@/frontend/utils/skillFeedback', () => ({ formatByteSize: () => '10 MB' }));
 jest.mock('@cherrystudio/ui/components', () => {
@@ -78,6 +81,7 @@ test('one row per tool, no source picker, explicit confirmation, and refresh fro
   await act(async () => {
     row().props.onPress();
   });
+  expect(mockConfirm.mock.calls[0][0].title).toBe('Linux + Node.js + npm');
   expect(mockRuntime.install).not.toHaveBeenCalled();
   await act(async () => {
     mockConfirm.mock.calls[0][0].onCancel();
@@ -99,4 +103,22 @@ test('one row per tool, no source picker, explicit confirmation, and refresh fro
   );
   expect(row().props.onPress).toBeUndefined();
   expect(view.root.findByProps({ label: 'Linux' }).props.onPress).toBeUndefined();
+});
+
+test('the confirmation omits an available Linux base but keeps it in the selection', async () => {
+  mockRuntime.selected.mockResolvedValue({ catalog: 'digest', plugins: [linux] });
+  await render();
+  expect(view.root.findByProps({ label: 'Linux' }).props.onPress).toBeUndefined();
+  await act(async () => {
+    view.root.findByProps({ label: 'Node.js + npm' }).props.onPress();
+  });
+  expect(mockConfirm.mock.calls[0][0].title).toBe('Node.js + npm');
+  await act(async () => {
+    mockConfirm.mock.calls[0][0].onConfirm();
+  });
+  expect(mockRuntime.install).toHaveBeenCalledWith(
+    { catalog: 'digest', plugins: [linux, node] },
+    expect.anything(),
+    expect.any(Function),
+  );
 });
