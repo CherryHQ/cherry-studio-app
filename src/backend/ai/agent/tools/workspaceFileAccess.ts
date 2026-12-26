@@ -151,6 +151,23 @@ export class WorkspaceFileAccess {
     return target;
   }
 
+  hasConversationFile(id: string): boolean {
+    return this.resources.fileEntryIds.has(id);
+  }
+
+  hasApprovedOperationRead(
+    id: FileEntryId,
+    expected: { fileId: string; revision: number; name: string },
+  ): boolean {
+    const approved = this.approvedOperationReads.get(id);
+    return Boolean(
+      approved &&
+      approved.fileId === expected.fileId &&
+      approved.revision === expected.revision &&
+      approved.name === expected.name,
+    );
+  }
+
   approveLibraryRead(id: FileEntryId): void {
     this.approvedLibraryReads.add(id);
   }

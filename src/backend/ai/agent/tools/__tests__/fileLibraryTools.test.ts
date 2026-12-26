@@ -611,4 +611,94 @@ describe('library_authorize_file', () => {
     expect(searchDescription('delegated')).toContain('shared files');
     expect(searchDescription('readonly')).not.toContain('library_authorize_file');
   });
+
+  test('library_search_files reports processingScope hints and promotes library_authorize_file only when needed in interactive mode', async () => {
+    const { files } = setup();
+    const WS_ROOT = '00000000-0000-7000-8000-000000000301';
+    const WS_CHILD = '00000000-0000-7000-8000-000000000302';
+    const OTHER_FOLDER = '00000000-0000-7000-8000-000000000303';
+    const IN_WS_ENTRY = '00000000-0000-7000-8000-000000000401' as FileEntryId;
+    const AUTH_ENTRY = '00000000-0000-7000-8000-000000000402' as FileEntryId;
+    const OUTSIDE_ENTRY = '00000000-0000-7000-8000-000000000403' as FileEntryId;
+    const items = [
+      {
+        id: '00000000-0000-7000-8000-000000000501',
+        folderId: WS_CHILD,
+        name: 'in-workspace.png',
+        entry: { id: IN_WS_ENTRY, updatedAt: 1, mediaType: 'image/png', size: 10 },
+      },
+      {
+        id: '00000000-0000-7000-8000-000000000502',
+        folderId: OTHER_FOLDER,
+        name: 'already-authorized.png',
+        entry: { id: AUTH_ENTRY, updatedAt: 2, mediaType: 'image/png', size: 20 },
+      },
+      {
+        id: '00000000-0000-7000-8000-000000000503',
+        folderId: OTHER_FOLDER,
+        name: 'needs-auth.png',
+        entry: { id: OUTSIDE_ENTRY, updatedAt: 3, mediaType: 'image/png', size: 30 },
+      },
+    ];
+    const library = {
+      list: jest.fn(async () => ({ items, nextCursor: null })),
+      folders: jest.fn(async () => [
+        { id: WS_ROOT, parentId: null, name: 'Workspace', deletedAt: null },
+        { id: WS_CHILD, parentId: WS_ROOT, name: 'Sub', deletedAt: null },
+        { id: OTHER_FOLDER, parentId: null, name: 'Other', deletedAt: null },
+      ]),
+    };
+
+    const makeSearch = (
+      operationScopeMode: 'interactive' | 'delegated' | 'readonly',
+      listItems = items,
+    ) => {
+      library.list.mockResolvedValueOnce({ items: listItems, nextCursor: null });
+      const access = {
+        folderId: WS_ROOT,
+        operationScopeMode,
+        library,
+        hasConversationFile: (entryId: string) => entryId === FILE_ID,
+        hasApprovedOperationRead: (
+          entryId: FileEntryId,
+          expected: { fileId: string; revision: number; name: string },
+        ) =>
+          entryId === AUTH_ENTRY &&
+          expected.fileId === '00000000-0000-7000-8000-000000000502' &&
+          expected.revision === 2 &&
+          expected.name === 'already-authorized.png',
+      } as unknown as WorkspaceFileAccess;
+      return createFileLibraryTools(access, files, 'anydoc').find(
+        (item) => item.providerName === 'library_search_files',
+      )!;
+    };
+
+    const interactive = await execute(makeSearch('interactive'), { query: '' });
+    expect(interactive.addTools).toEqual(['library_authorize_file']);
+    expect(interactive.value).toMatchObject({
+      files: [
+        { name: 'in-workspace.png', processingScope: 'in_scope' },
+        { name: 'already-authorized.png', processingScope: 'authorized' },
+        { name: 'needs-auth.png', processingScope: 'requires_authorization' },
+      ],
+    });
+    expect(library.folders).toHaveBeenCalledTimes(1);
+
+    // No addTools when every returned file is already in scope or authorized.
+    const allReady = await execute(makeSearch('interactive', items.slice(0, 2)), { query: '' });
+    expect(allReady.addTools).toBeUndefined();
+
+    // Delegated/readonly modes label outside files as outside_scope and never promote library_authorize_file.
+    for (const mode of ['delegated', 'readonly'] as const) {
+      const restricted = await execute(makeSearch(mode), { query: '' });
+      expect(restricted.addTools).toBeUndefined();
+      expect(restricted.value).toMatchObject({
+        files: [
+          { name: 'in-workspace.png', processingScope: 'in_scope' },
+          { name: 'already-authorized.png', processingScope: 'authorized' },
+          { name: 'needs-auth.png', processingScope: 'outside_scope' },
+        ],
+      });
+    }
+  });
 });

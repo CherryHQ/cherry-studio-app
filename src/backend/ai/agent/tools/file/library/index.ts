@@ -48,6 +48,15 @@ const authorizeFileSchema = z.strictObject({
   ),
   revision: z.int().nonnegative().describe('Current revision from library_search_files.'),
 });
+const processingScopeSchema = z.enum([
+  'in_scope',
+  'authorized',
+  'requires_authorization',
+  'outside_scope',
+  'unknown',
+]);
+type ProcessingScopeHint = z.infer<typeof processingScopeSchema>;
+
 const searchOutputSchema = z.toJSONSchema(
   z.strictObject({
     files: z.array(
@@ -59,11 +68,47 @@ const searchOutputSchema = z.toJSONSchema(
         name: z.string(),
         mediaType: z.string(),
         size: z.number(),
+        processingScope: processingScopeSchema,
       }),
     ),
     nextCursor: z.string().nullable(),
   }),
 ) as RuntimeTool['outputSchema'];
+
+function workspaceSubtreeFolderIds(
+  rootId: string,
+  folders: readonly FileFolder[],
+): Set<string> | null {
+  const active = folders.filter((folder) => folder.deletedAt == null);
+  const byId = new Map(active.map((folder) => [folder.id, folder]));
+  // Verify the workspace folder itself and its ancestor chain are active.
+  const visited = new Set<string>();
+  let current: string | null = rootId;
+  while (current !== null) {
+    if (visited.has(current)) return null;
+    visited.add(current);
+    const folder = byId.get(current);
+    if (!folder) return null;
+    current = folder.parentId;
+  }
+  const childrenByParent = new Map<string, string[]>();
+  for (const folder of active) {
+    if (folder.parentId === null) continue;
+    const list = childrenByParent.get(folder.parentId);
+    if (list) list.push(folder.id);
+    else childrenByParent.set(folder.parentId, [folder.id]);
+  }
+  const subtree = new Set<string>([rootId]);
+  const queue = [rootId];
+  for (let i = 0; i < queue.length; i++) {
+    for (const childId of childrenByParent.get(queue[i]!) ?? []) {
+      if (subtree.has(childId)) continue;
+      subtree.add(childId);
+      queue.push(childId);
+    }
+  }
+  return subtree;
+}
 
 export const LIST_WORKSPACE_TOOL_NAME = 'list_workspace';
 
@@ -79,10 +124,10 @@ export function createFileLibraryTools(
   const scopeMode = access.operationScopeMode ?? 'interactive';
   const outsideAccessHint =
     scopeMode === 'interactive'
-      ? 'Use library_read_file to read files outside the workspace, or library_authorize_file (requires user approval) to authorize one library file for local file-processing tools in this turn.'
+      ? "Each item includes processingScope ('in_scope' or 'authorized' can be passed to local file-processing tools directly; 'requires_authorization' needs library_authorize_file after user approval). Use library_read_file to read files outside the workspace, or library_authorize_file (requires user approval) to authorize one library file for local file-processing tools in this turn."
       : scopeMode === 'delegated'
-        ? 'Use library_read_file to read files outside the workspace. Local file-processing tools only accept shared files or workspace members in a delegated task.'
-        : 'Use library_read_file to read files outside the workspace.';
+        ? "Each item includes processingScope ('in_scope' can be used directly; 'outside_scope' cannot be processed). Use library_read_file to read files outside the workspace. Local file-processing tools only accept shared files or workspace members in a delegated task."
+        : "Each item includes processingScope ('in_scope' can be used directly; 'outside_scope' cannot be processed). Use library_read_file to read files outside the workspace.";
   const tools: RuntimeTool[] = [
     {
       ref: { source: 'builtin', capabilityId: 'library_search_files' },
@@ -93,23 +138,72 @@ export function createFileLibraryTools(
       description: `Search active file names across the file library. An empty query lists files. In Code Mode, read result.value.files and use each fileEntryId; this result has no status field. Pass nextCursor as cursor to read the next page; null ends the list. ${outsideAccessHint} To organize the library, find library_list_folders, library_create_folder, library_move_item, library_rename_item, library_trash_item, library_list_trash and library_restore_item through tool_search.`,
       inputSchema: toRuntimeInputSchema(searchSchema),
       outputSchema: searchOutputSchema,
-      async execute({ input }) {
+      async execute({ input, signal }) {
+        signal.throwIfAborted();
         const parsed = searchSchema.parse(input);
         const result = await access.library.list({ search: parsed.query, cursor: parsed.cursor });
-        return {
-          value: {
-            files: result.items.map((file) => ({
+        signal.throwIfAborted();
+        let workspaceFolders: Set<string> | null | 'unavailable' = null;
+        if (access.folderId) {
+          if (typeof access.library.folders === 'function') {
+            workspaceFolders = workspaceSubtreeFolderIds(
+              access.folderId,
+              await access.library.folders(),
+            );
+            signal.throwIfAborted();
+          } else {
+            workspaceFolders = 'unavailable';
+          }
+        }
+        let needsAuthorization = false;
+        const listed = result.items.map((file) => {
+          const entryId = file.entry.id;
+          let processingScope: ProcessingScopeHint;
+          if (
+            access.hasConversationFile?.(entryId) ||
+            (workspaceFolders instanceof Set &&
+              file.folderId !== null &&
+              workspaceFolders.has(file.folderId))
+          ) {
+            processingScope = 'in_scope';
+          } else if (
+            access.hasApprovedOperationRead?.(entryId, {
               fileId: file.id,
-              folderId: file.folderId,
-              fileEntryId: file.entry.id,
               revision: file.entry.updatedAt,
               name: file.name,
-              mediaType: file.entry.mediaType,
-              size: file.entry.size,
-            })),
+            })
+          ) {
+            processingScope = 'authorized';
+          } else if (workspaceFolders === 'unavailable' && file.folderId !== null) {
+            processingScope = 'unknown';
+          } else if (scopeMode === 'interactive') {
+            processingScope = 'requires_authorization';
+          } else {
+            processingScope = 'outside_scope';
+          }
+          if (processingScope === 'requires_authorization' || processingScope === 'unknown') {
+            needsAuthorization = true;
+          }
+          return {
+            fileId: file.id,
+            folderId: file.folderId,
+            fileEntryId: entryId,
+            revision: file.entry.updatedAt,
+            name: file.name,
+            mediaType: file.entry.mediaType,
+            size: file.entry.size,
+            processingScope,
+          };
+        });
+        return {
+          value: {
+            files: listed,
             nextCursor: result.nextCursor ?? null,
           },
           artifacts: [],
+          ...(scopeMode === 'interactive' && needsAuthorization
+            ? { addTools: ['library_authorize_file'] }
+            : {}),
         };
       },
     },

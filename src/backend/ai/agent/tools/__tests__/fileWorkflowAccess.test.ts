@@ -1,5 +1,6 @@
 import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
-import { renderMedia } from '@/backend/services/file/media';
+import { inspectImageFile, renderMedia } from '@/backend/services/file/media';
+import { inspectPdfFile, writePdfJob } from '@/backend/services/file/pdf';
 import { FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 
 import type { TurnToolResources } from '../../resources/managedFileResolver';
@@ -16,7 +17,7 @@ jest.mock('../file/managedFiles', () => ({
   managedFiles: {
     resolveAvailable: jest.fn(),
     size: () => 100,
-    localUri: () => 'file:///source',
+    localUri: jest.fn(() => 'file:///source'),
     createFileEntry: jest.fn(),
     temporaryUri: () => 'file:///temporary',
     discard: jest.fn(),
@@ -25,9 +26,14 @@ jest.mock('../file/managedFiles', () => ({
 jest.mock('@/backend/services/file/media', () => ({
   canRenderMedia: true,
   canDecodeMedia: () => true,
+  inspectImageFile: jest.fn(),
   renderMedia: jest.fn(),
 }));
-jest.mock('@/backend/services/file/pdf', () => ({ canProcessPdf: true }));
+jest.mock('@/backend/services/file/pdf', () => ({
+  canProcessPdf: true,
+  inspectPdfFile: jest.fn(),
+  writePdfJob: jest.fn(),
+}));
 
 const id = '00000000-0000-7000-8000-000000000001';
 const file = { file_entry_id: id };
@@ -395,5 +401,142 @@ describe('real WorkspaceFileAccess scope boundaries', () => {
       artifacts: [],
     });
     expect(JSON.stringify(readonlyResult)).not.toContain('library_authorize_file');
+  });
+
+  test('process_image and process_pdf attach real post-persistence verified metadata from the final URI', async () => {
+    access.resolveRead.mockResolvedValue(id);
+    jest.mocked(managedFiles.resolveAvailable).mockResolvedValue(
+      new Map([
+        [
+          id,
+          {
+            fileEntryId: id as FileEntryId,
+            name: 'source.png',
+            mediaType: 'image/png',
+            size: 100,
+            revision: 1,
+          },
+        ],
+      ]),
+    );
+    jest
+      .mocked(managedFiles.localUri)
+      .mockImplementation((fact) => `file:///managed/${fact.fileEntryId}`);
+
+    const savedJpg = FileEntrySchema.parse({
+      id: versionId,
+      filename: 'out.jpg',
+      mediaType: 'image/jpeg',
+      size: 4200,
+      provenance: 'generated',
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    jest.mocked(managedFiles.createFileEntry).mockResolvedValueOnce(savedJpg);
+    jest.mocked(inspectImageFile).mockReturnValueOnce({ format: 'jpeg', width: 512, height: 384 });
+    const imgResult = await run('process_image', {
+      file_entry_ids: [id],
+      filename: 'out.jpg',
+      format: 'jpg',
+      edge: 512,
+    });
+    expect(inspectImageFile).toHaveBeenCalledWith(`file:///managed/${versionId}`);
+    expect(imgResult.value).toEqual({
+      status: 'created',
+      fileEntryId: versionId,
+      filename: 'out.jpg',
+      size: 4200,
+      verified: { format: 'jpeg', width: 512, height: 384 },
+    });
+
+    const savedPdf = FileEntrySchema.parse({
+      id: versionId,
+      filename: 'out.pdf',
+      mediaType: 'application/pdf',
+      size: 8100,
+      provenance: 'generated',
+      createdAt: 1,
+      updatedAt: 3,
+    });
+    jest.mocked(managedFiles.createFileEntry).mockResolvedValueOnce(savedPdf);
+    jest.mocked(inspectPdfFile).mockResolvedValueOnce({ openable: true, pageCount: 1 });
+    const pdfImages = await run('process_pdf', {
+      sources: [file],
+      operation: 'images',
+      filename: 'out.pdf',
+    });
+    expect(writePdfJob).toHaveBeenCalledTimes(1);
+    expect(inspectPdfFile).toHaveBeenCalledWith(
+      `file:///managed/${versionId}`,
+      expect.any(AbortSignal),
+    );
+    expect(pdfImages.value).toEqual({
+      status: 'created',
+      fileEntryId: versionId,
+      filename: 'out.pdf',
+      size: 8100,
+      verified: {
+        openable: true,
+        pageCount: 1,
+        hasTextLayer: false,
+        contentKind: 'image_only',
+      },
+    });
+
+    // compose reports verified pageCount without guessing text-layer absence.
+    jest.mocked(managedFiles.createFileEntry).mockResolvedValueOnce(savedPdf);
+    jest.mocked(inspectPdfFile).mockResolvedValueOnce({ openable: true, pageCount: 2 });
+    const pdfCompose = await run('process_pdf', {
+      sources: [file],
+      operation: 'compose',
+      filename: 'out.pdf',
+    });
+    expect(pdfCompose.value).toEqual({
+      status: 'created',
+      fileEntryId: versionId,
+      filename: 'out.pdf',
+      size: 8100,
+      verified: { openable: true, pageCount: 2 },
+    });
+
+    // render verifies the persisted PNG output dimensions.
+    const savedPng = FileEntrySchema.parse({
+      id: versionId,
+      filename: 'page1.png',
+      mediaType: 'image/png',
+      size: 9000,
+      provenance: 'generated',
+      createdAt: 1,
+      updatedAt: 4,
+    });
+    jest.mocked(managedFiles.createFileEntry).mockResolvedValueOnce(savedPng);
+    jest.mocked(inspectImageFile).mockReturnValueOnce({ format: 'png', width: 1200, height: 1600 });
+    const pdfRender = await run('process_pdf', {
+      sources: [{ file_entry_id: id, pages: [1] }],
+      operation: 'render',
+      filename: 'page1.png',
+    });
+    expect(pdfRender.value).toEqual({
+      status: 'created',
+      fileEntryId: versionId,
+      filename: 'page1.png',
+      size: 9000,
+      verified: { format: 'png', width: 1200, height: 1600 },
+    });
+
+    // When verification cannot inspect the persisted file, verified is omitted rather than fabricated.
+    jest.mocked(managedFiles.createFileEntry).mockResolvedValueOnce(savedPdf);
+    jest.mocked(inspectPdfFile).mockResolvedValueOnce(undefined);
+    const unverified = await run('process_pdf', {
+      sources: [file],
+      operation: 'images',
+      filename: 'out.pdf',
+    });
+    expect(unverified.value).toEqual({
+      status: 'created',
+      fileEntryId: versionId,
+      filename: 'out.pdf',
+      size: 8100,
+    });
   });
 });

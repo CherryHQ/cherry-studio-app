@@ -18,7 +18,7 @@ import {
 } from '@/shared/data/types/file';
 
 import type { ManagedFileFact } from '../../resources/managedFileResolver';
-import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
+import type { RuntimeJsonValue, RuntimeTool, RuntimeToolResult } from '../../runtime';
 import { toRuntimeInputSchema, toolValidationError } from '../runtimeToolSchema';
 import { FileScopeError, type WorkspaceFileAccess } from '../workspaceFileAccess';
 import { managedFiles } from './managedFiles';
@@ -200,6 +200,14 @@ export async function publishFile(
   signal: AbortSignal,
   write: (uri: string) => Promise<void>,
   provenance: 'imported' | 'generated' = 'generated',
+  verify?: (
+    entry: FileEntry,
+    uri: string,
+    signal: AbortSignal,
+  ) =>
+    | Promise<Record<string, RuntimeJsonValue> | undefined>
+    | Record<string, RuntimeJsonValue>
+    | undefined,
 ): Promise<RuntimeToolResult> {
   if (!SafeNameSchema.safeParse(name).success) throw new FileOperationError('Invalid output name.');
   const uri = managedFiles.temporaryUri('tmp');
@@ -217,19 +225,36 @@ export async function publishFile(
       },
       signal,
     );
-    return createdFile(entry);
+    signal.throwIfAborted();
+    let verified: Record<string, RuntimeJsonValue> | undefined;
+    if (verify) {
+      const finalUri = managedFiles.localUri({
+        fileEntryId: entry.id,
+        name: entry.filename,
+        mediaType: entry.mediaType,
+        size: entry.size,
+        revision: entry.updatedAt,
+      });
+      verified = await verify(entry, finalUri, signal);
+      signal.throwIfAborted();
+    }
+    return createdFile(entry, verified);
   } finally {
     managedFiles.discard(uri);
   }
 }
 
-export function createdFile(entry: FileEntry): RuntimeToolResult {
+export function createdFile(
+  entry: FileEntry,
+  verified?: Record<string, RuntimeJsonValue>,
+): RuntimeToolResult {
   return {
     value: {
       status: 'created',
       fileEntryId: entry.id,
       filename: entry.filename,
       size: entry.size,
+      ...(verified ? { verified } : {}),
     },
     artifacts: [
       {

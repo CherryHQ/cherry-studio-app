@@ -1,9 +1,12 @@
 import { File } from 'expo-file-system';
 
-import { processPdf } from '../../../../../modules/pdf-text-extractor';
-import { type PdfJob, tableFromText, writePdfJob } from '../pdf';
+import { extractPdfText, processPdf } from '../../../../../modules/pdf-text-extractor';
+import { inspectPdfFile, type PdfJob, tableFromText, writePdfJob } from '../pdf';
 
-jest.mock('../../../../../modules/pdf-text-extractor', () => ({ processPdf: jest.fn() }));
+jest.mock('../../../../../modules/pdf-text-extractor', () => ({
+  extractPdfText: jest.fn(),
+  processPdf: jest.fn(),
+}));
 jest.mock('expo-file-system', () => ({ File: jest.fn() }));
 
 const job: PdfJob = {
@@ -36,4 +39,46 @@ test('offers tabular rows only for consistent column boundaries', () => {
     ['Item', '12.50'],
   ]);
   expect(() => tableFromText('Order  123\nNo clear amount')).toThrow('consistent');
+});
+
+test('inspectPdfFile verifies saved PDF openability and pageCount using maxPages: 0 without OCR', async () => {
+  const controller = new AbortController();
+  jest.mocked(extractPdfText).mockResolvedValueOnce({
+    text: '',
+    totalPages: 3,
+    extractedPages: 0,
+    isTruncated: true,
+    extractionError: false,
+    ocrError: false,
+    ocrUnavailable: false,
+    unrecognizedPages: [],
+  });
+  await expect(inspectPdfFile('file:///saved.pdf', controller.signal)).resolves.toEqual({
+    openable: true,
+    pageCount: 3,
+  });
+  expect(extractPdfText).toHaveBeenCalledWith(
+    'file:///saved.pdf',
+    { maxPages: 0 },
+    { signal: controller.signal },
+  );
+
+  // Returns undefined instead of fabricating counts on extraction error or zero pages.
+  jest.mocked(extractPdfText).mockResolvedValueOnce({
+    text: '',
+    totalPages: 0,
+    extractedPages: 0,
+    isTruncated: false,
+    extractionError: true,
+    ocrError: false,
+    ocrUnavailable: false,
+    unrecognizedPages: [],
+  });
+  await expect(inspectPdfFile('file:///broken.pdf', controller.signal)).resolves.toBeUndefined();
+
+  jest.mocked(extractPdfText).mockRejectedValueOnce(new Error('corrupt'));
+  await expect(inspectPdfFile('file:///corrupt.pdf', controller.signal)).resolves.toBeUndefined();
+
+  controller.abort(new Error('cancelled'));
+  await expect(inspectPdfFile('file:///saved.pdf', controller.signal)).rejects.toThrow('cancelled');
 });

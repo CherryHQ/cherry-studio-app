@@ -1,7 +1,13 @@
 import * as z from 'zod';
 
 import { FileOperationError } from '@/backend/services/file/errors';
-import { canProcessPdf, recognizePage, writePdfJob } from '@/backend/services/file/pdf';
+import { inspectImageFile } from '@/backend/services/file/media';
+import {
+  canProcessPdf,
+  inspectPdfFile,
+  recognizePage,
+  writePdfJob,
+} from '@/backend/services/file/pdf';
 import { FileEntryIdSchema, SafeNameSchema } from '@/shared/data/types/file';
 import {
   MAX_PDF_ATTACHMENT_BYTES,
@@ -49,7 +55,7 @@ export function createPdfTools(access: FileAccess) {
     fileOperation(
       'process_pdf',
       'Process PDF',
-      'Create a managed PDF or PNG output. images converts JPG/PNG images to PDF. compose merges PDFs in source and 1-based page order (omit pages for all, or select to split, delete and reorder). compress flattens pages, losing searchable text, links and forms; only compress supports target_bytes. render saves one page as PNG. extract_image saves one direct embedded image by resource name order (1-based) as PNG. Check results before sharing.',
+      'Create a managed PDF or PNG output. images converts JPG/PNG images to PDF. compose merges PDFs in source and 1-based page order (omit pages for all, or select to split, delete and reorder). compress flattens pages, losing searchable text, links and forms; only compress supports target_bytes. render saves one page as PNG. extract_image saves one direct embedded image by resource name order (1-based) as PNG. For routine images-to-PDF, compose or compress outputs, rely on the returned verified metadata (openable, pageCount, contentKind, size) instead of calling read_file or creating extra render preview files; use render only when the user asks for an image or a task genuinely requires visual inspection.',
       schema,
       async (input, signal) => {
         const { operation, sources } = input;
@@ -87,6 +93,18 @@ export function createPdfTools(access: FileAccess) {
               input.target_bytes,
             );
             for (const file of files) await checkSource(access, file);
+          },
+          'generated',
+          async (_entry, finalUri, verifySignal) => {
+            if (png) return inspectImageFile(finalUri);
+            const facts = await inspectPdfFile(finalUri, verifySignal);
+            if (!facts) return undefined;
+            return {
+              ...facts,
+              ...(operation === 'images' || operation === 'compress'
+                ? { hasTextLayer: false, contentKind: 'image_only' }
+                : {}),
+            };
           },
         );
       },
