@@ -17,4 +17,31 @@ describe('classifyAiFailureReason', () => {
       }),
     ).toBe('provider_unavailable');
   });
+
+  test('classifies concurrency_limited code as provider_unavailable, not rate_limit', () => {
+    expect(
+      classifyAiFailureReason({
+        code: 'concurrency_limited',
+        message: 'RATE_LIMITED',
+        statusCode: 429,
+      }),
+    ).toBe('provider_unavailable');
+  });
+
+  test('classifies channel-capacity wording as provider_unavailable, not rate_limit', () => {
+    expect(
+      classifyAiFailureReason({
+        message: 'shared channel capacity exceeded; please retry shortly',
+      }),
+    ).toBe('provider_unavailable');
+  });
+
+  test('keeps plain too many requests 429 as rate_limit', () => {
+    expect(
+      classifyAiFailureReason({
+        message: 'Too many requests',
+        statusCode: 429,
+      }),
+    ).toBe('rate_limit');
+  });
 });
