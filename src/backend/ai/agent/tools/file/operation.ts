@@ -235,8 +235,10 @@ export async function publishFile(
         size: entry.size,
         revision: entry.updatedAt,
       });
-      verified = await verify(entry, finalUri, signal);
-      signal.throwIfAborted();
+      if (finalUri) {
+        verified = await verify(entry, finalUri, signal);
+        signal.throwIfAborted();
+      }
     }
     return createdFile(entry, verified);
   } finally {
