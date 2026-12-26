@@ -138,7 +138,7 @@ patchedDependencies:
   '@earendil-works/chord@1.11.0': 92122884b7677cfb7656de05e66286f7ba422770e32d7309717490731105f788
   '@earendil-works/pi-ai@1.11.0': 412c3fb6b1b41c68a486c0bc0f551c3e29ff29481406ad508260ebe331923840
   '@earendil-works/pi-codemode@1.11.0': cd27ae172291aadd12019d204ba3f7185c366c0c7590f55e8be37448a6a11054
-  '@earendil-works/pi-durable@1.11.0': 44264e589930983e1685197cc696d71c5b962b53b3cb626b840957172466debf
+  '@earendil-works/pi-durable@1.11.0': db47885783f2a57a60cbeeb12e2f8616f58b1ace1014c0b3b222145ffd4f4af5
   '@google/genai@3.6.1': 01f53f791cd1740bbc6b980f081a668e28f3264b4e0db70c0d2e3dff96c0837a
   '@legendapp/list@3.10.0': 28ac4c48d27dd649da89c942a0d9c6437be6f3199c29aa138b44a4d5c3d504d1
   '@magrinj/expo-quick-look@0.3.1': 35520d77ed4612922b6a4ec70813738d976812225a1f806b1a40329e8adf6277
@@ -304,7 +304,7 @@ importers:
         version: 1.11.0(patch_hash=cd27ae172291aadd12019d204ba3f7185c366c0c7590f55e8be37448a6a11054)
       '@earendil-works/pi-durable':
         specifier: 1.11.0
-        version: 1.11.0(patch_hash=44264e589930983e1685197cc696d71c5b962b53b3cb626b840957172466debf)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(ws@8.23.4)(zod@4.6.7)
+        version: 1.11.0(patch_hash=db47885783f2a57a60cbeeb12e2f8616f58b1ace1014c0b3b222145ffd4f4af5)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(ws@8.23.4)(zod@4.6.7)
       '@expo/dom-webview':
         specifier: ~58.0.2
         version: 58.0.2(expo@58.1.5)(react-native@0.88.2(patch_hash=d90df58511c01aab1e2ce4fa2e939afe917e558dd9803b888f5ebc2f692f6ff4)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -12889,7 +12889,7 @@ snapshots:
     dependencies:
       quickjs-wasi: 3.6.2
 
-  '@earendil-works/pi-durable@1.11.0(patch_hash=44264e589930983e1685197cc696d71c5b962b53b3cb626b840957172466debf)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(ws@8.23.4)(zod@4.6.7)':
+  '@earendil-works/pi-durable@1.11.0(patch_hash=db47885783f2a57a60cbeeb12e2f8616f58b1ace1014c0b3b222145ffd4f4af5)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(ws@8.23.4)(zod@4.6.7)':
     dependencies:
       '@earendil-works/chord': 1.11.0(patch_hash=92122884b7677cfb7656de05e66286f7ba422770e32d7309717490731105f788)(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4)
       '@earendil-works/pi-ai': 1.11.0(patch_hash=412c3fb6b1b41c68a486c0bc0f551c3e29ff29481406ad508260ebe331923840)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(ws@8.23.4)(zod@4.6.7)

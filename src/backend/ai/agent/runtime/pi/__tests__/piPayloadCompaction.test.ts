@@ -330,33 +330,42 @@ describe('planPiOverflowCompaction', () => {
     expect(isContextOverflow(wrapped)).toBe(false);
   });
 
-  test('reports a wrapped size failure without splitting or resending the summary', async () => {
-    const failure = providerErrorEvent(
-      emptyAssistantMessage(wire),
+  test.each([
+    [
       new Error('Summary failed', { cause: { statusCode: 413 } }),
-    ).error;
-    const completeSimple = jest.fn(async () => failure);
-    await expect(
-      summarizePiCompaction(
-        [{ role: 'user', content: 'Remember this', timestamp: 1 }],
-        { completeSimple },
-        wire,
-        {
-          limits: { contextWindow: 8192, maxInputTokens: 8192, maxOutputTokens: 512 },
-          sessionId: 'session',
-          signal: new AbortController().signal,
-        },
-      ),
-    ).rejects.toMatchObject({
-      name: 'PiCompactionError',
-      runtimeError: { message: 'Summary failed', context: { statusCode: 413 } },
-    });
-    expect(completeSimple).toHaveBeenCalledTimes(1);
-  });
+      { message: 'Summary failed', context: { statusCode: 413 } },
+    ],
+    [
+      { code: 'rate_limit_exceeded', message: 'Too many tokens', retryable: false },
+      { code: 'rate_limit_exceeded', message: 'Too many tokens' },
+    ],
+  ] as const)(
+    'reports %j without splitting or resending a terminal summary',
+    async (error, expected) => {
+      const failure = providerErrorEvent(emptyAssistantMessage(wire), error).error;
+      const completeSimple = jest.fn(async () => failure);
+      await expect(
+        summarizePiCompaction(
+          [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+          { completeSimple },
+          wire,
+          {
+            limits: { contextWindow: 8192, maxInputTokens: 8192, maxOutputTokens: 512 },
+            sessionId: 'session',
+            signal: new AbortController().signal,
+          },
+        ),
+      ).rejects.toMatchObject({
+        name: 'PiCompactionError',
+        runtimeError: expected,
+      });
+      expect(completeSimple).toHaveBeenCalledTimes(1);
+    },
+  );
 
   test.each([
     [500, { keepRecentBytes: Math.floor(limit / 4) }],
-    [429, undefined],
+    [429, 'no-overflow'],
     [403, undefined],
   ] as const)(
     'respects the direct status %i when inferring a gateway byte limit',
@@ -369,6 +378,25 @@ describe('planPiOverflowCompaction', () => {
       expect(planPiOverflowCompaction(failure, limit)).toEqual(plan);
     },
   );
+
+  test.each([
+    { message: 'Rate limit exceeded: too many tokens per minute' },
+    { message: '429: {"error":{"message":"Too many tokens"}}' },
+    { message: 'Too many tokens', body: { error: { type: 'rate_limit_error' } } },
+    { message: 'Too many tokens', code: 429 },
+  ])('keeps streamed throttling out of overflow recovery for %j', (error) => {
+    const failure = providerErrorEvent(emptyAssistantMessage(wire), error).error;
+    expect(toAgentErrorView(readPiTerminalError(failure)!).failure?.reasonCode).toBe('rate_limit');
+    expect(planPiOverflowCompaction(failure, limit)).toBe('no-overflow');
+  });
+
+  test('ignores overflow words in request echoes even when Pi would match the raw message', () => {
+    const failure = providerErrorEvent(emptyAssistantMessage(wire), {
+      message: '400: {"error":{"message":"Invalid request","input":"too many tokens"}}',
+    }).error;
+    expect(isContextOverflow(failure)).toBe(true);
+    expect(planPiOverflowCompaction(failure, limit)).toBe('no-overflow');
+  });
 
   test.each([
     ['User input too long', 'Invalid request', undefined, {}],
@@ -433,6 +461,30 @@ describe('planPiOverflowCompaction', () => {
 });
 
 describe('Pi request payload compaction', () => {
+  test('retries the same chat history after a streamed throttle over HTTP 200', async () => {
+    let attempts = 0;
+    const { runtime, sent, records } = await fixture((body) => {
+      if (body.includes('Throttled question') && ++attempts === 1) {
+        const error = { code: 'rate_limit_exceeded', message: 'Too many tokens' };
+        return new Response(`data: ${JSON.stringify({ error })}\n\n`, {
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }
+      return chatReply('Answer');
+    });
+    try {
+      await submitAndWait(runtime, 'Older history');
+      expect((await submitAndWait(runtime, 'Throttled question')).status).toBe('completed');
+      expect(attempts).toBe(2);
+      expect(summaryRequests(sent)).toHaveLength(0);
+      expect(sent.at(-1)).toContain('Older history');
+      const decision = records.find((record) => record.name === 'pi.compaction_decision');
+      expect(decision?.attributes['pi.compaction.decision']).toBe('no_overflow');
+    } finally {
+      await runtime.close();
+    }
+  });
+
   test('drops the older 3.09 MiB image and sends the rebuilt request with the current 0.95 MiB image', async () => {
     const { runtime, sent, records } = await fixture();
     try {

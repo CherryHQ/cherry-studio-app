@@ -221,18 +221,40 @@ export function readProviderErrorMessage(
   return typeof responseBody === 'string' ? responseBody : undefined;
 }
 
-/** Clients may put the rejection in either field. Ignore serialized request echoes. */
-export function readProviderRejectionText(message: string, responseBody?: string): string {
-  function rejection(value: string | undefined) {
-    if (!value) return '';
-    const { error } = providerErrorEnvelope(value);
-    if (typeof error?.message === 'string') return error.message;
-    // Exclude truncated envelopes and status-prefixed JSON. Keep plain [REDACTED] text.
-    return value.includes('{') || (value.includes('[') && value.includes('"')) ? '' : value;
+// SDKs may prefix a serialized error with a status. Keep that status even if the JSON was truncated.
+const JSON_STATUS_PREFIX =
+  /^(?:(?:[\w.-]+\s+){1,4}API error\s*\([1-5]\d{2}\)|(?:HTTP\s+)?[1-5]\d{2}):?\s*(?=[[{])/i;
+
+function rejectionField(value = '') {
+  const trimmed = value.trimStart();
+  const prefix = JSON_STATUS_PREFIX.exec(trimmed)?.[0] ?? '';
+  const { root, error } = providerErrorEnvelope(trimmed.slice(prefix.length));
+  if (root) {
+    const reason = [error?.message, root.error, root.detail, root.message].find(
+      (field) => typeof field === 'string',
+    );
+    return { root, text: [prefix.trim(), reason].filter(Boolean).join('\n') };
   }
-  const primary = rejection(message);
-  const body = rejection(responseBody);
-  return primary && body && primary !== body ? `${primary}\n${body}` : primary || body;
+  // Ignore serialized request echoes but keep plain [REDACTED] text.
+  const serialized = value.includes('{') || (value.includes('[') && value.includes('"'));
+  return { root, text: serialized ? prefix.trim() : value };
+}
+
+/** The failure message and response can each carry provider evidence. Never export rejection text as telemetry. */
+export function readProviderRejection(
+  message: string,
+  responseBody?: string,
+  providerError?: unknown,
+) {
+  const primary = rejectionField(message);
+  const body = rejectionField(responseBody);
+  const text = [...new Set([primary.text, body.text].filter(Boolean))].join('\n');
+  const provider = readProviderErrorDiagnostics(
+    body.root ?? body.text,
+    primary.root ?? primary.text,
+    providerError,
+  );
+  return { text, provider };
 }
 
 /** Both the saved failure and the live request expose the SDK's bounded provider response. */

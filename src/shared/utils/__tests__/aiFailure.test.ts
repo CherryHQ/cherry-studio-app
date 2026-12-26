@@ -119,6 +119,37 @@ describe('classifyAiFailureReason', () => {
 
 describe('shared model request failure contract', () => {
   test.each([
+    [403, { message: 'Forbidden', metadata: { quota_remaining: 100 } }, 'permission'],
+    [403, { message: 'Forbidden', input: 'invalid_api_key cloud_quota_exhausted' }, 'permission'],
+    [429, { message: 'Too many requests', input: 'image_too_large' }, 'rate_limit'],
+    [429, { message: 'Too many requests', input: 'What is my billing quota?' }, 'rate_limit'],
+    [403, { message: 'Insufficient quota', metadata: { quota_remaining: 0 } }, 'quota'],
+    [403, { message: 'Forbidden', code: 'insufficient_quota' }, 'quota'],
+    [403, { message: 'Forbidden', code: 'unsupported_country_region_territory' }, 'region'],
+    [400, { message: 'Rejected', code: 'image_too_large' }, 'payload_too_large'],
+  ] as const)(
+    'uses only rejection evidence for HTTP %i with %j',
+    (statusCode, error, reasonCode) => {
+      const responseBody = JSON.stringify({ error });
+      const input = {
+        code: 'provider_error',
+        message: error.message,
+        retryable: false,
+        context: { statusCode, responseBody },
+      };
+      expect(createAiFailure(input).failure).toMatchObject({
+        reasonCode,
+        context: { responseBody },
+      });
+      expect(classifyAiFailureReason(input)).toBe(reasonCode);
+      expect(createModelPullFailure(input)).toEqual({ reasonCode });
+      expect(classifyAiFailureReason({ message: `${statusCode}: ${responseBody}` })).toBe(
+        reasonCode,
+      );
+    },
+  );
+
+  test.each([
     ['CONCURRENCY_LIMITED', undefined, 'provider_unavailable'],
     ['RATE_LIMITED', 'insufficient_quota', 'quota'],
     ['RATE_LIMITED', undefined, 'rate_limit'],

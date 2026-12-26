@@ -5,7 +5,7 @@ import type {
 } from '@/shared/contracts/aiFailure';
 import type { ModelPullFailure } from '@/shared/contracts/models';
 
-import { readProviderErrorDiagnostics, readProviderRejectionText } from './providerDiagnostics';
+import { type readProviderErrorDiagnostics, readProviderRejection } from './providerDiagnostics';
 
 export type AiFailureFacts = {
   code?: string;
@@ -73,8 +73,16 @@ const REQUEST_SIZE_CODES = {
   request_too_large: 'payload_too_large',
 } as const;
 
+const RATE_LIMIT_CODES = {
+  rate_limit: 'rate_limit',
+  rate_limit_error: 'rate_limit',
+  rate_limit_exceeded: 'rate_limit',
+  rate_limited: 'rate_limit',
+} as const;
+
 const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   ...REQUEST_SIZE_CODES,
+  ...RATE_LIMIT_CODES,
   cloud_signed_out: 'auth',
   cloud_subscription_required: 'permission',
   entitlement_inactive: 'permission',
@@ -96,7 +104,6 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   session_expired: 'auth',
   reauth_required: 'auth',
   model_unavailable: 'model_not_found',
-  rate_limited: 'rate_limit',
   quota_exhausted: 'quota',
   authentication_error: 'auth',
   billing_not_active: 'quota',
@@ -130,8 +137,6 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   network_error: 'network',
   permission_denied: 'permission',
   provider_unavailable: 'provider_unavailable',
-  rate_limit_error: 'rate_limit',
-  rate_limit_exceeded: 'rate_limit',
   subscription_sharing_usage_limit_exceeded: 'quota',
   subscription_sharing_workplace_individual_usage_limit_exceeded: 'quota',
   timeout: 'timeout',
@@ -169,12 +174,7 @@ const FALLBACK_CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> 
   stream_idle_timeout: 'timeout',
 };
 
-const REFINABLE_PROVIDER_CODES = new Set([
-  'permission_denied',
-  'rate_limit_error',
-  'rate_limit_exceeded',
-  'rate_limited',
-]);
+const REFINABLE_PROVIDER_CODES = new Set(['permission_denied', ...Object.keys(RATE_LIMIT_CODES)]);
 
 function includesAny(text: string, values: readonly string[]): boolean {
   return values.some((value) => text.includes(value));
@@ -210,14 +210,47 @@ export function selectAiProviderCode(codes: readonly (string | undefined)[]): st
 const ATTACHMENT_LIMIT_CODE = /\b(?:image|attachment|file)_too_large\b/iu;
 const ATTACHMENT_LIMIT_MESSAGE =
   /\b(?:image|attachment|file) (?:is )?too large\b|\b(?:image|attachment|file) size exceeds\b|\b(?:image|attachment|file) exceeds[^\n]{0,80}\b(?:bytes?|[kmgt]i?b)\b/iu;
+const RATE_LIMIT_MESSAGE =
+  /\brate[ _-]limit|too many requests|^throttling error:|too many tokens per (?:minute|second)\b/im;
 
-export function isOversizedAiAttachment({
-  code,
-  message,
-  responseBody,
-}: Pick<AiFailureFacts, 'code' | 'message' | 'responseBody'>): boolean {
-  const text = `${code ?? ''}\n${message}\n${responseBody ?? ''}`;
-  return ATTACHMENT_LIMIT_CODE.test(text) || ATTACHMENT_LIMIT_MESSAGE.test(text);
+function readRejectionStatus(text: string) {
+  const status =
+    /\b(?:status(?: code)?|http|api error)\D{0,12}([1-5]\d{2})\b/iu.exec(text)?.[1] ??
+    /(?:^|\n)\s*([1-5]\d{2})(?=\s|:|$)/u.exec(text)?.[1];
+  return status ? Number(status) : undefined;
+}
+
+/** Interpret only the provider's rejection. Keep request echoes and metadata out of policy. */
+export function readAiRequestRejection(input: AiFailureFacts) {
+  const { code, message } = input;
+  const responseBody = input.context?.responseBody ?? input.responseBody;
+  const { provider, text } = readProviderRejection(
+    message,
+    responseBody,
+    input.context?.providerError,
+  );
+  const codes = [code, provider.providerCode, provider.providerType];
+  const statusCode = input.context?.statusCode ?? input.statusCode ?? readRejectionStatus(text);
+  return {
+    provider,
+    text,
+    statusCode,
+    isOversizedAttachment:
+      codes.some((value) => value && ATTACHMENT_LIMIT_CODE.test(value)) ||
+      ATTACHMENT_LIMIT_CODE.test(text) ||
+      ATTACHMENT_LIMIT_MESSAGE.test(text),
+    isRateLimit:
+      statusCode === 429 ||
+      codes.some(
+        (value) =>
+          value === '429' || (value && Object.hasOwn(RATE_LIMIT_CODES, value.trim().toLowerCase())),
+      ) ||
+      RATE_LIMIT_MESSAGE.test(text),
+  };
+}
+
+export function isOversizedAiAttachment(facts: AiFailureFacts): boolean {
+  return readAiRequestRejection(facts).isOversizedAttachment;
 }
 
 export function readAiRequestSizeCode(
@@ -336,7 +369,8 @@ export function classifyAiFailureReason(
   target: 'model' | 'catalog' = 'model',
 ): AiFailureReason {
   const facts = input.context ? { ...input, ...input.context } : input;
-  if (isOversizedAiAttachment(facts)) return 'payload_too_large';
+  const rejection = readAiRequestRejection(facts);
+  if (rejection.isOversizedAttachment) return 'payload_too_large';
   const code = facts.code?.trim().toLowerCase();
   if (facts.stage === 'download') return code === 'invalid_response' ? 'parse' : 'network';
   if (facts.stage === 'poll' && facts.statusCode === 404) return 'unknown';
@@ -364,25 +398,15 @@ export function classifyAiFailureReason(
     return 'content_filter';
   }
 
-  const provider = readProviderErrorDiagnostics(
-    facts.responseBody,
-    facts.message,
-    input.context?.providerError,
-  );
+  const { provider, statusCode: resolvedStatusCode } = rejection;
   const providerReason = providerCodeReason(provider, CODE_REASONS, REFINABLE_PROVIDER_CODES);
   if (providerReason) return providerReason;
-  const text = [facts.name, facts.message, facts.responseBody]
-    .filter((value): value is string => Boolean(value))
+  const text = [facts.name, rejection.text, provider.providerCode, provider.providerType]
+    .filter(Boolean)
     .join('\n')
     .toLowerCase();
   const cloudCode = CLOUD_ERROR_CODE_PATTERN.exec(text)?.[0];
   if (cloudCode && CODE_REASONS[cloudCode]) return CODE_REASONS[cloudCode];
-  const embeddedStatus = text.match(
-    /\b(?:status(?: code)?|http|api error)\D{0,12}([1-5]\d{2})\b/u,
-  )?.[1];
-  const leadingStatus = text.match(/(?:^|\n)\s*([1-5]\d{2})(?=\s|:|$)/u)?.[1];
-  const statusCode = facts.statusCode ?? (embeddedStatus ? Number(embeddedStatus) : undefined);
-  const resolvedStatusCode = statusCode ?? (leadingStatus ? Number(leadingStatus) : undefined);
 
   if (
     includesAny(text, [
@@ -452,7 +476,7 @@ export function classifyAiFailureReason(
   }
   if (
     (resolvedStatusCode === undefined || resolvedStatusCode === 429 || resolvedStatusCode >= 500) &&
-    includesAny(readProviderRejectionText(facts.message, facts.responseBody).toLowerCase(), [
+    includesAny(rejection.text.toLowerCase(), [
       'concurrency_limited',
       'concurrency limit',
       'concurrent requests limit',
@@ -465,10 +489,7 @@ export function classifyAiFailureReason(
   ) {
     return 'provider_unavailable';
   }
-  if (
-    resolvedStatusCode === 429 ||
-    includesAny(text, ['rate_limit', 'rate limit', 'too many requests'])
-  ) {
+  if (rejection.isRateLimit) {
     return 'rate_limit';
   }
   if (resolvedStatusCode === 408 || resolvedStatusCode === 504) {

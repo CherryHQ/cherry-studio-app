@@ -15,14 +15,10 @@ import { z } from 'zod';
 import { sanitizeErrorText } from '@/backend/utils/normalizeAiError';
 import { AiFailureSnapshotSchema } from '@/shared/contracts/aiFailure';
 import {
-  isOversizedAiAttachment,
+  readAiRequestRejection,
   readAiRequestSizeCode,
   readAiRequestSizeMessage,
 } from '@/shared/utils/aiFailure';
-import {
-  readProviderErrorDiagnostics,
-  readProviderRejectionText,
-} from '@/shared/utils/providerDiagnostics';
 
 import { RuntimeCompactionError, type RuntimeError, type RuntimeModelPreflight } from '../types';
 import { readPiAttemptError, readPiTerminalError } from './piModelError';
@@ -167,25 +163,30 @@ export function resolvePiCompactionPolicy(
   };
 }
 
-export type PiOverflowCompactionPlan = false | { keepRecentBytes?: number } | undefined;
+export type PiOverflowCompactionPlan =
+  | false
+  | 'no-overflow'
+  | { keepRecentBytes?: number }
+  | undefined;
 
 /** Keep compaction independent of product labels and supplemental diagnostics. */
-function readPiOverflow(error: RuntimeError) {
-  const { code, message, context } = error;
-  const { statusCode, responseBody } = context ?? {};
-  if (isOversizedAiAttachment({ code, message, responseBody })) return 'attachment';
-  const provider = readProviderErrorDiagnostics(responseBody, message);
-  const sizeCode = readAiRequestSizeCode(code, provider);
+function readPiOverflow(error: RuntimeError, message: AssistantMessage) {
+  const statusCode = error.context?.statusCode;
+  const { provider, text, isOversizedAttachment, isRateLimit } = readAiRequestRejection(error);
+  if (isOversizedAttachment) return 'attachment';
+  const sizeCode = readAiRequestSizeCode(error.code, provider);
   if (sizeCode) return sizeCode;
-  // Access failures, missing routes, throttling and timeouts have their own recovery.
-  // A gateway can still report an explicit body limit in a generic 500 response.
-  if (statusCode !== undefined && [401, 402, 403, 404, 408, 429, 504].includes(statusCode))
-    return undefined;
-  return readAiRequestSizeMessage(
-    readProviderRejectionText(message, responseBody),
-    statusCode,
-    provider.parameter,
-  );
+  // A streamed throttle can say "too many tokens" without an HTTP 429. Delegating
+  // to Pi's text matcher would suppress the normal retry even without a summary.
+  if (isRateLimit) return 'no-overflow';
+  if (statusCode !== undefined && [401, 402, 403, 404, 408, 504].includes(statusCode))
+    return isContextOverflow(message) ? 'no-overflow' : undefined;
+  const size = readAiRequestSizeMessage(text, statusCode, provider.parameter);
+  if (size) return size;
+  if (text === message.errorMessage) return undefined;
+  // Preserve Pi's provider-specific patterns but veto matches confined to echoed input.
+  if (isContextOverflow({ ...message, errorMessage: text })) return 'context_length';
+  return isContextOverflow(message) ? 'no-overflow' : undefined;
 }
 
 /** A byte budget opts the generation into two-stage overflow recovery. */
@@ -195,8 +196,9 @@ export function planPiOverflowCompaction(
 ): PiOverflowCompactionPlan {
   const error = readPiAttemptError(message);
   if (!error) return undefined;
-  const reason = readPiOverflow(error);
+  const reason = readPiOverflow(error, message);
   if (reason === 'attachment') return false;
+  if (reason === 'no-overflow') return reason;
   if (reason === 'payload_too_large') return { keepRecentBytes: Math.floor(maxPayloadBytes / 4) };
   if (reason === 'context_length') return {};
   return undefined;
@@ -271,12 +273,9 @@ async function runCompactionCompletion(
         const failure = FINITE_COMPACTION_FAILURES.find((failure) => failure.code === error?.code);
         if (failure) throw new PiCompactionError(failure);
       }
-      const reason = error ? readPiOverflow(error) : undefined;
-      const responseBody = error?.context?.responseBody;
+      const reason = error ? readPiOverflow(error, result) : undefined;
       const overflow =
-        isContextOverflow(result, limits.contextWindow) ||
-        (responseBody !== undefined &&
-          isContextOverflow({ ...result, errorMessage: responseBody }, limits.contextWindow)) ||
+        (reason === undefined && isContextOverflow(result, limits.contextWindow)) ||
         reason === 'context_length' ||
         reason === 'payload_too_large';
       if (overflow)

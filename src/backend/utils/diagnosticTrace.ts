@@ -131,6 +131,7 @@ const MAX_TRACE_ATTRIBUTES = 32;
 
 const PI_COMPACTION_DECISIONS = [
   'delegate',
+  'no_overflow',
   'attachment_too_large',
   'context_length',
   'payload_too_large',

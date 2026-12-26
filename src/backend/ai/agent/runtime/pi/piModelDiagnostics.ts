@@ -52,10 +52,12 @@ export function piModelTerminalErrorAttributes(message: AssistantMessage): Trace
 }
 
 export function piCompactionDecisionAttributes(plan: PiOverflowCompactionPlan): TraceAttributes {
-  const keepRecentBytes = plan ? plan.keepRecentBytes : undefined;
+  const keepRecentBytes = typeof plan === 'object' ? plan.keepRecentBytes : undefined;
   let decision: PiCompactionDecision = 'delegate';
   if (plan === false) decision = 'attachment_too_large';
-  else if (plan) decision = keepRecentBytes === undefined ? 'context_length' : 'payload_too_large';
+  else if (plan === 'no-overflow') decision = 'no_overflow';
+  else if (typeof plan === 'object')
+    decision = keepRecentBytes === undefined ? 'context_length' : 'payload_too_large';
   return {
     'pi.compaction.decision': decision,
     'pi.compaction.keep_recent_bytes': keepRecentBytes,

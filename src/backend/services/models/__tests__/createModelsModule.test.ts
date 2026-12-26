@@ -440,6 +440,13 @@ describe('createModelsModule', () => {
   it.each([
     [{ statusCode: 401 }, 'auth'],
     [{ statusCode: 403 }, 'permission'],
+    [
+      {
+        statusCode: 403,
+        responseBody: '{"error":{"message":"Forbidden","metadata":{"quota_remaining":100}}}',
+      },
+      'permission',
+    ],
     [{ statusCode: 408 }, 'timeout'],
     [{ statusCode: 504 }, 'timeout'],
     [{ statusCode: 500 }, 'provider_unavailable'],
