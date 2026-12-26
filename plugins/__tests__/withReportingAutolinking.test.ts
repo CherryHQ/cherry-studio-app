@@ -1,3 +1,10 @@
+import type { ConfigContext } from 'expo/config';
+
+import configureApp from '../../app.config';
+import appConfig from '../../app.json';
+
+jest.mock('tsx/cjs', () => ({}));
+
 type NativeConfig = {
   extra: { reporting?: { environment: string; services: Record<string, boolean> } };
   podfile: { contents: string };
@@ -21,7 +28,10 @@ jest.mock('expo/config-plugins', () => ({
   },
 }));
 
-const plugin = require('../withReportingAutolinking') as (config: NativeConfig) => NativeConfig;
+const plugin = require('../withReportingAutolinking') as (
+  config: NativeConfig,
+  options?: { exclude: string[] },
+) => NativeConfig;
 
 function nativeConfig(environment = 'production'): NativeConfig {
   return {
@@ -71,6 +81,33 @@ test.each(['development', 'preview', 'unknown'])(
 test('production retains both senders', () => {
   expectExclusions(plugin(nativeConfig()), []);
 });
+
+test.each([
+  { profile: 'development', included: true, excluded: ['expo-observe', 'expo-insights'] },
+  { profile: 'production', included: true, excluded: [] },
+  {
+    profile: 'preview',
+    included: false,
+    excluded: ['expo-observe', 'expo-insights', '@cherrystudio/nsh-transcript'],
+  },
+])(
+  'keeps the NSH setting, bundle and native links in sync for $profile',
+  ({ profile, included, excluded }) => {
+    const env = jest.replaceProperty(process, 'env', { ...process.env, PROFILE: profile });
+    try {
+      const config = configureApp({ config: appConfig.expo } as unknown as ConfigContext);
+      expect(config.extra?.includeNshTranscript).toBe(included);
+      expect(config.plugins?.includes('./modules/nsh-transcript/app.plugin.js')).toBe(included);
+      const linking = config.plugins?.find(
+        (entry) => Array.isArray(entry) && entry[0] === './plugins/withReportingAutolinking',
+      );
+      if (!Array.isArray(linking)) throw new Error('Missing native autolinking policy');
+      expectExclusions(plugin(nativeConfig(profile), linking[1]), excluded);
+    } finally {
+      env.restore();
+    }
+  },
+);
 
 test.each(['observe', 'insights'])('production can exclude only %s', (service) => {
   const config = nativeConfig();

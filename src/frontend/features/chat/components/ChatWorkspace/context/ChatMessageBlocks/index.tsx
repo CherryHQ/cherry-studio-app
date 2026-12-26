@@ -38,6 +38,10 @@ const emptyHistoryStore: HistoryStore = {
   read: () => emptyHistory,
   subscribe: () => () => {},
 };
+const CardSession = createContext<string | undefined>(undefined);
+export function useCardSession() {
+  return use(CardSession);
+}
 const History = createContext<HistoryStore>(emptyHistoryStore);
 
 function createHistoryStore(initial: readonly MessageListItem[]) {
@@ -105,6 +109,19 @@ function NativeCard({
   messageId: string;
   partKey: string;
 }) {
+  const scope = cardScope(sessionId, messageId, partKey, block.blockKey);
+  const host = useCardHost(sessionId, messageId, scope, block.source);
+  return (
+    <Card
+      {...block}
+      fallback={<IncompleteAnswer source={block.source} />}
+      host={host}
+      scope={scope}
+    />
+  );
+}
+
+export function useCardHost(sessionId: string, messageId: string, scope: string, source: string) {
   const history = use(History);
   // A fence can close before its answer succeeds. Only the original, completed
   // assistant block may issue actions, even if a translated copy is on screen.
@@ -116,16 +133,20 @@ function NativeCard({
       ? item.data.parts
       : undefined;
   });
-  const confirmed = useMemo(() => {
-    const group = parts && answerBlocks(parts).find((answer) => answer.partKey === partKey);
-    return !!group?.blocks.some(
-      (entry) =>
-        entry.kind === 'block' &&
-        !entry.pending &&
-        entry.key === block.blockKey &&
-        entry.source === block.source,
-    );
-  }, [parts, partKey, block.blockKey, block.source]);
+  const confirmed = useMemo(
+    () =>
+      !!parts &&
+      answerBlocks(parts).some(({ partKey, blocks }) =>
+        blocks.some(
+          (entry) =>
+            entry.kind === 'block' &&
+            !entry.pending &&
+            entry.source === source &&
+            cardScope(sessionId, messageId, partKey, entry.key) === scope,
+        ),
+      ),
+    [parts, sessionId, messageId, scope, source],
+  );
   const { copyAssistantMessage, shareAssistantMessage } = useAssistantMessageActions();
   const host = useMemo<CardHost>(
     () => ({
@@ -156,14 +177,7 @@ function NativeCard({
     }),
     [confirmed, copyAssistantMessage, history, messageId, sessionId, shareAssistantMessage],
   );
-  return (
-    <Card
-      {...block}
-      fallback={<IncompleteAnswer source={block.source} />}
-      host={host}
-      scope={cardScope(sessionId, messageId, partKey, block.blockKey)}
-    />
-  );
+  return host;
 }
 
 function localBlocks(sessionId: string): MessageBlockFactory {
@@ -194,7 +208,9 @@ export function ChatMessageBlocks({
   const blocks = useMemo(() => (sessionId ? localBlocks(sessionId) : undefined), [sessionId]);
   return (
     <History value={history}>
-      <MessageBlockContext value={blocks}>{children}</MessageBlockContext>
+      <CardSession value={sessionId}>
+        <MessageBlockContext value={blocks}>{children}</MessageBlockContext>
+      </CardSession>
     </History>
   );
 }

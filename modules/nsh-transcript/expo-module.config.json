@@ -1,0 +1,11 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "podspecPath": "NshTranscript.podspec",
+    "modules": ["NshTranscriptModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.nshtranscript.NshTranscriptModule"],
+    "gradleAarProjects": [{ "name": "nsh", "aarFilePath": ".cache/android/nsh.aar" }]
+  }
+}

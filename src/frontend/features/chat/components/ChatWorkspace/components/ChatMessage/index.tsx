@@ -253,7 +253,14 @@ function UserMessageFooter({
   );
 }
 
-function formatMessageCreatedAt(createdAt: string | undefined): string | undefined {
+export function messageQuoteFields(message: MessageListItem) {
+  const part = message.data.parts?.find(
+    (part) => part.type === 'text' && readCherryMeta(part)?.quotes,
+  );
+  return part?.type === 'text' ? readCherryMeta(part) : undefined;
+}
+
+export function formatMessageCreatedAt(createdAt: string | undefined): string | undefined {
   if (!createdAt) {
     return undefined;
   }
@@ -286,10 +293,7 @@ export const ChatMessage = memo(function ChatMessage({
 }: ChatMessageProps) {
   const { t } = useI18n();
   const isSelecting = useIsChatShareSelecting();
-  const quotePart = message.data.parts?.find(
-    (part) => part.type === 'text' && readCherryMeta(part)?.quotes,
-  );
-  const quoteFields = quotePart?.type === 'text' ? readCherryMeta(quotePart) : undefined;
+  const quoteFields = messageQuoteFields(message);
   const scheduledRunReport = getScheduledRunReportOnlyPart(message.role, message.data.parts);
   const createdAt = shouldShowTimestamp ? formatMessageCreatedAt(message.createdAt) : undefined;
   if (scheduledRunReport) {

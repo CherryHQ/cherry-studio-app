@@ -23,7 +23,7 @@ import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useI18n } from '@/frontend/i18n';
 import { filenameExtension } from '@/shared/data/types/file';
 
-import { getConversationToolTitle } from '../conversationToolTitle';
+import { conversationToolPresentation, getConversationToolTitle } from '../conversationToolTitle';
 import { desktopCardText } from './desktopCardText';
 
 export function ConversationMessageContent({
@@ -45,21 +45,11 @@ export function ConversationMessageContent({
       renderTool={(part) => {
         const tool = tools.find((item) => item.key === part.toolCallId);
         if (!tool) return null;
-        const title = getConversationToolTitle(tool.title, t);
-        const isPending = tool.state === 'streaming' || tool.state === 'input-ready';
-        const isRunning = isPending && messageState === 'streaming';
-        const isUnfinished = isPending && !isRunning;
-        const statusText = isUnfinished
-          ? t('chat.tool.unfinished')
-          : tool.state === 'streaming'
-            ? t('chat.tool.preparingInput')
-            : tool.state === 'input-ready'
-              ? t('chat.tool.running')
-              : tool.state === 'failed'
-                ? t('chat.tool.callError')
-                : undefined;
-        const statusTone =
-          tool.state === 'failed' ? 'danger' : isUnfinished ? 'warning' : 'default';
+        const { title, isRunning, statusText, statusTone } = conversationToolPresentation(
+          tool,
+          messageState,
+          t,
+        );
         return (
           <MessagePart.Tool
             title={part.title ?? title}
@@ -160,22 +150,7 @@ function ConversationAttachment({
   item: NonNullable<ConversationMessage['attachments']>[number];
 }) {
   const { t } = useI18n();
-  const { toast } = useToast();
-  const [opened, setOpened] = useState(false);
-  const kind = fileEntryPreviewKind({ mediaType: item.mediaType ?? 'application/octet-stream' });
-  const result = useConversationResourceValue(
-    opened || kind === 'image' ? item.resource : undefined,
-  );
-  const file = result.data?.kind === 'file' ? result.data : undefined;
-  useOpenTemporaryFilePreview(
-    file,
-    opened,
-    () => setOpened(false),
-    () => {
-      toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
-      setOpened(false);
-    },
-  );
+  const { kind, file, result, opened, setOpened } = useConversationAttachment(item);
   return (
     <>
       <FilePreview
@@ -220,4 +195,27 @@ function ConversationAttachment({
       ) : null}
     </>
   );
+}
+
+export function useConversationAttachment(
+  item: NonNullable<ConversationMessage['attachments']>[number],
+) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const [opened, setOpened] = useState(false);
+  const kind = fileEntryPreviewKind({ mediaType: item.mediaType ?? 'application/octet-stream' });
+  const result = useConversationResourceValue(
+    opened || kind === 'image' ? item.resource : undefined,
+  );
+  const file = result.data?.kind === 'file' ? result.data : undefined;
+  useOpenTemporaryFilePreview(
+    file,
+    opened,
+    () => setOpened(false),
+    () => {
+      toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
+      setOpened(false);
+    },
+  );
+  return { kind, file, result, opened, setOpened };
 }

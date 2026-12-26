@@ -1,5 +1,5 @@
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 
 import { computeKeyboardLift } from '../keyboard-geometry';
 
@@ -11,4 +11,11 @@ export function KeyboardSpacer({ bottomInset, testID }: { bottomInset: number; t
   }));
 
   return <Animated.View className="shrink-0" style={animatedStyle} testID={testID} />;
+}
+
+/** A native scroll host needs the actual viewport to follow its end. The dock already includes the
+ * keyboard lift, so resize the remaining space once without applying another keyboard animation. */
+export function DockSpacer({ height }: { height: SharedValue<number> }) {
+  const style = useAnimatedStyle(() => ({ height: height.get() }));
+  return <Animated.View className="shrink-0" style={style} />;
 }

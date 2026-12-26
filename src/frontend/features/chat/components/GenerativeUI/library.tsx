@@ -13,21 +13,14 @@ import {
   useMessageListDisclosureToggle,
 } from '@cherrystudio/ui/layout';
 import { isElementNode } from '@openuidev/lang-core';
-import {
-  createLibrary,
-  useDataSources,
-  useIsStreaming,
-  useRendererQuery,
-  useStateField,
-} from '@openuidev/react-lang';
-import { use } from 'react';
+import { createLibrary, useStateField } from '@openuidev/react-lang';
 
 import { formatMeasurement } from '@/frontend/components/Message/interactive';
 import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
 import { cardLibraryDefinition } from '@/shared/utils/interactive';
 
-import { CardActions, CardButton } from './cardActions';
+import { CardButton, useCardQuery } from './cardActions';
 import { charts } from './charts';
 import { controls } from './controls';
 import { illustrations } from './illustrations';
@@ -125,19 +118,7 @@ const renderers = {
     </Inline>
   ),
   Card: function Answer({ props, renderNode }) {
-    const { t } = useI18n();
-    const query = useRendererQuery();
-    const streaming = useIsStreaming();
-    const sources = useDataSources();
-    const { fields, active } = use(CardActions);
-    // A page can hide a refresh button. Keep the footer for any uncovered query.
-    const refreshes = new Set<string>();
-    for (const control of active ?? []) {
-      if (typeof control !== 'string') refreshes.add(control.query);
-    }
-    const hasDedicatedRefresh =
-      sources && Object.keys(sources.queries).every((id) => refreshes.has(id));
-    const busy = streaming || fields.some(({ key }) => sources?.state[key] === undefined);
+    const { busy, action } = useCardQuery();
     const first = props.children?.[0];
     const hasTabs = isElementNode(first) && first.typeName === 'Tabs';
     return (
@@ -147,18 +128,14 @@ const renderers = {
         navigation={hasTabs ? renderNode(first) : undefined}
         busy={busy}
         footer={
-          query.errors.length ? (
-            <Button variant="secondary" loading={query.isRetrying} onPress={query.retry}>
-              {t('common.retry')}
-            </Button>
-          ) : !streaming && query.refresh && !hasDedicatedRefresh ? (
+          action ? (
             <Button
               variant="secondary"
-              disabled={query.isLoading}
-              loading={query.isLoading}
-              onPress={query.refresh}
+              disabled={action.loading}
+              loading={action.loading}
+              onPress={action.onPress}
             >
-              {t('chat.interactive.refresh')}
+              {action.label}
             </Button>
           ) : null
         }

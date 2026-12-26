@@ -1,3 +1,4 @@
+import type { ConversationMessage } from '@/frontend/appShell/conversation';
 import { getBuiltInToolDisplay } from '@/frontend/components/Message';
 import type { Translate, TextKey } from '@/frontend/i18n';
 
@@ -53,4 +54,26 @@ export function getConversationToolTitle(name: string | undefined, t: Translate)
   const titleKey = titleKeys.get(name) ?? getBuiltInToolDisplay(name)?.titleKey;
   // Preserve custom/MCP identities; do not strip namespaces or guess from a matching suffix.
   return titleKey ? t(titleKey) : name;
+}
+
+export function conversationToolPresentation(
+  tool: NonNullable<ConversationMessage['tools']>[number],
+  messageState: ConversationMessage['state'] | undefined,
+  t: Translate,
+) {
+  const title = getConversationToolTitle(tool.title, t);
+  const isPending = tool.state === 'streaming' || tool.state === 'input-ready';
+  const isRunning = isPending && messageState === 'streaming';
+  const isUnfinished = isPending && !isRunning;
+  const statusText = isUnfinished
+    ? t('chat.tool.unfinished')
+    : tool.state === 'streaming'
+      ? t('chat.tool.preparingInput')
+      : tool.state === 'input-ready'
+        ? t('chat.tool.running')
+        : tool.state === 'failed'
+          ? t('chat.tool.callError')
+          : undefined;
+  const statusTone = tool.state === 'failed' ? 'danger' : isUnfinished ? 'warning' : 'default';
+  return { title, isRunning, statusText, statusTone } as const;
 }

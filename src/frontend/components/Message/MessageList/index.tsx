@@ -24,7 +24,7 @@ function cacheKeyFor(dataKey: string): `chat.scroll_anchor.${string}` {
   return `chat.scroll_anchor.${dataKey}`;
 }
 
-const scrollMemory: TranscriptMemory = {
+export const messageListMemory: TranscriptMemory = {
   read: (key) => cacheService.get(cacheKeyFor(key)),
   write: (key, anchor) => cacheService.set(cacheKeyFor(key), anchor),
   onScrollError: (error, reason) =>
@@ -65,7 +65,7 @@ export function MessageList({ renderMessage, ...props }: MessageListProps) {
       getItemType={getMessageRowType}
       itemsAreEqual={areMessageListItemsEqual}
       keyExtractor={messageKeyExtractor}
-      memory={scrollMemory}
+      memory={messageListMemory}
       renderRow={renderRow}
       scrollToBottomLabel={t('chat.message.scrollToBottom')}
       shouldRestorePosition={shouldRestoreMessagePosition}

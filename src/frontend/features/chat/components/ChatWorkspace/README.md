@@ -2,7 +2,8 @@
 
 This module owns Agent Session workspace orchestration: structurally shared runtime message
 projection, older-message loading state, initial restore cover, message actions, and composer
-placement. The virtualized list and message rendering live in `@/frontend/components/Message`.
+placement. The standard list lives in `@/frontend/components/Message`. The opt-in
+NSH reader draws its own rows from the same conversation state.
 
 ## Public Interface
 
@@ -18,6 +19,15 @@ placement. The virtualized list and message rendering live in `@/frontend/compon
   connects the remaining list geometry to Chat.
 
 ## Organization
+
+- The [high-performance message list](../../../../../../modules/nsh-transcript/README.md) is a beta
+  option in General settings. `ChatScreenFrame` keeps the NSH list alive across conversation and
+  history changes. Both lists reuse scroll memory, message state and toolbar decisions.
+  `ChatNshMessage` binds visible and prefetched data to the existing actions. NSH draws the
+  message rows directly, including streaming Markdown and the toolbar.
+  [NshCard](components/NshCard/index.tsx) binds each local card to the current conversation.
+  [GenerativeUI/nsh](../GenerativeUI/nsh.tsx) supplies the presentation for that card while the
+  shared OpenUI controller owns validation, saved inputs and submission.
 
 - `components/` contains loading, cover, and the message action toolbars (`UserMessageToolbar` and
   `AssistantMessageToolbar`). `ChatScreen` mounts the composer session directly because it owns whether the

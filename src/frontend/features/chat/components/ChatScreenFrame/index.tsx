@@ -1,5 +1,5 @@
 import type { CherryIpState } from '@cherrystudio/cherry-avatar';
-import { Composer } from '@cherrystudio/ui/components';
+import { Composer, NshTranscriptScope } from '@cherrystudio/ui/components';
 import {
   ConversationFrame,
   FullScreenLayerProvider,
@@ -19,6 +19,7 @@ import type { ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
+import { usePreference } from '@/frontend/data/hooks';
 import {
   ChatMirrorActivityScope,
   useChatMirrorActivity,
@@ -48,12 +49,15 @@ export function ChatScreenFrame({
   headerPlacement,
   surface,
 }: ChatScreenFrameProps) {
+  const [nshEnabled] = usePreference('ui.chat.nsh_transcript_enabled');
   const frameContent = (
-    <FullScreenLayerProvider>
-      <ChatScreenContent header={Header} headerPlacement={headerPlacement} surface={surface}>
-        {children}
-      </ChatScreenContent>
-    </FullScreenLayerProvider>
+    <NshTranscriptScope enabled={nshEnabled}>
+      <FullScreenLayerProvider>
+        <ChatScreenContent header={Header} headerPlacement={headerPlacement} surface={surface}>
+          {children}
+        </ChatScreenContent>
+      </FullScreenLayerProvider>
+    </NshTranscriptScope>
   );
 
   return (

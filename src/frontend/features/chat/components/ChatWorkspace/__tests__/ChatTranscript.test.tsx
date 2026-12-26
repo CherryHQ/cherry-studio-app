@@ -1,17 +1,26 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { messageListMemory, type MessageListItem } from '@/frontend/components/Message';
+
 import type { ChatTurnNavigator } from '../chatTurns';
 import { ChatTranscript } from '../components/ChatTranscript';
 
 let mockHeaderHeight = 0;
 let mockSpeechPlaybackInset = 0;
 let mockIsSelecting = false;
+const mockScrollToMessage = jest.fn(async (id: string) => id === 'q');
 let mockCoverVisible = false;
 let mockComposerPresented = false;
 const mockList = jest.fn((_props: { contentTopInset: number }) => null);
+let mockNshEnabled = false;
 const mockEdgeScrims = jest.fn((_props: { bottomAccessoryHeight?: unknown }) => null);
 const mockTurnDirectory = jest.fn(
-  (_props: { navigator: ChatTurnNavigator; scrollProgress: unknown; turnCount?: number }) => null,
+  (_props: {
+    navigator: ChatTurnNavigator;
+    scrollProgress: unknown;
+    turnCount?: number;
+    scrollToMessage: typeof mockScrollToMessage;
+  }) => null,
 );
 
 jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => mockHeaderHeight }));
@@ -23,8 +32,16 @@ jest.mock('react-native-reanimated', () => ({
   useSharedValue: <T,>(initial: T) => ({ get: () => initial, set: jest.fn(), value: initial }),
 }));
 
+const mockRestart = jest.fn();
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  useNshTranscriptSession: () => (mockNshEnabled ? { reset: mockRestart } : null),
   Transcript: jest.requireActual('@cherrystudio/ui/components').Transcript,
+  NshTranscript: ({ ref, ...props }: { ref: unknown }) => {
+    const React = jest.requireActual('react');
+    React.useImperativeHandle(ref, () => ({ scrollToMessage: mockScrollToMessage }));
+    return React.createElement('NativeReader', props);
+  },
   useComposerExpansion: () =>
     mockComposerPresented ? { meta: {}, state: { isPresented: true } } : null,
   useProgressiveBlurRescan: () => jest.fn(),
@@ -58,9 +75,13 @@ jest.mock('@/frontend/components/Composer', () => ({
 }));
 
 jest.mock('@/frontend/components/Message', () => ({
+  messageListMemory: { read: jest.fn(), write: jest.fn() },
+  messageKeyExtractor: jest.requireActual('@/frontend/components/Message/list/messageListLayout')
+    .messageKeyExtractor,
   MessageList: (props: { contentTopInset: number }) => mockList(props),
 }));
 
+jest.mock('../components/ChatNshMessage', () => ({ ChatNshMessage: () => null }));
 jest.mock('../components/ChatTurnDirectory', () => ({
   ChatTurnDirectory: (props: Parameters<typeof mockTurnDirectory>[0]) => mockTurnDirectory(props),
   MAX_TRIGGER_TICKS: 7,
@@ -90,23 +111,45 @@ jest.mock('../components/ChatHistoryErrorBanner', () => {
   };
 });
 
-jest.mock('../hooks/useMessageListInitialRenderGate', () => ({
-  useMessageListInitialRenderGate: () => ({
-    isCoverVisible: mockCoverVisible,
-    markListLoaded: jest.fn(),
-  }),
+const mockRenderGate = jest.fn((_options: { requiresInitialHistoryLayout: boolean }) => ({
+  isCoverVisible: mockCoverVisible,
+  markListLoaded: jest.fn(),
 }));
+jest.mock('../hooks/useMessageListInitialRenderGate', () => ({
+  useMessageListInitialRenderGate: (options: { requiresInitialHistoryLayout: boolean }) =>
+    mockRenderGate(options),
+}));
+
+function enabledTranscript(overrides: Partial<Parameters<typeof ChatTranscript>[0]> = {}) {
+  mockNshEnabled = true;
+  return transcript({
+    initialLayoutReady: true,
+    messages: [
+      {
+        id: 'u1',
+        role: 'user',
+        status: 'success',
+        data: { parts: [{ type: 'text', text: 'Hello' }] },
+      },
+    ],
+    ...overrides,
+  });
+}
 
 describe('ChatTranscript', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    jest.clearAllMocks();
     mockHeaderHeight = 0;
     mockSpeechPlaybackInset = 0;
     mockIsSelecting = false;
     mockCoverVisible = false;
     mockComposerPresented = false;
     mockList.mockClear();
+    mockNshEnabled = false;
+    jest.mocked(messageListMemory.read).mockReset();
+    jest.mocked(messageListMemory.write).mockReset();
     mockEdgeScrims.mockClear();
     mockTurnDirectory.mockClear();
   });
@@ -114,6 +157,203 @@ describe('ChatTranscript', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  const reader = () => renderer!.root.findByType('NativeReader' as never).props;
+  const expectStandard = () =>
+    expect(renderer!.root.findAllByType('NativeReader' as never)).toHaveLength(0);
+
+  test('the general preference switches the same history and shares its reading position', () => {
+    const load = jest.fn(async () => {});
+    mockHeaderHeight = 84;
+    jest.mocked(messageListMemory.read).mockReturnValue({ key: 'u1', offset: 10 });
+    act(() => {
+      renderer = create(transcript());
+    });
+    expectStandard();
+    mockList.mockClear();
+    act(() => renderer!.update(enabledTranscript({ onLoadOlder: load })));
+    expect(reader().initialMessageId).toBe('u1');
+    expect(reader().messages[0]).toMatchObject({ id: 'u1', data: { parts: [{ text: 'Hello' }] } });
+    expect(reader().initialOffset).toBe(10);
+    reader().onPosition('u1', 50);
+    expect(messageListMemory.write).toHaveBeenCalledWith('s1', { key: 'u1', offset: 50 });
+    reader().onPosition();
+    expect(messageListMemory.write).toHaveBeenLastCalledWith('s1', null);
+    void reader().onLoadOlder();
+    expect(load).toHaveBeenCalledTimes(1);
+    mockNshEnabled = false;
+    act(() => renderer!.update(transcript()));
+    expectStandard();
+    expect(mockList).toHaveBeenCalled();
+  });
+
+  test('the native reader and artifacts drawer have distinct keys for the same session', () => {
+    const errors = jest.spyOn(console, 'error');
+    try {
+      act(() => {
+        renderer = create(enabledTranscript({ dataKey: 's1', artifactsSessionId: 's1' }));
+      });
+      expect(reader().messages[0].id).toBe('u1');
+      expect(renderer!.root.findByProps({ testID: 'artifacts-drawer' })).toBeDefined();
+      expect(errors.mock.calls.flat().join(' ')).not.toContain(
+        'Encountered two children with the same key',
+      );
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  test('keeps user, assistant, OpenUI, tool and error messages in the NSH subscription path', () => {
+    const renderMessage = jest.fn((_message: MessageListItem) => null);
+    const extraData = { name: 'Cherry' };
+    const question: MessageListItem = {
+      id: 'q',
+      role: 'user',
+      status: 'success',
+      data: { parts: [{ type: 'text', text: 'Hello' }] },
+    };
+    const answer: MessageListItem = {
+      id: 'a',
+      role: 'assistant',
+      status: 'pending',
+      data: { parts: [{ type: 'text', text: 'First' }] },
+    };
+    const card: MessageListItem = {
+      ...answer,
+      status: 'success',
+      data: { parts: [{ type: 'text', text: '```openui-lang\nroot = Card("Example", [])\n```' }] },
+    };
+    const tool: MessageListItem = {
+      ...answer,
+      data: {
+        parts: [
+          {
+            type: 'dynamic-tool',
+            toolName: 'read',
+            toolCallId: 'step',
+            state: 'input-streaming',
+            input: {},
+          },
+        ],
+      },
+    };
+    const error: MessageListItem = { ...answer, status: 'error' };
+    const bind = jest.fn();
+    for (const message of [question, answer, card, tool, error]) {
+      const tree = enabledTranscript({ messages: [message], renderMessage, extraData });
+      act(() => {
+        if (renderer) renderer.update(tree);
+        else renderer = create(tree);
+      });
+      const subscription = reader().renderSubscription(reader().messages[0], bind);
+      expect(subscription.props.message).toBe(message);
+      expect(subscription.props.bind).toBe(bind);
+      expect(reader().renderRow).toBeUndefined();
+    }
+    expect(renderMessage).not.toHaveBeenCalled();
+    expect(mockList).not.toHaveBeenCalled();
+  });
+
+  test('a failed reader only retries NSH, including after more output arrives', () => {
+    const ready = jest.fn();
+    act(() => {
+      renderer = create(enabledTranscript({ onReady: ready }));
+    });
+    act(() => reader().onFailure());
+    expect(mockRestart).toHaveBeenCalledTimes(1);
+    expect(ready).toHaveBeenCalledTimes(1);
+    act(() => renderer!.update(enabledTranscript({ enteringMessageId: 'u1' })));
+    const error = renderer!.root.findByProps({ testID: 'history-error-banner' });
+    expect(error.props.title).toBe('chat.nsh.failed');
+    act(() => error.props.onRetry());
+    expect(reader().messages[0].id).toBe('u1');
+    expect(mockList).not.toHaveBeenCalled();
+  });
+
+  test('returns the native result to the turn navigator so it can load missing history', async () => {
+    const turnNavigator: ChatTurnNavigator = {
+      scope: 'local:s1',
+      queryKey: ['turns', 'local:s1'],
+      read: jest.fn(async () => ({ items: [] })),
+      jump: jest.fn(),
+    };
+    act(() => {
+      renderer = create(
+        enabledTranscript({
+          messages: [
+            { id: 'q', role: 'user', status: 'success', data: {} },
+            { id: 'later', role: 'user', status: 'success', data: {} },
+          ],
+          turnNavigator,
+        }),
+      );
+    });
+    const directory = mockTurnDirectory.mock.lastCall![0];
+    expect(await directory.scrollToMessage('q')).toBe(true);
+    expect(await directory.scrollToMessage('older')).toBe(false);
+    expect(mockScrollToMessage).toHaveBeenCalledTimes(2);
+    expect(mockList).not.toHaveBeenCalled();
+  });
+
+  test('keeps NSH for loading, empty windows, selection, system rows and sheets', () => {
+    act(() => {
+      renderer = create(enabledTranscript({ messages: [], initialLayoutReady: false }));
+    });
+    expect(mockRenderGate.mock.lastCall?.[0].requiresInitialHistoryLayout).toBe(true);
+    act(() => renderer!.update(enabledTranscript({ messages: [], requiresInitialLayout: true })));
+    expect(mockRenderGate.mock.lastCall?.[0].requiresInitialHistoryLayout).toBe(false);
+    expect(reader().messages).toEqual([]);
+    const mounted = renderer!.root.findByType('NativeReader' as never);
+    mockIsSelecting = true;
+    act(() => renderer!.update(enabledTranscript()));
+    expect(reader().messages[0].id).toBe('u1');
+    mockIsSelecting = false;
+    act(() =>
+      renderer!.update(
+        enabledTranscript({
+          surface: 'sheet',
+          messages: [{ id: 'divider', role: 'system', status: 'success', data: {} }],
+        }),
+      ),
+    );
+    expect(reader().messages[0].role).toBe('system');
+    expect(renderer!.root.findByType('NativeReader' as never)).toBe(mounted);
+    expect(mockList).not.toHaveBeenCalled();
+  });
+
+  test('only confirms a quote reached by NSH before reporting readiness', () => {
+    const restored = jest.fn();
+    const ready = jest.fn();
+    act(() => {
+      renderer = create(
+        enabledTranscript({
+          initialScrollTarget: { messageId: 'u1' },
+          hasNewerMessages: true,
+          onTargetRestored: restored,
+          onReady: ready,
+        }),
+      );
+    });
+    expect(reader().initialMessageId).toBe('u1');
+    expect(restored).not.toHaveBeenCalled();
+    act(() => reader().onReady('u1'));
+    expect(restored).toHaveBeenCalledWith({ dataKey: 's1', messageId: 'u1' });
+    expect(restored.mock.invocationCallOrder[0]).toBeLessThan(ready.mock.invocationCallOrder[0]!);
+    act(() =>
+      renderer!.update(
+        enabledTranscript({
+          dataKey: 'missing',
+          initialScrollTarget: { messageId: 'gone' },
+          onTargetRestored: restored,
+          onReady: ready,
+        }),
+      ),
+    );
+    act(() => reader().onReady());
+    expect(restored).toHaveBeenCalledTimes(1);
+    expect(ready).toHaveBeenCalledTimes(2);
+    expect(mockList).not.toHaveBeenCalled();
   });
 
   test('mounts the resource drawer only for a session with an unobstructed transcript', () => {

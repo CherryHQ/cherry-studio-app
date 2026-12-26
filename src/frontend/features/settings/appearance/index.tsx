@@ -1,5 +1,6 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import {
+  isNshTranscriptAvailable,
   OptionPickerBottomSheet,
   Section,
   useToast,
@@ -23,6 +24,7 @@ import { AutoCollapseProcessSetting } from './components/AutoCollapseProcessSett
 import { EnterToSendSetting } from './components/EnterToSendSetting';
 import { HapticsSetting } from './components/HapticsSetting';
 import { MultiModelCardsSetting } from './components/MultiModelCardsSetting';
+import { NshTranscriptSetting } from './components/NshTranscriptSetting';
 import { SessionBranchTreeSetting } from './components/SessionBranchTreeSetting';
 
 const themeModes = [ThemeMode.system, ThemeMode.light, ThemeMode.dark] as const;
@@ -140,6 +142,7 @@ export function AppearanceSettingsScreen() {
           <MultiModelCardsSetting />
           <SessionBranchTreeSetting />
           <AutoCollapseProcessSetting />
+          {isNshTranscriptAvailable ? <NshTranscriptSetting /> : null}
         </Section>
       </SettingsScrollPage>
       <OptionPickerBottomSheet

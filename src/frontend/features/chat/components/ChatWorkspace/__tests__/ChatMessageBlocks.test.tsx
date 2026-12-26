@@ -2,10 +2,11 @@ import { use } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MessageBlockContext } from '@/frontend/components/Message';
+import { cardScope } from '@/frontend/components/Message/interactive/text';
 
 import type { CardHost } from '../../GenerativeUI';
 import { photoEntry } from '../context/CardMedia';
-import { ChatMessageBlocks, previousCard } from '../context/ChatMessageBlocks';
+import { ChatMessageBlocks, previousCard, useCardHost } from '../context/ChatMessageBlocks';
 
 const mockCard = jest.fn((_props: { host?: CardHost }) => 'Ready');
 
@@ -47,6 +48,42 @@ function Answer({ complete = false }: { complete?: boolean }) {
       })
     : card.streamingFallback;
 }
+test('card actions require the exact completed block in the active session history', () => {
+  const source = 'root = Card("",[Text("Original")])\n';
+  const scope = cardScope('s', 'm', 'answer:0', 'block:openui-lang:0');
+  function Probe() {
+    return useCardHost('s', 'm', scope, source).confirmed ? 'enabled' : 'disabled';
+  }
+  const card = <Probe />;
+  const view = (status: 'pending' | 'success', body = source, agentSessionId = 's') => {
+    const parts = [{ type: 'text' as const, text: '~~~openui-lang\n' + body + '~~~\n' }];
+    const messages = [
+      { id: 'm', role: 'assistant', agentSessionId, status, data: { parts } },
+    ] as const;
+    return (
+      <ChatMessageBlocks messages={messages} sessionId="s">
+        {card}
+      </ChatMessageBlocks>
+    );
+  };
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(view('pending'));
+  });
+  expect(renderer.toJSON()).toBe('disabled');
+  act(() => renderer.update(view('success')));
+  expect(renderer.toJSON()).toBe('enabled');
+  act(() =>
+    renderer.update(
+      view('success', source.replace('Original', 'Other') + '~~~\n~~~openui-lang\n' + source),
+    ),
+  );
+  expect(renderer.toJSON()).toBe('disabled');
+  act(() => renderer.update(view('success', source, 'other')));
+  expect(renderer.toJSON()).toBe('disabled');
+  act(() => renderer.unmount());
+});
+
 test('a local session enables the OpenUI renderer and leaving it removes the capability', () => {
   let renderer!: ReactTestRenderer;
   act(() => {

@@ -15,7 +15,7 @@ import { cardComponents } from '@/shared/data/types/generativeUI';
 import type { CardRenderer, CardRenderers } from './renderers';
 
 // Labels can repeat. Keep row identity independent of live values and unrelated inserts.
-function displayKeys(labels: readonly (string | number)[]) {
+export function displayKeys(labels: readonly (string | number)[]) {
   const occurrences = new Map<string, number>();
   return labels.map((label) => {
     const name = String(label);

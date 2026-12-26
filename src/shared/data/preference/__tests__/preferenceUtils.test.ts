@@ -53,6 +53,13 @@ describe('preference schema', () => {
   });
 });
 
+test('the NSH reader starts disabled and stays with the current device and profile', () => {
+  const key = 'ui.chat.nsh_transcript_enabled';
+  expect(getDefaultValue(key)).toBe(false);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+  expect(INHERITABLE_PREFERENCE_KEYS).not.toContain(key);
+});
+
 test('built-in Skill suggestions start unseen and are local to the device', () => {
   const key = 'app.skills.suggestions_seen';
   expect(getDefaultValue(key)).toEqual([]);

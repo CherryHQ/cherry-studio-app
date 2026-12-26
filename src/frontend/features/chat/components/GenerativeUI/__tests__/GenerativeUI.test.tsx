@@ -1,3 +1,4 @@
+import type { NshPartBinding } from '@cherrystudio/ui/components';
 import { Renderer } from '@openuidev/react-lang';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -8,7 +9,10 @@ import { GenerativeUI } from '..';
 import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
 import { readPluginMentions } from '../../ChatInput/utils/pluginMentions';
 import { readSkillMentions } from '../../ChatInput/utils/skillMentions';
+import { NshCard } from '../../ChatWorkspace/components/NshCard';
 import { library } from '../library';
+
+jest.mock('../../ChatWorkspace/context/ChatMessageBlocks', () => ({ useCardHost: () => mockHost }));
 
 const mockCardRender = jest.fn();
 
@@ -653,6 +657,7 @@ const host = {
   share: jest.fn(),
   open: jest.fn(),
 };
+const mockHost = host;
 async function interactive(source: string) {
   await act(async () => {
     renderer = create(
@@ -1541,6 +1546,123 @@ test.each([
   'Diagram("Order",$x,["Mon","Tue"],["a"])',
 ])('rejects ambiguous or mismatched records before rendering %s', (element) => {
   expect(readProgram('root = Card("",[entry])\n$x = "Mon"\nentry = ' + element)).toBeNull();
+});
+
+function mountNsh(source: string, scope: string) {
+  const parts = new Map<string, Parameters<NshPartBinding>>();
+  const bind: NshPartBinding = (...args) => {
+    const slot = args[1];
+    parts.set(slot, args);
+    return () => {
+      parts.delete(slot);
+    };
+  };
+  const tree = (
+    <NshCard
+      card={{ key: 'card:0', scope, source, sessionId: 'session' }}
+      id="a"
+      messageId="a"
+      bind={bind}
+    />
+  );
+  function mount(busy = false) {
+    act(() => {
+      renderer = create(withContinuation(tree, busy));
+    });
+  }
+  mount();
+  const current = (kind: string) => {
+    const binding = Array.from(parts.values()).find(([, , p]) => p.kind === kind);
+    if (!binding) throw new Error('No ' + kind + ' in ' + JSON.stringify([...parts.values()]));
+    const [, , part, change] = binding;
+    return { part, change };
+  };
+  return { parts, current, mount };
+}
+
+test('NSH uses the same live calculations, input recovery and submission without mounting RN controls', async () => {
+  const { parts, current, mount } = mountNsh(coffeeWithAction, 'nsh-coffee');
+  expect(renderer.toJSON()).toBeNull();
+  expect(current('card').part.children).toHaveLength(5);
+  expect(current('metric').part.value).toBe('30');
+  act(() => current('slider').change?.(20));
+  expect(current('metric').part.value).toBe('20');
+  act(() => current('slider').change?.(1000));
+  expect(current('slider').part.value).toBe(20);
+  act(() => renderer.unmount());
+  expect(parts.size).toBe(0);
+  mount();
+  expect(current('slider').part.value).toBe(20);
+  await act(async () => {
+    await current('button').change?.();
+  });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0]).toContain('Price = 20');
+  expect(current('button').part.disabled).toBe(true);
+});
+
+test('NSH form validation and busy state block the same invalid submissions', async () => {
+  const source =
+    'root = Card("Contact",[TextField("Email",$mail,{email:true,required:true}),Button("Save contact")])\n$mail = ""';
+  const { current, mount } = mountNsh(source, 'nsh-contact');
+  act(() => current('input').change?.('invalid'));
+  expect(current('input').part.invalid).toBe(true);
+  await act(async () => {
+    await current('button').change?.();
+  });
+  expect(send).not.toHaveBeenCalled();
+  act(() => current('input').change?.('person@example.com'));
+  act(() => renderer.unmount());
+  mount(true);
+  expect(current('input').part.value).toBe('person@example.com');
+  expect(current('button').part.disabled).toBe(true);
+  act(() => renderer.unmount());
+  mount();
+  await act(async () => {
+    await current('button').change?.();
+  });
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+test('NSH excludes text hidden by a collapsed section from both the preview and the follow-up', async () => {
+  const source = `root = Card("",[details,Button("Send",@ToAssistant("Send",{note:$note}))])
+$note = ""
+details = Disclosure("Details",[TextField("Note",$note,{},true)])`;
+  const { current } = mountNsh(source, 'nsh-details');
+  act(() => current('disclosure').change?.());
+  expect(current('input').part.multiline).toBe(true);
+  act(() => current('input').change?.('Private draft'));
+  expect(current('button').part.detail).toContain('Private draft');
+  act(() => current('disclosure').change?.());
+  expect(current('button').part.detail).toBeUndefined();
+  await act(async () => {
+    await current('button').change?.();
+  });
+  expect(send).toHaveBeenCalledWith('Send');
+});
+
+test('NSH restores a partial date and only submits a validated range', async () => {
+  const { current, mount, parts } = mountNsh(
+    'root = Card("",[DateRange("Trip",$dates),Button("Plan")])\n$dates = ""',
+    'nsh-dates',
+  );
+  const plan = () => Array.from(parts.values()).find(([, , part]) => part.label === 'Plan')!;
+  act(() => current('dateRange').change?.('2028-02-29'));
+  act(() => renderer.unmount());
+  mount();
+  expect(current('dateRange').part.value).toBe('2028-02-29');
+  act(() => current('dateRange').change?.('2028-02-29/2028-02-01'));
+  expect(current('dateRange').part.value).toBe('2028-02-29');
+  expect(plan()[2].disabled).toBe(true);
+  await act(async () => {
+    await plan()[3]?.();
+  });
+  expect(send).not.toHaveBeenCalled();
+  act(() => current('dateRange').change?.('2028-02-29/2028-03-01'));
+  await act(async () => {
+    await plan()[3]?.();
+  });
+  expect(send).toHaveBeenCalledWith('Plan\n• Trip = 2028-02-29/2028-03-01');
 });
 
 test('the preview and continuation both exclude a hidden multiline draft', async () => {

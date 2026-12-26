@@ -10,5 +10,8 @@ module.exports = {
     '**/node_modules/.bin/**/*',
     // The committed SSH source pin determines compatibility, not its local download cache.
     'modules/ssh/.cache/**/*',
+    // NSH's version, checksums and TSX sources are tracked. Extracted SDKs are host-specific.
+    'modules/nsh-transcript/.cache/**/*',
+    'modules/nsh-transcript/renderer/.nsh/**/*',
   ],
 };

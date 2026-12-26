@@ -450,6 +450,7 @@ export function ChatWorkspace({
                 >
                   <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
                     <ChatTranscript
+                      assistantPresentation={assistantPresentation}
                       artifactsMessages={artifactsMessages}
                       artifactsSessionId={
                         executionSource === 'local' &&

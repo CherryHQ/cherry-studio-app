@@ -1,16 +1,35 @@
-import { createParser } from '@openuidev/lang-core';
+import { createParser, evaluateRoot } from '@openuidev/lang-core';
 
 import { catalog } from '@/shared/utils/interactive';
 
 import { MAX_PROGRAM_SOURCE_LENGTH, readProgram } from './program';
 
-export const schema = catalog.toJSONSchema();
+const schema = catalog.toJSONSchema();
 const parser = createParser(schema, catalog.root);
 
 type ValidatedStatic = {
   program: NonNullable<ReturnType<typeof readProgram>>;
   result: ReturnType<typeof parser.parse>;
 };
+
+const functions = Object.fromEntries(
+  Object.entries(schema.functions ?? {}).map(([name, spec]) => [
+    name,
+    { ...spec, fn: catalog.functions[name].fn },
+  ]),
+);
+
+export function evaluateCard(
+  result: ValidatedStatic['result'],
+  getState: (id: string) => unknown,
+  resolveRef: (id: string) => unknown,
+) {
+  return evaluateRoot(result, {
+    ctx: { getState, resolveRef, functions, actions: schema.actions },
+    store: null,
+    library: catalog,
+  });
+}
 
 const MAX_VALIDATED_CACHE = 64;
 const validatedCache = new Map<string, ValidatedStatic | null>();

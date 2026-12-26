@@ -44,6 +44,9 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+/modules/nsh-transcript/.cache/
+/modules/nsh-transcript/android/build/
+/modules/nsh-transcript/renderer/.nsh/
 /modules/ssh/.cache/
 
 .zed/*

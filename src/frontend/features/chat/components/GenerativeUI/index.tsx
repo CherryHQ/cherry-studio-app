@@ -26,12 +26,17 @@ import { type CardHost, CardActions, useCardActions } from './cardActions';
 import { CardLoading } from './CardLoading';
 import { library } from './library';
 
+type Presentation = {
+  library: typeof library;
+  content: (result: NonNullable<ReturnType<typeof readValidatedStatic>>['result']) => ReactElement;
+};
 type Props = {
   host?: CardHost;
   isStreaming?: boolean;
   scope?: string;
   source: string;
-  fallback: ReactElement;
+  fallback: ReactElement | null;
+  components?: Presentation;
 };
 const loading = <CardLoading />;
 
@@ -44,7 +49,7 @@ function validatedProgram(
 ) {
   if (streaming) {
     const parsed = program === undefined ? readProgram(source, true) : program;
-    return parsed ? { ...parsed, inputs: undefined } : null;
+    return parsed ? { ...parsed, inputs: undefined, result: undefined } : null;
   }
   const validated = readValidatedStatic(source, program);
   if (!validated) return null;
@@ -56,7 +61,7 @@ function validatedProgram(
     scope && (revision || Object.keys(stateDeclarations).length)
       ? inputState(scope, source, parsed.fields, { revision, defaults: stateDeclarations })
       : undefined;
-  return { ...parsed, inputs };
+  return { ...parsed, inputs, result: validated.result };
 }
 
 // Compatibility for older replies containing only changed assignments.
@@ -150,12 +155,14 @@ const Program = memo(function Program({
   host,
   program,
   streaming,
+  components,
   onFail,
 }: {
   scope?: string;
   host?: CardHost;
   program: NonNullable<Frame['program']>;
   streaming: boolean;
+  components?: Presentation;
   onFail: () => void;
 }) {
   const form = useCreateFormValidation();
@@ -252,16 +259,18 @@ const Program = memo(function Program({
           initialState={settled?.initialState}
           onStateUpdate={streaming ? remember : settled?.save}
           onParseResult={settled?.rememberRevision}
-          library={library}
+          library={components?.library ?? library}
           publishObservability={false}
           onError={handleError}
-        />
+        >
+          {components ? (program.result ? components.content(program.result) : null) : undefined}
+        </Renderer>
       </CardActions>
     </FormValidationContext>
   );
 });
 
-function CardStream({ host, scope, source, isStreaming = false, fallback }: Props) {
+function CardStream({ host, scope, source, isStreaming = false, fallback, components }: Props) {
   // One assignment per line. A chunk can cut through a number or an expression.
   const complete = isStreaming ? source.slice(0, source.lastIndexOf('\n') + 1) : source;
   const [frame, setFrame] = useState(() => nextFrame(complete, isStreaming, scope, host));
@@ -286,7 +295,7 @@ function CardStream({ host, scope, source, isStreaming = false, fallback }: Prop
     setFrame(nextFrame(complete, isStreaming, scope, host, frame));
     return null;
   }
-  const unavailable = isStreaming ? loading : fallback;
+  const unavailable = isStreaming && !components ? loading : fallback;
   if (!frame.program || failedRevision === frame.revision) return unavailable;
   return (
     <ErrorBoundary
@@ -296,6 +305,7 @@ function CardStream({ host, scope, source, isStreaming = false, fallback }: Prop
       fallback={() => unavailable}
     >
       <Program
+        components={components}
         program={frame.program}
         host={host}
         scope={scope}

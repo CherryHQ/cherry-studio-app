@@ -1,12 +1,14 @@
 import {
   Transcript,
+  useNshTranscriptSession,
+  type NshTranscriptHandle,
   useComposerExpansion,
   useProgressiveBlurRescan,
 } from '@cherrystudio/ui/components';
 import { useTranscriptInsets, useHeaderInset } from '@cherrystudio/ui/layout';
 import { TranscriptEdges } from '@cherrystudio/ui/materials';
 import { useHeaderHeight } from 'expo-router/react-navigation';
-import { type ComponentProps, useCallback, useRef } from 'react';
+import { type ComponentProps, useCallback, useRef, useState } from 'react';
 
 import { useSpeechPlaybackInset } from '@/frontend/appShell/speechPlayback';
 import { useOptionalComposerPresentationSignals } from '@/frontend/components/Composer';
@@ -26,12 +28,14 @@ import type { ChatTurnNavigator } from '../../chatTurns';
 import { useMessageListInitialRenderGate } from '../../hooks/useMessageListInitialRenderGate';
 import { ChatArtifactsDrawer } from '../ChatArtifactsDrawer';
 import { ChatHistoryErrorBanner } from '../ChatHistoryErrorBanner';
+import { ChatNshTranscript } from '../ChatNshTranscript';
 import { ChatTurnDirectory, MAX_TRIGGER_TICKS } from '../ChatTurnDirectory';
 
 type ChatTranscriptProps = Omit<
   ComponentProps<typeof MessageList>,
   'bottomAccessoryHeight' | 'contentTopInset' | 'visualBottomAccessoryHeight'
 > & {
+  assistantPresentation?: ComponentProps<typeof ChatNshTranscript>['assistantPresentation'];
   artifactsMessages?: readonly MessageListItem[];
   artifactsSessionId?: string;
   contentTopInset?: number;
@@ -47,12 +51,15 @@ type ChatTranscriptProps = Omit<
 };
 
 export function ChatTranscript({
+  assistantPresentation,
   artifactsMessages,
   artifactsSessionId,
   hasOlderMessages = false,
   hiddenUserTurnCount = 0,
   historyErrorTitle,
   requiresInitialLayout,
+  renderMessage,
+  extraData,
   isLoadingMore,
   isRetryingHistory = false,
   onReady,
@@ -67,8 +74,10 @@ export function ChatTranscript({
   const rescanBackdrop = useProgressiveBlurRescan(list.dataKey);
   const composerPresentation = useOptionalComposerPresentationSignals();
   const listRef = useRef<MessageListHandle>(null);
+  const nshRef = useRef<NshTranscriptHandle>(null);
   const scrollToMessage = useCallback(
-    (messageId: string) => listRef.current?.scrollToMessage(messageId) ?? Promise.resolve(false),
+    (messageId: string) =>
+      (nshRef.current ?? listRef.current)?.scrollToMessage(messageId) ?? Promise.resolve(false),
     [],
   );
   const isSelecting = useIsChatShareSelecting();
@@ -87,15 +96,25 @@ export function ChatTranscript({
       liveDockHeight,
       dockLift,
     });
+  const nsh = useNshTranscriptSession();
+  const renderGateKey = nsh ? `nsh:${list.dataKey}` : list.dataKey;
+  const [failedWindow, setFailedWindow] = useState<string>();
+  if (failedWindow && failedWindow !== renderGateKey) setFailedWindow(undefined);
   const { isCoverVisible, markListLoaded } = useMessageListInitialRenderGate({
-    renderGateKey: list.dataKey,
-    requiresInitialHistoryLayout: requiresInitialLayout,
+    renderGateKey,
+    requiresInitialHistoryLayout: nsh ? list.initialLayoutReady === false : requiresInitialLayout,
   });
+  const handleReady = () => {
+    markListLoaded();
+    rescanBackdrop();
+    onReady?.();
+  };
   let userTurnCount = hiddenUserTurnCount;
   for (const message of list.messages) {
     if (message.role === 'user') userTurnCount += 1;
   }
-  const showTranscriptOverlays = !isSelecting && !isCoverVisible && !composer?.state.isPresented;
+  const showTranscriptOverlays =
+    !failedWindow && !isSelecting && !isCoverVisible && !composer?.state.isPresented;
   const showTurnDirectory = Boolean(
     showTranscriptOverlays &&
     turnNavigator &&
@@ -103,13 +122,18 @@ export function ChatTranscript({
   );
   return (
     <Transcript
-      isLoadingMore={isLoadingMore}
+      isLoadingMore={isLoadingMore && !failedWindow}
       isCoverVisible={isCoverVisible}
       loadingLabel={t('chat.history.loading')}
       surface={surface}
       contentTopInset={contentTopInset}
       error={
-        showTranscriptOverlays && historyErrorTitle ? (
+        failedWindow ? (
+          <ChatHistoryErrorBanner
+            title={t('chat.nsh.failed')}
+            onRetry={() => setFailedWindow(undefined)}
+          />
+        ) : showTranscriptOverlays && historyErrorTitle ? (
           <ChatHistoryErrorBanner
             isRetrying={isRetryingHistory}
             onRetry={onRetryHistory}
@@ -118,29 +142,50 @@ export function ChatTranscript({
         ) : null
       }
     >
-      <ChatShareDragSelection
-        listRef={listRef}
-        topInset={contentTopInset}
-        bottomInset={isSelecting ? selectionFooterHeight : 0}
-      >
-        <MessageList
-          {...list}
-          ref={listRef}
-          bottomAccessoryHeight={bottomAccessoryHeight}
-          contentTopInset={contentTopInset}
-          isKeyboardDismissPending={composerPresentation?.keyboardDismissPending}
-          visualBottomAccessoryHeight={
-            composer && !isSelecting ? visualBottomAccessoryHeight : undefined
-          }
-          selection={isSelecting}
-          scrollProgress={scrollProgress}
-          onReady={() => {
-            markListLoaded();
-            rescanBackdrop();
-            onReady?.();
-          }}
-        />
-      </ChatShareDragSelection>
+      {nsh ? (
+        !failedWindow &&
+        list.initialLayoutReady !== false && (
+          <ChatNshTranscript
+            key={renderGateKey}
+            {...list}
+            assistantPresentation={assistantPresentation}
+            ref={nshRef}
+            scrollProgress={scrollProgress}
+            contentTopInset={contentTopInset}
+            dockHeight={isSelecting ? bottomAccessoryHeight : visualBottomAccessoryHeight}
+            onLoadOlder={isLoadingMore || historyErrorTitle ? undefined : list.onLoadOlder}
+            onLoadNewer={isLoadingMore || historyErrorTitle ? undefined : list.onLoadNewer}
+            onFailure={() => {
+              setFailedWindow(renderGateKey);
+              nsh.reset();
+              handleReady();
+            }}
+            onReady={handleReady}
+          />
+        )
+      ) : (
+        <ChatShareDragSelection
+          listRef={listRef}
+          topInset={contentTopInset}
+          bottomInset={isSelecting ? selectionFooterHeight : 0}
+        >
+          <MessageList
+            {...list}
+            renderMessage={renderMessage}
+            extraData={extraData}
+            ref={listRef}
+            bottomAccessoryHeight={bottomAccessoryHeight}
+            contentTopInset={contentTopInset}
+            isKeyboardDismissPending={composerPresentation?.keyboardDismissPending}
+            visualBottomAccessoryHeight={
+              composer && !isSelecting ? visualBottomAccessoryHeight : undefined
+            }
+            selection={isSelecting}
+            scrollProgress={scrollProgress}
+            onReady={handleReady}
+          />
+        </ChatShareDragSelection>
+      )}
       {surface === 'default' && !composer?.state.isPresented ? (
         <TranscriptEdges
           bottomTestID="chat-transcript-bottom-scrim"
