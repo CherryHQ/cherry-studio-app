@@ -84,6 +84,33 @@ const { useExtraContentPadding: createInsetHarness } = jest.requireActual<{
   'react-native-keyboard-controller/lib/commonjs/components/KeyboardChatScrollView/useExtraContentPadding/index.js',
 );
 
+test('limits failed fling recovery to a new press inside Android ScrollView interception', () => {
+  const view = readFileSync(
+    'node_modules/react-native-keyboard-controller/android/src/main/java/com/reactnativekeyboardcontroller/views/ClippingScrollViewDecoratorView.kt',
+    'utf8',
+  );
+  const dispatch = view
+    .split('override fun dispatchTouchEvent')[1]
+    .split('private fun dispatchScrollTouch')[0];
+  expect(dispatch).toMatch(
+    /event\.actionMasked != MotionEvent\.ACTION_DOWN \|\| scrollView !is ReactScrollView\) \{\s*return dispatchScrollTouch\(scrollView, event\)/,
+  );
+  expect(dispatch).toContain('catch (error: ArrayIndexOutOfBoundsException)');
+  expect(dispatch).toContain(
+    'frames[0].className != "android.widget.OverScroller\\$SplineOverScroller"',
+  );
+  expect(dispatch).toContain('frames[0].methodName != "update"');
+  expect(dispatch).toContain('frames[1].methodName != "computeScrollOffset"');
+  expect(dispatch).toContain('frames[2].className != "android.widget.ScrollView"');
+  expect(dispatch).toContain('frames[3].className != ReactScrollView::class.java.name');
+  expect(dispatch).toMatch(
+    /frames\[3\].methodName != "onInterceptTouchEvent"\s*\) \{\s*throw error/,
+  );
+  expect(dispatch).toMatch(
+    /event\.setLocation\(x, y\)\s*paddingScrollWorkaroundActive = false\s*scrollView\.abortAnimation\(\)/,
+  );
+});
+
 describe('Android chat keyboard final range', () => {
   let options: Options;
   // Reanimated 4.7 UI refs expose the attached view on `value`; scrolls need one.

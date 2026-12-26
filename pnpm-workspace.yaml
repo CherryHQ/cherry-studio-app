@@ -117,6 +117,9 @@ patchedDependencies:
   expo-modules-core@58.2.4: patches/expo-modules-core@58.2.4.patch
   react-native-background-actions@4.1.0: patches/react-native-background-actions@4.1.0.patch
   expo-app-metrics@58.1.2: patches/expo-app-metrics@58.1.2.patch
+  expo-splash-screen@58.0.16: patches/expo-splash-screen@58.0.16.patch
+  react-native-reanimated@4.8.1: patches/react-native-reanimated@4.8.1.patch
+  react-native-reserved-regions@0.2.0: patches/react-native-reserved-regions@0.2.0.patch
   react-native-screens@4.31.0: patches/react-native-screens@4.31.0.patch
   react-native@0.88.2: patches/react-native@0.88.2.patch
   expo-widgets@58.0.35: patches/expo-widgets@58.0.35.patch

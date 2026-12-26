@@ -78,12 +78,29 @@ test('expected stops and late events from an older service cannot interrupt a ne
   mockNativeListeners.get('stopped')?.(oldName);
   expect(interrupted).not.toHaveBeenCalled();
   await background.start(hold, options);
-  mockNativeListeners.get('stopped')?.(oldName);
+  mockNativeListeners.get('stopped')?.({ taskName: oldName, reason: 'expired' });
   expect(background.isRunning()).toBe(true);
   expect(interrupted).not.toHaveBeenCalled();
   const delayedOldTask = mockHeadlessFactories.get(oldName)!()();
   await delayedOldTask;
   expect(background.isRunning()).toBe(true);
+  const taskName = mockNativeStart.mock.calls[1]![0].taskName;
+  mockNativeListeners.get('stopped')?.({ taskName, reason: 'expired' });
+  expect(interrupted).toHaveBeenCalledTimes(1);
+  expect(interrupted).toHaveBeenCalledWith('expired');
+  expect(background.isRunning()).toBe(false);
+});
+
+test('a wake lock refusal clears native protection before notifying the active task', async () => {
+  const stopped = jest.fn();
+  background.on('stopped', (reason) =>
+    stopped(reason, background.isRunning(), background.isProtected()),
+  );
+  await background.start(hold, options);
+  const taskName = mockNativeStart.mock.calls[0]![0].taskName;
+  mockNativeListeners.get('protectionChanged')?.({ taskName, protected: true });
+  mockNativeListeners.get('stopped')?.({ taskName, reason: 'start-denied' });
+  expect(stopped).toHaveBeenCalledWith('start-denied', false, false);
 });
 
 test('a stop arriving before the start promise resolves cannot restore a stale running flag', async () => {
@@ -118,13 +135,20 @@ test('a previously running task finishing late cannot stop its replacement', asy
   expect(mockNativeStop).toHaveBeenCalledTimes(1);
 });
 
-test('preserves notification identity and admitted task generation on content updates', async () => {
-  await background.start(hold, { ...options, notificationId: 100_000, taskOngoing: true });
+test('preserves the native timeout, notification identity and task generation on content updates', async () => {
+  await background.start(hold, {
+    ...options,
+    notificationId: 100_000,
+    taskOngoing: true,
+    backgroundStopTimeoutMs: 5000,
+  });
   const admitted = mockNativeStart.mock.calls[0]![0];
+  expect(admitted.backgroundStopTimeoutMs).toBe(5000);
   await background.updateNotification({ taskTitle: 'Done', taskOngoing: false });
   expect(mockNativeUpdate).toHaveBeenCalledWith(
     expect.objectContaining({
       taskName: admitted.taskName,
+      backgroundStopTimeoutMs: 5000,
       notificationId: 100_000,
       taskOngoing: false,
     }),

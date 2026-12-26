@@ -104,7 +104,12 @@ test('native decisions stay scoped to a current card and do not foreground or re
 
 test('native destruction reports the admitted task name instead of changing notification options', () => {
   expect(service).toContain('taskName = extras.getString("taskName")');
-  expect(service).toMatch(/void onDestroy\(\)[\s\S]*?\.emit\("stopped", taskName\)/);
+  const destroy = service
+    .split('void onDestroy()')[1]
+    ?.split('HeadlessJsTaskConfig getTaskConfig')[0];
+  expect(destroy).toContain('event.putString("taskName", taskName)');
+  expect(destroy).toContain('event.putString("reason", stopReason)');
+  expect(destroy).toContain('.emit("stopped", event)');
 });
 
 test('a refused foreground promotion keeps the started service and its task', () => {
@@ -116,13 +121,50 @@ test('a refused foreground promotion keeps the started service and its task', ()
   expect(promotion).not.toContain('stopSelf');
 });
 
-test('both system timeouts stop every start request on the expired service', () => {
+test('native background expiry follows visibility and cannot be extended by notification updates', () => {
+  const timer = service
+    .split('private void armBackgroundStop() {')[1]
+    ?.split('public void onDestroy()')[0];
+  expect(timer).toContain('Build.VERSION.SDK_INT < 35 || !foreground || isAppVisible()');
+  expect(timer).toContain('deadlineHandler.hasCallbacks(backgroundStop)');
+  expect(timer).toContain('get("backgroundStopTimeoutMs")');
+  expect(timer).toContain('deadlineHandler.postDelayed(backgroundStop,');
+  expect(service).toMatch(
+    /void onStart\([^)]*\) \{\s*deadlineHandler.removeCallbacks\(backgroundStop\)/,
+  );
+  expect(service).toMatch(
+    /void onDestroy\(\) \{\s*deadlineHandler.removeCallbacks\(backgroundStop\)/,
+  );
+  expect(service).toMatch(/void onStop\([^)]*\) \{[^}]*armBackgroundStop\(\)/);
+  expect(service).toContain('if (!isAppVisible()) finishService("expired");');
+  expect(service).toMatch(/foreground = true;\s*armBackgroundStop\(\);/);
+});
+
+test('a denied Headless JS wake lock stops the service as a failed admission', () => {
+  expect(service).toMatch(
+    /try \{\s*super\.onStartCommand\(intent, flags, startId\);\s*} catch \(SecurityException denied\) \{[^}]*finishService\("start-denied"\);/,
+  );
+});
+
+test('both system timeouts demote and stop the whole service before late updates can promote it', () => {
   const callbacks = service.slice(
     service.indexOf('public void onTimeout(int startId)'),
     service.indexOf('private void createNotificationChannel('),
   );
-  expect(callbacks).toMatch(/detachFinishedResult\(\);\s*} finally \{\s*stopSelf\(\);/);
-  expect(callbacks).toMatch(/onTimeout\(int startId, int fgsType\) \{\s*onTimeout\(startId\);/);
+  expect(callbacks).toMatch(/onTimeout\(int startId\) \{\s*finishService\("expired"\);/);
+  expect(callbacks).toMatch(
+    /onTimeout\(int startId, int fgsType\) \{\s*finishService\("expired"\);/,
+  );
+  expect(callbacks).toMatch(
+    /stopReason = reason;[^}]*leaveForeground\(\);\s*} finally \{\s*stopSelf\(\);/,
+  );
+  expect(service).toContain('if (stopReason != null || currentOptions == null) return;');
+  expect(service).toMatch(
+    /int onStartCommand\([^)]*\) \{\s*if \(stopReason != null\) \{\s*stopSelf\(\);\s*return START_NOT_STICKY;/,
+  );
+  expect(service).toContain(
+    'retainResult ? ServiceCompat.STOP_FOREGROUND_DETACH : ServiceCompat.STOP_FOREGROUND_REMOVE',
+  );
   expect(callbacks).not.toContain('emitProtection(');
 });
 

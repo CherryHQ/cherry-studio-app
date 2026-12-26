@@ -4821,7 +4821,7 @@ index 8a35c18..b960143 100644
  - (void)replaceSelectedTextWith:(NSString *)text formattingRanges:(NSArray *)ranges;
  - (void)scheduleRelayoutIfNeeded;
 diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdownTextInput.mm
-index 3e928f2..71d23c2 100644
+index 3e928f2714..7752ec0ded 100644
 --- a/ios/input/EnrichedMarkdownTextInput.mm
 +++ b/ios/input/EnrichedMarkdownTextInput.mm
 @@ -13,6 +13,7 @@
@@ -5037,7 +5037,32 @@ index 3e928f2..71d23c2 100644
    [super updateProps:props oldProps:oldProps];
  }
  
-@@ -774,6 +835,7 @@ - (void)replaceTextInRange:(NSRange)selection
+@@ -745,11 +806,23 @@ - (void)replaceTextInRange:(NSRange)selection
+                   withText:(NSString *)text
+           formattingRanges:(NSArray<ENRMFormattingRange *> *)ranges
+                blockRanges:(NSArray<ENRMBlockRange *> *)blockRanges
++                   asPaste:(BOOL)asPaste
+ {
+   NSUInteger editLocation = selection.location;
+ 
+   [_editSession enterPhase:ENRMEditPhaseFormatting];
+-  ENRMReplaceTextInRange(_textView, text, selection);
++#if !TARGET_OS_OSX
++  // A plain keyboard replacement still analyzes smart punctuation across the document
++  // with smart quotes and dashes off. Submit parsed paste as one native attributed edit.
++  UITextRange *pasteRange = asPaste && !_editSession.isComposing ? _textView.selectedTextRange : nil;
++  if (pasteRange != nil && [_textView respondsToSelector:@selector(replaceRange:withAttributedText:)]) {
++    NSAttributedString *replacement = [[NSAttributedString alloc] initWithString:text attributes:_textView.typingAttributes];
++    [_textView replaceRange:pasteRange withAttributedText:replacement];
++  } else
++#endif
++  {
++    ENRMReplaceTextInRange(_textView, text, selection);
++  }
+   [_editSession exitPhase];
+ 
+   NSString *plainText = [self adjustStoresForEditAtLocation:editLocation
+@@ -774,6 +847,7 @@ - (void)replaceTextInRange:(NSRange)selection
    [_detectorPipeline processTextChange:plainText modificationRange:NSMakeRange(editLocation, text.length)];
  
    [self updatePlaceholderVisibility];
@@ -5045,7 +5070,45 @@ index 3e928f2..71d23c2 100644
    [_inputEventEmitter emitOnChangeText];
    [_inputEventEmitter emitOnChangeSelection];
    [_inputEventEmitter emitFormattingChanged];
-@@ -1895,8 +1957,23 @@ - (void)manageSelectionBasedChanges
+@@ -785,7 +859,7 @@ - (void)replaceTextInRange:(NSRange)selection
+                   withText:(NSString *)text
+           formattingRanges:(NSArray<ENRMFormattingRange *> *)ranges
+ {
+-  [self replaceTextInRange:selection withText:text formattingRanges:ranges blockRanges:@[]];
++  [self replaceTextInRange:selection withText:text formattingRanges:ranges blockRanges:@[] asPaste:NO];
+ }
+ 
+ - (void)replaceSelectedTextWith:(NSString *)text formattingRanges:(NSArray<ENRMFormattingRange *> *)ranges
+@@ -818,7 +892,8 @@ - (void)pasteMarkdown:(NSString *)markdown
+     [self replaceTextInRange:_textView.selectedRange
+                     withText:parsed.plainText
+             formattingRanges:parsed.formattingRanges
+-                 blockRanges:parsed.blockRanges];
++                 blockRanges:parsed.blockRanges
++                     asPaste:YES];
+     return;
+   }
+ 
+@@ -840,7 +915,8 @@ - (void)pasteMarkdown:(NSString *)markdown
+   [self replaceTextInRange:_textView.selectedRange
+                   withText:plainText
+           formattingRanges:formattingRanges
+-               blockRanges:blockRanges];
++               blockRanges:blockRanges
++                   asPaste:YES];
+ }
+ 
+ #pragma mark - Formatting
+@@ -1726,7 +1802,7 @@ - (BOOL)applyMarkdownShortcutForEditAtLocation:(NSUInteger)editLocation
+   // A zero-length range at the line start: the store expands it to the whole
+   // paragraph, and on an emptied line it persists as the block's anchor.
+   ENRMBlockRange *block = [ENRMBlockRange rangeWithType:type range:NSMakeRange(0, 0) level:level];
+-  [self replaceTextInRange:prefixRange withText:@"" formattingRanges:@[] blockRanges:@[ block ]];
++  [self replaceTextInRange:prefixRange withText:@"" formattingRanges:@[] blockRanges:@[ block ] asPaste:NO];
+ 
+   if (caretBefore.location >= NSMaxRange(prefixRange)) {
+     NSUInteger caret = caretBefore.location - prefixRange.length;
+@@ -1895,8 +1971,23 @@ - (void)manageSelectionBasedChanges
    }
  }
  
@@ -5069,7 +5132,7 @@ index 3e928f2..71d23c2 100644
    [_inputEventEmitter emitOnKeyPress:text];
    if ([self deleteLinkForReplacementRange:range replacementText:text]) {
      return NO;
-@@ -2017,6 +2094,7 @@ - (void)textViewDidChangeSelection:(UITextView *)textView
+@@ -2017,6 +2108,7 @@ - (void)textViewDidChangeSelection:(UITextView *)textView
    }
  
    if (_editSession.isComposing) {

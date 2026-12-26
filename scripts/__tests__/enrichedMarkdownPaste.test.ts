@@ -52,6 +52,23 @@ describe('iOS asynchronous editor paste patch', () => {
     );
   });
 
+  test('sends both parsed paste variants through one attributed UIKit edit outside composition', () => {
+    const paste = editor
+      .split('- (void)pasteMarkdown:(NSString *)markdown')[1]
+      ?.split('#pragma mark - Formatting')[0];
+    expect(paste?.match(/asPaste:YES/g)).toHaveLength(2);
+    const replace = editor.split('- (void)replaceTextInRange:(NSRange)selection')[1];
+    expect(replace).toContain(
+      'asPaste && !_editSession.isComposing ? _textView.selectedTextRange : nil',
+    );
+    expect(replace).toContain('respondsToSelector:@selector(replaceRange:withAttributedText:)');
+    expect(replace).toMatch(
+      /replaceRange:pasteRange withAttributedText:replacement\];\s*} else\s*#endif\s*\{\s*ENRMReplaceTextInRange\(_textView, text, selection\);/,
+    );
+    expect(replace).not.toContain('replaceCharactersInRange:');
+    expect(editor).toContain('formattingRanges:ranges blockRanges:@[] asPaste:NO');
+  });
+
   test('preserves the programmatic edit phase across UIKit replacement callbacks', () => {
     const delegate = editor
       .split('shouldChangeTextInRange:(NSRange)range replacementText:')[1]

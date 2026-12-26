@@ -58,6 +58,41 @@ clean install.
   itself changes or that stay unique, not at the top of a file or between two functions.
   `scripts/__tests__/patchReapplication.test.ts` checks each registered patch.
 
+### Navigation And Frame Callback Patches
+
+The Screens patch checks the navigation item's minimization setter on iOS 27 before configuring
+the bar (CHERRY-STUDIO-APP-63). The OS version alone does not guarantee the setter on every build.
+Keep back items and other header updates independent of this optional feature. Retire the guard
+when Screens handles the affected builds or they leave support. This requires a new iOS client.
+
+Reanimated 4.8.1 can receive an activation or cleanup request for a callback missing from the UI
+registry (CHERRY-STUDIO-APP-46). Both native bundle entry points use the registry check from
+[upstream #11457](https://github.com/software-mansion/react-native-reanimated/pull/11457).
+Remove the patch when the installed version includes that fix.
+
+### Android Window Regions
+
+The app uses only `division` regions for its initial fold layout. With
+`react-native-reserved-regions@0.2.0`, even an empty first measurement requests a synchronous
+Fabric event, which runs pending JavaScript microtasks on the Android UI thread. CHERRY-STUDIO-APP-6C
+and CHERRY-STUDIO-APP-64 crashed while draining microtasks in a synchronous event. Neither the event
+source nor the throwing microtask was recorded. Keep the first measurement synchronous when a
+fold divides the window, and deliver empty and cutout-only measurements through the regular event
+queue. All later changes already
+use that queue. This requires a new Android client. Retire the patch when upstream can avoid
+this synchronous dispatch or the engine issue is resolved.
+
+### Android Chat Scroll Interception
+
+CHERRY-STUDIO-APP-3D crashed in Android's spline lookup while a new press interrupted a fling.
+The Android 0.7.2 (358) crash in EAS Observe follows the same path through
+`ReactScrollView.onInterceptTouchEvent` and `ClippingScrollViewDecoratorView.dispatchTouchEvent`.
+Keyboard Controller's chat scroll wrapper checks the exact framework and React Native interception
+frames on an array bounds exception. It restores the touch coordinates, stops the fling and consumes
+the failed press once. Other exceptions propagate. Retire the native guard once the supported
+platforms or React Native handle this lookup safely. In a new Android client, check a press during
+inertia, the next drag, short conversations, and keyboard insets.
+
 ### WebRTC Android Package Patch
 
 `patches/react-native-webrtc@155.0.2.patch` registers `WebRTCModule` through React Native's
@@ -101,7 +136,7 @@ upstream ships an equivalent.
 | Android text math fitted to the paragraph column | Bug fix | #2132 | 1.2.0 measures math spans at intrinsic width even inside task lists and nested list items | Upstream fits over-wide math spans to the text column in both native layout and height measurement |
 | Android 8.1 math accessibility | Bug fix | #1466 | 1.2.0 fixes table overlays via `ViewCompat`, but `MathContainerView` still uses API 28 `isScreenReaderFocusable` | Upstream uses `ViewCompat.setScreenReaderFocusable` on math blocks |
 | Inline math beside CJK text, resolved before emphasis (shared enrmrkd) | Bug fix | #1837 | enrmrkd requires whitespace or punctuation around `$` and resolves it in the emphasis pass; remark-math, used by Cherry Studio desktop, does neither | Upstream enrmrkd delimits math at CJK neighbours and keeps math spans literal |
-| iOS Markdown paste with asynchronous clipboard reads and one formatted edit | Bug fix | #1467, #1476, Sentry CHERRY-STUDIO-APP-3X and 3J | 1.2.0 processes programmatic replacements through the typing path | Upstream reads the clipboard asynchronously and commits the formatted paste in one edit |
+| iOS Markdown paste with asynchronous clipboard reads and one attributed edit | Bug fix | #1467, #1476, Sentry CHERRY-STUDIO-APP-3X, 3J and 60 | Plain replacement can enter keyboard punctuation analysis even with smart quotes and dashes off | Upstream reads the clipboard asynchronously and uses a native bulk edit that preserves composition, undo and selection |
 | Table scrolling | Bug fix | #606 | Not upstream | Upstream scrolls wide tables |
 | Android and iOS table cell and row copy | Product feature | #1639 | 1.2.0 copies the whole table | Upstream supports localized cell and tab-separated row copy |
 | Android table touches cancel the pending drawer swipe | Bug fix | #1914 | 1.2.0 leaves the drawer eligible on touch-down | Upstream reserves drags starting on the table grid while allowing the parent list to scroll vertically |
@@ -121,6 +156,9 @@ Android live input and its height measurement use the same simple line-breaking 
 the platform's editing default. This avoids whole-paragraph line-break optimization on each edit.
 The input measurement guard protects patch delivery; a new Android client still needs acceptance
 with long drafts, paste, IME composition, and width changes.
+
+On iOS, parsed paste uses UIKit's attributed replacement when available. Composing text, other
+editing commands, and text views without that method retain their existing replacement path.
 
 `enrichedMarkdownInputLinkPress.test.ts` guards both published editor entry points and the native
 link-press event delivery. Quote taps use platform tap recognition and retain ordinary text editing.

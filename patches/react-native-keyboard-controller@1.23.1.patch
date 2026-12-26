@@ -1,3 +1,55 @@
+diff --git a/android/src/main/java/com/reactnativekeyboardcontroller/views/ClippingScrollViewDecoratorView.kt b/android/src/main/java/com/reactnativekeyboardcontroller/views/ClippingScrollViewDecoratorView.kt
+--- a/android/src/main/java/com/reactnativekeyboardcontroller/views/ClippingScrollViewDecoratorView.kt
++++ b/android/src/main/java/com/reactnativekeyboardcontroller/views/ClippingScrollViewDecoratorView.kt
+@@ -9,2 +9,3 @@
+ import com.facebook.react.uimanager.ThemedReactContext
++import com.facebook.react.views.scroll.ReactScrollView
+ import com.facebook.react.views.view.ReactViewGroup
+@@ -33,8 +34,38 @@
+   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+-    val scrollView = findScrollView(this)
+-
+-    if (scrollView == null) {
+-      return super.dispatchTouchEvent(event)
+-    }
+-
++    val scrollView = findScrollView(this) ?: return super.dispatchTouchEvent(event)
++    if (event.actionMasked != MotionEvent.ACTION_DOWN || scrollView !is ReactScrollView) {
++      return dispatchScrollTouch(scrollView, event)
++    }
++
++    val x = event.x
++    val y = event.y
++    return try {
++      dispatchScrollTouch(scrollView, event)
++    } catch (error: ArrayIndexOutOfBoundsException) {
++      // A new down during a fling can fail inside the platform's spline lookup.
++      // Never swallow an indexing error from a child or from our own touch handling.
++      val frames = error.stackTrace
++      if (
++        frames.size < 4 ||
++        frames[0].className != "android.widget.OverScroller\$SplineOverScroller" ||
++        frames[0].methodName != "update" ||
++        frames[1].className != "android.widget.OverScroller" ||
++        frames[1].methodName != "computeScrollOffset" ||
++        frames[2].className != "android.widget.ScrollView" ||
++        frames[2].methodName != "onInterceptTouchEvent" ||
++        frames[3].className != ReactScrollView::class.java.name ||
++        frames[3].methodName != "onInterceptTouchEvent"
++      ) {
++        throw error
++      }
++      // Dispatch may have translated the event into child coordinates before it threw.
++      event.setLocation(x, y)
++      paddingScrollWorkaroundActive = false
++      scrollView.abortAnimation()
++      // Consume the failed down once so it cannot fall through to another control.
++      true
++    }
++  }
++
++  private fun dispatchScrollTouch(scrollView: ViewGroup, event: MotionEvent): Boolean {
+     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
 diff --git a/lib/commonjs/components/KeyboardChatScrollView/index.js b/lib/commonjs/components/KeyboardChatScrollView/index.js
 index 0b78ff3..883f960 100644
 --- a/lib/commonjs/components/KeyboardChatScrollView/index.js

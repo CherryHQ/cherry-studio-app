@@ -88,8 +88,10 @@ If the desktop stays unreachable for one minute while the app is hidden, the con
 ends that background demand and stops reconnecting; the phone releases protection and retires its
 surface the same way. Foreground entry reconnects and resumes observation.
 
-Protection is best effort when service admission fails or is attempted while hidden. Work continues
-and foreground entry retries protection. A real service revocation interrupts local domain work:
+Protection is best effort when service admission fails or is attempted while hidden. Android can
+accept a service start and later deny the Headless JS wake lock. In that case the service releases
+its notification and reports a failed start for the same task. Work continues and foreground entry
+retries protection. A real service revocation interrupts local domain work:
 chat retains partial content and persists `INTERRUPTED`; painting persists `JOB_INTERRUPTED` without
 an automatic retry. Serial painting jobs retain their dispatcher lease across successor handoff.
 Cold startup clears orphaned ongoing cards and reconciles interrupted work without replaying it.
@@ -131,11 +133,17 @@ process termination. Settings guidance asks the user to adjust restrictions expl
 Android 15+ limits `dataSync` background execution to six hours; bringing the app to the foreground
 resets its budget. The adapter interrupts work one minute before that boundary, drains normal
 cancellation for at most 30 seconds, and stops the library service. More background jobs are
-interrupted until the app returns to the foreground. This timer is an application cutoff. If
-native `onTimeout` or the system stops the service first, the patched destruction event interrupts current work while JavaScript
-remains alive. A refused foreground promotion does not stop it: the service logs it and stays a
-started service, so a short task can still finish; Android stops that service once the application
-is idle in the background, and only that destruction interrupts the work. Neither path restarts
+interrupted until the app returns to the foreground. The same cutoff plus the drain allowance
+also reaches the Android service at admission. On Android 15+ the service schedules its own stop
+while hidden, so a suspended JS timer or blocked notification queue cannot hold it indefinitely.
+Foreground entry cancels that deadline. Content updates cannot extend it. Native expiry and both
+`onTimeout` callbacks immediately leave foreground, retain a finished notification, and stop the
+whole service. This still requires Android's main thread to run. The destruction event identifies
+the admitted task and whether it expired. A delayed JavaScript listener can then interrupt the
+right task and enforce the cutoff without estimating when Android started the timer.
+A refused foreground promotion leaves a started service running so a short task can still finish.
+Android stops that service once the application is idle in the background, and only that
+destruction interrupts the work. Neither path restarts
 paid requests. Whole-process termination still requires reconciliation at the next process start.
 See [Android service timeouts](https://developer.android.com/develop/background-work/services/fgs/timeout).
 

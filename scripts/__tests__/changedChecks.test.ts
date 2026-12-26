@@ -111,13 +111,17 @@ describe('registered patch coverage', () => {
     ['react-native-keyboard-controller', 'chatComposerInset.test.ts'],
     ['react-native-keyboard-controller', 'chatKeyboardAndroid.test.ts'],
     ['react-native-quick-crypto', 'nativeDownloadCache.test.ts'],
+    ['react-native-reanimated', 'reanimatedFrameCallback.test.ts'],
     ['react-native-webrtc', 'webRtcAndroidPackage.test.ts'],
     ['@google__genai', 'piVertexNative.test.ts'],
     ['@openrouter__ai-sdk-provider', 'openRouterImagePatch.test.ts'],
     ['@react-native-masked-view__masked-view', 'nativePlatformPatches.test.ts'],
     ['expo', 'nativePlatformPatches.test.ts'],
+    ['expo-splash-screen', 'nativePlatformPatches.test.ts'],
     ['expo-widgets', 'nativePlatformPatches.test.ts'],
     ['expo-widgets', 'patchReapplication.test.ts'],
+    ['react-native-reserved-regions', 'nativePlatformPatches.test.ts'],
+    ['react-native-reserved-regions', 'patchReapplication.test.ts'],
   ])('selects the %s regression suite %s', (pkg, suite) => {
     const { app } = planChangedChecks([{ path: `patches/${pkg}@1.0.0.patch`, exists: true }]).tests;
     expect(app.explicitTests.map((file) => path.basename(file))).toContain(suite);
@@ -160,7 +164,15 @@ describe('planChangedChecks', () => {
     ['src/frontend/styles/global.css', 'typographyVariables.test.ts'],
     ['src/frontend/styles/global.css', 'tokens.test.ts'],
     ['modules/crash-reporting/ios/CrashReportingModule.swift', 'reportingGates.test.ts'],
+    [
+      'modules/crash-reporting/android/src/main/java/expo/modules/crashreporting/crashEvent.kt',
+      'reportingGates.test.ts',
+    ],
     ['modules/crash-reporting/android/build.gradle', 'sdkVersions.test.ts'],
+    [
+      'modules/system-integration/android/src/main/java/expo/modules/systemintegration/SystemIntegrationPackage.kt',
+      'androidViewState.test.ts',
+    ],
     ['modules/system-integration/ios/ContinuedProcessing.swift', 'continuedProcessing.test.ts'],
     ['modules/health-access/ios/HealthAccessModule.swift', 'authorizationPresenter.test.ts'],
     ['plugins/withSystemIntegration/index.js', 'shareExtensionSources.test.ts'],

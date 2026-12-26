@@ -156,13 +156,15 @@ index 35d8f8769e5ec7e36d25c3836f646889a64010c5..d77edaf538cba25b1fe10dd0e44261e6
          return extras.getString("taskTitle", "");
      }
 diff --git a/android/src/main/java/com/asterinet/react/bgactions/RNBackgroundActionsTask.java b/android/src/main/java/com/asterinet/react/bgactions/RNBackgroundActionsTask.java
-index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022b05c0603 100644
+index 963b7889356454d12c150398631a3d493f53b5b2..9c436e3250cf597a2e6985efe452622dd21fe08c 100644
 --- a/android/src/main/java/com/asterinet/react/bgactions/RNBackgroundActionsTask.java
 +++ b/android/src/main/java/com/asterinet/react/bgactions/RNBackgroundActionsTask.java
-@@ -10,20 +10,74 @@ import android.content.Intent;
+@@ -10,20 +10,95 @@ import android.content.Intent;
  import android.net.Uri;
  import android.os.Build;
  import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
 +import android.util.Log;
  
  import androidx.annotation.NonNull;
@@ -192,6 +194,11 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
 +    private boolean foreground = false;
 +    private int notificationId = SERVICE_NOTIFICATION_ID;
 +    private boolean anchorOngoing = true;
++    @Nullable private String stopReason;
++    private final Handler deadlineHandler = new Handler(Looper.getMainLooper());
++    private final Runnable backgroundStop = () -> {
++        if (!isAppVisible()) finishService("expired");
++    };
 +
 +    static boolean isAppVisible() {
 +        return ProcessLifecycleOwner.get().getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED);
@@ -206,6 +213,7 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
 +
 +    @Override
 +    public void onStart(@NonNull LifecycleOwner owner) {
++        deadlineHandler.removeCallbacks(backgroundStop);
 +        updateForeground();
 +    }
 +
@@ -214,28 +222,41 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
 +        // Native delivery uses Android's visible-to-background exemption,
 +        // independently of how busy the JS thread is.
 +        updateForeground();
++        armBackgroundStop();
++    }
++
++    private void armBackgroundStop() {
++        // Both an existing service leaving the app and a late promotion can start the budget.
++        if (Build.VERSION.SDK_INT < 35 || !foreground || isAppVisible()
++                || deadlineHandler.hasCallbacks(backgroundStop)) return;
++        final Object delay = currentOptions.getExtras().get("backgroundStopTimeoutMs");
++        if (delay instanceof Number && ((Number) delay).longValue() > 0) {
++            deadlineHandler.postDelayed(backgroundStop, ((Number) delay).longValue());
++        }
 +    }
 +
 +    @Override
 +    public void onDestroy() {
++        deadlineHandler.removeCallbacks(backgroundStop);
 +        ProcessLifecycleOwner.get().getLifecycle().removeObserver(this);
 +        if (instance == this) instance = null;
-+        // The posted anchor decides; a deferred handoff may already hold a survivor's options.
-+        final boolean retainResult = !anchorOngoing;
 +        currentOptions = null;
-+        ServiceCompat.stopForeground(this, retainResult ? ServiceCompat.STOP_FOREGROUND_DETACH : ServiceCompat.STOP_FOREGROUND_REMOVE);
++        leaveForeground();
 +        super.onDestroy();
 +        // JS filters expected stops and stale generations by the original task name.
 +        final ReactContext context = getReactContext();
 +        if (taskName != null && context != null && context.hasActiveReactInstance()) {
++            final com.facebook.react.bridge.WritableMap event = Arguments.createMap();
++            event.putString("taskName", taskName);
++            event.putString("reason", stopReason);
 +            context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class)
-+                    .emit("stopped", taskName);
++                    .emit("stopped", event);
 +        }
 +    }
  
      @SuppressLint("UnspecifiedImmutableFlag")
      @NonNull
-@@ -37,6 +91,8 @@ final public class RNBackgroundActionsTask extends HeadlessJsTaskService {
+@@ -37,6 +112,8 @@ final public class RNBackgroundActionsTask extends HeadlessJsTaskService {
          Intent notificationIntent;
          if (linkingURI != null) {
              notificationIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(linkingURI));
@@ -244,7 +265,7 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
          } else {
              //as RN works on single activity architecture - we don't need to find current activity on behalf of react context
              notificationIntent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-@@ -52,14 +108,18 @@ final public class RNBackgroundActionsTask extends HeadlessJsTaskService {
+@@ -52,14 +129,18 @@ final public class RNBackgroundActionsTask extends HeadlessJsTaskService {
              // IMMUTABLE is available and recommended from API 23+
              pendingIntentFlags |= PendingIntent.FLAG_IMMUTABLE;
          }
@@ -266,7 +287,18 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
                  .setColor(color);
  
          final Bundle progressBarBundle = bgOptions.getProgressBar();
-@@ -92,47 +152,131 @@ final public class RNBackgroundActionsTask extends HeadlessJsTaskService {
+@@ -84,6 +165,10 @@ final public class RNBackgroundActionsTask extends HeadlessJsTaskService {
+ 
+     @Override
+     public int onStartCommand(Intent intent, int flags, int startId) {
++        if (stopReason != null) {
++            stopSelf();
++            return START_NOT_STICKY;
++        }
+         if (intent == null) {
+             stopSelf(startId);
+             return START_NOT_STICKY;
+@@ -92,47 +177,151 @@ final public class RNBackgroundActionsTask extends HeadlessJsTaskService {
          if (extras == null) {
              throw new IllegalArgumentException("Extras cannot be null");
          }
@@ -281,14 +313,26 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
 +        pendingOptions = null;
 +        createNotificationChannel(currentOptions.getChannelName());
 +        updateForeground();
-+        super.onStartCommand(intent, flags, startId);
++        try {
++            super.onStartCommand(intent, flags, startId);
++        } catch (SecurityException denied) {
++            // Headless JS acquires its wake lock after startService has returned to JS.
++            Log.w("RNBackgroundActions", "Headless task admission refused", denied);
++            finishService("start-denied");
++        }
 +        return START_NOT_STICKY;
 +    }
- 
-+    private void detachFinishedResult() {
-+        if (!foreground || anchorOngoing) return;
-+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH);
++
++    private void leaveForeground() {
++        if (!foreground) return;
++        // The posted anchor decides; a deferred handoff may already hold a survivor's options.
++        final boolean retainResult = !anchorOngoing;
++        ServiceCompat.stopForeground(this, retainResult ? ServiceCompat.STOP_FOREGROUND_DETACH : ServiceCompat.STOP_FOREGROUND_REMOVE);
 +        foreground = false;
++    }
++
++    private void detachFinishedResult() {
++        if (!anchorOngoing) leaveForeground();
 +    }
 +
 +    /** Android cancels a foreground notification while stopping the service, before onDestroy. */
@@ -307,9 +351,9 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
 +        instance.currentOptions = options;
 +        instance.updateForeground();
 +    }
-+
+ 
 +    private void updateForeground() {
-+        if (currentOptions == null) return;
++        if (stopReason != null || currentOptions == null) return;
          try {
 -            ServiceCompat.startForeground(
 -                this,
@@ -339,6 +383,7 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
 +                }
 +                notificationId = nextId;
 +                foreground = true;
++                armBackgroundStop();
 +            }
 +            anchorOngoing = currentOptions.isOngoing();
 +            emitProtection(true);
@@ -393,19 +438,26 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
      public void onTimeout(int startId) {
 -        super.onTimeout(startId);
 -        stopSelf(startId);
-+        // Android revokes the whole service, including newer start requests on this instance.
-+        try {
-+            detachFinishedResult();
-+        } finally {
-+            stopSelf();
-+        }
++        finishService("expired");
      }
  
      @Override
      public void onTimeout(int startId, int fgsType) {
 -        super.onTimeout(startId, fgsType);
 -        stopSelf(startId);
-+        onTimeout(startId);
++        finishService("expired");
++    }
++
++    private void finishService(String reason) {
++        // End foreground ownership now, even when JS is suspended or destruction is queued.
++        if (stopReason != null) return;
++        stopReason = reason;
++        deadlineHandler.removeCallbacks(backgroundStop);
++        try {
++            leaveForeground();
++        } finally {
++            stopSelf();
++        }
      }
  
 -    private void createNotificationChannel(@NonNull final String taskTitle, @NonNull final String taskDesc) {
@@ -420,20 +472,21 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
              notificationManager.createNotificationChannel(channel);
          }
 diff --git a/lib/types/index.d.ts b/lib/types/index.d.ts
-index cc9906f27b2d988ec01fc07e4096ec24b075b22e..60f755992dd8d03e91c4c961eb725f416d779d3d 100644
+index cc9906f27b2d988ec01fc07e4096ec24b075b22e..f9c9b3d129442a34b002a0bc3ec3c38de3c54a41 100644
 --- a/lib/types/index.d.ts
 +++ b/lib/types/index.d.ts
-@@ -8,6 +8,9 @@ export type BackgroundTaskOptions = {
+@@ -8,6 +8,10 @@ export type BackgroundTaskOptions = {
          type: string;
          package?: string;
      };
 +    notificationId?: number;
 +    taskOngoing?: boolean;
 +    channelName?: string;
++    backgroundStopTimeoutMs?: number;
      color?: string | undefined;
      linkingURI?: string | undefined;
      progressBar?: {
-@@ -28,15 +31,17 @@ declare const backgroundServer: BackgroundServer;
+@@ -28,15 +32,17 @@ declare const backgroundServer: BackgroundServer;
   *            progressBar?: {max: number, value: number, indeterminate?: boolean},
   *            foregroundServiceType?: Array<'dataSync'|'mediaPlayback'|'phoneCall'|'location'|'connectedDevice'|'mediaProjection'|'camera'|'microphone'|'health'|'remoteMessaging'|'systemExempted'|'shortService'|'specialUse'>
   *            }} BackgroundTaskOptions
@@ -453,7 +506,7 @@ index cc9906f27b2d988ec01fc07e4096ec24b075b22e..60f755992dd8d03e91c4c961eb725f41
      /** @private @type {BackgroundTaskOptions} */
      private _currentOptions;
      /**
-@@ -65,6 +70,9 @@ declare class BackgroundServer extends EventEmitter<"expiration", any> {
+@@ -65,6 +71,9 @@ declare class BackgroundServer extends EventEmitter<"expiration", any> {
              type: string;
              package?: string;
          };
@@ -463,7 +516,7 @@ index cc9906f27b2d988ec01fc07e4096ec24b075b22e..60f755992dd8d03e91c4c961eb725f41
          color?: string;
          linkingURI?: string;
          progressBar?: {
-@@ -80,6 +88,7 @@ declare class BackgroundServer extends EventEmitter<"expiration", any> {
+@@ -80,6 +89,7 @@ declare class BackgroundServer extends EventEmitter<"expiration", any> {
       *
       * It returns `false` if `stop()` has been called, **even if the task has not finished**.
       */
@@ -471,17 +524,18 @@ index cc9906f27b2d988ec01fc07e4096ec24b075b22e..60f755992dd8d03e91c4c961eb725f41
      isRunning(): boolean;
      /**
       * @template T
-@@ -97,6 +106,9 @@ declare class BackgroundServer extends EventEmitter<"expiration", any> {
+@@ -97,6 +107,10 @@ declare class BackgroundServer extends EventEmitter<"expiration", any> {
              type: string;
              package?: string;
          };
 +        notificationId?: number;
 +        taskOngoing?: boolean;
 +        channelName?: string;
++        backgroundStopTimeoutMs?: number;
          color?: string | undefined;
          linkingURI?: string | undefined;
          progressBar?: {
-@@ -112,7 +124,8 @@ declare class BackgroundServer extends EventEmitter<"expiration", any> {
+@@ -112,7 +126,8 @@ declare class BackgroundServer extends EventEmitter<"expiration", any> {
       * @private
       * @template T
       * @param {(taskData?: T) => Promise<void>} task
@@ -492,16 +546,17 @@ index cc9906f27b2d988ec01fc07e4096ec24b075b22e..60f755992dd8d03e91c4c961eb725f41
      private _generateTask;
      /**
 diff --git a/src/index.js b/src/index.js
-index b744e685308297bb3e0f250ae18ec43c5ff2f971..3076a418f72762c7e71b7f78ef9fcf233ad7d5fd 100644
+index b744e685308297bb3e0f250ae18ec43c5ff2f971..7b9707f030e7df927b6cb5a645b1051068f14d9c 100644
 --- a/src/index.js
 +++ b/src/index.js
-@@ -7,12 +7,15 @@ import EventEmitter from 'eventemitter3';
+@@ -7,12 +7,16 @@ import EventEmitter from 'eventemitter3';
   *            taskTitle: string,
   *            taskDesc: string,
   *            taskIcon: {name: string, type: string, package?: string},
 + *            notificationId?: number,
 + *            taskOngoing?: boolean,
 + *            channelName?: string,
++ *            backgroundStopTimeoutMs?: number,
   *            color?: string
   *            linkingURI?: string,
   *            progressBar?: {max: number, value: number, indeterminate?: boolean},
@@ -512,7 +567,7 @@ index b744e685308297bb3e0f250ae18ec43c5ff2f971..3076a418f72762c7e71b7f78ef9fcf23
   */
  class BackgroundServer extends EventEmitter {
      constructor() {
-@@ -23,6 +26,9 @@ class BackgroundServer extends EventEmitter {
+@@ -23,6 +27,9 @@ class BackgroundServer extends EventEmitter {
          this._stopTask = () => {};
          /** @private */
          this._isRunning = false;
@@ -522,7 +577,7 @@ index b744e685308297bb3e0f250ae18ec43c5ff2f971..3076a418f72762c7e71b7f78ef9fcf23
          /** @private @type {BackgroundTaskOptions} */
          this._currentOptions;
          this._addListeners();
-@@ -33,6 +39,19 @@ class BackgroundServer extends EventEmitter {
+@@ -33,6 +40,21 @@ class BackgroundServer extends EventEmitter {
       */
      _addListeners() {
          nativeEventEmitter.addListener('expiration', () => this.emit('expiration'));
@@ -531,18 +586,20 @@ index b744e685308297bb3e0f250ae18ec43c5ff2f971..3076a418f72762c7e71b7f78ef9fcf23
 +            this._isProtected = event.protected;
 +            this.emit('protectionChanged');
 +        });
-+        nativeEventEmitter.addListener('stopped', (taskName) => {
++        nativeEventEmitter.addListener('stopped', (event) => {
++            // Previous Android clients sent only the admitted task name.
++            const { taskName, reason } = typeof event === 'string' ? { taskName: event } : event;
 +            if (taskName !== this._activeTaskName) return;
 +            this._activeTaskName = undefined;
 +            this._isRunning = false;
 +            this._isProtected = false;
 +            this._stopTask();
-+            this.emit('stopped');
++            this.emit('stopped', reason);
 +        });
      }
  
      /**
-@@ -53,7 +72,10 @@ class BackgroundServer extends EventEmitter {
+@@ -53,7 +75,10 @@ class BackgroundServer extends EventEmitter {
          if (Platform.OS !== 'android') return;
          if (!this.isRunning())
              throw new Error('A BackgroundAction must be running before updating the notification');
@@ -554,7 +611,7 @@ index b744e685308297bb3e0f250ae18ec43c5ff2f971..3076a418f72762c7e71b7f78ef9fcf23
          await RNBackgroundActions.updateNotification(this._currentOptions);
      }
  
-@@ -64,6 +86,10 @@ class BackgroundServer extends EventEmitter {
+@@ -64,6 +89,10 @@ class BackgroundServer extends EventEmitter {
       *
       * It returns `false` if `stop()` has been called, **even if the task has not finished**.
       */
@@ -565,7 +622,7 @@ index b744e685308297bb3e0f250ae18ec43c5ff2f971..3076a418f72762c7e71b7f78ef9fcf23
      isRunning() {
          return this._isRunning;
      }
-@@ -78,11 +104,21 @@ class BackgroundServer extends EventEmitter {
+@@ -78,11 +107,21 @@ class BackgroundServer extends EventEmitter {
      async start(task, options) {
          this._runnedTasks++;
          this._currentOptions = this._normalizeOptions(options);
@@ -591,7 +648,7 @@ index b744e685308297bb3e0f250ae18ec43c5ff2f971..3076a418f72762c7e71b7f78ef9fcf23
          } else {
              await RNBackgroundActions.start(this._currentOptions);
              this._isRunning = true;
-@@ -94,14 +130,18 @@ class BackgroundServer extends EventEmitter {
+@@ -94,14 +133,18 @@ class BackgroundServer extends EventEmitter {
       * @private
       * @template T
       * @param {(taskData?: T) => Promise<void>} task
@@ -613,17 +670,18 @@ index b744e685308297bb3e0f250ae18ec43c5ff2f971..3076a418f72762c7e71b7f78ef9fcf23
              });
          };
      }
-@@ -116,6 +156,9 @@ class BackgroundServer extends EventEmitter {
+@@ -116,6 +159,10 @@ class BackgroundServer extends EventEmitter {
              taskTitle: options.taskTitle,
              taskDesc: options.taskDesc,
              taskIcon: { ...options.taskIcon },
 +            notificationId: options.notificationId,
 +            taskOngoing: options.taskOngoing,
 +            channelName: options.channelName,
++            backgroundStopTimeoutMs: options.backgroundStopTimeoutMs,
              color: options.color || '#ffffff',
              linkingURI: options.linkingURI,
              progressBar: options.progressBar,
-@@ -129,9 +172,12 @@ class BackgroundServer extends EventEmitter {
+@@ -129,9 +176,12 @@ class BackgroundServer extends EventEmitter {
       * @returns {Promise<void>}
       */
      async stop() {

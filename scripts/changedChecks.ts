@@ -246,7 +246,13 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   ),
   patchRule(
-    ['@react-native-masked-view/masked-view', 'expo', 'expo-widgets'],
+    [
+      '@react-native-masked-view/masked-view',
+      'expo',
+      'expo-splash-screen',
+      'expo-widgets',
+      'react-native-reserved-regions',
+    ],
     [
       'scripts/__tests__/nativePlatformPatches.test.ts',
       'scripts/__tests__/patchReapplication.test.ts',
@@ -413,6 +419,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
         'modules/crash-reporting/android/src/main/AndroidManifest.xml',
         'modules/crash-reporting/android/src/main/java/expo/modules/crashreporting/CrashReportingModule.kt',
         'modules/crash-reporting/android/src/main/java/expo/modules/crashreporting/CrashReportingPackage.kt',
+        'modules/crash-reporting/android/src/main/java/expo/modules/crashreporting/crashEvent.kt',
         'modules/crash-reporting/ios/CrashReportingModule.swift',
       ].includes(filePath),
     tests: ['modules/crash-reporting/__tests__/reportingGates.test.ts'],
@@ -433,6 +440,14 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'modules/store-billing/__tests__/playLifecycleSafety.test.ts',
       'modules/store-billing/__tests__/playOfferSelection.test.ts',
     ],
+  },
+  {
+    description: 'Android React root saved state',
+    matches: (filePath) =>
+      filePath === 'modules/system-integration/android/build.gradle' ||
+      filePath ===
+        'modules/system-integration/android/src/main/java/expo/modules/systemintegration/SystemIntegrationPackage.kt',
+    tests: ['modules/system-integration/__tests__/androidViewState.test.ts'],
   },
   {
     description: 'iOS continued processing',
@@ -469,6 +484,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     ],
   ),
   patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
+  patchRule(['react-native-reanimated'], ['scripts/__tests__/reanimatedFrameCallback.test.ts']),
   patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
   patchRule(
     ['react-native-enriched-markdown'],

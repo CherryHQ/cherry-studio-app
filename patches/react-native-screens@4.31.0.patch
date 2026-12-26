@@ -182,6 +182,29 @@ index 088fb68..22ae8ae 100644
      }
    }
  
+diff --git a/ios/RNSScreenStackHeaderConfig.mm b/ios/RNSScreenStackHeaderConfig.mm
+index fdbd403..eed152c 100644
+--- a/ios/RNSScreenStackHeaderConfig.mm
++++ b/ios/RNSScreenStackHeaderConfig.mm
+@@ -670,11 +670,13 @@
+ 
+ #if RNS_IPHONE_OS_VERSION_AVAILABLE(27_0) && !TARGET_OS_VISION && !TARGET_OS_TV
+   if (@available(iOS 27.0, *)) {
+-    UIBarMinimization *minimization = [UIBarMinimization new];
+-    minimization.minimizationBehavior = [config resolvedMinimizationBehavior];
+-    minimization.restorationBehavior = config.restorationBehavior;
+-    minimization.safeAreaAdjustment = config.safeAreaAdjustment;
+-    navitem.navigationBarMinimization = minimization;
++    if ([navitem respondsToSelector:@selector(setNavigationBarMinimization:)]) {
++      UIBarMinimization *minimization = [UIBarMinimization new];
++      minimization.minimizationBehavior = [config resolvedMinimizationBehavior];
++      minimization.restorationBehavior = config.restorationBehavior;
++      minimization.safeAreaAdjustment = config.safeAreaAdjustment;
++      navitem.navigationBarMinimization = minimization;
++    }
+   }
+ #endif // Check for iOS >= 27 && !TARGET_OS_VISION && !TARGET_OS_TV
+ 
 diff --git a/ios/UIViewController+RNScreens.mm b/ios/UIViewController+RNScreens.mm
 index 52850a9..b798bdc 100644
 --- a/ios/UIViewController+RNScreens.mm

@@ -7,6 +7,11 @@ This local Expo module owns Cherry Mobile's native share boundary and platform e
 ## Native targets
 
 - Android: `ShareReceiverActivity` receives text, links, images, and files.
+- Android: `SystemIntegrationPackage` excludes the mounted React root from automatic view
+  hierarchy saving. React assigns IDs per tree, and a single large view can overflow the
+  system transaction when the activity stops. Activity results and other saved state stay
+  with Android. After process death, only app-managed drafts and other persisted content
+  can be restored reliably. This hook does not persist transient control state.
 - iOS: `CherryShareExtension` supports iOS 17 and stages shares in the app group.
 
 `plugins/withSystemIntegration/index.js` configures the iOS share extension, its resources, and its
