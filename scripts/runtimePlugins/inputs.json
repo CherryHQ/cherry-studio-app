@@ -1,0 +1,327 @@
+{
+  "tools": {
+    "unkernel": {
+      "url": "https://registry.npmjs.org/unkernel/-/unkernel-0.3.0-261211-8c60aa6.tgz",
+      "bytes": 6588404,
+      "sha256": "8171889657a74a951d824f1bc9ab8b0347b3f124aa313a3cf4f6acd64ec75a74"
+    },
+    "fast-text-encoding": {
+      "url": "https://registry.npmjs.org/fast-text-encoding/-/fast-text-encoding-1.0.6.tgz",
+      "bytes": 11611,
+      "sha256": "64e559ea9201d1049b9ec3f9b8fa92f5a3575cd75b108287381f5a6a69ca16e6"
+    },
+    "web-streams-polyfill": {
+      "url": "https://registry.npmjs.org/web-streams-polyfill/-/web-streams-polyfill-4.2.0.tgz",
+      "bytes": 95472,
+      "sha256": "b9114db178bc4217c40da0372d5fc4a7e503396819190d39757afec293adb1a5"
+    },
+    "esbuild": {
+      "url": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.27.0.tgz",
+      "bytes": 4348595,
+      "sha256": "58044064b395eb3f9a2aececc5518f29a8590533756a0bbcc5fcd228227af270"
+    }
+  },
+  "rootfs": {
+    "url": "https://github.com/pithings/unkernel/releases/download/v0.3.0-261211-8c60aa6/alpine.erofs",
+    "bytes": 4046848,
+    "sha256": "562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975a09541c28bc"
+  },
+  "kernelSha256": "462be42ae29e3b0797dbb49fd55bf1a092d8b7f31c4dcd781c42038edd52d61b",
+  "shared": [
+    {
+      "name": "busybox-1.37.0-r35.apk",
+      "tag": "alpine-v3.24-main",
+      "bytes": 522531,
+      "sha256": "98d432c13f7dfcfa0e8d2c5d7e10a4f7a8d82149fb29cf22ca717b94fd96c6c9"
+    },
+    {
+      "name": "busybox-binsh-1.37.0-r35.apk",
+      "tag": "alpine-v3.24-main",
+      "bytes": 1539,
+      "sha256": "85d13cc9ae34f3d91be5faa35887691a8297cc88df1c0cafde5a9ee10850b238"
+    },
+    {
+      "name": "ca-certificates-20261020-r0.apk",
+      "tag": "alpine-v3.24-main",
+      "bytes": 130942,
+      "sha256": "6e3a34ed8b40718f9b9291319f7890638156a3d63807284a66d9672d3a8b1d3e"
+    },
+    {
+      "name": "libcrypto3-3.5.10-r0.apk",
+      "tag": "alpine-v3.24-main",
+      "bytes": 2288433,
+      "sha256": "98038bb712e8e3e9c89e892760c509c4ae2f48a8052d5a5d10973b69c0379ee2"
+    },
+    {
+      "name": "libgcc-15.2.0-r5.apk",
+      "tag": "alpine-v3.24-main",
+      "bytes": 66323,
+      "sha256": "369aaa6e9d099a737bad6dd3e6c2fe7bb1547ca26d22b94ee0411228f709b403"
+    },
+    {
+      "name": "libssl3-3.5.10-r0.apk",
+      "tag": "alpine-v3.24-main",
+      "bytes": 374376,
+      "sha256": "48f49e5943321632c10d331fe6b27e4e5340df1573f5ee3a42fbe37b63311dc4"
+    },
+    {
+      "name": "libstdc++-15.2.0-r5.apk",
+      "tag": "alpine-v3.24-main",
+      "bytes": 908984,
+      "sha256": "2302e766d4e4926038ec166ecb85837ee884576115236ddb565e3a5fca4a11d7"
+    },
+    {
+      "name": "musl-1.2.6-r3.apk",
+      "tag": "alpine-v3.24-main",
+      "bytes": 417730,
+      "sha256": "2e17864102278d9049c3a56f1bceed9e8cf287065617e579325123443daed8a5"
+    },
+    {
+      "name": "sqlite-libs-3.54.1-r1.apk",
+      "tag": "alpine-v3.24-main",
+      "bytes": 866491,
+      "sha256": "16c0b81b2fc1ef923a95cdc483d938c6a0450c650b03f8c4d8ac313f2bf348d7"
+    },
+    {
+      "name": "ssl_client-1.37.0-r35.apk",
+      "tag": "alpine-v3.24-main",
+      "bytes": 5074,
+      "sha256": "f4b4e14d4497ae214c77ecd3b2a0715819f00dcd4034d6a41cc7a0273a3c7349"
+    },
+    {
+      "name": "zlib-1.4-r0.apk",
+      "tag": "alpine-v3.24-main",
+      "bytes": 55056,
+      "sha256": "d3e30d012a3445222b0b4a28f1d4d97ce67387f8b48561921111696da174f0de"
+    }
+  ],
+  "recipe": {
+    "tag": "cherry-runtime",
+    "releases": [
+      {
+        "id": "linux",
+        "version": "alpine-3.24.4",
+        "kind": "linux",
+        "publisher": "unkernel / Alpine Linux",
+        "license": "GPL-2.0-only, MIT and Alpine package licenses",
+        "extraDiskBytes": null,
+        "architecture": "aarch64",
+        "protocol": 1,
+        "kernelAbi": 7,
+        "libc": "musl",
+        "host": "host.js",
+        "kernel": "kernel.wasm",
+        "rootfs": "alpine.erofs",
+        "checks": [["uname", "-m"]]
+      },
+      {
+        "kind": "tool",
+        "id": "node",
+        "version": "24.24.0-r0",
+        "publisher": "Alpine Linux",
+        "license": "Alpine package licenses",
+        "extraDiskBytes": null,
+        "requires": [
+          {
+            "id": "linux",
+            "version": "alpine-3.24.4"
+          }
+        ],
+        "packages": [
+          {
+            "name": "ada-libs-4.0.0-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 220734,
+            "sha256": "2abf46b79346803a9dbc5dd6de97ddaab907c662805547bff6c6adc76ebb7362"
+          },
+          {
+            "name": "brotli-libs-1.2.1-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 424994,
+            "sha256": "f802b9d5a329c216f02e73607cb8f662c434767e41686367ac0afcf6d0d45d64"
+          },
+          {
+            "name": "c-ares-1.34.9-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 111041,
+            "sha256": "1bda7f36597a3f6d616b0c8bd25cd611299bf353ec5ee2ae102e97694885c2f1"
+          },
+          {
+            "name": "icu-data-en-78.1-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 1025819,
+            "sha256": "3fa1dfb91a081f73c32a46f6ec054196caa37c9fd9569c433ddf6b29415dcf13"
+          },
+          {
+            "name": "icu-libs-78.1-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 1957437,
+            "sha256": "2393882dcf1e3f5be98696665c3468dd0d2a85cd568d50abd232729863df9738"
+          },
+          {
+            "name": "nghttp2-libs-1.70.0-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 63644,
+            "sha256": "7ef451f4dcdc065aa872c2f3c78b9d9bb4348caa5bcc70dee0c9e1fcf8e4c1fd"
+          },
+          {
+            "name": "nodejs-24.24.0-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 17999336,
+            "sha256": "dc989867a4d24600338e787f528768e63e8ea0fce2fe22c7635c261b7f20f417"
+          },
+          {
+            "name": "npm-11.12.1-r0.apk",
+            "tag": "alpine-v3.24-community",
+            "bytes": 2306232,
+            "sha256": "447d8304ed66a2d49267f5b239de43912554d7d152eb467c493bb6d213666583"
+          },
+          {
+            "name": "simdjson-4.2.4-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 52111,
+            "sha256": "8e35f0644c8157c0d5ccdaaf001e70bb6640777b1b680e714e6a453d178829fd"
+          },
+          {
+            "name": "simdutf-9.0.0-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 101563,
+            "sha256": "336f5dfe8b0f784462cbccb4b58f71c15d64388c784ebca8568c8615b6f3c6b2"
+          },
+          {
+            "name": "zstd-libs-1.6.0-r1.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 337611,
+            "sha256": "923a9b5fffbc8272ce65b67fa7f768a9e3ea55c395b36030dc11635f29645eae"
+          }
+        ],
+        "checks": [
+          ["node", "-v"],
+          ["npm", "-v"]
+        ]
+      },
+      {
+        "kind": "tool",
+        "id": "python",
+        "version": "3.14.11-r0",
+        "publisher": "Alpine Linux",
+        "license": "Alpine package licenses",
+        "extraDiskBytes": null,
+        "requires": [
+          {
+            "id": "linux",
+            "version": "alpine-3.24.4"
+          }
+        ],
+        "packages": [
+          {
+            "name": "gdbm-1.26-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 33830,
+            "sha256": "bad50eb26533e2f58e014fbcd3c1744f2fdb79954af6e3c188ccd059251c7790"
+          },
+          {
+            "name": "libbz2-1.0.8-r6.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 34259,
+            "sha256": "28cb76bb6d11d2a55c3061b5fcb2ab84996412a248b2c9fe52bb710d0a2a84e7"
+          },
+          {
+            "name": "libexpat-2.11.0-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 65810,
+            "sha256": "cf19455af9c5c9dcd3915294d299f743553855519431bba38577b8c4a23c4373"
+          },
+          {
+            "name": "libffi-3.8.3-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 20727,
+            "sha256": "14553e261afcc113fef929b8bc18daa00b6e3291feec774e8503843068ebe3fd"
+          },
+          {
+            "name": "libncursesw-6.6_p20260516-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 161906,
+            "sha256": "51a7aa4b3ec40b144d0801c0544e0a9f62e2a41d04b6067bb5e95786040741c6"
+          },
+          {
+            "name": "libpanelw-6.6_p20260516-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 5903,
+            "sha256": "a6912c654c821db4f8a801321709205bd482b0e515b862f2d02045e21b73d97d"
+          },
+          {
+            "name": "mpdecimal-4.0.1-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 81031,
+            "sha256": "358959600f99f58deee30ca9089c7f6f0f1bd73cc0021e321a7dbf6f735935c6"
+          },
+          {
+            "name": "ncurses-terminfo-base-6.6_p20260516-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 22150,
+            "sha256": "e0c546b9461bdce206a90bc720cb69aa4628b5a5b8d908c3e5084e00f28f6a9d"
+          },
+          {
+            "name": "py3-pip-26.1.2-r1.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 1651774,
+            "sha256": "4d38cd6478c664927df62c3412f33c2b6eec0727fa2d0e7dc23433ee3090e400"
+          },
+          {
+            "name": "py3-pip-pyc-26.1.2-r1.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 2242369,
+            "sha256": "b63029148e81413e076f27e29ef856e2379b767bfd0a9ec966c9f0c7db0cc06f"
+          },
+          {
+            "name": "pyc-3.14.11-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 1252,
+            "sha256": "595ea6cbec4f76409209d3ea2d5b79e8bdc3433c90d8c063def09baec07bb31f"
+          },
+          {
+            "name": "python3-3.14.11-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 8525425,
+            "sha256": "430933ea0553f69f602f227f6784f80c3656277372b09db084c6a905dd403872"
+          },
+          {
+            "name": "python3-ndbm-3.14.11-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 7707,
+            "sha256": "f9ebeb83bc4def02b624853f09919ef076084aee09f9e4e63b3a76217e3297ef"
+          },
+          {
+            "name": "python3-pyc-3.14.11-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 1316,
+            "sha256": "289e56763f7c401234e2213ac312a13dd6bac3733226acc627667575ce39e879"
+          },
+          {
+            "name": "python3-pycache-pyc0-3.14.11-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 4651376,
+            "sha256": "d464278303936046ceeff9e568d37afee41e2cceb9ac52a57571f77e5ef95f56"
+          },
+          {
+            "name": "readline-8.3.3-r1.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 129706,
+            "sha256": "9f0ae0923c02b0d6aba62e9173542b65396ba3f0efefcbf087ea32f1120e7b34"
+          },
+          {
+            "name": "xz-libs-5.8.5-r0.apk",
+            "tag": "alpine-v3.24-main",
+            "bytes": 122003,
+            "sha256": "1aeb4822fb375c07d32d35170993a31a1c533b270ee6f408eb0c117b65782476"
+          }
+        ],
+        "checks": [
+          ["python3", "-V"],
+          ["python3", "-m", "pip", "--version"]
+        ]
+      }
+    ]
+  }
+}

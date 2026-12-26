@@ -51,6 +51,29 @@ test.each([
   },
 );
 
+test.each([
+  ['GLOBAL', 'community', 'dl-cdn.alpinelinux.org', 'mirrors.tuna.tsinghua.edu.cn'],
+  ['CN', 'main', 'mirrors.tuna.tsinghua.edu.cn', 'dl-cdn.alpinelinux.org'],
+  [null, 'main', 'mirrors.tuna.tsinghua.edu.cn', 'dl-cdn.alpinelinux.org'],
+] as const)(
+  'routes pinned Alpine packages for %s and verifies failover bytes',
+  async (region, repo, first, second) => {
+    const disk = createDisk();
+    disk.receive.mockResolvedValueOnce({ bytes: archive.bytes, digest: '0'.repeat(64) });
+    const storage = createRuntimeDownloads({ bundle, directory, getRegion: async () => region });
+    await storage.acquire(
+      { ...archive, tag: 'alpine-v3.24-' + repo, name: 'libstdc++-1.apk' },
+      signal,
+    );
+    expect(disk.requests).toEqual(
+      [first, second].map(
+        (host) => `https://${host}/alpine/v3.24/${repo}/aarch64/libstdc%2B%2B-1.apk`,
+      ),
+    );
+    expect(disk.contents.get(uri)?.digest).toBe(archive.sha256);
+  },
+);
+
 test('a verified catalog and asset survive restart with no egress lookup, an interrupted file is never reused', async () => {
   const disk = createDisk();
   const original = create();
