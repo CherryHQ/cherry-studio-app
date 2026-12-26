@@ -9,6 +9,7 @@ import {
   renameSync,
   rmSync,
 } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { z } from 'zod';
@@ -40,7 +41,25 @@ function retainPrevious(source: string, assets: string) {
   return channel;
 }
 
-/** Prepare one channel per native build job before signing credentials are introduced. */
+export async function prepareRunnerRuntime() {
+  const { CHERRY_RUNTIME_INPUT_SHA256, RUNNER_TEMP, XDG_CACHE_HOME } = process.env;
+  if (!RUNNER_TEMP) throw new Error('Missing runner temporary directory');
+  const cache = resolve(
+    XDG_CACHE_HOME || join(homedir(), '.cache'),
+    'cherry-studio-app/runtime-inputs',
+  );
+  const result = await prepareRuntimeBuild(
+    cache,
+    CHERRY_RUNTIME_INPUT_SHA256 || undefined,
+    resolve(RUNNER_TEMP),
+  );
+  console.log('Workspace release', result.catalog.tag);
+  console.log('Current host SHA-256', result.channel.hosts[0]);
+  console.log('Catalog SHA-256', result.catalog.sha256);
+  return result;
+}
+
+/** Prepare one channel per native build job. */
 export async function prepareRuntimeBuild(
   cache: string,
   inputsDigest: string | undefined,

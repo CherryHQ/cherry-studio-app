@@ -141,16 +141,45 @@ function runBuild() {
   }
 }
 
-const result = runBuild();
-if (result.error) {
-  console.error(
-    'Could not start the project EAS CLI. Run pnpm install with the repository toolchain.',
-  );
-  process.exit(1);
+async function main() {
+  // Branch Build runs the workflow on main and the launcher on the selected branch.
+  // Only bridge older workflows that predate both workspace outputs.
+  let output: string | undefined;
+  if (
+    childEnv.GITHUB_ACTIONS === 'true' &&
+    childEnv.GITHUB_WORKFLOW === 'Branch Build' &&
+    profileName !== 'development-simulator' &&
+    childEnv.CHERRY_RUNTIME_CHANNEL === undefined &&
+    childEnv.CHERRY_RUNTIME_ASSETS === undefined
+  ) {
+    const index = args.indexOf('--output');
+    if (index === -1 || !args[index + 1]) throw new Error('Branch Build requires an output path');
+    output = args[index + 1];
+    const { prepareRunnerRuntime } = await import('./runtimePlugins/prepare');
+    const { assets, channel } = await prepareRunnerRuntime();
+    childEnv.CHERRY_RUNTIME_CHANNEL = JSON.stringify(channel);
+    childEnv.CHERRY_RUNTIME_ASSETS = assets;
+  }
+
+  const result = runBuild();
+  if (result.error) {
+    throw new Error(
+      'Could not start the project EAS CLI. Run pnpm install with the repository toolchain.',
+    );
+  }
+  if (result.signal) {
+    process.kill(process.pid, result.signal);
+    return;
+  }
+  process.exitCode = result.status ?? 1;
+  if (result.status === 0 && output) {
+    const { verifyRuntimePackage } = await import('./verifyRuntimePackage');
+    verifyRuntimePackage(output, childEnv);
+    console.log('Verified packaged workspace runtime');
+  }
 }
 
-if (result.signal) {
-  process.kill(process.pid, result.signal);
-} else {
-  process.exitCode = result.status ?? 1;
-}
+void main().catch((error) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

@@ -20,6 +20,7 @@ import { stageWorkspaceBase, bundleName } from '../../plugins/withWorkspaceRunne
 import inputs from '../runtimePlugins/inputs.json';
 import { prepareRuntimeBuild } from '../runtimePlugins/prepare';
 import { stageRuntime } from '../runtimePlugins/stage';
+import { verifyRuntimePackage } from '../verifyRuntimePackage';
 
 jest.mock('node:child_process', () => ({ execFileSync: jest.fn() }));
 
@@ -174,6 +175,73 @@ describe('runtime plugin channel', () => {
       'Incompatible',
     );
     expect(() => stageWorkspaceBase(current, '', project)).toThrow('Missing');
+  });
+
+  describe('native package verification', () => {
+    function mockArchive(entries: Map<string, Buffer>) {
+      jest
+        .mocked(execFileSync)
+        .mockReset()
+        .mockImplementation((command, args, options) => {
+          if (!Array.isArray(args)) throw new Error('Missing archive path');
+          if (command === '/usr/bin/plutil') return String(options?.input);
+          if (args[0] === '-Z1') return [...entries.keys()].join('\n');
+          const bytes = entries.get(args[2]);
+          if (!bytes) throw new Error('Missing entry ' + args[2]);
+          return Buffer.from(bytes);
+        });
+    }
+
+    it.each([
+      ['apk', ''],
+      ['aab', 'base/'],
+      ['ipa', 'Payload/Cherry.app/'],
+    ])('requires the signed base without tool archives in %s', (ext, root) => {
+      const channel = stage(linux, node, python);
+      const env: NodeJS.ProcessEnv = {
+        NODE_ENV: 'test',
+        CHERRY_RUNTIME_CHANNEL: JSON.stringify(channel),
+        CHERRY_RUNTIME_ASSETS: output,
+      };
+      const entries = new Map<string, Buffer>();
+      const ios = ext === 'ipa';
+      const folder = (ios ? root : root + 'assets/') + bundleName + '/';
+      const app = join(input, 'app');
+      const bundle = stageWorkspaceBase(channel, output, app);
+      const pins = JSON.stringify({ ...channel, bundle });
+      const metadata = root + (ios ? 'Info.plist' : 'assets/workspace-runner.json');
+      const data = (value: string) =>
+        Buffer.from(ios ? JSON.stringify({ CherryWorkspaceRunner: value }) : value);
+      entries.set(metadata, data(pins));
+      for (const digest of bundle.digests)
+        entries.set(folder + digest, readFileSync(join(app, bundleName, digest)));
+      mockArchive(entries);
+      const verify = () => verifyRuntimePackage('test.' + ext, env);
+      if (!ios) {
+        const lib = 'lib/arm64-v8a/libjavet-v8-android.v.6.0.5.so';
+        expect(verify).toThrow('arm64');
+        entries.set('workspaceengine/' + lib, Buffer.from('split'));
+        expect(verify).toThrow('arm64');
+        entries.set(root + lib, Buffer.from('base'));
+        expect(verify).toThrow('arm64');
+        entries.delete('workspaceengine/' + lib);
+        entries.set('workspaceengine/manifest/AndroidManifest.xml', Buffer.from('manifest'));
+        expect(verify).toThrow('base module');
+        entries.delete('workspaceengine/manifest/AndroidManifest.xml');
+      }
+      verify();
+      entries.set(metadata, data(JSON.stringify(channel)));
+      expect(verify).toThrow('channel mismatch');
+      entries.set(metadata, data(pins));
+      entries.set(folder + 'node.apk', Buffer.from('node.apk'));
+      expect(verify).toThrow('resource count');
+      entries.delete(folder + 'node.apk');
+      const host = folder + channel.hosts[0]!;
+      entries.set(host, Buffer.from('host.JS'));
+      expect(verify).toThrow('resource mismatch');
+      entries.delete(host);
+      expect(verify).toThrow('resource count');
+    });
   });
 
   describe('native runner preparation', () => {
