@@ -6,12 +6,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useGlassLensSnapshot } from '../use-glass-lens-snapshot';
 
 const mockMakeImageFromView = jest.fn();
+const mockMakeEffect = jest.fn(() => ({}));
 
 jest.mock('@shopify/react-native-skia', () => ({
   makeImageFromView: (...args: unknown[]) => mockMakeImageFromView(...args),
   Skia: {
     RuntimeEffect: {
-      Make: () => ({}),
+      Make: () => mockMakeEffect(),
     },
   },
 }));
@@ -75,9 +76,40 @@ describe('useGlassLensSnapshot', () => {
       renderer = create(<Probe active={false} enabled onValue={onValue} targetRef={ref} />);
     });
     expect(mockMakeImageFromView).not.toHaveBeenCalled();
+    expect(mockMakeEffect).not.toHaveBeenCalled();
     expect(onValue).toHaveBeenLastCalledWith(null);
     expect(makeImageFromView).toBeDefined();
   });
+
+  test.each(['throw', 'reject'])(
+    'keeps the native surface after a snapshot failure (%s) and retries on reactivation',
+    async (failure) => {
+      const ref = createRef<ViewInstance | null>();
+      (ref as { current: object }).current = {};
+      const onValue = jest.fn();
+      const image = makeFakeImage('recovered');
+      const error = new Error('View unavailable');
+      mockMakeImageFromView
+        .mockImplementationOnce(() => {
+          if (failure === 'throw') throw error;
+          return Promise.reject(error);
+        })
+        .mockResolvedValueOnce(image);
+      const render = (active: boolean) => (
+        <Probe active={active} enabled onValue={onValue} targetRef={ref} />
+      );
+      await act(async () => {
+        renderer = create(render(true));
+      });
+      expect(onValue).toHaveBeenLastCalledWith(null);
+      act(() => renderer?.update(render(false)));
+      await act(async () => {
+        renderer?.update(render(true));
+      });
+      expect(mockMakeImageFromView).toHaveBeenCalledTimes(2);
+      expect(onValue).toHaveBeenLastCalledWith(image);
+    },
+  );
 
   test('captures lazily, disposes previous image on refresh, and disposes on unmount', async () => {
     const ref = createRef<ViewInstance | null>();
