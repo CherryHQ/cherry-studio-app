@@ -41,10 +41,10 @@ hashing, and per-file cleanup policies have no mobile consumer. Mobile uses the
 6. **The user decides which files to delete.** Removing a composer attachment removes its reference,
    not the library entry. Library deletion moves the file to trash for 30 days. The user may
    permanently delete it sooner; the app removes expired trash on startup and foreground entry.
-7. **Owners hold their own file ids; there is no association table.** A message carries them in its
-   part JSON, a painting in its `files` column. Nothing maintains a reverse index; the one reverse
-   question asked — which painting produced an image the library opens — is answered by scanning
-   painting outputs, and a file outlives every owner that pointed at it.
+7. **A completed generation records file membership separately.** A message carries file IDs in
+   its parts. A painting draft retains its submitted inputs. Once a generation succeeds,
+   `creation_file_ref` records its input and output membership. Removing a receipt leaves
+   its files in the library.
 
 ## Storage
 
@@ -131,11 +131,12 @@ folder or version references.
 
 ## Ownership
 
-An owner stores the entry ids it points at, inside its own row:
+Each owner resolves file identities from the following source.
 
 | Owner | Where the ids live |
 | --- | --- |
-| Painting | `painting.files` — `{ input: string[], output: string[] }` |
+| Painting draft or incomplete legacy node | `painting_node.files` holds pending inputs, explicit frame slots and unresolved historical placeholders |
+| Successful image or video | `creation_file_ref` links `creation.id` to `file_entry.id` by role |
 | Agent message | `agent_session_message.data.parts[].fileEntryId` |
 
 `write_file` and `edit_file` results carry the saved `fileEntryId` and `revision`. In-place saves
@@ -143,20 +144,20 @@ reuse the draft's existing file part. For each new entry, the Runtime projects i
 `purpose: 'artifact'` file part directly after its tool part. Chat keeps images in the body in
 transcript order and collects non-image files after the answer.
 Images remain visible outside the collapsed process and appear before any following explanation.
-As with every owner here, the reference outlives the bytes and degrades to the unavailable placeholder.
+Message parts outlive the bytes and degrade to an unavailable placeholder.
 
 `purpose` and `provenance` answer different questions and neither substitutes for the other.
 `purpose` is a fact about a file's role *in one message*, travels in the transcript, and is read by
 turn preparation to decide what gets replayed to the model; presentation does not read it.
 `provenance` is a fact about the *bytes*, survives every owner, and is what the library reports.
 
-There is no association table and no foreign key from an owner to `file_entry`. That is the point:
-a foreign key would have to choose between `CASCADE` (deleting a file silently rewrites the
-receipts that referenced it) and `RESTRICT` (a file the user asked to delete cannot be deleted).
-Both contradict the model — the id stays, the bytes go, and the surface renders the unavailable
-placeholder. Writers validate ids against `file_entry` at write time (`assertFileEntriesExistTx`
-for paintings), which catches the mistake that actually happens: pointing at an entry that was
-never created.
+Deleting a file permanently cascades its generation references. Trash keeps them intact for
+restore. Losing a file does not turn a completed generation into a retryable failure. A board
+node and its successful receipt share a stable ID. The node preserves editing state and a
+receipt records only completed work. A board delete removes both inside one transaction.
+Unregistered or malformed historical snapshots stay on the board without a fabricated receipt.
+New writes check active files before they commit. Frame slots and ordering require an explicit
+editing source because membership alone cannot identify those roles.
 
 ## Agent Attachment Persistence
 

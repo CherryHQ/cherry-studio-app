@@ -3,6 +3,7 @@ import type { AgentSessionMessageSchemas } from './agentSessionMessages';
 import type { AgentSessionSchemas } from './agentSessions';
 import type { AgentToolBindingSchemas } from './agentToolBindings';
 import type { AiUsageRecordSchemas } from './aiUsageRecords';
+import type { CreationSchemas } from './creations';
 import type { DesktopConnectionSchemas } from './desktopConnections';
 import type { FileSchemas } from './files';
 import type { JobSchemas } from './jobs';
@@ -25,6 +26,7 @@ export type ApiSchemas = SshProfileSchemas &
   AgentSessionMessageSchemas &
   AgentSessionSchemas &
   AiUsageRecordSchemas &
+  CreationSchemas &
   DesktopConnectionSchemas &
   FileSchemas &
   JobSchemas &

@@ -74,6 +74,10 @@ export function createDataServices({
       const service: typeof import('@/backend/services/providers/modelData') = require('@/backend/services/providers/modelData');
       return service.modelService;
     },
+    get creation() {
+      const service: typeof import('@/backend/data/services/creation') = require('@/backend/data/services/creation');
+      return service.creationService;
+    },
     get painting() {
       const service: typeof import('@/backend/data/services/painting') = require('@/backend/data/services/painting');
       return service.paintingService;

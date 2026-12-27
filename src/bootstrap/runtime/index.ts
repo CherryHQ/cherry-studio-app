@@ -573,6 +573,9 @@ export function createAppBootstrapRuntime(
       get models() {
         return services.model;
       },
+      get creations() {
+        return services.creation;
+      },
       get paintings() {
         return services.painting;
       },

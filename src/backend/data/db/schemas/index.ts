@@ -10,7 +10,7 @@ import { agentSkillTable } from './agentSkill';
 import { agentToolBindingTable } from './agentToolBinding';
 import { aiUsageRecordTable } from './aiUsageRecord';
 import { appStateTable } from './appState';
-import { creationTable } from './creation';
+import { creationTable, creationFileRefTable } from './creation';
 import { creationBoardTable } from './creationBoard';
 import { desktopConnectionTable } from './desktopConnection';
 import { fileEntryTable } from './file';
@@ -24,6 +24,7 @@ import {
   miniAppStorageTable,
   miniAppRecordTable,
 } from './miniApp';
+import { paintingNodeTable } from './paintingNode';
 import { pluginAuthorizationTable } from './pluginAuthorization';
 import { preferenceTable } from './preference';
 import { userModelTable } from './userModel';
@@ -64,8 +65,15 @@ export { jobTable } from './job';
 export type { InsertJobRow, JobRow } from './job';
 export { mcpServerTable } from './mcpServer';
 export type { InsertMcpServerRow, McpServerRow } from './mcpServer';
-export { creationTable } from './creation';
-export type { CreationRow, InsertCreationRow } from './creation';
+export { creationTable, creationFileRefTable } from './creation';
+export { paintingNodeTable } from './paintingNode';
+export type { PaintingNodeRow, InsertPaintingNodeRow } from './paintingNode';
+export type {
+  CreationRow,
+  InsertCreationRow,
+  CreationFileRefRow,
+  InsertCreationFileRefRow,
+} from './creation';
 export { creationBoardTable } from './creationBoard';
 export type { CreationBoardRow, InsertCreationBoardRow } from './creationBoard';
 export { PluginSecretReferenceSchema, pluginAuthorizationTable } from './pluginAuthorization';
@@ -145,6 +153,8 @@ export const schema = {
   mcpServerTable,
   pluginAuthorizationTable,
   creationTable,
+  creationFileRefTable,
+  paintingNodeTable,
   creationBoardTable,
   preferenceTable,
   userModelTable,

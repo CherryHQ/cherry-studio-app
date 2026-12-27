@@ -98,7 +98,7 @@ the ownership and lifecycle rules those operations follow.
 its owning backend domain, including:
 
 - the app-owned Mobile Agent Host under `src/backend/ai`;
-- painting receipt creation and durable job orchestration;
+- painting node creation and durable job orchestration;
 - provider/model pull, reconcile, health, and avatar workflows;
 - MCP runtime coordination;
 - permission policy and profile avatar workflows.
@@ -135,7 +135,7 @@ See [Storage Engine](./storage-engine.md) for the current engine constraints and
 ## Schema And Message Persistence
 
 The active schema includes app state/preferences, Agent and Agent Session data, provider/model,
-MCP, plugin authorization, desktop connection, file, painting board, painting, job, and AI usage
+MCP, plugin authorization, desktop connection, file, painting board, painting node, completed creation, job, and AI usage
 tables. Agent Session messages are linear and use stable protocol message ids. The initial
 migration creates the v0.1.0 baseline. Each later migration upgrades an existing database in
 place. See [Database Migrations](../../../migrations/README.md) for the append-only history

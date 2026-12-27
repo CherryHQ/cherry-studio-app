@@ -211,6 +211,13 @@
       "when": 1798003751408,
       "tag": "0029_agent_session_auto_model_choice",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1798359403271,
+      "tag": "0030_creation_receipts",
+      "breakpoints": true
     }
   ]
 }

@@ -1,11 +1,7 @@
-import { index, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { check, index, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
-import type {
-  CreationAnnotationSnapshot,
-  CreationKind,
-  CreationStatus,
-  PaintingFiles,
-} from '@/shared/data/types/painting';
+import type { CreationKind } from '@/shared/data/types/creation';
 
 import {
   createUpdateTimestamps,
@@ -13,51 +9,46 @@ import {
   orderKeyIndex,
   uuidPrimaryKey,
 } from './_columnHelpers';
-import { creationBoardTable } from './creationBoard';
+import { fileEntryTable } from './file';
 
-/**
- * Creation row — a durable media generation node on a creation board.
- *
- * `files` holds the entry ids the creation points at, the same way a message
- * carries its file parts: the creation owns its own file list rather than
- * deriving it from association rows. `params` and `annotations` persist the
- * submitted recipe so retries, edits after failure, and remixes stay lossless
- * even after durable job records are garbage-collected. Live running state is
- * owned by the job runtime (`status` only persists terminal outcomes).
- */
+/** Desktop-compatible receipt. An in-flight attempt is never a creation. */
 export const creationTable = sqliteTable(
   'creation',
   {
     id: uuidPrimaryKey(),
-    boardId: text('board_id')
-      .notNull()
-      .references(() => creationBoardTable.id, { onDelete: 'cascade' }),
-    kind: text('kind').$type<CreationKind>().notNull().default('image'),
-    providerId: text('provider_id').notNull(),
-    modelId: text('model_id'),
-    mode: text('mode'),
+    kind: text().$type<CreationKind>().notNull(),
+    providerId: text().notNull(),
+    modelId: text(),
     prompt: text().notNull(),
-    brief: text(),
-    params: text('params', { mode: 'json' }).$type<Record<string, unknown>>().notNull().default({}),
-    annotations: text('annotations', { mode: 'json' }).$type<CreationAnnotationSnapshot | null>(),
-    files: text({ mode: 'json' })
-      .$type<PaintingFiles>()
-      .notNull()
-      .default({ input: [], output: [] }),
-    canvasX: real('canvas_x'),
-    canvasY: real('canvas_y'),
-    canvasW: real('canvas_w'),
-    status: text('status').$type<CreationStatus | null>(),
-    groupId: text('group_id'),
     ...orderKeyColumns,
     ...createUpdateTimestamps,
   },
+  (t) => [orderKeyIndex('creation')(t)],
+);
+
+/** Membership only. Frame roles and ordering require an explicit editing source. */
+export const creationFileRefTable = sqliteTable(
+  'creation_file_ref',
+  {
+    id: uuidPrimaryKey(),
+    fileEntryId: text()
+      .notNull()
+      .references(() => fileEntryTable.id, { onDelete: 'cascade' }),
+    sourceId: text()
+      .notNull()
+      .references(() => creationTable.id, { onDelete: 'cascade' }),
+    role: text().$type<'input' | 'output'>().notNull(),
+    ...createUpdateTimestamps,
+  },
   (t) => [
-    orderKeyIndex('creation')(t),
-    index('creation_board_id_idx').on(t.boardId),
-    index('creation_board_kind_idx').on(t.boardId, t.kind),
+    index('crfr_entry_id_idx').on(t.fileEntryId),
+    index('crfr_source_id_idx').on(t.sourceId),
+    uniqueIndex('crfr_unique_idx').on(t.fileEntryId, t.sourceId, t.role),
+    check('crfr_role_check', sql`${t.role} IN ('input', 'output')`),
   ],
 );
 
 export type CreationRow = typeof creationTable.$inferSelect;
 export type InsertCreationRow = typeof creationTable.$inferInsert;
+export type CreationFileRefRow = typeof creationFileRefTable.$inferSelect;
+export type InsertCreationFileRefRow = typeof creationFileRefTable.$inferInsert;

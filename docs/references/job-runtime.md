@@ -40,7 +40,7 @@ The `job` row records orchestration state:
 - created, scheduled, started, updated, and finished timestamps.
 
 The table stays domain-neutral. Business results belong to the owning resource: a painting job
-writes output file ids to its `painting` receipt, while the job output carries the terminal workflow
+commits the `creation` receipt and its `creation_file_ref` rows, while the job output carries the terminal workflow
 result. There is no schedule table or job-to-file association table.
 
 Every writer runs inside `DbService.withWriteTx()`. `enqueueTx()` lets a caller commit a business
@@ -127,21 +127,21 @@ contract.
 - execution class `user-continued`;
 - recovery `abandon`, no retry, and a ten-minute timeout;
 - painting and parent-board scopes derived from `paintingId` and `boardId`;
-- managed input version IDs recorded by the painting receipt and resolved for current availability at execution;
+- managed input version IDs recorded by the painting node and resolved for current availability at execution;
 - image generation through `AiService`, managed output import, receipt finalization, and failed
   output cleanup; and
 - an optional `PaintingActivity` presentation while work is active.
 
 `PaintingsModule.startGeneration()` validates managed attachments, then creates or resets the painting
-receipt and enqueues the job in one write transaction. Its admission scope remains registered through
+node and enqueues the job in one write transaction. Its admission scope remains registered through
 commit/rollback. It returns `{ jobId, paintingId, boardId }`. The
 frontend polls the ledger while work is active and can adopt an existing job after remount. Explicit
-cancel reaches `JobRuntime.cancel()`; deleting the receipt drains the painting scope first, and deleting
+cancel reaches `JobRuntime.cancel()`; deleting the node drains the painting scope first, and deleting
 a board fences/drains the parent scope. Before reading inputs or calling the provider, execution
-requires an existing receipt under that board. A trashed input fails even while its blob remains on disk.
+requires an existing node under that board. A trashed input fails even while its blob remains on disk.
 
 Process death during the provider call has an ambiguous external outcome, so recovery abandons the
-row rather than charging for an automatic resubmission. The receipt remains visible as interrupted
+row rather than charging for an automatic resubmission. The node remains visible as interrupted
 and may be retried explicitly.
 
 ## Current Boundaries

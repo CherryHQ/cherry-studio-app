@@ -137,15 +137,14 @@ function outputImages(
 }
 
 /**
- * A receipt without images is generating while its job runs and stopped
- * otherwise. Until the active job list has loaded, every such receipt reads as
- * generating so a running generation never flashes a failure.
+ * A completed painting with a permanently deleted output shows the unavailable
+ * state. Only unfinished nodes need the job list to distinguish stopped work.
  */
 function nodeStatus(
   painting: Painting,
   jobs: ReturnType<typeof usePaintingJobs>,
 ): PaintingBoardNodeStatus {
-  if (painting.files.output.length > 0) return { kind: 'ready' };
+  if (painting.status === 'succeeded' || painting.files.output.length > 0) return { kind: 'ready' };
   const active = jobs.activeByPaintingId.get(painting.id);
   if (active || jobs.isLoading) return { kind: 'generating', job: active };
   const interrupted = jobs.interruptedByPaintingId.get(painting.id);

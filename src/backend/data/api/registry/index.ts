@@ -7,6 +7,7 @@ import type { AgentSessionMessageService } from '../../services/agentSessionMess
 import type { AgentToolBindingService } from '../../services/agentToolBinding';
 import type { AiUsageRecordService } from '../../services/aiUsageRecord';
 import type { ContentSearchService } from '../../services/contentSearch';
+import type { CreationService } from '../../services/creation';
 import type { DesktopConnectionService } from '../../services/desktopConnection';
 import type { EntitySearchService } from '../../services/entitySearch';
 import type { FileEntryService } from '../../services/fileEntry';
@@ -53,6 +54,7 @@ export type DataApiDependencies = {
   models: import('../../services/model').ModelService;
   notifications: NotificationRecordService;
   systemModelSupport: SystemModelSupportFilter;
+  creations: CreationService;
   paintings: PaintingService;
   pluginCatalog: PluginCatalogReader;
   pluginConnections: Pick<PluginAuthorizationService, 'listConnections'>;
@@ -202,6 +204,15 @@ export function createLazyDataApiRoutes(dependencies: DataApiDependencies): Data
             createModelHandlers,
           }: typeof import('../handlers/models') = require('../handlers/models');
           return createModelHandlers(dependencies.models, dependencies.systemModelSupport);
+        },
+      },
+      {
+        prefixes: ['creations'],
+        load: () => {
+          const {
+            createCreationHandlers,
+          }: typeof import('../handlers/creations') = require('../handlers/creations');
+          return createCreationHandlers(dependencies.creations);
         },
       },
       {

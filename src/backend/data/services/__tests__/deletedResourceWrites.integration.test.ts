@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { creationTable } from '@/backend/data/db/schemas/creation';
+import { paintingNodeTable } from '@/backend/data/db/schemas/paintingNode';
 
 import { paintingService } from '../painting';
 import { createTestDb, type TestDb } from './_testDb';
@@ -33,6 +34,7 @@ describe('writes against a deleted resource', () => {
     await paintingService.deleteMany([painting.id]);
 
     await expect(paintingService.replaceOutputs(painting.id, [])).rejects.toThrow();
+    expect(await db.database.select().from(paintingNodeTable)).toHaveLength(0);
     expect(await db.database.select().from(creationTable)).toHaveLength(0);
   });
 });
