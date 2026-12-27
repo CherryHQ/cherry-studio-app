@@ -3,6 +3,7 @@ import { useBoardReceipts, useVideoTasks } from '@/frontend/data/videos';
 
 import type { StudioAsset } from '../utils/assets';
 import { useCanvasActions } from './useCanvasActions';
+import { useMovieExport } from './useMovieExport';
 import { useStudioDialogue } from './useStudioDialogue';
 import { useStudioDocument } from './useStudioDocument';
 import { useStudioNavigation } from './useStudioNavigation';
@@ -17,11 +18,12 @@ export function useStudioSession(source?: StudioSource) {
   const { board, dispatch } = document;
   const jobs = useVideoTasks();
   const submission = useSubmission(document, jobs);
+  const movie = useMovieExport();
   const nav = useStudioNavigation({
     ...document,
     startInTalk: !!source,
     dirty: document.dirty || dialogue.hasUnsent,
-    busy: document.busy || submission.busy,
+    busy: document.busy || submission.busy || movie.busy,
   });
   const { page } = nav;
   const ids = board.nodes.flatMap((node) =>
@@ -44,6 +46,7 @@ export function useStudioSession(source?: StudioSource) {
     jobs,
     nav,
     submission,
+    movie,
     dialogue,
     receipts,
     loading,

@@ -6,12 +6,14 @@ import { Keyboard } from 'react-native';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useHideFloatingDock, useLocalEdgeBack } from '@/frontend/appShell/navigationShell/state';
 import type { BoardInput, VideoBoard } from '@/shared/data/types/videoBoard';
+import type { VideoComposition } from '@/shared/data/types/videoEditing';
 
 import type { StudioAsset } from '../utils/assets';
 import type { Proposal } from '../utils/submission';
 
 export type StudioPage =
   | { kind: 'trim'; fileId: string; replaceId?: string }
+  | { kind: 'movie'; input: VideoComposition }
   | { kind: 'playlist' }
   | { kind: 'timeline' }
   | { kind: 'scenes' }
@@ -84,6 +86,15 @@ export function useStudioNavigation({
     if (position) setViewport(position);
     setPages([home, canvas]);
   }
+  function showMovie(fileId: string) {
+    remember();
+    setPages([
+      home,
+      canvas,
+      { kind: 'timeline' },
+      { kind: 'preview', asset: { fileId, media: 'video' } },
+    ]);
+  }
   function showTimeline() {
     remember();
     setPages([home, canvas, { kind: 'timeline' }]);
@@ -134,6 +145,7 @@ export function useStudioNavigation({
     fromTalk,
     fromTimeline,
     showTimeline,
+    showMovie,
     push,
     showBoard,
     showTab,

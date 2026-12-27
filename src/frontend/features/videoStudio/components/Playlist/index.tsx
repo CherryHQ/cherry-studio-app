@@ -17,7 +17,7 @@ import { canvasSize, clipDuration, type VideoLayout } from '@/shared/data/types/
 
 import { seconds } from '../../utils/recipe';
 import { isClip } from '../../utils/storyboard';
-import { layoutFor, playableSequence, type PlayableScene } from '../../utils/timeline';
+import { deliveryPlan, type PlayableScene } from '../../utils/timeline';
 
 function Segment({
   scene,
@@ -64,19 +64,19 @@ function Segment({
   );
 }
 
-export function Playlist({ board, layout }: { board: VideoBoard; layout?: VideoLayout }) {
+export function Playlist({ board }: { board: VideoBoard }) {
   const { t, format } = useI18n();
   const { sources, isLoading, refresh } = useVideoSources(
     board.sequence.filter(isClip).map((clip) => clip.fileId),
   );
-  const scenes = playableSequence(board, sources);
+  const { scenes, layout, missing } = deliveryPlan(board, sources);
   const [playhead, setPlayhead] = useState({ id: '', pass: 0, paused: false, ended: false });
   const active = Math.max(
     0,
     scenes.findIndex((scene) => scene.clip.id === playhead.id),
   );
   if (isLoading) return <ContentState.Loading />;
-  if (!scenes.length)
+  if (!scenes.length || !layout)
     return (
       <ContentState.Error
         title={t('filePreview.unavailable')}
@@ -100,8 +100,7 @@ export function Playlist({ board, layout }: { board: VideoBoard; layout?: VideoL
         : { ...current, ended: true };
     });
   }
-  const included = new Set(scenes.map((scene) => scene.index));
-  const skipped = board.sequence.flatMap((_, i) => (included.has(i) ? [] : [format.number(i + 1)]));
+  const skipped = missing.map((index) => format.number(index));
   const selected = scenes[active];
   const title = (scene: PlayableScene) =>
     [t('videoStudio.shot'), format.number(scene.index + 1)].join(' ');
@@ -111,7 +110,7 @@ export function Playlist({ board, layout }: { board: VideoBoard; layout?: VideoL
       <Segment
         key={selected.clip.id + playhead.pass}
         scene={selected}
-        layout={layout ?? layoutFor(scenes[0].source)}
+        layout={layout}
         paused={playhead.paused}
         onEnd={advance}
       />

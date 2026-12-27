@@ -27,6 +27,7 @@ export function StudioHeader({
     preview: t('filePreview.openWith'),
     nodes: t('videoStudio.nodes'),
     trim: t('videoStudio.trim'),
+    movie: t('videoStudio.exportMovie'),
     playlist: t('videoStudio.playlist'),
     timeline: t('videoStudio.timeline'),
     scenes: t('videoStudio.fromBoard'),

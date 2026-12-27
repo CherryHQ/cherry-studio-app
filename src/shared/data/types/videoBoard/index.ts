@@ -2,7 +2,7 @@ import * as z from 'zod';
 
 import { FileEntryIdSchema, SafeNameSchema } from '../file';
 import { VideoInputSchema, VideoRequestSchema } from '../video';
-import { VideoClipSchema, type VideoClip } from '../videoEditing';
+import { VideoClipSchema, VideoLayoutSchema, type VideoClip } from '../videoEditing';
 
 export const BOARD_EXTENSION = 'cherryboard';
 export const BOARD_MEDIA_TYPE = 'application/vnd.cherrystudio.video-board+json';
@@ -62,6 +62,7 @@ export const VideoBoardSchema = z
     viewport: z.strictObject({ ...point, zoom: z.number().positive() }).optional(),
     nodes: z.array(nodeSchema),
     sequence: z.array(sequenceItem),
+    layout: VideoLayoutSchema.optional(),
   })
   .superRefine((board, ctx) => {
     const nodes = new Map(board.nodes.map((node) => [node.id, node]));

@@ -46,3 +46,16 @@ export function playableSequence(board: VideoBoard, sources: ReadonlyMap<string,
 }
 
 export type PlayableScene = ReturnType<typeof playableSequence>[number];
+
+/** A preview is allowed to skip gaps. Deliverables always cover the entire ordered selection. */
+export function deliveryPlan(board: VideoBoard, sources: ReadonlyMap<string, VideoSource>) {
+  const scenes = playableSequence(board, sources);
+  const layout = board.layout ?? (scenes.length ? layoutFor(scenes[0].source) : undefined);
+  const ready = new Set(scenes.map((item) => item.index));
+  const missing = board.sequence.flatMap((_, index) => (ready.has(index) ? [] : [index + 1]));
+  const composition =
+    layout && !missing.length && scenes.length
+      ? { ...layout, clips: scenes.map(({ clip }) => clip) }
+      : undefined;
+  return { scenes, layout, missing, composition };
+}

@@ -1,9 +1,4 @@
-import {
-  OptionPickerBottomSheet,
-  Section,
-  useAlert,
-  type OptionPickerValue,
-} from '@cherrystudio/ui/components';
+import { Section, useAlert } from '@cherrystudio/ui/components';
 import { useRef, useState } from 'react';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -27,53 +22,7 @@ import {
   seconds,
   type RecipeOptions,
 } from '../../utils/recipe';
-
-function Choice<T extends OptionPickerValue>({
-  title,
-  values,
-  value,
-  label,
-  onSelect,
-  optional,
-}: {
-  title: string;
-  values: readonly T[];
-  value: T | undefined;
-  label?: (v: T) => string;
-  onSelect: (value: T | undefined) => void;
-  optional?: boolean;
-}) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const display = (v: T | '') =>
-    v === '' ? t('painting.settings.option.default') : label ? label(v as T) : String(v);
-  if (!values.length && value === undefined) return null;
-  const options = [...(optional ? ['' as const] : []), ...values].map((v) => ({
-    value: v,
-    label: display(v),
-  }));
-  return (
-    <>
-      <Section.Item
-        label={title}
-        trailing={<Section.Value>{display(value ?? '')}</Section.Value>}
-        onPress={() => setOpen(true)}
-        showChevron
-      />
-      {open ? (
-        <OptionPickerBottomSheet<T | ''>
-          open
-          title={title}
-          size="compact"
-          options={options}
-          selectedValue={value ?? ''}
-          onClose={() => setOpen(false)}
-          onValueChange={(next) => onSelect(next === '' ? undefined : (next as T))}
-        />
-      ) : null}
-    </>
-  );
-}
+import { StudioChoice } from '../StudioChoice';
 
 export function RecipeSettings({
   recipe,
@@ -137,7 +86,7 @@ export function RecipeSettings({
           testID="video-model"
           showChevron
         />
-        <Choice
+        <StudioChoice
           title={t('painting.focus.info.mode')}
           values={caps?.modes ?? VideoModeSchema.options}
           value={recipe.mode}
@@ -146,14 +95,14 @@ export function RecipeSettings({
             if (mode) onChange(changeMode(recipe, mode));
           }}
         />
-        <Choice
+        <StudioChoice
           optional
           title={t('painting.settings.param.aspectRatio')}
           values={options?.ratios ?? []}
           value={recipe.ratio}
           onSelect={(ratio) => onChange({ ...recipe, ratio })}
         />
-        <Choice
+        <StudioChoice
           optional
           title={t('videoStudio.duration')}
           values={options?.durations ?? []}
@@ -161,14 +110,14 @@ export function RecipeSettings({
           label={(v) => seconds(format, v)}
           onSelect={(duration) => onChange({ ...recipe, duration })}
         />
-        <Choice
+        <StudioChoice
           optional
           title={t('painting.settings.param.resolution')}
           values={options?.resolutions ?? []}
           value={recipe.resolution}
           onSelect={(resolution) => onChange({ ...recipe, resolution })}
         />
-        <Choice
+        <StudioChoice
           optional
           title={t('videoStudio.sound')}
           values={options?.generateAudio ? (['on', 'off'] as const) : []}
