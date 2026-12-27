@@ -3,7 +3,6 @@ import {
   VideoBoardSchema,
   inputKind,
   type VideoRecipe,
-  type BoardInput,
   type BoardNode,
   type BoardVideo,
   type VideoBoard,
@@ -18,6 +17,7 @@ import {
   draftVideo,
   insertNode,
   nodeOutput,
+  type InputSlot,
   type Position,
   replaceNode,
   rolesFor,
@@ -99,7 +99,7 @@ export function connectNodes(
   receipts: ReadonlyMap<string, Creation>,
   sourceId: string,
   destination: string | Position,
-  role?: BoardInput['role'],
+  slot?: InputSlot,
 ): VideoBoard | undefined {
   const source = board.nodes.find((n) => n.id === sourceId);
   if (!source || source.id === destination) return;
@@ -115,12 +115,21 @@ export function connectNodes(
   );
   let recipe = draft.node.recipe;
   if (source.kind === 'text') {
-    if (!source.text.trim() || role) return;
+    if (!source.text.trim() || slot) return;
     recipe = { ...recipe, textId: source.id, prompt: source.text };
   } else {
     const asset = mediaForNode(source, receipts);
-    if (!asset || !role || !rolesFor(asset.media).includes(role)) return;
-    recipe = assignInput(recipe, { fileId: asset.fileId, role, nodeId: source.id });
+    if (!asset || !slot || !rolesFor(asset.media).includes(slot.role)) return;
+    const input = { fileId: asset.fileId, role: slot.role, nodeId: source.id };
+    if (slot.replaceFileId) {
+      const prior = recipe.inputs.find(
+        (item) => item.role === slot.role && item.fileId === slot.replaceFileId,
+      );
+      if (!prior) return;
+      recipe = { ...recipe, inputs: recipe.inputs.map((item) => (item === prior ? input : item)) };
+    } else {
+      recipe = assignInput(recipe, input);
+    }
   }
   const result = replaceNode(draft.board, { ...draft.node, recipe });
   return VideoBoardSchema.safeParse(result).success ? result : undefined;

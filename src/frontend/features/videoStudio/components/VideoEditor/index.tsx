@@ -4,15 +4,10 @@ import { useState, type ReactNode } from 'react';
 
 import { useSelectedModelItem } from '@/frontend/components/ModelPicker';
 import { useI18n } from '@/frontend/i18n';
-import type {
-  BoardInput,
-  BoardNode,
-  BoardVideo,
-  VideoRecipe,
-} from '@/shared/data/types/videoBoard';
+import type { BoardNode, BoardVideo, VideoRecipe } from '@/shared/data/types/videoBoard';
 import { getVideoCapabilities, validateVideoRequest } from '@/shared/utils/videoCapabilities';
 
-import { recipeRequest, textForDraft } from '../../utils/board';
+import { type InputSlot, recipeRequest, textForDraft } from '../../utils/board';
 import { PromptRefinement } from '../PromptRefinement';
 import { RecipeInputs } from '../RecipeInputs';
 import { RecipeSettings } from '../RecipeSettings';
@@ -28,8 +23,8 @@ export function VideoEditor({
 }: {
   node: BoardVideo;
   nodes: BoardNode[];
-  onEdit(recipe: VideoRecipe, group: symbol): void;
-  onChoose(role: BoardInput['role']): void;
+  onEdit(recipe: VideoRecipe, group?: symbol): void;
+  onChoose(slot: InputSlot): void;
   onReview(): void;
   children?: ReactNode;
 }) {
@@ -71,7 +66,7 @@ export function VideoEditor({
       {!recipe.textId && text.trim() ? (
         <PromptRefinement text={text} onApply={(prompt) => onChange({ ...recipe, prompt })} />
       ) : null}
-      <RecipeInputs recipe={recipe} caps={caps} onChange={onChange} onChoose={onChoose} />
+      <RecipeInputs recipe={recipe} caps={caps} onChange={onEdit} onChoose={onChoose} />
       <ShotList recipe={recipe} onChange={onChange} />
       {issue && !isLoading ? (
         <FormPage.Error>{t(`videoStudio.issue.${issue}`)}</FormPage.Error>

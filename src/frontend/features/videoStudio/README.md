@@ -32,6 +32,9 @@ independent library document. Discarding a draft never deletes imported library 
 - `VideoEditor` combines the common model picker, role slots and optional timed directions.
   Changing models preserves unsupported inputs for explicit review. A shot's stable local ID
   survives reordering and is removed when creating a request.
+- Reference images are ordered in the draft. Reordering leaves sound inputs in place. A
+  replacement targets the previous role and file ID, so a stale picker cannot overwrite a
+  different reference. Asset preview carries the original destination through confirmation.
 - `useAssetGallery` joins file-library pages or successful creation records to cached previews.
   A thumbnail is never proof that a source can still be sent. `useAssetImport` admits selected
   files via the existing library importer and only attaches managed identities to the board.

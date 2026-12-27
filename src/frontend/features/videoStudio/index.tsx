@@ -199,7 +199,7 @@ function Workspace({ source }: { source?: StudioSource }) {
             node={node}
             nodes={board.nodes}
             onEdit={(recipe, group) => actions.edit(replaceNode(board, { ...node, recipe }), group)}
-            onChoose={(role) => nav.push({ kind: 'assets', target: { id: node.id, role } })}
+            onChoose={(slot) => nav.push({ kind: 'assets', target: { id: node.id, ...slot } })}
           >
             <Button variant="secondary" onPress={nav.back}>
               <Button.Label>{t('common.done')}</Button.Label>

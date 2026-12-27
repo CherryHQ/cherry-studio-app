@@ -11,6 +11,7 @@ import {
   draftVideo,
   emptyBoard,
   insertNode,
+  moveReference,
   recipeRequest,
   removeNode,
   swapFrames,
@@ -115,7 +116,7 @@ test('keeps the empty end frame selectable after filling the first keyframe', ()
 test('an accepted result cannot silently become a mutable target', () => {
   const { board, clip, still } = scene();
   clip.run = { jobId: mockRandomUUID(), intentId: mockRandomUUID() };
-  const linked = connectNodes(board, new Map(), still.id, clip.id, 'lastFrame');
+  const linked = connectNodes(board, new Map(), still.id, clip.id, { role: 'lastFrame' });
   expect(linked?.nodes[1]).toBe(clip);
   expect(linked?.nodes[2]).toMatchObject({
     kind: 'video',
@@ -123,8 +124,10 @@ test('an accepted result cannot silently become a mutable target', () => {
     recipe: { mode: 'keyframe' },
   });
   expect(linked?.nodes[2]).not.toHaveProperty('run');
-  expect(connectNodes(board, new Map(), clip.id, clip.id, 'sourceVideo')).toBeUndefined();
-  expect(connectNodes(board, new Map(), still.id, clip.id, 'sourceVideo')).toBeUndefined();
+  expect(connectNodes(board, new Map(), clip.id, clip.id, { role: 'sourceVideo' })).toBeUndefined();
+  expect(
+    connectNodes(board, new Map(), still.id, clip.id, { role: 'sourceVideo' }),
+  ).toBeUndefined();
   expect(detachInput(board, clip, 0).nodes[2]).toMatchObject({ recipe: { inputs: [] } });
   expect(clip.recipe.inputs).toHaveLength(1);
 });
@@ -183,4 +186,43 @@ test('continuing a movie links an explicit source once and leaves the existing c
   expect(
     followVideo(start, new Map(), { ...video, media: 'image' }, point, 'edit'),
   ).toBeUndefined();
+});
+
+test('moves only image references and sends their new order without board metadata', () => {
+  const { clip } = scene();
+  const image = () => ({
+    fileId: mockRandomUUID(),
+    nodeId: mockRandomUUID(),
+    role: 'referenceImage' as const,
+  });
+  const [first, second, last] = [image(), image(), image()];
+  const audio = { role: 'referenceAudio' as const, fileId: mockRandomUUID() };
+  const inputs = [first, audio, second, last];
+  const recipe = { ...clip.recipe, mode: 'reference' as const, inputs };
+  const moved = moveReference(recipe, 2, 0);
+  expect(moved.inputs).toEqual([last, audio, first, second]);
+  expect(recipe.inputs).toEqual([first, audio, second, last]);
+  expect(moveReference(moved, 0, -1)).toBe(moved);
+  expect(recipeRequest(moved, [])?.inputs).toEqual(
+    [last, audio, first, second].map(({ role, fileId }) => ({ role, fileId })),
+  );
+});
+
+test('replaces a reference by file identity without duplicating or appending a stale selection', () => {
+  const { board, clip, still } = scene();
+  const role = 'referenceImage' as const;
+  const next = assetNode({ x: 0, y: 240 }, { fileId: mockRandomUUID(), media: 'image' });
+  const replacement = assetNode({ x: 0, y: 480 }, { fileId: mockRandomUUID(), media: 'image' });
+  const original = { role, fileId: still.fileId, nodeId: still.id };
+  const other = { role, fileId: next.fileId, nodeId: next.id };
+  clip.recipe = { ...clip.recipe, mode: 'reference', inputs: [other, original] };
+  const ready = insertNode(insertNode(board, next), replacement);
+  const slot = { role, replaceFileId: next.fileId };
+  expect(connectNodes(ready, new Map(), still.id, clip.id, slot)).toBeUndefined();
+  const changed = connectNodes(ready, new Map(), replacement.id, clip.id, slot)!;
+  expect(changed.nodes.find((node) => node.id === clip.id)).toMatchObject({
+    recipe: { inputs: [{ role, fileId: replacement.fileId, nodeId: replacement.id }, original] },
+  });
+  expect(connectNodes(changed, new Map(), next.id, clip.id, slot)).toBeUndefined();
+  expect(clip.recipe.inputs).toEqual([other, original]);
 });

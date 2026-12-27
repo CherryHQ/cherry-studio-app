@@ -91,6 +91,19 @@ export function useCanvasActions(
     if (!target) return importAssets([asset], page.point ?? nav.center());
     const recipient = board.nodes.find((node) => node.id === target.id);
     if (recipient?.kind !== 'video' || recipient.run) return;
+    if (asset.fileId === target.replaceFileId) {
+      nav.inspect(recipient.id, 'video');
+      return;
+    }
+    if (
+      target.role === 'referenceImage' &&
+      recipient.recipe.inputs.some(
+        (item) => item.role === target.role && item.fileId === asset.fileId,
+      )
+    ) {
+      toast.show({ label: t('chat.filePicker.alreadyAdded') });
+      return;
+    }
     const previous = board.nodes.find(
       (node) => node.kind === 'asset' && node.fileId === asset.fileId,
     );
@@ -100,7 +113,7 @@ export function useCanvasActions(
       receipts,
       source.id,
       target.id,
-      target.role,
+      target,
     );
     if (next) {
       edit(next);
@@ -144,7 +157,7 @@ export function useCanvasActions(
     nav.push({ kind: 'connect', from, to });
   }
   function connect(from: string, to: string | MediaPoint, role?: BoardInput['role']) {
-    const next = connectNodes(board, receipts, from, to, role);
+    const next = connectNodes(board, receipts, from, to, role && { role });
     if (next) place(next);
     else invalid();
   }

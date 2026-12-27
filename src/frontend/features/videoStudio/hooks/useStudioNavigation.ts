@@ -5,10 +5,11 @@ import { Keyboard } from 'react-native';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useHideFloatingDock, useLocalEdgeBack } from '@/frontend/appShell/navigationShell/state';
-import type { BoardInput, VideoBoard } from '@/shared/data/types/videoBoard';
+import type { VideoBoard } from '@/shared/data/types/videoBoard';
 import type { VideoComposition } from '@/shared/data/types/videoEditing';
 
 import type { StudioAsset } from '../utils/assets';
+import type { InputSlot } from '../utils/board';
 import type { Proposal } from '../utils/submission';
 
 export type StudioPage =
@@ -36,14 +37,14 @@ export type StudioPage =
       kind: 'assets';
       reference?: boolean;
       point?: MediaPoint;
-      target?: { id: string; role: BoardInput['role'] };
+      target?: { id: string } & InputSlot;
     }
   | {
       kind: 'preview';
       asset: StudioAsset;
       reference?: boolean;
       point?: MediaPoint;
-      target?: { id: string; role: BoardInput['role'] };
+      target?: { id: string } & InputSlot;
     }
   | { kind: 'text'; id: string }
   | { kind: 'video'; id: string }

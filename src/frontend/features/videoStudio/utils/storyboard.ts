@@ -7,6 +7,7 @@ import type {
   BoardVideo,
   VideoBoard,
 } from '@/shared/data/types/videoBoard';
+import { reorderLocally } from '@/shared/utils/reorder';
 
 import { draftVideo, insertNode, textForDraft, type Position } from './board';
 
@@ -53,9 +54,7 @@ export function separateShots(board: VideoBoard, node: BoardVideo) {
 
 export function moveScene(board: VideoBoard, from: number, to: number): VideoBoard {
   if (from === to || !board.sequence[from] || !board.sequence[to]) return board;
-  const sequence = board.sequence.slice();
-  sequence.splice(to, 0, ...sequence.splice(from, 1));
-  return { ...board, sequence };
+  return { ...board, sequence: reorderLocally(board.sequence, from, to) };
 }
 
 export function fullClip(source: VideoSource, previous?: BoardSequenceItem): BoardClip {

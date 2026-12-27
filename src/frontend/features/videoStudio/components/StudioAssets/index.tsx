@@ -31,50 +31,50 @@ export function StudioAssets({
     reference,
   } = session;
 
+  const selecting = !!(page.target || page.reference);
+  const choose = page.reference ? reference : actions.choose;
+  const label = page.reference
+    ? t('videoStudio.reference')
+    : page.target
+      ? [
+          page.target.replaceFileId && t('videoStudio.replace'),
+          t(`videoStudio.role.${page.target.role}`),
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : t('videoStudio.place');
   switch (page.kind) {
     case 'assets':
       return (
         <AssetBrowser
           filter={page.target ? inputKind(page.target.role) : undefined}
-          onChoose={page.reference ? reference : actions.choose}
-          chooseLabel={
-            page.reference
-              ? t('videoStudio.reference')
-              : page.target
-                ? t(`videoStudio.role.${page.target.role}`)
-                : t('videoStudio.place')
-          }
+          onChoose={choose}
+          chooseLabel={label}
           onPreview={(asset) => nav.push({ ...page, kind: 'preview', asset })}
         />
       );
     case 'preview': {
-      const existing = board.nodes.find(
-        (n) => mediaForNode(n, receipts)?.fileId === page.asset.fileId,
-      );
+      const existing =
+        !selecting &&
+        board.nodes.find((n) => mediaForNode(n, receipts)?.fileId === page.asset.fileId);
       return (
         <AssetDetail
           asset={page.asset}
-          onFrame={page.target ? undefined : (asset) => nav.push({ kind: 'preview', asset })}
+          onFrame={page.target ? undefined : (asset) => nav.push({ ...page, asset })}
           onRemix={
-            page.target || page.reference
-              ? undefined
-              : (receipt) => actions.remix(receipt, jobs.tasks.get(receipt.id))
+            selecting ? undefined : (receipt) => actions.remix(receipt, jobs.tasks.get(receipt.id))
           }
         >
-          {!page.target ? <ResultActions session={session} asset={page.asset} /> : null}
+          {!selecting ? <ResultActions session={session} asset={page.asset} /> : null}
           <Button
             onPress={() => {
-              if (existing && !page.target) {
+              if (existing) {
                 select(existing.id);
                 nav.focus(existing);
-              } else actions.choose(page.asset);
+              } else choose(page.asset);
             }}
           >
-            <Button.Label>
-              {page.target
-                ? t(`videoStudio.role.${page.target.role}`)
-                : t(existing ? 'videoStudio.locate' : 'videoStudio.place')}
-            </Button.Label>
+            <Button.Label>{existing ? t('videoStudio.locate') : label}</Button.Label>
           </Button>
         </AssetDetail>
       );

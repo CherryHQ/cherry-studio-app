@@ -49,6 +49,10 @@ for the boundaries between the canvas, jobs, history and local editing.
 - Save a named board, return home and reopen it. Check the prompt, node positions, model selection
   and connections. Leaving with unsaved edits requires a decision. When a previous file cannot be
   replaced, the edited document should remain available to save as a copy.
+- In reference mode, move the third image up, replace the middle image and undo once. Verify
+  that the move survives, the audio stays attached and a duplicate replacement is rejected.
+  When picking from dialogue, opening a preview first must still attach the selected reference
+  to the idea. It must not create an unrelated canvas node.
 - Decline a prompt suggestion and keep the original draft. After a reviewed batch partially
   queues, only admitted shots become immutable takes. Opening the board again cannot submit them.
 - Distinguish a known remote task in `testID:video-tasks` from a submission whose acceptance is
