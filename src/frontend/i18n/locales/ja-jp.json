@@ -3827,6 +3827,7 @@
   "videoStudio.fit": "すべてのノードを表示",
   "videoStudio.history": "生成履歴",
   "videoStudio.idea": "アイデアを入力するか、参考素材を追加",
+  "videoStudio.imageHint": "参考画像を編集し、確認後に送信します。画像と動画の料金は別々です。",
   "videoStudio.importError": "一部の素材を読み込めません。形式と空き容量を確認してください。",
   "videoStudio.input": "入力",
   "videoStudio.inspiration": "ショットのヒント",

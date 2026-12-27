@@ -19,6 +19,7 @@ export function NodeConnections({
   onChoose,
   onDetach,
   onEdit,
+  onPaint,
 }: {
   page: LinkPage;
   board: VideoBoard;
@@ -27,6 +28,7 @@ export function NodeConnections({
   onChoose(from: string, to: string | Position): void;
   onDetach(index: 'text' | number): void;
   onEdit(node: BoardNode): void;
+  onPaint(point: Position, prompt?: string, sourceId?: string): void;
 }) {
   const { t } = useI18n();
   const origin = page.kind === 'connect' ? page.from : page.id;
@@ -111,6 +113,19 @@ export function NodeConnections({
             onPress={() => onChoose(node.id, page.point ?? { x: node.x + 300, y: node.y })}
             showChevron
           />
+          {node.kind === 'text' || media?.media === 'image' ? (
+            <Section.Item
+              label={t('painting.input.generate')}
+              onPress={() =>
+                onPaint(
+                  page.point ?? { x: node.x + 300, y: node.y },
+                  node.kind === 'text' ? node.text : undefined,
+                  media?.fileId,
+                )
+              }
+              showChevron
+            />
+          ) : null}
           {others
             .filter((n) => n.kind === 'video')
             .map((n) => (

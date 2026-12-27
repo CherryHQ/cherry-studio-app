@@ -1,10 +1,7 @@
-import { Button } from '@cherrystudio/ui/components';
-
-import { useI18n } from '@/frontend/i18n';
-
 import type { StudioSession } from '../../hooks/useStudioSession';
 import type { StudioAsset } from '../../utils/assets';
 import { recipeFromTask, restoreTask } from '../../utils/submission';
+import { ResultActions } from '../ResultActions';
 import { TakeDetails } from '../TakeDetails';
 import { VersionList } from '../VersionList';
 
@@ -23,12 +20,12 @@ export function StudioTake({
     | 'nav'
     | 'actions'
     | 'select'
+    | 'sourceChat'
     | 'reference'
   >;
   intentId: string;
   fromList?: boolean;
 }) {
-  const { t } = useI18n();
   const {
     jobs,
     document: { board },
@@ -38,14 +35,9 @@ export function StudioTake({
     nav,
     actions,
     select,
-    reference,
   } = session;
-  function referenceButton(asset: StudioAsset) {
-    return (
-      <Button variant="secondary" onPress={() => reference(asset)}>
-        <Button.Label>{t('videoStudio.reference')}</Button.Label>
-      </Button>
-    );
+  function resultActions(asset: StudioAsset) {
+    return <ResultActions session={session} asset={asset} />;
   }
 
   const task = jobs.tasks.get(intentId);
@@ -82,7 +74,7 @@ export function StudioTake({
       onPreview={(asset) => nav.push({ kind: 'preview', asset })}
       siblings={node ? <VersionList board={board} node={node} onOpen={actions.open} /> : null}
     >
-      {referenceButton}
+      {resultActions}
     </TakeDetails>
   );
 }

@@ -18,6 +18,7 @@ export type StudioPage =
   | { kind: 'home' }
   | { kind: 'canvas' }
   | { kind: 'nodes' }
+  | { kind: 'image'; point: MediaPoint; prompt?: string; sourceId?: string }
   | { kind: 'add'; point: MediaPoint }
   | {
       kind: 'assets';
@@ -44,12 +45,16 @@ export function useStudioNavigation({
   dirty,
   busy,
   protect,
+  startInTalk,
 }: {
   dirty: boolean;
   busy: boolean;
+  startInTalk: boolean;
   protect: (leave: () => void) => void;
 }) {
-  const [pages, setPages] = useState<StudioPage[]>([home]);
+  const [pages, setPages] = useState<StudioPage[]>(() =>
+    startInTalk ? [home, { kind: 'talk' }] : [home],
+  );
   const page = pages[pages.length - 1];
   const fromTalk = pages[1]?.kind === 'talk';
   const camera = useRef<FreeformBoardHandle>(null);
@@ -93,14 +98,23 @@ export function useStudioNavigation({
   useFocusedBackPress(back, local);
   useLocalEdgeBack(back, local);
   const [leaving, setLeaving] = useState(false);
-  usePreventRemove(!leaving && (local || dirty || busy), ({ repeat }) => {
+  const allowLeave = usePreventRemove(!leaving && (local || dirty || busy), ({ repeat }) => {
     if (local) return back();
     protect(() => {
       setLeaving(true);
       repeat();
     });
   });
+  function leave(next: () => void) {
+    if (busy) return;
+    protect(() => {
+      setLeaving(true);
+      allowLeave();
+      next();
+    });
+  }
   return {
+    leave,
     page,
     fromTalk,
     push,

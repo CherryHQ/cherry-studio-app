@@ -1,7 +1,7 @@
 import { createChatSelectionHandoff, type ChatTarget } from '@/frontend/appShell/navigation/chat';
-import { createReadyAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
 import type { ResolvedFile } from '@/shared/contracts/file';
 
+import { createReadyAttachmentDraft } from '../utils/composerAttachments';
 import { useReturnToChat } from './useReturnToChat';
 import { useSelectionSourceChat } from './useSelectionSourceChat';
 
@@ -22,7 +22,7 @@ export function useAddFileToChat(
     isResolving,
     returnsToSourceChat,
     add: () => {
-      if (!file || !sourceChat) return;
+      if (!file || !sourceChat || isResolving || !returnsToSourceChat) return;
       const attachment = createReadyAttachmentDraft(file, `file-entry:${file.entry.id}`);
       returnToChat({ ...sourceChat, selectionHandoff: createChatSelectionHandoff({ attachment }) });
     },

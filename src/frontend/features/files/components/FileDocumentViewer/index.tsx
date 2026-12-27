@@ -9,6 +9,11 @@ import {
   type ChatTarget,
 } from '@/frontend/appShell/navigation/chat';
 import { AgentMenu } from '@/frontend/components/AgentMenu';
+import {
+  acceptsSelection,
+  useReturnToChat,
+  useAddFileToChat,
+} from '@/frontend/components/Composer/fileHandoff';
 import { createReadyAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
 import { canPreviewDocument, useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 import { useI18n } from '@/frontend/i18n';
@@ -19,10 +24,7 @@ import {
 } from '@/shared/utils/documentFileTypes';
 
 import type { FileViewerSource } from '../../fileViewerSource';
-import { useAddFileToChat } from '../../hooks/useAddFileToChat';
 import { useDocumentPreviewPage } from '../../hooks/useDocumentPreviewPage';
-import { useReturnToChat } from '../../hooks/useReturnToChat';
-import { acceptsSelection } from '../../hooks/useSelectionSourceChat';
 import { officeSelectionReference } from '../../utils/officeSelection';
 import { FileDocumentPreview } from '../FileDocumentPreview';
 import { FileViewerHeader } from '../FileViewerHeader';

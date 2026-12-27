@@ -25,14 +25,14 @@ jest.mock('@/frontend/components/FileEntryPreview', () => ({
   canPreviewDocument: () => true,
   useOpenFileEntry: () => ({}),
 }));
-jest.mock('../../hooks/useAddFileToChat', () => ({
+jest.mock('@/frontend/components/Composer/fileHandoff', () => ({
+  useReturnToChat: () => mockReturnToChat,
+  acceptsSelection: () => true,
   useAddFileToChat: () => ({ returnsToSourceChat: false }),
 }));
 jest.mock('../../hooks/useDocumentPreviewPage', () => ({
   useDocumentPreviewPage: () => ({ data: {} }),
 }));
-jest.mock('../../hooks/useReturnToChat', () => ({ useReturnToChat: () => mockReturnToChat }));
-jest.mock('../../hooks/useSelectionSourceChat', () => ({ acceptsSelection: () => true }));
 jest.mock('../FileDocumentPreview', () => ({
   FileDocumentPreview: (props: object) =>
     jest.requireActual('react').createElement('Preview', props),

@@ -3827,6 +3827,7 @@
   "videoStudio.fit": "顯示所有節點",
   "videoStudio.history": "生成記錄",
   "videoStudio.idea": "描述你的想法，或加入參考素材",
+  "videoStudio.imageHint": "先編輯參考圖，確認後再提交。圖片和影片由各自的服務商分別計費。",
   "videoStudio.importError": "部分素材未匯入，請檢查檔案類型與可用空間。",
   "videoStudio.input": "輸入",
   "videoStudio.inspiration": "鏡頭靈感",

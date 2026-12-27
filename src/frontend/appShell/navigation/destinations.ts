@@ -63,8 +63,18 @@ export const destinations = {
       },
     } as const;
   },
-  videoStudio() {
-    return { pathname: '/video-studio' } as const;
+  videoStudio(source?: { fileEntryId: string; sourceChat?: ChatTarget }) {
+    return {
+      pathname: '/video-studio',
+      params: source
+        ? {
+            fileEntryId: source.fileEntryId,
+            ...(source.sourceChat && {
+              sourceChat: JSON.stringify(chatRouteParams(source.sourceChat)),
+            }),
+          }
+        : undefined,
+    } as const;
   },
   painting(params?: { paintingId: string; fileEntryId?: string } | { boardId: string }) {
     return { pathname: '/paintings', params } as const;

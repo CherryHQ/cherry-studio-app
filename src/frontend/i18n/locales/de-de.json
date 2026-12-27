@@ -3864,6 +3864,7 @@
   "videoStudio.fit": "Alle Knoten zeigen",
   "videoStudio.history": "Generierungsverlauf",
   "videoStudio.idea": "Idee beschreiben oder Referenz hinzufügen",
+  "videoStudio.imageHint": "Referenzbild bearbeiten und vor dem Senden prüfen. Bild und Video werden getrennt abgerechnet.",
   "videoStudio.importError": "Einige Medien fehlen. Prüfe Dateitypen und freien Speicher.",
   "videoStudio.input": "Eingaben",
   "videoStudio.inspiration": "Ideen für Aufnahmen",
