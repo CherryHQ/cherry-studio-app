@@ -40,6 +40,7 @@ export function StudioCanvas({
           onOpen={actions.open}
           onAdd={(point) => nav.push({ kind: 'add', point })}
           onPort={(id, port, point) => nav.push({ kind: 'port', id, port, point })}
+          onTimeline={nav.showTimeline}
           onList={() => nav.push({ kind: 'nodes' })}
           undo={document.canUndo ? () => dispatch({ type: 'undo' }) : undefined}
           redo={document.canRedo ? () => dispatch({ type: 'redo' }) : undefined}

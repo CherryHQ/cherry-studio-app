@@ -26,6 +26,15 @@ export function ResultActions({
       <Button variant="secondary" onPress={() => reference(asset)}>
         <Button.Label>{t('videoStudio.reference')}</Button.Label>
       </Button>
+      {asset.media === 'video' ? (
+        <Button
+          variant="secondary"
+          onPress={() => nav.push({ kind: 'clip', fileId: asset.fileId })}
+          testID="video-use-clip"
+        >
+          <Button.Label>{t('videoStudio.timeline')}</Button.Label>
+        </Button>
+      ) : null}
       {chat.returnsToSourceChat ? (
         <Button
           variant="secondary"

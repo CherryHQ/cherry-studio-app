@@ -89,7 +89,8 @@ export function removeNode(board: VideoBoard, id: string): VideoBoard {
       const prompt = detached && !node.run ? textForDraft(recipe, board.nodes) : recipe.prompt;
       return { ...node, recipe: { ...recipe, inputs, textId, prompt } };
     });
-  return { ...board, nodes, focus: board.focus === id ? null : board.focus };
+  const sequence = board.sequence.filter((item) => !('nodeId' in item) || item.nodeId !== id);
+  return { ...board, nodes, sequence, focus: board.focus === id ? null : board.focus };
 }
 
 export function boardEdges(nodes: readonly BoardNode[]) {

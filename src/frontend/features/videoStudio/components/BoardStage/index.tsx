@@ -39,6 +39,7 @@ type Props = Pick<
   onCopy(node: BoardNode): void;
   onRemove(node: BoardNode): void;
   onList(): void;
+  onTimeline(): void;
   status(node: BoardNode): Pick<FreeformBoardNode, 'state' | 'detail'>;
 };
 
@@ -53,6 +54,7 @@ export function BoardStage({
   onCopy,
   onRemove,
   onList,
+  onTimeline,
   status,
   ...handlers
 }: Props) {
@@ -223,6 +225,9 @@ export function BoardStage({
               accessibilityLabel={t('videoStudio.nodes')}
               onPress={onList}
             />
+            <Button size="sm" variant="secondary" onPress={onTimeline} testID="video-timeline-open">
+              <Button.Label>{t('videoStudio.timeline')}</Button.Label>
+            </Button>
             <Button
               shape="pill"
               icon={<PlusIcon />}

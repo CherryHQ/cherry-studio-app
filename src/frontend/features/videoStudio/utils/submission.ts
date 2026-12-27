@@ -21,7 +21,10 @@ export type Accepted = Candidate & { jobId: string };
 export function proposal(node: BoardVideo, board: VideoBoard): Proposal | undefined {
   if (node.run) return;
   const parsed = VideoRequestSchema.safeParse(recipeRequest(node.recipe, board.nodes));
-  if (parsed.success) return { nodeId: node.id, request: parsed.data };
+  if (!parsed.success) return;
+  const request = parsed.data;
+  if (request.mode === 'multishot' ? request.shots.length < 2 : !request.prompt) return;
+  return { nodeId: node.id, request };
 }
 export function candidate({ nodeId, request }: Proposal): Candidate {
   return { nodeId, request, intentId: uuid() };

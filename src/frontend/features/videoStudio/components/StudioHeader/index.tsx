@@ -26,6 +26,10 @@ export function StudioHeader({
     assets: t('videoStudio.assets'),
     preview: t('filePreview.openWith'),
     nodes: t('videoStudio.nodes'),
+    timeline: t('videoStudio.timeline'),
+    scenes: t('videoStudio.fromBoard'),
+    pickClip: t('videoStudio.assets'),
+    clip: t('videoStudio.clip'),
     talk: t('navigation.chat'),
     tasks: t('videoStudio.tasks'),
     take: t('videoStudio.task'),
@@ -53,8 +57,8 @@ export function StudioHeader({
       testID: 'video-tasks-open',
       onPress: () => nav.push({ kind: 'tasks' }),
     });
-  if (page.kind === 'canvas' || page.kind === 'home') {
-    if (page.kind === 'canvas' || dirty)
+  if (page.kind === 'canvas' || page.kind === 'home' || page.kind === 'timeline') {
+    if (page.kind !== 'home' || dirty)
       right.push({
         key: 'save',
         type: 'label',
@@ -76,6 +80,7 @@ export function StudioHeader({
             label: t('videoStudio.nodes'),
             onPress: () => nav.push({ kind: 'nodes' }),
           },
+          { id: 'timeline', label: t('videoStudio.timeline'), onPress: nav.showTimeline },
           { id: 'rename', label: t('common.rename'), onPress: rename },
           {
             id: 'copy',

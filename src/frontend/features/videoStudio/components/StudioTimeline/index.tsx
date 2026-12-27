@@ -1,0 +1,91 @@
+import { ContentState } from '@cherrystudio/ui/components';
+
+import { useI18n } from '@/frontend/i18n';
+
+import type { StudioPage } from '../../hooks/useStudioNavigation';
+import type { StudioSession } from '../../hooks/useStudioSession';
+import type { StudioAsset } from '../../utils/assets';
+import { acceptClip, addScene, newScene } from '../../utils/storyboard';
+import { AssetBrowser } from '../AssetBrowser';
+import { ClipChoice } from '../ClipChoice';
+import { ScenePicker } from '../ScenePicker';
+import { Storyboard } from '../Storyboard';
+
+export function StudioTimeline({
+  session,
+  page,
+}: {
+  session: Pick<StudioSession, 'nav' | 'document' | 'receipts' | 'actions' | 'jobs'>;
+  page: Extract<StudioPage, { kind: 'timeline' | 'scenes' | 'pickClip' | 'clip' }>;
+}) {
+  const { t } = useI18n();
+  const { document, nav, receipts, actions, jobs } = session;
+  const { board, dispatch } = document;
+  const choose = (fileId: string, replaceId?: string) =>
+    nav.push({ kind: 'clip', fileId, replaceId });
+
+  switch (page.kind) {
+    case 'scenes':
+      return (
+        <ScenePicker
+          board={board}
+          receipts={receipts}
+          onClip={choose}
+          onPlan={(node) => {
+            actions.edit(addScene(board, node));
+            nav.showTimeline();
+          }}
+        />
+      );
+    case 'pickClip': {
+      const open = (asset: StudioAsset) => choose(asset.fileId, page.replaceId);
+      return (
+        <AssetBrowser
+          filter="video"
+          onChoose={open}
+          onPreview={open}
+          chooseLabel={t('videoStudio.useClip')}
+        />
+      );
+    }
+    case 'clip': {
+      const previous = board.sequence.find((item) => item.id === page.replaceId);
+      if (page.replaceId && !previous)
+        return <ContentState.Error title={t('videoStudio.linkError')} />;
+      return (
+        <ClipChoice
+          fileId={page.fileId}
+          previous={previous}
+          onUse={(clip) => {
+            actions.edit(acceptClip(board, clip, previous));
+            nav.showTimeline();
+          }}
+        />
+      );
+    }
+    case 'timeline':
+      return (
+        <Storyboard
+          board={board}
+          tasks={jobs.tasks}
+          receipts={receipts}
+          onEdit={actions.edit}
+          onChoose={(replaceId) => nav.push({ kind: 'pickClip', replaceId })}
+          onBoard={() => nav.push({ kind: 'scenes' })}
+          onNew={() => {
+            const next = newScene(board, nav.center());
+            actions.edit(next);
+            if (next.focus) nav.push({ kind: 'video', id: next.focus });
+          }}
+          onOpen={(node) => nav.push({ kind: 'video', id: node.id })}
+          onClip={(clip) =>
+            nav.push({ kind: 'preview', asset: { fileId: clip.fileId, media: 'video' } })
+          }
+          onAdopt={choose}
+          onReview={(proposals) => nav.push({ kind: 'review', proposals })}
+          undo={document.canUndo ? () => dispatch({ type: 'undo' }) : undefined}
+          redo={document.canRedo ? () => dispatch({ type: 'redo' }) : undefined}
+        />
+      );
+  }
+}

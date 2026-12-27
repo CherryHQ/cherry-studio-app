@@ -15,6 +15,7 @@ import { StudioCanvas } from './components/StudioCanvas';
 import { StudioHeader } from './components/StudioHeader';
 import { StudioHome } from './components/StudioHome';
 import { StudioTake } from './components/StudioTake';
+import { StudioTimeline } from './components/StudioTimeline';
 import { TaskList } from './components/TaskList';
 import { TextNodeEditor } from './components/TextNodeEditor';
 import { VersionList } from './components/VersionList';
@@ -22,6 +23,7 @@ import { VideoEditor } from './components/VideoEditor';
 import { useStudioSession, type StudioSource } from './hooks/useStudioSession';
 import { replaceNode } from './utils/board';
 import { placeIdea } from './utils/idea';
+import { addScene, separateShots } from './utils/storyboard';
 import { proposal } from './utils/submission';
 
 export function VideoStudioScreen() {
@@ -66,6 +68,11 @@ function Workspace({ source }: { source?: StudioSource }) {
 
   function content() {
     switch (page.kind) {
+      case 'timeline':
+      case 'scenes':
+      case 'clip':
+      case 'pickClip':
+        return <StudioTimeline session={session} page={page} />;
       case 'review':
         return (
           <ReviewSubmission
@@ -74,7 +81,8 @@ function Workspace({ source }: { source?: StudioSource }) {
             onConfirm={async (orders) => {
               const next = await submission.submit(orders);
               if (!next) return false;
-              if (nav.fromTalk) nav.showTab({ kind: 'talk' });
+              if (nav.fromTimeline) nav.showTimeline();
+              else if (nav.fromTalk) nav.showTab({ kind: 'talk' });
               else nav.showBoard();
               return true;
             }}
@@ -169,6 +177,28 @@ function Workspace({ source }: { source?: StudioSource }) {
             <Button variant="secondary" onPress={nav.back}>
               <Button.Label>{t('common.done')}</Button.Label>
             </Button>
+            <Button
+              variant="secondary"
+              onPress={() => {
+                actions.edit(addScene(board, node));
+                nav.showTimeline();
+              }}
+            >
+              <Button.Label>{t('videoStudio.timeline')}</Button.Label>
+            </Button>
+            {node.recipe.mode === 'multishot' &&
+            node.recipe.shots.length > 1 &&
+            !node.recipe.inputs.length ? (
+              <Button
+                variant="ghost"
+                onPress={() => {
+                  actions.edit(separateShots(board, node));
+                  nav.showTimeline();
+                }}
+              >
+                <Button.Label>{t('videoStudio.separateShots')}</Button.Label>
+              </Button>
+            ) : null}
             <VersionList board={board} node={node} onOpen={actions.open} />
           </VideoEditor>
         );
@@ -180,7 +210,7 @@ function Workspace({ source }: { source?: StudioSource }) {
       flex
       gutter="none"
       surface="background"
-      safeArea={page.kind === 'assets' ? 'sides' : 'sidesAndBottom'}
+      safeArea={page.kind === 'assets' || page.kind === 'pickClip' ? 'sides' : 'sidesAndBottom'}
     >
       <StudioHeader
         running={[...jobs.tasks.values()].filter((item) => item.active).length}
