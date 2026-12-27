@@ -1000,6 +1000,18 @@ describe('ordinary PR contract checks', () => {
     ]);
   });
 
+  it('keeps the search loading contract on data, layout and list changes', () => {
+    const suite = 'src/frontend/features/search/__tests__/AppSearchPanel.test.tsx';
+    for (const file of [
+      'packages/ui/src/components/search-panel/index.tsx',
+      'src/frontend/features/search/AppSearchPanel/index.tsx',
+      'src/frontend/appShell/search/useAppSearchResults.ts',
+      suite,
+    ]) {
+      expect(plan(file).tests.app.explicitTests).toContain(suite);
+    }
+  });
+
   it.each([
     'modules/system-integration/android/src/main/AndroidManifest.xml',
     'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundTaskActions.kt',
