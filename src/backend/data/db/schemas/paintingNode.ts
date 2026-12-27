@@ -18,8 +18,8 @@ import { creationBoardTable } from './creationBoard';
 /**
  * The editing state of the shipped mobile painting board. Keeps the submitted
  * recipe, interrupted attempts and legacy placeholders even when there is no
- * successful creation. Normalized results retain only explicit slot bindings
- * here. Membership of their files belongs to creation_file_ref.
+ * successful creation. Normalized results can retain display order and slot
+ * bindings here. Membership of their files belongs to creation_file_ref.
  */
 export const paintingNodeTable = sqliteTable(
   'painting_node',

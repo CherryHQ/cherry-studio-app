@@ -54,7 +54,7 @@ describe('bundled SQLite migrations', () => {
       ).toEqual([
         {
           id: 'done',
-          files: '{"input":[],"output":[],"slots":{"firstFrame":"in"}}',
+          files: '{"input":["in","in"],"output":["out"],"slots":{"firstFrame":"in"}}',
           updated_at: 2,
         },
         { id: 'active', files: '{"input":["in"],"output":[]}', updated_at: 3 },

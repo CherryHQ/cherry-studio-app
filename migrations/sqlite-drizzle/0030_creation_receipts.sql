@@ -74,7 +74,8 @@ SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(h
        m.file_id, m.id, m.role, c.created_at, c.updated_at
 FROM members AS m JOIN creation AS c ON c.id = m.id;
 --> statement-breakpoint
+-- The legacy arrays retain presentation order for the painting UI only.
+-- A receipt's live membership is always read from creation_file_ref.
 UPDATE painting_node
-SET files = json_set(files, '$.input', json_array(), '$.output', json_array()),
-    status = 'succeeded'
-WHERE id IN (SELECT id FROM creation);
+SET status = 'succeeded'
+WHERE status IS NULL AND id IN (SELECT id FROM creation);

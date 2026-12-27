@@ -53,6 +53,32 @@ it('settles a repeated callback once, rejects an unrelated result, and reads fil
   });
 });
 
+it('uses board order for surviving file members and does not restore a removed reference', async () => {
+  const draft = await paintingService.create({
+    providerId: 'island',
+    modelId: 'image',
+    prompt: 'Two images',
+    inputFileIds: ['out', 'first'],
+  });
+  await paintingService.replaceOutputs(draft.id, ['out', 'alternate']);
+  await expect(paintingService.getById(draft.id)).resolves.toMatchObject({
+    files: { input: ['out', 'first'], output: ['out', 'alternate'] },
+  });
+  db.sqlite
+    .prepare('UPDATE painting_node SET files = ? WHERE id = ?')
+    .run(
+      JSON.stringify({ input: ['first', 'out'], output: ['alternate', 'first', 'out', 'out'] }),
+      draft.id,
+    );
+  await expect(paintingService.getById(draft.id)).resolves.toMatchObject({
+    files: { input: ['first', 'out'], output: ['alternate', 'out'] },
+  });
+  db.sqlite.exec("DELETE FROM file_entry WHERE id='out'");
+  await expect(paintingService.getById(draft.id)).resolves.toMatchObject({
+    files: { input: ['first'], output: ['alternate'] },
+  });
+});
+
 it('publishes neither half of a failed write', async () => {
   db.failWriteTxCommit(new Error('disk full'));
   await expect(creationService.create(video)).rejects.toThrow('disk full');
@@ -87,6 +113,9 @@ it('keeps a board draft out of history, publishes on success, then removes only 
   });
   await expect(creationService.getById(draft.id)).resolves.toBeNull();
   await paintingService.replaceOutputs(draft.id, ['out']);
+  await expect(paintingService.replaceOutputs(draft.id, ['out'])).resolves.toMatchObject({
+    files: { input: ['first'], output: ['out'] },
+  });
   const { items } = await creationService.listByCursor({ kind: 'image' });
   expect(items).toMatchObject([{ id: draft.id, files: { input: ['first'], output: ['out'] } }]);
   await expect(paintingService.getById(draft.id)).resolves.toMatchObject({

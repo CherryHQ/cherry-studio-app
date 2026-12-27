@@ -47,14 +47,19 @@ const boardSelection = sqliteSelection(getTableColumns(creationBoardTable));
 // Failed drafts and unresolvable pre-migration nodes keep their original
 // snapshot. For a completed node, only the receipt determines membership.
 const hasReceipt = sql`EXISTS (SELECT 1 FROM ${creationTable} WHERE ${creationTable.id} = ${paintingNodeTable.id})`;
+// Keep the correlated predicates nested. Single-table selections strip qualifiers from direct columns.
+const inputRefs = sql`${refs.sourceId} = ${paintingNodeTable.id} AND ${refs.role} = 'input'`;
 const outputRefs = sql`${refs.sourceId} = ${paintingNodeTable.id} AND ${refs.role} = 'output'`;
+const currentPaintingFiles = sql<string>`CASE WHEN ${hasReceipt} THEN json_set(${paintingNodeTable.files},
+    '$.inputOrder', json_extract(${paintingNodeTable.files}, '$.input'),
+    '$.outputOrder', json_extract(${paintingNodeTable.files}, '$.output'),
+    '$.input', json((SELECT json_group_array(${refs.fileEntryId}) FROM ${refs}
+        WHERE ${inputRefs})),
+    '$.output', json((SELECT json_group_array(${refs.fileEntryId}) FROM ${refs} WHERE ${outputRefs})))
+    ELSE ${paintingNodeTable.files} END`;
 const creationSelection = sqliteSelection({
   ...getTableColumns(paintingNodeTable),
-  files: sql`CASE WHEN ${hasReceipt} THEN json_set(${paintingNodeTable.files},
-    '$.input', json((SELECT json_group_array(${refs.fileEntryId}) FROM ${refs}
-        WHERE ${refs.sourceId} = ${paintingNodeTable.id} AND ${refs.role} = 'input')),
-    '$.output', json((SELECT json_group_array(${refs.fileEntryId}) FROM ${refs} WHERE ${outputRefs})))
-    ELSE ${paintingNodeTable.files} END`,
+  files: currentPaintingFiles,
 });
 const creationColumns = sql.join(
   Object.keys(getTableColumns(paintingNodeTable)).map((key) => sql.identifier(key)),
@@ -350,7 +355,7 @@ export class PaintingService {
       signal?.throwIfAborted();
       const [painting] = await tx
         .select({
-          files: paintingNodeTable.files,
+          files: currentPaintingFiles,
           kind: paintingNodeTable.kind,
           providerId: paintingNodeTable.providerId,
           modelId: paintingNodeTable.modelId,
@@ -391,7 +396,11 @@ export class PaintingService {
       const [updated] = await tx
         .update(paintingNodeTable)
         .set({
-          files: { input: [], output: [], ...(slots ? { slots } : {}) },
+          files: {
+            input: receipt.files.input.length > 1 ? receipt.files.input : [],
+            output: receipt.files.output.length > 1 ? receipt.files.output : [],
+            ...(slots ? { slots } : {}),
+          },
           status: 'succeeded',
           updatedAt: monotonicUpdateTimestamp(paintingNodeTable.updatedAt),
         })
@@ -637,11 +646,18 @@ function parseJsonObject(raw: unknown): Record<string, unknown> | null {
   return parsed as Record<string, unknown>;
 }
 
-function parseFileIdList(value: unknown): FileEntryId[] {
+function parseFileIdList(value: unknown, order?: unknown): FileEntryId[] {
   if (!Array.isArray(value)) {
     return [];
   }
-  return value.filter((item): item is FileEntryId => typeof item === 'string');
+  const files = value.filter((item): item is FileEntryId => typeof item === 'string');
+  if (!Array.isArray(order) || order.length < 2) return files;
+  // Neither an old position nor a repeated ID can bring a deleted reference back into a board.
+  const remaining = new Set(files);
+  const ordered = order.filter(
+    (id): id is string => typeof id === 'string' && remaining.delete(id),
+  );
+  return [...ordered, ...remaining];
 }
 
 function parsePaintingFiles(raw: PaintingFiles | string | null | undefined): PaintingFiles {
@@ -651,8 +667,8 @@ function parsePaintingFiles(raw: PaintingFiles | string | null | undefined): Pai
   }
   const slots = normalizeMediaSlots(candidate.slots as CreationMediaSlots | undefined);
   return {
-    input: parseFileIdList(candidate.input),
-    output: parseFileIdList(candidate.output),
+    input: parseFileIdList(candidate.input, candidate.inputOrder),
+    output: parseFileIdList(candidate.output, candidate.outputOrder),
     ...(slots ? { slots } : {}),
   };
 }

@@ -40,6 +40,15 @@ export async function assertCreationFilesTx(tx: Database, ids: readonly FileEntr
   }
 }
 
+function mapCreation(row: CreationRow, files: CreationFiles): Creation {
+  return {
+    ...row,
+    createdAt: timestampToISO(row.createdAt),
+    updatedAt: timestampToISO(row.updatedAt),
+    files,
+  };
+}
+
 async function hydrate(db: Database, rows: CreationRow[]): Promise<Creation[]> {
   if (!rows.length) return [];
   const files = new Map<string, CreationFiles>(
@@ -50,12 +59,7 @@ async function hydrate(db: Database, rows: CreationRow[]): Promise<Creation[]> {
     .from(refs)
     .where(inArray(refs.sourceId, [...files.keys()]));
   for (const member of members) files.get(member.id)![member.role].push(member.file);
-  return rows.map((row) => ({
-    ...row,
-    createdAt: timestampToISO(row.createdAt),
-    updatedAt: timestampToISO(row.updatedAt),
-    files: files.get(row.id)!,
-  }));
+  return rows.map((row) => mapCreation(row, files.get(row.id)!));
 }
 
 async function readCreation(db: Database, id: string) {
@@ -135,7 +139,7 @@ export class CreationService {
           'Creation',
         );
       }
-      return existing;
+      return { ...existing, files };
     }
     await assertCreationFilesTx(tx, [...files.input, ...files.output]);
     const orderKey = await computeNewOrderKey(
@@ -155,7 +159,8 @@ export class CreationService {
           files[role].map((fileEntryId) => ({ sourceId: id, fileEntryId, role })),
         ),
       );
-    return (await hydrate(tx, [row]))[0];
+    // The caller knows the submitted order. Reading an unordered membership table would lose it.
+    return mapCreation(row, files);
   }
 }
 
