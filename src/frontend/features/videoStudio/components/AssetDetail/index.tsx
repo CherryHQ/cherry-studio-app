@@ -1,10 +1,4 @@
-import {
-  Button,
-  ContentState,
-  Section,
-  Typography,
-  VideoPreview,
-} from '@cherrystudio/ui/components';
+import { Button, ContentState, Section, Typography } from '@cherrystudio/ui/components';
 import { Inline, ScrollPage } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
@@ -17,14 +11,17 @@ import { useI18n } from '@/frontend/i18n';
 import type { Creation } from '@/shared/data/types/creation';
 
 import { assetKind, type StudioAsset } from '../../utils/assets';
+import { SourcePlayer } from '../SourcePlayer';
 
 export function AssetDetail({
   asset,
   children,
   onRemix,
+  onFrame,
   unavailable,
 }: {
   asset: StudioAsset;
+  onFrame?: (asset: StudioAsset) => void;
   onRemix?: (source: Creation) => void;
   children?: ReactNode;
   unavailable?: ReactNode;
@@ -53,9 +50,9 @@ export function AssetDetail({
   return (
     <ScrollPage gap="group">
       {asset.media === 'video' ? (
-        <VideoPreview
-          uri={data.uri}
-          accessibilityLabel={data.entry.filename}
+        <SourcePlayer
+          source={data}
+          onFrame={onFrame}
           fallback={
             <Button variant="secondary" onPress={open}>
               <Button.Label>{t('filePreview.openWith')}</Button.Label>

@@ -1,12 +1,15 @@
 import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useEffect, useRef } from 'react';
+import { useEffect, useImperativeHandle, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 
 import type { VideoPreviewProps } from '../types';
 
 export function NativePlayer({
   accessibilityLabel,
+  ref,
+  suspended,
+  layout,
   fallback,
   onPosition,
   segment,
@@ -19,13 +22,33 @@ export function NativePlayer({
   const { status } = useEvent(player, 'statusChange', { status: player.status });
   const started = useRef(false);
   const ended = useRef(false);
+  useImperativeHandle(
+    ref,
+    () => ({
+      freeze() {
+        if (player.status !== 'readyToPlay' || !player.duration) return;
+        player.pause();
+        const position = Math.round(player.currentTime * 1000);
+        return Math.max(0, Math.min(position, Math.floor(player.duration * 1000) - 1));
+      },
+    }),
+    [player],
+  );
   const inMs = segment?.inMs;
+  const paused = suspended || segment?.paused;
   useEffect(() => {
-    if (status !== 'readyToPlay' || inMs === undefined || started.current) return;
-    started.current = true;
-    player.currentTime = inMs / 1000;
+    if (status !== 'readyToPlay' || ended.current) return;
+    if (paused) {
+      player.pause();
+      return;
+    }
+    if (inMs === undefined) return;
+    if (!started.current) {
+      started.current = true;
+      player.currentTime = inMs / 1000;
+    }
     player.play();
-  }, [inMs, player, status]);
+  }, [inMs, paused, player, status]);
 
   function finish() {
     if (!segment || ended.current) return;
@@ -36,6 +59,7 @@ export function NativePlayer({
   useEventListener(player, 'playToEnd', finish);
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
     const position = Math.round(currentTime * 1000);
+    if (segment && (!started.current || ended.current || position < segment.inMs)) return;
     if (segment && position >= segment.outMs) finish();
     else onPosition?.(position);
   });
@@ -44,7 +68,7 @@ export function NativePlayer({
   return (
     <VideoView
       accessibilityLabel={accessibilityLabel}
-      contentFit="contain"
+      contentFit={layout?.fit ?? 'contain'}
       nativeControls={!segment}
       player={player}
       style={StyleSheet.absoluteFill}

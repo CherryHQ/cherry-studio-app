@@ -68,6 +68,8 @@ function Workspace({ source }: { source?: StudioSource }) {
 
   function content() {
     switch (page.kind) {
+      case 'trim':
+      case 'playlist':
       case 'timeline':
       case 'scenes':
       case 'clip':

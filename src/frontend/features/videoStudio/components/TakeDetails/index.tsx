@@ -129,7 +129,7 @@ export function TakeDetails({
     </ContentStack>
   );
   return asset ? (
-    <AssetDetail key={asset.fileId} asset={asset} unavailable={content}>
+    <AssetDetail onFrame={onPreview} key={asset.fileId} asset={asset} unavailable={content}>
       {content}
     </AssetDetail>
   ) : (

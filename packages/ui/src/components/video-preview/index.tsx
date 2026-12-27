@@ -3,7 +3,7 @@ import { lazy, Suspense } from 'react';
 import { View } from 'react-native';
 
 import type { VideoPreviewProps } from './types';
-export type { VideoPreviewProps } from './types';
+export type { VideoPreviewProps, VideoPreviewHandle } from './types';
 
 const NativePlayer = lazy(() =>
   import('./native-player').then(({ NativePlayer }) => ({ default: NativePlayer })),
@@ -24,14 +24,20 @@ export function VideoPreview({ uri, ...props }: VideoPreviewProps) {
     ? [uri, segment.id, segment.inMs, segment.outMs, segment.muted].join(':')
     : uri;
 
+  const layout = props.layout;
+  const ratio =
+    layout && layout.width > 0 && layout.height > 0 ? layout.width / layout.height : 16 / 9;
   return (
     <View
-      className="aspect-video w-full overflow-hidden rounded-xl bg-constant-black"
+      className="w-full items-center justify-center overflow-hidden rounded-xl bg-constant-black"
+      style={{ aspectRatio: Math.max(ratio, 1) }}
       testID={props.testID}
     >
-      <Suspense fallback={null}>
-        <NativePlayer {...props} uri={uri} key={key} />
-      </Suspense>
+      <View className="h-full overflow-hidden" style={{ aspectRatio: ratio }}>
+        <Suspense fallback={null}>
+          <NativePlayer {...props} uri={uri} key={key} />
+        </Suspense>
+      </View>
     </View>
   );
 }
