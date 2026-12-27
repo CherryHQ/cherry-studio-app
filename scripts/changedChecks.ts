@@ -372,11 +372,22 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
   {
     description: 'Input focus on repeated sheet opens',
     matches: (file) =>
-      file === 'packages/ui/src/components/input/use-auto-focus.ts' ||
-      file === 'packages/ui/src/components/input/control/index.tsx',
+      [
+        'packages/ui/src/components/input/use-auto-focus.ts',
+        'packages/ui/src/components/input/control/index.tsx',
+        'src/frontend/components/ProviderConfiguration/components/ProviderAddressSection/index.tsx',
+        'src/frontend/components/ProviderConfiguration/components/ProviderValueSheet/index.tsx',
+        'src/frontend/components/ProviderConfiguration/components/ProviderApiKeySheet/index.tsx',
+        'src/frontend/components/ProviderConfiguration/hooks/useProviderApiKeySheet.ts',
+        'src/frontend/features/settings/provider/models/components/ProviderModelSettings/index.tsx',
+      ].includes(file),
     tests: [
       'packages/ui/src/components/input/__tests__/use-auto-focus.test.tsx',
       'packages/ui/src/components/input/__tests__/input.test.tsx',
+      'src/frontend/components/ProviderConfiguration/__tests__/ProviderEditorFocus.test.tsx',
+      'src/frontend/components/ProviderConfiguration/__tests__/ProviderConfiguration.test.tsx',
+      'src/frontend/components/ProviderConfiguration/__tests__/useProviderApiKeySheet.test.tsx',
+      'src/frontend/features/settings/provider/models/components/ProviderModelSettings/__tests__/ProviderModelSettings.test.tsx',
     ],
   },
   {
