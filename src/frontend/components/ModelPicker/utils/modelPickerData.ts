@@ -7,6 +7,7 @@ import {
   type ModelSelectionPurpose,
   MODEL_SELECTIONS,
 } from '@/shared/utils/modelPurpose';
+import { getVideoCapabilities } from '@/shared/utils/videoCapabilities';
 
 export function getSubscriptionModelIds(state: CloudState, purpose: ModelSelectionPurpose) {
   return getAvailableCloudSubscriptionModelIds(state, MODEL_SELECTIONS[purpose].cloudUse);
@@ -115,19 +116,19 @@ function getSelectableModelPickerModels(
   providers: readonly Provider[],
   purpose: ModelSelectionPurpose,
 ) {
-  const enabledProviderIds = new Set(
-    providers.flatMap((provider) =>
-      provider.isEnabled || purpose === 'connectionTest' ? [provider.id] : [],
-    ),
-  );
-
-  return models.filter(
-    (model) =>
-      model.isEnabled &&
-      !model.isHidden &&
-      enabledProviderIds.has(model.providerId) &&
-      matchesModelTypeFilter(model, MODEL_SELECTIONS[purpose].modelType),
-  );
+  const byId = new Map(providers.map((provider) => [provider.id, provider]));
+  return models.filter((model) => {
+    if (
+      !model.isEnabled ||
+      model.isHidden ||
+      !matchesModelTypeFilter(model, MODEL_SELECTIONS[purpose].modelType)
+    )
+      return false;
+    const provider = byId.get(model.providerId);
+    if (!provider) return false;
+    if (purpose === 'video') return Boolean(getVideoCapabilities(provider, model));
+    return provider.isEnabled || purpose === 'connectionTest';
+  });
 }
 
 function getSearchKeywords(searchText: string): string[] {

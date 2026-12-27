@@ -236,6 +236,7 @@ function ModelPickerDrawerContent({
     !isEnterpriseProfile() &&
     allowedModelIds === null &&
     purpose !== 'naming' &&
+    modelType !== 'video' &&
     modelType !== 'image' &&
     providers.some((provider) => provider.id === CLOUD_PROVIDER_ID);
   const {

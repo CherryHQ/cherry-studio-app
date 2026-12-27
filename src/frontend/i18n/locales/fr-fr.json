@@ -3278,6 +3278,7 @@
   "settings.provider.models.classification.textEndpointRequired": "Choisissez un point de terminaison de discussion configuré pour un modèle de texte.",
   "settings.provider.models.classification.type": "Type de modèle",
   "settings.provider.models.classification.video": "Vidéo",
+  "settings.provider.models.classification.videoGeneration": "Génération vidéo",
   "settings.provider.models.classification.vision": "Image",
   "settings.provider.models.completeSetup": "Terminer la configuration",
   "settings.provider.models.detail.advanced": "Paramètres avancés",

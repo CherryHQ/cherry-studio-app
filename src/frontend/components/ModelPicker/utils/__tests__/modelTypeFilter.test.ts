@@ -11,7 +11,7 @@ const endpointImageModel = model('gateway-image', {
 const embeddingModel = model('text-embedding-3', { capabilities: [MODEL_CAPABILITY.EMBEDDING] });
 
 describe('model type filter', () => {
-  test('keeps only the two model families shipped on mobile', () => {
+  test('distinguishes text and image generation from embeddings', () => {
     expect(matchesModelTypeFilter(chatModel, 'text')).toBe(true);
     expect(matchesModelTypeFilter(imageModel, 'image')).toBe(true);
     expect(matchesModelTypeFilter(embeddingModel, 'text')).toBe(false);

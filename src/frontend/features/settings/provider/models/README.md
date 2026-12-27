@@ -33,11 +33,15 @@ the synchronization preview lives with that task, while the legacy pull page onl
 Synchronization rows retain the shared free-model badge and its accessible label, matching Desktop's
 pull preview; other model traits remain limited to management rows.
 
-Manual creation and editing offer text/image classification (embedding and rerank models cannot
+Manual creation and editing offer text, image and video generation classification (embedding and rerank models cannot
 be used in chat, so they are only shown, never offered), reasoning and tool capabilities, image/audio/video inputs, group, streaming support metadata, and pricing. Existing list
 rules derive chat/drawing groups and keep unsupported types out of chat selection. This is model
 configuration, not admission of new execution paths: Pi still controls conversation protocols and
 supported media, and the streaming flag remains a model capability declaration.
+
+Video generation and video input are independent. Enabling a provider checks for an implemented
+transport before activation. Selecting a model also requires an enabled account and a visible,
+enabled model. Video runs still validate the actual mode, account and inputs on the backend.
 
 The local registry resolver supplies the model baseline; untouched fields stay omitted, and name
 and group overrides survive ID edits. Endpoint selection remains single-choice, preserving

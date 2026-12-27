@@ -3278,6 +3278,7 @@
   "settings.provider.models.classification.textEndpointRequired": "Scegli un endpoint di chat configurato per un modello di testo.",
   "settings.provider.models.classification.type": "Tipo di modello",
   "settings.provider.models.classification.video": "Video",
+  "settings.provider.models.classification.videoGeneration": "Generazione video",
   "settings.provider.models.classification.vision": "Immagine",
   "settings.provider.models.completeSetup": "Completa configurazione",
   "settings.provider.models.detail.advanced": "Impostazioni avanzate",

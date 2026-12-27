@@ -15,6 +15,21 @@ function supportWith(
 }
 
 describe('createSystemModelSupport', () => {
+  it('admits a video-only account before activation without calling the language runtime', () => {
+    const supportsLanguageModel = jest.fn().mockReturnValue(true);
+    const support = supportWith(supportsLanguageModel);
+    const provider = createProvider({ presetProviderId: 'grok', isEnabled: false });
+    const model = createModel({
+      modelId: 'grok-imagine-video',
+      capabilities: [MODEL_CAPABILITY.VIDEO_GENERATION],
+    });
+    expect(support.isModelSupportedBySystem(provider, model)).toBe(true);
+    expect(
+      support.isModelSupportedBySystem({ ...provider, presetProviderId: 'unknown' }, model),
+    ).toBe(false);
+    expect(supportsLanguageModel).not.toHaveBeenCalled();
+  });
+
   it('keeps Vertex text serving and rejects unknown image and voice protocols', () => {
     const { isModelSupportedBySystem } = supportWith(jest.fn().mockReturnValue(true));
     const provider = createProvider({ authType: 'iam-gcp' });

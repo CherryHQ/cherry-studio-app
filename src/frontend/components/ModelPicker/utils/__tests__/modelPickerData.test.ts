@@ -229,6 +229,35 @@ describe('model picker data helpers', () => {
     expect(getModelPickerModelItem(id, { ...query, purpose: 'chat' })).toBeUndefined();
   });
 
+  test('resolves only supported video output for video, with no leakage into chat', () => {
+    const provider = createProvider({ id: 'local', name: 'Local', presetProviderId: 'grok' });
+    const output = createModel({
+      providerId: provider.id,
+      modelId: 'grok-imagine-video',
+      name: 'Generate',
+      capabilities: [MODEL_CAPABILITY.VIDEO_GENERATION],
+      outputModalities: [MODALITY.VIDEO],
+    });
+    const input = createModel({
+      providerId: provider.id,
+      modelId: 'read',
+      name: 'Read',
+      capabilities: [MODEL_CAPABILITY.VIDEO_RECOGNITION],
+    });
+    const query = { models: [input, output], providers: [provider], searchText: '' };
+    const video = { ...query, purpose: 'video' as const };
+    expect(buildModelPickerGroups(video)[0]?.items.map((item) => item.model)).toEqual([output]);
+    expect(getModelPickerModelItem(output.id, video)?.model).toBe(output);
+    expect(getModelPickerModelItem(output.id, query)).toBeUndefined();
+    expect(getModelPickerModelItem(input.id, query)?.model).toBe(input);
+    expect(
+      buildModelPickerGroups({
+        ...video,
+        providers: [{ ...provider, presetProviderId: 'unknown' }],
+      }),
+    ).toEqual([]);
+  });
+
   test('shows only enabled image-generation models for the painting picker', () => {
     const imageModels = [
       ...models,

@@ -3220,6 +3220,7 @@
   "settings.provider.models.classification.textEndpointRequired": "Chọn điểm cuối trò chuyện được định cấu hình cho mô hình văn bản.",
   "settings.provider.models.classification.type": "Loại mô hình",
   "settings.provider.models.classification.video": "Video",
+  "settings.provider.models.classification.videoGeneration": "Tạo video",
   "settings.provider.models.classification.vision": "Hình ảnh",
   "settings.provider.models.completeSetup": "Hoàn tất thiết lập",
   "settings.provider.models.detail.advanced": "Cài đặt nâng cao",

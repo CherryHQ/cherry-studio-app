@@ -29,6 +29,7 @@ export function useModelAvailability({ enabled, purpose, providerId, id }: Targe
   const target = id && parseUniqueModelId(id);
   const includeCloud =
     enabled &&
+    modelType !== 'video' &&
     !isEnterpriseProfile() &&
     (!target || target.providerId === CLOUD_PROVIDER_ID) &&
     (!providerId || providerId === CLOUD_PROVIDER_ID);

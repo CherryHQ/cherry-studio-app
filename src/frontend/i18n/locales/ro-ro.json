@@ -3278,6 +3278,7 @@
   "settings.provider.models.classification.textEndpointRequired": "Alegeți un punct final de chat configurat pentru un model text.",
   "settings.provider.models.classification.type": "Tipul de model",
   "settings.provider.models.classification.video": "Video",
+  "settings.provider.models.classification.videoGeneration": "Generare video",
   "settings.provider.models.classification.vision": "Imagine",
   "settings.provider.models.completeSetup": "Finalizați configurarea",
   "settings.provider.models.detail.advanced": "Setări avansate",

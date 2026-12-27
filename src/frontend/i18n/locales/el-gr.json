@@ -3249,6 +3249,7 @@
   "settings.provider.models.classification.textEndpointRequired": "Επιλέξτε ένα διαμορφωμένο τελικό σημείο συνομιλίας για ένα μοντέλο κειμένου.",
   "settings.provider.models.classification.type": "Τύπος μοντέλου",
   "settings.provider.models.classification.video": "Βίντεο",
+  "settings.provider.models.classification.videoGeneration": "Δημιουργία βίντεο",
   "settings.provider.models.classification.vision": "Εικόνα",
   "settings.provider.models.completeSetup": "Ολοκληρώστε τη ρύθμιση",
   "settings.provider.models.detail.advanced": "Προηγμένες ρυθμίσεις",

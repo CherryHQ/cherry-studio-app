@@ -3307,6 +3307,7 @@
   "settings.provider.models.classification.textEndpointRequired": "Выберите настроенную конечную точку чата для текстовой модели.",
   "settings.provider.models.classification.type": "Тип модели",
   "settings.provider.models.classification.video": "Видео",
+  "settings.provider.models.classification.videoGeneration": "Генерация видео",
   "settings.provider.models.classification.vision": "Изображение",
   "settings.provider.models.completeSetup": "Завершить настройку.",
   "settings.provider.models.detail.advanced": "Расширенные настройки",
