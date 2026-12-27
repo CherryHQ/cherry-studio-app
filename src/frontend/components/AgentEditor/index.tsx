@@ -1,9 +1,4 @@
 import {
-  type CherryIpColorId,
-  type CherryIpOutfitId,
-  tagCherryIpAvatar,
-} from '@cherrystudio/cherry-avatar';
-import {
   BottomSheet,
   Button,
   ContentState,
@@ -92,9 +87,6 @@ import { createAgentSkillBindingDraft } from './utils/agentSkillSettings';
 import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
 const EMPTY_FOLDERS: readonly FileFolder[] = [];
-const CLEARED_AVATAR_FIELDS = {
-  avatarUri: null,
-} as const;
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
 const AddProviderButton = withCapability('providerSettings', Button);
@@ -456,37 +448,17 @@ function AgentEditForm({
     },
     [updateForm],
   );
-  const handleAvatarSelect = useCallback(
+  const handleImageSelect = useCallback(
     (sourceUri: string) => {
-      setForm((current) => ({
-        ...current,
-        ...CLEARED_AVATAR_FIELDS,
-        avatarUri: sourceUri,
-      }));
+      setForm((current) => ({ ...current, avatar: null, avatarUri: sourceUri }));
       saveField('avatarUri', sourceUri);
     },
     [saveField],
   );
-  const handlePresetAvatarSelect = useCallback(
-    (outfit: CherryIpOutfitId, color: CherryIpColorId) => {
-      const nextAvatar = tagCherryIpAvatar(outfit, color);
-      setForm((current) => ({
-        ...current,
-        ...CLEARED_AVATAR_FIELDS,
-        avatar: nextAvatar,
-      }));
-      saveField('avatar', nextAvatar);
-    },
-    [saveField],
-  );
-  const handleEmojiAvatarSelect = useCallback(
-    (emoji: string) => {
-      setForm((current) => ({
-        ...current,
-        ...CLEARED_AVATAR_FIELDS,
-        avatar: emoji,
-      }));
-      saveField('avatar', emoji);
+  const handleAvatarSelect = useCallback(
+    (avatar: string) => {
+      setForm((current) => ({ ...current, avatar, avatarUri: null }));
+      saveField('avatar', avatar);
     },
     [saveField],
   );
@@ -928,9 +900,8 @@ function AgentEditForm({
         currentAvatarUri={form.avatarUri}
         onClose={() => setIsAvatarPickerOpen(false)}
         onImagePickError={reportAvatarPickError}
-        onSelectEmoji={handleEmojiAvatarSelect}
-        onSelectImage={handleAvatarSelect}
-        onSelectPreset={handlePresetAvatarSelect}
+        onSelectAvatar={handleAvatarSelect}
+        onSelectImage={handleImageSelect}
         open={isAvatarPickerOpen}
       />
       <ModelPickerDrawer

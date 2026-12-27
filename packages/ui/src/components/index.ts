@@ -205,6 +205,8 @@ export { IdentityChoice } from './picker/identity-choice';
 export type { IdentityChoiceProps } from './picker/identity-choice';
 export { IndexRail } from './index-rail';
 export type { IndexRailProps } from './index-rail';
+export { EmojiGrid } from './emoji-grid';
+export type { EmojiCategory, EmojiGridItem, EmojiGridProps } from './emoji-grid';
 export { IconPickerBottomSheet } from './icon-picker-bottom-sheet';
 export type {
   IconPickerBottomSheetProps,

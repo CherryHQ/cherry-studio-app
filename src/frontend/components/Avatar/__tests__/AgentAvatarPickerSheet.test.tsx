@@ -1,5 +1,13 @@
-import { CHERRY_IP_COLOR_IDS, CHERRY_IP_OUTFIT_IDS } from '@cherrystudio/cherry-avatar';
+import {
+  CHERRY_IP_COLOR_IDS,
+  CHERRY_IP_OUTFIT_IDS,
+  parseCherryIpAvatarSpec,
+} from '@cherrystudio/cherry-avatar';
+import type { AvatarPresetPickerSheetProps } from '@cherrystudio/ui/components';
+import * as ImagePicker from 'expo-image-picker';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { EmojiPicker, type EmojiPickerProps } from '@/frontend/components/EmojiPicker';
 
 import {
   AgentAvatarPickerSheet,
@@ -9,10 +17,11 @@ import {
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   return {
-    AvatarPresetPickerSheet: (props: object) =>
-      React.createElement('avatar-preset-picker-sheet', props),
+    AvatarPresetPickerSheet: (props: AvatarPresetPickerSheetProps) =>
+      React.createElement('avatar-preset-picker-sheet', props, props.emojiPicker?.content),
   };
 });
+jest.mock('@/frontend/components/EmojiPicker', () => ({ EmojiPicker: () => null }));
 jest.mock('expo-image-picker', () => ({
   launchCameraAsync: jest.fn(),
   launchImageLibraryAsync: jest.fn(),
@@ -27,13 +36,6 @@ jest.mock('../components/AgentAvatar', () => ({
   AgentAvatar: () => null,
 }));
 
-type SheetProps = {
-  emojiValue?: string;
-  onBlurEmojiInput?: () => void;
-  onChangeEmojiText?: (text: string) => void;
-  onRandom?: () => void;
-};
-
 let tree: ReactTestRenderer | undefined;
 
 afterEach(() => {
@@ -43,127 +45,104 @@ afterEach(() => {
 });
 
 function renderSheet(overrides: Partial<AgentAvatarPickerSheetProps> = {}) {
-  const onSelectEmoji = jest.fn();
-  const onSelectPreset = jest.fn();
+  const onSelectAvatar = jest.fn();
   const props: AgentAvatarPickerSheetProps = {
     agentName: 'Cherry',
     onClose: jest.fn(),
     onImagePickError: jest.fn(),
-    onSelectEmoji,
+    onSelectAvatar,
     onSelectImage: jest.fn(),
-    onSelectPreset,
     open: true,
     ...overrides,
   };
   act(() => {
     tree = create(<AgentAvatarPickerSheet {...props} />);
   });
-  const getSheetProps = (): SheetProps =>
-    tree!.root.findByType('avatar-preset-picker-sheet' as never).props as SheetProps;
-  return { getSheetProps, onSelectEmoji, onSelectPreset };
+  const getSheetProps = () =>
+    tree!.root.findByType('avatar-preset-picker-sheet').props as AvatarPresetPickerSheetProps;
+  const getPickerProps = () => tree!.root.findByType(EmojiPicker).props as EmojiPickerProps;
+  return { getSheetProps, getPickerProps, onSelectAvatar, props };
 }
 
-test.each(['hello', '你好', '(´・ω・｀)', '(♥_♥)', '✨(≧▽≦)✨'])(
-  'rejects plain text and kaomoji when empty: %s',
-  (input) => {
-    const { getSheetProps, onSelectEmoji } = renderSheet();
-
-    act(() => {
-      getSheetProps().onChangeEmojiText?.(input);
-    });
-
-    expect(getSheetProps().emojiValue).toBe('');
-    expect(onSelectEmoji).not.toHaveBeenCalled();
-  },
-);
-
-test.each(['🦊abc', '🦊(´・ω・｀)', '🦊(♥_♥)'])(
-  'rejects plain text and kaomoji typed around an existing emoji: %s',
-  (input) => {
-    const { getSheetProps, onSelectEmoji } = renderSheet({ currentAvatar: '🦊' });
-
-    act(() => {
-      getSheetProps().onChangeEmojiText?.(input);
-    });
-
-    expect(getSheetProps().emojiValue).toBe('🦊');
-    expect(onSelectEmoji).not.toHaveBeenCalled();
-  },
-);
-
 test.each([
-  { currentAvatar: undefined, input: '🚀' },
-  { currentAvatar: '🦊', input: '🦊🚀' },
-  { currentAvatar: '🦊', input: '🚀🦊' },
-])('accepts a valid emoji and replaces an existing emoji: $input', ({ currentAvatar, input }) => {
-  const { getSheetProps, onSelectEmoji } = renderSheet({ currentAvatar });
-
-  act(() => {
-    getSheetProps().onChangeEmojiText?.(input);
-  });
-
-  expect(getSheetProps().emojiValue).toBe('🚀');
-  expect(onSelectEmoji).toHaveBeenCalledWith('🚀');
+  '',
+  'hello',
+  '你好',
+  '(´・ω・｀)',
+  '(♥_♥)',
+  '✨(≧▽≦)✨',
+  '🦊abc',
+  '🦊🚀',
+  '🇨',
+  '1\ufe0f',
+])('never commits an invalid selection from a replacement picker: %s', (input) => {
+  const { getPickerProps, onSelectAvatar, props } = renderSheet({ currentAvatar: '🦊' });
+  act(() => getPickerProps().onSelect(input));
+  expect(getPickerProps().value).toBe('🦊');
+  expect(onSelectAvatar).not.toHaveBeenCalled();
+  expect(props.onClose).not.toHaveBeenCalled();
 });
 
-test('clears draft on full backspace without calling onSelectEmoji and restores on blur', () => {
-  const { getSheetProps, onSelectEmoji } = renderSheet({ currentAvatar: '🦊' });
-
-  act(() => {
-    getSheetProps().onChangeEmojiText?.('');
-  });
-  expect(getSheetProps().emojiValue).toBe('');
-  expect(onSelectEmoji).not.toHaveBeenCalled();
-
-  act(() => {
-    getSheetProps().onChangeEmojiText?.('🦊');
-  });
-  expect(getSheetProps().emojiValue).toBe('🦊');
-  expect(onSelectEmoji).not.toHaveBeenCalled();
-
-  act(() => {
-    getSheetProps().onChangeEmojiText?.('');
-  });
-  expect(getSheetProps().emojiValue).toBe('');
-
-  act(() => {
-    getSheetProps().onBlurEmojiInput?.();
-  });
-  expect(getSheetProps().emojiValue).toBe('🦊');
-  expect(onSelectEmoji).not.toHaveBeenCalled();
-});
-
-test.each([
-  { avatar: '1️⃣', partial: '1\ufe0f' },
-  { avatar: '🇨🇳', partial: '🇨' },
-  { avatar: '❤️', partial: '\u2764' },
-])(
-  'clears draft on partial multi-codepoint backspace: $avatar -> $partial',
-  ({ avatar, partial }) => {
-    const { getSheetProps, onSelectEmoji } = renderSheet({ currentAvatar: avatar });
-
-    act(() => {
-      getSheetProps().onChangeEmojiText?.(partial);
+test.each(['🚀', '👩🏽‍💻', '👨‍👩‍👧‍👦', '1️⃣', '🇨🇳'])(
+  'commits one complete emoji and closes on selection: %s',
+  (input) => {
+    const { getPickerProps, getSheetProps, onSelectAvatar, props } = renderSheet({
+      currentAvatar: '🦊',
     });
-
-    expect(getSheetProps().emojiValue).toBe('');
-    expect(onSelectEmoji).not.toHaveBeenCalled();
+    expect(getSheetProps().initialTab).toBe('emoji');
+    expect(getPickerProps().value).toBe('🦊');
+    expect(onSelectAvatar).not.toHaveBeenCalled();
+    act(() => getPickerProps().onSelect(input));
+    expect(onSelectAvatar).toHaveBeenCalledTimes(1);
+    expect(onSelectAvatar).toHaveBeenCalledWith(input);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
   },
 );
+
+test('closes without re-saving the selected emoji', () => {
+  const { getPickerProps, onSelectAvatar, props } = renderSheet({ currentAvatar: '🦊' });
+  act(() => getPickerProps().onSelect('🦊'));
+  expect(onSelectAvatar).not.toHaveBeenCalled();
+  expect(props.onClose).toHaveBeenCalledTimes(1);
+});
+
+test('prefers a photo over an old emoji while honoring a direct link to the emoji tab', () => {
+  const { getPickerProps, getSheetProps, onSelectAvatar, props } = renderSheet({
+    currentAvatar: '🦊',
+    currentAvatarUri: 'file:///photo.jpg',
+  });
+  expect(getSheetProps().initialTab).toBe('presets');
+  expect(getPickerProps().value).toBeUndefined();
+  act(() => tree!.update(<AgentAvatarPickerSheet {...props} initialTab="emoji" />));
+  expect(getSheetProps().initialTab).toBe('emoji');
+  act(() => getPickerProps().onSelect('🦊'));
+  expect(onSelectAvatar).toHaveBeenCalledWith('🦊');
+});
+
+test('cancelling the system image picker preserves the avatar and sheet', async () => {
+  jest
+    .mocked(ImagePicker.launchImageLibraryAsync)
+    .mockResolvedValueOnce({ canceled: true, assets: null });
+  const { getSheetProps, props } = renderSheet();
+  await act(async () => getSheetProps().onSelectPhotos());
+  expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+  expect(props.onSelectImage).not.toHaveBeenCalled();
+  expect(props.onClose).not.toHaveBeenCalled();
+});
 
 test('randomizes both outfit and color when onRandom is triggered', () => {
-  const { getSheetProps, onSelectPreset } = renderSheet({
+  const { getSheetProps, onSelectAvatar } = renderSheet({
     currentAvatar: 'cherry-ip:mochi:emerald',
   });
 
   act(() => {
-    getSheetProps().onRandom?.();
+    getSheetProps().onRandom();
   });
 
-  expect(onSelectPreset).toHaveBeenCalledTimes(1);
-  const [nextOutfit, nextColor] = onSelectPreset.mock.calls[0] as [string, string];
-  expect(CHERRY_IP_OUTFIT_IDS).toContain(nextOutfit);
-  expect(nextOutfit).not.toBe('mochi');
-  expect(CHERRY_IP_COLOR_IDS).toContain(nextColor);
-  expect(nextColor).not.toBe('emerald');
+  expect(onSelectAvatar).toHaveBeenCalledTimes(1);
+  const spec = parseCherryIpAvatarSpec(onSelectAvatar.mock.calls[0][0]);
+  expect(CHERRY_IP_OUTFIT_IDS).toContain(spec?.outfit);
+  expect(spec?.outfit).not.toBe('mochi');
+  expect(CHERRY_IP_COLOR_IDS).toContain(spec?.color);
+  expect(spec?.color).not.toBe('emerald');
 });

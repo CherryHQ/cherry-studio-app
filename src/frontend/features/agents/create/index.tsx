@@ -1,8 +1,6 @@
 import {
   CHERRY_IP_COLOR_IDS,
   CHERRY_IP_OUTFIT_IDS,
-  type CherryIpColorId,
-  type CherryIpOutfitId,
   parseCherryIpAvatarSpec,
   tagCherryIpAvatar,
 } from '@cherrystudio/cherry-avatar';
@@ -11,7 +9,6 @@ import { haptics } from '@cherrystudio/ui/haptics';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import { useIsFocused, usePathname, useRouter } from 'expo-router';
-import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
 
 import { type HeaderToolbarAction, RouteHeader } from '@/frontend/appShell/header';
@@ -80,7 +77,6 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
   const router = useRouter();
   const pathname = usePathname();
   const isFocused = useIsFocused();
-  const headerHeight = useHeaderHeight();
   const { toast } = useToast();
 
   const [view, setView] = useState<CreateWizardView>('entry');
@@ -93,7 +89,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
   });
   const [hasPickedModel, setHasPickedModel] = useState(false);
   const [seededModelId, setSeededModelId] = useState<UniqueModelId | null>(null);
-  const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
+  const [avatarTab, setAvatarTab] = useState<'presets' | 'emoji' | null>(null);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [popTrigger, setPopTrigger] = useState(0);
   const [createdSummary, setCreatedSummary] = useState<CreatedAgentSummary | null>(null);
@@ -161,23 +157,11 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
   }, []);
 
   const handleSelectImage = useCallback((sourceUri: string) => {
-    setDraft((current) => ({ ...current, avatarUri: sourceUri }));
+    setDraft((current) => ({ ...current, avatar: null, avatarUri: sourceUri }));
   }, []);
 
-  const handleSelectPreset = useCallback((outfit: CherryIpOutfitId, color: CherryIpColorId) => {
-    setDraft((current) => ({
-      ...current,
-      avatar: tagCherryIpAvatar(outfit, color),
-      avatarUri: null,
-    }));
-  }, []);
-
-  const handleSelectEmoji = useCallback((emoji: string) => {
-    setDraft((current) => ({
-      ...current,
-      avatar: emoji,
-      avatarUri: null,
-    }));
+  const handleSelectAvatar = useCallback((avatar: string) => {
+    setDraft((current) => ({ ...current, avatar, avatarUri: null }));
   }, []);
 
   const handleAvatarPickError = useCallback(
@@ -214,13 +198,12 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
     }
     if (result.status === 'save-failed') {
       toast.show({ label: t('agent.toast.saveFailed'), variant: 'danger' });
+      setView('entry');
     }
-    setView('entry');
   }, [draft, selectedModel, start, t, toast, view]);
 
   const handleCancelWorking = useCallback(() => {
-    cancel();
-    setView('entry');
+    if (cancel()) setView('entry');
   }, [cancel]);
 
   const handleStartChat = useCallback(() => {
@@ -289,17 +272,15 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
         progress.phase === 'skills' ||
         progress.phase === 'saving' ||
         progress.phase === 'ready');
-    const showSaving =
-      progress.phase === 'saving' ||
-      progress.phase === 'ready' ||
-      (progress.promptDone &&
-        progress.toolsDone &&
-        (!progress.hasAvailableSkills || progress.skillsDone));
+    const showSaving = progress.phase === 'saving' || progress.phase === 'ready';
     const cherryState = progress.phase === 'instructions' ? 'thinking' : 'running';
 
     return (
       <>
-        <RouteHeader rightActions={workingActions} title={t('agent.create.wizard.workingTitle')} />
+        <RouteHeader
+          rightActions={showSaving ? undefined : workingActions}
+          title={t('agent.create.wizard.workingTitle')}
+        />
         <AgentCreation.Working
           name={draft.name}
           promptAside={
@@ -357,7 +338,10 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
 
   if (view === 'result' && createdSummary) {
     const listSeparator = t('agent.create.wizard.listSeparator');
-    const noneLabel = t('agent.create.wizard.none');
+    const bindingSummary = (names: string[] | null) => {
+      if (!names) return t('agent.create.wizard.bindingSaveFailed');
+      return names.length ? names.join(listSeparator) : t('agent.create.wizard.none');
+    };
     const promptSummary =
       createdSummary.instructionsState === 'generated'
         ? t('agent.create.wizard.promptGenerated')
@@ -376,18 +360,12 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
       {
         id: 'mcp',
         label: t('agent.create.wizard.mcpLabel'),
-        value:
-          createdSummary.mcpServerNames.length > 0
-            ? createdSummary.mcpServerNames.join(listSeparator)
-            : noneLabel,
+        value: bindingSummary(createdSummary.mcpServerNames),
       },
       {
         id: 'skills',
         label: t('agent.create.wizard.skillsLabel'),
-        value:
-          createdSummary.skillNames.length > 0
-            ? createdSummary.skillNames.join(listSeparator)
-            : noneLabel,
+        value: bindingSummary(createdSummary.skillNames),
       },
     ];
 
@@ -427,16 +405,15 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
       <AgentCreation.Entry
         avatarAccessibilityLabel={t('agent.form.setAvatar')}
         canStart={draft.name.trim().length > 0}
-        customizeAvatarLabel={t('agent.create.wizard.customizeAvatar')}
-        headerHeight={headerHeight}
+        emojiLabel={t('agent.avatar.emojiLabel')}
         modelLabel={t('agent.create.wizard.modelLabel')}
-        modelRowLabel={t('agent.form.model')}
         name={draft.name}
         nameLabel={t('agent.form.name')}
         namePlaceholder={t('agent.create.wizard.namePlaceholder')}
         onChangeName={(name) => setDraft((current) => ({ ...current, name }))}
         onChangePurpose={(purpose) => setDraft((current) => ({ ...current, purpose }))}
-        onOpenAvatarPicker={() => setIsAvatarPickerOpen(true)}
+        onOpenAvatarPicker={() => setAvatarTab('presets')}
+        onOpenEmojiPicker={() => setAvatarTab('emoji')}
         onOpenModelPicker={() => setIsModelPickerOpen(true)}
         onRandomizeAvatar={handleRandomizeAvatar}
         onStartCreate={() => void handleStartCreate()}
@@ -450,7 +427,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
         renderAvatar={(avatarSize) => (
           <AgentAvatar
             accessibilityLabel={t('agent.form.setAvatar')}
-            animated={isFocused && !isAvatarPickerOpen}
+            animated={isFocused && avatarTab === null}
             avatar={draft.avatar}
             cherryState="idle"
             name={draft.name}
@@ -475,12 +452,12 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
         agentName={draft.name}
         currentAvatar={draft.avatar}
         currentAvatarUri={draft.avatarUri}
-        onClose={() => setIsAvatarPickerOpen(false)}
+        initialTab={avatarTab ?? undefined}
+        onClose={() => setAvatarTab(null)}
         onImagePickError={handleAvatarPickError}
-        onSelectEmoji={handleSelectEmoji}
+        onSelectAvatar={handleSelectAvatar}
         onSelectImage={handleSelectImage}
-        onSelectPreset={handleSelectPreset}
-        open={isAvatarPickerOpen}
+        open={avatarTab !== null}
       />
       <ModelPickerDrawer
         loginReturnTo={returnTo}

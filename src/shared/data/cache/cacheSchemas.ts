@@ -110,6 +110,7 @@ export type ChatArtifactsHandleDock = Readonly<{ side: 'left' | 'right'; yRatio:
  * `undefined` — the backing store round-trips every value through JSON.
  */
 export type PersistCacheSchema = {
+  'ui.emoji.recently_used': string[];
   'chat.artifacts_handle_dock': ChatArtifactsHandleDock;
   /** Origin of the last sign-in attempt, retained for cold and duplicate callback delivery. */
   'account.sign_in.return_to': string | null;
@@ -138,6 +139,7 @@ export type PersistCacheSchema = {
 };
 
 export const DefaultPersistCache: PersistCacheSchema = {
+  'ui.emoji.recently_used': [],
   'chat.artifacts_handle_dock': null,
   'account.sign_in.return_to': null,
   'cloud.model_login_return': null,

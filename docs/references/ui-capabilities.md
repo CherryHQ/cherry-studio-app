@@ -18,6 +18,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | One choice, binary state, bounded value or calendar range | `RadioGroup`, `Switch`, `Slider`, `Stepper`, `DateRangePicker` |
 | Search within a picker, a field or a page of grouped results | `Picker`, `SearchField`, `SearchPanel` |
 | Short choices, indexed collections or icon selection | `OptionPickerBottomSheet`, `IndexedPicker`, `IconPickerBottomSheet` |
+| Controlled emoji search, categories and single selection inside a page or sheet | `EmojiGrid` |
 | Reorder by drag or edit toolbar actions accessibly | `Sortable`, `useSortableScrollController`, `ActionEditor` |
 | Sheet, scrolling sheet content, or page form with fixed actions | `BottomSheet`, `SheetContent`, `FormPage` |
 | Blocking decision, confirmation prompt or anchored explanation | `Dialog`, `useAlert`, `InfoPopover` |

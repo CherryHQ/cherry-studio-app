@@ -1,7 +1,10 @@
 import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import { act, create } from 'react-test-renderer';
 
-import type { AgentAutoConfigureModule } from '@/shared/contracts/agentAutoConfigure';
+import type {
+  AgentAutoConfigureModule,
+  AgentAutoConfigureResult,
+} from '@/shared/contracts/agentAutoConfigure';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 import { type Model, createUniqueModelId } from '@/shared/data/types/model';
 import type { SkillListItem } from '@/shared/data/types/skill';
@@ -85,10 +88,28 @@ const skills = [
   },
 ] as unknown as SkillListItem[];
 
-function mountAutoCreate() {
+const savedAgent = {
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  name: 'Reviewer',
+  avatar: 'cherry-ip:fox:cobalt',
+  avatarUri: null,
+  model: 'openai::gpt-5',
+  mode: 'standard',
+  toolApprovalMode: 'default',
+};
+
+const emojiDraft = {
+  avatar: '👩🏽‍💻',
+  avatarUri: null,
+  name: 'Reviewer',
+  purpose: 'Review PRs',
+  model: chatModel,
+};
+
+function mountAutoCreate(onAvatarSaveFailed?: () => void) {
   let api!: ReturnType<typeof useAgentAutoCreate>;
   function Harness() {
-    api = useAgentAutoCreate({ servers, skills });
+    api = useAgentAutoCreate({ servers, skills, onAvatarSaveFailed });
     return null;
   }
   let tree!: ReturnType<typeof create>;
@@ -108,16 +129,18 @@ function mountAutoCreate() {
 describe('useAgentAutoCreate', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockCreateAgent.mockResolvedValue({
-      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      name: 'Reviewer',
-      avatar: 'cherry-ip:fox:cobalt',
-      avatarUri: null,
-      model: 'openai::gpt-5',
+    mockCreateAgent.mockResolvedValue(savedAgent);
+    mockSetAgentAvatar.mockResolvedValue({
+      ...savedAgent,
+      avatar: 'agent-avatar-file:saved.webp',
+      avatarUri: 'file:///documents/agent-avatars/saved.webp',
     });
-    mockSetAgentAvatar.mockResolvedValue({});
-    mockReplaceAgentToolBindings.mockResolvedValue({ items: [] });
-    mockReplaceAgentSkills.mockResolvedValue({ items: [] });
+    mockReplaceAgentToolBindings.mockResolvedValue({
+      items: [{ enabled: true, serverId: servers[0].id }],
+    });
+    mockReplaceAgentSkills.mockResolvedValue({
+      items: [{ isEnabled: true, skillId: skills[0].id }],
+    });
   });
 
   it('creates agent with generated config, binds tools/skills, and uploads custom avatar URI', async () => {
@@ -177,8 +200,8 @@ describe('useAgentAutoCreate', () => {
       summary: {
         id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         name: 'Reviewer',
-        avatar: 'cherry-ip:fox:cobalt',
-        avatarUri: 'file:///picked-photo.png',
+        avatar: 'agent-avatar-file:saved.webp',
+        avatarUri: 'file:///documents/agent-avatars/saved.webp',
         description: 'Reviews diffs concisely.',
         instructionsState: 'generated',
         model: 'openai::gpt-5',
@@ -206,7 +229,12 @@ describe('useAgentAutoCreate', () => {
     });
     const { getApi, unmount } = mountAutoCreate();
     const id = createUniqueModelId('openai', 'image');
-    mockCreateAgent.mockResolvedValueOnce({ id: 'agent', name: 'Images', model: id });
+    mockCreateAgent.mockResolvedValueOnce({
+      ...savedAgent,
+      id: 'agent',
+      name: 'Images',
+      model: id,
+    });
     await act(async () => {
       const result = await getApi().start({
         avatar: 'cherry-ip:fox:cobalt',
@@ -263,6 +291,111 @@ describe('useAgentAutoCreate', () => {
         skillNames: [],
       },
     });
+    unmount();
+  });
+
+  it('creates a joined emoji directly and reports failed bindings separately from no bindings', async () => {
+    mockGenerate.mockResolvedValueOnce({
+      status: 'generated',
+      draft: {
+        description: 'Reviews diffs.',
+        instructions: 'Review the code.',
+        mode: 'standard',
+        toolApprovalMode: 'default',
+        mcpServerIds: [servers[0].id],
+        skillIds: [skills[0].id],
+      },
+    });
+    mockCreateAgent.mockResolvedValueOnce({ ...savedAgent, avatar: emojiDraft.avatar });
+    mockReplaceAgentToolBindings.mockRejectedValueOnce(new Error('unavailable'));
+    mockReplaceAgentSkills.mockResolvedValueOnce({ items: [] });
+    const { getApi, unmount } = mountAutoCreate();
+    await act(async () => {
+      expect(await getApi().start(emojiDraft)).toMatchObject({
+        status: 'created',
+        summary: {
+          avatar: emojiDraft.avatar,
+          avatarUri: null,
+          mcpServerNames: null,
+          skillNames: [],
+        },
+      });
+    });
+    expect(mockCreateAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ avatar: emojiDraft.avatar }),
+    );
+    expect(mockSetAgentAvatar).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('keeps the saved avatar instead of showing a temporary image after upload failure', async () => {
+    mockGenerate.mockResolvedValueOnce({ status: 'fallback', reason: 'model-unavailable' });
+    mockCreateAgent.mockResolvedValueOnce({ ...savedAgent, avatar: null });
+    mockSetAgentAvatar.mockRejectedValueOnce(new Error('file unavailable'));
+    const onFailure = jest.fn();
+    const { getApi, unmount } = mountAutoCreate(onFailure);
+    await act(async () => {
+      const result = await getApi().start({ ...emojiDraft, avatarUri: 'file:///temporary.jpg' });
+      expect(result).toMatchObject({
+        status: 'created',
+        summary: { avatar: null, avatarUri: null },
+      });
+    });
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(mockCreateAgent).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('ignores a late generation result after cancel and an immediate retry', async () => {
+    let finishFirst!: (value: AgentAutoConfigureResult) => void;
+    mockGenerate
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ status: 'fallback', reason: 'model-unavailable' });
+    const { getApi, unmount } = mountAutoCreate();
+    await act(async () => {
+      const first = getApi().start({ ...emojiDraft, name: 'Cancelled' });
+      expect(getApi().cancel()).toBe(true);
+      const retry = getApi().start(emojiDraft);
+      finishFirst({ status: 'fallback', reason: 'failed' });
+      expect(await first).toEqual({ status: 'cancelled' });
+      expect(await retry).toMatchObject({ status: 'created' });
+    });
+    expect(mockCreateAgent).toHaveBeenCalledTimes(1);
+    expect(mockCreateAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ name: emojiDraft.name }),
+    );
+    expect(getApi().progress.phase).toBe('ready');
+    unmount();
+  });
+
+  it('rejects duplicate starts and late cancellation once the create request is in flight', async () => {
+    mockGenerate.mockResolvedValueOnce({ status: 'fallback', reason: 'model-unavailable' });
+    let finishSave!: (value: typeof savedAgent) => void;
+    mockCreateAgent.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+    const { getApi, unmount } = mountAutoCreate();
+    let pending!: ReturnType<ReturnType<typeof useAgentAutoCreate>['start']>;
+    await act(async () => {
+      pending = getApi().start(emojiDraft);
+    });
+    expect(getApi().progress.phase).toBe('saving');
+    await act(async () => {
+      expect(getApi().cancel()).toBe(false);
+      expect(await getApi().start(emojiDraft)).toEqual({ status: 'cancelled' });
+      finishSave(savedAgent);
+      expect(await pending).toMatchObject({ status: 'created' });
+    });
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+    expect(mockCreateAgent).toHaveBeenCalledTimes(1);
     unmount();
   });
 

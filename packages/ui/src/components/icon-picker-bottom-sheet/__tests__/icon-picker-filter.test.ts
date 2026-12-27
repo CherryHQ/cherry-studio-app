@@ -1,11 +1,10 @@
-import type { IconPickerItem, IconPickerSection } from '../icon-picker-bottom-sheet.types';
 import {
   buildIconPickerGridRows,
   DEFAULT_ICON_PICKER_COLUMNS,
-  filterIconPickerSections,
-  normalizeIconPickerSections,
   resolveIconPickerColumns,
-} from '../icon-picker-filter';
+} from '../../../utils/icon-grid';
+import type { IconPickerItem, IconPickerSection } from '../icon-picker-bottom-sheet.types';
+import { filterIconPickerSections, normalizeIconPickerSections } from '../icon-picker-filter';
 
 function makeItem(value: string, label = value, keywords?: string[]): IconPickerItem {
   return {
@@ -69,6 +68,8 @@ describe('icon-picker-filter', () => {
     expect(resolveIconPickerColumns(160)).toBe(3);
     expect(resolveIconPickerColumns(361)).toBe(5);
     expect(resolveIconPickerColumns(688)).toBe(9);
+    expect(resolveIconPickerColumns(369, 48, 0)).toBe(7);
+    expect(resolveIconPickerColumns(384, 48, 0)).toBe(8);
   });
 
   test('chunks sections into header and fixed-column row entries', () => {
@@ -85,6 +86,7 @@ describe('icon-picker-filter', () => {
     ];
 
     const rows = buildIconPickerGridRows(sections, 3);
+    expect(rows.map((row) => row.sectionId)).toEqual(['rec', 'rec', 'rec', 'plain']);
     expect(rows.map((row) => row.id)).toEqual([
       'header:rec',
       'row:rec:0',

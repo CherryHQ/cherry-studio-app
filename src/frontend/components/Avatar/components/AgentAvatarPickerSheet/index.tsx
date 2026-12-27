@@ -6,6 +6,7 @@ import {
   type CherryIpOutfitId,
   parseCherryIpAvatarSpec,
   pickRandomCherryIpOutfit,
+  tagCherryIpAvatar,
 } from '@cherrystudio/cherry-avatar';
 import {
   type AvatarPresetColorOption,
@@ -13,12 +14,11 @@ import {
   AvatarPresetPickerSheet,
 } from '@cherrystudio/ui/components';
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { Keyboard } from 'react-native';
+import { useCallback, useMemo, useRef } from 'react';
 
+import { EmojiPicker } from '@/frontend/components/EmojiPicker';
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 import { useI18n } from '@/frontend/i18n';
-import { AgentEmojiAvatarSchema } from '@/shared/data/types/agent';
 
 import {
   CHERRY_IP_COLOR_LABEL_KEYS,
@@ -33,11 +33,11 @@ export type AgentAvatarPickerSheetProps = {
   agentName: string;
   currentAvatar?: string | null;
   currentAvatarUri?: string | null;
+  initialTab?: 'presets' | 'emoji';
   onClose: () => void;
   onImagePickError: (error: unknown) => void;
-  onSelectEmoji: (emoji: string) => void;
+  onSelectAvatar: (avatar: string) => void;
   onSelectImage: (sourceUri: string) => Promise<void> | void;
-  onSelectPreset: (outfit: CherryIpOutfitId, color: CherryIpColorId) => void;
   open: boolean;
 };
 
@@ -46,20 +46,16 @@ function pickRandomCherryIpColor(current: CherryIpColorId): CherryIpColorId {
   return pool[Math.floor(Math.random() * pool.length)] ?? current;
 }
 
-/**
- * BottomSheet picker for Agent avatars: live Cherry IP character preview,
- * 11 minimal-flat shapes, 8 studio color palettes, random roll, native keyboard
- * emoji input, and camera/photo upload.
- */
+/** The form owns the avatar. A selection either updates its draft or enters its save queue. */
 export function AgentAvatarPickerSheet({
   agentName,
   currentAvatar,
   currentAvatarUri,
+  initialTab,
   onClose,
   onImagePickError,
-  onSelectEmoji,
+  onSelectAvatar,
   onSelectImage,
-  onSelectPreset,
   open,
 }: AgentAvatarPickerSheetProps) {
   const { t } = useI18n();
@@ -69,52 +65,14 @@ export function AgentAvatarPickerSheet({
   const parsedSpec = parseCherryIpAvatarSpec(currentAvatar ?? undefined);
   const hasCustomImage = Boolean(currentAvatarUri);
   const currentEmoji =
-    !hasCustomImage && currentAvatar && AgentEmojiAvatarSchema.safeParse(currentAvatar).success
-      ? currentAvatar
-      : undefined;
-  const normalizedCurrentEmoji = currentEmoji ?? '';
+    !hasCustomImage && currentAvatar ? extractAgentEmoji(currentAvatar) : undefined;
   const selectedOutfit: CherryIpOutfitId = parsedSpec?.outfit ?? 'mochi';
   const selectedColor: CherryIpColorId = parsedSpec?.color ?? 'cherry';
 
-  const [emojiDraft, setEmojiDraft] = useState(normalizedCurrentEmoji);
-  const [syncedEmoji, setSyncedEmoji] = useState(normalizedCurrentEmoji);
-  const [wasOpen, setWasOpen] = useState(open);
-
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    setSyncedEmoji(normalizedCurrentEmoji);
-    setEmojiDraft(normalizedCurrentEmoji);
-  } else if (normalizedCurrentEmoji !== syncedEmoji) {
-    setSyncedEmoji(normalizedCurrentEmoji);
-    setEmojiDraft(normalizedCurrentEmoji);
+  function selectPreset(outfit: CherryIpOutfitId, color: CherryIpColorId) {
+    const next = tagCherryIpAvatar(outfit, color);
+    if (open && (hasCustomImage || next !== currentAvatar)) onSelectAvatar(next);
   }
-
-  const handleChangeEmojiText = useCallback(
-    (text: string) => {
-      if (text.length < emojiDraft.length && emojiDraft.startsWith(text)) {
-        setEmojiDraft('');
-        return;
-      }
-
-      const nextEmoji = extractAgentEmoji(text, currentEmoji);
-      if (nextEmoji) {
-        setEmojiDraft(nextEmoji);
-        if (nextEmoji !== currentEmoji) {
-          onSelectEmoji(nextEmoji);
-        }
-      }
-    },
-    [currentEmoji, emojiDraft, onSelectEmoji],
-  );
-
-  const handleBlurEmojiInput = useCallback(() => {
-    setEmojiDraft(normalizedCurrentEmoji);
-  }, [normalizedCurrentEmoji]);
-
-  const dismissEmojiInput = useCallback(() => {
-    Keyboard.dismiss();
-    setEmojiDraft(normalizedCurrentEmoji);
-  }, [normalizedCurrentEmoji]);
 
   const selectImage = useCallback(
     async (source: PickerSource) => {
@@ -191,35 +149,40 @@ export function AgentAvatarPickerSheet({
   return (
     <AvatarPresetPickerSheet
       cameraLabel={t('chat.media.camera')}
+      closeLabel={t('common.close')}
       colorGroupLabel={t('agent.avatar.colorGroup')}
       colors={colors}
-      emojiAccessibilityLabel={t('agent.avatar.emojiLabel')}
-      emojiPlaceholder={t('agent.avatar.emojiPlaceholder')}
-      emojiValue={emojiDraft}
-      onBlurEmojiInput={handleBlurEmojiInput}
-      onChangeEmojiText={handleChangeEmojiText}
+      emojiPicker={{
+        label: t('agent.avatar.emojiLabel'),
+        content: (
+          <EmojiPicker
+            value={currentEmoji}
+            onSelect={(emoji) => {
+              if (!open || !extractAgentEmoji(emoji)) return;
+              if (emoji !== currentEmoji) onSelectAvatar(emoji);
+              onClose();
+            }}
+          />
+        ),
+      }}
+      initialTab={initialTab ?? (currentEmoji ? 'emoji' : 'presets')}
       onClose={onClose}
       onRandom={() => {
-        dismissEmojiInput();
-        onSelectPreset(
+        selectPreset(
           pickRandomCherryIpOutfit(selectedOutfit),
           pickRandomCherryIpColor(selectedColor),
         );
       }}
       onSelectCamera={() => {
-        dismissEmojiInput();
         void selectImage('camera');
       }}
       onSelectColor={(colorId) => {
-        dismissEmojiInput();
-        onSelectPreset(selectedOutfit, colorId);
+        selectPreset(selectedOutfit, colorId);
       }}
       onSelectOutfit={(outfitId) => {
-        dismissEmojiInput();
-        onSelectPreset(outfitId, selectedColor);
+        selectPreset(outfitId, selectedColor);
       }}
       onSelectPhotos={() => {
-        dismissEmojiInput();
         void selectImage('photos');
       }}
       open={open}

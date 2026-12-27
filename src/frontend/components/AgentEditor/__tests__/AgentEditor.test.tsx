@@ -173,21 +173,19 @@ jest.mock('@/frontend/components/Avatar', () => {
   return {
     AgentAvatar: () => null,
     AgentAvatarPickerSheet: ({
-      onSelectEmoji,
-      onSelectPreset,
+      onSelectAvatar,
       open,
     }: {
-      onSelectEmoji: (emoji: string) => void;
-      onSelectPreset: (outfit: string, color: string) => void;
+      onSelectAvatar: (avatar: string) => void;
       open: boolean;
     }) =>
       open ? (
         <View>
           <Pressable
             testID="pick-cherry-whale-cobalt"
-            onPress={() => onSelectPreset('whale', 'cobalt')}
+            onPress={() => onSelectAvatar('cherry-ip:whale:cobalt')}
           />
-          <Pressable testID="pick-emoji-rocket" onPress={() => onSelectEmoji('🚀')} />
+          <Pressable testID="pick-emoji-rocket" onPress={() => onSelectAvatar('🚀')} />
         </View>
       ) : null,
     AvatarImagePicker: () => null,

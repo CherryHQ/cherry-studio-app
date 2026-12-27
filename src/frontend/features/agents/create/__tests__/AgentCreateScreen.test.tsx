@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
+
 import { AgentCreateScreen } from '..';
 
 const mockDismissTo = jest.fn();
@@ -31,7 +33,6 @@ jest.mock('expo-router', () => ({
     replace: (...args: unknown[]) => mockReplace(...args),
   }),
 }));
-jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
@@ -75,10 +76,8 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 jest.mock('react-native-keyboard-controller', () => {
-  const { View } = jest.requireActual('react-native');
-  return {
-    KeyboardAvoidingView: ({ children }: { children: ReactNode }) => <View>{children}</View>,
-  };
+  const { ScrollView, View } = jest.requireActual('react-native');
+  return { KeyboardAwareScrollView: ScrollView, KeyboardStickyView: View };
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: {
@@ -148,7 +147,7 @@ jest.mock('@cherrystudio/ui/components', () => {
         </Pressable>
       ),
     }),
-    useToast: () => ({ show: mockToastShow }),
+    useToast: () => ({ toast: { show: mockToastShow } }),
   };
 });
 jest.mock('@/frontend/appShell/header', () => {
@@ -237,6 +236,7 @@ jest.mock('@/frontend/components/AgentEditor', () => {
 describe('AgentCreateScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCancel.mockReturnValue(true);
     mockDefaultModelPreference = 'openai::gpt-5';
   });
 
@@ -337,8 +337,16 @@ describe('AgentCreateScreen', () => {
     });
   });
 
-  it('cancels in-flight working generation and returns to entry', async () => {
-    mockStart.mockImplementationOnce(() => new Promise(() => undefined));
+  it('keeps the next attempt visible when a cancelled generation settles late', async () => {
+    let finishFirst!: (value: unknown) => void;
+    mockStart
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(() => new Promise(() => undefined));
 
     let tree!: ReactTestRenderer;
     await act(async () => {
@@ -358,13 +366,19 @@ describe('AgentCreateScreen', () => {
     });
     expect(mockCancel).toHaveBeenCalledTimes(1);
     expect(tree.root.findByProps({ testID: 'agent-create-submit-button' })).toBeTruthy();
+    act(() => {
+      tree.root.findByProps({ testID: 'agent-create-submit-button' }).props.onPress();
+    });
+    await act(async () => finishFirst({ status: 'cancelled' }));
+    expect(tree.root.findByProps({ testID: 'agent-create-working-view' })).toBeTruthy();
+    expect(mockStart).toHaveBeenCalledTimes(2);
 
     act(() => {
       tree.unmount();
     });
   });
 
-  it('hands off draft to AgentEditor when tapping header Manual action', async () => {
+  it('opens the emoji tab directly and carries the choice and text into manual creation', async () => {
     let tree!: ReactTestRenderer;
     await act(async () => {
       tree = create(<AgentCreateScreen />);
@@ -377,14 +391,72 @@ describe('AgentCreateScreen', () => {
     });
 
     act(() => {
+      tree.root.findByProps({ testID: 'agent-create-emoji-button' }).props.onPress();
+    });
+    const picker = tree.root.findByType(AgentAvatarPickerSheet);
+    expect(picker.props).toMatchObject({ open: true, initialTab: 'emoji' });
+    act(() => {
+      picker.props.onSelectAvatar('🗓️');
+      picker.props.onClose();
+    });
+    expect(picker.props.open).toBe(false);
+    expect(tree.root.findByProps({ testID: 'agent-avatar-mock' }).props.children).toContain('🗓️');
+    expect(mockStart).not.toHaveBeenCalled();
+
+    act(() => {
       tree.root.findByProps({ testID: 'header-action-manual' }).props.onPress();
     });
 
     const manualText = tree.root.findByProps({ testID: 'manual-agent-editor' }).props.children;
-    expect(manualText).toContain('Planner|Weekly sprint planning|cherry-ip:sprout:emerald');
+    expect(manualText).toContain('Planner|Weekly sprint planning|🗓️');
     act(() => {
       tree.unmount();
     });
+  });
+
+  it('retains a replacement emoji and the name on save failure', async () => {
+    mockStart.mockResolvedValueOnce({ status: 'save-failed' });
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(<AgentCreateScreen />);
+    });
+    const picker = tree.root.findByType(AgentAvatarPickerSheet);
+    act(() => {
+      tree.root.findByProps({ testID: 'agent-create-name-input' }).props.onChangeText('Analyst');
+      tree.root.findByProps({ testID: 'agent-create-avatar-button' }).props.onPress();
+    });
+    expect(picker.props).toMatchObject({ open: true, initialTab: 'presets' });
+    act(() => {
+      picker.props.onSelectImage('file:///old.jpg');
+      picker.props.onClose();
+    });
+    expect(picker.props.currentAvatar).toBeNull();
+    act(() => {
+      tree.root.findByProps({ testID: 'agent-create-emoji-button' }).props.onPress();
+    });
+    act(() => {
+      picker.props.onSelectAvatar('📈');
+      picker.props.onClose();
+    });
+    await act(async () => {
+      tree.root.findByProps({ testID: 'agent-create-submit-button' }).props.onPress();
+    });
+    expect(mockStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        avatar: '📈',
+        avatarUri: null,
+        name: 'Analyst',
+      }),
+    );
+    expect(tree.root.findByType(AgentAvatarPickerSheet).props.currentAvatar).toBe('📈');
+    expect(tree.root.findByProps({ testID: 'agent-create-name-input' }).props.value).toBe(
+      'Analyst',
+    );
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: 'agent.toast.saveFailed',
+      variant: 'danger',
+    });
+    act(() => tree.unmount());
   });
 
   it('renders empty state texts cleanly', async () => {

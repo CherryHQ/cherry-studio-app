@@ -3,19 +3,20 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BottomSheet, type BottomSheetSize } from '../bottom-sheet';
-import { ContentState } from '../content-state';
-import { SearchField } from '../search-field';
-import type { IconPickerBottomSheetProps } from './icon-picker-bottom-sheet.types';
 import {
   buildIconPickerGridRows,
   DEFAULT_ICON_PICKER_COLUMNS,
-  filterIconPickerSections,
-  type IconPickerGridRowItem,
-  normalizeIconPickerSections,
+  type IconGridRow,
   resolveIconPickerColumns,
-} from './icon-picker-filter';
+} from '../../utils/icon-grid';
+import { BottomSheet, type BottomSheetSize } from '../bottom-sheet';
+import { ContentState } from '../content-state';
+import { SearchField } from '../search-field';
+import type { IconPickerBottomSheetProps, IconPickerItem } from './icon-picker-bottom-sheet.types';
+import { filterIconPickerSections, normalizeIconPickerSections } from './icon-picker-filter';
 import { IconPickerGridRow } from './icon-picker-grid-row';
+
+type IconPickerGridRowItem<TValue extends string> = IconGridRow<IconPickerItem<TValue>>;
 
 const DEFAULT_ICON_SIZE = 44;
 const ROW_ESTIMATED_HEIGHT = 82;
@@ -144,7 +145,7 @@ export function IconPickerBottomSheet<TValue extends string = string>({
             paddingHorizontal: 16,
             paddingTop: search ? 4 : 8,
           }}
-          data={rows as IconPickerGridRowItem<TValue>[]}
+          data={rows}
           estimatedItemSize={ROW_ESTIMATED_HEIGHT}
           extraData={extraData}
           getItemType={getItemType}
