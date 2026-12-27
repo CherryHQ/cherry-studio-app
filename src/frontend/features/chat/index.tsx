@@ -27,7 +27,6 @@ import {
 } from '@/frontend/components/Composer';
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
-import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { SubagentProvider } from '@/frontend/components/Subagent';
 import { useApiClient, useBackendModule } from '@/frontend/data';
@@ -47,7 +46,12 @@ import { createSkillActionMention } from './components/ChatInput/utils/skillMent
 import { createSshMention } from './components/ChatInput/utils/sshMentions';
 import { ChatRouteResolver } from './components/ChatRouteResolver';
 import { ChatScreenFrame } from './components/ChatScreenFrame';
-import { AssistantMessageUsage, ChatEmptyState, ChatWorkspace } from './components/ChatWorkspace';
+import {
+  AssistantMessageUsage,
+  ChatEmptyState,
+  ChatWorkspace,
+  type MessageUsageRenderer,
+} from './components/ChatWorkspace';
 import { DesktopTaskQuickBar } from './components/DesktopTaskQuickBar';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
 import { LocalInteractionHost, SubagentDetail } from './components/SubagentActivity';
@@ -73,7 +77,9 @@ import { useIsChatShareSelecting } from './share/chatShareSelection';
 import { ChatShareSelectionProvider } from './share/ChatShareSelectionProvider';
 import { localChatShareTarget } from './share/localChatShareTarget';
 
-const renderLocalUsage = (message: MessageListItem) => <AssistantMessageUsage message={message} />;
+const renderLocalUsage: MessageUsageRenderer = (message, renderTrigger) => (
+  <AssistantMessageUsage message={message} renderTrigger={renderTrigger} />
+);
 
 export function ChatScreen() {
   return (

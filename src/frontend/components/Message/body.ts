@@ -1,9 +1,9 @@
 import type { Translate } from '@/frontend/i18n';
 import type { CherryMessagePart } from '@/shared/data/types/message';
-import type { ScheduledRunReportData } from '@/shared/data/types/uiParts';
+import type { CompactionAnchorData, ScheduledRunReportData } from '@/shared/data/types/uiParts';
 
 import { omitGeneratedImageReferences } from './parts/omitGeneratedImageReferences';
-import { partitionMessageParts } from './parts/partitionMessageParts';
+import { partitionMessageParts, type MessageProcessItem } from './parts/partitionMessageParts';
 import type { MessageListItem } from './types';
 
 /** Use the same normalized answer body as the message renderer, retaining part indices. */
@@ -19,8 +19,46 @@ export function selectAssistantBodyTextParts(parts: readonly CherryMessagePart[]
 export { omitGeneratedImageReferences, partitionMessageParts };
 export { attachmentNotices } from './rows/attachmentNotices';
 export { partitionUserMessageParts } from './rows/partitionUserMessageParts';
-export { getToolActivityTitle } from './parts/tools/toolActivityTitle';
-export { getToolDisplayState, getToolName, isToolMessagePart } from './parts/tools/toolPartState';
+export { isToolMessagePart } from './parts/tools/toolPartState';
+
+export function getMessagePartKey(
+  message: MessageListItem,
+  part: NonNullable<MessageListItem['data']['parts']>[number],
+  index: number,
+) {
+  return message.data.partKeys?.[index] ?? `${message.id}-${part.type}-${index}`;
+}
+
+export function messageProcessItems(
+  message: MessageListItem,
+  items: readonly MessageProcessItem[],
+) {
+  return items.map(({ index, part }) => ({
+    index,
+    key: getMessagePartKey(message, part, index),
+    part,
+  }));
+}
+
+export function compactionMarker(data: CompactionAnchorData, t: Translate) {
+  const isCompacting = data.status === 'compacting';
+
+  const isInLoop = data.phase === 'in-loop';
+  const saved =
+    data.preTokens !== undefined &&
+    data.postTokens !== undefined &&
+    data.preTokens > data.postTokens
+      ? data.preTokens - data.postTokens
+      : undefined;
+  const label = isCompacting
+    ? t('chat.compaction.compacting')
+    : saved === undefined
+      ? t('chat.compaction.compacted_plain')
+      : t('chat.compaction.compacted', { count: saved });
+  const showLabel = isCompacting || isInLoop || saved !== undefined;
+
+  return { label, showLabel, isCompacting, isInLoop };
+}
 
 export function scheduledRunReportLabel(data: ScheduledRunReportData, t: Translate) {
   return data.taskName

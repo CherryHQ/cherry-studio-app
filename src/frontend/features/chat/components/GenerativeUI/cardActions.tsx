@@ -232,7 +232,7 @@ export function SelectionAction({
 
 type CardButtonProps = { label: string; action?: unknown; variant?: 'primary' | 'secondary' };
 
-export function useCardButton({ label, action }: CardButtonProps) {
+export function useCardButton({ label, action, variant }: CardButtonProps) {
   // The shared OpenUI renderer evaluates the wire action to a plan.
   const plan = action as ActionPlan | undefined;
   const { t } = useI18n();
@@ -299,6 +299,8 @@ export function useCardButton({ label, action }: CardButtonProps) {
   }
   return {
     detail,
+    variant:
+      action !== undefined && variant === 'primary' ? ('default' as const) : ('secondary' as const),
     error: failed ? t('chat.input.sendFailed') : undefined,
     disabled,
     loading: running || (text === result?.text && result?.status === 'sending'),
@@ -315,14 +317,7 @@ export function CardButton({ props }: { props: CardButtonProps }) {
     <>
       {detail ? <Typography.Description>{detail}</Typography.Description> : null}
       {error ? <Typography.Description>{error}</Typography.Description> : null}
-      <Button
-        variant={
-          props.action !== undefined && props.variant === 'primary' ? 'default' : 'secondary'
-        }
-        {...controls}
-      >
-        {label}
-      </Button>
+      <Button {...controls}>{label}</Button>
     </>
   );
 }

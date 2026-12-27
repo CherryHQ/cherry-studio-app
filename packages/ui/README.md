@@ -598,6 +598,10 @@ streamed part or completing a reply cannot close a reader already open.
 For inline reasoning, the chat adapter instead composes `MessagePart.ToolGroup` with
 `MessagePart.TextBody variant="preview"`; tapping the preview opens that message-owned reader.
 
+`MessagePart.ToolTrigger` lets a transcript adapter bind the title, status and press action of
+`MessagePart.Tool` and `MessagePart.Summary` to an embedded renderer. The standard trigger is
+the default. Detail sheets keep their own rendering context and mount only when opened.
+
 `MessagePart.Tool` and `MessagePart.Summary` accept `titleAnimation="none"` when adjacent content
 already communicates live progress. The running state, status text, and detail action remain intact;
 the default title animation is `shimmer`.

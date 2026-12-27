@@ -252,6 +252,7 @@ export { useOpenFileEntry } from './hooks/useOpenFileEntry';
 export { useResolvedFile } from './hooks/useResolvedFile';
 export {
   canPreviewDocument,
+  fileEntryExtensionLabel,
   fileEntryPreviewKind,
   isMiniAppFileEntry,
   resolveFilePresentation,

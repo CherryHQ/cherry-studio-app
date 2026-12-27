@@ -73,7 +73,7 @@ function validBase64(value: string | undefined): string | undefined {
     : undefined;
 }
 
-async function readAvatarImageBase64(
+export async function readAvatarImageBase64(
   uri: string,
   signal: AbortSignal,
 ): Promise<string | undefined> {

@@ -7,7 +7,7 @@ import { useI18n } from '@/frontend/i18n';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
-import { messagePartVisibility } from '../../body';
+import { getMessagePartKey, messageProcessItems, messagePartVisibility } from '../../body';
 import type { MessageListItem } from '../../types';
 import { GeneratedFileStrip } from '../GeneratedFileStrip';
 import { GoogleSearchSuggestions } from '../GoogleSearchSuggestions';
@@ -28,14 +28,6 @@ type MessagePartsProps = {
 };
 
 export type MessagePartRenderMode = 'markdown' | 'plainText';
-
-function getMessagePartKey(
-  message: MessageListItem,
-  part: NonNullable<MessageListItem['data']['parts']>[number],
-  index: number,
-) {
-  return message.data.partKeys?.[index] ?? `${message.id}-${part.type}-${index}`;
-}
 
 export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsProps) {
   const { t } = useI18n();
@@ -63,11 +55,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
 
   const partition = useMemo(() => partitionMessageParts(parts), [parts]);
   const { boundaries, body, dispatches, files, process } = partition;
-  const processItems = process.map(({ index, part }) => ({
-    index,
-    key: getMessagePartKey(message, part, index),
-    part,
-  }));
+  const processItems = messageProcessItems(message, process);
   const { hasContent, isWaitingForResponse, isStoppedWithoutAnswer, showSources } =
     messagePartVisibility(message, parts, partition);
   const searchSuggestions = isSettled
@@ -216,11 +204,16 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
 /** Names local attachment work, such as scan recognition, that delays the first token. */
 function PendingInputReply({ fileEntryIds }: { fileEntryIds: readonly string[] }) {
   const { t } = useI18n();
-  const recognizing = useFileOcrActive(fileEntryIds);
+  const reason = usePendingInputReason(fileEntryIds);
   return (
     <MessagePart.Pending
       accessibilityLabel={t('chat.message.waitingForResponse')}
-      reason={recognizing ? t('chat.message.recognizingText') : undefined}
+      reason={reason}
     />
   );
+}
+
+export function usePendingInputReason(fileEntryIds: readonly string[]) {
+  const { t } = useI18n();
+  return useFileOcrActive(fileEntryIds) ? t('chat.message.recognizingText') : undefined;
 }

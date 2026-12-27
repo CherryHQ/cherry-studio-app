@@ -67,13 +67,12 @@ function MessageTranslationDisclosure({ message }: { message: MessageListItem })
   );
 }
 
-function VisibleMessageTranslation({
-  message,
-  translation,
-}: {
+type VisibleTranslation = {
   message: MessageListItem;
   translation: NonNullable<ReturnType<typeof useMessageTranslation>>;
-}) {
+};
+
+export function useVisibleTranslation({ message, translation }: VisibleTranslation) {
   const { t } = useI18n();
   const copyToClipboard = useClipboard();
   const { toast } = useToast();
@@ -120,79 +119,104 @@ function VisibleMessageTranslation({
     const result = await copyToClipboard(copyText);
     reportCopy(copyText, result.status === 'completed');
   };
+  const failed = state.status === 'error' || state.status === 'cancelled';
+  const running = state.status === 'running';
+  const notice =
+    running && !state.content
+      ? t('chat.translation.translating')
+      : failed
+        ? t(
+            state.status === 'cancelled'
+              ? 'chat.translation.cancelled'
+              : state.error === 'model-unavailable'
+                ? 'translation.error.modelUnavailable'
+                : state.error === 'non_streaming_mode_unsupported'
+                  ? 'chat.errorPart.message.streamingRequired'
+                  : 'translation.error.failed',
+          )
+        : undefined;
+  const action = running
+    ? ({
+        id: 'translation-cancel',
+        icon: 'close',
+        label: t('common.cancel'),
+        onPress: () => store.cancel(source.messageId),
+      } as const)
+    : failed
+      ? ({
+          id: 'translation-retry',
+          icon: 'retry',
+          label: t('common.retry'),
+          onPress: () => {
+            if (state.language) void store.start(source, state.language);
+          },
+        } as const)
+      : state.status === 'success'
+        ? ({
+            id: 'translation-copy',
+            icon: isCopied ? 'check' : 'copy',
+            tone: isCopied ? 'success' : 'muted',
+            label: t(isCopied ? 'chat.messageActions.copied' : 'chat.translation.copy'),
+            onPress: () => void copy(),
+          } as const)
+        : undefined;
+  const hide = {
+    id: 'translation-hide',
+    icon: 'up',
+    label: t('chat.translation.hide'),
+    onPress: () => store.toggle(source),
+  } as const;
+  return {
+    markdown: state.content ? (resolved?.markdown ?? state.content) : '',
+    running,
+    notice,
+    action,
+    hide,
+    language: { label: t('chat.translation.switchLanguage'), items },
+  };
+}
+
+function VisibleMessageTranslation(props: VisibleTranslation) {
+  const { markdown, running, notice, action, hide, language } = useVisibleTranslation(props);
+  const isCopied = action?.icon === 'check';
   return (
     <BackgroundPressExclusion>
       <ContentStack size="fullWidth" testID="message-translation">
         <MessagePart.Translation>
-          {state.status === 'running' && !state.content ? (
+          {markdown ? <MarkdownText isStreaming={running} markdown={markdown} /> : null}
+          {notice ? (
             <Typography.Description accessibilityLiveRegion="polite">
-              {t('chat.translation.translating')}
-            </Typography.Description>
-          ) : null}
-          {state.content ? (
-            <MarkdownText
-              isStreaming={state.status === 'running'}
-              markdown={resolved?.markdown ?? state.content}
-            />
-          ) : null}
-          {state.status === 'error' || state.status === 'cancelled' ? (
-            <Typography.Description accessibilityLiveRegion="polite">
-              {t(
-                state.status === 'cancelled'
-                  ? 'chat.translation.cancelled'
-                  : state.error === 'model-unavailable'
-                    ? 'translation.error.modelUnavailable'
-                    : state.error === 'non_streaming_mode_unsupported'
-                      ? 'chat.errorPart.message.streamingRequired'
-                      : 'translation.error.failed',
-              )}
+              {notice}
             </Typography.Description>
           ) : null}
           <MessageActions>
-            {state.status === 'running' ? (
+            {action && (
               <Button
-                accessibilityLabel={t('common.cancel')}
-                icon={<Glyph icon={XIcon} size="message" tone="muted" />}
-                onPress={() => translation.store.cancel(translation.source.messageId)}
-                size="xs"
-                variant="ghost"
-              />
-            ) : null}
-            {state.status === 'error' || state.status === 'cancelled' ? (
-              <Button
-                accessibilityLabel={t('common.retry')}
-                icon={<Glyph icon={RotateCcwIcon} size="message" tone="muted" />}
-                onPress={() => {
-                  if (state.language)
-                    void translation.store.start(translation.source, state.language);
-                }}
-                size="xs"
-                variant="ghost"
-              />
-            ) : null}
-            {state.status === 'success' ? (
-              <Button
-                accessibilityLabel={t(
-                  isCopied ? 'chat.messageActions.copied' : 'chat.translation.copy',
-                )}
+                accessibilityLabel={action.label}
                 icon={
-                  <MorphSlot centered slotKey={isCopied ? 'copied' : 'copy'}>
-                    {isCopied ? (
-                      <Glyph icon={CheckIcon} size="message" tone="success" />
-                    ) : (
-                      <Glyph icon={CopyIcon} size="message" tone="muted" />
-                    )}
-                  </MorphSlot>
+                  action.icon === 'close' ? (
+                    <Glyph icon={XIcon} size="message" tone="muted" />
+                  ) : action.icon === 'retry' ? (
+                    <Glyph icon={RotateCcwIcon} size="message" tone="muted" />
+                  ) : (
+                    <MorphSlot centered slotKey={isCopied ? 'copied' : 'copy'}>
+                      {isCopied ? (
+                        <Glyph icon={CheckIcon} size="message" tone="success" />
+                      ) : (
+                        <Glyph icon={CopyIcon} size="message" tone="muted" />
+                      )}
+                    </MorphSlot>
+                  )
                 }
-                onPress={() => void copy()}
+                onPress={action.onPress}
                 size="xs"
-                testID="message-translation-copy"
+                testID={action.id === 'translation-copy' ? 'message-translation-copy' : undefined}
                 variant="ghost"
               />
-            ) : null}
-            <ActionMenu items={items}>
+            )}
+            <ActionMenu items={language.items}>
               <Button
-                accessibilityLabel={t('chat.translation.switchLanguage')}
+                accessibilityLabel={language.label}
                 icon={<Glyph icon={LanguagesIcon} size="message" tone="muted" />}
                 size="xs"
                 testID="message-translation-language-menu"
@@ -200,9 +224,9 @@ function VisibleMessageTranslation({
               />
             </ActionMenu>
             <Button
-              accessibilityLabel={t('chat.translation.hide')}
+              accessibilityLabel={hide.label}
               icon={<Glyph icon={ChevronUpIcon} size="message" tone="muted" />}
-              onPress={() => translation.store.toggle(translation.source)}
+              onPress={hide.onPress}
               size="xs"
               testID="message-translation-collapse"
               variant="ghost"

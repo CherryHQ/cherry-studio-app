@@ -56,6 +56,11 @@ type ChatMessageProps = {
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
 
+export function messageHeaderModel(message: MessageListItem) {
+  // Several answers name their models on their own cards instead.
+  return message.branch ? undefined : message.model;
+}
+
 function AssistantMessageHeader({
   message,
   presentation,
@@ -65,8 +70,7 @@ function AssistantMessageHeader({
 }) {
   const { t } = useI18n();
   const isSelecting = useIsChatShareSelecting();
-  // Several answers name their models on their own cards instead.
-  const model = message.branch ? undefined : message.model;
+  const model = messageHeaderModel(message);
 
   return (
     <MessageAuthor
@@ -205,7 +209,7 @@ function AssistantMessageFooter({
 }
 
 /** The versions of an edited question, also available during generation. */
-function UserQuestionBranch({ message }: { message: MessageListItem }) {
+export function useQuestionNavigation(message: MessageListItem) {
   const { t, format } = useI18n();
   const { selectBranch } = useAssistantMessageActions();
   const preserveReadingPosition = useMessageListDisclosureToggle();
@@ -219,17 +223,19 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
   };
   const previous = siblings[index - 1];
   const next = siblings[index + 1];
-  return (
-    <PageControls
-      previousLabel={t('chat.branch.previousQuestion')}
-      nextLabel={t('chat.branch.nextQuestion')}
-      countLabel={`${format.number(index + 1)}/${format.number(siblings.length)}`}
-      pageLabel={t('chat.branch.questionPage', { index: index + 1, total: siblings.length })}
-      onPrevious={previous ? () => show(previous) : undefined}
-      onNext={next ? () => show(next) : undefined}
-      testID="question-version"
-    />
-  );
+  return {
+    previousLabel: t('chat.branch.previousQuestion'),
+    nextLabel: t('chat.branch.nextQuestion'),
+    countLabel: `${format.number(index + 1)}/${format.number(siblings.length)}`,
+    pageLabel: t('chat.branch.questionPage', { index: index + 1, total: siblings.length }),
+    onPrevious: previous ? () => show(previous) : undefined,
+    onNext: next ? () => show(next) : undefined,
+  };
+}
+
+function UserQuestionBranch({ message }: { message: MessageListItem }) {
+  const navigation = useQuestionNavigation(message);
+  return navigation ? <PageControls {...navigation} testID="question-version" /> : null;
 }
 
 function UserMessageFooter({

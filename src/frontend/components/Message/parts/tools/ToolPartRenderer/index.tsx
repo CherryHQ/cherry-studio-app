@@ -1,6 +1,7 @@
 import type { ParamValues } from '@cherrystudio/provider-registry';
+import { MessagePart, type MessagePartSummaryProps } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { use } from 'react';
+import { use, type ReactNode } from 'react';
 
 import { MiniAppPackToolPart } from '@/frontend/components/MiniApp';
 import type { CherryMessagePart } from '@/shared/data/types/message';
@@ -38,22 +39,43 @@ import { UserQuestionPart } from '../UserQuestionPart';
 import { WebSearchToolPart } from '../WebSearchToolPart';
 import { WriteFileToolPart } from '../WriteFileToolPart';
 
+type Props = ToolPartDetailProps & { messageParts?: readonly CherryMessagePart[] };
+
+/** Bind only tool summaries. Even a new inline result renderer must not mount a host row here. */
+export function ToolPartSummary({
+  renderTrigger,
+  ...props
+}: Props & {
+  renderTrigger: (summary: MessagePartSummaryProps) => ReactNode;
+}) {
+  return (
+    <MessagePart.ToolTrigger value={renderTrigger}>
+      <ToolPartRenderer {...props} surface="summary" />
+    </MessagePart.ToolTrigger>
+  );
+}
+
 export function ToolPartRenderer({
+  surface = 'inline',
   messageId,
   messageParts,
   part,
   partId,
   sessionId,
-}: ToolPartDetailProps & { messageParts?: readonly CherryMessagePart[] }) {
+}: Props & {
+  surface?: 'inline' | 'summary';
+}) {
   const renderTool = useToolRenderer();
   if (renderTool) return renderTool(part);
   const detailProps = { part, sessionId, messageId, partId };
 
-  if (isDesktopDispatchToolPart(part)) return <DesktopTaskPipPart part={part} />;
+  if (surface === 'inline' && isDesktopDispatchToolPart(part))
+    return <DesktopTaskPipPart part={part} />;
 
   const lookupName = getBuiltInToolLookupName(part);
   const presentation = lookupName ? getBuiltInToolPresentation(lookupName) : undefined;
-  if (presentation?.renderer === 'skill') return <SkillToolPart {...detailProps} />;
+  if (surface === 'inline' && presentation?.renderer === 'skill')
+    return <SkillToolPart {...detailProps} />;
   if (isProviderWebSearchToolPart(part)) {
     return null;
   }
@@ -66,7 +88,7 @@ export function ToolPartRenderer({
 
   if (isSubagentToolPart(part)) return <SubagentToolPart {...detailProps} />;
 
-  if (isMetaToolPart(part)) {
+  if (surface === 'inline' && isMetaToolPart(part)) {
     return <MetaToolPartRenderer {...detailProps} />;
   }
 
@@ -74,23 +96,25 @@ export function ToolPartRenderer({
     return <McpToolPart {...detailProps} />;
   }
 
+  // These renderers all use MessagePart.Tool, keeping their result readers inside
+  // its host-owned sheet. Rich cards and literal command previews are inline-only.
   switch (presentation?.renderer) {
     case 'writeFile':
-      return (
-        <ContentStack gap="compact">
+    case 'editFile': {
+      const summary =
+        presentation.renderer === 'writeFile' ? (
           <WriteFileToolPart part={part} />
-          <FileToolContent messageId={messageId} part={part} />
-        </ContentStack>
-      );
-    case 'editFile':
+        ) : (
+          <EditFileToolPart part={part} />
+        );
+      if (surface === 'summary') return summary;
       return (
         <ContentStack gap="compact">
-          <EditFileToolPart part={part} />
+          {summary}
           <FileToolContent messageId={messageId} part={part} />
         </ContentStack>
       );
-    case 'miniAppPack':
-      return <MiniAppPackToolPart part={part} />;
+    }
     case 'readFile':
       return <ReadFileToolPart {...detailProps} />;
     case 'transcribeAudio':
@@ -99,6 +123,12 @@ export function ToolPartRenderer({
       return <RunJsToolPart {...detailProps} />;
     case 'browser':
       return <BrowserToolPart {...detailProps} />;
+  }
+  if (surface === 'summary') return <GenericToolPart {...detailProps} />;
+
+  switch (presentation?.renderer) {
+    case 'miniAppPack':
+      return <MiniAppPackToolPart part={part} />;
     case 'sshExecute':
       return <SshToolPart {...detailProps} />;
     case 'generateImage':

@@ -83,7 +83,7 @@ const root: CardRenderer<'Card'> = function Root({ props, renderNode }) {
         press={action.onPress}
       />,
     );
-  return <Part part={{ kind: 'card', label: props.title }}>{items}</Part>;
+  return <Part part={{ kind: 'card', label: props.title, surface: props.surface }}>{items}</Part>;
 };
 
 function group(kind: 'row' | 'stack' | 'grid'): CardRenderer<'Stack'> {
@@ -266,6 +266,7 @@ const button: CardRenderer<'Button'> = function Action({ props }) {
       part={{
         kind: 'button',
         label: action.label,
+        variant: action.variant,
         detail: action.error ?? action.detail,
         disabled: action.disabled || !!action.loading,
       }}

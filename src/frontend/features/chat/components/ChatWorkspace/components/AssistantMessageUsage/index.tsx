@@ -11,11 +11,26 @@ import {
 } from '../../utils/messageUsage';
 import { LocalMessageUsageDetail, MessageUsageDetail } from '../MessageUsageDetail';
 
-export function AssistantMessageUsage({ message }: { message: MessageListItem }) {
+type UsageProps = {
+  message: MessageListItem;
+  renderTrigger?: (props: {
+    accessibilityLabel: string;
+    candidates: readonly string[];
+    onPress: () => void;
+  }) => ReactNode;
+};
+
+export type MessageUsageRenderer = (
+  message: MessageListItem,
+  renderTrigger?: UsageProps['renderTrigger'],
+) => ReactNode;
+
+export function AssistantMessageUsage({ message, renderTrigger }: UsageProps) {
   if (message.status === 'pending') return null;
   const { totalTokens } = getMessageTokenUsage(message.stats);
   return (
     <MessageUsageButton
+      renderTrigger={renderTrigger}
       messageId={message.id}
       totalTokens={totalTokens}
       durationMs={getMessageDurationMs(message.stats)}
@@ -24,7 +39,7 @@ export function AssistantMessageUsage({ message }: { message: MessageListItem })
   );
 }
 
-export function RemoteAssistantMessageUsage({ message }: { message: MessageListItem }) {
+export function RemoteAssistantMessageUsage({ message, renderTrigger }: UsageProps) {
   if (message.status === 'pending') return null;
   const usage = message.usage ?? {};
   const detail = {
@@ -36,6 +51,7 @@ export function RemoteAssistantMessageUsage({ message }: { message: MessageListI
   };
   return (
     <MessageUsageButton
+      renderTrigger={renderTrigger}
       messageId={message.id}
       totalTokens={usage.totalTokens}
       durationMs={usage.durationMs}
@@ -52,11 +68,13 @@ export function RemoteAssistantMessageUsage({ message }: { message: MessageListI
 }
 
 function MessageUsageButton({
+  renderTrigger,
   messageId,
   totalTokens,
   durationMs,
   renderDetail,
 }: {
+  renderTrigger?: UsageProps['renderTrigger'];
   messageId: string;
   totalTokens?: number;
   durationMs?: number;
@@ -73,15 +91,20 @@ function MessageUsageButton({
     t,
   });
 
+  const onPress = () => setOpenMessageId(messageId);
   return (
     <>
-      <MessageFooter.Usage
-        accessibilityHint={t('chat.messageUsage.openHint')}
-        accessibilityLabel={accessibilityLabel}
-        candidates={candidates}
-        onPress={() => setOpenMessageId(messageId)}
-        testID="assistant-message-usage"
-      />
+      {renderTrigger ? (
+        renderTrigger({ accessibilityLabel, candidates, onPress })
+      ) : (
+        <MessageFooter.Usage
+          accessibilityHint={t('chat.messageUsage.openHint')}
+          accessibilityLabel={accessibilityLabel}
+          candidates={candidates}
+          onPress={onPress}
+          testID="assistant-message-usage"
+        />
+      )}
       {isOpen ? renderDetail(() => setOpenMessageId(null)) : null}
     </>
   );

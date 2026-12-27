@@ -45,7 +45,11 @@ test('a scheduled delivery without user text is a marker with no question action
       ],
     },
   });
-  expect(content).toEqual({ role: 'system', text: '', steps: ['chat.scheduledTaskMarker.named'] });
+  expect(content).toEqual({
+    role: 'system',
+    text: '',
+    notices: ['chat.scheduledTaskMarker.named'],
+  });
 });
 
 test('only visible tool labels, code, attachments and result text cross the bridge', () => {
@@ -77,10 +81,9 @@ test('only visible tool labels, code, attachments and result text cross the brid
     },
   });
   expect(content.text).toContain('**Done**');
-  expect(content.text).toContain('const a = 1');
-  expect(content.text).toContain('Short recap');
-  expect(content.steps).toContain('chat.reasoningStatus.thought');
-  expect(content.steps).toContain('chat.builtinTool.file.read');
+  expect(content.process).toBe(true);
+  expect(content.text).not.toMatch(/const a = 1|Short recap/);
+  expect(content.notices).toEqual([]);
   expect(content.files).toEqual(['picture.png']);
   expect(JSON.stringify(content)).not.toMatch(/private|hidden|secret-call/);
 });

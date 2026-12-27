@@ -5,6 +5,7 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useLayoutEffect } from 'react';
 
 import {
+  fileEntryExtensionLabel,
   fileEntryPreviewKind,
   useImagePreview,
   useOpenFileEntry,
@@ -73,6 +74,8 @@ function FileBinding({
     },
   });
   const src = preview.data ?? undefined;
+  const extension = fileEntryExtensionLabel({ filename: name });
+  const category = t('filePreview.document');
   const status =
     detail ??
     (preview.isError || preview.data === null ? t('fileViewer.previewFailed') : undefined);
@@ -81,10 +84,18 @@ function FileBinding({
       bind(
         id,
         slot,
-        { kind: 'file', label: name, thumbnail: src, detail: status, disabled },
+        {
+          kind: 'file',
+          label: name,
+          extension,
+          category,
+          thumbnail: src,
+          detail: status,
+          disabled,
+        },
         press,
       ),
-    [bind, disabled, id, name, press, src, slot, status],
+    [bind, category, disabled, extension, id, name, press, src, slot, status],
   );
   return null;
 }

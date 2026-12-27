@@ -34,6 +34,9 @@ jest.mock('expo-image-manipulator', () => ({
   ImageManipulator: { manipulate: (uri: string) => mockManipulate(uri) },
 }));
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
+  fileEntryExtensionLabel: jest.requireActual(
+    '@/frontend/components/FileEntryPreview/utils/fileEntryPresentation',
+  ).fileEntryExtensionLabel,
   useResolvedFile: (id: string) => ({
     data: {
       entry: { id, filename: id, mediaType: id.endsWith('png') ? 'image/png' : 'application/pdf' },
@@ -96,6 +99,7 @@ test('only previews enter NSH while full files stay with their original viewers'
     expect(mockRemove).toHaveBeenCalledWith('file:///tmp/small.webp');
     expect(bindings.get('file:0')?.[2].thumbnail).toBe('data:image/webp;base64,thumbnail');
     expect(bindings.get('file:1')?.[2].thumbnail).toBeUndefined();
+    expect(bindings.get('file:1')?.[2].extension).toBe('PDF');
     expect(bindings.get('file:2')?.[2].thumbnail).toBe('data:image/webp;base64,scaled');
     expect(JSON.stringify([...bindings.values()])).not.toMatch(/file:\/\/|private-id/);
     // Thumbnails may finish in either order. The displayed slot determines the tap.

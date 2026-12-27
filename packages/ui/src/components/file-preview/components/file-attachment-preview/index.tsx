@@ -3,7 +3,8 @@ import { Pressable } from 'react-native-gesture-handler';
 
 import { cn } from '../../../../utils';
 import type { FileAttachmentPreviewProps } from '../../file-preview.types';
-import { fileDisplayStem, fileVisualPreset } from '../../utils/file-presentation';
+import { attachmentDescription, fileDisplayStem } from '../../utils/file-labels';
+import { fileVisualPreset } from '../../utils/file-presentation';
 
 export function FileAttachmentPreview({
   categoryLabel,
@@ -47,7 +48,7 @@ export function FileAttachmentPreview({
           </Text>
           {file ? (
             <Text className="text-sm text-muted-foreground" numberOfLines={1}>
-              {file.extensionLabel ? `${categoryLabel} · ${file.extensionLabel}` : categoryLabel}
+              {attachmentDescription(categoryLabel, file.extensionLabel)}
             </Text>
           ) : null}
         </View>

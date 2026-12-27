@@ -103,20 +103,24 @@ type ReasoningPartProps = {
   partId?: string;
 };
 
-export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPartProps) {
+export function useReasoningSummary(part: ReasoningPartProps['part'], isThinking: boolean) {
   const { t } = useI18n();
   const openDetail = use(ReasoningDetailContext);
-  const handleDisclosureToggle = useMessageListDisclosureToggle();
-  const [isDetailOpen, setIsDetailOpen] = useState(false);
-  const isThinking = isStreaming && part.state === 'streaming';
   const statusText = t(
     isThinking ? 'chat.reasoningStatus.thinking' : 'chat.reasoningStatus.thought',
   );
+  // Local lists omit text. A content marker keeps completed phases reachable.
+  const visible = Boolean(part.text || isThinking || readCherryMeta(part)?.hasText);
+  return { openDetail, statusText, visible };
+}
 
-  // Local lists omit text; keep completed phases reachable through their content marker.
-  if (!part.text && !isThinking && !readCherryMeta(part)?.hasText) {
-    return null;
-  }
+export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPartProps) {
+  const { t } = useI18n();
+  const handleDisclosureToggle = useMessageListDisclosureToggle();
+  const [isDetailOpen, setIsDetailOpen] = useState(false);
+  const isThinking = isStreaming && part.state === 'streaming';
+  const { openDetail, statusText, visible } = useReasoningSummary(part, isThinking);
+  if (!visible) return null;
 
   const showDetail = () => {
     if (openDetail && partId) openDetail(partId);

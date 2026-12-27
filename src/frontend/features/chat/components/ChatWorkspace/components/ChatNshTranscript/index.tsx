@@ -9,6 +9,7 @@ import {
 } from '@/frontend/components/Message';
 import { useI18n } from '@/frontend/i18n';
 
+import type { MessageUsageRenderer } from '../AssistantMessageUsage';
 import type { AssistantMessagePresentation } from '../ChatMessage';
 import { ChatNshMessage } from '../ChatNshMessage';
 
@@ -18,6 +19,7 @@ type Props = Omit<MessageListProps, 'ref' | 'onReady' | 'renderMessage' | 'extra
     'ref' | 'dockHeight' | 'onFailure' | 'scrollProgress'
   > & {
     assistantPresentation?: AssistantMessagePresentation;
+    renderUsage?: MessageUsageRenderer;
     onReady: () => void;
   };
 
@@ -40,6 +42,7 @@ function Reader({
   initialScrollTarget,
   messages,
   assistantPresentation,
+  renderUsage,
   onTargetRestored,
   onReady,
   ...props
@@ -62,6 +65,7 @@ function Reader({
           bind={bind}
           bindPart={bindPart}
           presentation={assistantPresentation}
+          renderUsage={renderUsage}
         />
       )}
       initialMessageId={target ?? anchor?.key}

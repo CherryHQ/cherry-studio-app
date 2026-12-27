@@ -78,6 +78,33 @@ function errorPart(data: ErrorPartInput['data']): ErrorPartInput {
 }
 
 describe('ErrorPart', () => {
+  test('a separate trigger gets only localized copy and opens the existing detail sheet', () => {
+    const renderTrigger = jest.fn((_summary: { onPress?: () => void }) => null);
+    const renderer = render(
+      <ErrorPart
+        part={errorPart({
+          code: 'EXECUTION_FAILED',
+          reasonCode: 'auth',
+          message: 'private provider diagnostics',
+        })}
+        renderTrigger={renderTrigger}
+      />,
+    );
+    expect(renderer.toJSON()).toBeNull();
+    expect(renderTrigger).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'chat.errorPart.reason.auth',
+        message: 'chat.errorPart.message.auth',
+        onPress: expect.any(Function),
+      }),
+    );
+    expect(JSON.stringify(renderTrigger.mock.calls)).not.toContain('private provider diagnostics');
+    const [trigger] = renderTrigger.mock.calls[0];
+    act(() => trigger.onPress?.());
+    expect(renderer.root.findByType('MessagePartDetail')).toBeDefined();
+    act(() => renderer.unmount());
+  });
+
   test('renders actionable local copy instead of provider diagnostics for auth failures', () => {
     const renderer = render(
       <ErrorPart

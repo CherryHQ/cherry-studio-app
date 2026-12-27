@@ -1,6 +1,24 @@
 export type TranscriptAppearance = {
   foreground: string;
   muted: string;
+  tertiary: string;
+  warning: string;
+  link: string;
+  border: string;
+  selected: string;
+  surface: string;
+  card: string;
+  subtleBorder: string;
+  inlineCode: string;
+  inlineInk: string;
+  codeBlock: string;
+  errorBorder: string;
+  errorFill: string;
+  errorText: string;
+  compactSize: number;
+  compactHeight: number;
+  captionHeight: number;
+  heading: { fontSize: number; lineHeight: number }[];
   bubble: string;
   secondary: string;
   primary: string;
@@ -16,6 +34,8 @@ export type TranscriptButton = {
   id: string;
   label: string;
   icon:
+    | 'up'
+    | 'close'
     | 'copy'
     | 'check'
     | 'volume'
@@ -34,12 +54,23 @@ export type TranscriptButton = {
 
 export type TranscriptMenuItem = Pick<TranscriptButton, 'id' | 'label' | 'disabled'> & {
   destructive?: boolean;
+  checked?: boolean;
   group?: string;
 };
 
 export type TranscriptValue = string | number | boolean;
 export type TranscriptPart = {
   kind:
+    | 'pending'
+    | 'error'
+    | 'process'
+    | 'group'
+    | 'activity'
+    | 'prose'
+    | 'marker'
+    | 'source'
+    | 'usage'
+    | 'avatar'
     | 'file'
     | 'card'
     | 'stack'
@@ -64,8 +95,28 @@ export type TranscriptPart = {
     | 'tabs';
   label: string;
   children?: string[];
+  tone?: 'danger' | 'warning' | 'default';
+  icon?:
+    | 'brain'
+    | 'wrench'
+    | 'code'
+    | 'fileText'
+    | 'fileEdit'
+    | 'web'
+    | 'calendar'
+    | 'location'
+    | 'image'
+    | 'health'
+    | 'reminders'
+    | 'tasks';
+  running?: boolean;
+  compact?: boolean;
+  surface?: 'inline' | 'panel';
+  variant?: 'default' | 'secondary';
   detail?: string;
   thumbnail?: string;
+  extension?: string;
+  category?: string;
   value?: TranscriptValue;
   maxLength?: number;
   multiline?: boolean;
@@ -101,10 +152,34 @@ export type TranscriptRow = {
   quote?: string;
   files?: string[];
   sections?: (string | { key: string; fallback: string })[];
-  steps?: string[];
+  notices?: string[];
+  attachmentNotices?: readonly { text: string; tone: 'warning' | 'neutral' }[];
+  initialImageAspectRatio?: number;
+  page?: {
+    countLabel: string;
+    pageLabel: string;
+    previousLabel: string;
+    nextLabel: string;
+    hasPrevious: boolean;
+    hasNext: boolean;
+  };
+  process?: boolean;
+  sources?: boolean;
+  editing?: 'question' | 'continuation';
+  editingLabel?: string;
+  subscription?: { notice: string; label: string };
+  waiting?: boolean;
+  showReason?: boolean;
   status?: string;
   failed?: boolean;
-  translation?: string;
+  translation?: {
+    text: string;
+    running?: boolean;
+    notice?: string;
+    action?: TranscriptButton;
+    hide: TranscriptButton;
+    language: { label: string; items: readonly TranscriptMenuItem[] };
+  };
   disclaimer?: string;
   buttons?: readonly TranscriptButton[];
   more?: { label: string; items: readonly TranscriptMenuItem[] };

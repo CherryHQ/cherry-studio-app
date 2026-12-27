@@ -1,3 +1,9 @@
+export { ErrorPart } from './parts/ErrorPart';
+export { usePendingInputReason } from './parts/MessageParts';
+export {
+  MessageWebSearchContext,
+  useMessageWebSearchStore,
+} from './parts/tools/MessageWebSearchContext';
 export { useFileTransfer } from './parts/FilePart';
 export { MessageList, messageListMemory } from './MessageList';
 export { messageKeyExtractor } from './list/messageListLayout';
@@ -12,9 +18,17 @@ export {
   useMessageSelectionAction,
   type MessageSelectionAction,
 } from './parts/MessageSelectionActionContext';
-export { useMessageProcessTitle } from './parts/ProcessGroupPart';
-export { ToolGroupPart } from './parts/tools/ToolGroupPart';
+export { ReasoningDetailProvider, useReasoningSummary } from './parts/ReasoningPart';
+export { useMessageProcessElapsed } from './parts/useMessageProcessElapsed';
+export {
+  useMessageProcess,
+  sameMessageProcess,
+  isThinkingGroup,
+  useMessageProcessTitle,
+} from './parts/ProcessGroupPart';
+export { ToolGroupPart, useToolGroupPresentation } from './parts/tools/ToolGroupPart';
 export { ReadOnlyToolContent } from './parts/tools/ReadOnlyToolContent';
+export { ToolPartSummary } from './parts/tools/ToolPartRenderer';
 export { ToolRendererProvider } from './parts/tools/ToolRendererContext';
 export {
   buildDesktopTaskPipViewModel,
@@ -49,3 +63,5 @@ export type {
   MessageRenderer,
 } from './types';
 export { partitionMessageParts } from './parts/partitionMessageParts';
+export { useSourceGroup } from './parts/SourceGroup';
+export { useSubagentProcess } from './parts/tools/SubagentProcess';

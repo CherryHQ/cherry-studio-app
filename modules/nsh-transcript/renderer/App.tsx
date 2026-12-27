@@ -1,4 +1,4 @@
-import { host, List, type ListRef, mount, signal, View } from 'nsh';
+import { batch, host, List, type ListRef, mount, reduceMotion, signal, View } from 'nsh';
 
 import {
   getMessageListScrollProgress,
@@ -23,6 +23,8 @@ function App() {
   const theme = signal(initial.appearance);
   const insets = signal({ top: 0, bottom: 0 });
   const cells = signal<Cell[]>([]);
+  const holdPosition = signal(false);
+  const followingReply = signal(false);
   let byId = new Map<string, Cell>();
   let current = initial;
   let sequence = 0;
@@ -35,16 +37,26 @@ function App() {
   let progress = start < 0 ? 1 : 0;
   let lastProgress = -1;
   let measurement = 0;
-  let visible = new Set<string>();
+  let offset = 0;
+  let viewportHeight = 0;
+  let visible = new Map<string, Cell>();
 
   function post(event: TranscriptEvent) {
+    // Opening a disclosure is a request to read here, even at the live tail.
+    if (event.kind === 'action' && event.part) {
+      const part = byId.get(event.id)?.parts().get(event.part)?.part;
+      if (part?.expanded === false) {
+        followingReply.set(false);
+        holdPosition.set(true);
+      }
+    }
     host.post('transcript', JSON.stringify({ ...event, windowId: current.windowId }));
   }
 
   // Subscribe to display data for the visible rows and the list's overscan.
   // A jump can recycle many cells at once. Send their final bindings together so React
   // never mounts intermediate assignments or drops a row that only changed position.
-  const mounted = new Set<Cell>();
+  const mounted = new Set<{ cell: Cell }>();
   let subscribed = new Set<Cell>();
   let upcoming: Cell[] = [];
   let reportScheduled = false;
@@ -53,7 +65,15 @@ function App() {
     reportScheduled = true;
     requestAnimationFrame(() => {
       reportScheduled = false;
-      const requested = new Set([...mounted, ...upcoming]);
+      const requested = new Set<Cell>();
+      for (const cell of visible.values()) if (byId.get(cell.id) === cell) requested.add(cell);
+      for (const { cell } of mounted) if (byId.get(cell.id) === cell) requested.add(cell);
+      for (const cell of upcoming) if (byId.get(cell.id) === cell) requested.add(cell);
+      if (
+        requested.size === subscribed.size &&
+        [...requested].every((cell) => subscribed.has(cell))
+      )
+        return;
       for (const cell of subscribed) {
         if (!requested.has(cell)) {
           cell.update.set(undefined);
@@ -65,10 +85,12 @@ function App() {
     });
   }
   function bindMessage(cell: Cell) {
-    mounted.add(cell);
+    // A recycled slot can acquire a row before its previous slot releases it.
+    const binding = { cell };
+    mounted.add(binding);
     reportMounted();
     return () => {
-      mounted.delete(cell);
+      mounted.delete(binding);
       reportMounted();
     };
   }
@@ -86,7 +108,25 @@ function App() {
     post({ kind: 'position', id, offset: position?.offset ?? 0, progress, tailVisible });
   }
 
+  function updatePosition(height: number) {
+    const away = !isScrollToBottomButtonHidden(offset, height, viewportHeight);
+    const inView = isMessageListLiveTailInView(
+      offset,
+      height,
+      viewportHeight,
+      insets().bottom,
+      tailVisible,
+    );
+    const changed = reading !== away || tailVisible !== inView;
+    reading = away;
+    tailVisible = inView;
+    progress = Math.round(getMessageListScrollProgress(offset, height, viewportHeight) * 100) / 100;
+    void reportPosition(changed);
+  }
+
   function followLatest() {
+    followingReply.set(false);
+    holdPosition.set(false);
     list?.scrollToEnd({ animated: false });
     reading = false;
     tailVisible = true;
@@ -97,6 +137,7 @@ function App() {
   function acknowledge(scrollTo?: string, viewOffset = insets().top) {
     const index = scrollTo ? cells().findIndex((cell) => cell.id === scrollTo) : -1;
     if (scrollTo && list && index >= 0) {
+      followingReply.set(false);
       const owner = current;
       reading = true;
       list.scrollToIndex({ index, viewOffset, animated: false });
@@ -147,13 +188,23 @@ function App() {
         upcoming = [];
         reportMounted();
       }
+      if (ordered.at(-1) !== cells().at(-1)) followingReply.set(false);
       cells.set(ordered);
     }
-    for (const update of packet.rows ?? []) {
-      const cell = byId.get(update.id);
-      if (cell && subscribed.has(cell)) cell.update.set(update);
-    }
-    if (packet.parts) {
+    batch(() => {
+      for (const update of packet.rows ?? []) {
+        const cell = byId.get(update.id);
+        if (!cell || !subscribed.has(cell)) continue;
+        if (cell === cells().at(-1)) {
+          const previous = cell.update()?.row;
+          if (followingReply() && !update.row.pending) followLatest();
+          else if (previous?.pending && update.row.pending && previous.text !== update.row.text) {
+            followingReply.set(!reading && !dragging && !holdPosition() && !reduceMotion());
+          }
+        }
+        cell.update.set(update);
+      }
+      if (!packet.parts) return;
       const changes = new Map<Cell, Map<string, TranscriptPartUpdate>>();
       for (const update of packet.parts) {
         const cell = byId.get(update.id);
@@ -164,7 +215,7 @@ function App() {
         changes.set(cell, next);
       }
       for (const [cell, parts] of changes) cell.parts.set(parts);
-    }
+    });
     sequence = packet.sequence;
     if (!ready) return;
     if (sequence === 1) {
@@ -186,6 +237,8 @@ function App() {
     subscribed.clear();
     visible.clear();
     dragging = false;
+    offset = 0;
+    holdPosition.set(false);
     reading = Boolean(packet.initialMessageId);
     tailVisible = !reading;
     progress = reading ? 0 : 1;
@@ -214,13 +267,16 @@ function App() {
         estimatedItemSize={ESTIMATED_ROW_HEIGHT}
         keyboardDismissMode="on-drag"
         scrollEventThrottle={32}
-        maintainVisibleContentPosition={{
-          autoscrollToBottomThreshold: SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD,
-        }}
+        maintainVisibleContentPosition={
+          holdPosition() || followingReply()
+            ? {}
+            : { autoscrollToBottomThreshold: SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD }
+        }
         onLayout={({ bounds }) => {
           if (bounds.size.height <= 0 || bounds.size.width <= 0) return;
+          viewportHeight = bounds.size.height;
           if (ready) {
-            if (!reading && !dragging) list?.scrollToEnd({ animated: false });
+            if (!reading && !dragging && !holdPosition()) list?.scrollToEnd({ animated: false });
             return;
           }
           ready = true;
@@ -234,10 +290,13 @@ function App() {
           reportMounted();
         }}
         onViewableItemsChange={({ viewableItems }) => {
-          visible = new Set(viewableItems.map((item) => item.key));
+          visible = new Map(viewableItems.map(({ key, item }) => [key, item]));
+          reportMounted();
         }}
         onScrollDragStart={() => {
           dragging = true;
+          followingReply.set(false);
+          holdPosition.set(false);
         }}
         onScrollDragEnd={() => {
           dragging = false;
@@ -245,23 +304,18 @@ function App() {
         onScrollEnd={() => {
           void reportPosition(true);
         }}
+        onContentSizeChange={({ size }) => {
+          // Retarget the native scroll on measured line growth, even for small
+          // steps that automatic end anchoring would otherwise apply instantly.
+          if (followingReply()) list?.scrollToEnd({ animated: !reduceMotion() });
+          // An expanded row can move the tail without emitting a scroll event.
+          if (holdPosition() && viewportHeight > 0) updatePosition(size.height);
+        }}
         onScroll={(event) => {
-          const offset = event.offset.y;
-          const height = event.contentSize.height;
-          const viewport = event.size.height;
-          const away = !isScrollToBottomButtonHidden(offset, height, viewport);
-          const inView = isMessageListLiveTailInView(
-            offset,
-            height,
-            viewport,
-            insets().bottom,
-            tailVisible,
-          );
-          const changed = reading !== away || tailVisible !== inView;
-          reading = away;
-          tailVisible = inView;
-          progress = Math.round(getMessageListScrollProgress(offset, height, viewport) * 100) / 100;
-          void reportPosition(changed);
+          if (event.offset.y < offset) followingReply.set(false);
+          offset = event.offset.y;
+          viewportHeight = event.size.height;
+          if (!followingReply()) updatePosition(event.contentSize.height);
         }}
       >
         {(cell) => <MessageCell cell={cell()} theme={theme()} post={post} bind={bindMessage} />}

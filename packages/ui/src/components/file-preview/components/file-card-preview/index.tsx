@@ -3,7 +3,8 @@ import { Text, View } from 'react-native';
 
 import { cn } from '../../../../utils';
 import type { FilePreviewFile, FilePreviewVariant } from '../../file-preview.types';
-import { fileDisplayStem, fileVisualPreset } from '../../utils/file-presentation';
+import { fileDisplayStem } from '../../utils/file-labels';
+import { fileVisualPreset } from '../../utils/file-presentation';
 
 /** Shared document artwork; FilePreview delegates the press to its caller. */
 export function FileCardPreview({

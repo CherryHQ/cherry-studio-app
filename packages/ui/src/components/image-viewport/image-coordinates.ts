@@ -1,3 +1,8 @@
+/** Cap the height of tall previews while keeping the full image visible. */
+export function attachmentAspectRatio(width: number, height: number) {
+  return Math.max(width / height, 0.8);
+}
+
 /** Fit geometry is shared by the visible reference and the annotation hit target. */
 export function fitImage(width: number, height: number, aspectRatio: number) {
   const fittedWidth = Math.min(width, height * aspectRatio);

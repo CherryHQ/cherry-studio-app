@@ -6,8 +6,9 @@ The **High-performance message list** setting selects an embedded [Native Shell]
 
 In [development and production builds](../../docs/guides/local-builds.md#app-variants), open **Settings → General → High-performance message list**. The row has a **Beta** badge. The switch starts off. The device-local preference `ui.chat.nsh_transcript_enabled` applies to the current profile across chats and restarts. Turn it off in the same place to use the standard list. Both readers share the conversation’s in-memory scroll anchor. The exact line can move when text wraps differently.
 
-NSH draws the header, user bubble, Markdown, code, tables, tool status, quote preview,
-translation, selection and toolbar. Both modes use the existing Cherry message state and action
+NSH draws the header, user bubble, Markdown, code, tables, activity groups, errors, citations,
+quote preview, translation, selection and toolbar. CherryUI supplies theme colors, type sizes,
+avatar and attachment metrics. Both modes use the existing Cherry message state and action
 handlers. The same toolbar configuration determines button order, availability and **More**
 entries. NSH presents these entries with its own built-in menu. The composer, language picker,
 dialogs and other controls outside the rows remain in the app.
@@ -15,9 +16,11 @@ dialogs and other controls outside the rows remain in the app.
 When the local conversation supplies a card scope, settled OpenUI answers use the same
 validation, expressions, form state, saved inputs and action handlers as the standard reader.
 NSH draws the card controls in place. Streaming, interrupted and unscoped cards use a read-only
-projection. Charts and diagrams use values or descriptions. The beta shows the selected branch,
-summarizes tools and reasoning, and omits inline branch controls, link navigation and custom code
-controls. These limits never change the reader during a reply.
+projection. Charts and diagrams use values or descriptions. Question and answer navigation
+switches the selected branch. Multi-model previews, inline reasoning previews, specialized
+tool cards, cloud recovery buttons, link navigation and custom code controls are limited to
+the standard list. The embedded reader uses summaries and opens existing detail sheets where
+available. These limits never change the reader during a reply.
 
 Managed files and connected chat resources use the app's existing viewers. NSH draws image
 thumbnails and attachment rows. Generated images stay in the answer and other files follow it.
@@ -37,11 +40,16 @@ standard list.
   window provides its own rows, scroll anchor and event identity. Old measurements and replies
   cannot update the new window, even when both contain the same message keys. Disabling the
   setting, unmounting the screen or retiring a failed reader releases that reader.
-- Cherry owns the conversation. The [embedded list](renderer/App.tsx) reports mounted and
-  prefetched keys. Cherry subscribes to those rows and sends display data through the
+- Cherry owns the conversation. The [embedded list](renderer/App.tsx) reports visible, mounted
+  and prefetched keys once per frame when the set changes. Each recycled slot releases only
+  its own binding. Cherry subscribes to those rows and sends display data through the
   [channel](channel.ts). Updates for a row are coalesced while a packet is in flight. The
   [message renderer](renderer/messageRow.tsx) lays out the content directly and releases the
   projection when it leaves the requested range. Neither platform embeds React Native rows.
+- The shared message components own process grouping, collapse preferences, tool titles, elapsed
+  time and error text. The [row adapter](../../src/frontend/features/chat/components/ChatWorkspace/components/ChatNshMessage/index.tsx)
+  binds the visible parts, including the source-provided usage renderer. A timer tick updates
+  only the process header. Opening a tool or reasoning phase uses the app's existing detail sheet.
 - The host keeps the action callbacks. An action event must match the current window, row,
   revision and a registered enabled action. Field edits use the mounted control's identity so
   rapid keystrokes can arrive before an acknowledgement. File paths, resource handles, OpenUI
@@ -51,6 +59,9 @@ standard list.
   `transcript` callback. A jump outside the loaded window returns control to the turn navigator.
   The same NSH list opens the requested history window and pages in both directions. Share
   selection supports tapping individual rows. Drag selection is limited to the standard list.
+- While following a streaming reply, the NSH list scrolls to the measured end as lines grow.
+  A drag, a history jump or an expanded tool interrupts following. Reduce Motion keeps the
+  immediate end anchor. Streaming Markdown keeps completed blocks in place.
 - [NSH limits](https://nsh.dev/docs/sandbox-and-capabilities/) apply to the embedded runtime.
   It shares the application process. The module loads only the bundled list and has no grant to
   open URLs, read files or run tools directly. Agent execution keeps its existing sandbox.

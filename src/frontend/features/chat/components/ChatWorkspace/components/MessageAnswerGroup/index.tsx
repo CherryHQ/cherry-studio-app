@@ -40,11 +40,12 @@ export function MessageAnswerGroup({
   );
 }
 
-function AnswerNavigation({ message }: { message: MessageListItem }) {
+export function useAnswerNavigation(message: MessageListItem) {
   const { t, format } = useI18n();
   const { selectBranch } = useAssistantMessageActions();
   const preserveReadingPosition = useMessageListDisclosureToggle();
   const { models, names, siblings, pageLabel } = useAnswerGroup(message);
+  if (!selectBranch) return undefined;
   const index = Math.max(
     0,
     siblings.findIndex((sibling) => sibling.id === message.id),
@@ -53,27 +54,40 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
 
   const show = (targetIndex: number) => {
     const target = siblings[targetIndex];
-    if (target && selectBranch) {
+    if (target) {
       // A taller answer must not pull the reader to the live edge.
       preserveReadingPosition();
       void selectBranch({ messageId: message.id, targetId: target.id });
     }
   };
 
+  return {
+    model,
+    title: names[index],
+    navigation: {
+      pageLabel: pageLabel(index),
+      countLabel: `${format.number(index + 1)} / ${format.number(siblings.length)}`,
+      previousLabel: t('chat.branch.previous'),
+      nextLabel: t('chat.branch.next'),
+      onPrevious: index > 0 ? () => show(index - 1) : undefined,
+      onNext: index < siblings.length - 1 ? () => show(index + 1) : undefined,
+    },
+  };
+}
+
+function AnswerNavigation({ message }: { message: MessageListItem }) {
+  const answer = useAnswerNavigation(message);
+  if (!answer) return null;
+  const { model, title, navigation } = answer;
   return (
     <AnswerCarousel.Navigation
-      title={names[index]}
+      title={title}
       avatar={
         model ? (
           <ModelAvatar model={model.model} provider={model.provider} size={avatarMetrics.author} />
         ) : null
       }
-      pageLabel={pageLabel(index)}
-      countLabel={`${format.number(index + 1)} / ${format.number(siblings.length)}`}
-      previousLabel={t('chat.branch.previous')}
-      nextLabel={t('chat.branch.next')}
-      onPrevious={selectBranch && index > 0 ? () => show(index - 1) : undefined}
-      onNext={selectBranch && index < siblings.length - 1 ? () => show(index + 1) : undefined}
+      {...navigation}
       testID="message-answer"
     />
   );

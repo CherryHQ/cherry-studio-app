@@ -35,6 +35,7 @@ type ChatTranscriptProps = Omit<
   ComponentProps<typeof MessageList>,
   'bottomAccessoryHeight' | 'contentTopInset' | 'visualBottomAccessoryHeight'
 > & {
+  renderUsage?: ComponentProps<typeof ChatNshTranscript>['renderUsage'];
   assistantPresentation?: ComponentProps<typeof ChatNshTranscript>['assistantPresentation'];
   artifactsMessages?: readonly MessageListItem[];
   artifactsSessionId?: string;
@@ -52,6 +53,7 @@ type ChatTranscriptProps = Omit<
 
 export function ChatTranscript({
   assistantPresentation,
+  renderUsage,
   artifactsMessages,
   artifactsSessionId,
   hasOlderMessages = false,
@@ -149,6 +151,7 @@ export function ChatTranscript({
             key={renderGateKey}
             {...list}
             assistantPresentation={assistantPresentation}
+            renderUsage={renderUsage}
             ref={nshRef}
             scrollProgress={scrollProgress}
             contentTopInset={contentTopInset}

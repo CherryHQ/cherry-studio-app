@@ -44,6 +44,82 @@ function getPreparationStatusKey(part: ToolMessagePart) {
   return undefined;
 }
 
+export function useToolGroupPresentation({
+  tools,
+  isStreaming,
+  isThinking,
+}: Pick<ToolGroupPartProps, 'tools' | 'isStreaming' | 'isThinking'>) {
+  const { t } = useI18n();
+  const getTitle = useToolTitle();
+  const summary = deriveToolGroupSummary(tools);
+  const isRunning = isStreaming && (isThinking || summary.state === 'running');
+  const awaitingTool = tools.findLast((part) => part.state === 'approval-requested');
+  const activeTool =
+    isRunning && !awaitingTool
+      ? tools.findLast((part) => getToolDisplayState(part) === 'running')
+      : undefined;
+  const ocrStatus = useReadFileOcrStatus(activeTool);
+  const transcriptionStatus = useAudioTranscriptionStatus(activeTool);
+  const showThinking =
+    isRunning && isThinking && !awaitingTool && !ocrStatus && !transcriptionStatus;
+  const visibleTool =
+    awaitingTool ?? (isRunning ? (showThinking ? undefined : activeTool) : tools.at(-1));
+  const nested =
+    activeTool && !showThinking && activeTool.state !== 'input-streaming'
+      ? activeTool.progress?.calls.findLast((call) => call.status === 'running')
+      : undefined;
+  const thinkingTitle = t('chat.reasoningStatus.thinking');
+  let activity: string;
+  if (showThinking) {
+    activity = thinkingTitle;
+  } else if (nested) {
+    const titleKey = getBuiltInToolTitleKey(nested.name);
+    activity = titleKey ? t(titleKey) : (nested.title ?? nested.name);
+  } else if (visibleTool && (awaitingTool || isRunning || tools.length === 1)) {
+    activity = getToolActivityTitle(visibleTool, t) ?? getTitle(visibleTool);
+  } else if (isRunning) {
+    activity = t('chat.toolGroup.running');
+  } else {
+    const titles = [...new Set(tools.map(getTitle))];
+    activity =
+      titles.length === 2
+        ? t('chat.toolGroup.activities', { first: titles[0], second: titles[1] })
+        : titles.length === 1
+          ? titles[0]
+          : t('chat.toolGroup.activity');
+  }
+  const toolName =
+    nested?.name ??
+    (visibleTool ? (getBuiltInToolLookupName(visibleTool) ?? getToolName(visibleTool)) : undefined);
+  const preparationKey =
+    activeTool && !showThinking && !nested ? getPreparationStatusKey(activeTool) : undefined;
+  const liveStatusText = summary.approvalCount
+    ? t('chat.toolGroup.approvalCount', { count: summary.approvalCount })
+    : (ocrStatus ?? transcriptionStatus ?? (preparationKey ? t(preparationKey) : undefined));
+  const countStatusText =
+    tools.length > 1 ? t('chat.toolGroup.title', { count: tools.length }) : undefined;
+  const showWriteIssue = !isRunning && !liveStatusText && hasFileWriteIssue(tools);
+  const statusText = showWriteIssue
+    ? t('chat.process.fileWriteIssue')
+    : (liveStatusText ?? countStatusText);
+  const display = useToolGroupActivity(
+    activity,
+    toolName,
+    isRunning && !liveStatusText && summary.dangerCount === 0,
+  );
+  const presentation = display.toolName ? getBuiltInToolDisplay(display.toolName) : undefined;
+
+  return {
+    icon: presentation?.iconName,
+    title: display.title,
+    statusText,
+    statusTone: summary.approvalCount || showWriteIssue ? 'warning' : 'default',
+    thinking: !display.toolName && display.title === thinkingTitle,
+    presentation,
+    isRunning,
+  } as const;
+}
+
 /** Keep the lightweight summary visible; tool detail readers only mount after a press. */
 export const ToolGroupPart = memo(
   function ToolGroupPart({
@@ -54,84 +130,20 @@ export const ToolGroupPart = memo(
     onExpandedChange,
     tools,
   }: ToolGroupPartProps) {
-    const { t } = useI18n();
-    const getTitle = useToolTitle();
     const handleDisclosureToggle = useMessageListDisclosureToggle();
-    const summary = deriveToolGroupSummary(tools);
-    const isRunning = isStreaming && (isThinking || summary.state === 'running');
-    const awaitingTool = tools.findLast((part) => part.state === 'approval-requested');
-    const activeTool =
-      isRunning && !awaitingTool
-        ? tools.findLast((part) => getToolDisplayState(part) === 'running')
-        : undefined;
-    const ocrStatus = useReadFileOcrStatus(activeTool);
-    const transcriptionStatus = useAudioTranscriptionStatus(activeTool);
-    const showThinking =
-      isRunning && isThinking && !awaitingTool && !ocrStatus && !transcriptionStatus;
-    const visibleTool =
-      awaitingTool ?? (isRunning ? (showThinking ? undefined : activeTool) : tools.at(-1));
-    const nested =
-      activeTool && !showThinking && activeTool.state !== 'input-streaming'
-        ? activeTool.progress?.calls.findLast((call) => call.status === 'running')
-        : undefined;
-    const thinkingTitle = t('chat.reasoningStatus.thinking');
-    let activity: string;
-    if (showThinking) {
-      activity = thinkingTitle;
-    } else if (nested) {
-      const titleKey = getBuiltInToolTitleKey(nested.name);
-      activity = titleKey ? t(titleKey) : (nested.title ?? nested.name);
-    } else if (visibleTool && (awaitingTool || isRunning || tools.length === 1)) {
-      activity = getToolActivityTitle(visibleTool, t) ?? getTitle(visibleTool);
-    } else if (isRunning) {
-      activity = t('chat.toolGroup.running');
-    } else {
-      const titles = [...new Set(tools.map(getTitle))];
-      activity =
-        titles.length === 2
-          ? t('chat.toolGroup.activities', { first: titles[0], second: titles[1] })
-          : titles.length === 1
-            ? titles[0]
-            : t('chat.toolGroup.activity');
-    }
-    const toolName =
-      nested?.name ??
-      (visibleTool
-        ? (getBuiltInToolLookupName(visibleTool) ?? getToolName(visibleTool))
-        : undefined);
-    const preparationKey =
-      activeTool && !showThinking && !nested ? getPreparationStatusKey(activeTool) : undefined;
-    const liveStatusText = summary.approvalCount
-      ? t('chat.toolGroup.approvalCount', { count: summary.approvalCount })
-      : (ocrStatus ?? transcriptionStatus ?? (preparationKey ? t(preparationKey) : undefined));
-    const countStatusText =
-      tools.length > 1 ? t('chat.toolGroup.title', { count: tools.length }) : undefined;
-    const showWriteIssue = !isRunning && !liveStatusText && hasFileWriteIssue(tools);
-    const statusText = showWriteIssue
-      ? t('chat.process.fileWriteIssue')
-      : (liveStatusText ?? countStatusText);
-    const display = useToolGroupActivity(
-      activity,
-      toolName,
-      isRunning && !liveStatusText && summary.dangerCount === 0,
-    );
-    const presentation = display.toolName ? getBuiltInToolDisplay(display.toolName) : undefined;
-
+    const { title, statusText, statusTone, thinking, presentation, isRunning } =
+      useToolGroupPresentation({ tools, isStreaming, isThinking });
     return (
       <MessagePart.ToolGroup
         expanded={expanded}
-        icon={
-          !display.toolName && display.title === thinkingTitle
-            ? BrainIcon
-            : (presentation?.icon ?? WrenchIcon)
-        }
+        icon={thinking ? BrainIcon : (presentation?.icon ?? WrenchIcon)}
         imageSource={presentation?.imageSource}
         onDisclosureToggle={handleDisclosureToggle}
         onExpandedChange={onExpandedChange}
         state={isRunning ? 'running' : 'complete'}
         statusText={statusText}
-        statusTone={summary.approvalCount || showWriteIssue ? 'warning' : 'default'}
-        title={display.title}
+        statusTone={statusTone}
+        title={title}
       >
         {children}
       </MessagePart.ToolGroup>

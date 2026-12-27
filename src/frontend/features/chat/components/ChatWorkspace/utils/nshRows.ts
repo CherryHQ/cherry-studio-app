@@ -1,13 +1,11 @@
 import type { NshTranscriptRow } from '@cherrystudio/ui/components';
-import { createCodeBlockMarkdown, normalizeLatexDelimiters } from '@cherrystudio/ui/markdown';
+import { normalizeLatexDelimiters } from '@cherrystudio/ui/markdown';
 
-import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailureDetail';
 import type { MessageListItem } from '@/frontend/components/Message';
 import {
   attachmentNotices,
-  getToolActivityTitle,
-  getToolDisplayState,
-  getToolName,
+  compactionMarker,
+  messageProcessItems,
   isToolMessagePart,
   messagePartVisibility,
   omitGeneratedImageReferences,
@@ -32,11 +30,8 @@ import {
 import type { FileEntryId } from '@/shared/data/types/file';
 import { getScheduledRunReportOnlyPart } from '@/shared/data/types/scheduledRunReport';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
+import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
-import {
-  conversationToolPresentation,
-  getConversationToolTitle,
-} from '../../conversationToolTitle';
 import type { ChatMessageRowState } from '../context/ChatMessageRowContext';
 
 export type NshCardSource = { key: string; scope: string; source: string; sessionId: string };
@@ -45,7 +40,19 @@ export type NshAttachment = {
   entryId?: FileEntryId;
   remote?: NonNullable<ChatMessageRowState['attachments']>[number];
 };
-type Content = { row: NshTranscriptRow; attachments?: NshAttachment[]; cards?: NshCardSource[] };
+export type NshMessageParts = {
+  items: ReturnType<typeof messageProcessItems>;
+  parts: NonNullable<MessageListItem['data']['parts']>;
+  citations: ReturnType<typeof resolveMessageCitations>;
+  tools: ReturnType<typeof messageProcessItems>;
+};
+type Content = {
+  row: NshTranscriptRow;
+  attachments?: NshAttachment[];
+  cards?: NshCardSource[];
+  activity?: NshMessageParts;
+  failure?: Extract<NshMessageParts['parts'][number], { type: 'data-error' }>;
+};
 
 export function nshMessageContent(
   message: MessageListItem,
@@ -72,15 +79,13 @@ export function nshMessageContent(
     const marker = getScheduledRunReportOnlyPart(role, data.parts);
     if (marker)
       return {
-        row: { role: 'system', text: '', steps: [scheduledRunReportLabel(marker.data, t)] },
+        row: { role: 'system', text: '', notices: [scheduledRunReportLabel(marker.data, t)] },
       };
     const { attachments, bodyMessage } = partitionUserMessageParts(message);
     if (!resources.length) for (const { part } of attachments) addFile(part);
     return withResources({
       role,
-      steps: state.attachments?.length
-        ? undefined
-        : attachmentNotices(attachments, t).map((notice) => notice.text),
+      attachmentNotices: state.attachments?.length ? undefined : attachmentNotices(attachments, t),
       text: (bodyMessage?.data.parts ?? [])
         .flatMap((part) => (part.type === 'text' ? [part.text] : []))
         .join('\n'),
@@ -105,7 +110,7 @@ export function nshMessageContent(
       : undefined;
   const parts = omitGeneratedImageReferences(replaceAnswerText(input, replacements));
   const partition = partitionMessageParts(parts);
-  const { isWaitingForResponse, isStoppedWithoutAnswer } = messagePartVisibility(
+  const { isWaitingForResponse, isStoppedWithoutAnswer, showSources } = messagePartVisibility(
     message,
     parts,
     partition,
@@ -117,18 +122,14 @@ export function nshMessageContent(
     undefined,
     pending,
   );
-  const steps: string[] = [];
+  const notices: string[] = [];
   const cards: NshCardSource[] = [];
   const inlineFiles = new Set<number>();
   const blocks: NonNullable<NshTranscriptRow['sections']> = [];
-  let failure: string | undefined;
-  const body = new Set(partition.body.map(({ index }) => index));
-  for (const { part, index } of [
-    ...partition.boundaries,
-    ...partition.process,
-    ...partition.body,
-    ...partition.dispatches,
-  ]) {
+  let failure: Content['failure'];
+  const tools: NshMessageParts['tools'] = [];
+  const items = messageProcessItems(message, partition.process);
+  for (const { part, index } of [...partition.boundaries, ...partition.body]) {
     if (part.type === 'text') {
       const group = interactive.find((item) => item.index === index);
       if (sessionId && group) {
@@ -154,60 +155,17 @@ export function nshMessageContent(
         continue;
       }
       const resolved = citations.textByPartIndex.get(index);
-      if (body.has(index))
-        blocks.push(stripInternalCitationTokens(resolved?.markdown ?? part.text, 'markdown'));
-      else steps.push(resolved?.plainText ?? part.text);
-    } else if (part.type === 'data-code') {
-      blocks.push(createCodeBlockMarkdown(part.data.content, part.data.language));
-    } else if (part.type === 'data-compact' || part.type === 'data-translation') {
-      blocks.push(part.data.content);
-    } else if (part.type === 'reasoning') {
-      steps.push(
-        t(
-          pending && part.state === 'streaming'
-            ? 'chat.reasoningStatus.thinking'
-            : 'chat.reasoningStatus.thought',
-        ),
-      );
+      blocks.push(stripInternalCitationTokens(resolved?.markdown ?? part.text, 'markdown'));
     } else if (isToolMessagePart(part)) {
-      const tool = state.tools?.find((tool) => tool.key === part.toolCallId);
-      if (tool) {
-        const { title, statusText } = conversationToolPresentation(tool, state.messageState, t);
-        steps.push([part.title ?? title, statusText].filter(Boolean).join(' · '));
-        continue;
-      }
-      const title =
-        part.title ??
-        getToolActivityTitle(part, t) ??
-        getConversationToolTitle(getToolName(part), t);
-      const progress =
-        part.state === 'output-error'
-          ? t('chat.tool.callError')
-          : getToolDisplayState(part) === 'running'
-            ? t(pending ? 'chat.tool.running' : 'chat.tool.unfinished')
-            : undefined;
-      steps.push([title, progress].filter(Boolean).join(' · '));
+      tools.push(...messageProcessItems(message, [{ part, index }]));
+      blocks.push({ key: 'activity:' + index, fallback: '' });
     } else if (part.type === 'data-error') {
-      const { code, reasonCode } = part.data;
-      failure = t(
-        code === 'INTERRUPTED'
-          ? 'chat.errorPart.interrupted.title'
-          : code === 'MESSAGE_UNREADABLE'
-            ? 'chat.errorPart.unreadable.title'
-            : code === 'PERSISTENCE_FAILED'
-              ? 'chat.errorPart.notSaved.title'
-              : (aiFailureReasonTitleKey(reasonCode) ?? 'chat.backgroundReply.failed'),
-      );
+      failure = part;
     } else if (part.type === 'data-scheduled-run-report') {
-      steps.push(scheduledRunReportLabel(part.data, t));
+      notices.push(scheduledRunReportLabel(part.data, t));
     } else if (part.type === 'data-compaction-anchor') {
-      steps.push(
-        t(
-          part.data.status === 'compacting'
-            ? 'chat.compaction.compacting'
-            : 'chat.compaction.compacted_plain',
-        ),
-      );
+      const marker = compactionMarker(part.data, t);
+      notices.push(marker.showLabel ? marker.label : '');
     } else if (part.type === 'file') {
       // The shared partition leaves generated images inline and collects documents at the end.
       const remote = state.attachments?.length;
@@ -225,17 +183,34 @@ export function nshMessageContent(
   if (!pending && !state.attachments?.length) {
     for (const part of partition.files) addFile(part);
   }
-  const hasSections = cards.length > 0 || inlineFiles.size > 0;
+  const hasSections =
+    cards.length > 0 || inlineFiles.size > 0 || tools.length > 0 || partition.dispatches.length > 0;
+  if (hasSections && showSources) blocks.push({ key: 'sources', fallback: '' });
   if (hasSections)
     resources.forEach((file, index) => {
       if (!inlineFiles.has(index)) blocks.push({ key: 'file:' + index, fallback: file.name });
     });
+  for (const { part, index } of partition.dispatches) {
+    if (!isToolMessagePart(part)) continue;
+    tools.push(...messageProcessItems(message, [{ part, index }]));
+    blocks.push({ key: 'activity:' + index, fallback: '' });
+  }
   return {
     cards,
+    failure,
+    activity:
+      items.length || tools.length || showSources ? { items, parts, citations, tools } : undefined,
     ...withResources({
+      initialImageAspectRatio: message.imageGeneration
+        ? imageParamsAspectRatio(message.imageGeneration.paramValues)
+        : undefined,
+      process: items.length > 0,
+      sources: !!showSources,
+      waiting: isWaitingForResponse,
+      showReason: !!message.switchingModelName,
       role,
       pending,
-      steps,
+      notices,
       sections: hasSections
         ? blocks.map((item) =>
             typeof item === 'string' ? normalizeLatexDelimiters(item, pending) : item,
@@ -244,8 +219,7 @@ export function nshMessageContent(
       text: hasSections ? '' : normalizeLatexDelimiters(blocks.join('\n\n'), pending),
       failed: !!failure || status === 'error',
       status:
-        failure ??
-        (status === 'error'
+        failure || status === 'error'
           ? t('chat.backgroundReply.failed')
           : isStoppedWithoutAnswer
             ? t('chat.message.stopped')
@@ -253,7 +227,7 @@ export function nshMessageContent(
               ? message.switchingModelName
                 ? t('chat.message.switchingModel', { name: message.switchingModelName })
                 : t('chat.message.waitingForResponse')
-              : undefined),
+              : undefined,
     }),
   };
 }

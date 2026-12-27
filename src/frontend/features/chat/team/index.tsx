@@ -47,7 +47,6 @@ import {
   useRootNavigationDockClearance,
 } from '@/frontend/appShell/navigationShell/state';
 import { ComposerDismissArea, ComposerSessionProvider } from '@/frontend/components/Composer';
-import type { MessageListItem } from '@/frontend/components/Message';
 import { useI18n } from '@/frontend/i18n';
 import {
   teamAgentDraftKey,
@@ -60,7 +59,11 @@ import {
 } from '@/shared/contracts/teamAgent';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
-import { ChatWorkspace, RemoteAssistantMessageUsage } from '../components/ChatWorkspace';
+import {
+  ChatWorkspace,
+  type MessageUsageRenderer,
+  RemoteAssistantMessageUsage,
+} from '../components/ChatWorkspace';
 import { ConversationInteractionHost } from '../components/ConversationInteractionDock';
 import { type PendingChatSend } from '../runtime';
 import { createPendingChatMessages } from '../runtime/agentMessageProjection';
@@ -94,15 +97,19 @@ function TeamLoading() {
 function renderTeamLoading() {
   return <TeamLoading />;
 }
-function renderTeamUsage(item: MessageListItem) {
+const renderTeamUsage: MessageUsageRenderer = (item, renderTrigger) => {
   if (!item.modelName && !item.usage) return null;
+  const usage = item.usage ? (
+    <RemoteAssistantMessageUsage message={item} renderTrigger={renderTrigger} />
+  ) : null;
+  if (renderTrigger) return usage;
   return (
     <ContentStack align="end" gap="tight" size="fullWidth">
       {item.modelName ? <Typography.Caption>{item.modelName}</Typography.Caption> : null}
-      {item.usage ? <RemoteAssistantMessageUsage message={item} /> : null}
+      {usage}
     </ContentStack>
   );
-}
+};
 function TeamHeader({
   agentActivity,
   blurTarget,
