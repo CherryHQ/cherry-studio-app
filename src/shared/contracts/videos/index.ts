@@ -28,6 +28,7 @@ export const VideoCheckpointSchema = z.discriminatedUnion('phase', [
     count: z.int().positive(),
     files: z.array(FileEntryIdSchema),
     reservation: FileEntryIdSchema.optional(),
+    reservationIndex: z.int().nonnegative().optional(),
   }),
 ]);
 export type VideoCheckpoint = z.infer<typeof VideoCheckpointSchema>;

@@ -104,12 +104,28 @@ async function collect(
   session?: VideoSession,
 ) {
   let state = task.phase === 'downloading' ? task : undefined;
-  // A file row can commit just before the process loses the final checkpoint write.
+  if (
+    state &&
+    (state.files.length > state.count || new Set(state.files).size !== state.files.length)
+  )
+    throw failure('VIDEO_OUTPUT_MISMATCH');
+  // A row can commit just before the final checkpoint. A repair can fill an earlier slot.
   if (state?.reservation && (await deps.storage.available(state.reservation))) {
-    state = { ...state, files: [...state.files, state.reservation], reservation: undefined };
+    const index = state.reservationIndex ?? state.files.length;
+    if (index >= state.count || index > state.files.length) throw failure('VIDEO_OUTPUT_MISMATCH');
+    const files = state.files.slice();
+    files[index] = state.reservation;
+    state = { ...state, files, reservation: undefined, reservationIndex: undefined };
     await save(ctx, state);
   }
-  if (state && state.count === state.files.length) return state.files;
+  const retained = new Set<number>();
+  if (state) {
+    for (const [index, id] of state.files.entries()) {
+      ctx.signal.throwIfAborted();
+      if (await deps.storage.available(id)) retained.add(index);
+    }
+    if (retained.size === state.count) return state.files;
+  }
 
   const connection = session ?? (await deps.ai.openVideoSession(input.request, input.intentId));
   if (connection.accountFingerprint !== task.accountFingerprint)
@@ -127,16 +143,23 @@ async function collect(
   await save(ctx, download);
 
   const files = [...download.files];
-  for (let index = files.length; index < artifacts.length; index++) {
+  for (let index = 0; index < artifacts.length; index++) {
+    if (retained.has(index)) continue;
     const id = await deps.storage.store(
       artifacts[index],
       videoPrompt(input.request),
       index + 1,
-      (reservation) => save(ctx, { ...download, files: [...files], reservation }),
+      (reservation) =>
+        save(ctx, { ...download, files: [...files], reservation, reservationIndex: index }),
       ctx.signal,
     );
-    files.push(id);
-    await save(ctx, { ...download, files: [...files], reservation: undefined });
+    files[index] = id;
+    await save(ctx, {
+      ...download,
+      files: [...files],
+      reservation: undefined,
+      reservationIndex: undefined,
+    });
   }
   return files;
 }

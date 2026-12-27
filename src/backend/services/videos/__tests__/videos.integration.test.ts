@@ -216,3 +216,54 @@ test('reviewing a request is free of submissions and binds the account and paylo
   expect(submit).not.toHaveBeenCalled();
   expect(poll).not.toHaveBeenCalled();
 });
+
+test('repairs an earlier missing file without redownloading later output or resubmitting', async () => {
+  const { insertFile, submit, poll, storage } = await setup();
+  await insertFile(second);
+  poll.mockResolvedValue({ state: 'ready', artifacts: [remote, remote] });
+  const store = jest.spyOn(storage, 'store');
+  const job = await host.runtime.enqueue(VIDEO_JOB_TYPE, intent, {
+    metadata: {
+      video: {
+        phase: 'downloading',
+        accountFingerprint,
+        taskId: 'task-01',
+        count: 2,
+        files: [mockRandomUUID(), second],
+      },
+    },
+  });
+  expect((await job.finished).status).toBe('completed');
+  expect(store).toHaveBeenCalledTimes(1);
+  expect(store.mock.calls[0][2]).toBe(1);
+  expect(submit).not.toHaveBeenCalled();
+  expect((await creationService.getById(intent.intentId))?.files.output.sort()).toEqual([
+    output,
+    second,
+  ]);
+});
+
+test('adopts a reserved repair in its original slot without a network connection', async () => {
+  const { insertFile, openVideoSession } = await setup();
+  await insertFile(second);
+  await insertFile(output);
+  const job = await host.runtime.enqueue(VIDEO_JOB_TYPE, intent, {
+    metadata: {
+      video: {
+        phase: 'downloading',
+        accountFingerprint,
+        taskId: 'task-01',
+        count: 2,
+        files: [mockRandomUUID(), second],
+        reservation: output,
+        reservationIndex: 0,
+      },
+    },
+  });
+  expect((await job.finished).status).toBe('completed');
+  expect(openVideoSession).not.toHaveBeenCalled();
+  expect((await creationService.getById(intent.intentId))?.files.output.sort()).toEqual([
+    output,
+    second,
+  ]);
+});
