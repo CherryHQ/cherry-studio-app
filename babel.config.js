@@ -1,5 +1,8 @@
 module.exports = function (api) {
-  api.cache(true);
+  // jest-expo calls itself "metro". Keep both Jest transforms out of Metro's watched worklets.
+  const isJest = api.caller(
+    (caller) => caller?.bundler === 'jest' || caller?.name === 'babel-jest',
+  );
 
   return {
     presets: ['babel-preset-expo'],
@@ -41,7 +44,7 @@ module.exports = function (api) {
       [
         'react-native-worklets/plugin',
         {
-          bundleMode: true,
+          bundleMode: !isJest,
           importForwarding: { moduleNames: ['remend'] },
         },
       ],

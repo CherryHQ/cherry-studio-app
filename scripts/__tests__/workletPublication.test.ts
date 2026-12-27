@@ -1,9 +1,33 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const { transformSync } = require('@babel/core');
 const plugin = require('react-native-worklets/plugin');
+
+it('keeps Jest out of the Metro worklet directory without changing the app transform', () => {
+  // Load the project's native ESM Babel plugins in Node, outside Jest's module registry.
+  const readOptions = `
+    const { loadPartialConfig } = require('@babel/core');
+    const { transform } = require('jest-expo/jest-preset');
+    const pattern = Object.keys(transform).find(key => new RegExp(key).test('index.ts'));
+    const expoJest = transform[pattern][1];
+    const metro = { caller: { name: 'metro', bundler: 'metro' } };
+    const options = [expoJest, metro, { caller: { name: 'babel-jest' } }, metro].map(input => {
+      const config = loadPartialConfig({ ...input, filename: require('node:path').resolve('index.ts') });
+      return config.options.plugins.find(p => p.file?.request === 'react-native-worklets/plugin').options;
+    });
+    process.stdout.write(JSON.stringify(options));
+  `;
+  const output = execFileSync(process.execPath, ['-e', readOptions], { encoding: 'utf8' });
+  expect(JSON.parse(output)).toMatchObject([
+    { bundleMode: false },
+    { bundleMode: true, importForwarding: { moduleNames: ['remend'] } },
+    { bundleMode: false },
+    { bundleMode: true, importForwarding: { moduleNames: ['remend'] } },
+  ]);
+});
 
 function emit(filename: string) {
   transformSync("const step = 1; const set = tag => { 'worklet'; return tag + step; };", {
