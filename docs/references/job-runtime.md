@@ -121,7 +121,7 @@ contract.
 
 ## Production Handler: `painting.generate`
 
-`JobHandlerRegistry` currently registers one handler:
+The painting handler uses the following policy.
 
 - queue `painting`, concurrency one;
 - execution class `user-continued`;
@@ -143,6 +143,35 @@ requires an existing node under that board. A trashed input fails even while its
 Process death during the provider call has an ambiguous external outcome, so recovery abandons the
 row rather than charging for an automatic resubmission. The node remains visible as interrupted
 and may be retried explicitly.
+
+## Video generation
+
+`Backend.videos.start` checks the enabled provider and model, binds account affinity to the
+confirmed intent, then enqueues `video.generate` in a serialized transaction. Retained attempts
+share the intent key. A handler runs as `user-continued` in the video queue (two concurrent slots
+subject to the global limit), with a 30-minute deadline and no automatic handler retry. The job
+owns the operation independently of transient canvas nodes. It has no deletable board scope.
+
+Cold recovery uses `retry` to re-enter the handler from the last **committed** checkpoint.
+
+| Persisted phase | Permitted operation after restart |
+| --- | --- |
+| `prepared` | Resolve current input versions and account. Save `submitting` before a paid request. |
+| `submitting` | Report unknown acceptance. Never automatically resubmit. |
+| `polling` | Check the account fingerprint and poll the existing remote task. |
+| `downloading` | Adopt a committed reservation, refresh the remote output list if needed, save missing files, then write the receipt. |
+| `rejected` | Surface a provider failure. A new generation requires a new intent. |
+
+`Backend.videos.resume` receives a retained job ID only. The service recovers the request and
+provider ID from that row, and admits at most one active continuation. Cancellation ends local
+observation only. A saved receipt wins over a stale running job. The task ID, input roles and
+download checkpoints expire with the job ledger. Neither signed URLs nor inline data are saved.
+
+The file owner checks actual track dimensions and duration on both platforms. A client without
+the native inspector stops before submission. Inline media is capped at 45 MiB before base64
+expansion, authenticated in-memory downloads at 64 MiB and native disk transfers at 512 MiB.
+The managed output carries generated provenance. The current file metadata writer does not
+embed additional declarations in MP4 containers.
 
 ## Current Boundaries
 

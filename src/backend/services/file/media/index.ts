@@ -11,6 +11,17 @@ import { inspectImageHeader, type ImageFileFacts } from '../formats/image';
 const IMAGE_HEADER_INSPECT_BYTES = 256 * 1024;
 
 export type { ImageFileFacts };
+export const canInspectVideo = typeof fileMedia?.videoInfo === 'function';
+
+export async function inspectVideoFile(uri: string) {
+  if (!fileMedia?.videoInfo)
+    throw new FileOperationError('Video processing requires an updated client.');
+  const info = await fileMedia.videoInfo(uri);
+  if (![info.width, info.height, info.duration].every((v) => Number.isFinite(v) && v > 0))
+    throw new FileOperationError('Invalid video track.');
+  return info;
+}
+
 export const canRenderMedia = typeof fileMedia?.render === 'function';
 export function canDecodeMedia() {
   return typeof getVoiceInput()?.decodeMediaChunk === 'function';

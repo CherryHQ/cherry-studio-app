@@ -24,6 +24,23 @@ internal object MediaRenderer {
         return File(requireNotNull(parsed.path))
     }
 
+    fun videoInfo(uri: String): Map<String, Double> {
+        val reader = MediaMetadataRetriever()
+        try {
+            reader.setDataSource(file(uri).path)
+            fun value(key: Int) = requireNotNull(reader.extractMetadata(key)).toDouble()
+            val width = value(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+            val height = value(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            val rotation = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val swapped = rotation % 180 != 0
+            return mapOf(
+                "width" to if (swapped) height else width,
+                "height" to if (swapped) width else height,
+                "duration" to value(MediaMetadataRetriever.METADATA_KEY_DURATION) / 1000.0
+            )
+        } finally { reader.release() }
+    }
+
     private fun rect(input: JSONObject, w: Int, h: Int): Rect {
         val x = input.getDouble("x")
         val y = input.getDouble("y")
