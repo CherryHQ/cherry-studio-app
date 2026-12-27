@@ -7,8 +7,9 @@ linked from task notifications and the image viewer, redirect here with the same
 ## Boards
 
 A board is the long-lived canvas that threads generations together. Internally, storage persists
-`creation_board` and `creation` rows (preserving `/paintings` routes and `paintings` module names).
-Each creation stores its full generation recipe (`kind`, `mode`, `params`, `annotations`,
+`creation_board` and `painting_node` rows (preserving `/paintings` routes and `paintings` module names).
+Successful results join the shared `creation` history through `creation_file_ref` file memberships.
+Each painting node stores its full generation recipe (`kind`, `mode`, `params`, `annotations`,
 `files.slots`, optional `canvasX`/`canvasY`/`canvasW`, terminal `status: 'succeeded' | 'failed' | 'canceled'`,
 and `groupId`); switching focus on `creation_board` updates `focus_creation_id` without bumping
 `updated_at`. Edges are derived, never stored: within a board, a creation whose input file is another

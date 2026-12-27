@@ -277,6 +277,14 @@ export function createBackend(
     });
   });
   const creationStorageWrites = new Set<Promise<unknown>>();
+  const getVideoBoards = deferModule(() => {
+    const {
+      createVideoBoardsModule,
+    }: typeof import('@/backend/services/videoBoards') = require('@/backend/services/videoBoards');
+    return createVideoBoardsModule(services.fileContent, (write) =>
+      trackStorageWrite(creationStorageWrites, write),
+    );
+  });
   const getVideos = deferModule(() => {
     const { composeVideos }: typeof import('./videos') = require('./videos');
     return composeVideos(services, infrastructure.dbService, creationStorageWrites);
@@ -895,6 +903,7 @@ export function createBackend(
       miniApps: createLazyServicePort<Backend['miniApps']>(getMiniApps),
       models: createLazyServicePort<Backend['models']>(getModels),
       modelSetup: createLazyServicePort<Backend['modelSetup']>(getModelSetup),
+      videoBoards: createLazyServicePort<Backend['videoBoards']>(getVideoBoards),
       videos: createLazyServicePort<Backend['videos']>(getVideos),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),

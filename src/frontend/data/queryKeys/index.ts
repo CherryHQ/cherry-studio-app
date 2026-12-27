@@ -2,6 +2,7 @@ import { agentQueryKeys } from './agents';
 import { agentSessionQueryKeys } from './agentSessions';
 import { aiUsageRecordQueryKeys } from './aiUsageRecords';
 import { appUpdateQueryKeys } from './appUpdate';
+import { creationQueryKeys } from './creations';
 import { fileQueryKeys } from './files';
 import { jobQueryKeys } from './jobs';
 import { mcpServerQueryKeys } from './mcpServers';
@@ -18,6 +19,7 @@ export const queryKeys = {
   agents: agentQueryKeys,
   appUpdate: appUpdateQueryKeys,
   aiUsageRecords: aiUsageRecordQueryKeys,
+  creations: creationQueryKeys,
   files: fileQueryKeys,
   jobs: jobQueryKeys,
   mcpServers: mcpServerQueryKeys,
