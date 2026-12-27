@@ -1,6 +1,8 @@
 import type { Creation } from '@/shared/data/types/creation';
 import {
   VideoBoardSchema,
+  inputKind,
+  type VideoRecipe,
   type BoardInput,
   type BoardNode,
   type BoardVideo,
@@ -33,6 +35,34 @@ export function mediaForNode(
     : { fileId, media: 'video', creationId: node.run?.intentId };
 }
 
+/** Build links only for explicitly assigned roles. Reusing a source never copies file bytes. */
+export function placeRecipe(
+  board: VideoBoard,
+  receipts: ReadonlyMap<string, Creation>,
+  point: Position,
+  recipe: VideoRecipe,
+  assets: readonly StudioAsset[] = [],
+  idea?: string,
+) {
+  let next = bindOutputs(board, receipts);
+  const inputs = recipe.inputs.map((input, index) => {
+    const media = inputKind(input.role);
+    const fileId = input.fileId;
+    const existing = next.nodes.find((candidate) => {
+      const asset = mediaForNode(candidate, receipts);
+      return asset?.media === media && asset.fileId === fileId;
+    });
+    if (existing) return { ...input, nodeId: existing.id };
+    const source = assetNode(
+      { x: point.x - 300, y: point.y + 224 * index },
+      assets.find((asset) => asset.fileId === fileId && asset.media === media) ?? { fileId, media },
+    );
+    next = insertNode(next, source);
+    return { ...input, nodeId: source.id };
+  });
+  return insertNode(next, { ...draftVideo(point, { ...recipe, inputs }), idea });
+}
+
 /** Continuing a clip starts a fresh, unsubmitted node with exactly one explicit source. */
 export function followVideo(
   board: VideoBoard,
@@ -42,22 +72,18 @@ export function followVideo(
   mode: 'extend' | 'edit',
 ) {
   if (asset.media !== 'video') return;
-  const bound = bindOutputs(board, receipts);
-  const existing = bound.nodes.find((node) => {
-    const media = mediaForNode(node, receipts);
-    return media?.media === 'video' && media.fileId === asset.fileId;
-  });
-  const source = existing ?? assetNode({ x: point.x - 300, y: point.y }, asset);
-  const target = draftVideo(
-    { x: source.x + 300, y: source.y },
+  return placeRecipe(
+    board,
+    receipts,
+    point,
     {
       mode,
       prompt: '',
       shots: [],
-      inputs: [{ role: 'sourceVideo', nodeId: source.id, fileId: asset.fileId }],
+      inputs: [{ role: 'sourceVideo', fileId: asset.fileId }],
     },
+    [asset],
   );
-  return insertNode(existing ? bound : insertNode(bound, source), target);
 }
 
 export function asDraft(board: VideoBoard, node: BoardVideo) {

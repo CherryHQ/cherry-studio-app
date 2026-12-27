@@ -42,6 +42,12 @@ function ReviewItem({
           label={t('painting.focus.info.prompt')}
           description={<Typography.Body selectable>{videoPrompt(request)}</Typography.Body>}
         />
+        {request.inputs.some((input) => input.role === 'sourceVideo') ? (
+          <Section.Item
+            label={t('videoStudio.role.sourceVideo')}
+            description={t('videoStudio.wholeSource')}
+          />
+        ) : null}
         {item.files.map((file, i) => {
           const details = [
             file.mime,

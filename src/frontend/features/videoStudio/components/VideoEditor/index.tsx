@@ -13,6 +13,7 @@ import type {
 import { getVideoCapabilities, validateVideoRequest } from '@/shared/utils/videoCapabilities';
 
 import { recipeRequest, textForDraft } from '../../utils/board';
+import { PromptRefinement } from '../PromptRefinement';
 import { RecipeInputs } from '../RecipeInputs';
 import { RecipeSettings } from '../RecipeSettings';
 import { ShotList } from '../ShotList';
@@ -67,6 +68,9 @@ export function VideoEditor({
           />
         )}
       </ContentStack>
+      {!recipe.textId && text.trim() ? (
+        <PromptRefinement text={text} onApply={(prompt) => onChange({ ...recipe, prompt })} />
+      ) : null}
       <RecipeInputs recipe={recipe} caps={caps} onChange={onChange} onChoose={onChoose} />
       <ShotList recipe={recipe} onChange={onChange} />
       {issue && !isLoading ? (

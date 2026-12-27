@@ -20,7 +20,7 @@ import {
   removeNode,
   replaceNode,
 } from '../utils/board';
-import { connectNodes, detachInput, followVideo, mediaForNode } from '../utils/links';
+import { connectNodes, detachInput, followVideo, mediaForNode, placeRecipe } from '../utils/links';
 import { recipeFromReceipt, recipeFromTask } from '../utils/submission';
 import type { useStudioDocument } from './useStudioDocument';
 import type { useStudioNavigation } from './useStudioNavigation';
@@ -56,39 +56,29 @@ export function useCanvasActions(
     nav.focus(added);
     nav.inspect(added.id, kind);
   }
-  function editDraft(recipe: VideoRecipe) {
-    const draft = draftVideo(nav.center(), recipe);
-    const next = insertNode(board, draft);
+  function openDraft(next: VideoBoard) {
+    if (!next.focus) return invalid();
     edit(next);
-    nav.focus(next.nodes.at(-1)!);
-    nav.inspect(draft.id, 'video');
+    focus(next);
+    nav.inspect(next.focus, 'video');
+  }
+  function editDraft(recipe: VideoRecipe) {
+    openDraft(placeRecipe(board, receipts, nav.center(), recipe));
   }
   function branch(node: Extract<BoardNode, { kind: 'video' }>) {
-    const next = cloneNode(board, node);
-    edit(next);
-    const draft = next.nodes.at(-1)!;
-    nav.focus(draft);
-    nav.inspect(draft.id, 'video');
+    openDraft(cloneNode(board, node));
   }
   function remix(receipt: Creation, task?: VideoTask) {
     const existing = board.nodes.find((n) => n.kind === 'video' && n.run?.intentId === receipt.id);
     if (existing?.kind === 'video') return branch(existing);
     if (task?.intentId === receipt.id) return editDraft(recipeFromTask(task));
-    const open = () => editDraft(recipeFromReceipt(receipt));
-    if (!receipt.files.input.length) return open();
-    alert.confirm({
-      title: t('videoStudio.remix'),
-      description: t('videoStudio.rolesMissing'),
-      confirmLabel: t('videoStudio.remix'),
-      onConfirm: open,
-    });
+    if (!receipt.files.input.length) return editDraft(recipeFromReceipt(receipt));
+    nav.push({ kind: 'remix', id: receipt.id });
   }
   function follow(asset: StudioAsset, mode: 'extend' | 'edit') {
     const next = followVideo(board, receipts, asset, nav.center(), mode);
-    if (!next?.focus) return invalid();
-    edit(next);
-    focus(next);
-    nav.inspect(next.focus, 'video');
+    if (next) openDraft(next);
+    else invalid();
   }
   function importAssets(assets: StudioAsset[], point: MediaPoint) {
     const next = assets.reduce((value, asset) => insertNode(value, assetNode(point, asset)), board);

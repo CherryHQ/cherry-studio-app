@@ -22,6 +22,7 @@ export type StudioPage =
   | { kind: 'clip'; fileId: string; replaceId?: string }
   | { kind: 'tasks' }
   | { kind: 'history' }
+  | { kind: 'remix'; id: string }
   | { kind: 'compare'; id: string }
   | { kind: 'take'; intentId: string }
   | { kind: 'review'; proposals: Proposal[] }
