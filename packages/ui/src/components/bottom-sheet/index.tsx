@@ -583,8 +583,10 @@ export function BottomSheet(props: BottomSheetProps) {
           ) : null}
         </View>
       ) : null}
+      {/* Keep dynamic children off the panel's border layers when Fabric inserts or removes them. */}
       <View
         className="min-h-0 flex-1"
+        collapsable={false}
         style={
           isResizable && hasFooter
             ? { paddingBottom: footerHeight }
