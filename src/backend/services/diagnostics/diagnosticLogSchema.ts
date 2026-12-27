@@ -35,6 +35,7 @@ export const ACTIVE_LOG_MESSAGES = new Set([
   'Agent listener failed',
   'Agent status listener failed',
   'Agent projection failed',
+  'Could not save completed Agent message parts',
   'Agent result remains in Pi until Cherry settlement can be retried',
   'Agent reservation recovered as interrupted',
   'Agent context checkpoint skipped',
