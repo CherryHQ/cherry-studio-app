@@ -36,6 +36,7 @@ internal object MediaRenderer {
             return mapOf(
                 "width" to if (swapped) height else width,
                 "height" to if (swapped) width else height,
+                "hasAudio" to if (reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes") 1.0 else 0.0,
                 "duration" to value(MediaMetadataRetriever.METADATA_KEY_DURATION) / 1000.0
             )
         } finally { reader.release() }

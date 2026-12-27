@@ -29,9 +29,10 @@ enum MediaRenderer {
           let track = try await asset.loadTracks(withMediaType: .video).first else { throw Failure.invalid }
     let duration = try await asset.load(.duration)
     let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+    let audioTracks = try await asset.loadTracks(withMediaType: .audio)
     let displaySize = size.applying(transform)
     return ["width": Double(abs(displaySize.width)), "height": Double(abs(displaySize.height)),
-            "duration": duration.seconds]
+            "duration": duration.seconds, "hasAudio": audioTracks.isEmpty ? 0 : 1]
   }
 
   private static func load(_ source: URL, _ job: Job) async throws -> UIImage {
