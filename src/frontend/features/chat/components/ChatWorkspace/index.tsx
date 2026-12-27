@@ -1,5 +1,10 @@
 import type { CherryIpState } from '@cherrystudio/cherry-avatar';
-import { Composer, BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
+import {
+  Composer,
+  BackgroundPressExclusion,
+  ContentState,
+  MessageFooter,
+} from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { SharedValue } from 'react-native-reanimated';
@@ -216,12 +221,6 @@ export function ChatWorkspace({
     [projectedMessages],
   );
   const latestProjectedMessage = projectedMessages.at(-1);
-  const disclaimerMessageId =
-    !hasNewerMessages &&
-    latestProjectedMessage?.role === 'assistant' &&
-    (latestProjectedMessage.status === 'success' || latestProjectedMessage.status === 'paused')
-      ? latestProjectedMessage.id
-      : undefined;
   const modelChoice = useSyncExternalStore(
     subscriptionModelSource?.subscribe ?? subscribeToNoModelChoice,
     subscriptionModelSource?.get ?? getNoModelChoice,
@@ -279,6 +278,30 @@ export function ChatWorkspace({
           ]
         : projectedMessages,
     [forkBoundaryIndex, forkOriginItem, projectedMessages],
+  );
+  const liveTail = hasNewerMessages ? undefined : latestProjectedMessage;
+  const showDisclaimer =
+    liveTail?.role === 'assistant' &&
+    (liveTail.status === 'success' || liveTail.status === 'paused');
+  // Appending a turn must not shrink a previously measured row. A copied
+  // answer above a fork divider or inside an editing group still owns its note.
+  const inlineDisclaimer = !!editing || listMessages.at(-1) !== liveTail;
+  // Keep the footer slot through a user-only update until the list has placed
+  // that row, even if the assistant has not arrived yet.
+  const footerId = inlineDisclaimer ? undefined : liveTail?.id;
+  const pendingAnswer = liveTail?.role === 'assistant' && liveTail.status === 'pending';
+  const disclaimer = showDisclaimer ? t('chat.input.disclaimer') : undefined;
+  const assistantFooter = useMemo(
+    () =>
+      footerId ? (
+        <MessageFooter
+          id={footerId}
+          phase={pendingAnswer ? 'pending' : showDisclaimer ? 'settled' : 'hidden'}
+          disclaimer={disclaimer}
+          disclaimerTestID="assistant-message-disclaimer"
+        />
+      ) : undefined,
+    [disclaimer, footerId, pendingAnswer, showDisclaimer],
   );
   const latestAssistant = hasNewerMessages
     ? undefined
@@ -436,7 +459,7 @@ export function ChatWorkspace({
         >
           <ChatMessageRowProvider
             breakAfterMessageId={forkBoundary?.id}
-            disclaimerMessageId={disclaimerMessageId}
+            disclaimerMessageId={inlineDisclaimer && showDisclaimer ? liveTail.id : undefined}
             subscriptionPrompt={
               subscriptionPromptMessageId && currentModelChoice
                 ? {
@@ -466,6 +489,7 @@ export function ChatWorkspace({
                 >
                   <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
                     <ChatTranscript
+                      assistantFooter={assistantFooter}
                       artifactsMessages={artifactsMessages}
                       artifactsSessionId={
                         executionSource === 'local' &&

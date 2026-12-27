@@ -271,6 +271,7 @@ jest.mock('@/frontend/components/Message', () => ({
       ...props.messages.map((message) =>
         createElement(Fragment, { key: message.id }, props.renderMessage(message)),
       ),
+      props.assistantFooter,
     );
   },
   UserMessage: ({ message }: { message: MessageListItem }) => {
@@ -945,7 +946,23 @@ describe('ChatWorkspace message rendering integration', () => {
     expect(renderer.root.findAllByProps({ testID: 'user-message-toolbar' })).toHaveLength(0);
   });
 
-  test('renders disclaimer only under the latest completed assistant message in the live tail', () => {
+  test('keeps the disclaimer inside a copied answer when a fork divider follows it', () => {
+    const copied = createMessage('copied', 'assistant');
+    renderer = renderWorkspace(false, [copied], 'session-1', false, {
+      boundaryMessageId: 'copied',
+      sourceSessionId: 'source-session',
+    });
+    expect(mockMessageListProps?.assistantFooter).toBeUndefined();
+    expect(
+      renderer.root
+        .findByProps({ testID: 'chat-message-copied' })
+        .findAll(
+          (item) => item.type === 'Text' && item.props.testID === 'assistant-message-disclaimer',
+        ),
+    ).toHaveLength(1);
+  });
+
+  test('measures the live disclaimer separately so appending a turn leaves the previous row intact', () => {
     const findDisclaimers = (node: ReactTestRenderer['root']) =>
       node.findAll(
         (item) => item.type === 'Text' && item.props.testID === 'assistant-message-disclaimer',
@@ -958,16 +975,35 @@ describe('ChatWorkspace message rendering integration', () => {
     const a2Done = createMessage('assistant-2', 'assistant', 'success');
 
     renderer = renderWorkspace(false, [u1, a1]);
+    const previous = mockMessageListProps!.messages[1]!;
+    expect(mockMessageListProps?.assistantFooter?.props).toMatchObject({
+      id: a1.id,
+      phase: 'settled',
+    });
     expect(findDisclaimers(renderer.root)).toHaveLength(1);
     expect(
       findDisclaimers(renderer.root.findByProps({ testID: 'chat-message-assistant-1' })),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
 
     act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2])));
+    expect(mockMessageListProps!.messages[1]).toBe(previous);
+    // The user and assistant can arrive separately on a connected session.
+    expect(mockMessageListProps?.assistantFooter?.props).toMatchObject({
+      id: u2.id,
+      phase: 'hidden',
+    });
     expect(findDisclaimers(renderer.root)).toHaveLength(0);
 
     act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2, a2Pending])));
+    expect(mockMessageListProps?.assistantFooter?.props).toMatchObject({
+      id: a2Pending.id,
+      phase: 'pending',
+    });
     expect(findDisclaimers(renderer.root)).toHaveLength(0);
+    const streamingFooter = mockMessageListProps!.assistantFooter;
+    const chunk = createMessage('assistant-2', 'assistant', 'streaming');
+    act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2, chunk])));
+    expect(mockMessageListProps!.assistantFooter).toBe(streamingFooter);
 
     act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2, a2Done])));
     expect(findDisclaimers(renderer.root)).toHaveLength(1);
@@ -976,7 +1012,16 @@ describe('ChatWorkspace message rendering integration', () => {
     ).toHaveLength(0);
     expect(
       findDisclaimers(renderer.root.findByProps({ testID: 'chat-message-assistant-2' })),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
+    expect(mockMessageListProps?.assistantFooter?.props).toMatchObject({
+      id: a2Done.id,
+      phase: 'settled',
+    });
+    for (const status of ['error', 'interrupted', 'cancelled'] as const) {
+      const a2 = createMessage('assistant-2', 'assistant', status);
+      act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2, a2])));
+      expect(findDisclaimers(renderer.root)).toHaveLength(status === 'error' ? 0 : 1);
+    }
 
     act(() =>
       renderer?.update(
