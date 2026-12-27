@@ -258,6 +258,14 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ['scripts/__tests__/moduleOrganization.test.ts'],
   },
   {
+    description: 'Metro config',
+    matches: (filePath) => filePath === 'metro.config.js',
+    tests: [
+      'scripts/__tests__/metroResolution.test.ts',
+      'scripts/__tests__/metroPackageExports.test.ts',
+    ],
+  },
+  {
     description: 'Atomic writes for bundled worklets',
     matches: (file) => file === 'babel.config.js' || file === 'metro.config.js',
     tests: ['scripts/__tests__/workletPublication.test.ts'],
@@ -602,14 +610,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'scripts/__tests__/reactNativeTextCache.test.ts',
       'src/backend/services/permissions/__tests__/androidPhotoPermissions.test.ts',
       'src/bootstrap/__tests__/voiceConfiguration.test.ts',
-    ],
-  },
-  {
-    description: 'Metro config',
-    matches: (filePath) => filePath === 'metro.config.js',
-    tests: [
-      'scripts/__tests__/metroResolution.test.ts',
-      'scripts/__tests__/metroPackageExports.test.ts',
     ],
   },
   {

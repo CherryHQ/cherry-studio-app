@@ -5,7 +5,7 @@ import { dirname, join, relative, sep } from 'node:path';
 
 jest.mock('@sentry/react-native/metro', () => ({
   getSentryExpoConfig: () => ({
-    resolver: { sourceExts: [], assetExts: [] },
+    resolver: { sourceExts: [], assetExts: [], blockList: [/inherited-pattern/] },
     watcher: { additionalExts: [] },
     watchFolders: [],
   }),
@@ -33,6 +33,7 @@ type Context = {
 const config = jest.requireActual<{
   resolver: {
     resolveRequest: Context['resolveRequest'];
+    blockList: RegExp[];
     sourceExts: string[];
     assetExts: string[];
   };
@@ -47,6 +48,18 @@ it.each(['md', 'txt'])(
     expect(config.resolver.assetExts).not.toContain(ext);
   },
 );
+
+it('excludes local verification files without ignoring application or animation updates', () => {
+  const blocked = (file: string) =>
+    config.resolver.blockList.some((pattern) => pattern.test(join(process.cwd(), file)));
+
+  expect(blocked('.context/agent-self-testing/run/receipt.json')).toBe(true);
+  expect(blocked('.context/agent-device/react-profiles/session.json')).toBe(true);
+  expect(blocked('inherited-pattern')).toBe(true);
+  expect(blocked('.context-example/data.json')).toBe(false);
+  expect(blocked('src/frontend/i18n/locales/en-us.json')).toBe(false);
+  expect(blocked('node_modules/react-native-worklets/.worklets/123.js')).toBe(false);
+});
 
 const projectOrigin = join(process.cwd(), 'package.json');
 // Jest maps every Expo import to the root copy. Use Node's physical resolution
