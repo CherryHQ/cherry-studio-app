@@ -258,6 +258,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
       if (
         generation !== restoreGenerationRef.current ||
         !follow.isFollowing() ||
+        keyboardDismissFallbackTimerRef.current !== null ||
         isKeyboardTransitioning.get()
       ) {
         return;
@@ -311,12 +312,29 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
           current.onReturnToLatest();
         } else {
           const list = current.listRef.current;
-          const state = list?.getState();
+          if (!list) return;
+          const state = list.getState();
+          // A delayed blur can outlive the send timeout. Resolve the end without
+          // the keyboard once. LegendList retries end-relative requests against
+          // the changing range and would subtract the same lift again.
+          const dismissingLift =
+            reason === 'local-send' && current.isKeyboardDismissPending?.get()
+              ? (current.keyboardLift?.get() ?? 0)
+              : 0;
+          const contentHeight = state.contentLength - dismissingLift;
           // A no-op native animation may never report completion, which would
           // leave later content growth waiting on liveEdgeScrollCountRef forever.
-          const isAtBottom =
-            state && isMessageListAtBottom(state.scroll, state.contentLength, state.scrollLength);
-          await list?.scrollToEnd({
+          const isAtBottom = isMessageListAtBottom(state.scroll, contentHeight, state.scrollLength);
+          if (dismissingLift > 0) {
+            if (!isAtBottom) {
+              await list.scrollToOffset({
+                animated: false,
+                offset: Math.max(0, contentHeight - state.scrollLength),
+              });
+            }
+            return;
+          }
+          await list.scrollToEnd({
             animated: options.animated && !isAtBottom,
           });
         }
@@ -463,6 +481,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
         !options?.ignorePendingDismiss && Boolean(current.isKeyboardDismissPending?.get());
       if (awaitingDismiss) {
         if (keyboardDismissFallbackTimerRef.current === null) {
+          cancelScheduledStick();
           const generation = restoreGenerationRef.current;
           keyboardDismissFallbackTimerRef.current = setTimeout(() => {
             keyboardDismissFallbackTimerRef.current = null;

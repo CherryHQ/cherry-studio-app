@@ -71,6 +71,7 @@ const mockListScrollToEnd = jest.fn(
   async (_options?: { animated?: boolean }): Promise<void> => undefined,
 );
 const mockListScrollToIndex = jest.fn(async () => undefined);
+const mockListScrollToOffset = jest.fn(async () => undefined);
 const mockScrollTo = jest.fn();
 const mockScroller = {};
 let mockReducedMotion = false;
@@ -99,6 +100,7 @@ const mockLegendListRef = {
   },
   scrollToEnd: mockListScrollToEnd,
   scrollToIndex: mockListScrollToIndex,
+  scrollToOffset: mockListScrollToOffset,
 } as unknown as LegendListRef;
 
 function mockCreateSharedValue<T>(initial: T): SharedValue<T> {
@@ -2053,6 +2055,8 @@ describe('MessageList scroll-controller ownership', () => {
         />,
       );
     });
+    // The new rows can change native content size before the keyboard starts to close.
+    act(() => mockLatestListProps?.onContentSizeChange?.(390, 696));
     await act(async () => flushAnimationFrames());
     expect(mockListScrollToEnd).not.toHaveBeenCalled();
 
@@ -2068,43 +2072,68 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: true });
   });
 
-  test('falls back to scrolling if a pending send-time keyboard dismissal never emits native events', async () => {
-    jest.useFakeTimers();
-    try {
-      const messages = [createMessage('user-1', 'user')];
-      mockListState = { ...mockListState, contentLength: 900, scroll: 100 };
-      const isKeyboardDismissPending = mockCreateSharedValue(false);
-      act(() => {
-        renderer = create(<MessageList {...listProps(messages, { isKeyboardDismissPending })} />);
-      });
-      await loadList();
-      mockListScrollToEnd.mockClear();
+  test.each([
+    { lift: 0, scroll: 100, contentLength: 900, expectedOffset: null },
+    { lift: 252, scroll: 100, contentLength: 900, expectedOffset: 248 },
+    { lift: 252, scroll: 300, contentLength: 900, expectedOffset: null },
+    { lift: 252, scroll: 740, contentLength: 1416, expectedOffset: 764 },
+  ])(
+    'recovers a missing dismissal event at $scroll without animating into a disappearing inset of $lift',
+    async ({ lift, scroll, contentLength, expectedOffset }) => {
+      jest.useFakeTimers();
+      try {
+        const messages = [createMessage('user-1', 'user')];
+        mockListState = { ...mockListState, contentLength, scroll };
+        const isKeyboardDismissPending = mockCreateSharedValue(false);
+        act(() => {
+          renderer = create(<MessageList {...listProps(messages, { isKeyboardDismissPending })} />);
+        });
+        await loadList();
+        mockListScrollToEnd.mockClear();
+        if (lift > 0) {
+          mockKeyboardHeight.set(-(lift + 26));
+          mockKeyboardProgress.set(1);
+        }
 
-      const nextMessages = [...messages, createMessage('user-2', 'user')];
-      isKeyboardDismissPending.set(true);
-      act(() => {
-        renderer?.update(
-          <MessageList
-            {...listProps(nextMessages, {
-              enteringMessageId: 'user-2',
-              isKeyboardDismissPending,
-            })}
-          />,
-        );
-      });
-      await act(async () => flushAnimationFrames());
-      expect(mockListScrollToEnd).not.toHaveBeenCalled();
-
-      act(() => {
-        jest.advanceTimersByTime(180);
-      });
-      await act(async () => flushAnimationFrames());
-      expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
-      expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: true });
-    } finally {
-      jest.useRealTimers();
-    }
-  });
+        const nextMessages = [...messages, createMessage('user-2', 'user')];
+        isKeyboardDismissPending.set(true);
+        act(() => {
+          renderer?.update(
+            <MessageList
+              {...listProps(nextMessages, {
+                enteringMessageId: 'user-2',
+                isKeyboardDismissPending,
+              })}
+            />,
+          );
+        });
+        await act(async () => flushAnimationFrames());
+        expect(mockListScrollToEnd).not.toHaveBeenCalled();
+        expect(mockListScrollToOffset).not.toHaveBeenCalled();
+        act(() => {
+          jest.advanceTimersByTime(180);
+        });
+        await act(async () => flushAnimationFrames());
+        if (lift === 0) {
+          expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
+          expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: true });
+        } else {
+          expect(mockListScrollToEnd).not.toHaveBeenCalled();
+        }
+        if (expectedOffset === null) {
+          expect(mockListScrollToOffset).not.toHaveBeenCalled();
+        } else {
+          expect(mockListScrollToOffset).toHaveBeenCalledTimes(1);
+          expect(mockListScrollToOffset).toHaveBeenCalledWith({
+            animated: false,
+            offset: expectedOffset,
+          });
+        }
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
 
   test('hands a Draft list to its durable Session without restoring or scrolling again', async () => {
     const pending = [
