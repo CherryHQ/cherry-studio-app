@@ -6,7 +6,12 @@ import {
 
 export type MermaidRenderResult =
   | { status: 'rendered'; svg: string; width: number; height: number }
-  | { status: 'failed' };
+  | { status: 'failed'; retryOnOpen?: true };
+
+/** A startup failure settles the current readers without rejecting the source itself. */
+function needsMermaidRender(result: MermaidRenderResult | undefined): boolean {
+  return !result || (result.status === 'failed' && result.retryOnOpen === true);
+}
 
 /** The mounted renderer page, as seen by the queue. */
 export type MermaidRendererPage = {
@@ -16,6 +21,7 @@ export type MermaidRendererPage = {
 };
 
 const FAILED: MermaidRenderResult = { status: 'failed' };
+const UNAVAILABLE: MermaidRenderResult = { status: 'failed', retryOnOpen: true };
 const PAGE_READY_TIMEOUT_MS = 10_000;
 const RENDER_TIMEOUT_MS = 10_000;
 const PAGE_IDLE_MS = 60_000;
@@ -34,7 +40,7 @@ export class MermaidRenderer {
   private cachedSvgLength = 0;
   private readonly pending = new Map<string, Promise<MermaidRenderResult>>();
   private readonly queue: Job[] = [];
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(key?: string) => void>();
   private current: { job: Job; timer: ReturnType<typeof setTimeout> } | undefined;
   private page: MermaidRendererPage | undefined;
   private pageReady = false;
@@ -48,11 +54,32 @@ export class MermaidRenderer {
     return source.length > MERMAID_SOURCE_LIMIT ? FAILED : this.cache.get(cacheKey(source, dark));
   }
 
+  /** Evicting a cache entry must not clear a mounted diagram or start another render. */
+  createReader(source: string, dark: boolean) {
+    let result = this.peek(source, dark);
+    return {
+      getSnapshot: () => result,
+      subscribe: (listener: () => void) => {
+        // The page can finish between render and subscription.
+        result = this.peek(source, dark) ?? result;
+        if (!needsMermaidRender(result)) return () => {};
+        const key = cacheKey(source, dark);
+        const unsubscribe = this.subscribe((settledKey) => {
+          if (key !== settledKey || !needsMermaidRender(result)) return;
+          result = this.cache.get(key);
+          listener();
+        });
+        void this.render(source, dark);
+        return unsubscribe;
+      },
+    };
+  }
+
   render(source: string, dark: boolean): Promise<MermaidRenderResult> {
     if (source.length > MERMAID_SOURCE_LIMIT) return Promise.resolve(FAILED);
     const key = cacheKey(source, dark);
     const cached = this.cache.get(key);
-    if (cached) {
+    if (cached && !needsMermaidRender(cached)) {
       this.cache.delete(key);
       this.cache.set(key, cached);
       return Promise.resolve(cached);
@@ -69,7 +96,7 @@ export class MermaidRenderer {
     return result;
   }
 
-  subscribe = (listener: () => void): (() => void) => {
+  subscribe = (listener: (key?: string) => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
@@ -143,7 +170,7 @@ export class MermaidRenderer {
     this.page = undefined;
     this.pageReady = false;
     this.active = false;
-    for (const job of this.queue.splice(0)) this.settle(job, FAILED);
+    for (const job of this.queue.splice(0)) this.settle(job, UNAVAILABLE);
     this.failCurrent();
     this.notify();
   }
@@ -172,10 +199,12 @@ export class MermaidRenderer {
     this.pending.delete(job.key);
     this.store(job.key, result);
     job.resolve(result);
-    this.notify();
+    this.notify(job.key);
   }
 
   private store(key: string, result: MermaidRenderResult): void {
+    // A retry can replace a startup failure. Refresh its insertion order before eviction.
+    this.cache.delete(key);
     this.cache.set(key, result);
     this.cachedSvgLength += svgLength(result);
     for (const [oldest, value] of this.cache) {
@@ -212,8 +241,8 @@ export class MermaidRenderer {
     }, PAGE_IDLE_MS);
   }
 
-  private notify(): void {
-    for (const listener of this.listeners) listener();
+  private notify(key?: string): void {
+    for (const listener of this.listeners) listener(key);
   }
 }
 

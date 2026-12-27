@@ -115,28 +115,29 @@ describe('MermaidRenderer', () => {
     expect(next.sent.map((request) => request.source)).toEqual(['graph TD; A-->B']);
   });
 
-  test('fails waiting diagrams and releases the page when it cannot load', async () => {
-    const renderer = new MermaidRenderer();
-    const waiting = renderer.render('graph TD; A-->B', false);
+  test.each(['asset', 'timeout', 'page'])(
+    'allows an unsent diagram to recover after a startup failure: %s',
+    async (failure) => {
+      const renderer = new MermaidRenderer();
+      const source = 'graph TD; A-->B';
+      const waiting = renderer.render(source, false);
 
-    renderer.unavailable();
+      if (failure === 'asset') renderer.unavailable();
+      if (failure === 'timeout') jest.advanceTimersByTime(10_000);
+      if (failure === 'page') renderer.fail(attachLoadingPage(renderer).page);
 
-    await expect(waiting).resolves.toEqual({ status: 'failed' });
-    expect(renderer.isActive()).toBe(false);
-  });
-
-  test('fails waiting diagrams even when the HTML asset never finishes loading', async () => {
-    const renderer = new MermaidRenderer();
-    const waiting = renderer.render('graph TD; A-->B', false);
-
-    jest.advanceTimersByTime(10_000);
-
-    await expect(waiting).resolves.toEqual({ status: 'failed' });
-    expect(renderer.isActive()).toBe(false);
-    // Remounting the same diagram reads the failure instead of restarting the page.
-    await expect(renderer.render('graph TD; A-->B', false)).resolves.toEqual({ status: 'failed' });
-    expect(renderer.isActive()).toBe(false);
-  });
+      await expect(waiting).resolves.toEqual({ status: 'failed', retryOnOpen: true });
+      expect(renderer.isActive()).toBe(false);
+      const retry = renderer.render(source, false);
+      expect(renderer.render(source, false)).toBe(retry);
+      expect(renderer.isActive()).toBe(true);
+      const { page, sent } = attachPage(renderer);
+      expect(sent).toHaveLength(1);
+      renderer.receive(page, rendered(sent[0].id));
+      await expect(retry).resolves.toMatchObject({ status: 'rendered' });
+      expect(renderer.peek(source, false)).toBe(await retry);
+    },
+  );
 
   test('keeps the initialization deadline across more requests and page mounts', async () => {
     const renderer = new MermaidRenderer();
@@ -152,8 +153,8 @@ describe('MermaidRenderer', () => {
     jest.advanceTimersByTime(1);
 
     await expect(Promise.all([first, second])).resolves.toEqual([
-      { status: 'failed' },
-      { status: 'failed' },
+      { status: 'failed', retryOnOpen: true },
+      { status: 'failed', retryOnOpen: true },
     ]);
     expect(renderer.isActive()).toBe(false);
     expect(next.sent).toHaveLength(0);
@@ -171,8 +172,8 @@ describe('MermaidRenderer', () => {
     jest.advanceTimersByTime(10_000);
 
     await expect(Promise.all([first, second])).resolves.toEqual([
-      { status: 'failed' },
-      { status: 'failed' },
+      { status: 'failed', retryOnOpen: true },
+      { status: 'failed', retryOnOpen: true },
     ]);
     expect(renderer.isActive()).toBe(false);
     expect(page.resets).toBe(0);
@@ -210,7 +211,7 @@ describe('MermaidRenderer', () => {
 
       await expect(Promise.all([first, second])).resolves.toEqual([
         { status: 'failed' },
-        { status: 'failed' },
+        { status: 'failed', retryOnOpen: true },
       ]);
       expect(renderer.isActive()).toBe(false);
       expect(old.page.resets).toBe(1);
@@ -291,5 +292,21 @@ describe('MermaidRenderer', () => {
     expect(renderer.peek('a', false)).toBeUndefined();
     expect(renderer.peek('b', false)?.status).toBe('rendered');
     expect(renderer.peek('c', false)?.status).toBe('rendered');
+  });
+
+  test('counts a recovered diagram as the newest entry when enforcing the SVG budget', () => {
+    const renderer = new MermaidRenderer();
+    void renderer.render('waiting', false);
+    renderer.unavailable();
+    const { page, sent } = attachPage(renderer);
+    const large = 'x'.repeat(1024 * 1024);
+    for (const source of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'waiting']) {
+      void renderer.render(source, false);
+      renderer.receive(page, rendered(sent.at(-1)!.id, large));
+    }
+
+    expect(renderer.peek('a', false)?.status).toBeUndefined();
+    expect(renderer.peek('b', false)?.status).toBe('rendered');
+    expect(renderer.peek('waiting', false)?.status).toBe('rendered');
   });
 });

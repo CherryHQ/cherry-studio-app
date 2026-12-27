@@ -72,6 +72,69 @@ describe('MermaidBlock', () => {
     act(() => renderer.unmount());
   });
 
+  test.each(['rendered', 'unavailable'])(
+    'keeps an open %s diagram stable when its cache entry is evicted',
+    (outcome) => {
+      const source = 'graph TD; Keep --> ' + outcome;
+      const view = mount(source);
+      act(() => {
+        if (outcome === 'rendered') settle(source, 'rendered');
+        else mermaidRenderer.unavailable();
+      });
+      act(() => {
+        for (let i = 0; i < 48; i++) settle(outcome + i, 'rendered');
+      });
+      expect(mermaidRenderer.peek(source, false)).toBeUndefined();
+      expect(view.root.findAllByType('Spinner')).toHaveLength(0);
+      if (outcome === 'rendered') {
+        const original = view.root.findByType('WebView');
+        const next = mount(source);
+        act(() => mermaidRenderer.unavailable());
+        expect(next.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+        expect(view.root.findByType('WebView')).toBe(original);
+        act(() => next.unmount());
+      } else {
+        expect(view.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+      }
+      act(() => view.unmount());
+    },
+  );
+
+  test('falls back once on startup failure and shares the next display attempt', async () => {
+    const source = 'graph LR; Waiting --> Displayed';
+    const first = mount(source);
+    await act(async () => mermaidRenderer.unavailable());
+    expect(first.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+    act(() => first.update(<MermaidBlock fallback={fallback} source={source} />));
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(mermaidRenderer.isActive()).toBe(false);
+
+    const next = mount(source);
+    const page = { send: jest.fn(), reset: jest.fn() };
+    act(() => {
+      mermaidRenderer.attach(page);
+      mermaidRenderer.receive(page, { type: 'ready' });
+    });
+    expect(page.send).toHaveBeenCalledTimes(1);
+    const [{ id }] = page.send.mock.calls[0];
+    act(() => {
+      mermaidRenderer.receive(page, {
+        type: 'rendered',
+        id,
+        svg: '<svg/>',
+        width: 100,
+        height: 50,
+      });
+    });
+    for (const view of [first, next]) {
+      expect(view.root.findByType('WebView').props.source.html).toContain('<svg/>');
+      act(() => view.unmount());
+    }
+    mermaidRenderer.detach(page);
+  });
+
   test('mounts a known diagram directly in its fixed frame', () => {
     settle('flowchart LR\nA --> B', 'rendered');
     const renderer = mount('flowchart LR\nA --> B');
