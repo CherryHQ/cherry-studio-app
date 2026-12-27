@@ -60,10 +60,9 @@ jest.mock('../../../voice/DictationVoiceOverlay', () => {
     DictationVoiceOverlay: (props: object) => React.createElement('VoiceOverlay', props),
   };
 });
-jest.mock('../../../voice/useDictation', () => ({
+jest.mock('@/frontend/components/Composer/dictation', () => ({
   useDictation: () => ({ state: mockDictationState, level: mockDictationLevel }),
-}));
-jest.mock('../../../voice/useDictationAvailability', () => ({
+
   useDictationAvailability: () => true,
 }));
 jest.mock('../../../voice/ChatInputPrimaryAction', () => ({

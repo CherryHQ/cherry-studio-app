@@ -26,6 +26,7 @@ export function StudioHeader({
     assets: t('videoStudio.assets'),
     preview: t('filePreview.openWith'),
     nodes: t('videoStudio.nodes'),
+    talk: t('navigation.chat'),
     tasks: t('videoStudio.tasks'),
     take: t('videoStudio.task'),
     review: t('videoStudio.review'),
@@ -36,7 +37,12 @@ export function StudioHeader({
     connect: t('videoStudio.links'),
   };
   const right: HeaderToolbarAction[] = [];
-  if (page.kind === 'home' || page.kind === 'canvas' || page.kind === 'assets')
+  if (
+    page.kind === 'talk' ||
+    page.kind === 'home' ||
+    page.kind === 'canvas' ||
+    page.kind === 'assets'
+  )
     right.push({
       key: 'tasks',
       type: 'label',

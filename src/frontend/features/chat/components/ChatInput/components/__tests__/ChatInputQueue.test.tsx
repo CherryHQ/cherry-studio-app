@@ -122,10 +122,9 @@ jest.mock('@/frontend/components/Composer', () => {
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => [mockEnterToSend, jest.fn()],
 }));
-jest.mock('../../../../voice/useDictation', () => ({
+jest.mock('@/frontend/components/Composer/dictation', () => ({
   useDictation: () => ({ state: 'idle', start: jest.fn(), stop: jest.fn() }),
-}));
-jest.mock('../../../../voice/useDictationAvailability', () => ({
+
   useDictationAvailability: () => true,
 }));
 jest.mock('@cherrystudio/ui/layout', () => ({

@@ -11,7 +11,7 @@ import type { VideoBoard } from '@/shared/data/types/videoBoard';
 import { bindOutputs, emptyBoard } from '../utils/board';
 import { changeDocument, hasEdits, openDocument } from '../utils/document';
 
-export function useStudioDocument() {
+export function useStudioDocument(hasUnsent = false) {
   const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
@@ -25,9 +25,9 @@ export function useStudioDocument() {
 
   function protect(onConfirm: () => void) {
     if (io.isRunning) return;
-    if (!dirty) return onConfirm();
+    if (!dirty && !hasUnsent) return onConfirm();
     alert.confirm({
-      title: t('videoStudio.discard'),
+      title: t(hasUnsent ? 'videoStudio.discardDialogue' : 'videoStudio.discard'),
       description: t('videoStudio.discardHint'),
       confirmLabel: t('common.discard'),
       role: 'destructive',
