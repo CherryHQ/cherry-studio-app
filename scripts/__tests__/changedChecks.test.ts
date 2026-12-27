@@ -935,6 +935,17 @@ describe('ordinary PR contract checks', () => {
     ]);
   });
 
+  it('runs the chat inset and dismissal regressions on keyboard controller patch changes', () => {
+    const tests = plan('patches/react-native-keyboard-controller@1.0.0.patch').tests.app
+      .explicitTests;
+    expect(tests).toEqual(
+      expect.arrayContaining([
+        'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
+        'src/frontend/components/Message/list/__tests__/chatKeyboardAndroid.test.ts',
+      ]),
+    );
+  });
+
   it('keeps dependency updates bounded and skips unrelated UI changes', () => {
     const deps = plan('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json');
     expect(deps.tests.app.mode).toBe('incremental');
