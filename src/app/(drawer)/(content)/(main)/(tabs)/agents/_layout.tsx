@@ -8,12 +8,13 @@ import { Stack } from 'expo-router';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
-  withCrossTabStackOptions,
+  useModuleStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 export default function AgentsStackLayout() {
   const appearance = useStackAppearance();
+  const screenOptions = useModuleStackOptions(appearance.form);
   const isReadingWidthConstrained = useReadingWidthConstrained();
 
   // Child editors are forms, not lists: they inherit `appearance.form` (opaque header)
@@ -23,7 +24,7 @@ export default function AgentsStackLayout() {
     <NavRouteHeaderScope destination="agents">
       <Stack
         screenLayout={ReadingFrame}
-        screenOptions={withCrossTabStackOptions(appearance.form)}
+        screenOptions={screenOptions}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen

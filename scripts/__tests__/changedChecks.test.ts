@@ -905,6 +905,22 @@ describe('ordinary PR contract checks', () => {
       { contractsOnly: true },
     );
 
+  it('checks the native back gesture when a retained tab or its stack changes', () => {
+    const suite =
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/__tests__/moduleStackOptions.test.tsx';
+    for (const file of [
+      'src/frontend/appShell/navigationShell/mainTabsRouter.ts',
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/ModuleStackProvider/index.tsx',
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.ios.tsx',
+      'src/app/(drawer)/(content)/(main)/(tabs)/(chat)/_layout.tsx',
+      'src/app/(drawer)/(content)/(main)/(tabs)/agents/_layout.tsx',
+      suite,
+    ]) {
+      expect(plan(file).tests.app.explicitTests).toContain(suite);
+    }
+  });
+
   it('plans and executes the same bounded suites on a mixed PR without traversing imports', () => {
     const workflow = readFileSync(path.join(REPO_ROOT, '.github/workflows/pr-ci.yml'), 'utf8');
     for (const command of ['plan', 'test']) {

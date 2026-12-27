@@ -209,7 +209,11 @@ function collectOptionObjects(
         : current.callee?.type === 'MemberExpression' && !current.callee.computed
           ? current.callee.property?.name
           : undefined;
-    if (calleeName === 'withCrossTabStackOptions' || MEMO_HOOK_NAMES.has(calleeName)) {
+    if (calleeName === 'useModuleStackOptions') {
+      for (const argument of current.arguments) {
+        collectOptionObjects(sourceCode, argument, out, seenVars, seenObjs);
+      }
+    } else if (MEMO_HOOK_NAMES.has(calleeName)) {
       collectOptionObjects(sourceCode, current.arguments[0], out, seenVars, seenObjs);
     }
   }
@@ -636,14 +640,20 @@ function tracesToAppearance(
         seenVars,
       );
     }
-    if (allowCrossTabWrapper && calleeName === 'withCrossTabStackOptions' && current.arguments[0]) {
-      return tracesToAppearance(
-        sourceCode,
-        current.arguments[0],
-        allowedHooks,
-        allowCrossTabWrapper,
-        requiredProp,
-        seenVars,
+    if (
+      allowCrossTabWrapper &&
+      calleeName === 'useModuleStackOptions' &&
+      current.arguments.length
+    ) {
+      return current.arguments.every((argument) =>
+        tracesToAppearance(
+          sourceCode,
+          argument,
+          allowedHooks,
+          allowCrossTabWrapper,
+          requiredProp,
+          seenVars,
+        ),
       );
     }
     if (current.callee?.type === 'MemberExpression') {
@@ -842,7 +852,7 @@ module.exports = {
                   ? 'useDrawerAppearance() or useSidebarDrawerScreenOptions()'
                   : navigatorKind === 'Tabs'
                     ? 'useStackAppearance().tabs'
-                    : 'useStackAppearance() (or withCrossTabStackOptions(appearance.*))';
+                    : 'useStackAppearance() (or useModuleStackOptions(appearance.*))';
               const screenOptions = resolveEffectiveJsxAttr(sourceCode, node, 'screenOptions');
               if (!screenOptions?.found || screenOptions.exprs.length === 0) {
                 context.report({

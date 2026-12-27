@@ -18,7 +18,7 @@ import {
 import {
   mainModuleStackRouterOverride,
   mainTabsRouterOverride,
-  withCrossTabStackOptions,
+  getCrossTabReturnKey,
 } from '../mainTabsRouter';
 
 const tabRouter = TabRouter({ backBehavior: 'history', initialRouteName: '(chat)' });
@@ -1002,40 +1002,16 @@ describe('mainTabsRouterOverride', () => {
   });
 });
 
-describe('withCrossTabStackOptions', () => {
-  it('disables the native swipe only on the most recent cross-tab entry', () => {
+describe('getCrossTabReturnKey', () => {
+  it('uses the most recent entry and clears it after returning', () => {
     const stack = createModuleStack('stack-agents', '[agentId]/edit');
-    const [root, editor] = stack.routes;
-    const form = { name: 'new', key: 'new:agents-2' };
-    const editorEntry = { key: editor!.key, ownRoute: true };
-    const options = { gestureEnabled: true, headerShown: false };
-    const screenOptions = withCrossTabStackOptions(options);
-    const state = {
-      ...stack,
-      index: 2,
-      routes: [...stack.routes, form],
-      crossTabReturnEntries: [editorEntry, { key: form.key, ownRoute: true }],
-    };
-    const navigation = { getState: () => state };
-
-    expect(screenOptions({ navigation, route: form })).toEqual({
-      ...options,
-      gestureEnabled: false,
-    });
-    expect(screenOptions({ navigation, route: editor! })).toBe(options);
-    expect(screenOptions({ navigation, route: root! })).toBe(options);
-
-    const backToEditor = { ...stack, crossTabReturnEntries: [editorEntry] };
-    expect(screenOptions({ navigation: { getState: () => backToEditor }, route: editor! })).toEqual(
-      {
-        ...options,
-        gestureEnabled: false,
-      },
+    const editor = { key: stack.routes[1]!.key, ownRoute: false };
+    const form = { key: 'new:agents-2', ownRoute: true };
+    expect(getCrossTabReturnKey({ ...stack, crossTabReturnEntries: [editor, form] })).toBe(
+      form.key,
     );
-    expect(screenOptions({ navigation: { getState: () => stack }, route: editor! })).toBe(options);
-    expect(screenOptions({ navigation: { getState: () => stack }, route: {} })).toBe(options);
-    expect(screenOptions({ navigation: { getState: () => undefined }, route: editor! })).toBe(
-      options,
-    );
+    expect(getCrossTabReturnKey({ ...stack, crossTabReturnEntries: [editor] })).toBe(editor.key);
+    expect(getCrossTabReturnKey(stack)).toBeUndefined();
+    expect(getCrossTabReturnKey(undefined)).toBeUndefined();
   });
 });
