@@ -1062,6 +1062,95 @@ describe('ordinary PR contract checks', () => {
     expect(plan(file).tests.app.explicitTests).toEqual(expectedTests);
   });
 
+  it.each([
+    [
+      'src/frontend/features/chat/components/FileWorkspaceSheet/index.tsx',
+      'src/frontend/features/chat/components/__tests__/FileWorkspaceSheet.test.tsx',
+    ],
+    [
+      'scripts/oxlint/plugins/cherry-navigation.cjs',
+      'scripts/oxlint/__tests__/cherryNavigationPlugin.test.ts',
+    ],
+    [
+      'packages/ui/src/layout/route-transitions.ts',
+      'packages/ui/src/layout/__tests__/stack-appearance.test.ts',
+    ],
+    [
+      'src/frontend/appShell/navigationShell/index.ts',
+      'src/frontend/appShell/navigationShell/__tests__/mainTabStackLayouts.test.tsx',
+    ],
+    [
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/index.ts',
+      'src/frontend/appShell/navigationShell/__tests__/mainTabStackLayouts.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/index.tsx',
+      'src/frontend/features/chat/__tests__/ChatScreen.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/remote/RemoteConversationBody/index.tsx',
+      'src/frontend/features/chat/remote/__tests__/RemoteConversationBody.test.tsx',
+    ],
+    [
+      'src/frontend/components/FileEntryPreview/hooks/useOpenFileEntry.ts',
+      'src/frontend/components/FileEntryPreview/hooks/__tests__/useOpenFileEntry.test.tsx',
+    ],
+    [
+      'src/frontend/components/FileFolderPicker/FileWorkspaceFolderSheet/index.tsx',
+      'src/frontend/components/FileFolderPicker/__tests__/FileWorkspaceFolderSheet.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/components/ChatWorkspace/index.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/__tests__/ChatWorkspace.test.tsx',
+    ],
+    [
+      'src/frontend/features/deviceConnections/index.tsx',
+      'src/frontend/features/deviceConnections/__tests__/usePairingNavigation.test.tsx',
+    ],
+    [
+      'packages/ui/src/layout/keyboard-form/index.tsx',
+      'src/frontend/appShell/layout/__tests__/FormPage.test.tsx',
+    ],
+    [
+      'packages/ui/src/components/bottom-sheet/index.tsx',
+      'packages/ui/src/components/bottom-sheet/__tests__/bottom-sheet.test.tsx',
+    ],
+    [
+      'packages/ui/src/components/media-workspace/index.tsx',
+      'packages/ui/src/components/image-viewport/__tests__/image-coordinates.test.ts',
+    ],
+    [
+      'src/frontend/components/MermaidDiagram/utils/mermaidRenderer.ts',
+      'src/frontend/components/MermaidDiagram/__tests__/mermaidRenderer.test.ts',
+    ],
+    [
+      'src/frontend/features/files/hooks/useDocumentPreviewPage.ts',
+      'src/frontend/features/files/components/__tests__/FileDocumentViewer.test.tsx',
+    ],
+    ['packages/file-preview-webview/vite.config.ts', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    [
+      'packages/ui/src/components/transcript-list/list-metrics.ts',
+      'packages/ui/src/components/transcript-list/__tests__/list-metrics.test.ts',
+    ],
+  ])('guards rendering regressions on edits and removal of %s', (file, suite) => {
+    for (const exists of [true, false]) {
+      const selection = planChangedChecks([{ path: file, exists }], { contractsOnly: true });
+      expect(selection.tests.app.explicitTests).toContain(suite);
+      expect(selection.outputs.run_test).toBe(true);
+    }
+    expect(plan(suite).tests.app.explicitTests).toContain(suite);
+  });
+
+  it('leaves adjacent copy and documentation outside the rendering checks', () => {
+    expect(
+      plan(
+        'src/frontend/components/MermaidDiagram/README.md',
+        'src/frontend/features/chat/README.md',
+        'src/frontend/i18n/locales/zh-cn.json',
+      ).outputs.run_test,
+    ).toBe(false);
+  });
+
   it('rejects an absent required suite and contradictory switches', () => {
     expect(() =>
       planChangedChecks([{ path: 'scripts/changedChecks.ts', exists: true }], {

@@ -345,6 +345,217 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   },
   {
+    description: 'Chat draft handoff and desktop tasks',
+    matches: (file) =>
+      [
+        'src/frontend/features/chat/index.tsx',
+        'src/frontend/features/chat/hooks/useChatComposerSession.ts',
+        'src/frontend/features/chat/hooks/useSessionDesktopTasks.ts',
+      ].includes(file),
+    tests: [
+      'src/frontend/features/chat/__tests__/ChatScreen.test.tsx',
+      'src/frontend/features/chat/hooks/__tests__/useChatComposerSession.test.tsx',
+      'src/frontend/features/chat/components/__tests__/DesktopTaskQuickBar.test.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/ChatArtifactsDrawer.test.tsx',
+    ],
+  },
+  {
+    description: 'Remote conversation handoff',
+    matches: (file) =>
+      [
+        'src/frontend/features/chat/remote/RemoteConversationBody/index.tsx',
+        'src/frontend/features/chat/remote/useRemoteChatNavigation.ts',
+      ].includes(file),
+    tests: [
+      'src/frontend/features/chat/remote/__tests__/RemoteConversationBody.test.tsx',
+      'src/frontend/features/chat/remote/__tests__/useRemoteChatNavigation.test.tsx',
+    ],
+  },
+  {
+    description: 'File opening from retained routes',
+    matches: (file) =>
+      [
+        'src/frontend/components/FileEntryPreview/hooks/useOpenFileEntry.ts',
+        'src/frontend/components/FileEntryPreview/FileEntryImage/index.tsx',
+        'src/frontend/components/FileFolderPicker/FileWorkspaceFolderSheet/index.tsx',
+        'src/frontend/features/chat/components/FileWorkspaceSheet/index.tsx',
+        'src/frontend/features/library/hooks/useOpenLibraryFile.ts',
+        'src/frontend/features/library/hooks/useFileLibraryItemActions.ts',
+        'src/frontend/features/library/components/FileLibraryList/index.tsx',
+        'src/frontend/features/library/index.tsx',
+      ].includes(file),
+    tests: [
+      'src/frontend/components/FileEntryPreview/hooks/__tests__/useOpenFileEntry.test.tsx',
+      'src/frontend/components/FileEntryPreview/__tests__/FileEntryImage.test.tsx',
+      'src/frontend/components/FileFolderPicker/__tests__/FileWorkspaceFolderSheet.test.tsx',
+      'src/frontend/features/chat/components/__tests__/FileWorkspaceSheet.test.tsx',
+      'src/frontend/features/library/hooks/__tests__/useOpenLibraryFile.test.tsx',
+      'src/frontend/features/library/__tests__/FileLibraryScreen.test.tsx',
+    ],
+  },
+  {
+    description: 'Conversation updates while switching routes',
+    matches: (file) =>
+      [
+        'src/frontend/features/chat/components/ChatWorkspace/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/hooks/useConversationFeedback.ts',
+        'src/frontend/appShell/feedback/useConversationFeedbackHint.ts',
+        'src/frontend/appShell/feedback/useFeedbackSource.ts',
+      ].includes(file),
+    tests: [
+      'src/frontend/features/chat/components/ChatWorkspace/__tests__/ChatWorkspace.test.tsx',
+      'src/frontend/appShell/feedback/__tests__/useConversationFeedbackHint.test.tsx',
+      'src/frontend/appShell/feedback/__tests__/FeedbackHintProvider.test.tsx',
+    ],
+  },
+  {
+    description: 'Pairing return paths',
+    matches: (file) =>
+      [
+        'src/frontend/features/deviceConnections/index.tsx',
+        'src/frontend/features/deviceConnections/detail/index.tsx',
+        'src/frontend/features/deviceConnections/usePairingNavigation.ts',
+      ].includes(file),
+    tests: ['src/frontend/features/deviceConnections/__tests__/usePairingNavigation.test.tsx'],
+  },
+  {
+    description: 'Form fields and keyboard clearance',
+    matches: (file) =>
+      [
+        'packages/ui/src/layout/keyboard-form/index.tsx',
+        'packages/ui/src/components/agent-creation/agent-create-entry/index.tsx',
+        'src/frontend/appShell/layout/FormPage/index.tsx',
+        'src/frontend/features/agents/create/index.tsx',
+      ].includes(file),
+    tests: [
+      'src/frontend/appShell/layout/__tests__/FormPage.test.tsx',
+      'src/frontend/features/agents/create/__tests__/AgentCreateScreen.test.tsx',
+      'packages/ui/src/layout/__tests__/keyboard-geometry.test.ts',
+    ],
+  },
+  {
+    description: 'Sheet content and indexed model picker lifecycle',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/bottom-sheet/index.tsx',
+        'packages/ui/src/components/bottom-sheet/sheet-content/index.tsx',
+        'packages/ui/src/components/picker/indexed-picker/index.tsx',
+        'packages/ui/src/components/picker/use-searchable-picker-sheet.ts',
+        'src/frontend/components/ModelPicker/components/ModelPickerSheet/index.tsx',
+        'src/frontend/components/ModelPicker/components/ModelPickerList/index.tsx',
+        'src/frontend/features/chat/components/ChatInput/hooks/useChatInputModelPicker.ts',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/bottom-sheet/__tests__/bottom-sheet.test.tsx',
+      'packages/ui/src/components/picker/__tests__/indexed-picker.test.tsx',
+      'src/frontend/components/ModelPicker/components/__tests__/ModelPickerSheet.test.tsx',
+      'src/frontend/components/ModelPicker/components/__tests__/ModelPickerList.test.tsx',
+      'src/frontend/features/chat/components/ChatInput/hooks/__tests__/useChatInputModelPicker.test.tsx',
+    ],
+  },
+  {
+    description: 'Painting viewport and image gestures',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/media-workspace/index.tsx',
+        'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
+        'packages/ui/src/components/image-viewport/annotated-image/index.tsx',
+        'packages/ui/src/components/image-viewport/image-coordinates.ts',
+        'packages/ui/src/components/image-viewport/use-image-zoom.ts',
+        'src/frontend/features/paintings/components/PaintingBoardWorkspace/index.tsx',
+        'src/frontend/features/paintings/components/PaintingFocusChrome/index.tsx',
+        'packages/ui/src/components/image-viewport/viewport-inset.ts',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/image-viewport/__tests__/image-coordinates.test.ts',
+      'packages/ui/src/components/image-viewport/__tests__/use-image-zoom.test.tsx',
+      'packages/ui/src/components/image-viewport/__tests__/zoomable-image.test.tsx',
+      'src/frontend/features/paintings/components/__tests__/PaintingFocusChrome.test.tsx',
+      'src/frontend/features/paintings/hooks/__tests__/usePaintingAnnotationDraft.test.tsx',
+    ],
+  },
+  {
+    description: 'Mermaid rendering, cache and display lifecycle',
+    matches: (file) =>
+      [
+        'src/frontend/components/MermaidDiagram/utils/mermaidRenderer.ts',
+        'src/frontend/components/MermaidDiagram/hooks/useMermaidRender.ts',
+        'src/frontend/components/MermaidDiagram/components/MermaidRendererPage/index.tsx',
+        'src/frontend/components/MermaidDiagram/components/MermaidRendererHost/index.tsx',
+        'src/frontend/components/MermaidDiagram/components/MermaidBlock/index.tsx',
+        'src/frontend/components/MermaidDiagram/components/MermaidSvgView/index.tsx',
+      ].includes(file),
+    tests: [
+      'src/frontend/components/MermaidDiagram/__tests__/mermaidRenderer.test.ts',
+      'src/frontend/components/MermaidDiagram/__tests__/MermaidBlock.test.tsx',
+      'src/frontend/components/MermaidDiagram/__tests__/mermaidPage.test.ts',
+      'src/frontend/components/MermaidDiagram/components/__tests__/MermaidRendererHost.test.tsx',
+    ],
+  },
+  {
+    description: 'File preview document delivery',
+    matches: (file) =>
+      [
+        'src/frontend/features/files/hooks/useDocumentPreviewPage.ts',
+        'src/frontend/features/files/components/FileDocumentPreview/index.tsx',
+        'src/frontend/appShell/filePreview/filePreviewBridge.ts',
+      ].includes(file),
+    tests: [
+      'src/frontend/features/files/components/__tests__/FileDocumentViewer.test.tsx',
+      'src/frontend/appShell/filePreview/__tests__/filePreviewBridge.test.ts',
+    ],
+  },
+  {
+    description: 'Offline WebView assets',
+    matches: (file) =>
+      [
+        'packages/file-preview-webview/vite.config.ts',
+        'packages/mermaid-webview/vite.config.ts',
+        'packages/file-preview-webview/src/main.tsx',
+        'packages/mermaid-webview/src/main.ts',
+        'packages/file-preview-webview/index.html',
+        'packages/mermaid-webview/index.html',
+        'scripts/webviewBuildCache.mjs',
+      ].includes(file),
+    tests: ['scripts/__tests__/webviewBuildCache.test.ts'],
+  },
+  {
+    description: 'Transcript scroll and return button visibility',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/transcript-list/list-metrics.ts',
+        'packages/ui/src/components/transcript-list/index.tsx',
+        'packages/ui/src/components/transcript-list/use-transcript-scroll.ts',
+        'packages/ui/src/components/scroll-to-bottom-button/components/scroll-to-bottom-button/index.tsx',
+        'src/frontend/components/Message/MessageList/index.tsx',
+        'packages/ui/src/components/transcript-list/use-viewport-follow-state.ts',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/transcript-list/__tests__/list-metrics.test.ts',
+      'packages/ui/src/components/scroll-to-bottom-button/__tests__/scroll-to-bottom-button.test.tsx',
+      'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+    ],
+  },
+  {
+    description: 'Navigation lint rule',
+    matches: (file) => file === 'scripts/oxlint/plugins/cherry-navigation.cjs',
+    tests: ['scripts/oxlint/__tests__/cherryNavigationPlugin.test.ts'],
+  },
+  {
+    description: 'Navigation exports and screen transitions',
+    matches: (file) =>
+      [
+        'packages/ui/src/layout/route-transitions.ts',
+        'packages/ui/src/layout/route-options.ts',
+        'src/frontend/appShell/navigationShell/index.ts',
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/index.ts',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/layout/__tests__/stack-appearance.test.ts',
+      'src/frontend/appShell/navigationShell/__tests__/mainTabStackLayouts.test.tsx',
+    ],
+  },
+  {
     description: 'App tab and sidebar keep-alive contract',
     matches: (file) =>
       [
