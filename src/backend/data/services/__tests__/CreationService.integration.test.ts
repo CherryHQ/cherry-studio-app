@@ -136,3 +136,13 @@ it('keeps a board draft out of history, publishes on success, then removes only 
   });
   expect(db.sqlite.prepare('SELECT count(*) AS n FROM file_entry').get()).toEqual({ n: 2 });
 });
+
+it('only attributes a video through a unique confirmed output relationship', async () => {
+  await creationService.create(video);
+  await expect(creationService.findUniqueVideoByOutput('first')).resolves.toBeNull();
+  await expect(creationService.findUniqueVideoByOutput('out')).resolves.toMatchObject({
+    id: video.id,
+  });
+  await creationService.create({ ...video, id: 'other' });
+  await expect(creationService.findUniqueVideoByOutput('out')).resolves.toBeNull();
+});

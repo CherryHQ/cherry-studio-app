@@ -13,6 +13,7 @@ import { ClipEditor } from '../ClipEditor';
 import { MovieExport } from '../MovieExport';
 import { Playlist } from '../Playlist';
 import { ScenePicker } from '../ScenePicker';
+import { ShareEditList } from '../ShareEditList';
 import { Storyboard } from '../Storyboard';
 import { TimelineOutput } from '../TimelineOutput';
 
@@ -23,7 +24,17 @@ export function StudioTimeline({
   session: Pick<StudioSession, 'nav' | 'document' | 'receipts' | 'actions' | 'jobs' | 'movie'>;
   page: Extract<
     StudioPage,
-    { kind: 'timeline' | 'scenes' | 'pickClip' | 'clip' | 'trim' | 'playlist' | 'movie' }
+    {
+      kind:
+        | 'timeline'
+        | 'scenes'
+        | 'pickClip'
+        | 'clip'
+        | 'trim'
+        | 'playlist'
+        | 'movie'
+        | 'transfer';
+    }
   >;
 }) {
   const { t } = useI18n();
@@ -58,6 +69,8 @@ export function StudioTimeline({
     }
     case 'playlist':
       return <Playlist board={board} />;
+    case 'transfer':
+      return <ShareEditList composition={page.input} />;
     case 'movie':
       return (
         <MovieExport
@@ -124,6 +137,7 @@ export function StudioTimeline({
             board={board}
             onPreview={() => nav.push({ kind: 'playlist' })}
             onChange={(layout) => actions.edit({ ...board, layout })}
+            onTransfer={(input) => nav.push({ kind: 'transfer', input })}
             onExport={(input) => nav.push({ kind: 'movie', input })}
           />
         </Storyboard>

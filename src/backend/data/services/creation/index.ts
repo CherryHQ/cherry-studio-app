@@ -77,6 +77,25 @@ export class CreationService {
     return application.get('DbService').withReadDb((db) => readCreation(db, id));
   }
 
+  /** A filename, canvas edge or nearby job does not establish media authorship. */
+  findUniqueVideoByOutput(fileId: FileEntryId) {
+    return application.get('DbService').withReadDb(async (db) => {
+      const owners = await db
+        .select({ id: refs.sourceId })
+        .from(refs)
+        .innerJoin(creationTable, eq(creationTable.id, refs.sourceId))
+        .where(
+          and(
+            eq(refs.fileEntryId, fileId),
+            eq(refs.role, 'output'),
+            eq(creationTable.kind, 'video'),
+          ),
+        )
+        .limit(2);
+      return owners.length === 1 ? readCreation(db, owners[0].id) : null;
+    });
+  }
+
   listByCursor(query: CreationListQuery = {}): Promise<CursorPaginationResponse<Creation>> {
     const cursor = decodeListCursor(query.cursor, (key) => key, 'creation');
     const limit =

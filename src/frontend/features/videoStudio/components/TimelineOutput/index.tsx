@@ -1,6 +1,5 @@
 import { Button, Section, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import type { ReactNode } from 'react';
 
 import { useVideoSources } from '@/frontend/data/videos';
 import { useI18n } from '@/frontend/i18n';
@@ -20,13 +19,13 @@ export function TimelineOutput({
   onChange,
   onPreview,
   onExport,
-  children,
+  onTransfer,
 }: {
   board: VideoBoard;
   onChange: (layout: VideoLayout) => void;
   onPreview: () => void;
   onExport: (value: VideoComposition) => void;
-  children?: ReactNode;
+  onTransfer: (value: VideoComposition) => void;
 }) {
   const { t, format } = useI18n();
   const clips = board.sequence.filter(isClip);
@@ -96,7 +95,15 @@ export function TimelineOutput({
       >
         <Button.Label>{t('videoStudio.exportMovie')}</Button.Label>
       </Button>
-      {complete ? children : null}
+      {complete && composition ? (
+        <Button
+          variant="ghost"
+          onPress={() => onTransfer(composition)}
+          testID="video-transfer-open"
+        >
+          <Button.Label>{t('videoStudio.transfer')}</Button.Label>
+        </Button>
+      ) : null}
     </ContentStack>
   );
 }

@@ -14,6 +14,7 @@ import type { Proposal } from '../utils/submission';
 export type StudioPage =
   | { kind: 'trim'; fileId: string; replaceId?: string }
   | { kind: 'movie'; input: VideoComposition }
+  | { kind: 'transfer'; input: VideoComposition }
   | { kind: 'playlist' }
   | { kind: 'timeline' }
   | { kind: 'scenes' }

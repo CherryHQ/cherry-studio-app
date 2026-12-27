@@ -1,3 +1,4 @@
+import type { VideoTransfer } from '@/shared/contracts/videoTransfer';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 import type { VideoComposition } from '@/shared/data/types/videoEditing';
 
@@ -8,6 +9,7 @@ export const fileQueryKeys = {
   viewerText: (entry: Pick<FileEntry, 'id' | 'updatedAt'>, uri: string) =>
     ['files', entry.id, 'viewer-text', entry.updatedAt, uri] as const,
   videoSource: (id: FileEntryId) => ['files', id, 'video-source'] as const,
+  videoTransfer: (request: VideoTransfer) => ['files', 'video-transfer', request] as const,
   videoExport: (composition: VideoComposition) => ['files', 'video-export', composition] as const,
   mediaPreview: (id: FileEntryId) => ['files', id, 'media-preview'] as const,
   previewUri: (entry: FileEntry) => ['files', entry.id, 'preview-uri', entry.updatedAt] as const,
