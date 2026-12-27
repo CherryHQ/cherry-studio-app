@@ -96,6 +96,53 @@ describe('useAutoFocus', () => {
     expect(focus).not.toHaveBeenCalled();
   });
 
+  test('honors a new iOS focus request without remounting or refocusing after edits', () => {
+    setPlatformOS('ios');
+    const focus = jest.fn();
+    const inputRef = createRef<TextInputInstance>();
+    inputRef.current = { focus } as unknown as TextInputInstance;
+    const show = (open: boolean, disabled = false) => (
+      <Harness autoFocus={open} disabled={disabled} inputRef={inputRef} />
+    );
+    act(() => {
+      renderer = create(show(true));
+    });
+    act(() => renderer!.update(show(false)));
+    act(() => renderer!.update(show(true)));
+    act(() => renderer!.update(show(false)));
+    flushAnimationFrames();
+    expect(focus).not.toHaveBeenCalled();
+    act(() => renderer!.update(show(true)));
+    flushAnimationFrames();
+    expect(focus).toHaveBeenCalledTimes(1);
+    act(() => renderer!.update(show(true, true)));
+    act(() => renderer!.update(show(true)));
+    flushAnimationFrames();
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not reuse a positive Android layout after a retained field has collapsed', () => {
+    setPlatformOS('android');
+    const focus = jest.fn();
+    const inputRef = createRef<TextInputInstance>();
+    inputRef.current = { focus } as unknown as TextInputInstance;
+    act(() => {
+      renderer = create(<Harness autoFocus={false} inputRef={inputRef} />);
+    });
+    act(() => latestProps?.onLayout?.(layoutEvent(240, 48)));
+    act(() => latestProps?.onLayout?.(layoutEvent(240, 0)));
+    act(() => renderer!.update(<Harness autoFocus inputRef={inputRef} />));
+    flushAnimationFrames();
+    expect(focus).not.toHaveBeenCalled();
+    act(() => latestProps?.onLayout?.(layoutEvent(240, 48)));
+    act(() => latestProps?.onLayout?.(layoutEvent(0, 0)));
+    flushAnimationFrames();
+    expect(focus).not.toHaveBeenCalled();
+    act(() => latestProps?.onLayout?.(layoutEvent(240, 48)));
+    flushAnimationFrames();
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
   test('waits for non-zero Android layout before scheduling focus on the next frame', () => {
     setPlatformOS('android');
     const focus = jest.fn();

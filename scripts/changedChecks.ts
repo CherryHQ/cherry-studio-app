@@ -370,6 +370,16 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ['packages/ui/src/components/background-press/__tests__/background-press.test.tsx'],
   },
   {
+    description: 'Input focus on repeated sheet opens',
+    matches: (file) =>
+      file === 'packages/ui/src/components/input/use-auto-focus.ts' ||
+      file === 'packages/ui/src/components/input/control/index.tsx',
+    tests: [
+      'packages/ui/src/components/input/__tests__/use-auto-focus.test.tsx',
+      'packages/ui/src/components/input/__tests__/input.test.tsx',
+    ],
+  },
+  {
     description: 'Composer layout and keyboard motion contract',
     matches: (file) =>
       [

@@ -21,7 +21,8 @@ type UseAutoFocusOptions = {
  * Waiting on Android until the field reports a non-zero layout (after its enclosing screen or
  * modal has attached and measured it) and then focusing on the next animation frame avoids both
  * the mid-attach crash and premature focus on a detached `0x0` view (`PHASE_CLIENT_VIEW_SERVED`).
- * Other platforms keep native `autoFocus` unchanged.
+ * iOS handles the first request on attachment. A retained input needs an explicit
+ * focus when its owner makes a new request after dismissal.
  */
 export function useAutoFocus({
   autoFocus,
@@ -31,7 +32,7 @@ export function useAutoFocus({
 }: UseAutoFocusOptions) {
   const shouldDefer = Platform.OS === 'android';
   const hasLayoutRef = useRef(false);
-  const didAutoFocusRef = useRef(false);
+  const didAutoFocusRef = useRef(!shouldDefer && autoFocus);
   const frameRef = useRef<number | null>(null);
 
   const cancelPendingFocus = useCallback(() => {
@@ -56,10 +57,6 @@ export function useAutoFocus({
   }, [inputRef]);
 
   useEffect(() => {
-    if (!shouldDefer) {
-      return;
-    }
-
     if (!autoFocus) {
       didAutoFocusRef.current = false;
       cancelPendingFocus();
@@ -71,7 +68,7 @@ export function useAutoFocus({
       return;
     }
 
-    if (hasLayoutRef.current) {
+    if (!shouldDefer || hasLayoutRef.current) {
       scheduleFocus();
     }
 
@@ -82,14 +79,14 @@ export function useAutoFocus({
     (event: LayoutChangeEvent) => {
       onLayout?.(event);
       const { height, width } = event.nativeEvent.layout;
-      if (width > 0 && height > 0) {
-        hasLayoutRef.current = true;
-        if (autoFocus && !disabled) {
-          scheduleFocus();
-        }
+      hasLayoutRef.current = width > 0 && height > 0;
+      if (!hasLayoutRef.current) {
+        cancelPendingFocus();
+      } else if (autoFocus && !disabled) {
+        scheduleFocus();
       }
     },
-    [autoFocus, disabled, onLayout, scheduleFocus],
+    [autoFocus, cancelPendingFocus, disabled, onLayout, scheduleFocus],
   );
 
   return {
