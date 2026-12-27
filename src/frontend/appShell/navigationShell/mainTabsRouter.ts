@@ -273,8 +273,12 @@ export function mainTabsRouterOverride(
       }
 
       const payload = action.payload;
-      const isPopNavigate =
-        action.type === 'NAVIGATE' && Boolean(payload && 'pop' in payload && payload.pop === true);
+      // Expo sets pop on incoming links. With only chat in history, dismissing it
+      // would erase the return path and let Android Back close the activity.
+      const shouldDismissOnNavigate =
+        action.type === 'NAVIGATE' &&
+        Boolean(payload && 'pop' in payload && payload.pop === true) &&
+        !(previousRoute?.name === '(chat)' && state.history?.length === 1);
       const isNavigateToChat =
         action.type === 'NAVIGATE' &&
         Boolean(payload && 'name' in payload && payload.name === '(chat)');
@@ -295,7 +299,7 @@ export function mainTabsRouterOverride(
       if (!isActionHandled(result)) {
         return result;
       }
-      if (isPopTo || isPopNavigate || isNavigateToChat || isReplaceToChat) {
+      if (isPopTo || shouldDismissOnNavigate || isNavigateToChat || isReplaceToChat) {
         const dismissed = dismissTabHistory(state, result.state);
         const focusedRoute = dismissed.routes[dismissed.index];
         if (!isPopTo && hasDestinationState && focusedRoute) {
