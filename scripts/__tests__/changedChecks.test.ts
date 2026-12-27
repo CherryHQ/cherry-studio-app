@@ -1017,6 +1017,19 @@ describe('ordinary PR contract checks', () => {
     }
   });
 
+  it('runs viewport motion checks when the workspace or its geometry changes', () => {
+    const suite =
+      'packages/ui/src/components/media-workspace/__tests__/use-workspace-viewport.test.tsx';
+    for (const file of [
+      'packages/ui/src/components/media-workspace/index.tsx',
+      'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
+      'packages/ui/src/components/composer/utils/composer-dock-layout.ts',
+      suite,
+    ]) {
+      expect(plan(file).tests.app.explicitTests).toContain(suite);
+    }
+  });
+
   it('skips unrelated native sources in the same Android module', () => {
     expect(
       plan(

@@ -1,16 +1,21 @@
 import { useImage, type ImageRef } from 'expo-image';
-import { useMemo, useState } from 'react';
+import { use, useMemo, useState } from 'react';
 import { Dimensions, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { ContentStack } from '../../../layout/content-stack';
 import { useCommittedCallback } from '../../../utils/use-committed-callback';
 import { Image } from '../../image';
 import { Typography } from '../../typography';
-import { fitImage, screenPointToCanvasPoint } from '../image-coordinates';
+import { fitImage, fitImageViewport, screenPointToCanvasPoint } from '../image-coordinates';
 import { useImageZoom } from '../use-image-zoom';
+import { ImageViewportInsetContext } from '../viewport-inset';
 
 export type ImageAnnotation = { id: number; x: number; y: number };
 const MARKER_SIZE = 30;
@@ -106,6 +111,8 @@ function AnnotatedImageContent({
     : { height: size.height, left: 0, top: 0, width: size.width };
 
   const { height, width } = size;
+  const inset = use(ImageViewportInsetContext);
+  const viewport = useDerivedValue(() => fitImageViewport(height, image.height, inset?.get() ?? 0));
   const {
     animatedStyle,
     beginPan,
@@ -120,62 +127,50 @@ function AnnotatedImageContent({
   } = useImageZoom({
     height,
     width,
+    viewport,
     onZoomChange: noop,
     resetNotification: 'immediate',
   });
-  const pinScaleStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 / Math.max(1, scale.get()) }],
-  }));
+  const pinScaleStyle = useAnimatedStyle(() => {
+    const displayScale = Math.max(1, scale.get()) * viewport.get().scale;
+    return { transform: [{ scale: displayScale > 0 ? 1 / displayScale : 0 }] };
+  });
 
-  function markerAt(x: number, y: number, currentScale: number) {
-    const hitRadius = MARKER_HIT_RADIUS / Math.max(1, currentScale);
-    return annotations.find(
+  function handlePress(
+    action: 'select' | 'edit',
+    screenX: number,
+    screenY: number,
+    currentScale: number,
+    currentTx: number,
+    currentTy: number,
+    fitScale: number,
+  ) {
+    if (fitScale <= 0 || (action === 'edit' && !canAnnotate)) return;
+    const { x, y } = screenPointToCanvasPoint(
+      screenX,
+      screenY,
+      width,
+      height,
+      currentScale,
+      currentTx,
+      currentTy,
+      fitScale,
+    );
+    // Inverting the fit transform can round an exact boundary tap just outside the radius.
+    const hitRadius =
+      MARKER_HIT_RADIUS / (Math.max(1, currentScale) * fitScale) +
+      Number.EPSILON * Math.max(width, height);
+    const marker = annotations.find(
       (annotation) =>
         Math.hypot(
           image.left + annotation.x * image.width - x,
           image.top + annotation.y * image.height - y,
         ) <= hitRadius,
     );
-  }
-
-  function handleTap(
-    screenX: number,
-    screenY: number,
-    currentScale: number,
-    currentTx: number,
-    currentTy: number,
-  ) {
-    const { x, y } = screenPointToCanvasPoint(
-      screenX,
-      screenY,
-      width,
-      height,
-      currentScale,
-      currentTx,
-      currentTy,
-    );
-    const marker = markerAt(x, y, currentScale);
-    if (marker) onSelectAnnotation(marker.id);
-  }
-
-  function handleLongPress(
-    screenX: number,
-    screenY: number,
-    currentScale: number,
-    currentTx: number,
-    currentTy: number,
-  ) {
-    if (!canAnnotate) return;
-    const { x, y } = screenPointToCanvasPoint(
-      screenX,
-      screenY,
-      width,
-      height,
-      currentScale,
-      currentTx,
-      currentTy,
-    );
-    const marker = markerAt(x, y, currentScale);
+    if (action === 'select') {
+      if (marker) onSelectAnnotation(marker.id);
+      return;
+    }
     if (marker) {
       onRemoveAnnotation(marker.id);
       return;
@@ -186,8 +181,7 @@ function AnnotatedImageContent({
     onAddAnnotation(nx, ny);
   }
 
-  const triggerTap = useCommittedCallback(handleTap);
-  const triggerLongPress = useCommittedCallback(handleLongPress);
+  const triggerPress = useCommittedCallback(handlePress);
   const triggerSwipe = useCommittedCallback((direction: 1 | -1) => {
     if (imageCount > 1) {
       onSwipe(direction);
@@ -201,7 +195,7 @@ function AnnotatedImageContent({
       .minDistance(6)
       .maxPointers(1)
       .onStart(() => {
-        if (pinchActive.get() || scale.get() <= 1) {
+        if (pinchActive.get() || scale.get() <= 1 || viewport.get().height === 0) {
           isPanningZoomed.set(false);
           return;
         }
@@ -209,7 +203,7 @@ function AnnotatedImageContent({
         beginPan();
       })
       .onUpdate((event) => {
-        if (pinchActive.get()) return;
+        if (pinchActive.get() || viewport.get().height === 0) return;
         if (!isPanningZoomed.get()) {
           if (scale.get() <= 1) return;
           isPanningZoomed.set(true);
@@ -219,7 +213,7 @@ function AnnotatedImageContent({
       .onEnd((event) => {
         const wasPanning = isPanningZoomed.get();
         isPanningZoomed.set(false);
-        if (pinchActive.get()) return;
+        if (pinchActive.get() || viewport.get().height === 0) return;
         if (wasPanning || scale.get() > 1) {
           settlePan();
           return;
@@ -236,19 +230,30 @@ function AnnotatedImageContent({
       });
 
     const singleTap = Gesture.Tap().onEnd((event) => {
-      scheduleOnRN(triggerTap, event.x, event.y, scale.get(), translateX.get(), translateY.get());
+      scheduleOnRN(
+        triggerPress,
+        'select',
+        event.x,
+        event.y,
+        scale.get(),
+        translateX.get(),
+        translateY.get(),
+        viewport.get().scale,
+      );
     });
 
     const longPress = Gesture.LongPress()
       .minDuration(400)
       .onStart((event) => {
         scheduleOnRN(
-          triggerLongPress,
+          triggerPress,
+          'edit',
           event.x,
           event.y,
           scale.get(),
           translateX.get(),
           translateY.get(),
+          viewport.get().scale,
         );
       });
 
@@ -268,9 +273,9 @@ function AnnotatedImageContent({
     settlePan,
     translateX,
     translateY,
-    triggerLongPress,
+    triggerPress,
     triggerSwipe,
-    triggerTap,
+    viewport,
   ]);
 
   return (

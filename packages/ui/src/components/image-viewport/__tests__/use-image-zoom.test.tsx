@@ -14,6 +14,7 @@ let mockPinchHandlers: GestureHandlers = {};
 let mockDoubleTapHandlers: GestureHandlers = {};
 const timingCallbacks: ((finished: boolean) => void)[] = [];
 const mockCancelAnimation = jest.fn();
+let mockResize: (height: number, previous: number) => void;
 
 function mockCreateGestureBuilder(target: 'pinch' | 'tap') {
   const handlers: GestureHandlers = {};
@@ -62,6 +63,9 @@ jest.mock('react-native-reanimated', () => {
     ReduceMotion: { System: 'system' },
     cancelAnimation: (...args: unknown[]) => mockCancelAnimation(...args),
     useAnimatedStyle: (fn: () => unknown) => fn,
+    useAnimatedReaction: (_read: unknown, react: typeof mockResize) => {
+      mockResize = react;
+    },
     useSharedValue: (initial: unknown) => {
       const [cell] = useState(() => {
         const created = {
@@ -90,13 +94,16 @@ let latestZoom: ReturnType<typeof useImageZoom>;
 function Probe({
   onZoomChange,
   resetNotification = 'animation-end',
+  viewport,
 }: {
   onZoomChange: (zoomed: boolean) => void;
   resetNotification?: 'immediate' | 'animation-end';
+  viewport?: Parameters<typeof useImageZoom>[0]['viewport'];
 }) {
   const result = useImageZoom({
     height: 400,
     width: 300,
+    viewport,
     onZoomChange,
     resetNotification,
   });
@@ -121,6 +128,36 @@ describe('useImageZoom', () => {
 
   afterEach(() => {
     act(() => renderer.unmount());
+  });
+
+  it('keeps zoom and pan limits relative to the current keyboard viewport', () => {
+    let height = 80;
+    const viewport = { get: () => ({ height, scale: height / 400 }) };
+    act(() => renderer.update(<Probe onZoomChange={onZoomChange} viewport={viewport} />));
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+    expect(latestZoom.scale.get()).toBe(2.5);
+    expect(latestZoom.translateY.get()).toBe(60);
+    latestZoom.beginPan();
+    latestZoom.panBy(0, -8);
+    height = 40;
+    mockResize(40, 80);
+    expect(latestZoom.translateY.get()).toBe(30);
+    latestZoom.panBy(0, -9);
+    expect(latestZoom.translateY.get()).toBe(29);
+    latestZoom.panBy(0, -400);
+    latestZoom.settlePan();
+    expect(latestZoom.translateY.get()).toBe(-30);
+  });
+
+  it('ignores double taps and pinches when no image area is visible', () => {
+    const viewport = { get: () => ({ height: 0, scale: 0 }) };
+    act(() => renderer.update(<Probe onZoomChange={onZoomChange} viewport={viewport} />));
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 200 });
+    mockPinchHandlers.onStart?.({ focalX: 150, focalY: 200 });
+    mockPinchHandlers.onUpdate?.({ numberOfPointers: 2, focalX: 150, focalY: 200, scale: 3 });
+    mockPinchHandlers.onFinalize?.();
+    expect(latestZoom.scale.get()).toBe(1);
+    expect(onZoomChange).not.toHaveBeenCalled();
   });
 
   it('keeps wasZoomed armed when an animation-end reset is interrupted so a subsequent reset notifies', () => {

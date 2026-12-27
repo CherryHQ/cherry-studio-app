@@ -3,6 +3,7 @@ import { Gesture } from 'react-native-gesture-handler';
 import {
   cancelAnimation,
   ReduceMotion,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -12,6 +13,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { gestureMotion } from '../../motion/tokens';
 import { useCommittedCallback } from '../../utils/use-committed-callback';
+import type { fitImageViewport } from './image-coordinates';
 
 const MAX_SCALE = 4;
 const PINCH_MIN_OVERSCALE = 0.85;
@@ -23,14 +25,21 @@ const ZOOM_TIMING = {
   reduceMotion: ReduceMotion.System,
 } as const;
 
+function panLimit(size: number, zoom: number) {
+  'worklet';
+  return Math.max(0, (size * (zoom - 1)) / 2);
+}
+
 export function useImageZoom({
   height,
   width,
+  viewport,
   onZoomChange,
   resetNotification,
 }: {
   height: number;
   width: number;
+  viewport?: { get(): ReturnType<typeof fitImageViewport> };
   onZoomChange: (zoomed: boolean) => void;
   resetNotification: 'immediate' | 'animation-end';
 }) {
@@ -60,6 +69,21 @@ export function useImageZoom({
   }, [dimensions, height, resetNotification, resetNotificationShared, width]);
 
   const notifyZoomChange = useCommittedCallback(onZoomChange);
+
+  // If the keyboard shrinks the viewport during a drag, shift its origin with the image.
+  useAnimatedReaction(
+    () => viewport?.get().height,
+    (available, previous) => {
+      if (available == null || previous == null || available >= previous || pinchActive.get())
+        return;
+      const limit = panLimit(available, scale.get());
+      const y = translateY.get();
+      if (Math.abs(y) <= limit) return;
+      const target = Math.sign(y) * limit;
+      translateY.set(target);
+      savedY.set(savedY.get() + target - y);
+    },
+  );
 
   const resetZoom = useCallback(() => {
     'worklet';
@@ -127,8 +151,8 @@ export function useImageZoom({
       return;
     }
     const { height: h, width: w } = dimensions.get();
-    const maxX = Math.max(0, (w * (s - 1)) / 2);
-    const maxY = Math.max(0, (h * (s - 1)) / 2);
+    const maxX = panLimit(w, s);
+    const maxY = panLimit(viewport?.get().height ?? h, s);
     const currentX = translateX.get();
     const currentY = translateY.get();
     const targetX = Math.min(maxX, Math.max(-maxX, currentX));
@@ -147,6 +171,7 @@ export function useImageZoom({
     scale,
     translateX,
     translateY,
+    viewport,
   ]);
 
   const panBy = useCallback(
@@ -184,6 +209,7 @@ export function useImageZoom({
     () =>
       Gesture.Pinch()
         .onStart((event) => {
+          if (viewport?.get().height === 0) return;
           cancelAnimation(scale);
           cancelAnimation(translateX);
           cancelAnimation(translateY);
@@ -197,7 +223,7 @@ export function useImageZoom({
           pinchLastFocalY.set(event.focalY);
         })
         .onUpdate((event) => {
-          if (event.numberOfPointers < 2) return;
+          if (!pinchActive.get() || event.numberOfPointers < 2) return;
           const { height: h, width: w } = dimensions.get();
           const cx = w / 2;
           const cy = h / 2;
@@ -241,8 +267,8 @@ export function useImageZoom({
             targetScale !== currentScale
               ? focalY - cy - (focalY - cy - translateY.get()) * ratio
               : translateY.get();
-          const maxX = Math.max(0, (w * (targetScale - 1)) / 2);
-          const maxY = Math.max(0, (h * (targetScale - 1)) / 2);
+          const maxX = panLimit(w, targetScale);
+          const maxY = panLimit(viewport?.get().height ?? h, targetScale);
           const targetX = Math.min(maxX, Math.max(-maxX, rawX));
           const targetY = Math.min(maxY, Math.max(-maxY, rawY));
 
@@ -280,6 +306,7 @@ export function useImageZoom({
       scale,
       translateX,
       translateY,
+      viewport,
       wasZoomed,
     ],
   );
@@ -289,13 +316,14 @@ export function useImageZoom({
       Gesture.Tap()
         .numberOfTaps(2)
         .onEnd((event) => {
+          if (viewport?.get().height === 0) return;
           if (scale.get() > 1) {
             resetZoom();
             return;
           }
           const { height: h, width: w } = dimensions.get();
-          const maxX = Math.max(0, (w * (DOUBLE_TAP_SCALE - 1)) / 2);
-          const maxY = Math.max(0, (h * (DOUBLE_TAP_SCALE - 1)) / 2);
+          const maxX = panLimit(w, DOUBLE_TAP_SCALE);
+          const maxY = panLimit(viewport?.get().height ?? h, DOUBLE_TAP_SCALE);
           const targetX = Math.min(
             maxX,
             Math.max(-maxX, -(event.x - w / 2) * (DOUBLE_TAP_SCALE - 1)),
@@ -323,6 +351,7 @@ export function useImageZoom({
       scale,
       translateX,
       translateY,
+      viewport,
       wasZoomed,
     ],
   );
@@ -331,7 +360,7 @@ export function useImageZoom({
     transform: [
       { translateX: translateX.get() },
       { translateY: translateY.get() },
-      { scale: scale.get() },
+      { scale: scale.get() * (viewport?.get().scale ?? 1) },
     ],
   }));
 

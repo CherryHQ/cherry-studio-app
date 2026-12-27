@@ -7,6 +7,7 @@ import { ScopedTheme, useUniwind } from 'uniwind';
 import { ContentStack } from '../../layout/content-stack';
 import { OverlayLayer } from '../../layout/overlay-layer';
 import { EdgeGuard } from '../../materials/edge-guard';
+import { ImageViewportInsetContext } from '../image-viewport/viewport-inset';
 import { ImageGenerationLoader } from '../loading/image-generation-loader';
 import { SurfaceStatusBar } from '../surface-status-bar';
 import { Typography } from '../typography';
@@ -56,11 +57,11 @@ function Stage({
   inPane,
   testID,
 }: PropsWithChildren<{ showChrome: boolean; inPane: boolean; testID?: string }>) {
-  const { insets, canvasStyle } = useViewport();
+  const { insets, canvasInset, canvasStyle } = useViewport();
   return (
     <View className="flex-1 bg-constant-black" testID={testID}>
       <Animated.View className="flex-1" style={canvasStyle}>
-        {children}
+        <ImageViewportInsetContext value={canvasInset}>{children}</ImageViewportInsetContext>
       </Animated.View>
       {showChrome ? (
         <EdgeGuard.Media topInset={inPane ? 0 : insets.top} bottomInset={insets.bottom} />

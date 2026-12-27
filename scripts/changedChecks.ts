@@ -302,6 +302,17 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ['scripts/__tests__/androidNativeWork.test.ts'],
   },
   {
+    description: 'Painting keyboard movement and viewport placement',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/media-workspace/index.tsx',
+        'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
+        'packages/ui/src/components/image-viewport/viewport-inset.ts',
+        'packages/ui/src/components/composer/utils/composer-dock-layout.ts',
+      ].includes(file),
+    tests: ['packages/ui/src/components/media-workspace/__tests__/use-workspace-viewport.test.tsx'],
+  },
+  {
     description: 'Agent runtime contracts',
     matches: (file) =>
       /^src\/backend\/ai\/agent\/runtime\/(?:runtimeSchemas|types|toolResults)\.ts$/.test(file),
