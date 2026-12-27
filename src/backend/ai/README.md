@@ -14,6 +14,15 @@ the narrow dependency a service needs. Frontend callers use [workflow contracts]
 | Check a chat model | [Backend.models](../services/models/index.ts) → [checkChatModel](./agent/modelCheck/checkChatModel.ts) | `checkHealth` and `checkChat` open an isolated probe through `AgentRuntime.open()`. An explicit test key disables key switching. |
 | Discover models | [ModelsModule.pull](../services/models/index.ts) | Bootstrap first asks [the bound runtime](./agent/runtime/pi/PiRuntimeService.ts) for an authenticated catalog. Otherwise [AiService.listModels](./AiService.ts) uses the provider ID to select registry or remote discovery. |
 | Generate or edit images | [AiService.generateImage](./AiService.ts) | Accepts an explicit model ID. The [painting job](../services/paintings/tasks/generate/index.ts) or calling capability owns output import and recovery. |
+| Generate video | [AiService.openVideoSession](./AiService.ts) | Binds one enabled account to one [video protocol](./generation/video). The caller owns admission, durable task IDs, polling, file import and receipts. |
+
+Video support requires both the catalog capability and an executable [mode profile](../../shared/utils/videoCapabilities.ts).
+The three aggregator routes mirror [Desktop's registry](https://github.com/CherryHQ/cherry-studio/blob/c64578706ff7b64d1200c15e96d2ac7c029878a9/src/main/ai/provider/custom/videoTransportRegistry.ts).
+Native requests use [Ark tasks](https://console.volcengine.com/ark/region%3Acn-beijing/docs/create-video-generation-task-api),
+[xAI video](https://docs.x.ai/developers/model-capabilities/video/generation) and
+[Gemini Omni](https://aistudio.google.com/docs/omni) with [background interactions](https://aistudio.google.com/docs/background-execution).
+Timed scripts are prompt directions. The model owns cut timing. Managed Cloud and unknown
+transports stay unavailable until they provide their own authorized submit and recovery path.
 
 For an endpoint or adapter change, start with [Provider Integration](../../../docs/references/ai/provider-integration.md).
 The [vendor package](../../../packages/ai-runtime/README.md) supplies portable connection,

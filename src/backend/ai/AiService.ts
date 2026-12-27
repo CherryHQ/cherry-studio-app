@@ -45,6 +45,7 @@ import type { ServingCredentialReceipt } from '@/shared/data/types/aiUsageRecord
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import { parseUniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
+import type { VideoRequest } from '@/shared/data/types/video';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
 import { DEV_MOCK_PROVIDER_ID, isDevMockStrictModeEnabled } from '@/shared/utils/devMockProvider';
 import { imageMediaTypeFromHeader } from '@/shared/utils/imageFileTypes';
@@ -53,6 +54,7 @@ import {
   sanitizeSeedreamImageParams,
   validateSeedreamImageParams,
 } from '@/shared/utils/seedreamImageContract';
+import { getVideoCapabilities, validateVideoRequest } from '@/shared/utils/videoCapabilities';
 
 import {
   downloadGeneratedImage,
@@ -61,6 +63,8 @@ import {
 } from './generation/downloadGeneratedImage';
 import { listModels as listProviderModels } from './generation/listModels';
 import { resolveAiSdkServing } from './generation/providerConfig';
+import { createVideoSession } from './generation/video';
+import { resolveProviderConnection } from './provider/providerConnection';
 
 // ── Request types ──────────────────────────────────────────────────
 
@@ -242,6 +246,19 @@ export class AiService extends BaseService {
       request.requestOptions?.signal,
       { throwOnError: request.throwOnError },
     );
+  }
+
+  async openVideoSession(request: VideoRequest, intentId: string) {
+    if (isDevMockStrictModeEnabled()) throw new Error('Offline mode blocks video generation');
+    const { provider, model } = await this.getProviderAndModel(request);
+    const capabilities = getVideoCapabilities(provider, model);
+    if (!capabilities || validateVideoRequest(request, capabilities))
+      throw new Error('Unsupported video request');
+    const connection = resolveProviderConnection(provider, model);
+    const key = await this.services.provider.resolveApiKey(provider.id, undefined, {
+      affinityKey: intentId,
+    });
+    return createVideoSession(request, capabilities.protocol, connection, key.value);
   }
 
   // ── Image generation ──
