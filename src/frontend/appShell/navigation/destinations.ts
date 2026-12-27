@@ -63,6 +63,9 @@ export const destinations = {
       },
     } as const;
   },
+  videoStudio() {
+    return { pathname: '/video-studio' } as const;
+  },
   painting(params?: { paintingId: string; fileEntryId?: string } | { boardId: string }) {
     return { pathname: '/paintings', params } as const;
   },

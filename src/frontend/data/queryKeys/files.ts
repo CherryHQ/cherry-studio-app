@@ -6,6 +6,7 @@ export const fileQueryKeys = {
     ['files', entry.id, 'image-dimensions', entry.updatedAt, uri] as const,
   viewerText: (entry: Pick<FileEntry, 'id' | 'updatedAt'>, uri: string) =>
     ['files', entry.id, 'viewer-text', entry.updatedAt, uri] as const,
+  mediaPreview: (id: FileEntryId) => ['files', id, 'media-preview'] as const,
   previewUri: (entry: FileEntry) => ['files', entry.id, 'preview-uri', entry.updatedAt] as const,
   trashThumbnailUri: (id: FileEntryId, deletedAt: number) =>
     ['files', id, 'trash-thumbnail-uri', deletedAt] as const,

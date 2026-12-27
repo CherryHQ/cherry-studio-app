@@ -43,6 +43,7 @@ export default function MainStackLayout() {
                 <Stack.Screen name="notifications" options={appearance.panel(isWide)} />
                 <Stack.Screen name="scheduled-tasks" options={appearance.panel(isWide)} />
                 <Stack.Screen name="trash" />
+                <Stack.Screen name="video-studio" options={appearance.viewer} />
                 <Stack.Screen
                   // Task notifications reuse their task; each new draft owns its own page.
                   getId={({ params }) => paintingRouteId(params)}
