@@ -19,6 +19,7 @@ import { MessageList } from '../../MessageList';
 import type { MessageListHandle, MessageListItem, MessageListProps } from '../../types';
 
 type MockLegendListProps = {
+  ListFooterComponent?: ReactNode;
   anchoredEndSpace?: unknown;
   applyWorkaroundForContentInsetHitTestBug?: boolean;
   contentContainerStyle?: { paddingBottom?: number; paddingTop?: number };
@@ -89,11 +90,12 @@ function scrollEvent() {
   return { nativeEvent: { contentOffset: { x: 0, y: mockListState.scroll } } } as never;
 }
 
+const mockListen = jest.fn((_event: string, _notify: (keys: string[]) => void) => jest.fn());
 const mockLegendListRef = {
   getNativeScrollRef: () => mockScroller,
   getState: () => {
     const data = mockLatestListProps?.data ?? [];
-    return { ...mockListState, data };
+    return { ...mockListState, data, listen: mockListen };
   },
   scrollToEnd: mockListScrollToEnd,
   scrollToIndex: mockListScrollToIndex,
@@ -166,6 +168,7 @@ jest.mock('@legendapp/list/keyboard', () => {
               {props.renderItem?.({ extraData: props.extraData, index, item })}
             </Fragment>
           ))}
+          {props.ListFooterComponent}
         </View>
       );
     },
@@ -2168,6 +2171,61 @@ describe('MessageList scroll-controller ownership', () => {
     });
     act(flushAnimatedReactions);
     expect(scrollProgress.get()).toBe(0);
+  });
+
+  test('places a trailing assistant note outside measured rows and hides it during selection', () => {
+    const messages = [createMessage('assistant-1', 'assistant')];
+    const assistantFooter = <Text>note</Text>;
+    const list = (selection: boolean) => (
+      <MessageList {...listProps(messages, { assistantFooter, selection })} />
+    );
+    act(() => {
+      renderer = create(list(false));
+    });
+    expect(renderer!.root.findByProps({ children: 'note' })).toBeDefined();
+    expect(mockLatestListProps?.data).toBe(messages);
+    act(() => renderer?.update(list(true)));
+    expect(mockLatestListProps?.ListFooterComponent).toBeUndefined();
+    act(() => renderer?.update(list(false)));
+    expect(renderer!.root.findByProps({ children: 'note' })).toBeDefined();
+    expect(mockListMounts).toBe(1);
+  });
+
+  test('does not shrink the scroll range before the appended rows take over the footer', () => {
+    const previous = createMessage('previous', 'assistant');
+    const messages = [
+      previous,
+      createMessage('question', 'user'),
+      createMessage('next', 'assistant'),
+    ];
+    const list = (rows: MessageListItem[], note: string | null, dataKey = 'chat') => (
+      <MessageList
+        {...listProps(rows, {
+          dataKey,
+          assistantFooter: note ? <Text>{note}</Text> : <></>,
+        })}
+      />
+    );
+    act(() => {
+      renderer = create(list([previous], 'previous note'));
+    });
+    const owner = mockLatestListProps!.ref;
+    act(() => renderer!.update(list(messages, null)));
+    expect(mockLatestListProps!.ref).toBe(owner);
+    expect(renderer!.root.findByProps({ children: 'previous note' })).toBeDefined();
+    const [event, placed] = mockListen.mock.lastCall!;
+    expect(event).toBe('lastItemKeys');
+    act(() => placed(['previous']));
+    expect(renderer!.root.findByProps({ children: 'previous note' })).toBeDefined();
+    act(() => placed(['next']));
+    expect(renderer!.root.findAllByProps({ children: 'previous note' })).toHaveLength(0);
+    expect(mockListen.mock.results.at(-1)!.value).toHaveBeenCalledTimes(1);
+    act(() => renderer!.update(list(messages, 'new note')));
+    expect(renderer!.root.findByProps({ children: 'new note' })).toBeDefined();
+    expect(mockListMounts).toBe(1);
+    act(() => renderer!.update(list([previous], null, 'other')));
+    expect(renderer!.root.findAllByProps({ children: 'new note' })).toHaveLength(0);
+    expect(mockListMounts).toBe(2);
   });
 
   test('keeps layout, pagination, role dispatch, and Android keyboard semantics', () => {

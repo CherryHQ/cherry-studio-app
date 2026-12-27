@@ -293,6 +293,28 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ANDROID_BACKGROUND_TESTS,
   },
   {
+    description: 'Chat disclaimer handoff and row sizing',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/message-row/footer/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/components/ChatMessage/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/context/ChatMessageRowContext/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/components/ChatMessageRow/index.tsx',
+        'src/frontend/components/Message/types.ts',
+        'packages/ui/src/components/transcript-list/index.tsx',
+        'packages/ui/src/components/transcript-list/types.ts',
+        'src/frontend/components/Message/MessageList/index.tsx',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/message-row/__tests__/footer.test.tsx',
+      'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/components/__tests__/ChatMessage.test.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/__tests__/ChatWorkspace.test.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/context/__tests__/ChatMessageRowContext.test.tsx',
+    ],
+  },
+  {
     description: 'Android diagnostics and audio lifecycle',
     matches: (file) =>
       file ===
