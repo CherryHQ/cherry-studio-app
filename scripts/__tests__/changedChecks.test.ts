@@ -944,6 +944,27 @@ describe('ordinary PR contract checks', () => {
     expect(plan('src/frontend/Screen.tsx', 'docs/features/README.md').outputs.run_test).toBe(false);
   });
 
+  it.each([
+    'src/frontend/features/aiUsage/components/AiUsageFilters/index.tsx',
+    'src/frontend/components/ProviderPicker/ProviderPickerDrawer/index.tsx',
+    'src/frontend/data/hooks/useDataApi.ts',
+    'packages/ui/src/components/picker/index.tsx',
+    'src/frontend/features/aiUsage/components/__tests__/AiUsageFilters.test.tsx',
+    'src/frontend/data/hooks/__tests__/useDataApi.test.tsx',
+    'packages/ui/src/components/picker/__tests__/picker-result.test.tsx',
+  ])('requires the usage filter continuity checks for %s', (file) => {
+    for (const exists of [true, false]) {
+      const { app } = planChangedChecks([{ path: file, exists }], { contractsOnly: true }).tests;
+      expect(app.explicitTests).toEqual(
+        expect.arrayContaining([
+          'src/frontend/features/aiUsage/components/__tests__/AiUsageFilters.test.tsx',
+          'src/frontend/data/hooks/__tests__/useDataApi.test.tsx',
+          'packages/ui/src/components/picker/__tests__/picker-result.test.tsx',
+        ]),
+      );
+    }
+  });
+
   it.each(['pnpm-lock.yaml', 'babel.config.js', 'metro.config.js'])(
     'checks Worklets module publication when %s changes',
     (file) => {

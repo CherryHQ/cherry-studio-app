@@ -156,20 +156,22 @@ function Option({
 }
 
 export type PickerChoiceProps = {
+  disabled?: boolean;
   label: string;
   icon: ReactNode;
   onPress: () => void;
   selected: boolean;
 };
 
-function Choice({ label, icon, selected, onPress }: PickerChoiceProps) {
+function Choice({ disabled = false, label, icon, selected, onPress }: PickerChoiceProps) {
   return (
     <Pressable
       accessibilityLabel={label}
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ disabled, selected }}
       className="min-h-12 flex-row items-center gap-3 px-6 active:opacity-60"
-      onPress={onPress}
+      disabled={disabled}
+      onPress={disabled ? undefined : onPress}
     >
       {icon}
       <Typography.Body fit="remaining" numberOfLines={2}>
