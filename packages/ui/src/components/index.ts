@@ -607,6 +607,7 @@ export { useParameterToolbar } from './parameters/use-parameter-toolbar';
 export { RatioPicker } from './parameters/ratio-picker';
 export { ParameterSheet } from './parameters/sheet';
 export { SurfaceStatusBar } from './surface-status-bar';
+export { VideoPreview, type VideoPreviewProps } from './video-preview';
 export { MediaWorkspace } from './media-workspace';
 export { MediaToolbar } from './media-workspace/toolbar';
 export { MediaDetails } from './media-workspace/details';

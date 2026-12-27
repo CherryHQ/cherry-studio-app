@@ -14,6 +14,7 @@ export type FreeformBoardNode = BoardItem & {
 
 export interface FreeformBoardHandle {
   center(): MediaPoint;
+  snapshot(): MediaPoint & { zoom: number };
   fit(): void;
   focus(id: string): void;
   zoomBy(factor: number): void;
@@ -21,6 +22,7 @@ export interface FreeformBoardHandle {
 
 export interface FreeformBoardProps {
   ref?: Ref<FreeformBoardHandle>;
+  initialViewport?: MediaPoint & { zoom: number };
   /** Positions identify card centers in unscaled board space. */
   nodes: readonly FreeformBoardNode[];
   edges: readonly { from: string; to: string }[];

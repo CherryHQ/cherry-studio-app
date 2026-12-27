@@ -2,14 +2,21 @@ import { Image } from 'expo-image';
 
 import { FileEntrySchema } from '@/shared/data/types/file';
 
+import { renderMedia } from '../media';
 import {
   createInternalEntryWithPreview,
   getTrashedImagePreviewUri,
   resolveCachedFilePreviewUris,
   resolveFilePreviewUris,
 } from '../preview';
-import { imageThumbnailCacheKey } from '../preview/filePreviewCache';
+import {
+  deleteFilePreview,
+  imageThumbnailCacheKey,
+  videoPosterCacheKey,
+} from '../preview/filePreviewCache';
 import { createInternalEntry, type CreateInternalEntryInput } from '../storage';
+
+jest.mock('../media', () => ({ renderMedia: jest.fn() }));
 
 jest.mock('../storage', () => ({
   ...jest.requireActual('../storage'),
@@ -365,6 +372,42 @@ describe('filePreviewStorage', () => {
     await expect(resolveFilePreviewUris(svg)).resolves.toEqual({ previewUri: uri, uri });
     expect(ImageManipulator.manipulate).not.toHaveBeenCalled();
     expect(Image.loadAsync).not.toHaveBeenCalled();
+  });
+
+  it('shares a single frame extraction and never substitutes a stale poster for a missing file', async () => {
+    const video = { ...entry, filename: 'clip.mp4', mediaType: 'video/mp4' };
+    const uri = 'file:///documents/Data/Files/' + video.id + '.mp4';
+    const previewUri = 'file:///cache/FilePreviewImages/' + videoPosterCacheKey(video);
+    testState.files.add(uri);
+    jest.mocked(renderMedia).mockImplementationOnce(async (_job, output) => {
+      testState.files.add(output);
+    });
+    const result = await Promise.all([
+      resolveFilePreviewUris(video),
+      resolveFilePreviewUris(video),
+    ]);
+    expect(result).toEqual([
+      { uri, previewUri },
+      { uri, previewUri },
+    ]);
+    expect(renderMedia).toHaveBeenCalledTimes(1);
+    expect(renderMedia).toHaveBeenCalledWith(
+      expect.objectContaining({ seconds: 0, edge: 512, sources: [uri] }),
+      expect.any(String),
+      expect.anything(),
+    );
+    testState.files.delete(uri);
+    expect(resolveCachedFilePreviewUris(video)).toEqual({ uri: undefined, previewUri: undefined });
+    deleteFilePreview(video);
+    expect(testState.files.has(previewUri)).toBe(false);
+  });
+
+  it('keeps a playable original but never treats a video file as a poster when decoding fails', async () => {
+    const video = { ...entry, filename: 'clip.mp4', mediaType: 'video/mp4' };
+    const uri = 'file:///documents/Data/Files/' + video.id + '.mp4';
+    testState.files.add(uri);
+    jest.mocked(renderMedia).mockRejectedValueOnce(new Error('unavailable'));
+    await expect(resolveFilePreviewUris(video)).resolves.toEqual({ uri, previewUri: undefined });
   });
 
   it('does not thumbnail documents', async () => {

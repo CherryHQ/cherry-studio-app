@@ -1,6 +1,7 @@
 import {
   Button,
   MediaWorkspace,
+  VideoPreview,
   SurfaceStatusBar,
   MediaToolbar,
   MediaDetails,
@@ -88,5 +89,20 @@ export const Details: Story = {
         </Section>
       </MediaDetails.Group>
     </MediaDetails>
+  ),
+};
+
+export const LocalVideo: StoryObj<{ uri: string }> = {
+  args: { uri: '' },
+  render: ({ uri }) => (
+    <VideoPreview
+      uri={uri}
+      accessibilityLabel="Video"
+      fallback={
+        <Typography.Description>
+          Enter a local file URI in the story controls to preview a clip.
+        </Typography.Description>
+      }
+    />
   ),
 };
