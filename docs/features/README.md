@@ -19,6 +19,7 @@ user reaches and verifies product behavior.
 | [Sidebar And Navigation](./sidebar-and-navigation.md) | Open/dock sidebar, switch devices, check cloud quota, search, recents, return navigation | [Android search round trip](../../.maestro/flows/sidebar-search-round-trip.yaml) + `agent-device` + Jest suites |
 | [Settings And Appearance](./settings-and-appearance.md) | Open settings, switch dark/light theme, language, persistence across full restart | `.maestro/flows/appearance-persistence.yaml` + `agent-device` |
 | [Files And Sharing](./files-and-sharing.md) | Browse file library, attach files, preview documents, export/share conversations | `agent-device` + Jest suites |
+| [Video Studio](./video-studio.md) | Create a canvas, connect assets, configure shots and reopen saved boards | `agent-device` + Jest suites |
 | [Voice And Background](./voice-and-background.md) | Dictation capture/elapsed status, read-aloud cancel, background/foreground handoff | `agent-device` + Jest suites |
 
 ## Maintenance Contract

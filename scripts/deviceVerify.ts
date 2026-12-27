@@ -922,7 +922,7 @@ function collectSourceTestIds(rootDir: string) {
           });
         const action = hasHandler('onPress')
           ? 'tap'
-          : ['Input', 'TextInput', 'SearchField', 'SearchRow'].includes(tag) &&
+          : ['Input', 'TextInput', 'SearchField', 'SearchRow', 'FormPage.TextArea'].includes(tag) &&
               hasHandler('onChangeText')
             ? 'fill'
             : undefined;
