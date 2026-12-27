@@ -3,7 +3,7 @@ import type { VideoTask } from '@/shared/contracts/videos';
 import type { Creation } from '@/shared/data/types/creation';
 
 export function taskState(task?: VideoTask, receipt?: Creation) {
-  if (receipt?.kind === 'video' && receipt.files.output.length) return 'saved';
+  if (receipt?.kind === 'video') return receipt.files.output.length ? 'saved' : 'recorded';
   if (!task) return 'missing';
   const { active, checkpoint, job } = task;
   if (job.status === 'completed') return 'recorded';
@@ -22,6 +22,14 @@ export function taskState(task?: VideoTask, receipt?: Creation) {
       if (active) return 'queued';
       return job.status === 'cancelled' ? 'cancelled' : 'notSent';
   }
+}
+
+/** A finished job checkpoint is not a backup file list after a receipt or file is deleted. */
+export function visibleOutputs(task?: VideoTask, receipt?: Creation) {
+  if (receipt) return receipt.kind === 'video' ? receipt.files.output : [];
+  return task?.job.status !== 'completed' && task?.checkpoint?.phase === 'downloading'
+    ? task.checkpoint.files
+    : [];
 }
 
 export function describeTask(

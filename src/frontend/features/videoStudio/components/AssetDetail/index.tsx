@@ -1,4 +1,4 @@
-import { Button, ContentState, Section, Typography } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
 import { Inline, ScrollPage } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
@@ -11,6 +11,7 @@ import { useI18n } from '@/frontend/i18n';
 import type { Creation } from '@/shared/data/types/creation';
 
 import { assetKind, type StudioAsset } from '../../utils/assets';
+import { ReceiptInfo } from '../ReceiptInfo';
 import { SourcePlayer } from '../SourcePlayer';
 
 export function AssetDetail({
@@ -26,15 +27,16 @@ export function AssetDetail({
   children?: ReactNode;
   unavailable?: ReactNode;
 }) {
-  const { t, format } = useI18n();
+  const { t } = useI18n();
   const router = useRouter();
   const { data, isLoading, refetch } = useResolvedFile(asset.fileId);
   const { isSharing, share, saveToPhotos } = useFileActions({ allowConversion: false });
   const receipt = useQuery('/creations/:id', {
-    enabled: Boolean(asset.creationId),
+    enabled: Boolean(onRemix && asset.creationId),
     params: { id: asset.creationId ?? '' },
   });
-  const source = receipt.data?.files.output.includes(asset.fileId) ? receipt.data : undefined;
+  const source =
+    onRemix && receipt.data?.files.output.includes(asset.fileId) ? receipt.data : undefined;
   if (isLoading) return <ContentState.Loading title={t('fileViewer.loading')} />;
   if (!data || assetKind(data.entry.mediaType) !== asset.media)
     return (
@@ -85,29 +87,7 @@ export function AssetDetail({
           </Button>
         ) : null}
       </Inline>
-      {source ? (
-        <Section title={format.dateTime(new Date(source.createdAt))}>
-          <Section.Item
-            label={source.modelId ?? source.providerId}
-            description={source.providerId}
-          />
-          <Section.Item
-            label={t('painting.focus.info.prompt')}
-            description={<Typography.Body selectable>{source.prompt}</Typography.Body>}
-          />
-          {onRemix
-            ? source.files.input.map((fileEntryId, i) => (
-                <Section.Item
-                  key={fileEntryId}
-                  label={[t('videoStudio.input'), format.number(i + 1)].join(' ')}
-                  description={fileEntryId}
-                  onPress={() => router.push(destinations.file({ fileEntryId }))}
-                  showChevron
-                />
-              ))
-            : null}
-        </Section>
-      ) : null}
+      {source ? <ReceiptInfo source={source} showInputs /> : null}
     </ScrollPage>
   );
 }

@@ -7,5 +7,6 @@ export type CreationSchemas = {
   };
   '/creations/:id': {
     GET: { params: { id: string }; response: Creation | null };
+    DELETE: { params: { id: string }; response: undefined };
   };
 };

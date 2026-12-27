@@ -13,7 +13,7 @@ export function ResultActions({
   session,
 }: {
   asset: StudioAsset;
-  session: Pick<StudioSession, 'nav' | 'reference' | 'sourceChat'>;
+  session: Pick<StudioSession, 'nav' | 'reference' | 'sourceChat' | 'actions'>;
 }) {
   const { t } = useI18n();
   const { sourceChat, nav, reference } = session;
@@ -27,13 +27,29 @@ export function ResultActions({
         <Button.Label>{t('videoStudio.reference')}</Button.Label>
       </Button>
       {asset.media === 'video' ? (
-        <Button
-          variant="secondary"
-          onPress={() => nav.push({ kind: 'clip', fileId: asset.fileId })}
-          testID="video-use-clip"
-        >
-          <Button.Label>{t('videoStudio.timeline')}</Button.Label>
-        </Button>
+        <>
+          <Button
+            variant="secondary"
+            onPress={() => session.actions.follow(asset, 'extend')}
+            testID="video-extend"
+          >
+            <Button.Label>{t('videoStudio.mode.extend')}</Button.Label>
+          </Button>
+          <Button
+            variant="secondary"
+            onPress={() => session.actions.follow(asset, 'edit')}
+            testID="video-edit-source"
+          >
+            <Button.Label>{t('videoStudio.mode.edit')}</Button.Label>
+          </Button>
+          <Button
+            variant="secondary"
+            onPress={() => nav.push({ kind: 'clip', fileId: asset.fileId })}
+            testID="video-use-clip"
+          >
+            <Button.Label>{t('videoStudio.timeline')}</Button.Label>
+          </Button>
+        </>
       ) : null}
       {chat.returnsToSourceChat ? (
         <Button

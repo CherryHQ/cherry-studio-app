@@ -11,9 +11,11 @@ import { describeTask } from '../../utils/taskState';
 export function TaskList({
   jobs,
   onOpen,
+  onHistory,
 }: {
   jobs: ReturnType<typeof useVideoTasks>;
   onOpen(id: string): void;
+  onHistory(): void;
 }) {
   const { t, format } = useI18n();
   const [filter, setFilter] = useState<'all' | 'active' | 'attention'>('all');
@@ -26,6 +28,9 @@ export function TaskList({
     .sort((a, b) => b.job.createdAt.localeCompare(a.job.createdAt));
   return (
     <ScrollPage gap="group" testID="video-tasks">
+      <Button variant="secondary" onPress={onHistory} testID="video-history-open">
+        <Button.Label>{t('videoStudio.history')}</Button.Label>
+      </Button>
       <Tabs
         value={filter}
         onValueChange={setFilter}

@@ -2,6 +2,7 @@ import { useAlert, useToast, type MediaPoint } from '@cherrystudio/ui/components
 import { v7 as uuid } from 'uuid';
 
 import { useI18n } from '@/frontend/i18n';
+import type { VideoTask } from '@/shared/contracts/videos';
 import type { Creation } from '@/shared/data/types/creation';
 import type {
   BoardInput,
@@ -19,7 +20,8 @@ import {
   removeNode,
   replaceNode,
 } from '../utils/board';
-import { connectNodes, detachInput, mediaForNode } from '../utils/links';
+import { connectNodes, detachInput, followVideo, mediaForNode } from '../utils/links';
+import { recipeFromReceipt, recipeFromTask } from '../utils/submission';
 import type { useStudioDocument } from './useStudioDocument';
 import type { useStudioNavigation } from './useStudioNavigation';
 
@@ -67,6 +69,26 @@ export function useCanvasActions(
     const draft = next.nodes.at(-1)!;
     nav.focus(draft);
     nav.inspect(draft.id, 'video');
+  }
+  function remix(receipt: Creation, task?: VideoTask) {
+    const existing = board.nodes.find((n) => n.kind === 'video' && n.run?.intentId === receipt.id);
+    if (existing?.kind === 'video') return branch(existing);
+    if (task?.intentId === receipt.id) return editDraft(recipeFromTask(task));
+    const open = () => editDraft(recipeFromReceipt(receipt));
+    if (!receipt.files.input.length) return open();
+    alert.confirm({
+      title: t('videoStudio.remix'),
+      description: t('videoStudio.rolesMissing'),
+      confirmLabel: t('videoStudio.remix'),
+      onConfirm: open,
+    });
+  }
+  function follow(asset: StudioAsset, mode: 'extend' | 'edit') {
+    const next = followVideo(board, receipts, asset, nav.center(), mode);
+    if (!next?.focus) return invalid();
+    edit(next);
+    focus(next);
+    nav.inspect(next.focus, 'video');
   }
   function importAssets(assets: StudioAsset[], point: MediaPoint) {
     const next = assets.reduce((value, asset) => insertNode(value, assetNode(point, asset)), board);
@@ -154,11 +176,13 @@ export function useCanvasActions(
     copy,
     detach,
     edit,
+    follow,
     importAssets,
     move,
     open,
     place,
     propose,
+    remix,
     remove,
   };
 }

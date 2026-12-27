@@ -5,6 +5,10 @@ import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { VideoRequestSchema } from '@/shared/data/types/video';
 
 export const VIDEO_JOB_TYPE = 'video.generate';
+export function videoJobKey(intentId: string) {
+  return `${VIDEO_JOB_TYPE}:${intentId}`;
+}
+
 export const VideoIntentSchema = z.strictObject({
   intentId: z.uuid(),
   request: VideoRequestSchema,

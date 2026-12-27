@@ -1,6 +1,8 @@
 import { and, eq, getTableColumns, inArray, lt, or, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application';
+import { creationChangePaths } from '@/backend/data/creationChanges';
+import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database } from '@/backend/data/db/DbService';
 import { readSqliteRows, sqliteSelection } from '@/backend/data/db/readSqliteRows';
 import {
@@ -351,7 +353,7 @@ export class PaintingService {
     signal?: AbortSignal,
     expectedUpdatedAt?: string,
   ): Promise<Painting> {
-    return this.dbService.withWriteTx(async (tx) => {
+    const result = await this.dbService.withWriteTx(async (tx) => {
       signal?.throwIfAborted();
       const [painting] = await tx
         .select({
@@ -413,6 +415,8 @@ export class PaintingService {
         files: { ...receipt.files, ...(slots ? { slots } : {}) },
       });
     });
+    publishDataApiChanges(creationChangePaths([id]));
+    return result;
   }
 
   /**
@@ -478,6 +482,7 @@ export class PaintingService {
           ),
         );
     });
+    publishDataApiChanges(creationChangePaths(uniqueIds));
   }
 
   /** Prefer indexed output membership. Legacy boards can contain missing-file placeholders. */
@@ -552,8 +557,8 @@ export class PaintingService {
 
   /** Remove the board’s receipts before its nodes cascade. Keep their files in the library. */
   async deleteBoard(id: string): Promise<void> {
-    await this.dbService.withWriteTx(async (tx) => {
-      await tx
+    const receipts = await this.dbService.withWriteTx(async (tx) => {
+      const removed = await tx
         .delete(creationTable)
         .where(
           inArray(
@@ -563,7 +568,8 @@ export class PaintingService {
               .from(paintingNodeTable)
               .where(eq(paintingNodeTable.boardId, id)),
           ),
-        );
+        )
+        .returning({ id: creationTable.id });
       const deleted = await tx
         .delete(creationBoardTable)
         .where(eq(creationBoardTable.id, id))
@@ -571,7 +577,9 @@ export class PaintingService {
       if (deleted.length === 0) {
         throw DataApiErrorFactory.notFound('PaintingBoard', id);
       }
+      return removed.map((row) => row.id);
     });
+    publishDataApiChanges(creationChangePaths(receipts));
   }
 }
 

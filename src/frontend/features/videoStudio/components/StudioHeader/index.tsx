@@ -36,6 +36,8 @@ export function StudioHeader({
     clip: t('videoStudio.clip'),
     talk: t('navigation.chat'),
     tasks: t('videoStudio.tasks'),
+    history: t('videoStudio.history'),
+    compare: t('videoStudio.compare'),
     take: t('videoStudio.task'),
     review: t('videoStudio.review'),
     add: t('videoStudio.add'),

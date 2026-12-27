@@ -18,8 +18,10 @@ import { StudioTake } from './components/StudioTake';
 import { StudioTimeline } from './components/StudioTimeline';
 import { TaskList } from './components/TaskList';
 import { TextNodeEditor } from './components/TextNodeEditor';
+import { VersionComparison } from './components/VersionComparison';
 import { VersionList } from './components/VersionList';
 import { VideoEditor } from './components/VideoEditor';
+import { VideoHistory } from './components/VideoHistory';
 import { useStudioSession, type StudioSource } from './hooks/useStudioSession';
 import { replaceNode } from './utils/board';
 import { placeIdea } from './utils/idea';
@@ -93,7 +95,25 @@ function Workspace({ source }: { source?: StudioSource }) {
           />
         );
       case 'tasks':
-        return <TaskList jobs={jobs} onOpen={(intentId) => nav.push({ kind: 'take', intentId })} />;
+        return (
+          <TaskList
+            jobs={jobs}
+            onHistory={() => nav.push({ kind: 'history' })}
+            onOpen={(intentId) => nav.push({ kind: 'take', intentId })}
+          />
+        );
+      case 'compare':
+        return (
+          <VersionComparison
+            board={board}
+            receipts={receipts}
+            startId={page.id}
+            onOpen={actions.open}
+            onClip={(fileId) => nav.push({ kind: 'clip', fileId })}
+          />
+        );
+      case 'history':
+        return <VideoHistory onOpen={(intentId) => nav.push({ kind: 'take', intentId })} />;
       case 'take':
         return <StudioTake session={session} intentId={page.intentId} fromList />;
       case 'talk':

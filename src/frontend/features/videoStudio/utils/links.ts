@@ -9,6 +9,7 @@ import {
 
 import type { StudioAsset } from './assets';
 import {
+  assetNode,
   assignInput,
   bindOutputs,
   cloneNode,
@@ -30,6 +31,33 @@ export function mediaForNode(
   return node.kind === 'asset'
     ? { fileId, media: node.media, creationId: node.creationId }
     : { fileId, media: 'video', creationId: node.run?.intentId };
+}
+
+/** Continuing a clip starts a fresh, unsubmitted node with exactly one explicit source. */
+export function followVideo(
+  board: VideoBoard,
+  receipts: ReadonlyMap<string, Creation>,
+  asset: StudioAsset,
+  point: Position,
+  mode: 'extend' | 'edit',
+) {
+  if (asset.media !== 'video') return;
+  const bound = bindOutputs(board, receipts);
+  const existing = bound.nodes.find((node) => {
+    const media = mediaForNode(node, receipts);
+    return media?.media === 'video' && media.fileId === asset.fileId;
+  });
+  const source = existing ?? assetNode({ x: point.x - 300, y: point.y }, asset);
+  const target = draftVideo(
+    { x: source.x + 300, y: source.y },
+    {
+      mode,
+      prompt: '',
+      shots: [],
+      inputs: [{ role: 'sourceVideo', nodeId: source.id, fileId: asset.fileId }],
+    },
+  );
+  return insertNode(existing ? bound : insertNode(bound, source), target);
 }
 
 export function asDraft(board: VideoBoard, node: BoardVideo) {

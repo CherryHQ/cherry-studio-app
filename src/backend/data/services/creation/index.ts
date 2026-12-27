@@ -1,19 +1,25 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application';
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import { creationChangePaths } from '@/backend/data/creationChanges';
+import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database } from '@/backend/data/db/DbService';
 import {
   creationFileRefTable as refs,
   type CreationRow,
   creationTable,
   fileEntryTable,
+  paintingNodeTable,
 } from '@/backend/data/db/schemas';
+import { videoJobKey } from '@/shared/contracts/videos';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { CursorPaginationResponse } from '@/shared/data/api/types';
 import type { Creation, CreationFiles, CreationListQuery } from '@/shared/data/types/creation';
 import type { FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId, isUniqueModelId } from '@/shared/data/types/model';
 
+import { jobService } from '../job';
 import { decodeListCursor, encodeCursor, keysetOrdering } from '../utils/keysetCursor';
 import { computeNewOrderKey } from '../utils/orderKey';
 import { timestampToISO } from '../utils/rowMappers';
@@ -125,9 +131,38 @@ export class CreationService {
     });
   }
 
+  /** Remove only a video receipt. The foreign key drops its memberships, leaving files and jobs intact. */
+  async deleteVideo(id: string) {
+    storageMutationGate.assertWritable();
+    await application.get('DbService').withWriteTx(async (tx) => {
+      storageMutationGate.assertWritable();
+      if (await jobService.findActiveByIdempotencyKeyTx(tx, videoJobKey(id))) {
+        throw DataApiErrorFactory.conflict('Video is still being finalized', 'Creation');
+      }
+      // Pre-migration video nodes can belong to a painting. Only its board may remove that receipt.
+      const [owner] = await tx
+        .select({ id: paintingNodeTable.id })
+        .from(paintingNodeTable)
+        .where(eq(paintingNodeTable.id, id))
+        .limit(1);
+      if (owner) throw DataApiErrorFactory.conflict('Creation belongs to a painting', 'Creation');
+      const [removed] = await tx
+        .delete(creationTable)
+        .where(and(eq(creationTable.id, id), eq(creationTable.kind, 'video')))
+        .returning({ id: creationTable.id });
+      if (!removed) throw DataApiErrorFactory.notFound('Video', id);
+    });
+    publishDataApiChanges(creationChangePaths([id]));
+    return undefined;
+  }
+
   /** Use the preallocated intent ID to settle a recovered job exactly once. */
-  create(input: CompletedGeneration) {
-    return application.get('DbService').withWriteTx((tx) => this.createTx(tx, input));
+  async create(input: CompletedGeneration) {
+    const receipt = await application
+      .get('DbService')
+      .withWriteTx((tx) => this.createTx(tx, input));
+    publishDataApiChanges(creationChangePaths([receipt.id]));
+    return receipt;
   }
 
   async createTx(tx: Database, input: CompletedGeneration): Promise<Creation> {

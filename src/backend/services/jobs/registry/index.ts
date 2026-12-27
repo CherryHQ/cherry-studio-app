@@ -6,7 +6,6 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import { creationService } from '@/backend/data/services/creation';
 import { paintingService } from '@/backend/data/services/painting';
 import type { BackgroundActivityManager } from '@/backend/services/backgroundActivity';
@@ -57,14 +56,7 @@ export class JobHandlerRegistry extends BaseService {
     const handlers: { [K in JobType]: JobHandlerFor<K> } = {
       'video.generate': createVideoGenerateJobHandler({
         ai,
-        creations: {
-          getById: (id) => creationService.getById(id),
-          async create(input) {
-            const result = await creationService.create(input);
-            publishDataApiChanges(['/creations', '/creations/' + result.id]);
-            return result;
-          },
-        },
+        creations: creationService,
         storage: videoFileStorage,
       }),
       'painting.generate': createPaintingGenerateJobHandler({

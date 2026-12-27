@@ -11,8 +11,9 @@ import { inputKind, type BoardVideo } from '@/shared/data/types/videoBoard';
 import type { StudioAsset } from '../../utils/assets';
 import { nodeOutput } from '../../utils/board';
 import { describeOptions } from '../../utils/recipe';
-import { describeTask, taskState } from '../../utils/taskState';
+import { describeTask, taskState, visibleOutputs } from '../../utils/taskState';
 import { AssetDetail } from '../AssetDetail';
+import { ReceiptInfo } from '../ReceiptInfo';
 import { TaskActions } from '../TaskActions';
 
 export function TakeDetails({
@@ -26,6 +27,7 @@ export function TakeDetails({
   onPreview,
   onRefresh,
   siblings,
+  remove,
   children,
 }: {
   jobs: ReturnType<typeof useVideoTasks>;
@@ -38,6 +40,7 @@ export function TakeDetails({
   onPreview(asset: StudioAsset): void;
   onRefresh(): void;
   siblings?: ReactNode;
+  remove?: { confirm(): void; isRunning: boolean };
   children?: (asset: StudioAsset) => ReactNode;
 }) {
   const { t, format } = useI18n();
@@ -47,10 +50,12 @@ export function TakeDetails({
   const phase = taskState(task, receipt);
   const recipe = task?.request ?? node?.recipe;
   const prompt = task ? videoPrompt(task.request) : (receipt?.prompt ?? node?.recipe.prompt);
-  const completed = receipt?.kind === 'video' ? receipt.files.output : [];
-  const partial = task?.checkpoint?.phase === 'downloading' ? task.checkpoint.files : [];
-  const files = completed.length ? completed : partial;
-  const selected = node ? nodeOutput(node, receipts) : completed[0];
+  const files = visibleOutputs(task, receipt);
+  const selected = node
+    ? nodeOutput(node, receipts)
+    : receipt?.kind === 'video'
+      ? files[0]
+      : undefined;
   const asset: StudioAsset | undefined = selected
     ? { media: 'video', fileId: selected, creationId: intentId }
     : undefined;
@@ -84,16 +89,26 @@ export function TakeDetails({
           )}
         </Section>
       ) : null}
+      {receipt ? <ReceiptInfo source={receipt} showInputs={!recipe} /> : null}
+      {phase === 'recorded' ? (
+        <Typography.Description>{t('filePreview.unavailable')}</Typography.Description>
+      ) : null}
       {recipe ? (
         <Section>
           <Section.Item
-            label={recipe.uniqueModelId ?? t('videoStudio.issue.model')}
+            label={
+              receipt
+                ? t(`videoStudio.mode.${recipe.mode}`)
+                : (recipe.uniqueModelId ?? t('videoStudio.issue.model'))
+            }
             description={[
-              t(`videoStudio.mode.${recipe.mode}`),
+              receipt ? undefined : t(`videoStudio.mode.${recipe.mode}`),
               describeOptions(t, format, recipe),
-            ].join(' · ')}
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           />
-          {!asset && prompt ? (
+          {!receipt && prompt ? (
             <Section.Item
               label={t('painting.focus.info.prompt')}
               description={<Typography.Body selectable>{prompt}</Typography.Body>}
@@ -126,6 +141,16 @@ export function TakeDetails({
       ) : null}
       {asset ? children?.(asset) : null}
       {siblings}
+      {remove ? (
+        <Button
+          variant="destructive"
+          loading={remove.isRunning}
+          onPress={remove.confirm}
+          testID="video-remove-history"
+        >
+          <Button.Label>{t('videoStudio.removeHistory')}</Button.Label>
+        </Button>
+      ) : null}
     </ContentStack>
   );
   return asset ? (

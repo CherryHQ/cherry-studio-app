@@ -1,6 +1,12 @@
+import { Button } from '@cherrystudio/ui/components';
+
+import { useI18n } from '@/frontend/i18n';
+
+import { useRemoveVideoReceipt } from '../../hooks/useRemoveVideoReceipt';
 import type { StudioSession } from '../../hooks/useStudioSession';
 import type { StudioAsset } from '../../utils/assets';
 import { recipeFromTask, restoreTask } from '../../utils/submission';
+import { versionsFor } from '../../utils/versions';
 import { ResultActions } from '../ResultActions';
 import { TakeDetails } from '../TakeDetails';
 import { VersionList } from '../VersionList';
@@ -26,6 +32,7 @@ export function StudioTake({
   intentId: string;
   fromList?: boolean;
 }) {
+  const { t } = useI18n();
   const {
     jobs,
     document: { board },
@@ -41,6 +48,8 @@ export function StudioTake({
   }
 
   const task = jobs.tasks.get(intentId);
+  const receipt = receipts.get(intentId);
+  const remove = useRemoveVideoReceipt(intentId, nav.back);
   const item = board.nodes.find((n) => n.kind === 'video' && n.run?.intentId === intentId);
   const node = item?.kind === 'video' ? item : undefined;
   const locate = node
@@ -64,15 +73,33 @@ export function StudioTake({
         void refreshReceipt(intentId);
       }}
       onLocate={fromList ? locate : undefined}
+      remove={receipt?.kind === 'video' && !task?.active ? remove : undefined}
       onCopy={
         node
           ? () => actions.branch(node)
           : task
             ? () => actions.editDraft(recipeFromTask(task))
-            : undefined
+            : receipt?.kind === 'video'
+              ? () => actions.remix(receipt)
+              : undefined
       }
       onPreview={(asset) => nav.push({ kind: 'preview', asset })}
-      siblings={node ? <VersionList board={board} node={node} onOpen={actions.open} /> : null}
+      siblings={
+        node ? (
+          <>
+            {versionsFor(board, receipts, node.id).length > 1 ? (
+              <Button
+                variant="secondary"
+                testID="video-compare"
+                onPress={() => nav.push({ kind: 'compare', id: node.id })}
+              >
+                <Button.Label>{t('videoStudio.compare')}</Button.Label>
+              </Button>
+            ) : null}
+            <VersionList board={board} node={node} onOpen={actions.open} />
+          </>
+        ) : null
+      }
     >
       {resultActions}
     </TakeDetails>
