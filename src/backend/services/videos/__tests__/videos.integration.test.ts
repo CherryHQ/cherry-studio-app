@@ -41,7 +41,15 @@ async function setup() {
   const submit = jest.fn(async () => 'task-01');
   const poll = jest.fn(async () => ({ state: 'ready' as const, artifacts: [remote] }));
   const session: VideoSession = { accountFingerprint, submit, poll };
-  const openVideoSession = jest.fn(async () => session);
+  const openVideoSession = jest.fn(async () => ({
+    ...session,
+    destination: {
+      provider: 'Sample',
+      model: 'video',
+      origin: 'https://example.com',
+      account: 'Test artifact',
+    },
+  }));
   const ai = { openVideoSession };
   const storage: VideoStorage = {
     readInputs: async () => new Map(),
@@ -72,6 +80,7 @@ async function setup() {
   }
   const api = createVideosModule({
     ai,
+    inspect: async () => [],
     jobs: jobService,
     withWriteTx: (run) => db.dbService.withWriteTx(run),
     enqueue: (tx, input, options) => runtime.enqueueTx(tx, VIDEO_JOB_TYPE, input, options),
@@ -79,7 +88,12 @@ async function setup() {
       await runtime.cancel(id);
     },
   });
-  return { submit, poll, api, storage, openVideoSession, insertFile };
+  async function review() {
+    const checked = await api.review(intent, new AbortController().signal);
+    if (!checked.ok) throw new Error('Fixture review failed');
+    return checked;
+  }
+  return { submit, poll, api, storage, openVideoSession, insertFile, review, session };
 }
 
 async function terminal(id: string) {
@@ -97,8 +111,9 @@ afterEach(async () => {
 });
 
 test('joins taps, commits a single receipt and never persists the signed URL', async () => {
-  const { api, submit } = await setup();
-  const [a, b] = await Promise.all([api.start(intent), api.start(intent)]);
+  const { api, submit, review } = await setup();
+  const { token } = await review();
+  const [a, b] = await Promise.all([api.start(intent, token), api.start(intent, token)]);
   expect(a).toEqual(b);
   const row = await terminal(a.jobId);
   expect(row.status).toBe('completed');
@@ -107,17 +122,18 @@ test('joins taps, commits a single receipt and never persists the signed URL', a
     kind: 'video',
     files: { output: [output] },
   });
-  expect(await api.start(intent)).toEqual(a);
+  expect(await api.start(intent, token)).toEqual(a);
   expect(submit).toHaveBeenCalledTimes(1);
   await expect(
-    api.start({ ...intent, request: { ...intent.request, prompt: 'different' } }),
+    api.start({ ...intent, request: { ...intent.request, prompt: 'different' } }, token),
   ).rejects.toThrow();
 });
 
 test('losing the submit response leaves an ambiguous checkpoint that cannot resubmit', async () => {
-  const { api, submit } = await setup();
+  const { api, submit, review } = await setup();
+  const { token } = await review();
   submit.mockRejectedValueOnce(new Error('token=private'));
-  const { jobId } = await api.start(intent);
+  const { jobId } = await api.start(intent, token);
   const row = await terminal(jobId);
   expect(row.error?.code).toBe('VIDEO_SUBMISSION_UNKNOWN');
   expect(JSON.stringify(row)).not.toContain('token=private');
@@ -129,7 +145,8 @@ test('losing the submit response leaves an ambiguous checkpoint that cannot resu
 });
 
 test('recovers just the missing output by task id after a partial transfer', async () => {
-  const { api, storage, poll, submit } = await setup();
+  const { api, storage, poll, submit, review } = await setup();
+  const { token } = await review();
   poll.mockResolvedValue({ state: 'ready', artifacts: [remote, remote] });
   const store = storage.store;
   const orders: number[] = [];
@@ -138,7 +155,7 @@ test('recovers just the missing output by task id after a partial transfer', asy
     if (orders.length === 2) throw new Error('offline');
     return store(...args);
   };
-  const first = await terminal((await api.start(intent)).jobId);
+  const first = await terminal((await api.start(intent, token)).jobId);
   expect(readVideoTask(first)?.checkpoint).toMatchObject({ phase: 'downloading', files: [output] });
   expect(await creationService.getById(intent.intentId)).toBeNull();
   const resumed = await terminal((await api.resume(first.id)).jobId);
@@ -184,4 +201,18 @@ test('recovery with an account mismatch neither polls nor submits', async () => 
   expect((await job.finished).error?.code).toBe('VIDEO_ACCOUNT_CHANGED');
   expect(poll).not.toHaveBeenCalled();
   expect(submit).not.toHaveBeenCalled();
+});
+
+test('reviewing a request is free of submissions and binds the account and payload', async () => {
+  const { api, review, session, submit, poll } = await setup();
+  const preview = await review();
+  expect(preview.destination.origin).toBe('https://example.com');
+  expect(JSON.stringify(preview)).not.toContain(accountFingerprint);
+  await expect(
+    api.start({ ...intent, request: { ...intent.request, prompt: 'sunset' } }, preview.token),
+  ).rejects.toThrow('stale');
+  session.accountFingerprint = 'b'.repeat(64);
+  await expect(api.start(intent, preview.token)).rejects.toThrow('stale');
+  expect(submit).not.toHaveBeenCalled();
+  expect(poll).not.toHaveBeenCalled();
 });

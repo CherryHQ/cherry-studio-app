@@ -146,7 +146,12 @@ and may be retried explicitly.
 
 ## Video generation
 
-`Backend.videos.start` checks the enabled provider and model, binds account affinity to the
+`Backend.videos.review` resolves the intended route and masked account without dispatching or
+encoding a request. It validates local inputs and returns a review token bound to the intent and
+serving configuration. The confirmation screen issues one independent intent per candidate and
+discards the review when closed. A changed request or account requires a fresh review.
+
+`Backend.videos.start` checks that token against the enabled provider and model, binds account affinity to the
 confirmed intent, then enqueues `video.generate` in a serialized transaction. Retained attempts
 share the intent key. A handler runs as `user-continued` in the video queue (two concurrent slots
 subject to the global limit), with a 30-minute deadline and no automatic handler retry. The job

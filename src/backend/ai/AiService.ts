@@ -258,7 +258,17 @@ export class AiService extends BaseService {
     const key = await this.services.provider.resolveApiKey(provider.id, undefined, {
       affinityKey: intentId,
     });
-    return createVideoSession(request, capabilities.protocol, connection, key.value);
+    const selection = key.apiKeySelection;
+    if (selection.attribution === 'unknown') throw new Error('Missing video provider account');
+    return {
+      ...createVideoSession(request, capabilities.protocol, connection, key.value),
+      destination: {
+        provider: provider.name,
+        model: connection.wireModelId,
+        origin: new URL(connection.baseUrl).origin,
+        account: [selection.label, selection.masked].filter(Boolean).join(' · '),
+      },
+    };
   }
 
   // ── Image generation ──

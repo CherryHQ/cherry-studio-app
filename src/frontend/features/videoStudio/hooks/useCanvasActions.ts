@@ -3,7 +3,12 @@ import { v7 as uuid } from 'uuid';
 
 import { useI18n } from '@/frontend/i18n';
 import type { Creation } from '@/shared/data/types/creation';
-import type { BoardInput, BoardNode, VideoBoard } from '@/shared/data/types/videoBoard';
+import type {
+  BoardInput,
+  BoardNode,
+  VideoBoard,
+  VideoRecipe,
+} from '@/shared/data/types/videoBoard';
 
 import type { StudioAsset } from '../utils/assets';
 import {
@@ -48,6 +53,20 @@ export function useCanvasActions(
     const added = next.nodes.at(-1)!;
     nav.focus(added);
     nav.inspect(added.id, kind);
+  }
+  function editDraft(recipe: VideoRecipe) {
+    const draft = draftVideo(nav.center(), recipe);
+    const next = insertNode(board, draft);
+    edit(next);
+    nav.focus(next.nodes.at(-1)!);
+    nav.inspect(draft.id, 'video');
+  }
+  function branch(node: Extract<BoardNode, { kind: 'video' }>) {
+    const next = cloneNode(board, node);
+    edit(next);
+    const draft = next.nodes.at(-1)!;
+    nav.focus(draft);
+    nav.inspect(draft.id, 'video');
   }
   function importAssets(assets: StudioAsset[], point: MediaPoint) {
     const next = assets.reduce((value, asset) => insertNode(value, assetNode(point, asset)), board);
@@ -125,6 +144,8 @@ export function useCanvasActions(
   return {
     add,
     choose,
+    editDraft,
+    branch,
     connect,
     copy,
     detach,

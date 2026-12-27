@@ -1,3 +1,4 @@
+import type { VideoDestination } from '@/shared/contracts/videos';
 import type { VideoRequest } from '@/shared/data/types/video';
 
 // Ephemeral backend-only results. Job metadata must never include download URLs or credentials.
@@ -18,5 +19,8 @@ export interface VideoSession {
 }
 
 export interface VideoAi {
-  openVideoSession(request: VideoRequest, intentId: string): Promise<VideoSession>;
+  openVideoSession(
+    request: VideoRequest,
+    intentId: string,
+  ): Promise<VideoSession & { destination: VideoDestination }>;
 }

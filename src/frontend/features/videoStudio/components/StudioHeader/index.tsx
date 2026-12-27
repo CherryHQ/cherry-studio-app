@@ -10,14 +10,14 @@ export function StudioHeader({
   nav,
   document,
   onSave,
-  actions,
+  running,
 }: {
   nav: ReturnType<typeof useStudioNavigation>;
   document: ReturnType<typeof useStudioDocument>;
   onSave(copy?: boolean): void;
-  actions?: HeaderToolbarAction[];
+  running: number;
 }) {
-  const { t } = useI18n();
+  const { t, format } = useI18n();
   const { page } = nav;
   const { board, busy, dirty, rename } = document;
   const titles = {
@@ -26,13 +26,26 @@ export function StudioHeader({
     assets: t('videoStudio.assets'),
     preview: t('filePreview.openWith'),
     nodes: t('videoStudio.nodes'),
+    tasks: t('videoStudio.tasks'),
+    take: t('videoStudio.task'),
+    review: t('videoStudio.review'),
     add: t('videoStudio.add'),
     text: t('videoStudio.text'),
     video: t('videoStudio.addVideo'),
     port: t('videoStudio.links'),
     connect: t('videoStudio.links'),
   };
-  const right: HeaderToolbarAction[] = actions?.slice() ?? [];
+  const right: HeaderToolbarAction[] = [];
+  if (page.kind === 'home' || page.kind === 'canvas' || page.kind === 'assets')
+    right.push({
+      key: 'tasks',
+      type: 'label',
+      label: [t('videoStudio.tasks'), running ? format.number(running) : undefined]
+        .filter(Boolean)
+        .join(' '),
+      testID: 'video-tasks-open',
+      onPress: () => nav.push({ kind: 'tasks' }),
+    });
   if (page.kind === 'canvas' || page.kind === 'home') {
     if (page.kind === 'canvas' || dirty)
       right.push({
