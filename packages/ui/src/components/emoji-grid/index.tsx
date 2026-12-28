@@ -9,25 +9,20 @@ import TrophyIcon from '@cherrystudio/app-icons/icons/trophy';
 import UtensilsIcon from '@cherrystudio/app-icons/icons/utensils';
 import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, type ScrollViewInstance, StyleSheet, View } from 'react-native';
 
 import { haptics } from '../../haptics';
 import { useLayoutWidth } from '../../layout/use-layout-width';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { cn } from '../../utils/cn';
-import {
-  buildIconPickerGridRows,
-  type IconGridRow,
-  resolveIconPickerColumns,
-} from '../../utils/icon-grid';
 import { useCommittedCallback } from '../../utils/use-committed-callback';
 import { useResetScrollOnChange } from '../../utils/use-reset-scroll-on-change';
 import { ContentState } from '../content-state';
-import { IconGridTile } from '../icon-grid-tile';
 import { SearchField } from '../search-field';
 import { TactilePressable } from '../tactile-pressable';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
+import { EmojiCell } from './components/emoji-cell';
 
 const CATEGORY_ICONS = {
   recent: ClockIcon,
@@ -47,7 +42,14 @@ const TAB_SIZE = 44;
 export type EmojiCategory = keyof typeof CATEGORY_ICONS;
 export type EmojiGridItem = { value: string; label: string };
 type EmojiSection = { id: EmojiCategory; title: string; items: readonly EmojiGridItem[] };
-type EmojiRow = IconGridRow<EmojiGridItem, EmojiCategory | 'results'>;
+type EmojiRow =
+  | { kind: 'header'; sectionId: EmojiCategory; title: string }
+  | {
+      kind: 'row';
+      sectionId: EmojiCategory | 'results';
+      start: number;
+      items: readonly EmojiGridItem[];
+    };
 
 export type EmojiGridProps = {
   sections: readonly EmojiSection[];
@@ -61,7 +63,8 @@ export type EmojiGridProps = {
   testID?: string;
 };
 
-const keyExtractor = (row: EmojiRow) => row.id;
+const keyExtractor = (row: EmojiRow) =>
+  row.kind === 'header' ? `header:${row.sectionId}` : `row:${row.sectionId}:${row.start}`;
 const getItemType = (row: EmojiRow) => row.kind;
 const getFixedItemSize = (row: EmojiRow) => (row.kind === 'row' ? CELL_SIZE : undefined);
 
@@ -80,26 +83,15 @@ const EmojiGridRow = memo(function EmojiGridRow({
       {Array.from({ length: columns }, (_, column) => {
         const item = items[column];
         if (!item) return <View className="flex-1" key={`slot-${column}`} />;
-        const selected = item.value === selectedValue;
         return (
-          <IconGridTile
-            accessibilityLabel={item.label}
-            className="min-w-0 flex-1 items-center justify-center"
+          <EmojiCell
             key={`slot-${column}`}
-            onPressItem={onSelect}
-            selected={selected}
+            label={item.label}
+            onSelect={onSelect}
+            selected={item.value === selectedValue}
             testID={testID}
             value={item.value}
-          >
-            <View className="size-11 items-center justify-center">
-              {selected ? (
-                <View className="absolute inset-0 rounded-xl border-2 border-border-selected bg-secondary" />
-              ) : null}
-              <Text allowFontScaling={false} numberOfLines={1} style={styles.glyph}>
-                {item.value}
-              </Text>
-            </View>
-          </IconGridTile>
+          />
         );
       })}
     </View>
@@ -182,20 +174,30 @@ export function EmojiGrid({
   testID,
 }: EmojiGridProps) {
   const { onLayout, width } = useLayoutWidth();
-  const columns = resolveIconPickerColumns(width, CELL_SIZE, 0);
+  const columns = width > 0 ? Math.max(3, Math.floor(width / CELL_SIZE)) : 5;
   const isSearching = query.trim().length > 0;
   const [active, setActive] = useState<EmojiCategory>();
   const listRef = useResetScrollOnChange<LegendListRef>(query.trim());
-  const rows = useMemo<EmojiRow[]>(
-    () =>
-      isSearching
-        ? buildIconPickerGridRows(
-            [{ id: 'results' as const, items: sections.flatMap((section) => section.items) }],
-            columns,
-          )
-        : buildIconPickerGridRows(sections, columns),
-    [columns, isSearching, sections],
-  );
+  const rows = useMemo(() => {
+    const rows: EmojiRow[] = [];
+    const groups = isSearching
+      ? [{ id: 'results' as const, items: sections.flatMap((section) => section.items) }]
+      : sections;
+    for (const group of groups) {
+      if (group.id !== 'results' && group.title) {
+        rows.push({ kind: 'header', sectionId: group.id, title: group.title });
+      }
+      for (let start = 0; start < group.items.length; start += columns) {
+        rows.push({
+          kind: 'row',
+          sectionId: group.id,
+          start,
+          items: group.items.slice(start, start + columns),
+        });
+      }
+    }
+    return rows;
+  }, [columns, isSearching, sections]);
   const select = useCommittedCallback((emoji: string) => onSelect(emoji));
   const handleFirstVisible = useCallback(({ item }: { item: EmojiRow }) => {
     if (item.sectionId !== 'results') setActive(item.sectionId);
@@ -306,6 +308,5 @@ const styles = StyleSheet.create({
   list: { flex: 1 },
   content: { paddingBottom: 16 },
   row: { height: CELL_SIZE },
-  glyph: { fontSize: 30, includeFontPadding: false, lineHeight: 38 },
   tab: { height: TAB_SIZE, minWidth: TAB_SIZE },
 });

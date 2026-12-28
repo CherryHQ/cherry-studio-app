@@ -3,9 +3,8 @@ import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { IconPickerBottomSheet } from '..';
-import type { IconGridRow } from '../../../utils/icon-grid';
 import { BottomSheet } from '../../bottom-sheet';
-import type { IconPickerItem } from '../icon-picker-bottom-sheet.types';
+import type { IconPickerGridRowItem } from '../icon-picker-filter';
 
 const mockSelectionHaptic = jest.fn();
 
@@ -24,7 +23,6 @@ jest.mock('../../button/use-tactile-press', () => ({
     animatedStyle: {},
     handlePressIn: jest.fn(),
     handlePressOut: jest.fn(),
-    scale: { set: jest.fn() },
   }),
 }));
 
@@ -104,16 +102,16 @@ jest.mock('@legendapp/list/react-native', () => {
       renderItem,
       ...props
     }: {
-      data: IconGridRow<IconPickerItem>[];
-      keyExtractor: (item: IconGridRow<IconPickerItem>, index: number) => string;
-      renderItem: (info: LegendListRenderItemProps<IconGridRow<IconPickerItem>>) => ReactNode;
+      data: IconPickerGridRowItem<string>[];
+      keyExtractor: (item: IconPickerGridRowItem<string>, index: number) => string;
+      renderItem: (info: LegendListRenderItemProps<IconPickerGridRowItem<string>>) => ReactNode;
     }) {
       return (
         <View {...props}>
           {data.map((item, index) => (
             <View key={keyExtractor(item, index)}>
               {renderItem({ index, item } as LegendListRenderItemProps<
-                IconGridRow<IconPickerItem>
+                IconPickerGridRowItem<string>
               >)}
             </View>
           ))}

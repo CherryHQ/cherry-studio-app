@@ -11,26 +11,53 @@ jest.mock('../../typography/glyph', () => ({ Glyph: () => null }));
 jest.mock('../../typography', () => ({ Typography: { Compact: 'Compact' } }));
 jest.mock('../../content-state', () => ({ ContentState: { Empty: 'Empty' } }));
 jest.mock('../../search-field', () => ({ SearchField: 'SearchField' }));
-jest.mock('../../icon-grid-tile', () => ({ IconGridTile: 'IconGridTile' }));
+jest.mock('../components/emoji-cell', () => ({ EmojiCell: 'EmojiCell' }));
 
 const sections: EmojiGridProps['sections'] = [
   { id: 'smileys', title: 'Smileys', items: [{ label: 'Smile', value: '😀' }] },
   { id: 'travel', title: 'Travel', items: [{ label: 'Rocket', value: '🚀' }] },
 ];
 
+const gridProps = {
+  testID: 'emoji',
+  clearLabel: 'Clear',
+  searchLabel: 'Search',
+  emptyTitle: 'No results',
+  onChangeQuery: jest.fn(),
+};
+
+it('keeps rows in their category as the container resizes', () => {
+  const items = Array.from('😀😃😄😁😆😅😂🤣', (value) => ({ value, label: value }));
+  const categories = [{ ...sections[0], items }, sections[1]];
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <EmojiGrid {...gridProps} onSelect={jest.fn()} query="" sections={categories} />,
+    );
+  });
+  const list = renderer.root.findByProps({ testID: 'emoji-list' });
+  const resize = (width: number) => {
+    act(() => list.parent!.props.onLayout({ nativeEvent: { layout: { width } } }));
+  };
+  resize(369);
+  expect(list.props.data).toMatchObject([
+    { kind: 'header', sectionId: 'smileys' },
+    { sectionId: 'smileys', items: items.slice(0, 7) },
+    { sectionId: 'smileys', items: items.slice(7) },
+    { kind: 'header', sectionId: 'travel' },
+    { sectionId: 'travel', items: sections[1].items },
+  ]);
+  resize(384);
+  expect(list.props.data[1]).toMatchObject({ sectionId: 'smileys', items });
+  expect(list.props.data[2]).toMatchObject({ kind: 'header', sectionId: 'travel' });
+  act(() => renderer.unmount());
+});
+
 it('links category navigation to section headers and resets scrolling when searching', () => {
   const scrollToIndex = jest.fn();
   const scrollToOffset = jest.fn();
   const onSelect = jest.fn();
-  const props = {
-    sections,
-    testID: 'emoji',
-    clearLabel: 'Clear',
-    searchLabel: 'Search',
-    emptyTitle: 'No results',
-    onChangeQuery: jest.fn(),
-    onSelect,
-  };
+  const props = { ...gridProps, sections, onSelect };
   const createWithNodeMock = create as (
     element: ReactElement,
     options: { createNodeMock: (element: ReactElement) => unknown },
