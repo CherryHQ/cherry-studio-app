@@ -75,10 +75,10 @@ function ContextMenuRoot({ children, items }: ContextMenuProps) {
     enabled: isEnabled,
     maxDistance: menuBinding?.maxDistance,
     minDuration: menuBinding?.minDuration,
-    onTouchesDown: ({ handlerTag }) => {
+    onTouchesDown: ({ handlerTag, numberOfTouches }) => {
       // An ineligible recognizer must fail before activation; otherwise it
       // cancels the ScrollView and can swallow its drag/momentum end events.
-      if (interaction?.isActive()) GestureStateManager.fail(handlerTag);
+      if (interaction?.shouldBlockTouchDown(numberOfTouches)) GestureStateManager.fail(handlerTag);
     },
     onActivate: handleLongPress,
   });

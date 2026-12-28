@@ -59,6 +59,7 @@ type MockLegendListProps = {
 
 let mockLatestListProps: MockLegendListProps | undefined;
 let mockListMounts = 0;
+let mockScrollBoundaryMounts = 0;
 const mockKeyboardDismiss = KeyboardController.dismiss as jest.MockedFunction<
   typeof KeyboardController.dismiss
 >;
@@ -198,7 +199,13 @@ jest.mock('@cherrystudio/ui/components', () => ({
     ...handlers
   }: {
     children: (handlers: Record<string, unknown>) => ReactNode;
-  }) => children(handlers),
+  }) => {
+    const React = jest.requireActual<typeof import('react')>('react');
+    React.useEffect(() => {
+      mockScrollBoundaryMounts += 1;
+    }, []);
+    return children(handlers);
+  },
   ScrollToBottomButton: (props: {
     bottomAccessoryHeight?: SharedValue<number>;
     isAtBottom: boolean;
@@ -360,6 +367,7 @@ describe('MessageList scroll-controller ownership', () => {
     mockReducedMotion = false;
     mockLatestListProps = undefined;
     mockListMounts = 0;
+    mockScrollBoundaryMounts = 0;
     mockScrollButtonProps = undefined;
     mockKeyboardHeight = mockCreateSharedValue(0);
     mockKeyboardProgress = mockCreateSharedValue(0);
@@ -758,12 +766,14 @@ describe('MessageList scroll-controller ownership', () => {
     });
     await loadList();
     expect(mockListMounts).toBe(1);
+    expect(mockScrollBoundaryMounts).toBe(1);
 
     act(() => {
       renderer?.update(<MessageList {...listProps([...messages], { dataKey })} />);
     });
 
     expect(mockListMounts).toBe(1);
+    expect(mockScrollBoundaryMounts).toBe(1);
   });
 
   test('waits for the switched list instance to load before restoring its anchor', async () => {
@@ -799,6 +809,7 @@ describe('MessageList scroll-controller ownership', () => {
     });
     expect(mockLatestListProps?.dataKey).toBe('session-2');
     expect(mockListMounts).toBe(2);
+    expect(mockScrollBoundaryMounts).toBe(2);
   });
 
   test('follows the new conversation without waiting for the previous scroll to finish', async () => {
