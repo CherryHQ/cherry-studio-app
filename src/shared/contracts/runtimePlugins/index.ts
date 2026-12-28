@@ -11,11 +11,8 @@ export type RuntimeCatalogEntry = RuntimePluginPin & {
   );
 
 export type RuntimeInstallProgress =
-  | { status: 'preparing' | 'probing' }
-  | ({ name: string } & (
-      | { status: 'downloading'; receivedBytes: number; totalBytes: number | null }
-      | { status: 'verifying' }
-    ));
+  | { status: 'preparing' | 'probing' | 'verifying' }
+  | { status: 'downloading'; receivedBytes: number; totalBytes: number };
 
 export type RuntimePreview = {
   key: string;

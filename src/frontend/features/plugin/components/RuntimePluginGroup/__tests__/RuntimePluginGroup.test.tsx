@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { RuntimeInstallProgress } from '@/shared/contracts/runtimePlugins';
+
 import { RuntimePluginGroup } from '..';
 
 const mockRuntime = {
@@ -25,7 +27,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     Section,
     ContentState: { Loading: View, Error: View },
-    Typography: { Compact: View },
+    ProgressBar: View,
+    Typography: { Compact: View, Description: View },
     useAlert: () => ({ alert: { confirm: mockConfirm } }),
   };
 });
@@ -103,6 +106,42 @@ test('one row per tool, no source picker, explicit confirmation, and refresh fro
   );
   expect(row().props.onPress).toBeUndefined();
   expect(view.root.findByProps({ label: 'Linux' }).props.onPress).toBeUndefined();
+});
+
+test('only the active row shows aggregate download and setup progress until cancellation', async () => {
+  let report!: (event: RuntimeInstallProgress) => void;
+  mockRuntime.install.mockImplementation((_selection, signal: AbortSignal, callback) => {
+    report = callback;
+    return new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+  });
+  await render();
+  const row = () => view.root.findByProps({ label: 'Node.js + npm' });
+  await act(async () => {
+    row().props.onPress();
+  });
+  await act(async () => {
+    mockConfirm.mock.calls[0][0].onConfirm();
+  });
+  await act(async () => {
+    report({ status: 'downloading', receivedBytes: 6, totalBytes: 10 });
+  });
+  expect(row().props.description.props.children[1].props.percent).toBe(60);
+  expect(view.root.findByProps({ label: 'Linux' }).props.description).toBe('alpine');
+  await act(async () => {
+    report({ status: 'preparing' });
+  });
+  expect(row().props.description.props.label).toBe('plugins.runtime.installing');
+  await act(async () => {
+    report({ status: 'probing' });
+  });
+  expect(row().props.description.props.label).toBe('plugins.runtime.checking');
+  await act(async () => {
+    row().props.onPress();
+  });
+  await act(async () => {
+    report({ status: 'probing' });
+  });
+  expect(row().props.description).toBe('24');
 });
 
 test('the confirmation omits an available Linux base but keeps it in the selection', async () => {
