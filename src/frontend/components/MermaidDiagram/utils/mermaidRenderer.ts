@@ -28,6 +28,7 @@ const PAGE_IDLE_MS = 60_000;
 const CACHE_ENTRIES = 48;
 const CACHE_SVG_LENGTH = 8 * 1024 * 1024;
 
+type Settlement = { key: string; result: MermaidRenderResult };
 type Job = { key: string; request: MermaidPageRequest; resolve(result: MermaidRenderResult): void };
 
 /**
@@ -40,7 +41,7 @@ export class MermaidRenderer {
   private cachedSvgLength = 0;
   private readonly pending = new Map<string, Promise<MermaidRenderResult>>();
   private readonly queue: Job[] = [];
-  private readonly listeners = new Set<(key?: string) => void>();
+  private readonly listeners = new Set<(settled?: Settlement) => void>();
   private current: { job: Job; timer: ReturnType<typeof setTimeout> } | undefined;
   private page: MermaidRendererPage | undefined;
   private pageReady = false;
@@ -52,8 +53,7 @@ export class MermaidRenderer {
   /** Only reuse a finished render. A startup failure belongs to the readers that waited for it. */
   peek(source: string, dark: boolean): MermaidRenderResult | undefined {
     if (source.length > MERMAID_SOURCE_LIMIT) return FAILED;
-    const cached = this.cache.get(cacheKey(source, dark));
-    return needsMermaidRender(cached) ? undefined : cached;
+    return this.cache.get(cacheKey(source, dark));
   }
 
   /** Evicting a cache entry must not clear a mounted diagram or start another render. */
@@ -66,9 +66,9 @@ export class MermaidRenderer {
         result = this.peek(source, dark) ?? result;
         if (!needsMermaidRender(result)) return () => {};
         const key = cacheKey(source, dark);
-        const unsubscribe = this.subscribe((settledKey) => {
-          if (key !== settledKey || !needsMermaidRender(result)) return;
-          result = this.cache.get(key);
+        const unsubscribe = this.subscribe((settled) => {
+          if (settled?.key !== key || !needsMermaidRender(result)) return;
+          result = settled.result;
           listener();
         });
         void this.render(source, dark);
@@ -81,7 +81,7 @@ export class MermaidRenderer {
     if (source.length > MERMAID_SOURCE_LIMIT) return Promise.resolve(FAILED);
     const key = cacheKey(source, dark);
     const cached = this.cache.get(key);
-    if (cached && !needsMermaidRender(cached)) {
+    if (cached) {
       this.cache.delete(key);
       this.cache.set(key, cached);
       return Promise.resolve(cached);
@@ -98,7 +98,7 @@ export class MermaidRenderer {
     return result;
   }
 
-  subscribe = (listener: (key?: string) => void): (() => void) => {
+  subscribe = (listener: (settled?: Settlement) => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
@@ -199,14 +199,12 @@ export class MermaidRenderer {
 
   private settle(job: Job, result: MermaidRenderResult): void {
     this.pending.delete(job.key);
-    this.store(job.key, result);
+    if (!needsMermaidRender(result)) this.store(job.key, result);
     job.resolve(result);
-    this.notify(job.key);
+    this.notify({ key: job.key, result });
   }
 
   private store(key: string, result: MermaidRenderResult): void {
-    // A retry can replace a startup failure. Refresh its insertion order before eviction.
-    this.cache.delete(key);
     this.cache.set(key, result);
     this.cachedSvgLength += svgLength(result);
     for (const [oldest, value] of this.cache) {
@@ -243,8 +241,8 @@ export class MermaidRenderer {
     }, PAGE_IDLE_MS);
   }
 
-  private notify(key?: string): void {
-    for (const listener of this.listeners) listener(key);
+  private notify(settled?: Settlement): void {
+    for (const listener of this.listeners) listener(settled);
   }
 }
 

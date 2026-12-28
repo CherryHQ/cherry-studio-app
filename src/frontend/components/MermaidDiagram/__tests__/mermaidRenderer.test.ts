@@ -303,6 +303,23 @@ describe('MermaidRenderer', () => {
     expect(renderer.isActive()).toBe(false);
   });
 
+  test('keeps completed diagrams and source failures when an unsent queue cannot start', async () => {
+    const renderer = new MermaidRenderer();
+    const { page, sent } = attachPage(renderer);
+    const diagram = renderer.render('complete', false);
+    renderer.receive(page, rendered(sent[0].id));
+    const failure = renderer.render('invalid', false);
+    renderer.receive(page, { type: 'failed', id: sent[1].id });
+    renderer.detach(page);
+
+    for (let i = 0; i < 48; i++) void renderer.render('queued-' + i, false);
+    renderer.unavailable();
+
+    expect(renderer.peek('complete', false)).toBe(await diagram);
+    expect(renderer.peek('invalid', false)).toBe(await failure);
+    expect(renderer.peek('queued-0', false)).toBeUndefined();
+  });
+
   test('evicts the least recently used results beyond the SVG budget', () => {
     const renderer = new MermaidRenderer();
     const { page, sent } = attachPage(renderer);

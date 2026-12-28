@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -62,6 +63,31 @@ describe('MermaidBlock', () => {
   // The shared renderer keeps its page for a minute after the last diagram.
   beforeAll(() => jest.useFakeTimers());
   afterAll(() => jest.useRealTimers());
+
+  test.each(['rendered', 'failed'] as const)(
+    'shows the %s result when a shared diagram settles before subscription',
+    (outcome) => {
+      const source = 'graph LR; Late --> ' + outcome;
+      function CompleteDuringLayout() {
+        useLayoutEffect(() => settle(source, outcome), []);
+        return null;
+      }
+
+      let view!: ReactTestRenderer;
+      act(() => {
+        view = create(
+          <>
+            <MermaidBlock fallback={fallback} source={source} />
+            <CompleteDuringLayout />
+          </>,
+        );
+      });
+      expect(view.root.findAllByType('Spinner')).toHaveLength(0);
+      if (outcome === 'rendered') expect(view.root.findByType('WebView')).toBeTruthy();
+      else expect(view.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+      act(() => view.unmount());
+    },
+  );
 
   test('mounts a known failure as its code block without a loading frame', () => {
     settle('flowchart LR\nA -->', 'failed');
