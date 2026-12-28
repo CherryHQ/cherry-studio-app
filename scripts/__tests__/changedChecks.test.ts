@@ -1030,6 +1030,19 @@ describe('ordinary PR contract checks', () => {
     }
   });
 
+  it('checks editor focus after changes to the input, provider sheet or its regression suite', () => {
+    const suite =
+      'src/frontend/components/ProviderConfiguration/__tests__/ProviderEditorFocus.test.tsx';
+    for (const file of [
+      'packages/ui/src/components/input/use-auto-focus.ts',
+      'src/frontend/components/ProviderConfiguration/components/ProviderApiKeySheet/index.tsx',
+      'src/frontend/components/ProviderConfiguration/components/ProviderValueSheet/index.tsx',
+      suite,
+    ]) {
+      expect(plan(file).tests.app.explicitTests).toContain(suite);
+    }
+  });
+
   it('checks the list regressions once on a version change', () => {
     const { app } = planChangedChecks(
       [

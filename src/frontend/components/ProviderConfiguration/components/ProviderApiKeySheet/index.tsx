@@ -82,7 +82,7 @@ export function ProviderApiKeySheet({
           <TextField.Label>{t('settings.provider.apiService.apiKey')}</TextField.Label>
           <Input
             accessibilityLabel={t('settings.provider.apiService.apiKey')}
-            autoFocus={state.isNew}
+            autoFocus={state.open && state.isNew}
             disabled={disabled}
             invalid={Boolean(visibleError)}
             onChangeText={(key) => onChange({ key })}
