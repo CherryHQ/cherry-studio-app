@@ -19,12 +19,12 @@ import { useCallback, useMemo, useRef } from 'react';
 import { EmojiPicker } from '@/frontend/components/EmojiPicker';
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 import { useI18n } from '@/frontend/i18n';
+import { AgentEmojiAvatarSchema } from '@/shared/data/types/agent';
 
 import {
   CHERRY_IP_COLOR_LABEL_KEYS,
   CHERRY_IP_OUTFIT_LABEL_KEYS,
 } from '../../utils/cherryIpLabels';
-import { extractAgentEmoji } from '../../utils/extractAgentEmoji';
 import { AgentAvatar } from '../AgentAvatar';
 
 type PickerSource = 'camera' | 'photos';
@@ -63,7 +63,9 @@ export function AgentAvatarPickerSheet({
   const parsedSpec = parseCherryIpAvatarSpec(currentAvatar ?? undefined);
   const hasCustomImage = Boolean(currentAvatarUri);
   const currentEmoji =
-    !hasCustomImage && currentAvatar ? extractAgentEmoji(currentAvatar) : undefined;
+    !hasCustomImage && currentAvatar && AgentEmojiAvatarSchema.safeParse(currentAvatar).success
+      ? currentAvatar
+      : undefined;
   const selectedOutfit: CherryIpOutfitId = parsedSpec?.outfit ?? 'mochi';
   const selectedColor: CherryIpColorId = parsedSpec?.color ?? 'cherry';
 
@@ -157,7 +159,7 @@ export function AgentAvatarPickerSheet({
           <EmojiPicker
             value={currentEmoji}
             onSelect={(emoji) => {
-              if (!open || !extractAgentEmoji(emoji)) return;
+              if (!open || !AgentEmojiAvatarSchema.safeParse(emoji).success) return;
               if (emoji !== currentEmoji) onSelectAvatar(emoji);
               onClose();
             }}

@@ -48,8 +48,10 @@ export function EmojiPicker({ value, onSelect, testID = 'emoji-picker' }: EmojiP
       emptyTitle={t('emojiPicker.empty')}
       onChangeQuery={setQuery}
       onSelect={(emoji) => {
-        setHistory((previous) => recentEmojis(catalog, previous, emoji));
-        onSelect(emoji);
+        const item = findEmoji(catalog, emoji);
+        if (!item) return;
+        setHistory((previous) => recentEmojis(catalog, previous, item.value));
+        onSelect(item.value);
       }}
       query={query}
       searchLabel={t('emojiPicker.search')}

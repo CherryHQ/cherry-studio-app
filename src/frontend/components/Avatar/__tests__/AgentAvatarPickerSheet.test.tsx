@@ -64,26 +64,18 @@ function renderSheet(overrides: Partial<AgentAvatarPickerSheetProps> = {}) {
   return { getSheetProps, getPickerProps, onSelectAvatar, props };
 }
 
-test.each([
-  '',
-  'hello',
-  '你好',
-  '(´・ω・｀)',
-  '(♥_♥)',
-  '✨(≧▽≦)✨',
-  '🦊abc',
-  '🦊🚀',
-  '🇨',
-  '1\ufe0f',
-])('never commits an invalid selection from a replacement picker: %s', (input) => {
-  const { getPickerProps, onSelectAvatar, props } = renderSheet({ currentAvatar: '🦊' });
-  act(() => getPickerProps().onSelect(input));
-  expect(getPickerProps().value).toBe('🦊');
-  expect(onSelectAvatar).not.toHaveBeenCalled();
-  expect(props.onClose).not.toHaveBeenCalled();
-});
+test.each(['', '🦊abc', 'cherry-ip:mochi:cherry', 'file:///photo.jpg'])(
+  'rejects non-emoji avatar values from the emoji picker: %s',
+  (input) => {
+    const { getPickerProps, onSelectAvatar, props } = renderSheet({ currentAvatar: '🦊' });
+    act(() => getPickerProps().onSelect(input));
+    expect(getPickerProps().value).toBe('🦊');
+    expect(onSelectAvatar).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+  },
+);
 
-test.each(['🚀', '👩🏽‍💻', '👨‍👩‍👧‍👦', '1️⃣', '🇨🇳'])(
+test.each(['🚀', '❤️', '👩🏽‍💻', '👨‍👩‍👧‍👦', '🏃‍♀️', '1️⃣', '🇨🇳', '🏴󠁧󠁢󠁳󠁣󠁴󠁿'])(
   'commits one complete emoji and closes on selection: %s',
   (input) => {
     const { getPickerProps, getSheetProps, onSelectAvatar, props } = renderSheet({

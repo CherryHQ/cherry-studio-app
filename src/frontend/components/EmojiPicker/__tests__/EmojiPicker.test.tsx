@@ -39,6 +39,36 @@ it('treats search as a preview and only records a confirmed pick', () => {
   expect(grid().selectedValue).toBe('❤️');
 });
 
+it('only sends a complete catalog entry to the host and recent history', () => {
+  const onSelect = jest.fn();
+  act(() => {
+    tree = create(<EmojiPicker onSelect={onSelect} />);
+  });
+  act(() => {
+    for (const input of [
+      'hello',
+      '你好',
+      '(♥_♥)',
+      '✨(≧▽≦)✨',
+      '🦊 ',
+      '🦊abc',
+      '🦊🚀',
+      '🦊🦊',
+      '🇨',
+      '🧑‍',
+      '1\ufe0f',
+    ]) {
+      grid().onSelect(input);
+    }
+  });
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(cacheService.getPersist(key)).toEqual([]);
+
+  act(() => grid().onSelect('❤'));
+  expect(onSelect.mock.calls).toEqual([['❤️']]);
+  expect(cacheService.getPersist(key)).toEqual(['❤️']);
+});
+
 it('keeps rows still through dismissal and merges with other picks before reopening', () => {
   cacheService.setPersist(key, ['🦊']);
   const onSelect = jest.fn();
