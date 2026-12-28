@@ -44,7 +44,10 @@ import { AssistantMessageActionsProvider } from './context/AssistantMessageActio
 import { ChatMessageBlocks } from './context/ChatMessageBlocks';
 import { ChatMessageRowProvider } from './context/ChatMessageRowContext';
 import { ChatSessionProvider } from './context/ChatSessionContext';
-import { useConversationFeedback } from './hooks/useConversationFeedback';
+import {
+  useConversationFeedback,
+  useConversationFeedbackSource,
+} from './hooks/useConversationFeedback';
 import { shouldWaitForInitialHistoryLayout } from './hooks/useMessageListInitialRenderGate';
 import { getTimestampMessageIds } from './messageTimestamps';
 import { MessageTranslationProvider } from './translation/MessageTranslationProvider';
@@ -93,15 +96,21 @@ type ChatWorkspaceProps = {
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
 
-function ConversationHapticsObserver({
+// Keep focus, foreground route and sidebar subscriptions out of the transcript render path.
+function ConversationObservers({
   conversationKey,
-  live,
-}: {
-  conversationKey: string;
-  live: ConversationSnapshot;
-}) {
+  executionSource,
+  feedbackHintBottomOffset,
+  sessionId,
+  snapshot,
+}: Pick<
+  ChatWorkspaceProps,
+  'executionSource' | 'feedbackHintBottomOffset' | 'sessionId' | 'snapshot'
+> & { conversationKey: string }) {
   const sidebarPresence = useSidebarPresence();
-  useConversationHaptics(conversationKey, live, sidebarPresence);
+  useConversationHaptics(conversationKey, snapshot, sidebarPresence);
+  useConversationFeedbackHint(conversationKey, snapshot, feedbackHintBottomOffset);
+  useConversationFeedbackSource({ executionSource, sessionId, snapshot });
   return null;
 }
 
@@ -163,8 +172,16 @@ export function ChatWorkspace({
     messageWindow.citationRetryRevision,
   );
   const conversationKey = messageWindow.dataKey || sessionId || 'draft';
-  useConversationFeedbackHint(conversationKey, live, feedbackHintBottomOffset);
   const listKey = sessionId ?? pendingSend?.sessionId;
+  const observers = (
+    <ConversationObservers
+      conversationKey={conversationKey}
+      executionSource={executionSource}
+      feedbackHintBottomOffset={feedbackHintBottomOffset}
+      sessionId={listKey}
+      snapshot={live}
+    />
+  );
   const speechSource = useMemo(
     () =>
       sessionId
@@ -349,7 +366,7 @@ export function ChatWorkspace({
   if (!sessionId && listMessages.length === 0) {
     return (
       <>
-        <ConversationHapticsObserver conversationKey={conversationKey} live={live} />
+        {observers}
         <ChatDraftState contentBottomInset={contentBottomInset} modelSetup={draftModelSetup} />
       </>
     );
@@ -370,7 +387,7 @@ export function ChatWorkspace({
   if (error && !isLoadingInitial && listMessages.length === 0) {
     return (
       <>
-        <ConversationHapticsObserver conversationKey={conversationKey} live={live} />
+        {observers}
         <Composer.Clearance>
           <StateRegion placement="fill">
             <BackgroundPressExclusion>
@@ -397,11 +414,10 @@ export function ChatWorkspace({
     );
   }
 
-  return (
+  const transcript = (
     // No background of its own: the screen paints it, and a layer reaching over the composer leaves
     // the composer visible beneath it.
     <ContentStack size="fill" onTouchStart={onQuoteTakeover}>
-      <ConversationHapticsObserver conversationKey={conversationKey} live={live} />
       <MessageTranslationProvider
         isEnabled={isTranslationEnabled}
         readingAidScope={readingAidScope}
@@ -499,6 +515,12 @@ export function ChatWorkspace({
         </AssistantMessageActionsProvider>
       </MessageTranslationProvider>
     </ContentStack>
+  );
+  return (
+    <>
+      {observers}
+      {transcript}
+    </>
   );
 }
 

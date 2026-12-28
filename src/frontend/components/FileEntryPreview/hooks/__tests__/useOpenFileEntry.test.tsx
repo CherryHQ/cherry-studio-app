@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { createContext, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { parseChatPreviewSource } from '@/frontend/appShell/navigation/chat';
@@ -11,6 +11,7 @@ const mockOpen = jest.fn();
 const mockToast = jest.fn();
 const mockPrepareSharedFile = jest.fn();
 let mockPathname = '/files';
+const mockForegroundPath = createContext<string | undefined>(undefined);
 let mockParams: Record<string, string> = {};
 let mockMasterDetail: {
   isMasterDetail: boolean;
@@ -31,7 +32,8 @@ jest.mock('@/frontend/appShell/fileExport', () => ({
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush }),
-  usePathname: () => mockPathname,
+  useCurrentRouteInfo: () => ({ pathname: mockPathname }),
+  usePathname: () => jest.requireActual('react').use(mockForegroundPath) ?? mockPathname,
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
@@ -148,6 +150,24 @@ it('retains the source conversation and message destination when opening a previ
   expect(parseChatPreviewSource(mockPush.mock.calls[0][0].params.sourceChat)).toEqual({
     kind: 'session',
     ...mockParams,
+  });
+});
+
+it('keeps file actions bound to the owning chat while another route is active', () => {
+  mockPathname = '/';
+  mockParams = { sessionId: 'session-1' };
+  const fileRow = <Probe />;
+  const render = (path: string) => (
+    <mockForegroundPath.Provider value={path}>{fileRow}</mockForegroundPath.Provider>
+  );
+  act(() => renderer.update(render('/')));
+  const original = actions;
+  act(() => renderer.update(render('/settings')));
+  expect(actions).toBe(original);
+  act(() => actions.openFileEntry(file));
+  expect(parseChatPreviewSource(mockPush.mock.calls[0][0].params.sourceChat)).toEqual({
+    kind: 'session',
+    sessionId: 'session-1',
   });
 });
 

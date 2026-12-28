@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode, useMemo } from 'react';
+import { type ComponentProps, createContext, type ReactNode, useMemo } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -97,11 +97,23 @@ jest.mock('@cherrystudio/ui/shell', () => ({
   ContentState: { Error: () => null, Loading: () => null },
 }));
 
-jest.mock('@/frontend/appShell/feedback', () => ({
-  useConversationFeedbackHint: jest.fn(),
+const mockFocus = createContext(true);
+const mockUnregister = jest.fn();
+const mockFeedbackActions = {
+  openFeedback: jest.fn(),
+  registerSource: jest.fn(() => mockUnregister),
+};
+const mockHint = { show: jest.fn(), hide: jest.fn() };
+jest.mock('@/frontend/appShell/feedback/FeedbackCaptureProvider', () => ({
+  useFeedbackActions: () => mockFeedbackActions,
 }));
-jest.mock('../hooks/useConversationFeedback', () => ({
-  useConversationFeedback: () => undefined,
+jest.mock('@/frontend/appShell/feedback/FeedbackHintProvider', () => ({
+  useFeedbackHint: () => mockHint,
+}));
+jest.mock('@/frontend/appShell/feedback', () => ({
+  useFeedbackActions: () => mockFeedbackActions,
+  ...jest.requireActual('@/frontend/appShell/feedback/useFeedbackSource'),
+  ...jest.requireActual('@/frontend/appShell/feedback/useConversationFeedbackHint'),
 }));
 
 jest.mock('../../../voice/useMessageSpeech', () => ({
@@ -134,7 +146,8 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn(), replace: jest.fn() },
   useFocusEffect: (callback: () => (() => void) | void) =>
     jest.requireActual<typeof import('react')>('react').useEffect(callback, [callback]),
-  useIsFocused: () => true,
+  useIsFocused: () => jest.requireActual('react').use(mockFocus),
+  usePathname: () => '/',
   useLocalSearchParams: () => ({}),
 }));
 
@@ -507,6 +520,25 @@ describe('ChatWorkspace message rendering integration', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     requestAnimationFrameSpy.mockRestore();
+  });
+
+  test('releases feedback on blur and restores it on focus without rendering the transcript', () => {
+    const chat = createWorkspaceElement(false, [createMessage('user-1', 'user')]);
+    const show = (focused: boolean) => (
+      <mockFocus.Provider value={focused}>{chat}</mockFocus.Provider>
+    );
+    act(() => {
+      renderer = create(show(true));
+    });
+    const original = mockMessageListProps;
+    expect(original).toBeDefined();
+    expect(mockFeedbackActions.registerSource).toHaveBeenCalledTimes(1);
+    act(() => renderer?.update(show(false)));
+    expect(mockUnregister).toHaveBeenCalledTimes(1);
+    expect(mockMessageListProps).toBe(original);
+    act(() => renderer?.update(show(true)));
+    expect(mockFeedbackActions.registerSource).toHaveBeenCalledTimes(2);
+    expect(mockMessageListProps).toBe(original);
   });
 
   test.each(['user', 'assistant'] as const)(
