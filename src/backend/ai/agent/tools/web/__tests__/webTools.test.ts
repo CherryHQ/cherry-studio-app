@@ -380,25 +380,44 @@ describe('createWebTools', () => {
   );
 
   test.each([
-    ['HTTP 404', new HttpError('Page not found', { kind: 'http', status: 404 })],
-    ['HTTP 410', new HttpError('Gone', { kind: 'http', status: 410 })],
     [
-      'HTTP 422',
+      'HTTP 404 (official Jina)',
+      jinaIdentity,
+      new HttpError('Page not found', { kind: 'http', status: 404 }),
+    ],
+    [
+      'HTTP 410 (official Jina)',
+      jinaIdentity,
+      new HttpError('Gone', { kind: 'http', status: 410 }),
+    ],
+    [
+      'HTTP 422 (official Jina)',
+      jinaIdentity,
       new HttpError("Failed to resolve domain 'bad.example' (EAI_AGAIN)", {
         kind: 'http',
         status: 422,
       }),
     ],
-    ['HTTP 451', new HttpError('Unavailable for legal reasons', { kind: 'http', status: 451 })],
+    [
+      'HTTP 451 (local fetch)',
+      localIdentity,
+      new HttpError('Unavailable for legal reasons', {
+        kind: 'http',
+        status: 451,
+        code: 'page_http_error',
+      }),
+    ],
     [
       'empty_content',
-      new HttpError('Jina Reader returned empty content', {
+      { kind: 'remote', providerId: 'firecrawl', isOfficialDirect: true } as const,
+      new HttpError('Firecrawl returned empty content', {
         kind: 'invalid_response',
         code: 'empty_content',
       }),
     ],
     [
       'extraction_empty',
+      localIdentity,
       new HttpError('The downloaded page has no extractable main content.', {
         kind: 'invalid_response',
         code: 'extraction_empty',
@@ -406,14 +425,23 @@ describe('createWebTools', () => {
     ],
     [
       'page_content_type',
+      localIdentity,
       new HttpError('The URL did not return a supported HTML or text page.', {
         kind: 'invalid_response',
         code: 'page_content_type',
       }),
     ],
+    [
+      'RESPONSE_TOO_LARGE',
+      localIdentity,
+      new HttpError('Response exceeded 1048576 bytes', {
+        kind: 'invalid_response',
+        code: 'RESPONSE_TOO_LARGE',
+      }),
+    ],
   ] as const)(
     'keeps web_fetch available for other URLs after a target-page %s failure while caching the failed URL',
-    async (_label, error) => {
+    async (_label, fetchIdentity, error) => {
       const webSearch = createWebSearch({
         fetchUrls: async ({ urls }) => {
           if (urls[0].endsWith('/missing')) {
@@ -422,7 +450,10 @@ describe('createWebTools', () => {
           return pageResponse(urls[0]);
         },
       });
-      const tool = toolNamed(webSearch, 'web_fetch');
+      const [, tool] = createWebTools({
+        webSearch,
+        serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: fetchIdentity },
+      });
 
       const failed = await execute(tool, { urls: ['https://example.com/missing'] });
       const repeated = await execute(tool, { urls: ['https://example.com/missing'] });
@@ -446,6 +477,136 @@ describe('createWebTools', () => {
       expect(webSearch.fetchUrls).toHaveBeenCalledTimes(2);
     },
   );
+
+  test('keeps local fetch RESPONSE_TOO_LARGE call-scoped through the real localWebSearch chain', async () => {
+    jest
+      .mocked(downloadWebPage)
+      .mockRejectedValueOnce(
+        new HttpError('Response exceeded 1048576 bytes', {
+          kind: 'invalid_response',
+          code: 'RESPONSE_TOO_LARGE',
+        }),
+      )
+      .mockResolvedValueOnce({
+        content: 'Small page',
+        isHtml: false,
+        url: 'https://example.com/ok',
+      });
+    const [, fetch] = createWebTools({
+      webSearch: localWebSearch(),
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: localIdentity },
+    });
+
+    const oversized = await execute(fetch, { urls: ['https://example.com/huge'] });
+    const ok = await execute(fetch, { urls: ['https://example.com/ok'] });
+
+    expect(oversized.failure?.scope).toBe('call');
+    expect(ok.failure).toBeUndefined();
+    expect(ok.value).toEqual([
+      expect.objectContaining({ url: 'https://example.com/ok', content: 'Small page' }),
+    ]);
+  });
+
+  test('keeps Querit per-page page_fetch_failed errors call-scoped', async () => {
+    const webSearch = createWebSearch({
+      fetchUrls: async () => ({
+        ...RESPONSE,
+        providerId: 'querit',
+        capability: 'fetchUrls',
+        results: [],
+        failures: [
+          {
+            input: 'https://example.com/missing',
+            kind: 'provider',
+            code: 'page_fetch_failed',
+            message: 'Querit failed to fetch page',
+          },
+        ],
+      }),
+    });
+    const [, fetch] = createWebTools({
+      webSearch,
+      serviceIdentities: {
+        searchKeywords: exaIdentity,
+        fetchUrls: { kind: 'remote', providerId: 'querit', isOfficialDirect: true },
+      },
+    });
+
+    const result = await execute(fetch, { urls: ['https://example.com/missing'] });
+
+    expect(result.failure?.scope).toBe('call');
+  });
+
+  test.each([
+    [
+      'custom apiHost Jina HTTP 404',
+      { ...jinaIdentity, isOfficialDirect: false },
+      new HttpError('Not found', { kind: 'http', status: 404 }),
+      globalNote,
+    ],
+    [
+      'custom apiHost Jina HTTP 422',
+      { ...jinaIdentity, isOfficialDirect: false },
+      new HttpError('Unprocessable entity', { kind: 'http', status: 422 }),
+      globalNote,
+    ],
+    [
+      'POST-RPC firecrawl HTTP 404',
+      { kind: 'remote', providerId: 'firecrawl', isOfficialDirect: true } as const,
+      new HttpError('Route not found', { kind: 'http', status: 404 }),
+      scopedNote,
+    ],
+    [
+      'POST-RPC crawl4ai HTTP 422',
+      { kind: 'remote', providerId: 'crawl4ai', isOfficialDirect: true } as const,
+      new HttpError('Schema error', { kind: 'http', status: 422 }),
+      scopedNote,
+    ],
+    [
+      'POST-RPC exa-mcp HTTP 404',
+      exaIdentity,
+      new HttpError('Endpoint not found', { kind: 'http', status: 404 }),
+      globalNote,
+    ],
+  ] as const)(
+    'stops web_fetch at tool scope for %s instead of treating outer HTTP error as a target page',
+    async (_label, fetchIdentity, error, expectedNote) => {
+      const webSearch = createWebSearch({
+        fetchUrls: async () => {
+          throw error;
+        },
+      });
+      const [, fetch] = createWebTools({
+        webSearch,
+        serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: fetchIdentity },
+      });
+
+      const result = await execute(fetch, { urls: ['https://example.com/a'] });
+
+      expect(result.failure?.scope).toBe('tool');
+      expect((result.value as { message: string }).message).toContain(expectedNote);
+    },
+  );
+
+  test('still escalates Fake-IP proxy errors on official Jina HTTP 422 to global web tool scope', async () => {
+    const webSearch = createWebSearch({
+      fetchUrls: async () => {
+        throw new HttpError(
+          'Unsafe remote url: DNS resolved to local or private address 198.18.0.1',
+          { kind: 'http', status: 422 },
+        );
+      },
+    });
+    const [, fetch] = createWebTools({
+      webSearch,
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    });
+
+    const result = await execute(fetch, { urls: ['https://example.com/a'] });
+
+    expect(result.failure).toMatchObject({ scope: 'tool', failureGroup: 'web' });
+    expect((result.value as { message: string }).message).toContain(globalNote);
+  });
 
   test('still stops the service when a web_fetch batch mixes a target-page 404 with a service-level 429', async () => {
     const webSearch = createWebSearch({
@@ -482,6 +643,20 @@ describe('createWebTools', () => {
         code: 'invalid_json',
       }),
     ],
+    [
+      'schema_mismatch',
+      new HttpError('Provider response validation failed', {
+        kind: 'invalid_response',
+        code: 'schema_mismatch',
+      }),
+    ],
+    [
+      'mcp_invalid_response',
+      new HttpError('Exa MCP response parsing failed', {
+        kind: 'invalid_response',
+        code: 'mcp_invalid_response',
+      }),
+    ],
   ] as const)(
     'still stops web_fetch at tool scope for service-level %s failures',
     async (_label, error) => {
@@ -514,8 +689,12 @@ describe('createWebTools', () => {
           : [{ input: urls[0], kind: 'http', status: 404, message: 'Not found' }],
       }),
     });
+    const [, fetch] = createWebTools({
+      webSearch,
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    });
 
-    const result = await execute(toolNamed(webSearch, 'web_fetch'), {
+    const result = await execute(fetch, {
       urls: ['https://example.com/a', 'https://example.com/b', 'https://example.com/c'],
     });
 
@@ -643,6 +822,7 @@ describe('createWebTools', () => {
       const repeated = await execute(tool, { query: 'cherry studio' });
 
       expect(first.value).toMatchObject({ status: 'error', retryable: false });
+      expect(first.failure?.scope).toBe('tool');
       expect(first.value).toMatchObject({
         failures: [expect.objectContaining({ kind: 'http', status })],
       });

@@ -7958,6 +7958,51 @@ describe('Client web service isolation', () => {
     expect(JSON.stringify(parts)).toContain('This tool group stopped after an earlier failure.');
   });
 
+  test('Code Mode continues to another URL after catching a target-page web_fetch 422', async () => {
+    const state = fixture();
+    state.ports.scriptSandbox = testScriptSandbox();
+    const deadUrl = 'https://dead.example/article';
+    const webSearch = webToolFixture();
+    webSearch.fetchUrls.mockImplementation(async ({ urls }: { urls: string[] }) => {
+      if (urls[0] === deadUrl) {
+        throw new HttpError(
+          "jina request failed: HTTP 422 Failed to resolve domain 'dead.example'",
+          {
+            kind: 'http',
+            status: 422,
+          },
+        );
+      }
+      return {
+        query: urls[0],
+        inputs: urls,
+        providerId: 'jina',
+        capability: 'fetchUrls',
+        results: [
+          { title: 'Example', url: urls[0], content: 'Readable page', sourceInput: urls[0] },
+        ],
+      };
+    });
+    const tools = [
+      ...createWebTools({
+        webSearch,
+        serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+      }),
+      createRunJsTool(),
+    ];
+    const code = `
+      try { await tools.web_fetch({ urls: ['${deadUrl}'] }); } catch {}
+      return await tools.web_fetch({ urls: ['${webUrl}'] });
+    `;
+    scriptedToolRequests(state, [[{ name: 'codemode', arguments: { code } }]]);
+    const parts = await runClientWebTurn(state, tools);
+    expect(webSearch.fetchUrls).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(parts)).toContain('Readable page');
+    expect(JSON.stringify(parts)).not.toContain(
+      'This tool group stopped after an earlier failure.',
+    );
+  });
+
   test.each([
     ['independent', exaIdentity, jinaIdentity, true],
     ['shared', exaIdentity, exaIdentity, false],

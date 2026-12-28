@@ -62,7 +62,7 @@ const WEB_SERVICE_LOOKUP_ERROR_NOTE =
   'Stop using the failed web service for this turn. Do not retry, reformulate queries, or switch providers. The other web tool uses an independent service and remains available if authorized (for example, web_fetch for a known URL). Otherwise, answer from the content already obtained and explain which sources are missing.';
 
 const WEB_TARGET_PAGE_ERROR_NOTE =
-  'The failed URL could not be read. Do not retry that URL; you may still call web_fetch for other URLs or answer from content already obtained and explain which sources could not be read.';
+  'The failed URL(s) could not be read. Do not retry them; you may still call web_fetch for other URLs or answer from content already obtained and explain which sources could not be read.';
 
 /**
  * Permanent failure: no usable web-search provider for the requested capability. Retrying can never
@@ -172,11 +172,22 @@ const TARGET_PAGE_INVALID_RESPONSE_CODES = new Set([
   'page_redirect_missing',
   'page_redirect_invalid',
   'page_invalid_body',
+  'RESPONSE_TOO_LARGE',
 ]);
 
-function isTargetPageFetchFailure(failure: WebSearchFailure): boolean {
+function isTargetPageFetchFailure(
+  failure: WebSearchFailure,
+  allowTargetPageHttpStatuses: boolean,
+): boolean {
   if (failure.kind === 'http') {
-    return failure.status !== undefined && TARGET_PAGE_HTTP_STATUSES.has(failure.status);
+    return (
+      (allowTargetPageHttpStatuses || failure.code === 'page_http_error') &&
+      failure.status !== undefined &&
+      TARGET_PAGE_HTTP_STATUSES.has(failure.status)
+    );
+  }
+  if (failure.kind === 'provider') {
+    return failure.code === 'page_fetch_failed';
   }
   return (
     failure.kind === 'invalid_response' &&
@@ -185,11 +196,16 @@ function isTargetPageFetchFailure(failure: WebSearchFailure): boolean {
   );
 }
 
-function isTargetPageOnlyFailure(output: Pick<WebLookupError, 'capability' | 'failures'>): boolean {
+function isTargetPageOnlyFailure(
+  output: Pick<WebLookupError, 'capability' | 'failures'>,
+  allowTargetPageHttpStatuses: boolean,
+): boolean {
   return (
     output.capability === 'fetchUrls' &&
     output.failures.length > 0 &&
-    output.failures.every(isTargetPageFetchFailure)
+    output.failures.every((failure) =>
+      isTargetPageFetchFailure(failure, allowTargetPageHttpStatuses),
+    )
   );
 }
 
@@ -264,11 +280,13 @@ export function isWebLookupError(output: WebLookupResult): output is WebLookupEr
  */
 export function webLookupToolResult(
   output: WebLookupResult,
-  options?: { serviceScoped?: boolean },
+  options?: { serviceScoped?: boolean; allowTargetPageHttpStatuses?: boolean },
 ): RuntimeToolResult {
   if (isWebLookupError(output)) {
     const globalFailure = isGlobalWebFailure(output);
-    const targetPageOnly = !globalFailure && isTargetPageOnlyFailure(output);
+    const targetPageOnly =
+      !globalFailure &&
+      isTargetPageOnlyFailure(output, Boolean(options?.allowTargetPageHttpStatuses));
     const stopNote = targetPageOnly
       ? WEB_TARGET_PAGE_ERROR_NOTE
       : !globalFailure && options?.serviceScoped

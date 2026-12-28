@@ -320,13 +320,17 @@ Jina reader calls allow 60 seconds each; Exa keyword search retains its 25-secon
 cancellation propagates without becoming a lookup error.
 
 A service-level lookup failure stops new calls to the failed service for the turn, including
-failures in a partially successful batch. Target-page `web_fetch` failures (HTTP 404, 410, 422,
-451, or per-page unreadable/empty content) stay scoped to the failing call (`scope: 'call'`): the
-failed URL is cached and not retried, while `web_fetch` remains available for other URLs. A mixed
-batch containing any service-level failure still stops the service. The other authorized web route
-can continue when its service is known to be independent. Site-specific connection resets stay
-within the affected service. A shared backend, an endpoint of unknown identity, a Fake-IP proxy
-failure, or an unclassified network failure with no successful results stops both routes.
+failures in a partially successful batch. Target-page `web_fetch` failures stay scoped to the
+failing call (`scope: 'call'`): the failed URL is cached and not retried, while `web_fetch`
+remains available for other URLs. This covers explicit per-page unreadable/empty/oversized
+content codes (`empty_content`, `page_fetch_failed`, local extraction page errors) across
+providers, plus outer HTTP 404, 410, 422, and 451 only on endpoints where those statuses
+represent the target page (local extraction and verified official direct Jina). Outer HTTP
+failures on POST-RPC fetch APIs and unknown or custom endpoints still stop the service, as does
+any mixed batch containing a service-level failure. The other authorized web route can continue
+when its service is known to be independent. Site-specific connection resets stay within the
+affected service. A shared backend, an endpoint of unknown identity, a Fake-IP proxy failure, or
+an unclassified network failure with no successful results stops both routes.
 
 Already running requests may finish and contribute content. Failed services are never retried by
 changing the query or switching providers. Invalid tool arguments remain correctable before a
