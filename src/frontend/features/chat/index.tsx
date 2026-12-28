@@ -441,9 +441,8 @@ function ResolvedChatContent({
                     <SessionReadReceipt sessionId={sessionId} />
                   ) : null}
                   <SessionDesktopTasksProvider
-                    enabled={!isPreview && Boolean(sessionId)}
                     messages={liveResourceMessages}
-                    sessionId={sessionId}
+                    sessionId={isPreview ? undefined : sessionId}
                   >
                     <FullScreenLayerHost>
                       {/* Native background taps yield to scrolling and excluded message content. */}
