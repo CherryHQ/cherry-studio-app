@@ -311,6 +311,7 @@ describe('ChatArtifactsDrawer', () => {
   test('requests the selected session under its message key and hides an empty result', () => {
     render({ dispatches: [], files: [] });
     expect(mockUseQuery).toHaveBeenCalledWith('/agent-sessions/:sessionId/messages/resources', {
+      enabled: true,
       params: { sessionId: 'session-1' },
       queryKey: ['/agent-sessions/session-1/messages', 'resources'],
     });

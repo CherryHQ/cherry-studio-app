@@ -8,19 +8,20 @@ import { Stack } from 'expo-router';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
-  withCrossTabStackOptions,
+  useModuleStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 export default function SkillsStackLayout() {
   const appearance = useStackAppearance();
+  const screenOptions = useModuleStackOptions(appearance.form);
   const isReadingWidthConstrained = useReadingWidthConstrained();
 
   return (
     <NavRouteHeaderScope destination="marketplace">
       <Stack
         screenLayout={ReadingFrame}
-        screenOptions={withCrossTabStackOptions(appearance.form)}
+        screenOptions={screenOptions}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen

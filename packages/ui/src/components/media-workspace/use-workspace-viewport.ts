@@ -1,4 +1,9 @@
-import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import {
+  KeyboardController,
+  type NativeEvent,
+  useGenericKeyboardHandler,
+  useReanimatedKeyboardAnimation,
+} from 'react-native-keyboard-controller';
 import { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,10 +20,27 @@ export function useWorkspaceViewport() {
   const keyboardLift = useDerivedValue(() =>
     Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset),
   );
-  const canvasStyle = useAnimatedStyle(() => ({
-    paddingBottom: keyboardProgress.get() * (dockHeight.get() + 56) + keyboardLift.get(),
-    paddingTop: keyboardProgress.get() * (insets.top + 56),
-  }));
+  // iOS publishes the destination at keyboard start. Follow the actual movement frames
+  // so the center and the fitted image size always describe the same visible area.
+  const initialHeight = KeyboardController.isVisible() ? KeyboardController.state().height : 0;
+  const movement = useSharedValue({ height: initialHeight, progress: initialHeight > 0 ? 1 : 0 });
+  const track = ({ height, progress }: NativeEvent) => {
+    'worklet';
+    movement.set({ height, progress });
+  };
+  useGenericKeyboardHandler({ onMove: track, onInteractive: track, onEnd: track }, [movement]);
+  const canvasInsets = useDerivedValue(() => {
+    const { height, progress } = movement.get();
+    return {
+      top: progress * (insets.top + 56),
+      bottom: progress * (dockHeight.get() + 56) + Math.max(0, height - progress * keyboardOffset),
+    };
+  });
+  const canvasInset = useDerivedValue(() => canvasInsets.get().top + canvasInsets.get().bottom);
+  const canvasStyle = useAnimatedStyle(() => {
+    const { top, bottom } = canvasInsets.get();
+    return { transform: [{ translateY: (top - bottom) / 2 }] };
+  });
   const overlayStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: -(dockHeight.get() + 10 + keyboardLift.get()) }],
   }));
@@ -28,6 +50,7 @@ export function useWorkspaceViewport() {
 
   return {
     insets,
+    canvasInset,
     canvasStyle,
     overlayStyle,
     generationStateStyle,

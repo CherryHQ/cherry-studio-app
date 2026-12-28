@@ -20,17 +20,20 @@ export function isMessageListAtBottom(
   return Math.max(0, contentHeight - viewportHeight) - scrollOffset <= 1;
 }
 
-/** Suppresses scroll-to-bottom button jitter within a small tolerance of the live edge. */
-export function isScrollToBottomButtonHidden(
+/** Pulling past the first row cannot reveal more content below it. */
+export function getScrollButtonDistance(
   scrollOffset: number,
   contentHeight: number,
   viewportHeight: number,
-): boolean {
+): number {
   'worklet';
-  return (
-    Math.max(0, contentHeight - viewportHeight) - scrollOffset <=
-    SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD
-  );
+  return Math.max(0, contentHeight - viewportHeight - Math.max(0, scrollOffset));
+}
+
+/** A height update can lead the matching scroll offset by a point while the tail grows. */
+export function isScrollToBottomButtonHidden(distance: number, wasHidden: boolean): boolean {
+  'worklet';
+  return distance <= SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD + (wasHidden ? 1 : 0);
 }
 
 /** Normalized reading progress in [0, 1], reserving the bottom anchor for the live edge. */

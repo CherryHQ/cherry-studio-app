@@ -18,7 +18,7 @@ import {
 import {
   mainModuleStackRouterOverride,
   mainTabsRouterOverride,
-  withCrossTabStackOptions,
+  getCrossTabReturnKey,
 } from '../mainTabsRouter';
 
 const tabRouter = TabRouter({ backBehavior: 'history', initialRouteName: '(chat)' });
@@ -552,19 +552,22 @@ describe('mainTabsRouterOverride', () => {
     });
   });
 
-  it('dismisses plugins back to more and keeps plugins mounted', () => {
-    const state = createTabsState([chatRoute, moreRoute, pluginsRoute]);
+  it.each([StackActions.popTo('more'), { type: 'NAVIGATE', payload: { name: 'more', pop: true } }])(
+    'dismisses plugins back to more and keeps plugins mounted on $type',
+    (action) => {
+      const state = createTabsState([chatRoute, moreRoute, pluginsRoute]);
 
-    const nextState = reduce(state, StackActions.popTo('more'));
+      const nextState = reduce(state, action);
 
-    expect(nextState.index).toBe(1);
-    expect(nextState.routes[1]?.key).toBe(moreRoute.key);
-    expect(nextState.routes[2]).toBe(pluginsRoute);
-    expect(nextState.history).toEqual([
-      { key: chatRoute.key, type: 'route' },
-      { key: moreRoute.key, type: 'route' },
-    ]);
-  });
+      expect(nextState.index).toBe(1);
+      expect(nextState.routes[1]?.key).toBe(moreRoute.key);
+      expect(nextState.routes[2]).toBe(pluginsRoute);
+      expect(nextState.history).toEqual([
+        { key: chatRoute.key, type: 'route' },
+        { key: moreRoute.key, type: 'route' },
+      ]);
+    },
+  );
 
   it('leaves POP_TO unhandled when it targets another navigator', () => {
     const state = createTabsState([chatRoute, pluginsRoute]);
@@ -602,6 +605,51 @@ describe('mainTabsRouterOverride', () => {
     expect(nextState.index).toBe(0);
     expect(nextState.history).toEqual([{ key: chatRoute.key, type: 'route' }]);
   });
+
+  it('keeps a single return to chat when a link opens a module root', () => {
+    const current = createTabsState([chatRoute]);
+    const linked = reduce(current, { type: 'NAVIGATE', payload: { name: 'plugins', pop: true } });
+    expect(linked.routes[linked.index]?.name).toBe('plugins');
+    const returned = reduce(linked, CommonActions.goBack());
+    expect(returned.routes[returned.index]).toBe(chatRoute);
+    expect(returned.history).toEqual(current.history);
+  });
+
+  it.each([false, true])(
+    'preserves the chat return path for an incoming link (module mounted: %s)',
+    (mounted) => {
+      const state = createChatWithAgents(mounted);
+      const chat = { ...state.routes[0]!, state: createModuleStack('stack-chat', 'remote') };
+      const current = { ...state, routes: [chat, ...state.routes.slice(1)] };
+      const action = resolveDestination({
+        action: { type: 'NAVIGATE', payload: { pop: true } },
+        navigationState: current,
+        registry: createTabsRegistry(current),
+        routeNode: tabsNode,
+        targetState: { routes: [{ name: 'agents', state: { routes: [{ name: 'new' }] } }] },
+      });
+      let next = reduce(current, action);
+      expect(next.routes[next.index]?.name).toBe('agents');
+      const stack = getModuleStack(next, 'agents');
+      expect(stack.routes[stack.index]?.name).toBe('new');
+      const back = CommonActions.goBack();
+      const local = reduceModuleStack(stack, back);
+      expect(isActionHandled(local)).toBe(mounted);
+      if (isActionHandled(local)) {
+        const routes = next.routes.slice();
+        routes[next.index] = { ...routes[next.index]!, state: local.state };
+        next = { ...next, routes };
+        expect(reduceModuleStack(local.state, back)).toBe(RouterActionHandling.Unhandled);
+      }
+      const returned = reduce(next, back);
+      expect(returned.routes[returned.index]).toBe(chat);
+      expect(returned.history).toEqual(state.history);
+      expect(getModuleStack(returned, 'agents').routes.map((item) => item.name)).toEqual(['index']);
+      expect(router.getStateForAction(returned, back, routerOptions)).toBe(
+        RouterActionHandling.Unhandled,
+      );
+    },
+  );
 
   it('goes back through more before chat after regular navigation to plugins', () => {
     const chat = createTabsState([chatRoute]);
@@ -1002,40 +1050,16 @@ describe('mainTabsRouterOverride', () => {
   });
 });
 
-describe('withCrossTabStackOptions', () => {
-  it('disables the native swipe only on the most recent cross-tab entry', () => {
+describe('getCrossTabReturnKey', () => {
+  it('uses the most recent entry and clears it after returning', () => {
     const stack = createModuleStack('stack-agents', '[agentId]/edit');
-    const [root, editor] = stack.routes;
-    const form = { name: 'new', key: 'new:agents-2' };
-    const editorEntry = { key: editor!.key, ownRoute: true };
-    const options = { gestureEnabled: true, headerShown: false };
-    const screenOptions = withCrossTabStackOptions(options);
-    const state = {
-      ...stack,
-      index: 2,
-      routes: [...stack.routes, form],
-      crossTabReturnEntries: [editorEntry, { key: form.key, ownRoute: true }],
-    };
-    const navigation = { getState: () => state };
-
-    expect(screenOptions({ navigation, route: form })).toEqual({
-      ...options,
-      gestureEnabled: false,
-    });
-    expect(screenOptions({ navigation, route: editor! })).toBe(options);
-    expect(screenOptions({ navigation, route: root! })).toBe(options);
-
-    const backToEditor = { ...stack, crossTabReturnEntries: [editorEntry] };
-    expect(screenOptions({ navigation: { getState: () => backToEditor }, route: editor! })).toEqual(
-      {
-        ...options,
-        gestureEnabled: false,
-      },
+    const editor = { key: stack.routes[1]!.key, ownRoute: false };
+    const form = { key: 'new:agents-2', ownRoute: true };
+    expect(getCrossTabReturnKey({ ...stack, crossTabReturnEntries: [editor, form] })).toBe(
+      form.key,
     );
-    expect(screenOptions({ navigation: { getState: () => stack }, route: editor! })).toBe(options);
-    expect(screenOptions({ navigation: { getState: () => stack }, route: {} })).toBe(options);
-    expect(screenOptions({ navigation: { getState: () => undefined }, route: editor! })).toBe(
-      options,
-    );
+    expect(getCrossTabReturnKey({ ...stack, crossTabReturnEntries: [editor] })).toBe(editor.key);
+    expect(getCrossTabReturnKey(stack)).toBeUndefined();
+    expect(getCrossTabReturnKey(undefined)).toBeUndefined();
   });
 });

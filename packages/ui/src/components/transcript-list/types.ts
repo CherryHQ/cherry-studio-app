@@ -1,4 +1,4 @@
-import type { ComponentType, PropsWithChildren, ReactNode, Ref } from 'react';
+import type { ComponentType, PropsWithChildren, ReactElement, ReactNode, Ref } from 'react';
 import type { ScrollViewProps } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
@@ -16,6 +16,8 @@ export type TranscriptMemory = {
 
 export type TranscriptListOptions = {
   ref?: Ref<TranscriptListHandle>;
+  /** Content belonging to the live end, measured separately from the last answer. */
+  assistantFooter?: ReactElement;
   /** The list frame owns row gutters and spacing, including selection layouts. */
   rowInsets?: { horizontal: number; user: number; assistant: number };
   /** Floating content reserved through the keyboard adapter without resizing the viewport. */

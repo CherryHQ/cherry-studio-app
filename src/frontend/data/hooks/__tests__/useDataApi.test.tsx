@@ -341,14 +341,17 @@ describe('Data API hooks', () => {
 
     await renderProbe('agent-1');
     expect(latest?.data).toEqual({ id: 'agent-1' });
+    expect(latest?.isPlaceholderData).toBe(false);
 
     await renderProbe('agent-2');
     expect(latest?.isLoading).toBe(false);
+    expect(latest?.isPlaceholderData).toBe(true);
     expect(latest?.data).toEqual({ id: 'agent-1' });
 
     await act(async () => resolveSecondPage?.({ id: 'agent-2' }));
     await flushQueryNotifications();
     expect(latest?.data).toEqual({ id: 'agent-2' });
+    expect(latest?.isPlaceholderData).toBe(false);
   });
 
   it('dispatches a mutation and invalidates matching endpoint keys', async () => {

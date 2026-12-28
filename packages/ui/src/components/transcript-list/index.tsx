@@ -1,6 +1,17 @@
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard';
 import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import { Fragment, memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  memo,
+  type ReactElement,
+  type RefObject,
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { type LayoutChangeEvent, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import {
@@ -22,9 +33,12 @@ import { ScrollInteractionBoundary } from '../scroll-interaction';
 import { ScrollToBottomButton } from '../scroll-to-bottom-button';
 import {
   getMessageListScrollProgress,
+  getScrollButtonDistance,
   isMessageListLiveTailInView,
   isScrollToBottomButtonHidden,
   MESSAGE_LIST_TOP_PADDING,
+  MESSAGE_ROW_HORIZONTAL_PADDING,
+  MESSAGE_ROW_VERTICAL_PADDING,
 } from './list-metrics';
 import { Row } from './row';
 import type { TranscriptItem, TranscriptListProps, TranscriptVisibleRow } from './types';
@@ -33,6 +47,30 @@ import { useTranscriptScroll } from './use-transcript-scroll';
 const SELECTION_ROW_INSETS = { horizontal: 8, user: 0, assistant: 0 } as const;
 const SCROLL_BUTTON_GAP_ABOVE_ACCESSORY = 12;
 const FULL_WIDTH = { width: '100%' } as const;
+
+function TranscriptFooter({
+  children,
+  listRef,
+  tailKey,
+}: {
+  children: ReactElement;
+  listRef: RefObject<LegendListRef | null>;
+  tailKey: string;
+}) {
+  const [placed, setPlaced] = useState({ tailKey, children });
+  const waiting = placed.tailKey !== tailKey;
+  if (!waiting && placed.children !== children) setPlaced({ tailKey, children });
+
+  // Appends update the list's measured extent in its layout phase. Removing
+  // the previous note earlier lets Android clamp the scroll to a shorter page.
+  useLayoutEffect(() => {
+    if (!waiting) return;
+    return listRef.current?.getState().listen('lastItemKeys', ([key]) => {
+      if (key === tailKey) setPlaced({ tailKey, children });
+    });
+  }, [children, listRef, tailKey, waiting]);
+  return placed.children;
+}
 
 const MessageListScrollToBottom = memo(function MessageListScrollToBottom({
   bottomAccessoryHeight,
@@ -64,14 +102,7 @@ const MessageListScrollToBottom = memo(function MessageListScrollToBottom({
   viewportHeight: SharedValue<number>;
 }) {
   const [bottomState, setBottomState] = useState({ dataKey, isAtBottom: true });
-  const bottomDataKey = useSharedValue(dataKey);
-  const syncScrollButtonVisibility = useCallback((key: string | undefined, isAtBottom: boolean) => {
-    setBottomState((current) =>
-      current.dataKey === key && current.isAtBottom === isAtBottom
-        ? current
-        : { dataKey: key, isAtBottom },
-    );
-  }, []);
+  const lastReported = useSharedValue(bottomState);
 
   useAnimatedReaction(
     () => {
@@ -81,19 +112,18 @@ const MessageListScrollToBottom = memo(function MessageListScrollToBottom({
       // Match the keyboard adapter's capped inset, including short conversations
       // that become scrollable only once the keyboard covers part of the list.
       const inset = Math.min(viewport, (bottomAccessoryHeight?.get() ?? 0) + keyboardLift.get());
-      return (
-        content.dataKey !== dataKey ||
-        viewport <= 0 ||
-        isScrollToBottomButtonHidden(scrollOffset.get(), content.height + inset, viewport)
-      );
+      if (content.dataKey !== dataKey || viewport <= 0) return 0;
+      return getScrollButtonDistance(scrollOffset.get(), content.height + inset, viewport);
     },
-    (current, previous) => {
-      if (current === null) return;
-      const didChangeWindow = bottomDataKey.get() !== dataKey;
-      if (didChangeWindow) bottomDataKey.set(dataKey);
-      if (didChangeWindow || current !== previous) {
-        scheduleOnRN(syncScrollButtonVisibility, dataKey, current);
-      }
+    (distance) => {
+      if (distance === null) return;
+      const previous = lastReported.get();
+      const sameWindow = previous.dataKey === dataKey;
+      const isAtBottom = isScrollToBottomButtonHidden(distance, !sameWindow || previous.isAtBottom);
+      if (sameWindow && isAtBottom === previous.isAtBottom) return;
+      const next = { dataKey, isAtBottom };
+      lastReported.set(next);
+      scheduleOnRN(setBottomState, next);
     },
   );
 
@@ -126,6 +156,7 @@ export function TranscriptList<T extends TranscriptItem>({
   contentProvider: ContentProvider = Fragment,
   scrollToBottomLabel,
   selection,
+  assistantFooter,
   bottomAccessoryHeight,
   visualBottomAccessoryHeight,
   contentBottomInset,
@@ -348,6 +379,16 @@ export function TranscriptList<T extends TranscriptItem>({
   const liveTailVisibilityOverride = isFollowing ? true : undefined;
 
   const listHeader = useMemo(() => <View style={{ height: contentTopInset }} />, [contentTopInset]);
+  const tail = messages.at(-1);
+  // Keep the answer's existing bottom padding below the footer without adding
+  // that padding to the list's measured content length a second time.
+  const assistantFooterStyle = useMemo(
+    () => ({
+      paddingHorizontal: rowInsets?.horizontal ?? MESSAGE_ROW_HORIZONTAL_PADDING,
+      top: -(rowInsets?.assistant ?? MESSAGE_ROW_VERTICAL_PADDING.assistant),
+    }),
+    [rowInsets],
+  );
   const contentContainerStyle = useMemo(
     () => ({
       paddingBottom: contentBottomInset,
@@ -421,6 +462,14 @@ export function TranscriptList<T extends TranscriptItem>({
                   keyboardOffset={keyboardOffset}
                   keyboardShouldPersistTaps={keyboardShouldPersistTaps}
                   ListHeaderComponent={listHeader}
+                  ListFooterComponent={
+                    !selection && tail && assistantFooter ? (
+                      <TranscriptFooter listRef={listRef} tailKey={keyExtractor(tail)}>
+                        {assistantFooter}
+                      </TranscriptFooter>
+                    ) : undefined
+                  }
+                  ListFooterComponentStyle={assistantFooterStyle}
                   {...(!dataKey ? { initialScrollAtEnd: true } : {})}
                   maintainVisibleContentPosition={maintainVisibleContentPosition}
                   onContentSizeChange={handleListContentSizeChange}

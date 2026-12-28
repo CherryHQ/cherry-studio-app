@@ -1,12 +1,20 @@
-import { usePreventRemove, useRouter } from 'expo-router';
+import { useCurrentRouteInfo, usePreventRemove, useRouter } from 'expo-router';
 import { useState } from 'react';
 
-import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
+import { resolveNavDestination } from '@/frontend/appShell/navigationShell/state';
 
 import {
   type DeviceConnectionsBaseRoute,
   pairingCancelDestination,
 } from './pairingCancelDestination';
+
+/** A retained device stack still owns its return path while another tab is active. */
+export function useDeviceConnectionsBaseRoute(): DeviceConnectionsBaseRoute {
+  const pathname = useCurrentRouteInfo()?.pathname;
+  return pathname && resolveNavDestination(pathname) === 'devices'
+    ? '/devices'
+    : '/settings/device-connections';
+}
 
 /** Scan and pairing occupy one transient slot above the page that opened them. */
 export function usePairingNavigation({
@@ -17,9 +25,7 @@ export function usePairingNavigation({
   isMissingConnection?: boolean;
 }) {
   const router = useRouter();
-  const shell = useOptionalNavigationShell();
-  const baseRoute: DeviceConnectionsBaseRoute =
-    shell?.activeDestination === 'devices' ? '/devices' : '/settings/device-connections';
+  const baseRoute = useDeviceConnectionsBaseRoute();
   const [leaving, setLeaving] = useState(false);
   const cancel: () => void = () => {
     if (isMissingConnection) {

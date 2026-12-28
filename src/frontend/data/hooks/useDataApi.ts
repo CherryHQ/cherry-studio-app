@@ -136,6 +136,7 @@ export function useQuery<TPath extends PathsForMethod<'GET'>>(
     isError: result.isError,
     isLoading: result.isLoading,
     isPending: result.isPending,
+    isPlaceholderData: result.isPlaceholderData,
     isSuccess: result.isSuccess,
     isRefreshing: result.isFetching && !result.isLoading,
     refetch: result.refetch,
