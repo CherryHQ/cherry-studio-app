@@ -37,6 +37,88 @@ describe('file library folders, versions, and workspaces', () => {
     expect(database.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   }
 
+  const write = (path: string, n: number) => ({
+    path,
+    entry: {
+      id: id(n),
+      filename: path.split('/').at(-1)!,
+      size: 12,
+      mediaType: 'application/octet-stream',
+      provenance: 'generated' as const,
+    },
+  });
+
+  it('mounts only the selected active tree and publishes nested paths and versions together', async () => {
+    const root = await library.createFolder(null, 'Project');
+    const src = await library.createFolder(root.id, 'src');
+    const empty = await library.createFolder(src.id, 'empty');
+    const hidden = await library.createFolder(root.id, 'trash');
+    await create(1, { folderId: src.id });
+    await create(2, { folderId: src.id, baseFileEntryId: id(1) });
+    await create(3, { folderId: hidden.id });
+    await library.trashFolder(hidden.id);
+    await create(4);
+    const tree = await library.workspaceTree(root.id);
+    expect(tree.folders).toEqual(
+      new Map([
+        ['', root.id],
+        ['src', src.id],
+        ['src/empty', empty.id],
+      ]),
+    );
+    expect([...tree.files.keys()]).toEqual(['src/Notes.md']);
+    expect(tree.files.get('src/Notes.md')).toMatchObject({
+      id: id(2),
+      size: 5,
+      mediaType: 'text/markdown',
+      updatedAt: expect.any(Number),
+    });
+    const changed = jest.fn();
+    const stop = subscribeDataApiChanges(changed);
+    try {
+      await library.publishWorkspace(
+        tree,
+        ['out/assets', 'out'],
+        [write('out/assets/Icon.PNG', 5), write('src/Notes.md', 6)],
+      );
+      expect(changed).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
+    const next = await library.workspaceTree(root.id);
+    expect(next.files.get('out/assets/Icon.PNG')?.id).toBe(id(5));
+    expect(next.files.get('src/Notes.md')?.id).toBe(id(6));
+    expect((await library.list({ folderId: src.id })).items[0]?.versionCount).toBe(3);
+    validate();
+  });
+
+  it('rolls back all writes and directories if an editor wins the version race', async () => {
+    const root = await library.createFolder(null, 'Project');
+    await create(1, { folderId: root.id });
+    const tree = await library.workspaceTree(root.id);
+    await create(2, { folderId: root.id, baseFileEntryId: id(1) });
+    await expect(
+      library.publishWorkspace(tree, ['out'], [write('out/x', 3), write('Notes.md', 4)]),
+    ).rejects.toMatchObject({ status: 409 });
+    const next = await library.workspaceTree(root.id);
+    expect(next.folders.has('out')).toBe(false);
+    expect(next.files.get('Notes.md')?.id).toBe(id(2));
+    expect(await entries.findById(id(3))).toBeNull();
+    validate();
+  });
+
+  it('rejects noncanonical paths and a folder replaced at the same path', async () => {
+    const root = await library.createFolder(null, 'Project');
+    const original = await library.createFolder(root.id, 'src');
+    const tree = await library.workspaceTree(root.id);
+    await library.trashFolder(original.id);
+    await library.createFolder(root.id, 'src');
+    for (const path of ['../x', 'src/../x', '/x', 'src/x', './x', 'src//x'])
+      await expect(library.publishWorkspace(tree, [], [write(path, 3)])).rejects.toThrow();
+    expect((await library.workspaceTree(root.id)).files.size).toBe(0);
+    validate();
+  });
+
   it.each([1, 50])('publishes one committed batch for %i versions in a folder', async (count) => {
     const folder = await library.createFolder(null, 'Folder');
     for (let index = 1; index <= count; index += 1)

@@ -21,6 +21,7 @@ import {
 import { resolveAudioImportMediaType } from '@/shared/utils/audioFileTypes';
 import { resolveDocumentImportMediaType } from '@/shared/utils/documentFileTypes';
 import { isImageFileExtension } from '@/shared/utils/imageFileTypes';
+import { generatedTextMediaType } from '@/shared/utils/textFileTypes';
 
 import type { RuntimeTool, RuntimeToolResult } from '../../../runtime';
 import { toolValidationError, toRuntimeInputSchema } from '../../runtimeToolSchema';
@@ -65,21 +66,6 @@ const PROJECT_FILENAMES = new Set([
  * Anything absent falls back to `text/plain`, which is also why source-code
  * extensions are left out: `ts` maps to `video/mp2t` in the IANA registry.
  */
-const MEDIA_TYPES_BY_EXTENSION: Record<string, string> = {
-  css: 'text/css',
-  csv: 'text/csv',
-  htm: 'text/html',
-  html: 'text/html',
-  json: 'application/json',
-  markdown: 'text/markdown',
-  md: 'text/markdown',
-  svg: 'image/svg+xml',
-  tsv: 'text/tab-separated-values',
-  xml: 'application/xml',
-  yaml: 'application/yaml',
-  yml: 'application/yaml',
-};
-
 const createSchema = z.strictObject({
   filename: z.string().trim().min(1).max(4096).describe('Plain filename at the file library root.'),
   content: z.string().describe('Full UTF-8 text, up to 1 MiB.'),
@@ -287,7 +273,7 @@ export function createWriteFileTool(
           'Use line_ending only when creating a CSV or TSV in one call.',
         );
 
-      const mediaType = mediaTypeForFilename(filename);
+      const mediaType = generatedTextMediaType(filename) ?? 'text/plain';
       const targetFile = {
         path,
         name: filename,
@@ -468,14 +454,4 @@ export function resolveWriteFilePath(path: string, input: Record<string, unknown
       : `${name}.txt`;
   if (!SafeNameSchema.safeParse(filename).success) return undefined;
   return { filename, path: path.slice(0, start) + filename };
-}
-
-function mediaTypeForFilename(filename: string): string {
-  const extension = filenameExtension(filename);
-  return (
-    (extension &&
-      Object.hasOwn(MEDIA_TYPES_BY_EXTENSION, extension) &&
-      MEDIA_TYPES_BY_EXTENSION[extension]) ||
-    'text/plain'
-  );
 }
