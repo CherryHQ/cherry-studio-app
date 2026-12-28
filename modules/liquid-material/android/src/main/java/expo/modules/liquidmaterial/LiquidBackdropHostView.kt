@@ -384,10 +384,12 @@ class LiquidBackdropHostView(
   internal var backdropGeneration: Long = 0L
     private set
 
+  /**
+   * Preserves [View.getGlobalVisibleRect] (which already applies ancestor scale/translation
+   * transforms and clip bounds in window-root coordinates) and offsets by `rootView`'s screen
+   * origin rather than overwriting with unscaled layout dimensions.
+   */
   private fun computeTargetScreenRect(target: View, out: Rect): Boolean {
-    // getGlobalVisibleRect already applies ancestor scale/translation transforms and clip bounds
-    // in window-root coordinates; offset by rootView's screen origin instead of overwriting with
-    // unscaled target.width/height (which drops zoom transforms on scaled canvases).
     if (!target.getGlobalVisibleRect(out) || out.isEmpty) return false
     val root = target.rootView
     if (root != null) {
