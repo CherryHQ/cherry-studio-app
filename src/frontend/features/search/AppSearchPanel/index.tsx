@@ -136,10 +136,6 @@ export function AppSearchPanel<TItem>({
       >
         {phase === 'idle' ? (
           <ContentStack size="fill" />
-        ) : phase === 'loading' && listItems.length === 0 ? (
-          <StateRegion placement="fill" spacing="row">
-            <ContentState.Loading title={t('appSearch.loading')} />
-          </StateRegion>
         ) : phase === 'error' && listItems.length === 0 ? (
           <StateRegion placement="fill" spacing="row">
             <ContentState.Error
@@ -154,7 +150,7 @@ export function AppSearchPanel<TItem>({
             extraData={listExtraData}
             getItemType={getListItemType}
             keyExtractor={listKeyExtractor}
-            refreshing={isRefreshing}
+            refreshing={phase === 'loading'}
             loadingMore={loadingGroupKey === null && !pageFailed}
             loadingLabel={t('appSearch.loading')}
             empty={

@@ -1,12 +1,13 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { LegendList, type LegendListProps, type LegendListRef } from '@legendapp/list/react-native';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { type AccessibilityState, Pressable, StyleSheet, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContentStack } from '../../layout/content-stack';
 import { layoutSpacing } from '../../layout/spacing';
+import { StateRegion } from '../../layout/state-region';
 import { cn } from '../../utils/cn';
 import { pressSurface } from '../../utils/press-surface';
 import { useResetScrollOnChange } from '../../utils/use-reset-scroll-on-change';
@@ -101,51 +102,31 @@ type ResultsProps<T> = Pick<
   empty?: { description: string; icon?: ReactNode };
 };
 
-function Results<T>({
-  identity,
-  refreshing,
-  loadingLabel,
-  empty,
-  loadingMore,
-  ...props
-}: ResultsProps<T>) {
-  const listRef = useResetScrollOnChange<LegendListRef>(identity);
+function Results<T>(props: ResultsProps<T>) {
+  const { data, loadingLabel, refreshing } = props;
+  const [layout, setLayout] = useState<'initial' | 'empty' | 'ready'>('initial');
+  const hasRows = data.length > 0;
+  const awaitingData = refreshing && !hasRows;
+  // Returning from empty starts a new placement cycle even if the list stays mounted.
+  if (!refreshing && !hasRows && layout !== 'empty') setLayout('empty');
+  const showLoading = awaitingData || (hasRows && layout !== 'ready');
+  const busy = refreshing || showLoading;
   return (
-    <ContentStack
-      accessibilityState={{ busy: refreshing }}
-      size="fill"
-      pointerEvents={refreshing ? 'none' : 'auto'}
-    >
-      <LegendList
-        accessibilityElementsHidden={refreshing}
-        contentContainerStyle={styles.listContent}
-        {...props}
-        estimatedItemSize={72}
-        importantForAccessibility={refreshing ? 'no-hide-descendants' : 'auto'}
-        ref={listRef}
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="handled"
-        ListEmptyComponent={
-          empty ? (
-            <View className={cn('px-6', empty.icon ? 'py-6' : 'py-12')}>
-              <ContentState.Empty description={empty.description} icon={empty.icon} />
-            </View>
-          ) : null
-        }
-        ListFooterComponent={
-          loadingMore ? (
-            <View className="items-center py-4">
-              <Spinner accessibilityLabel={loadingLabel} />
-            </View>
-          ) : null
-        }
-        maintainVisibleContentPosition
-        onEndReachedThreshold={0.7}
-        recycleItems
-        showsVerticalScrollIndicator={false}
-        style={[styles.fill, refreshing && styles.dimmedList]}
-      />
-      {refreshing ? (
+    <ContentStack accessibilityState={{ busy }} size="fill" pointerEvents={busy ? 'none' : 'auto'}>
+      {layout !== 'initial' || !awaitingData ? (
+        <ResultList
+          {...props}
+          busy={busy}
+          onReady={() => {
+            if (hasRows) setLayout('ready');
+          }}
+        />
+      ) : null}
+      {showLoading ? (
+        <StateRegion placement="cover" spacing="row">
+          <ContentState.Loading title={loadingLabel} />
+        </StateRegion>
+      ) : refreshing ? (
         <Spinner
           accessible
           accessibilityLabel={loadingLabel}
@@ -157,6 +138,51 @@ function Results<T>({
         />
       ) : null}
     </ContentStack>
+  );
+}
+
+function ResultList<T>({
+  busy,
+  onReady,
+  identity,
+  refreshing,
+  loadingLabel,
+  empty,
+  loadingMore,
+  ...props
+}: ResultsProps<T> & { busy: boolean; onReady: () => void }) {
+  const listRef = useResetScrollOnChange<LegendListRef>(identity);
+  return (
+    <LegendList
+      accessibilityElementsHidden={busy}
+      contentContainerStyle={styles.listContent}
+      {...props}
+      estimatedItemSize={72}
+      importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}
+      ref={listRef}
+      keyboardDismissMode="on-drag"
+      keyboardShouldPersistTaps="handled"
+      ListEmptyComponent={
+        empty ? (
+          <View className={cn('px-6', empty.icon ? 'py-6' : 'py-12')}>
+            <ContentState.Empty description={empty.description} icon={empty.icon} />
+          </View>
+        ) : null
+      }
+      ListFooterComponent={
+        loadingMore ? (
+          <View className="items-center py-4">
+            <Spinner accessibilityLabel={loadingLabel} />
+          </View>
+        ) : null
+      }
+      maintainVisibleContentPosition
+      onEndReachedThreshold={0.7}
+      onReady={onReady}
+      recycleItems
+      showsVerticalScrollIndicator={false}
+      style={[styles.fill, refreshing && styles.dimmedList]}
+    />
   );
 }
 

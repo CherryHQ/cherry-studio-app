@@ -263,6 +263,26 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ['scripts/__tests__/workletPublication.test.ts'],
   },
   {
+    description: 'Search loading, measurement and refresh continuity',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/search-panel/index.tsx',
+        'src/frontend/features/search/AppSearchPanel/index.tsx',
+        'src/frontend/features/search/SidebarSearchPanel/index.tsx',
+        'src/frontend/features/search/index.tsx',
+        'src/frontend/appShell/search/useAppSearchResults.ts',
+        'src/frontend/appShell/sidebar/hooks/useSessionSearch.tsx',
+        'packages/ui/src/utils/use-reset-scroll-on-change.ts',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/search-panel/__tests__/search-panel.test.tsx',
+      'src/frontend/features/search/__tests__/AppSearchPanel.test.tsx',
+      'src/frontend/features/search/__tests__/SidebarSearchPanel.test.tsx',
+      'src/frontend/appShell/search/__tests__/useAppSearchResults.test.ts',
+      'src/frontend/appShell/sidebar/hooks/__tests__/useSessionSearch.test.tsx',
+    ],
+  },
+  {
     description: 'Check selection and CI wiring',
     matches: (file) =>
       file === 'scripts/changedChecks.ts' || file === '.github/workflows/pr-ci.yml',
