@@ -23,7 +23,9 @@ function inlineDocument(): Plugin {
           if (output.type !== 'chunk') continue;
           const tag = new RegExp(`<script type="module"[^>]*src="[^"]*${fileName}"[^>]*></script>`);
           if (!tag.test(html)) throw new Error(`Script ${fileName} is not referenced by the page`);
-          const script = `<script type="module">${escapeInline(output.code)}</script>`;
+          // Android truncates source.html at a raw NUL. Use a fixed-width JS escape before inlining.
+          const code = output.code.replaceAll('\0', '\\x00');
+          const script = `<script type="module">${escapeInline(code)}</script>`;
           html = html.replace(tag, () => script);
           delete bundle[fileName];
         }
