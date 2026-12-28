@@ -81,6 +81,13 @@ the failed press once. Other exceptions propagate. Retire the native guard once 
 platforms or React Native handle this lookup safely. In a new Android client, check a press during
 inertia, the next drag, short conversations, and keyboard insets.
 
+The same package also adapts Android chat scrolling in JavaScript. When a short conversation
+absorbs part of the keyboard, the viewport moves less than the full keyboard height. In a
+non-inverted list using `persistent`, dismissing the keyboard must only clamp the current
+position to the shrinking range. A new message must not lift it again, and a deferred composer
+shrink must not undo a later keyboard frame. Remove these two guards when the installed controller
+passes the interleaved dismissal cases in `chatKeyboardAndroid.test.ts` without them.
+
 ### WebRTC Android Package Patch
 
 `patches/react-native-webrtc@155.0.2.patch` registers `WebRTCModule` through React Native's

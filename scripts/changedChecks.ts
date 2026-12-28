@@ -239,6 +239,13 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   ),
   patchRule(
+    ['react-native-keyboard-controller'],
+    [
+      'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
+      'src/frontend/components/Message/list/__tests__/chatKeyboardAndroid.test.ts',
+    ],
+  ),
+  patchRule(
     ['@openrouter/ai-sdk-provider'],
     [
       'scripts/__tests__/openRouterImagePatch.test.ts',
@@ -834,13 +841,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     ['src/backend/ai/__tests__/behavior/AiService.generateImage.test.ts'],
   ),
   patchRule(['expo-router'], ['src/frontend/appShell/header/__tests__/toolbarSpacerPatch.test.ts']),
-  patchRule(
-    ['react-native-keyboard-controller'],
-    [
-      'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
-      'src/frontend/components/Message/list/__tests__/chatKeyboardAndroid.test.ts',
-    ],
-  ),
   patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
   patchRule(['react-native-reanimated'], ['scripts/__tests__/reanimatedFrameCallback.test.ts']),
   patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
