@@ -1,5 +1,6 @@
 import { Platform, TextInput, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { duration, easing } from '../../../motion';
@@ -9,6 +10,7 @@ import {
   ComposerEditorSecondary,
 } from '../components/composer-editor';
 import type { useComposerExpansion } from '../components/composer-expansion';
+import { ComposerFocusContext } from '../hooks/use-composer-context';
 
 const mockReactions: (() => void)[] = [];
 const mockTransitions: {
@@ -27,7 +29,9 @@ let mockExpansion: ReturnType<typeof useComposerExpansion> = null;
 jest.mock('@cherrystudio/app-icons/icons/maximize-2', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/minimize-2', () => () => null);
 jest.mock('react-native-worklets', () => ({
-  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
+  scheduleOnRN: jest.fn((callback: (...args: unknown[]) => void, ...args: unknown[]) =>
+    callback(...args),
+  ),
 }));
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual<typeof import('react')>('react');
@@ -44,6 +48,8 @@ jest.mock('react-native-reanimated', () => {
       return outStart + (outEnd - outStart) * ratio;
     },
     useDerivedValue: (read: () => unknown) => ({ get: read }),
+    useAnimatedRef: () => null,
+    measure: () => null,
     useAnimatedReaction: <T,>(prepare: () => T, react: (value: T, previous: T | null) => void) => {
       const index = React.useRef<number | undefined>(undefined);
       const previous = React.useRef<T | null>(null);
@@ -86,18 +92,26 @@ describe('Composer.Editor', () => {
   let renderer: ReactTestRenderer;
   let visible: boolean;
   const keyboard = { get: () => visible } as SharedValue<boolean>;
+  const focus = {
+    clearFieldFocusRect: jest.fn(),
+    focusInput: jest.fn(),
+    registerInput: jest.fn(),
+    setFieldFocusRect: jest.fn(),
+  };
   const renderEditor = (active: boolean, restingTrailingActionCount = 1) => (
-    <ComposerEditor
-      active={active}
-      activeSignal={keyboard}
-      expandLabel="Expand"
-      field={<TextInput />}
-      restingTrailingActionCount={restingTrailingActionCount}
-    >
-      <ComposerEditorSecondary>
-        <View testID="secondary-tools" />
-      </ComposerEditorSecondary>
-    </ComposerEditor>
+    <ComposerFocusContext value={focus}>
+      <ComposerEditor
+        active={active}
+        activeSignal={keyboard}
+        expandLabel="Expand"
+        field={<TextInput />}
+        restingTrailingActionCount={restingTrailingActionCount}
+      >
+        <ComposerEditorSecondary>
+          <View testID="secondary-tools" />
+        </ComposerEditorSecondary>
+      </ComposerEditor>
+    </ComposerFocusContext>
   );
   const fieldFrame = () => {
     const view = renderer.root
@@ -110,6 +124,18 @@ describe('Composer.Editor', () => {
       );
     if (!view) return undefined;
     return { ...view.props.style[0], ...view.props.style[1].read() };
+  };
+  const measureField = (height: number) => {
+    const field = renderer.root
+      .findAllByType(View)
+      .find((view) => view.props.onLayout && view.props.style?.[0]?.minHeight !== undefined);
+    act(() => field!.props.onLayout({ nativeEvent: { layout: { height } } }));
+  };
+  const measureEditor = (height: number) => {
+    const editor = renderer.root
+      .findAllByType(View)
+      .find((view) => view.props.onLayout && view.props.collapsable === false);
+    act(() => editor!.props.onLayout({ nativeEvent: { layout: { height, y: 9 } } }));
   };
   const editorHeight = () =>
     renderer.root
@@ -238,13 +264,9 @@ describe('Composer.Editor', () => {
   });
 
   it('fits the measured draft after keyboard dismissal and shrinks again when it fits on one line', () => {
-    const measure = (height: number) => {
-      const field = renderer.root.findAllByType(View).find((view) => view.props.onLayout);
-      act(() => field!.props.onLayout({ nativeEvent: { layout: { height } } }));
-    };
     visible = true;
     runReactions();
-    measure(80);
+    measureField(80);
     expect(fieldFrame()).toMatchObject({ height: 80, left: 0, right: 0 });
     expect(fieldFrame()?.bottom).toBeUndefined();
     expect(editorHeight()).toBe(122);
@@ -255,13 +277,13 @@ describe('Composer.Editor', () => {
     expect(fieldFrame()).toMatchObject({ height: 80, left: 40, right: 40 });
     expect(editorHeight()).toBe(80);
     // The narrower resting field may wrap onto more lines.
-    measure(104);
+    measureField(104);
     expect(fieldFrame()).toMatchObject({ height: 104, left: 40, right: 40 });
     expect(editorHeight()).toBe(104);
-    measure(200);
+    measureField(200);
     expect(fieldFrame()).toMatchObject({ height: 132, left: 40, right: 40 });
     expect(editorHeight()).toBe(132);
-    measure(20);
+    measureField(20);
     expect(fieldFrame()).toMatchObject({ height: 32, left: 40, right: 40 });
     expect(editorHeight()).toBe(32);
   });
@@ -299,20 +321,16 @@ describe('Composer.Editor', () => {
   });
 
   it('preserves pixel-grid-aligned fractional layout heights and ignores non-finite values', () => {
-    const measure = (height: number) => {
-      const field = renderer.root.findAllByType(View).find((view) => view.props.onLayout);
-      act(() => field!.props.onLayout({ nativeEvent: { layout: { height } } }));
-    };
     const fractionalHeight = 48.29090881347656; // 166 px at dpr 3.4375
-    measure(fractionalHeight);
+    measureField(fractionalHeight);
     expect(editorHeight()).toBe(fractionalHeight);
-    measure(Number.NaN);
+    measureField(Number.NaN);
     expect(editorHeight()).toBe(fractionalHeight);
-    measure(Number.POSITIVE_INFINITY);
+    measureField(Number.POSITIVE_INFINITY);
     expect(editorHeight()).toBe(fractionalHeight);
-    measure(20);
+    measureField(20);
     expect(editorHeight()).toBe(32);
-    measure(200);
+    measureField(200);
     expect(editorHeight()).toBe(132);
   });
 
@@ -342,6 +360,7 @@ describe('Composer.Editor', () => {
         accessoriesCompactHeight,
         accessoriesLiveHeight,
         accessoryLift,
+        compactRef: Object.assign(jest.fn(), { current: null, observe: jest.fn() }),
         compactDockHeight: cell(150),
         contentInset: cell(150),
         dockLift: cell(0),
@@ -407,6 +426,117 @@ describe('Composer.Editor', () => {
       platform.restore();
     }
   });
+
+  it.each([
+    { resting: [], delayed: [], expected: 0 },
+    { resting: [67], delayed: [], expected: 42 },
+    { resting: [67, 109], delayed: [], expected: 42 },
+    { resting: [], delayed: [67], expected: 42 },
+    { resting: [], delayed: [109], expected: 0 },
+    { resting: [], delayed: [67, 109], expected: 0 },
+  ])(
+    'reserves only a missing Android toolbar after resting $resting and delayed editor heights $delayed',
+    ({ resting, delayed, expected }) => {
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      try {
+        mockExpansion = createExpansion();
+        const { compactDockHeight, pendingEditorGrowth } = mockExpansion.meta;
+        visible = true;
+        act(() => renderer.update(renderEditor(true)));
+        compactDockHeight.set(223);
+        measureEditor(109);
+        measureField(67);
+        runReactions();
+        visible = false;
+        runReactions();
+        act(() => renderer.update(renderEditor(false)));
+        act(() => mockTransitions.at(-1)?.complete?.(true));
+        expect(fieldFrame()).toMatchObject({ left: 40 });
+
+        for (const height of resting) {
+          compactDockHeight.set(height + 114);
+          measureEditor(height);
+          measureField(height);
+          runReactions();
+        }
+        mockTiming.mockReturnValue(0.5);
+        visible = true;
+        runReactions();
+        if (delayed.length) compactDockHeight.set(181);
+        for (const height of delayed) {
+          measureEditor(height);
+          runReactions();
+        }
+        expect(pendingEditorGrowth.get()).toBe(expected);
+      } finally {
+        platform.restore();
+      }
+    },
+  );
+
+  it('accepts a status row replaced by the toolbar while Android is reopening', () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'android');
+    try {
+      mockExpansion = createExpansion();
+      const { compactDockHeight, pendingEditorGrowth } = mockExpansion.meta;
+      act(() => renderer.update(renderEditor(false)));
+      compactDockHeight.set(181);
+      measureEditor(67);
+      measureField(67);
+      runReactions();
+      mockTiming.mockReturnValue(0.5);
+      jest.mocked(scheduleOnRN).mockImplementationOnce(() => {});
+      visible = true;
+      runReactions();
+      expect(pendingEditorGrowth.get()).toBe(42);
+      expect(fieldFrame()).toMatchObject({ left: 40 });
+
+      // The toolbar replaces a 42-point status row. Only the editor changes height.
+      act(() => renderer.update(renderEditor(true)));
+      measureEditor(109);
+      runReactions();
+      expect(pendingEditorGrowth.get()).toBe(0);
+    } finally {
+      platform.restore();
+    }
+  });
+
+  it.each([
+    { before: 131, after: 89, editor: undefined, expected: 0 },
+    { before: 131, after: 89.15, editor: undefined, expected: 0 },
+    { before: 131, after: 110, editor: 152, expected: 0 },
+    { before: 131, after: 90, editor: undefined, expected: 42 },
+    { before: 32.38, after: 32, editor: undefined, expected: 42 },
+  ])(
+    'reconciles draft $before to $after and measured editor $editor on Android',
+    ({ before, after, editor, expected }) => {
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      try {
+        mockExpansion = createExpansion();
+        const { compactDockHeight, pendingEditorGrowth } = mockExpansion.meta;
+        act(() => renderer.update(renderEditor(false)));
+        compactDockHeight.set(245);
+        measureEditor(before);
+        measureField(before);
+        runReactions();
+        mockTiming.mockReturnValue(0.5);
+        visible = true;
+        runReactions();
+        expect(pendingEditorGrowth.get()).toBe(42);
+
+        measureField(after);
+        if (editor !== undefined) measureEditor(editor);
+        runReactions();
+        expect(pendingEditorGrowth.get()).toBe(expected);
+        compactDockHeight.set(266);
+        measureEditor(after + 42);
+        runReactions();
+        expect(pendingEditorGrowth.get()).toBe(0);
+      } finally {
+        platform.restore();
+      }
+    },
+  );
 
   it('holds static expanded layout, gates accessoryLift on presentation, and applies GPU offsets throughout', () => {
     mockExpansion = createExpansion();

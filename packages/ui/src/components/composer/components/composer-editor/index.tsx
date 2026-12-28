@@ -12,13 +12,15 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type LayoutChangeEvent, Platform, Pressable, View } from 'react-native';
+import { type LayoutChangeEvent, Platform, Pressable, View, type ViewInstance } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
+  measure,
   ReduceMotion,
   type SharedValue,
   useAnimatedReaction,
+  useAnimatedRef,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -146,6 +148,13 @@ export function ComposerEditor({
   const editorTopRef = useRef(surfacePaddingTop);
   const editorHeightRef = useRef(restingInputHeight);
   const naturalFieldHeight = useSharedValue(restingInputHeight);
+  const editorMorphing = expansion?.meta.editorMorphing;
+  const compactDockHeight =
+    isAndroid && activeSignal ? expansion?.meta.compactDockHeight : undefined;
+  const compactRef = expansion?.meta.compactRef;
+  const contentInset = expansion?.meta.contentInset;
+  const editorRef = useAnimatedRef<ViewInstance>();
+  const measuredEditorHeight = useSharedValue(restingInputHeight);
   const activation = activeSignal ?? active;
   const editingTarget = useDerivedValue(
     () =>
@@ -181,12 +190,54 @@ export function ComposerEditor({
     }
   }, [activeProgress, activeSignal, isInputActive, setMorphHeld]);
 
+  // The outer dock can stay the same height when the toolbar replaces a status
+  // row. The compact editor reports only its field and the toolbar.
+  useAnimatedReaction(
+    () => (compactDockHeight ? measuredEditorHeight.get() - naturalFieldHeight.get() : null),
+    (extra, previous) => {
+      if (extra === null) return;
+      if (Math.abs(extra - editingExtraHeight) < 1) {
+        pendingEditorGrowth?.set(0);
+      } else if (
+        extra !== previous &&
+        Math.abs(extra) < 1 &&
+        compactDockHeight?.get() &&
+        editorMorphing?.get() &&
+        editingTarget.get() &&
+        !isPresentedSignal?.get()
+      ) {
+        pendingEditorGrowth?.set(editingExtraHeight);
+      }
+    },
+  );
+
   useAnimatedReaction(
     () => editingTarget.get(),
     (target) => {
       if (target === lastEditingTarget.get()) return;
       lastEditingTarget.set(target);
+      const reversing = target && editorMorphing?.get() && !isPresentedSignal?.get();
+      // Freeze before clearing a late reservation, even if the new animation finishes immediately.
+      editorMorphing?.set(true);
       if (target) {
+        if (
+          !reversing &&
+          snapsOnKeyboardOpen &&
+          compactDockHeight?.get() &&
+          !isPresentedSignal?.get()
+        ) {
+          // Read both views before asking React to replace the compact layout.
+          const editor = measure(editorRef);
+          const measured = editor && editor.height > 0;
+          const height = measured ? editor.height : measuredEditorHeight.get();
+          const missing = Math.abs(height - naturalFieldHeight.get()) < 1;
+          const dock = missing && measured && compactRef ? measure(compactRef) : null;
+          if (measured) measuredEditorHeight.set(height);
+          pendingEditorGrowth?.set(missing ? editingExtraHeight : 0);
+          if (dock && dock.height > 0) {
+            contentInset?.set(Math.ceil(dock.height) + editingExtraHeight);
+          }
+        }
         scheduleOnRN(beginMorphOpen);
       } else {
         pendingEditorGrowth?.set(0);
@@ -194,32 +245,26 @@ export function ComposerEditor({
       }
       activeProgress.set(
         withTiming(target ? 1 : 0, activeTransitionMotion, (finished) => {
-          if (finished && !lastEditingTarget.get()) {
+          if (!finished || target !== lastEditingTarget.get()) return;
+          if (!target) {
             scheduleOnRN(finishMorphClose);
+          } else if (
+            reversing &&
+            compactDockHeight?.get() &&
+            Math.abs(measuredEditorHeight.get() - naturalFieldHeight.get()) < 1
+          ) {
+            // A reversal keeps the same frozen inset. If layout is still pending,
+            // restore the wait before the dock unfreezes, without adding it twice.
+            pendingEditorGrowth?.set(editingExtraHeight);
           }
+          editorMorphing?.set(false);
         }),
       );
     },
   );
 
-  const editorMorphing = expansion?.meta.editorMorphing;
   const expansionMorphShift = expansion?.meta.editorMorphShift;
   const rootMorphShift = composerMorph?.morphShift;
-
-  useAnimatedReaction(
-    () => activeProgress.get() !== (editingTarget.get() ? 1 : 0),
-    (morphing, previous) => {
-      // Publish the snapped Android toolbar before the dock freezes its list inset.
-      if (morphing && !previous) {
-        pendingEditorGrowth?.set(
-          editingTarget.get() && snapsOnKeyboardOpen && !isPresentedSignal?.get()
-            ? editingExtraHeight
-            : 0,
-        );
-      }
-      editorMorphing?.set(morphing);
-    },
-  );
 
   useAnimatedReaction(
     () => {
@@ -309,11 +354,12 @@ export function ComposerEditor({
       const { height, y } = event.nativeEvent.layout;
       if (typeof y === 'number' && Number.isFinite(y)) editorTopRef.current = y;
       if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
+        if (compactDockHeight && !isPresented) measuredEditorHeight.set(height);
         editorHeightRef.current = height;
       }
       publishFieldFocusRect();
     },
-    [publishFieldFocusRect],
+    [compactDockHeight, isPresented, measuredEditorHeight, publishFieldFocusRect],
   );
 
   // Keep horizontal field bounds in React style so `left`/`right` commit atomically with
@@ -436,9 +482,10 @@ export function ComposerEditor({
   return (
     <EditorContext value={context}>
       <View
+        ref={compactDockHeight ? editorRef : undefined}
         collapsable={false}
         className={isPresented ? 'relative' : 'relative overflow-hidden'}
-        onLayout={composerFocus ? handleEditorLayout : undefined}
+        onLayout={composerFocus || compactDockHeight ? handleEditorLayout : undefined}
         pointerEvents="box-none"
       >
         <Animated.View pointerEvents="none" style={morphFrameStyle} />

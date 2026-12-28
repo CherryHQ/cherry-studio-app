@@ -9,17 +9,19 @@ import {
   useRef,
   useState,
 } from 'react';
-import { BackHandler, type LayoutChangeEvent, View } from 'react-native';
+import { BackHandler, type LayoutChangeEvent, View, type ViewInstance } from 'react-native';
 import {
   KeyboardController,
   useReanimatedKeyboardAnimation,
 } from 'react-native-keyboard-controller';
 import Animated, {
+  type AnimatedRef,
   Extrapolation,
   interpolate,
   ReduceMotion,
   type SharedValue,
   useAnimatedReaction,
+  useAnimatedRef,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -51,6 +53,8 @@ type ComposerExpansionContextValue = {
     isPresentedSignal: SharedValue<boolean>;
     progress: SharedValue<number>;
     extraHeight: SharedValue<number>;
+    /** The compact dock and its editor are measured together before opening. */
+    compactRef: AnimatedRef<ViewInstance>;
     /** Live height with the dock compact, including the editor morph. */
     compactDockHeight: SharedValue<number>;
     /** Resting extra bottom clearance owned by the dock (e.g. floating navigation bar). */
@@ -102,6 +106,7 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
   const [isPresented, setIsPresented] = useState(false);
   const expandedTarget = useRef(false);
   const viewportHeight = useSharedValue(0);
+  const compactRef = useAnimatedRef<ViewInstance>();
   const compactDockHeight = useSharedValue(0);
   const extraBottomOffset = useSharedValue(0);
   const contentInset = useSharedValue(0);
@@ -314,6 +319,7 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
         isPresentedSignal,
         progress,
         extraHeight,
+        compactRef,
         compactDockHeight,
         extraBottomOffset,
         contentInset,
@@ -339,6 +345,7 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
       isPresentedSignal,
       progress,
       extraHeight,
+      compactRef,
       compactDockHeight,
       extraBottomOffset,
       contentInset,

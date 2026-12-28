@@ -1,11 +1,12 @@
 import { Profiler, useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ConversationFrame } from '../../../layout/conversation-frame';
 import { ComposerClearance, ComposerDock } from '../components/composer-dock';
-import type { useComposerExpansion } from '../components/composer-expansion';
+import { ComposerEditor } from '../components/composer-editor';
+import { ComposerExpansion, useComposerExpansion } from '../components/composer-expansion';
 import { useComposerDockLayout } from '../hooks/use-composer-dock-layout';
 
 let mockBottomInset = 34;
@@ -14,11 +15,23 @@ let mockKeyboardProgress = 1;
 const mockReactions: (() => void)[] = [];
 let mockExpansion: ReturnType<typeof useComposerExpansion> = null;
 
-jest.mock('../components/composer-expansion', () => ({
-  ComposerExpansionBackground: () => null,
-  ComposerExpansionMeasure: ({ children }: { children?: unknown }) => children,
-  useComposerExpansion: () => mockExpansion,
-}));
+let mockNativeHeights: { dock?: number; editor?: number } | undefined;
+let mockFinishMorph: ((finished?: boolean) => void) | undefined;
+let mockMorphStart: number | undefined;
+
+jest.mock('@cherrystudio/app-icons/icons/maximize-2', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/minimize-2', () => () => null);
+jest.mock('../components/composer-expansion', () => {
+  const expansion = jest.requireActual<typeof import('../components/composer-expansion')>(
+    '../components/composer-expansion',
+  );
+  return {
+    ...expansion,
+    ComposerExpansionBackground: () => null,
+    ComposerExpansionMeasure: ({ children }: { children?: unknown }) => children,
+    useComposerExpansion: () => expansion.useComposerExpansion() ?? mockExpansion,
+  };
+});
 
 jest.mock('../../button/use-button-reduced-motion', () => ({
   useButtonReducedMotion: () => false,
@@ -96,6 +109,13 @@ jest.mock('react-native-reanimated', () => ({
     return outStart + (outEnd - outStart) * ratio;
   },
   runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
+  useAnimatedRef: () => jest.requireActual<typeof import('react')>('react').useRef(null),
+  measure: ({ current }: { current: { props: { style?: ViewStyle } } | null }) => {
+    if (!current || !mockNativeHeights) return null;
+    const key = current.props.style?.paddingBottom === undefined ? 'editor' : 'dock';
+    const height = mockNativeHeights[key];
+    return height === undefined ? null : { height };
+  },
   useAnimatedReaction: <T,>(prepare: () => T, react: (value: T, previous: T | null) => void) => {
     const { useRef } = jest.requireActual<typeof import('react')>('react');
     const index = useRef<number | undefined>(undefined);
@@ -116,7 +136,7 @@ jest.mock('react-native-reanimated', () => ({
     const { useRef } = jest.requireActual('react');
     return useRef({
       get() {
-        return this.value;
+        return typeof this.value === 'function' ? this.value() : this.value;
       },
       set(nextValue: T) {
         this.value = nextValue;
@@ -125,10 +145,26 @@ jest.mock('react-native-reanimated', () => ({
     }).current;
   },
   withSpring: (value: number) => value,
-  withTiming: (value: number) => value,
+  withTiming: (target: number, _config: unknown, complete?: (finished: boolean) => void) => {
+    if (!complete) return target;
+    mockFinishMorph?.(false);
+    if (mockMorphStart === target) {
+      complete(true);
+      return target;
+    }
+    let progress = mockMorphStart ?? 0.5;
+    mockFinishMorph = (finished = true) => {
+      mockFinishMorph = undefined;
+      if (finished) progress = target;
+      complete(finished);
+    };
+    return () => progress;
+  },
 }));
 
-jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: () => void) => callback(),
+}));
 
 type DockLayout = ReturnType<typeof useComposerDockLayout>;
 
@@ -153,6 +189,7 @@ function compactExpansion(
       accessoriesCompactHeight: cell(0),
       accessoriesLiveHeight: cell(0),
       accessoryLift: cell(0),
+      compactRef: Object.assign(jest.fn(), { current: null, observe: jest.fn() }),
       compactDockHeight: cell(0),
       contentInset: cell(0),
       dockLift: cell(0),
@@ -204,6 +241,9 @@ describe('Composer.Dock', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    mockNativeHeights = undefined;
+    mockFinishMorph = undefined;
+    mockMorphStart = undefined;
     mockNativeEdge = undefined;
     mockGlassAvailable = false;
     mockReactions.length = 0;
@@ -489,12 +529,175 @@ describe('Composer.Dock', () => {
     expect(StyleSheet.flatten(restingFloor().props.style)).toEqual({ height: 102 });
   });
 
+  describe('Android toolbar reservation without a focus provider', () => {
+    const compact = { dock: 181, editor: 67 };
+    const wide = { dock: 223, editor: 109 };
+    let restorePlatform: () => void;
+    beforeEach(() => {
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      restorePlatform = () => platform.restore();
+    });
+    afterEach(() => restorePlatform());
+
+    function mountEditor() {
+      const keyboard = cell(false);
+      function Probe() {
+        const value = useComposerExpansion();
+        useEffect(() => {
+          mockExpansion = value;
+        }, [value]);
+        return null;
+      }
+      act(() => {
+        renderer = create(
+          <ComposerExpansion>
+            <Probe />
+            <ComposerDock layoutMode="expandable-overlay">
+              <ComposerEditor
+                active={false}
+                activeSignal={keyboard}
+                expandLabel="Expand"
+                field={<View />}
+              />
+            </ComposerDock>
+          </ComposerExpansion>,
+        );
+      });
+      const { contentInset } = mockExpansion!.meta;
+      const flush = () => {
+        // The child can publish a second update to its parent in the same frame.
+        mockReactions.forEach((run) => run());
+        mockReactions.forEach((run) => run());
+      };
+      const layout = (part: 'dock' | 'editor' | 'field', height: number) => {
+        const view = renderer!.root.findAllByType(View).find(({ props }) => {
+          if (!props.onLayout) return false;
+          if (part === 'dock') return props.style?.paddingBottom !== undefined;
+          if (part === 'field') return props.style?.[0]?.minHeight !== undefined;
+          return props.collapsable === false && props.style?.paddingBottom === undefined;
+        });
+        act(() => {
+          view!.props.onLayout({ nativeEvent: { layout: { height, y: 9 } } });
+          flush();
+        });
+      };
+      const setKeyboard = (open: boolean) =>
+        act(() => {
+          keyboard.set(open);
+          flush();
+        });
+      const finish = () =>
+        act(() => {
+          mockFinishMorph!();
+          flush();
+        });
+      const reportWide = () => {
+        mockNativeHeights = wide;
+        layout('dock', 223);
+        layout('editor', 109);
+      };
+      const addAttachment = () => {
+        mockNativeHeights = { ...wide, dock: 256 };
+        layout('dock', 256);
+        expect(contentInset.get()).toBe(256);
+      };
+      mockNativeHeights = compact;
+      layout('dock', 181);
+      layout('editor', 67);
+      layout('field', 67);
+      setKeyboard(true);
+      expect(contentInset.get()).toBe(223);
+      return {
+        contentInset,
+        setKeyboard,
+        keyboard,
+        layout,
+        finish,
+        reportWide,
+        addAttachment,
+        flush,
+      };
+    }
+
+    function closeEditor() {
+      const editor = mountEditor();
+      editor.reportWide();
+      editor.finish();
+      editor.setKeyboard(false);
+      editor.finish();
+      mockNativeHeights = compact;
+      return editor;
+    }
+
+    it.each([
+      'dock first',
+      'editor first',
+      'coalesced layout',
+      'missing dock measurement',
+      'already wide',
+    ])('reserves the toolbar once when reopening with %s', (order) => {
+      const { contentInset, layout, setKeyboard, finish, reportWide, addAttachment } =
+        closeEditor();
+      if (order === 'already wide') mockNativeHeights = wide;
+      if (order === 'dock first') layout('dock', 181);
+      if (order === 'editor first' || order === 'missing dock measurement') layout('editor', 67);
+      if (order === 'missing dock measurement') mockNativeHeights = { editor: 67 };
+      setKeyboard(true);
+      expect(contentInset.get()).toBe(223);
+      if (order === 'dock first') layout('editor', 67);
+      if (order === 'editor first') layout('dock', 181);
+      finish();
+      expect(contentInset.get()).toBe(223);
+      reportWide();
+      expect(contentInset.get()).toBe(223);
+      addAttachment();
+    });
+
+    it.each([false, true])(
+      'measures both views before the next frame (early layout %s)',
+      (early) => {
+        const { keyboard, contentInset, layout, flush, finish, addAttachment } = closeEditor();
+        act(() => {
+          keyboard.set(true);
+          mockReactions.forEach((run) => run());
+        });
+        // React can commit the toolbar before a deferred parent reaction runs.
+        mockNativeHeights = wide;
+        if (early) layout('editor', 109);
+        act(flush);
+        expect(contentInset.get()).toBe(223);
+        finish();
+        layout('dock', 223);
+        if (!early) layout('editor', 109);
+        expect(contentInset.get()).toBe(223);
+        addAttachment();
+      },
+    );
+
+    it.each(['opening', 'settled', 'awaiting layout', 'before the first tick'])(
+      'keeps the reservation through a reversal while %s',
+      (phase) => {
+        const { setKeyboard, contentInset, finish, reportWide, addAttachment } = mountEditor();
+        if (phase === 'settled') reportWide();
+        if (phase !== 'opening') finish();
+        if (phase === 'before the first tick') mockMorphStart = 1;
+        setKeyboard(false);
+        expect(contentInset.get()).toBe(223);
+        setKeyboard(true);
+        if (phase !== 'before the first tick') finish();
+        expect(contentInset.get()).toBe(223);
+        reportWide();
+        addAttachment();
+      },
+    );
+  });
+
   it.each([
     { initial: 173, measured: 173, expected: 215 },
     { initial: 173, measured: 223, expected: 223 },
     { initial: 0, measured: 0, expected: 0 },
   ])(
-    'settles the opening once with a $measured point dock measurement',
+    'holds the editor reservation until the $measured point dock measurement settles',
     ({ initial, measured, expected }) => {
       mockExpansion = compactExpansion();
       const { compactDockHeight, contentInset, editorMorphing, pendingEditorGrowth } =
@@ -509,19 +712,23 @@ describe('Composer.Dock', () => {
       });
       const flush = () => mockReactions.forEach((reaction) => reaction());
       expect(contentInset.get()).toBe(initial);
+      // The editor takes the two native measurements and publishes the reservation.
+      if (initial) contentInset.set(215);
       pendingEditorGrowth.set(42);
       editorMorphing.set(true);
       flush();
       expect(contentInset.get()).toBe(initial ? 215 : 0);
       compactDockHeight.set(measured);
+      // Simulate the editor confirming a new dock measurement during the morph.
+      if (measured !== initial) pendingEditorGrowth.set(0);
       flush();
       expect(contentInset.get()).toBe(initial ? 215 : 0);
       editorMorphing.set(false);
       flush();
       expect(contentInset.get()).toBe(expected);
       expect(compactDockHeight.get()).toBe(measured);
-      expect(pendingEditorGrowth.get()).toBe(0);
       compactDockHeight.set(223);
+      pendingEditorGrowth.set(0);
       flush();
       expect(contentInset.get()).toBe(223);
       compactDockHeight.set(188);
@@ -529,6 +736,42 @@ describe('Composer.Dock', () => {
       expect(contentInset.get()).toBe(188);
     },
   );
+
+  it('keeps a delayed reservation across an equal rounded layout until a reflow cancels it', () => {
+    mockExpansion = compactExpansion();
+    const { contentInset, editorMorphing, pendingEditorGrowth } = mockExpansion.meta;
+    act(() => {
+      renderer = create(
+        <ComposerDock layoutMode="expandable-overlay">
+          <View />
+        </ComposerDock>,
+      );
+    });
+    const flush = () => mockReactions.forEach((reaction) => reaction());
+    const layout = (height: number) => {
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) => typeof node.props.onLayout === 'function')!
+        .props.onLayout({ nativeEvent: { layout: { height } } });
+      flush();
+    };
+    layout(172.2);
+    contentInset.set(215);
+    pendingEditorGrowth.set(42);
+    editorMorphing.set(true);
+    flush();
+    layout(172.6);
+    editorMorphing.set(false);
+    flush();
+    expect(contentInset.get()).toBe(215);
+    expect(pendingEditorGrowth.get()).toBe(42);
+
+    pendingEditorGrowth.set(0);
+    flush();
+    expect(contentInset.get()).toBe(173);
+    layout(222.7);
+    expect(contentInset.get()).toBe(223);
+  });
 
   it('releases a reserved toolbar when the keyboard closes before layout', () => {
     mockExpansion = compactExpansion();
@@ -542,6 +785,7 @@ describe('Composer.Dock', () => {
         </ComposerDock>,
       );
     });
+    contentInset.set(188);
     pendingEditorGrowth.set(42);
     editorMorphing.set(true);
     mockReactions.forEach((reaction) => reaction());
