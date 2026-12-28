@@ -3,6 +3,7 @@ import { Gesture } from 'react-native-gesture-handler';
 import {
   cancelAnimation,
   ReduceMotion,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -12,6 +13,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { gestureMotion } from '../../motion/tokens';
 import { useCommittedCallback } from '../../utils/use-committed-callback';
+import type { fitImageViewport } from './image-coordinates';
 
 const MAX_SCALE = 4;
 const PINCH_MIN_OVERSCALE = 0.85;
@@ -23,14 +25,39 @@ const ZOOM_TIMING = {
   reduceMotion: ReduceMotion.System,
 } as const;
 
+type ImageViewport = ReturnType<typeof fitImageViewport>;
+
+function panLimit(size: number, zoom: number, imageSize?: number) {
+  'worklet';
+  if (zoom <= 1 || imageSize === 0) return 0;
+  const limit = (size * (zoom - 1)) / 2;
+  // Image margins may tighten the frame limit, never extend it at low zoom.
+  return imageSize === undefined ? limit : Math.min(limit, Math.abs(imageSize * zoom - size) / 2);
+}
+
+function panLimits(width: number, height: number, zoom: number, viewport?: ImageViewport) {
+  'worklet';
+  return {
+    maxX: panLimit(width, zoom, viewport?.imageWidth),
+    maxY: panLimit(viewport?.height ?? height, zoom, viewport?.imageHeight),
+  };
+}
+
+function clampPan(offset: number, limit: number) {
+  'worklet';
+  return limit === 0 ? 0 : Math.min(limit, Math.max(-limit, offset));
+}
+
 export function useImageZoom({
   height,
   width,
+  viewport,
   onZoomChange,
   resetNotification,
 }: {
   height: number;
   width: number;
+  viewport?: { get(): ImageViewport };
   onZoomChange: (zoomed: boolean) => void;
   resetNotification: 'immediate' | 'animation-end';
 }) {
@@ -40,7 +67,7 @@ export function useImageZoom({
   const savedX = useSharedValue(0);
   const savedY = useSharedValue(0);
   const pinchActive = useSharedValue(false);
-  const panNeedsRebase = useSharedValue(false);
+  const panMode = useSharedValue<'idle' | 'swipe' | 'zoom' | 'rebase'>('idle');
   const panOriginX = useSharedValue(0);
   const panOriginY = useSharedValue(0);
   const wasZoomed = useSharedValue(false);
@@ -60,6 +87,42 @@ export function useImageZoom({
   }, [dimensions, height, resetNotification, resetNotificationShared, width]);
 
   const notifyZoomChange = useCommittedCallback(onZoomChange);
+
+  // Opening and closing the keyboard can both tighten a pan limit.
+  // Move the drag origin by the same amount as each correction.
+  useAnimatedReaction(
+    () => viewport?.get(),
+    (current, previous) => {
+      if (!current || !previous) return;
+      if (current.height === 0) {
+        if (pinchActive.get()) {
+          pinchActive.set(false);
+          scale.set(pinchStartScale.get());
+        }
+        const mode = panMode.get();
+        panMode.set(mode === 'zoom' || mode === 'rebase' ? 'rebase' : 'idle');
+        translateX.set(0);
+        translateY.set(0);
+        savedX.set(0);
+        savedY.set(0);
+        return;
+      }
+      if (pinchActive.get()) return;
+      const { maxX, maxY } = panLimits(width, height, scale.get(), current);
+      const x = translateX.get();
+      const y = translateY.get();
+      if (Math.abs(x) > maxX) {
+        const target = clampPan(x, maxX);
+        translateX.set(target);
+        savedX.set(savedX.get() + target - x);
+      }
+      if (Math.abs(y) > maxY) {
+        const target = clampPan(y, maxY);
+        translateY.set(target);
+        savedY.set(savedY.get() + target - y);
+      }
+    },
+  );
 
   const resetZoom = useCallback(() => {
     'worklet';
@@ -97,16 +160,24 @@ export function useImageZoom({
   const beginPan = useCallback(() => {
     'worklet';
     if (pinchActive.get()) return;
+    if (viewport?.get().height === 0) {
+      panMode.set('idle');
+      return;
+    }
+    if (viewport && scale.get() <= 1) {
+      panMode.set('swipe');
+      return;
+    }
     cancelAnimation(scale);
     cancelAnimation(translateX);
     cancelAnimation(translateY);
-    panNeedsRebase.set(false);
+    panMode.set('zoom');
     savedX.set(translateX.get());
     savedY.set(translateY.get());
     panOriginX.set(0);
     panOriginY.set(0);
   }, [
-    panNeedsRebase,
+    panMode,
     panOriginX,
     panOriginY,
     pinchActive,
@@ -115,31 +186,33 @@ export function useImageZoom({
     scale,
     translateX,
     translateY,
+    viewport,
   ]);
 
   const settlePan = useCallback(() => {
     'worklet';
-    if (pinchActive.get()) return;
-    panNeedsRebase.set(false);
+    const mode = panMode.get();
+    if (pinchActive.get() || mode === 'idle') return;
+    panMode.set('idle');
+    if (mode === 'swipe') return viewport?.get().height ? 'swipe' : undefined;
     const s = scale.get();
     if (s <= 1.01) {
       resetZoom();
       return;
     }
     const { height: h, width: w } = dimensions.get();
-    const maxX = Math.max(0, (w * (s - 1)) / 2);
-    const maxY = Math.max(0, (h * (s - 1)) / 2);
+    const { maxX, maxY } = panLimits(w, h, s, viewport?.get());
     const currentX = translateX.get();
     const currentY = translateY.get();
-    const targetX = Math.min(maxX, Math.max(-maxX, currentX));
-    const targetY = Math.min(maxY, Math.max(-maxY, currentY));
+    const targetX = clampPan(currentX, maxX);
+    const targetY = clampPan(currentY, maxY);
     savedX.set(targetX);
     savedY.set(targetY);
     if (targetX !== currentX) translateX.set(withSpring(targetX, ZOOM_SPRING));
     if (targetY !== currentY) translateY.set(withSpring(targetY, ZOOM_SPRING));
   }, [
     dimensions,
-    panNeedsRebase,
+    panMode,
     pinchActive,
     resetZoom,
     savedX,
@@ -147,13 +220,16 @@ export function useImageZoom({
     scale,
     translateX,
     translateY,
+    viewport,
   ]);
 
   const panBy = useCallback(
     (x: number, y: number) => {
       'worklet';
-      if (pinchActive.get()) return;
-      if (panNeedsRebase.get()) {
+      const mode = panMode.get();
+      if (mode === 'idle' || mode === 'swipe' || pinchActive.get() || viewport?.get().height === 0)
+        return;
+      if (mode === 'rebase') {
         cancelAnimation(scale);
         cancelAnimation(translateX);
         cancelAnimation(translateY);
@@ -161,14 +237,14 @@ export function useImageZoom({
         savedY.set(translateY.get());
         panOriginX.set(x);
         panOriginY.set(y);
-        panNeedsRebase.set(false);
+        panMode.set('zoom');
         return;
       }
       translateX.set(savedX.get() + (x - panOriginX.get()));
       translateY.set(savedY.get() + (y - panOriginY.get()));
     },
     [
-      panNeedsRebase,
+      panMode,
       panOriginX,
       panOriginY,
       pinchActive,
@@ -177,6 +253,7 @@ export function useImageZoom({
       scale,
       translateX,
       translateY,
+      viewport,
     ],
   );
 
@@ -184,6 +261,7 @@ export function useImageZoom({
     () =>
       Gesture.Pinch()
         .onStart((event) => {
+          if (viewport?.get().height === 0) return;
           cancelAnimation(scale);
           cancelAnimation(translateX);
           cancelAnimation(translateY);
@@ -197,7 +275,7 @@ export function useImageZoom({
           pinchLastFocalY.set(event.focalY);
         })
         .onUpdate((event) => {
-          if (event.numberOfPointers < 2) return;
+          if (!pinchActive.get() || event.numberOfPointers < 2) return;
           const { height: h, width: w } = dimensions.get();
           const cx = w / 2;
           const cy = h / 2;
@@ -220,8 +298,8 @@ export function useImageZoom({
         .onFinalize(() => {
           if (!pinchActive.get()) return;
           pinchActive.set(false);
-          panNeedsRebase.set(true);
           const currentScale = scale.get();
+          panMode.set(viewport && currentScale <= 1.01 ? 'idle' : 'rebase');
           if (currentScale <= 1.01) {
             resetZoom();
             return;
@@ -241,10 +319,9 @@ export function useImageZoom({
             targetScale !== currentScale
               ? focalY - cy - (focalY - cy - translateY.get()) * ratio
               : translateY.get();
-          const maxX = Math.max(0, (w * (targetScale - 1)) / 2);
-          const maxY = Math.max(0, (h * (targetScale - 1)) / 2);
-          const targetX = Math.min(maxX, Math.max(-maxX, rawX));
-          const targetY = Math.min(maxY, Math.max(-maxY, rawY));
+          const { maxX, maxY } = panLimits(w, h, targetScale, viewport?.get());
+          const targetX = clampPan(rawX, maxX);
+          const targetY = clampPan(rawY, maxY);
 
           savedX.set(targetX);
           savedY.set(targetY);
@@ -265,7 +342,7 @@ export function useImageZoom({
     [
       dimensions,
       notifyZoomChange,
-      panNeedsRebase,
+      panMode,
       pinchActive,
       pinchLastFocalX,
       pinchLastFocalY,
@@ -280,6 +357,7 @@ export function useImageZoom({
       scale,
       translateX,
       translateY,
+      viewport,
       wasZoomed,
     ],
   );
@@ -289,21 +367,15 @@ export function useImageZoom({
       Gesture.Tap()
         .numberOfTaps(2)
         .onEnd((event) => {
+          if (viewport?.get().height === 0) return;
           if (scale.get() > 1) {
             resetZoom();
             return;
           }
           const { height: h, width: w } = dimensions.get();
-          const maxX = Math.max(0, (w * (DOUBLE_TAP_SCALE - 1)) / 2);
-          const maxY = Math.max(0, (h * (DOUBLE_TAP_SCALE - 1)) / 2);
-          const targetX = Math.min(
-            maxX,
-            Math.max(-maxX, -(event.x - w / 2) * (DOUBLE_TAP_SCALE - 1)),
-          );
-          const targetY = Math.min(
-            maxY,
-            Math.max(-maxY, -(event.y - h / 2) * (DOUBLE_TAP_SCALE - 1)),
-          );
+          const { maxX, maxY } = panLimits(w, h, DOUBLE_TAP_SCALE, viewport?.get());
+          const targetX = clampPan(-(event.x - w / 2) * (DOUBLE_TAP_SCALE - 1), maxX);
+          const targetY = clampPan(-(event.y - h / 2) * (DOUBLE_TAP_SCALE - 1), maxY);
           scale.set(withTiming(DOUBLE_TAP_SCALE, ZOOM_TIMING));
           translateX.set(withTiming(targetX, ZOOM_TIMING));
           translateY.set(withTiming(targetY, ZOOM_TIMING));
@@ -323,6 +395,7 @@ export function useImageZoom({
       scale,
       translateX,
       translateY,
+      viewport,
       wasZoomed,
     ],
   );
@@ -331,7 +404,7 @@ export function useImageZoom({
     transform: [
       { translateX: translateX.get() },
       { translateY: translateY.get() },
-      { scale: scale.get() },
+      { scale: scale.get() * (viewport?.get().scale ?? 1) },
     ],
   }));
 
@@ -341,7 +414,6 @@ export function useImageZoom({
     doubleTap,
     panBy,
     pinch,
-    pinchActive,
     scale,
     settlePan,
     translateX,
