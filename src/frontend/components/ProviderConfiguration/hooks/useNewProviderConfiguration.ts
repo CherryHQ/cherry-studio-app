@@ -7,6 +7,10 @@ import { useCreateProvider } from '@/frontend/data/providers/useCatalogMutations
 import { useProviderAvatarActions } from '@/frontend/hooks/useProviderAvatar';
 import { useI18n } from '@/frontend/i18n';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
+import {
+  normalizeProviderExtraHeaders,
+  validateProviderExtraHeaders,
+} from '@/shared/utils/providerExtraHeaders';
 
 import {
   getApiKeyValidationError,
@@ -82,6 +86,12 @@ export function useNewProviderConfiguration() {
         actions.setEndpointUrl(endpoint, baseUrl.trim());
         return true;
       },
+      setExtraHeaders: async (headers) => {
+        const validated = validateProviderExtraHeaders(headers);
+        if (!validated.ok) return false;
+        actions.setExtraHeaders(validated.value);
+        return true;
+      },
       setLogoKey: async (logoKey) => {
         actions.setLogoKey(logoKey);
         actions.setAvatarUri(null);
@@ -99,6 +109,7 @@ export function useNewProviderConfiguration() {
     },
     apiKeys: state.apiKeys,
     avatarUri: state.avatarUri,
+    extraHeaders: state.extraHeaders,
     isBusy: isCreating,
     logoKey: state.logoKey,
     name: state.name,
@@ -130,6 +141,7 @@ export function useNewProviderConfiguration() {
         preferredChatEndpoint: state.defaultChatEndpoint,
       });
       const apiKeys = normalizeApiKeyEntries(state.apiKeys);
+      const extraHeaders = normalizeProviderExtraHeaders(state.extraHeaders);
       await createProvider({
         apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
         authConfig: { type: 'api-key' },
@@ -138,6 +150,7 @@ export function useNewProviderConfiguration() {
         ...(state.logoKey ? { logoKey: state.logoKey } : {}),
         name: providerName,
         providerId,
+        ...(Object.keys(extraHeaders).length > 0 ? { providerSettings: { extraHeaders } } : {}),
       });
       // The provider exists now; a lost avatar must not send the user back to create it twice.
       if (state.avatarUri) {

@@ -202,6 +202,7 @@ function configValue(
       setBaseUrl: jest.fn(),
       setDefaultEndpoint: jest.fn(),
       setEndpointUrl: jest.fn(),
+      setExtraHeaders: jest.fn().mockResolvedValue(true),
       setLogoKey: jest.fn(),
       updateApiKey: jest.fn().mockResolvedValue(true),
     },
@@ -212,6 +213,7 @@ function configValue(
       onBusyChange: jest.fn(),
     },
     avatarUri: null,
+    extraHeaders: {},
     isBusy: false,
     logoKey: null,
     models: [],
@@ -687,6 +689,7 @@ describe('Provider detail credential and tool surfaces', () => {
     expect(renderer.root.findAllByType('KeySwitch' as never)).toHaveLength(0);
 
     const add = findControl('SectionItem', 'provider-detail-more-add-model');
+    expect(findControl('SectionItem', 'provider-header-add')).toBeDefined();
     const remove = findControl('SectionItem', 'provider-detail-more-delete-provider');
     expect(add.props.showChevron).toBe(false);
     expect(remove.props.showChevron).toBe(false);
@@ -753,5 +756,114 @@ describe('Provider detail credential and tool surfaces', () => {
     expect(hasProviderDetailMoreItems(virtualCopilot, true)).toBe(false);
     expect(hasProviderDetailMoreItems(virtualMiniMax, true)).toBe(true);
     expect(hasProviderDetailMoreItems(virtualCopilot, false)).toBe(true);
+  });
+
+  test('edits custom headers in More sheet, keeps draft on failure, and imports virtual preset when saving headers', async () => {
+    const value = configValue({
+      extraHeaders: { 'CommandCode-Session-Id': 'uuid-1' },
+    });
+    value.actions.setExtraHeaders = jest
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    mount(
+      <ProviderDetailMoreSheet
+        isDeleting={false}
+        isVirtualPreset={false}
+        open
+        value={value}
+        onAddModelManually={jest.fn()}
+        onClose={jest.fn()}
+        onDelete={jest.fn()}
+      />,
+    );
+
+    act(() =>
+      findControl('SectionItem', 'provider-header-row-CommandCode-Session-Id').props.onPress(),
+    );
+    act(() => findControl('Input', 'provider-header-value-input').props.onChangeText('uuid-2'));
+    await act(async () => {
+      findControl('Button', 'provider-header-submit').props.onPress();
+    });
+    expect(findControl('Sheet', 'provider-header-editor').props.open).toBe(true);
+    expect(findControl('Input', 'provider-header-value-input').props.value).toBe('uuid-2');
+
+    await act(async () => {
+      findControl('Button', 'provider-header-submit').props.onPress();
+    });
+    expect(findControl('Sheet', 'provider-header-editor').props.open).toBe(false);
+    expect(value.actions.setExtraHeaders).toHaveBeenLastCalledWith({
+      'CommandCode-Session-Id': 'uuid-2',
+    });
+
+    // Virtual preset imports before patching providerSettings.extraHeaders
+    mockSaved.mockReturnValue({
+      continueHint: undefined,
+      isError: false,
+      isLoading: false,
+      isSaving: false,
+      onAccountBusyChange: jest.fn(),
+      provider: undefined,
+      providerQuery: {
+        error: DataApiErrorFactory.notFound('Provider', minimaxProvider.id),
+      },
+      retry: jest.fn(),
+      value: undefined,
+    });
+    importPreset.mockResolvedValueOnce(minimaxProvider);
+    mockPatch.mockResolvedValueOnce(minimaxProvider);
+    jest.mocked(accounts.getCapabilities).mockReturnValue({
+      apiKeys: true,
+      balance: false,
+      enterpriseDomain: false,
+      signIn: false,
+    });
+
+    let captured: ReturnType<typeof useProviderDetailConfiguration> | undefined;
+    function Probe() {
+      captured = useProviderDetailConfiguration({
+        presetId: minimaxProvider.presetProviderId,
+        providerId: minimaxProvider.id,
+      });
+      return null;
+    }
+    act(() => {
+      renderer = create(
+        <BackendProvider
+          backend={
+            {
+              providers: {
+                accounts,
+                getPresetPreview: () => minimaxProvider,
+                importPreset,
+                provisionProvider,
+              },
+            } as unknown as Backend
+          }
+        >
+          <QueryClientProvider client={queryClient}>
+            <Probe />
+          </QueryClientProvider>
+        </BackendProvider>,
+      );
+    });
+
+    await act(async () => {
+      expect(
+        await captured!.value!.actions.setExtraHeaders({
+          'CommandCode-Session-Id': 'uuid-virtual',
+        }),
+      ).toBe(true);
+    });
+    expect(importPreset).toHaveBeenCalledWith(minimaxProvider.presetProviderId);
+    expect(mockPatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: {
+          providerSettings: { extraHeaders: { 'CommandCode-Session-Id': 'uuid-virtual' } },
+        },
+        params: { id: minimaxProvider.id },
+      }),
+    );
   });
 });

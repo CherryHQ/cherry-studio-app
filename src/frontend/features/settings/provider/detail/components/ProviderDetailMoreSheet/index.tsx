@@ -3,6 +3,7 @@ import { BottomSheet, Section, SheetContent } from '@cherrystudio/ui/components'
 import {
   ProviderAddressSection,
   ProviderConnectionTestSection,
+  ProviderHeadersSection,
   ProviderIdentitySection,
 } from '@/frontend/components/ProviderConfiguration/fields';
 import { isVertexAuthConfigured } from '@/frontend/components/ProviderConfiguration/validation';
@@ -98,6 +99,8 @@ export function ProviderDetailMoreSheet({
         ) : null}
 
         <ProviderAddressSection value={value} />
+
+        <ProviderHeadersSection value={value} />
 
         {(value.presetProviderId ?? value.providerId) === 'deepseek' ? (
           <DeepseekSafetySetting />

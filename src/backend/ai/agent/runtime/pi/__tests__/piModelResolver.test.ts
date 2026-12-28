@@ -3279,6 +3279,36 @@ describe('Pi model resolver', () => {
       expect(lowPayload).toMatchObject(expectedLowPayload);
     },
   );
+
+  test('propagates CommandCode-Session-Id on OpenAI-compatible chat requests and omits it when cleared', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+    const model = makeModel(endpoint, { endpointTypes: [endpoint] });
+    mockGetModelById.mockResolvedValue(model);
+
+    const withHeader = makeProvider(
+      endpoint,
+      'https://commandcode.example/v1',
+      'openai-compatible',
+    );
+    withHeader.settings = {
+      extraHeaders: { 'CommandCode-Session-Id': '550e8400-e29b-41d4-a716-446655440000' },
+    };
+    mockGetProviderById.mockResolvedValueOnce(withHeader);
+    const resolvedWith = await resolve(resolver);
+    expect(resolvedWith.model.headers?.['CommandCode-Session-Id']).toBe(
+      '550e8400-e29b-41d4-a716-446655440000',
+    );
+
+    const withoutHeader = makeProvider(
+      endpoint,
+      'https://commandcode.example/v1',
+      'openai-compatible',
+    );
+    withoutHeader.settings = {};
+    mockGetProviderById.mockResolvedValueOnce(withoutHeader);
+    const resolvedWithout = await resolve(resolver);
+    expect(resolvedWithout.model.headers?.['CommandCode-Session-Id']).toBeUndefined();
+  });
 });
 
 function makeProvider(

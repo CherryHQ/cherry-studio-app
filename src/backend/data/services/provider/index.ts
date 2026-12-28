@@ -53,6 +53,7 @@ import {
 } from '@/shared/data/types/provider';
 import { fnv1a32 } from '@/shared/utils/fnv1a';
 import { resolveAuthOptional } from '@/shared/utils/providerAuth';
+import { validateProviderExtraHeaders } from '@/shared/utils/providerExtraHeaders';
 import { normalizeProviderLogoKey } from '@/shared/utils/providerLogo';
 import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
 
@@ -399,6 +400,35 @@ function normalizeValidatedLogoKey(logoKey: string | null | undefined): string |
   return normalized.value;
 }
 
+function normalizeProviderSettingsForWrite(
+  current: Partial<ProviderSettings> | null | undefined,
+  incoming: ProviderSettings | null | undefined,
+): ProviderSettings | null {
+  if (incoming === null || incoming === undefined) {
+    return null;
+  }
+
+  const merged: Record<string, unknown> = { ...current, ...incoming };
+
+  if (Object.hasOwn(incoming, 'extraHeaders')) {
+    if (incoming.extraHeaders === undefined || incoming.extraHeaders === null) {
+      delete merged.extraHeaders;
+    } else {
+      const validated = validateProviderExtraHeaders(incoming.extraHeaders);
+      if (!validated.ok) {
+        throw DataApiErrorFactory.validation({ extraHeaders: validated.errors });
+      }
+      if (Object.keys(validated.value).length === 0) {
+        delete merged.extraHeaders;
+      } else {
+        merged.extraHeaders = validated.value;
+      }
+    }
+  }
+
+  return Object.keys(merged).length > 0 ? (merged as ProviderSettings) : null;
+}
+
 function toInsert(input: CreateProviderInput) {
   return {
     apiFeatures: input.apiFeatures ?? null,
@@ -413,7 +443,7 @@ function toInsert(input: CreateProviderInput) {
     name: input.name,
     presetProviderId: input.presetProviderId ?? null,
     providerId: input.providerId,
-    providerSettings: input.providerSettings ?? null,
+    providerSettings: normalizeProviderSettingsForWrite(null, input.providerSettings),
   } satisfies Omit<InsertUserProviderRow, 'orderKey'>;
 }
 
@@ -810,14 +840,13 @@ export class ProviderService {
       }
 
       if (input.providerSettings !== undefined) {
-        if (input.providerSettings === null) {
-          updates.providerSettings = null;
-        } else {
-          updates.providerSettings = {
-            ...(current.providerSettings as Partial<ProviderSettings> | null),
-            ...input.providerSettings,
-          };
-        }
+        updates.providerSettings =
+          input.providerSettings === null
+            ? null
+            : normalizeProviderSettingsForWrite(
+                current.providerSettings as Partial<ProviderSettings> | null,
+                input.providerSettings,
+              );
       }
 
       return tx

@@ -3,6 +3,10 @@ import { useCallback, useMemo, useState } from 'react';
 import type { EndpointType } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { CHAT_ENDPOINT_TYPES } from '@/shared/utils/providerEndpoints';
+import {
+  areProviderExtraHeadersEqual,
+  normalizeProviderExtraHeaders,
+} from '@/shared/utils/providerExtraHeaders';
 
 import type { ProviderDraft, ProviderDraftActions } from '../draftTypes';
 import {
@@ -124,6 +128,14 @@ export function useProviderConfigurationDraft({
     (logoKey: string | null) => setValues((current) => ({ ...current, logoKey })),
     [],
   );
+  const setExtraHeaders = useCallback((headers: Record<string, string>) => {
+    const normalized = normalizeProviderExtraHeaders(headers);
+    setValues((current) =>
+      areProviderExtraHeadersEqual(current.extraHeaders, normalized)
+        ? current
+        : { ...current, extraHeaders: normalized },
+    );
+  }, []);
   const setEndpointUrl = useCallback(
     (endpoint: EndpointType, value: string) => {
       setHasEditedEndpointUrls(true);
@@ -175,6 +187,7 @@ export function useProviderConfigurationDraft({
       setAvatarUri,
       setDefaultChatEndpoint,
       setEndpointUrl,
+      setExtraHeaders,
       setLogoKey,
       setName,
     }),
@@ -189,6 +202,7 @@ export function useProviderConfigurationDraft({
       setAvatarUri,
       setDefaultChatEndpoint,
       setEndpointUrl,
+      setExtraHeaders,
       setLogoKey,
       setName,
     ],

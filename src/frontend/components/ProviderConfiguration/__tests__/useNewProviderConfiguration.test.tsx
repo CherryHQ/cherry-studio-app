@@ -130,4 +130,43 @@ describe('new provider creation', () => {
     expect(configuration.value.avatarUri).toBe('file:///override.png');
     expect(configuration.value.logoKey).toBeNull();
   });
+
+  it('includes providerSettings.extraHeaders on create only when configured', async () => {
+    await fillDraft();
+
+    // Unconfigured: payload omits providerSettings
+    await act(async () => {
+      await configuration.create();
+    });
+    expect(mockCreateProvider.mock.calls[0]?.[0].body).not.toHaveProperty('providerSettings');
+
+    // Configured: payload includes normalized extraHeaders
+    mockCreateProvider.mockClear();
+    await act(async () => {
+      expect(
+        await configuration.value.actions.setExtraHeaders({
+          ' CommandCode-Session-Id ': ' uuid-1 ',
+        }),
+      ).toBe(true);
+    });
+    expect(configuration.value.extraHeaders).toEqual({ 'CommandCode-Session-Id': 'uuid-1' });
+    expect(configuration.isDirty).toBe(true);
+
+    await act(async () => {
+      await configuration.create();
+    });
+    expect(mockCreateProvider.mock.calls[0]?.[0].body).toMatchObject({
+      providerSettings: { extraHeaders: { 'CommandCode-Session-Id': 'uuid-1' } },
+    });
+
+    // Cleared back to empty: omits providerSettings again
+    mockCreateProvider.mockClear();
+    await act(async () => {
+      expect(await configuration.value.actions.setExtraHeaders({})).toBe(true);
+    });
+    await act(async () => {
+      await configuration.create();
+    });
+    expect(mockCreateProvider.mock.calls[0]?.[0].body).not.toHaveProperty('providerSettings');
+  });
 });

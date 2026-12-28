@@ -422,4 +422,45 @@ describe('saved provider configuration writes each change', () => {
     expect(mockSave).not.toHaveBeenCalled();
     expect(mockRemoveAvatar).toHaveBeenCalledWith('custom');
   });
+
+  it('exposes extraHeaders, saves validated updates, updates connectionKey, and rejects invalid headers', async () => {
+    const originalConnectionKey = configuration.value?.connectionKey;
+    expect(configuration.value?.extraHeaders).toEqual({});
+
+    let invalidSaved = true;
+    await act(async () => {
+      invalidSaved = await actions().setExtraHeaders({ 'Bad Name': 'value' });
+    });
+    expect(invalidSaved).toBe(false);
+    expect(mockSave).not.toHaveBeenCalled();
+
+    let saved = false;
+    await act(async () => {
+      saved = await actions().setExtraHeaders({ ' CommandCode-Session-Id ': ' uuid-1 ' });
+    });
+    expect(saved).toBe(true);
+    expect(mockSave).toHaveBeenCalledWith({
+      providerSettings: { extraHeaders: { 'CommandCode-Session-Id': 'uuid-1' } },
+    });
+
+    mockProvider.settings = { extraHeaders: { 'CommandCode-Session-Id': 'uuid-1' } };
+    act(() => renderer.update(<Probe />));
+    expect(configuration.value?.extraHeaders).toEqual({ 'CommandCode-Session-Id': 'uuid-1' });
+    expect(configuration.value?.connectionKey).not.toBe(originalConnectionKey);
+
+    // Clearing last header sends empty extraHeaders object so backend deletes it
+    mockSave.mockClear();
+    await act(async () => {
+      expect(await actions().setExtraHeaders({})).toBe(true);
+    });
+    expect(mockSave).toHaveBeenCalledWith({ providerSettings: { extraHeaders: {} } });
+
+    // Save error shows danger toast and resolves false
+    mockSave.mockRejectedValueOnce(new Error('write failed'));
+    await act(async () => {
+      expect(await actions().setExtraHeaders({ 'X-Retry': 'yes' })).toBe(false);
+    });
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'danger' }));
+    mockProvider.settings = {};
+  });
 });
