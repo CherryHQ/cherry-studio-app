@@ -39,13 +39,21 @@ export function ScrollInteractionBoundary({
         onScrollEndDrag?.(event);
       },
       onTouchStart: (event) => {
-        interaction.beginTouch();
+        interaction.beginTouch(event.nativeEvent?.touches?.length);
         onTouchStart?.(event);
       },
       // A committed native long press can cancel RN touches. Only scrolling blocks
       // recognition, and that decision survives both callbacks until the next start.
-      onTouchCancel,
-      onTouchEnd,
+      // Ending or cancelling a touch that interrupted momentum still clears stale
+      // momentum when Android cancels post-touch scrolling without an end event.
+      onTouchCancel: (event) => {
+        interaction.cancelTouch();
+        onTouchCancel?.(event);
+      },
+      onTouchEnd: (event) => {
+        interaction.endTouch(event.nativeEvent?.touches?.length);
+        onTouchEnd?.(event);
+      },
     }),
     [
       interaction,

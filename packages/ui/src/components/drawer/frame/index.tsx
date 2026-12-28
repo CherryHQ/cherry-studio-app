@@ -12,7 +12,6 @@ import { EdgeGuard } from '../../../materials/edge-guard';
 import { duration } from '../../../motion/tokens';
 import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { ProgressiveBlur } from '../../progressive-blur';
-import { ScrollInteractionBoundary } from '../../scroll-interaction';
 import { DrawerBranchScrollView, type RenderDrawerViewport } from '../branch-viewport';
 import { useDockMetrics } from '../use-dock-metrics';
 
@@ -118,24 +117,19 @@ export function DrawerBody({
   return (
     <ProgressiveBlur.Target className="bg-background dark:bg-sidebar">
       {photo ? <ConversationPhoto photo={photo} scene="sidebar" /> : null}
-      <ScrollInteractionBoundary>
-        {(scrollHandlers) =>
-          children((header, list) => (
-            <DrawerBranchScrollView
-              {...scrollHandlers}
-              style={scrollStyle}
-              topInset={topInset}
-              onEndReached={onEndReached}
-              contentContainerStyle={contentContainerStyle}
-              contentInsetAdjustmentBehavior="never"
-              showsVerticalScrollIndicator={false}
-              list={list}
-            >
-              <Fragment>{header}</Fragment>
-            </DrawerBranchScrollView>
-          ))
-        }
-      </ScrollInteractionBoundary>
+      {children((header, list) => (
+        <DrawerBranchScrollView
+          style={scrollStyle}
+          topInset={topInset}
+          onEndReached={onEndReached}
+          contentContainerStyle={contentContainerStyle}
+          contentInsetAdjustmentBehavior="never"
+          showsVerticalScrollIndicator={false}
+          list={list}
+        >
+          <Fragment>{header}</Fragment>
+        </DrawerBranchScrollView>
+      ))}
     </ProgressiveBlur.Target>
   );
 }

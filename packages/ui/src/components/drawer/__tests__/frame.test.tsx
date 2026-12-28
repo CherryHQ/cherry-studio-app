@@ -52,10 +52,6 @@ jest.mock('../../progressive-blur', () => {
   );
   return { ProgressiveBlur };
 });
-jest.mock('../../scroll-interaction', () => ({
-  ScrollInteractionBoundary: ({ children }: { children: (handlers: object) => ReactNode }) =>
-    children({}),
-}));
 jest.mock('../branch-viewport', () => ({
   DrawerBranchScrollView: 'DrawerBranchScrollView',
 }));

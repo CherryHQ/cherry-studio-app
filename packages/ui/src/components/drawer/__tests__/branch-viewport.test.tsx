@@ -1,18 +1,20 @@
 import { createElement, type ReactElement, type ReactNode, type Ref } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { useScrollInteraction } from '../../scroll-interaction/scroll-interaction-context';
 import { DrawerBranchScrollView, useDrawerBranchRow } from '../branch-viewport';
 
 jest.mock('@legendapp/list/reanimated', () => ({
   AnimatedLegendList: ({
     ListHeaderComponent,
     refScrollView,
+    ...props
   }: {
     ListHeaderComponent: ReactNode;
     refScrollView: Ref<unknown>;
   }) => {
     const { createElement } = jest.requireActual('react');
-    return createElement('ScrollHost', { ref: refScrollView }, ListHeaderComponent);
+    return createElement('ScrollHost', { ...props, ref: refScrollView }, ListHeaderComponent);
   },
 }));
 
@@ -115,4 +117,54 @@ describe('sidebar branch measurement', () => {
       expect(getInnerViewRef).toHaveBeenCalledTimes(1);
     },
   );
+
+  test('resets scroll interaction ownership when switching scroll hosts or remounting', () => {
+    const observed: { current: ReturnType<typeof useScrollInteraction> } = { current: null };
+    function InteractionProbe() {
+      observed.current = useScrollInteraction();
+      return null;
+    }
+    const renderViewport = (virtual: boolean, sourceKey: string) => (
+      <DrawerBranchScrollView
+        key={sourceKey}
+        topInset={0}
+        onEndReached={() => {}}
+        list={virtual ? { data: [], renderItem: () => null } : undefined}
+      >
+        <InteractionProbe />
+      </DrawerBranchScrollView>
+    );
+
+    act(() => {
+      renderer = create(renderViewport(true, 'remote'));
+    });
+
+    const remoteScrollHost = renderer!.root.findByType('ScrollHost' as never);
+    act(() => {
+      remoteScrollHost.props.onMomentumScrollBegin({});
+    });
+    expect(observed.current?.isActive()).toBe(true);
+    expect(observed.current?.isRecognitionBlocked()).toBe(true);
+
+    // Switching from virtual list to ScrollView resets interaction state for the new scroll host.
+    act(() => {
+      renderer!.update(renderViewport(false, 'remote'));
+    });
+    expect(observed.current?.isActive()).toBe(false);
+    expect(observed.current?.isRecognitionBlocked()).toBe(false);
+
+    const fallbackScrollHost = renderer!.root.findByType('ScrollHost' as never);
+    act(() => {
+      fallbackScrollHost.props.onScrollBeginDrag({});
+    });
+    expect(observed.current?.isActive()).toBe(true);
+    expect(observed.current?.isRecognitionBlocked()).toBe(true);
+
+    // Remounting for a different drawer source (e.g. remote -> local) starts unblocked.
+    act(() => {
+      renderer!.update(renderViewport(true, 'local'));
+    });
+    expect(observed.current?.isActive()).toBe(false);
+    expect(observed.current?.isRecognitionBlocked()).toBe(false);
+  });
 });

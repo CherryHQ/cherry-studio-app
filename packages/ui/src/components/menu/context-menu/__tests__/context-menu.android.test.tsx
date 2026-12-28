@@ -253,6 +253,98 @@ describe('ContextMenu.android', () => {
     },
   );
 
+  it('recovers tap and long press on the next touch when Android drops onMomentumScrollEnd', () => {
+    const onPress = jest.fn();
+    act(() => {
+      renderer = create(
+        <ScrollInteractionBoundary>
+          {(scrollHandlers) => (
+            <View {...scrollHandlers} testID="scroll-owner">
+              <ContextMenu items={[{ id: 'rename', label: 'Rename', onPress: jest.fn() }]}>
+                <ContextMenu.Trigger onPress={onPress} testID="row">
+                  <Text>Row</Text>
+                </ContextMenu.Trigger>
+              </ContextMenu>
+            </View>
+          )}
+        </ScrollInteractionBoundary>,
+      );
+    });
+
+    const scrollOwner = renderer!.root.findByProps({ testID: 'scroll-owner' });
+    const pressTarget = renderer!.root.findByType(GesturePressable);
+    const event = gestureTouchEvent();
+
+    act(() => {
+      scrollOwner.props.onMomentumScrollBegin(scrollEvent());
+      mockLatestLongPressGesture?.config.onTouchesDown?.(event);
+      scrollOwner.props.onTouchStart(touchEvent(1));
+      // Android ReactScrollView.cancelPostTouchScrolling() omits onMomentumScrollEnd.
+      scrollOwner.props.onTouchEnd(touchEvent(0));
+      mockLatestLongPressGesture?.config.onActivate?.(longPressEvent());
+      pressTarget.props.onPress(touchEvent(0));
+    });
+    expect(mockFailGesture).toHaveBeenCalledTimes(1);
+    expect(onPress).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByProps({ testID: 'menu-content' })).toHaveLength(0);
+
+    act(() => {
+      mockLatestLongPressGesture?.config.onTouchesDown?.(event);
+      scrollOwner.props.onTouchStart(touchEvent(1));
+      scrollOwner.props.onTouchEnd(touchEvent(0));
+      pressTarget.props.onPress(touchEvent(0));
+    });
+    expect(mockFailGesture).toHaveBeenCalledTimes(1);
+    expect(onPress).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      mockLatestLongPressGesture?.config.onTouchesDown?.(event);
+      scrollOwner.props.onTouchStart(touchEvent(1));
+      mockLatestLongPressGesture?.config.onActivate?.(longPressEvent());
+    });
+    expect(mockFailGesture).toHaveBeenCalledTimes(1);
+    expect(renderer!.root.findByProps({ testID: 'menu-content' }).props.isOpen).toBe(true);
+  });
+
+  it('recovers tap on the next touch when Android cancels a drag without onScrollEndDrag', () => {
+    const onPress = jest.fn();
+    act(() => {
+      renderer = create(
+        <ScrollInteractionBoundary>
+          {(scrollHandlers) => (
+            <View {...scrollHandlers} testID="scroll-owner">
+              <ContextMenu items={[{ id: 'rename', label: 'Rename', onPress: jest.fn() }]}>
+                <ContextMenu.Trigger onPress={onPress} testID="row">
+                  <Text>Row</Text>
+                </ContextMenu.Trigger>
+              </ContextMenu>
+            </View>
+          )}
+        </ScrollInteractionBoundary>,
+      );
+    });
+
+    const scrollOwner = renderer!.root.findByProps({ testID: 'scroll-owner' });
+    const pressTarget = renderer!.root.findByType(GesturePressable);
+
+    act(() => {
+      scrollOwner.props.onTouchStart(touchEvent(1));
+      scrollOwner.props.onTouchCancel(touchEvent(0));
+      scrollOwner.props.onScrollBeginDrag(scrollEvent());
+      pressTarget.props.onPress(touchEvent(0));
+    });
+    expect(onPress).not.toHaveBeenCalled();
+
+    // Drag is cancelled natively (ACTION_CANCEL) without onScrollEndDrag; the next
+    // fresh single-pointer touch unblocks tap recognition.
+    act(() => {
+      scrollOwner.props.onTouchStart(touchEvent(1));
+      scrollOwner.props.onTouchEnd(touchEvent(0));
+      pressTarget.props.onPress(touchEvent(0));
+    });
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
   it('exposes enabled items as accessibility actions on the child and dispatches them', () => {
     const onRename = jest.fn();
     const onDelete = jest.fn();
