@@ -22,6 +22,7 @@ import { ScrollInteractionBoundary } from '../scroll-interaction';
 import { ScrollToBottomButton } from '../scroll-to-bottom-button';
 import {
   getMessageListScrollProgress,
+  getScrollButtonDistance,
   isMessageListLiveTailInView,
   isScrollToBottomButtonHidden,
   MESSAGE_LIST_TOP_PADDING,
@@ -64,14 +65,7 @@ const MessageListScrollToBottom = memo(function MessageListScrollToBottom({
   viewportHeight: SharedValue<number>;
 }) {
   const [bottomState, setBottomState] = useState({ dataKey, isAtBottom: true });
-  const bottomDataKey = useSharedValue(dataKey);
-  const syncScrollButtonVisibility = useCallback((key: string | undefined, isAtBottom: boolean) => {
-    setBottomState((current) =>
-      current.dataKey === key && current.isAtBottom === isAtBottom
-        ? current
-        : { dataKey: key, isAtBottom },
-    );
-  }, []);
+  const lastReported = useSharedValue(bottomState);
 
   useAnimatedReaction(
     () => {
@@ -81,19 +75,18 @@ const MessageListScrollToBottom = memo(function MessageListScrollToBottom({
       // Match the keyboard adapter's capped inset, including short conversations
       // that become scrollable only once the keyboard covers part of the list.
       const inset = Math.min(viewport, (bottomAccessoryHeight?.get() ?? 0) + keyboardLift.get());
-      return (
-        content.dataKey !== dataKey ||
-        viewport <= 0 ||
-        isScrollToBottomButtonHidden(scrollOffset.get(), content.height + inset, viewport)
-      );
+      if (content.dataKey !== dataKey || viewport <= 0) return 0;
+      return getScrollButtonDistance(scrollOffset.get(), content.height + inset, viewport);
     },
-    (current, previous) => {
-      if (current === null) return;
-      const didChangeWindow = bottomDataKey.get() !== dataKey;
-      if (didChangeWindow) bottomDataKey.set(dataKey);
-      if (didChangeWindow || current !== previous) {
-        scheduleOnRN(syncScrollButtonVisibility, dataKey, current);
-      }
+    (distance) => {
+      if (distance === null) return;
+      const previous = lastReported.get();
+      const sameWindow = previous.dataKey === dataKey;
+      const isAtBottom = isScrollToBottomButtonHidden(distance, !sameWindow || previous.isAtBottom);
+      if (sameWindow && isAtBottom === previous.isAtBottom) return;
+      const next = { dataKey, isAtBottom };
+      lastReported.set(next);
+      scheduleOnRN(setBottomState, next);
     },
   );
 

@@ -253,14 +253,57 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   ),
   {
+    description: 'Usage provider search and selection while results are pending',
+    matches: (file) =>
+      [
+        'src/frontend/features/aiUsage/components/AiUsageFilters/index.tsx',
+        'src/frontend/components/ProviderPicker/ProviderPickerDrawer/index.tsx',
+        'src/frontend/data/hooks/useDataApi.ts',
+        'packages/ui/src/components/picker/index.tsx',
+      ].includes(file),
+    tests: [
+      'src/frontend/features/aiUsage/components/__tests__/AiUsageFilters.test.tsx',
+      'src/frontend/data/hooks/__tests__/useDataApi.test.tsx',
+      'packages/ui/src/components/picker/__tests__/picker-result.test.tsx',
+    ],
+  },
+  {
     description: 'Module ownership and initialization order',
     matches: (file) => file.startsWith('scripts/checks/organization/'),
     tests: ['scripts/__tests__/moduleOrganization.test.ts'],
   },
   {
+    description: 'Metro config',
+    matches: (filePath) => filePath === 'metro.config.js',
+    tests: [
+      'scripts/__tests__/metroResolution.test.ts',
+      'scripts/__tests__/metroPackageExports.test.ts',
+    ],
+  },
+  {
     description: 'Atomic writes for bundled worklets',
     matches: (file) => file === 'babel.config.js' || file === 'metro.config.js',
     tests: ['scripts/__tests__/workletPublication.test.ts'],
+  },
+  {
+    description: 'Search loading, measurement and refresh continuity',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/search-panel/index.tsx',
+        'src/frontend/features/search/AppSearchPanel/index.tsx',
+        'src/frontend/features/search/SidebarSearchPanel/index.tsx',
+        'src/frontend/features/search/index.tsx',
+        'src/frontend/appShell/search/useAppSearchResults.ts',
+        'src/frontend/appShell/sidebar/hooks/useSessionSearch.tsx',
+        'packages/ui/src/utils/use-reset-scroll-on-change.ts',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/search-panel/__tests__/search-panel.test.tsx',
+      'src/frontend/features/search/__tests__/AppSearchPanel.test.tsx',
+      'src/frontend/features/search/__tests__/SidebarSearchPanel.test.tsx',
+      'src/frontend/appShell/search/__tests__/useAppSearchResults.test.ts',
+      'src/frontend/appShell/sidebar/hooks/__tests__/useSessionSearch.test.tsx',
+    ],
   },
   {
     description: 'Check selection and CI wiring',
@@ -300,6 +343,17 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       file ===
         'modules/voice-input/android/src/main/java/expo/modules/voiceinput/VoiceInputModule.kt',
     tests: ['scripts/__tests__/androidNativeWork.test.ts'],
+  },
+  {
+    description: 'Painting keyboard movement and viewport placement',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/media-workspace/index.tsx',
+        'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
+        'packages/ui/src/components/image-viewport/viewport-inset.ts',
+        'packages/ui/src/components/composer/utils/composer-dock-layout.ts',
+      ].includes(file),
+    tests: ['packages/ui/src/components/media-workspace/__tests__/use-workspace-viewport.test.tsx'],
   },
   {
     description: 'Agent runtime contracts',
@@ -878,14 +932,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'scripts/__tests__/reactNativeTextCache.test.ts',
       'src/backend/services/permissions/__tests__/androidPhotoPermissions.test.ts',
       'src/bootstrap/__tests__/voiceConfiguration.test.ts',
-    ],
-  },
-  {
-    description: 'Metro config',
-    matches: (filePath) => filePath === 'metro.config.js',
-    tests: [
-      'scripts/__tests__/metroResolution.test.ts',
-      'scripts/__tests__/metroPackageExports.test.ts',
     ],
   },
   {

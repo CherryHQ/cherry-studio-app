@@ -945,6 +945,27 @@ describe('ordinary PR contract checks', () => {
     expect(plan('src/frontend/Screen.tsx', 'docs/features/README.md').outputs.run_test).toBe(false);
   });
 
+  it.each([
+    'src/frontend/features/aiUsage/components/AiUsageFilters/index.tsx',
+    'src/frontend/components/ProviderPicker/ProviderPickerDrawer/index.tsx',
+    'src/frontend/data/hooks/useDataApi.ts',
+    'packages/ui/src/components/picker/index.tsx',
+    'src/frontend/features/aiUsage/components/__tests__/AiUsageFilters.test.tsx',
+    'src/frontend/data/hooks/__tests__/useDataApi.test.tsx',
+    'packages/ui/src/components/picker/__tests__/picker-result.test.tsx',
+  ])('requires the usage filter continuity checks for %s', (file) => {
+    for (const exists of [true, false]) {
+      const { app } = planChangedChecks([{ path: file, exists }], { contractsOnly: true }).tests;
+      expect(app.explicitTests).toEqual(
+        expect.arrayContaining([
+          'src/frontend/features/aiUsage/components/__tests__/AiUsageFilters.test.tsx',
+          'src/frontend/data/hooks/__tests__/useDataApi.test.tsx',
+          'packages/ui/src/components/picker/__tests__/picker-result.test.tsx',
+        ]),
+      );
+    }
+  });
+
   it.each(['pnpm-lock.yaml', 'babel.config.js', 'metro.config.js'])(
     'checks Worklets module publication when %s changes',
     (file) => {
@@ -968,6 +989,19 @@ describe('ordinary PR contract checks', () => {
         'scripts/__tests__/changedChecks.test.ts',
         'scripts/__tests__/patchReapplication.test.ts',
       ]);
+    }
+  });
+
+  it('keeps Metro resolution checks in the ordinary PR test command', () => {
+    const suites = [
+      'scripts/__tests__/metroResolution.test.ts',
+      'scripts/__tests__/metroPackageExports.test.ts',
+    ];
+    for (const file of ['metro.config.js', ...suites]) {
+      const selection = plan(file);
+      expect(selection.tests.app.explicitTests).toEqual(expect.arrayContaining(suites));
+      const commands = buildExecutionCommands(selection).test;
+      expect(commands.flatMap((step) => step.args)).toEqual(expect.arrayContaining(suites));
     }
   });
 
@@ -1001,6 +1035,18 @@ describe('ordinary PR contract checks', () => {
     ]);
   });
 
+  it('keeps the search loading contract on data, layout and list changes', () => {
+    const suite = 'src/frontend/features/search/__tests__/AppSearchPanel.test.tsx';
+    for (const file of [
+      'packages/ui/src/components/search-panel/index.tsx',
+      'src/frontend/features/search/AppSearchPanel/index.tsx',
+      'src/frontend/appShell/search/useAppSearchResults.ts',
+      suite,
+    ]) {
+      expect(plan(file).tests.app.explicitTests).toContain(suite);
+    }
+  });
+
   it.each([
     'modules/system-integration/android/src/main/AndroidManifest.xml',
     'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundTaskActions.kt',
@@ -1015,6 +1061,19 @@ describe('ordinary PR contract checks', () => {
         const { app } = planChangedChecks([{ path: file, exists }], { contractsOnly }).tests;
         expect(app.explicitTests).toContain(suite);
       }
+    }
+  });
+
+  it('runs viewport motion checks when the workspace or its geometry changes', () => {
+    const suite =
+      'packages/ui/src/components/media-workspace/__tests__/use-workspace-viewport.test.tsx';
+    for (const file of [
+      'packages/ui/src/components/media-workspace/index.tsx',
+      'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
+      'packages/ui/src/components/composer/utils/composer-dock-layout.ts',
+      suite,
+    ]) {
+      expect(plan(file).tests.app.explicitTests).toContain(suite);
     }
   });
 

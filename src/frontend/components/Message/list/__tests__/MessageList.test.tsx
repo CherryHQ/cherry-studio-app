@@ -1453,10 +1453,43 @@ describe('MessageList scroll-controller ownership', () => {
 
     expect(mockScrollButtonProps?.isAtBottom).toBe(true);
 
+    // iOS can bounce above the first row even when the whole conversation fits.
+    for (const offset of [-64, -33, 0]) {
+      mockLatestListProps?.sharedValues?.scrollOffset.set(offset);
+      act(flushAnimatedReactions);
+      expect(mockScrollButtonProps?.isAtBottom).toBe(true);
+    }
+
     act(() => mockLatestListProps?.onContentSizeChange?.(390, 500));
     act(flushAnimatedReactions);
 
     expect(mockScrollButtonProps?.isAtBottom).toBe(false);
+  });
+
+  test('keeps the return button hidden across a one-point measurement lead', async () => {
+    act(() => {
+      renderer = create(<MessageList {...listProps([createMessage('user-1', 'user')])} />);
+    });
+    await loadList();
+    act(() => {
+      mockLatestListProps?.onLayout?.(layoutEvent(400));
+      mockLatestListProps?.onContentSizeChange?.(390, 900);
+      mockLatestListProps?.sharedValues?.scrollOffset.set(468);
+      mockLatestListProps?.onScrollBeginDrag?.();
+    });
+    act(flushAnimatedReactions);
+
+    for (const offset of [468, 467.75, 467, 468]) {
+      mockLatestListProps?.sharedValues?.scrollOffset.set(offset);
+      act(flushAnimatedReactions);
+      expect(mockScrollButtonProps?.isAtBottom).toBe(true);
+    }
+    mockLatestListProps?.sharedValues?.scrollOffset.set(466);
+    act(flushAnimatedReactions);
+    expect(mockScrollButtonProps?.isAtBottom).toBe(false);
+    mockLatestListProps?.sharedValues?.scrollOffset.set(468);
+    act(flushAnimatedReactions);
+    expect(mockScrollButtonProps?.isAtBottom).toBe(true);
   });
 
   test('keeps the return button above the keyboard when short content becomes obscured', async () => {

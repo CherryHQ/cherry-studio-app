@@ -67,6 +67,7 @@ export function ProviderPickerDrawer({
             const isSelected = selectedProviderKey === item.key;
             return (
               <Picker.Choice
+                disabled={isLoading && !isSelected}
                 icon={
                   <ProviderAvatar
                     logoKey={item.provider.logoKey}
@@ -83,7 +84,7 @@ export function ProviderPickerDrawer({
               />
             );
           })}
-          {providers.length === 0 ? (
+          {providers.length === 0 && (isLoading || emptyText) ? (
             <Picker.Notice>{isLoading ? loadingText : emptyText}</Picker.Notice>
           ) : null}
           {children}

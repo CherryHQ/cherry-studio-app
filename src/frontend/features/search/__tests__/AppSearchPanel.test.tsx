@@ -1,3 +1,4 @@
+import { ContentStack } from '@cherrystudio/ui/layout';
 import {
   LegendList,
   type LegendListRenderItemProps as MockRenderItemProps,
@@ -170,6 +171,7 @@ describe('AppSearchPanel', () => {
   test('dims mounted stale rows and blocks selection until the results are ready', () => {
     const panel = render('ready');
     const list = panel.findByType(LegendList);
+    act(() => list.props.onReady());
     const findResultRow = () =>
       panel.find(
         (node) =>
@@ -184,7 +186,7 @@ describe('AppSearchPanel', () => {
     act(() => row.props.onPress());
     expect(onSelect).not.toHaveBeenCalled();
     expect(StyleSheet.flatten(list.props.style).opacity).toBe(0.6);
-    expect(list.parent?.props).toMatchObject({
+    expect(panel.findByType(ContentStack).props).toMatchObject({
       accessibilityState: { busy: true },
       pointerEvents: 'none',
     });
@@ -203,7 +205,7 @@ describe('AppSearchPanel', () => {
     render('ready');
 
     expect(StyleSheet.flatten(list.props.style).opacity).toBeUndefined();
-    expect(list.parent?.props).toMatchObject({
+    expect(panel.findByType(ContentStack).props).toMatchObject({
       accessibilityState: { busy: false },
       pointerEvents: 'auto',
     });
@@ -221,6 +223,47 @@ describe('AppSearchPanel', () => {
 
     expect(panel.findAllByType(LegendList)).toHaveLength(0);
     expect(panel.findAllByProps({ children: 'appSearch.loading' })).not.toHaveLength(0);
+  });
+
+  test('keeps one progress indicator until the first result cells have been measured', () => {
+    const panel = render('loading', [], 0);
+    const indicator = panel.findByType(Text);
+    render('ready');
+    const list = panel.findByType(LegendList);
+    expect(panel.findAllByType(Text).includes(indicator)).toBe(true);
+    expect(list.props.accessibilityElementsHidden).toBe(true);
+    expect(panel.findByType(ContentStack).props.pointerEvents).toBe('none');
+    expect(mockScrollToOffset).not.toHaveBeenCalled();
+
+    act(() => list.props.onReady());
+    expect(panel.findAllByProps({ children: 'appSearch.loading' })).toHaveLength(0);
+    expect(panel.findByType(LegendList)).toBe(list);
+    expect(list.props.accessibilityElementsHidden).toBe(false);
+    expect(panel.findByType(ContentStack).props.pointerEvents).toBe('auto');
+  });
+
+  test('holds progress for new rows after an empty result without replacing the list', () => {
+    const panel = render('ready');
+    const list = panel.findByType(LegendList);
+    act(() => list.props.onReady());
+    render('ready', [], 2);
+    expect(panel.findAllByProps({ children: 'appSearch.loading' })).toHaveLength(0);
+    render('loading', [], 2);
+    const indicator = panel.findByType(Text);
+    render('ready', [{ key: 'matches', items: ['A different result'] }], 3);
+    expect(panel.findByType(LegendList)).toBe(list);
+    expect(panel.findAllByType(Text).includes(indicator)).toBe(true);
+    expect(list.props.accessibilityElementsHidden).toBe(true);
+    act(() => list.props.onReady());
+    expect(panel.findAllByProps({ children: 'appSearch.loading' })).toHaveLength(0);
+    expect(list.props.accessibilityElementsHidden).toBe(false);
+  });
+
+  test('does not wait for a row measurement when there is no recent history', () => {
+    const panel = render('loading', [], 0, { query: '' });
+    render('ready', [], 1, { query: '' });
+    expect(panel.findAllByProps({ children: 'appSearch.loading' })).toHaveLength(0);
+    expect(panel.findByType(LegendList).props.accessibilityElementsHidden).toBe(false);
   });
 
   test('draws recycled rows with the settled query while input changes', () => {
