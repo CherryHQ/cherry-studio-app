@@ -194,7 +194,14 @@ export function useImageZoom({
       }
       const x = clampPan(saved.x, maxX);
       const y = clampPan(saved.y, maxY);
-      if (x !== saved.x || y !== saved.y || scale.get() !== saved.scale) {
+      // A pan can still be springing back from outside the new bounds at a settled scale.
+      if (
+        x !== saved.x ||
+        y !== saved.y ||
+        scale.get() !== saved.scale ||
+        Math.abs(translateX.get()) > maxX ||
+        Math.abs(translateY.get()) > maxY
+      ) {
         savedPan.set({
           x,
           y,

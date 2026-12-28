@@ -388,6 +388,43 @@ describe('useImageZoom', () => {
     expect(latestZoom.translateX.get()).toBe(30);
   });
 
+  it('hands a horizontal rebound to the next drag at the resized image edge', () => {
+    const resize = fitViewport(300, 400);
+    resize(200);
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 200 });
+    latestZoom.beginPan();
+    latestZoom.panBy(160, 0);
+    mockProgress = (160 - 140) / (160 - 37.5);
+    latestZoom.settlePan();
+    expect(latestZoom.translateX.get()).toBe(140);
+
+    // The destination at 37.5 still fits, but the current offset exceeds the new edge.
+    resize(240);
+    expect(latestZoom.translateX.get()).toBe(75);
+    latestZoom.beginPan();
+    latestZoom.panBy(-3, 0);
+    mockProgress = 1;
+    expect(latestZoom.translateX.get()).toBe(72);
+  });
+
+  it('keeps a vertical rebound moving to its original destination after a resize', () => {
+    const resize = fitViewport(300, 400);
+    resize(200);
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 200 });
+    latestZoom.beginPan();
+    latestZoom.panBy(0, -250);
+    mockProgress = 0.5;
+    latestZoom.settlePan();
+    expect(latestZoom.translateY.get()).toBe(-200);
+
+    resize(240);
+    expect(latestZoom.translateY.get()).toBe(-180);
+    mockProgress = 0.9;
+    expect(latestZoom.translateY.get()).toBe(-160);
+    mockProgress = 1;
+    expect(latestZoom.translateY.get()).toBe(-150);
+  });
+
   it('allows the next swipe after an interrupted reset collapses near 1x', () => {
     const resize = fitViewport(300, 400);
     mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
