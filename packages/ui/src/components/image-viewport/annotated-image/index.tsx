@@ -108,7 +108,11 @@ function AnnotatedImageContent({
 
   const { height, width } = size;
   const inset = use(ImageViewportInsetContext);
-  const viewport = useDerivedValue(() => fitImageViewport(height, image, inset?.get() ?? 0));
+  // Host dimensions and image fit must reach the gesture worklets in the same update.
+  const viewport = useDerivedValue(() => ({
+    ...fitImageViewport(height, image, inset?.get() ?? 0),
+    frame: size,
+  }));
   const {
     animatedStyle,
     beginPan,

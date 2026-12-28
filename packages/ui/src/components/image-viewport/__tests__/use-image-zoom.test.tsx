@@ -1,4 +1,5 @@
 import { useLayoutEffect } from 'react';
+import { withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { fitImageViewport } from '../image-coordinates';
@@ -15,7 +16,19 @@ let mockPinchHandlers: GestureHandlers = {};
 let mockDoubleTapHandlers: GestureHandlers = {};
 const timingCallbacks: ((finished: boolean) => void)[] = [];
 const mockCancelAnimation = jest.fn();
-let mockResize: () => void;
+const mockReactions: (() => void)[] = [];
+
+function mockResize() {
+  for (const run of mockReactions) run();
+}
+let mockProgress = 1;
+
+function mockAnimation(target: number, complete?: (finished: boolean) => void) {
+  return (start: number) =>
+    mockProgress === 1
+      ? target
+      : Object.assign(() => start + (target - start) * mockProgress, { complete });
+}
 
 function mockCreateGestureBuilder(target: 'pinch' | 'tap') {
   const handlers: GestureHandlers = {};
@@ -58,60 +71,79 @@ jest.mock('react-native-worklets', () => ({
 }));
 
 jest.mock('react-native-reanimated', () => {
-  const { useState } = jest.requireActual('react');
+  const { useLayoutEffect, useRef, useState } = jest.requireActual<typeof import('react')>('react');
   return {
     Easing: { bezier: jest.fn(), linear: jest.fn() },
     ReduceMotion: { System: 'system' },
-    cancelAnimation: (...args: unknown[]) => mockCancelAnimation(...args),
+    cancelAnimation: (cell: {
+      value: { complete?: (finished: boolean) => void };
+      get(): number;
+      set(value: number): void;
+    }) => {
+      mockCancelAnimation(cell);
+      cell.value.complete?.(false);
+      cell.set(cell.get());
+    },
     useAnimatedStyle: (fn: () => unknown) => fn,
+    useDerivedValue: (get: () => unknown) => ({ get }),
     useAnimatedReaction: (read: () => unknown, react: (next: unknown, old: unknown) => void) => {
-      let previous = read();
-      mockResize = () => {
+      const previous = useRef<unknown>(null);
+      const run = () => {
         const next = read();
-        react(next, previous);
-        previous = next;
+        react(next, previous.current);
+        previous.current = next;
       };
+      mockReactions.push(run);
+      useLayoutEffect(run);
     },
     useSharedValue: (initial: unknown) => {
       const [cell] = useState(() => {
         const created = {
           value: initial,
-          get() {
-            return created.value;
+          get(): unknown {
+            return typeof created.value === 'function' ? created.value() : created.value;
           },
           set(next: unknown) {
-            created.value = next;
+            created.value = typeof next === 'function' ? next(created.get()) : next;
           },
         };
         return created;
       });
       return cell;
     },
-    withSpring: (target: number) => target,
-    withTiming: (target: number, _config: unknown, callback?: (finished: boolean) => void) => {
-      if (callback) timingCallbacks.push(callback);
-      return target;
-    },
+    withSpring: (target: number) => mockAnimation(target),
+    withTiming: jest.fn(
+      (target: number, _config: unknown, callback?: (finished: boolean) => void) => {
+        const complete = callback && jest.fn(callback);
+        if (complete) timingCallbacks.push(complete);
+        return mockAnimation(target, complete);
+      },
+    ),
   };
 });
 
 let latestZoom: ReturnType<typeof useImageZoom>;
+
+type ZoomViewport = NonNullable<Parameters<typeof useImageZoom>[0]['viewport']>;
 
 function Probe({
   onZoomChange,
   resetNotification = 'animation-end',
   viewport,
   width = 300,
+  height = 400,
 }: {
   onZoomChange: (zoomed: boolean) => void;
   resetNotification?: 'immediate' | 'animation-end';
-  viewport?: Parameters<typeof useImageZoom>[0]['viewport'];
+  viewport?: Pick<ZoomViewport, 'get'>;
   width?: number;
+  height?: number;
 }) {
+  mockReactions.length = 0;
   const result = useImageZoom({
-    height: 400,
+    height,
     width,
-    viewport,
+    viewport: viewport as ZoomViewport | undefined,
     onZoomChange,
     resetNotification,
   });
@@ -128,6 +160,7 @@ describe('useImageZoom', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     timingCallbacks.length = 0;
+    mockProgress = 1;
     onZoomChange = jest.fn();
     act(() => {
       renderer = create(<Probe onZoomChange={onZoomChange} />);
@@ -141,7 +174,12 @@ describe('useImageZoom', () => {
   function fitViewport(imageWidth: number, imageHeight: number) {
     let height = 400;
     const image = { width: imageWidth, height: imageHeight };
-    const viewport = { get: () => fitImageViewport(400, image, 400 - height) };
+    const viewport = {
+      get: () => ({
+        ...fitImageViewport(400, image, 400 - height),
+        frame: { width: 300, height: 400 },
+      }),
+    };
     act(() => renderer.update(<Probe onZoomChange={onZoomChange} viewport={viewport} />));
     return (available: number) => {
       height = available;
@@ -253,14 +291,293 @@ describe('useImageZoom', () => {
     },
   );
 
-  it('rechecks the host edges when the window changes width but the image stays height-limited', () => {
+  it('keeps an overdrag and its origin when a same-sized viewport is reported again', () => {
+    const resize = fitViewport(300, 400);
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 200 });
+    latestZoom.beginPan();
+    latestZoom.panBy(300, 375);
+    resize(400);
+    expect(latestZoom.translateX.get()).toBe(300);
+    expect(latestZoom.translateY.get()).toBe(375);
+    latestZoom.panBy(290, 365);
+    expect(latestZoom.translateX.get()).toBe(290);
+    expect(latestZoom.translateY.get()).toBe(365);
+    latestZoom.settlePan();
+    expect(latestZoom.translateX.get()).toBe(225);
+    expect(latestZoom.translateY.get()).toBe(300);
+  });
+
+  it.each([
+    [0.88, 1],
+    [4.4, 4],
+  ])('recovers an interrupted pinch during a rebound from %f at %f', (start, expected) => {
+    const resize = fitViewport(300, 400);
+    latestZoom.scale.set(start);
+    mockPinchHandlers.onStart?.({ focalX: 150, focalY: 200 });
+    resize(0);
+    resize(400);
+    mockPinchHandlers.onFinalize?.();
+    expect(latestZoom.scale.get()).toBe(expected);
+  });
+
+  it.each([
+    { available: 40, progress: 0, expected: 30 },
+    { available: 300, progress: 1 / 3, expected: 0 },
+  ])(
+    'constrains the double-tap destination when the viewport changes to $available mid-animation',
+    ({ available, progress, expected }) => {
+      const resize = fitViewport(300, 120);
+      mockProgress = progress;
+      mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+      expect(latestZoom.translateY.get()).toBeCloseTo(50 * progress);
+      resize(available);
+      mockProgress = 1;
+      expect(latestZoom.translateY.get()).toBe(expected);
+    },
+  );
+
+  it('keeps the original animation clock as the keyboard moves and resumes from the visible edge', () => {
+    const resize = fitViewport(300, 400);
+    mockProgress = 0.5;
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 60 });
+    const started = jest.mocked(withTiming).mock.calls.length;
+    resize(270);
+    resize(250);
+    // At 1.75x the live limit is 93.75, before the 2.5x destination at 187.5.
+    expect(latestZoom.translateY.get()).toBe(93.75);
+    expect(withTiming).toHaveBeenCalledTimes(started);
+    mockProgress = 1;
+    expect(latestZoom.translateY.get()).toBe(187.5);
+    resize(400);
+    latestZoom.beginPan();
+    latestZoom.panBy(0, -3);
+    expect(latestZoom.translateY.get()).toBe(184.5);
+  });
+
+  it.each(['pan', 'pinch'] as const)(
+    'hands a resized double tap to a %s at the current scale',
+    (gesture) => {
+      const resize = fitViewport(300, 400);
+      mockProgress = 0.25;
+      mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+      expect(latestZoom.translateY.get()).toBe(75);
+      resize(100);
+      expect(latestZoom.translateY.get()).toBe(18.75);
+      if (gesture === 'pan') {
+        latestZoom.beginPan();
+        latestZoom.panBy(0, -3);
+      } else {
+        mockPinchHandlers.onStart?.({ focalX: 150, focalY: 200 });
+        mockPinchHandlers.onUpdate?.({ focalX: 150, focalY: 197, numberOfPointers: 2, scale: 1 });
+      }
+      mockProgress = 1;
+      expect(latestZoom.scale.get()).toBe(1.375);
+      expect(latestZoom.translateY.get()).toBe(15.75);
+    },
+  );
+
+  it('tracks a side edge even when the double-tap destination still fits', () => {
+    const resize = fitViewport(300, 400);
+    mockProgress = 2 / 3;
+    mockDoubleTapHandlers.onEnd?.({ x: 130, y: 200 });
+    expect(latestZoom.translateX.get()).toBe(20);
+    resize(200);
+    // At 2x the drawing is exactly as wide as its frame.
+    expect(latestZoom.translateX.get()).toBe(0);
+    mockProgress = 1;
+    expect(latestZoom.translateX.get()).toBe(30);
+  });
+
+  it('hands a horizontal rebound to the next drag at the resized image edge', () => {
+    const resize = fitViewport(300, 400);
+    resize(200);
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 200 });
+    latestZoom.beginPan();
+    latestZoom.panBy(160, 0);
+    mockProgress = (160 - 140) / (160 - 37.5);
+    latestZoom.settlePan();
+    expect(latestZoom.translateX.get()).toBe(140);
+
+    // The destination at 37.5 still fits, but the current offset exceeds the new edge.
+    resize(240);
+    expect(latestZoom.translateX.get()).toBe(75);
+    latestZoom.beginPan();
+    latestZoom.panBy(-3, 0);
+    mockProgress = 1;
+    expect(latestZoom.translateX.get()).toBe(72);
+  });
+
+  it('keeps a vertical rebound moving to its original destination after a resize', () => {
+    const resize = fitViewport(300, 400);
+    resize(200);
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 200 });
+    latestZoom.beginPan();
+    latestZoom.panBy(0, -250);
+    mockProgress = 0.5;
+    latestZoom.settlePan();
+    expect(latestZoom.translateY.get()).toBe(-200);
+
+    resize(240);
+    expect(latestZoom.translateY.get()).toBe(-180);
+    mockProgress = 0.9;
+    expect(latestZoom.translateY.get()).toBe(-160);
+    mockProgress = 1;
+    expect(latestZoom.translateY.get()).toBe(-150);
+  });
+
+  it('allows the next swipe after an interrupted reset collapses near 1x', () => {
+    const resize = fitViewport(300, 400);
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+    mockProgress = 1 - 0.005 / 1.5;
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+    latestZoom.beginPan();
+    expect(latestZoom.scale.get()).toBeCloseTo(1.005);
+    resize(0);
+    resize(400);
+    latestZoom.settlePan();
+    expect(latestZoom.scale.get()).toBe(1);
+    latestZoom.beginPan();
+    latestZoom.panBy(80, 0);
+    expect(latestZoom.settlePan()).toBe('swipe');
+  });
+
+  it('keeps the pinch destination if the last finger lifts without dragging', () => {
+    const resize = fitViewport(300, 90);
+    latestZoom.beginPan();
+    mockPinchHandlers.onStart?.({ focalX: 150, focalY: 200 });
+    mockPinchHandlers.onUpdate?.({ focalX: 150, focalY: 250, numberOfPointers: 2, scale: 4.4 });
+    mockProgress = 0;
+    mockPinchHandlers.onFinalize?.();
+    expect(latestZoom.translateY.get()).toBe(50);
+    latestZoom.settlePan();
+    mockProgress = 1;
+    expect(latestZoom.translateY.get()).toBe(20);
+    resize(360);
+    expect(latestZoom.translateY.get()).toBe(0);
+  });
+
+  it('finishes the rebound if a drag takes over before maximum zoom settles', () => {
+    fitViewport(300, 400);
+    latestZoom.scale.set(4.4);
+    latestZoom.beginPan();
+    latestZoom.panBy(500, -700);
+    latestZoom.settlePan();
+    expect(latestZoom.scale.get()).toBe(4);
+    expect(latestZoom.translateX.get()).toBe(450);
+    expect(latestZoom.translateY.get()).toBe(-600);
+  });
+
+  it('keeps the pan when the host commits before the rotated image fit', () => {
+    let frame = { width: 300, height: 400 };
     const viewport = {
-      get: () => ({ height: 100, imageHeight: 100, imageWidth: 100, scale: 0.25 }),
+      get: () => ({
+        ...fitImageViewport(frame.height, { width: frame.width, height: frame.width / 2 }, 0),
+        frame,
+      }),
+    };
+    act(() =>
+      renderer.update(<Probe {...frame} onZoomChange={onZoomChange} viewport={viewport} />),
+    );
+    latestZoom.scale.set(1.5);
+    latestZoom.beginPan();
+    latestZoom.panBy(60, 0);
+    latestZoom.settlePan();
+    expect(latestZoom.translateX.get()).toBe(60);
+    const rotated = { width: 450, height: 300 };
+    act(() =>
+      renderer.update(<Probe {...rotated} onZoomChange={onZoomChange} viewport={viewport} />),
+    );
+    mockResize();
+    expect(latestZoom.translateX.get()).toBe(60);
+    frame = rotated;
+    mockResize();
+    expect(latestZoom.translateX.get()).toBe(60);
+  });
+
+  it('keeps a reset inside a shrinking viewport and starts the next drag at the visible offset', () => {
+    const resize = fitViewport(300, 400);
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+    expect(latestZoom.translateY.get()).toBe(300);
+    mockProgress = 0.2;
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+    expect(latestZoom.translateY.get()).toBeCloseTo(240);
+    const started = jest.mocked(withTiming).mock.calls.length;
+    resize(100);
+    expect(latestZoom.translateY.get()).toBeCloseTo(60);
+    mockProgress = 0.6;
+    mockResize();
+    expect(latestZoom.translateY.get()).toBeCloseTo(30);
+    expect(withTiming).toHaveBeenCalledTimes(started);
+    latestZoom.beginPan();
+    mockProgress = 1;
+    expect(latestZoom.scale.get()).toBeCloseTo(1.6);
+    latestZoom.panBy(0, -3);
+    expect(latestZoom.translateY.get()).toBeCloseTo(27);
+  });
+
+  it('keeps moving toward the center when the viewport widens during reset', () => {
+    const resize = fitViewport(300, 400);
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+    mockProgress = 0.5;
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+    resize(100);
+    expect(latestZoom.translateY.get()).toBeCloseTo(37.5);
+    resize(400);
+    expect(latestZoom.translateY.get()).toBeCloseTo(37.5);
+    mockProgress = 1;
+    mockResize();
+    expect(latestZoom.translateY.get()).toBe(0);
+  });
+
+  it('stays centered once a returning narrow image fits the frame exactly', () => {
+    const resize = fitViewport(200, 400);
+    mockDoubleTapHandlers.onEnd?.({ x: 0, y: 200 });
+    mockProgress = 0.2;
+    mockDoubleTapHandlers.onEnd?.({ x: 0, y: 200 });
+    resize(300);
+    expect(latestZoom.translateX.get()).toBeCloseTo(15);
+    mockProgress = 1 / 3;
+    mockResize();
+    expect(latestZoom.translateX.get()).toBe(0);
+    mockProgress = 0.7;
+    mockResize();
+    expect(latestZoom.translateX.get()).toBe(0);
+  });
+
+  it('resets from the clipped edge without exposing the old double-tap target', () => {
+    const resize = fitViewport(300, 400);
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+    resize(100);
+    expect(latestZoom.translateY.get()).toBe(75);
+    mockProgress = 0;
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+    expect(latestZoom.translateY.get()).toBe(75);
+    mockProgress = 1;
+    expect(latestZoom.translateY.get()).toBe(0);
+  });
+
+  it('restores a legal zoom when a drag takes over a rebound before the viewport collapses', () => {
+    const resize = fitViewport(300, 400);
+    latestZoom.scale.set(4.4);
+    latestZoom.beginPan();
+    latestZoom.panBy(20, 30);
+    resize(0);
+    resize(400);
+    expect(latestZoom.scale.get()).toBe(4);
+    expect(latestZoom.translateX.get()).toBe(0);
+    expect(latestZoom.translateY.get()).toBe(0);
+  });
+
+  it('rechecks the host edges when the window changes width but the image stays height-limited', () => {
+    let frame = { height: 400, width: 400 };
+    const viewport = {
+      get: () => ({ frame, height: 100, imageHeight: 100, imageWidth: 100, scale: 0.25 }),
     };
     function resize(width: number) {
       act(() =>
         renderer.update(<Probe width={width} onZoomChange={onZoomChange} viewport={viewport} />),
       );
+      frame = { ...frame, width };
       mockResize();
     }
     resize(400);
@@ -353,14 +670,14 @@ describe('useImageZoom', () => {
     expect(onZoomChange).toHaveBeenCalledTimes(1);
     expect(onZoomChange).toHaveBeenLastCalledWith(true);
 
-    // Double-tap again to start resetting back to 1, then cancel it before completion.
+    // A new pinch cancels the reset while the picture is still zoomed.
+    mockProgress = 0.5;
     mockDoubleTapHandlers.onEnd?.({ x: 150, y: 200 });
     expect(timingCallbacks).toHaveLength(1);
-    timingCallbacks[0]?.(false);
-    expect(onZoomChange).toHaveBeenCalledTimes(1);
-
-    // Re-zoom via pinch or mid-flight state and reset to completion.
     mockPinchHandlers.onStart?.({ focalX: 150, focalY: 200 });
+    expect(timingCallbacks[0]).toHaveBeenCalledWith(false);
+    expect(onZoomChange).toHaveBeenCalledTimes(1);
+    mockProgress = 1;
     mockPinchHandlers.onUpdate?.({ focalX: 150, focalY: 200, numberOfPointers: 2, scale: 2 });
     mockPinchHandlers.onFinalize?.();
     expect(onZoomChange).toHaveBeenCalledTimes(1);
