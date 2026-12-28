@@ -48,6 +48,8 @@ jest.mock('react-native-reanimated', () => {
       return outStart + (outEnd - outStart) * ratio;
     },
     useDerivedValue: (read: () => unknown) => ({ get: read }),
+    useAnimatedRef: () => null,
+    measure: () => null,
     useAnimatedReaction: <T,>(prepare: () => T, react: (value: T, previous: T | null) => void) => {
       const index = React.useRef<number | undefined>(undefined);
       const previous = React.useRef<T | null>(null);
@@ -499,21 +501,19 @@ describe('Composer.Editor', () => {
   });
 
   it.each([
-    { before: 131, after: 89, accessoryChange: 0, expected: 0 },
-    { before: 131, after: 89.15, accessoryChange: 0, expected: 0 },
-    { before: 131, after: 110, accessoryChange: -21, expected: 0 },
-    { before: 131, after: 90, accessoryChange: 0, expected: 42 },
-    { before: 32.38, after: 32, accessoryChange: 0, expected: 42 },
+    { before: 131, after: 89, editor: undefined, expected: 0 },
+    { before: 131, after: 89.15, editor: undefined, expected: 0 },
+    { before: 131, after: 110, editor: 152, expected: 0 },
+    { before: 131, after: 90, editor: undefined, expected: 42 },
+    { before: 32.38, after: 32, editor: undefined, expected: 42 },
   ])(
-    'reconciles draft $before to $after and accessory delta $accessoryChange on Android',
-    ({ before, after, accessoryChange, expected }) => {
+    'reconciles draft $before to $after and measured editor $editor on Android',
+    ({ before, after, editor, expected }) => {
       const platform = jest.replaceProperty(Platform, 'OS', 'android');
       try {
         mockExpansion = createExpansion();
-        const { accessoriesCompactHeight, compactDockHeight, pendingEditorGrowth } =
-          mockExpansion.meta;
+        const { compactDockHeight, pendingEditorGrowth } = mockExpansion.meta;
         act(() => renderer.update(renderEditor(false)));
-        accessoriesCompactHeight.set(60);
         compactDockHeight.set(245);
         measureEditor(before);
         measureField(before);
@@ -523,9 +523,8 @@ describe('Composer.Editor', () => {
         runReactions();
         expect(pendingEditorGrowth.get()).toBe(42);
 
-        accessoriesCompactHeight.set(60 + accessoryChange);
         measureField(after);
-        if (accessoryChange) measureEditor(after + 42);
+        if (editor !== undefined) measureEditor(editor);
         runReactions();
         expect(pendingEditorGrowth.get()).toBe(expected);
         compactDockHeight.set(266);

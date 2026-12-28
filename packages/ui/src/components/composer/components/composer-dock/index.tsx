@@ -23,8 +23,10 @@ import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller
 import Animated, {
   Extrapolation,
   interpolate,
+  measure,
   type SharedValue,
   useAnimatedReaction,
+  useAnimatedRef,
   useAnimatedStyle,
   useDerivedValue,
 } from 'react-native-reanimated';
@@ -122,6 +124,7 @@ export function ComposerDock({
   const restingExtraOffset = Math.max(0, extraBottomOffset);
   const expansion = useComposerExpansion();
   const fallbackRef = useRef<ViewInstance>(null);
+  const compactRef = useAnimatedRef<ViewInstance>();
   const dockRef = containerRef ?? fallbackRef;
   const [compactHeight, setCompactHeight] = useState(0);
   const reservesSpace = layoutMode === 'expandable';
@@ -188,7 +191,11 @@ export function ComposerDock({
       const growth = pendingEditorGrowth?.get() ?? 0;
       if (height === undefined) {
         if (growth > 0 && !isPresented && previous === current && current > 0) {
-          contentInset.set(current + growth);
+          // A dock callback can lag the editor when a closing keyboard reverses.
+          const bounds = measure(compactRef);
+          contentInset.set(
+            (bounds && bounds.height > 0 ? Math.ceil(bounds.height) : current) + growth,
+          );
         }
         return;
       }
@@ -298,6 +305,7 @@ export function ComposerDock({
       ) : null}
       {isExpandable ? (
         <View
+          ref={compactRef}
           collapsable={false}
           className={isPresented ? 'overflow-hidden rounded-t-4xl' : undefined}
           onLayout={layoutHandler}

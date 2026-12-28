@@ -12,13 +12,15 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type LayoutChangeEvent, Platform, Pressable, View } from 'react-native';
+import { type LayoutChangeEvent, Platform, Pressable, View, type ViewInstance } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
+  measure,
   ReduceMotion,
   type SharedValue,
   useAnimatedReaction,
+  useAnimatedRef,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -149,6 +151,7 @@ export function ComposerEditor({
   const editorMorphing = expansion?.meta.editorMorphing;
   const compactDockHeight =
     isAndroid && activeSignal ? expansion?.meta.compactDockHeight : undefined;
+  const editorRef = useAnimatedRef<ViewInstance>();
   const measuredEditorHeight = useSharedValue(restingInputHeight);
   const activation = activeSignal ?? active;
   const editingTarget = useDerivedValue(
@@ -216,10 +219,20 @@ export function ComposerEditor({
         pendingEditorGrowth?.set(0);
         scheduleOnRN(beginMorphClose);
       }
+      const reversing = target && editorMorphing?.get() && !isPresentedSignal?.get();
       activeProgress.set(
         withTiming(target ? 1 : 0, activeTransitionMotion, (finished) => {
-          if (finished && !lastEditingTarget.get()) {
+          if (!finished) return;
+          if (!lastEditingTarget.get()) {
             scheduleOnRN(finishMorphClose);
+          } else if (
+            reversing &&
+            compactDockHeight?.get() &&
+            Math.abs(measuredEditorHeight.get() - naturalFieldHeight.get()) < 1
+          ) {
+            // A reversal keeps the same frozen inset. If layout is still pending,
+            // restore the wait before the dock unfreezes, without adding it twice.
+            pendingEditorGrowth?.set(editingExtraHeight);
           }
         }),
       );
@@ -232,14 +245,21 @@ export function ComposerEditor({
   useAnimatedReaction(
     () => activeProgress.get() !== (editingTarget.get() ? 1 : 0),
     (morphing, previous) => {
-      // Publish the snapped Android toolbar before the dock freezes its list inset.
-      if (morphing && !previous) {
+      if (
+        morphing &&
+        !previous &&
+        editingTarget.get() &&
+        snapsOnKeyboardOpen &&
+        compactDockHeight?.get() &&
+        !isPresentedSignal?.get()
+      ) {
+        // The dock and editor callbacks can straddle the keyboard target.
+        const bounds = measure(editorRef);
+        // Remember a compact frame even if native coalesces its layout callback.
+        // The next open may report the same height as the previous one.
+        if (bounds && bounds.height > 0) measuredEditorHeight.set(bounds.height);
         pendingEditorGrowth?.set(
-          editingTarget.get() &&
-            snapsOnKeyboardOpen &&
-            !isPresentedSignal?.get() &&
-            compactDockHeight?.get() &&
-            Math.abs(measuredEditorHeight.get() - naturalFieldHeight.get()) < 1
+          Math.abs(measuredEditorHeight.get() - naturalFieldHeight.get()) < 1
             ? editingExtraHeight
             : 0,
         );
@@ -464,6 +484,7 @@ export function ComposerEditor({
   return (
     <EditorContext value={context}>
       <View
+        ref={compactDockHeight ? editorRef : undefined}
         collapsable={false}
         className={isPresented ? 'relative' : 'relative overflow-hidden'}
         onLayout={composerFocus || compactDockHeight ? handleEditorLayout : undefined}

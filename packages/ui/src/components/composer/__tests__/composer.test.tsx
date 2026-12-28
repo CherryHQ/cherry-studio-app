@@ -76,6 +76,7 @@ jest.mock('react-native-reanimated', () => {
     ...jest.requireActual('react-native-reanimated/src/interpolation'),
     Easing: jest.requireActual('react-native').Easing,
     ReduceMotion: { Never: 'never', System: 'system' },
+    useAnimatedRef: () => null,
     useAnimatedReaction: jest.fn(),
     useAnimatedStyle: (factory: () => object) => factory(),
     useDerivedValue: (read: () => unknown) => ({ get: read }),

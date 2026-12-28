@@ -1,11 +1,12 @@
 import { Profiler, useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ConversationFrame } from '../../../layout/conversation-frame';
 import { ComposerClearance, ComposerDock } from '../components/composer-dock';
-import type { useComposerExpansion } from '../components/composer-expansion';
+import { ComposerEditor } from '../components/composer-editor';
+import { ComposerExpansion, useComposerExpansion } from '../components/composer-expansion';
 import { useComposerDockLayout } from '../hooks/use-composer-dock-layout';
 
 let mockBottomInset = 34;
@@ -14,11 +15,22 @@ let mockKeyboardProgress = 1;
 const mockReactions: (() => void)[] = [];
 let mockExpansion: ReturnType<typeof useComposerExpansion> = null;
 
-jest.mock('../components/composer-expansion', () => ({
-  ComposerExpansionBackground: () => null,
-  ComposerExpansionMeasure: ({ children }: { children?: unknown }) => children,
-  useComposerExpansion: () => mockExpansion,
-}));
+let mockNativeHeights: { dock: number; editor: number } | undefined;
+let mockFinishMorph: () => void;
+
+jest.mock('@cherrystudio/app-icons/icons/maximize-2', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/minimize-2', () => () => null);
+jest.mock('../components/composer-expansion', () => {
+  const expansion = jest.requireActual<typeof import('../components/composer-expansion')>(
+    '../components/composer-expansion',
+  );
+  return {
+    ...expansion,
+    ComposerExpansionBackground: () => null,
+    ComposerExpansionMeasure: ({ children }: { children?: unknown }) => children,
+    useComposerExpansion: () => expansion.useComposerExpansion() ?? mockExpansion,
+  };
+});
 
 jest.mock('../../button/use-button-reduced-motion', () => ({
   useButtonReducedMotion: () => false,
@@ -96,6 +108,12 @@ jest.mock('react-native-reanimated', () => ({
     return outStart + (outEnd - outStart) * ratio;
   },
   runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
+  useAnimatedRef: () => jest.requireActual<typeof import('react')>('react').useRef(null),
+  measure: ({ current }: { current: { props: { style?: ViewStyle } } | null }) => {
+    if (!current || !mockNativeHeights) return null;
+    const key = current.props.style?.paddingBottom === undefined ? 'editor' : 'dock';
+    return { height: mockNativeHeights[key] };
+  },
   useAnimatedReaction: <T,>(prepare: () => T, react: (value: T, previous: T | null) => void) => {
     const { useRef } = jest.requireActual<typeof import('react')>('react');
     const index = useRef<number | undefined>(undefined);
@@ -116,7 +134,7 @@ jest.mock('react-native-reanimated', () => ({
     const { useRef } = jest.requireActual('react');
     return useRef({
       get() {
-        return this.value;
+        return typeof this.value === 'function' ? this.value() : this.value;
       },
       set(nextValue: T) {
         this.value = nextValue;
@@ -125,10 +143,20 @@ jest.mock('react-native-reanimated', () => ({
     }).current;
   },
   withSpring: (value: number) => value,
-  withTiming: (value: number) => value,
+  withTiming: (target: number, _config: unknown, complete?: (finished: boolean) => void) => {
+    if (!complete) return target;
+    let progress = 0.5;
+    mockFinishMorph = () => {
+      progress = target;
+      complete(true);
+    };
+    return () => progress;
+  },
 }));
 
-jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: () => void) => callback(),
+}));
 
 type DockLayout = ReturnType<typeof useComposerDockLayout>;
 
@@ -204,6 +232,7 @@ describe('Composer.Dock', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    mockNativeHeights = undefined;
     mockNativeEdge = undefined;
     mockGlassAvailable = false;
     mockReactions.length = 0;
@@ -488,6 +517,98 @@ describe('Composer.Dock', () => {
     expect(restingFloor().props.className).toBe('bg-chat-background');
     expect(StyleSheet.flatten(restingFloor().props.style)).toEqual({ height: 102 });
   });
+
+  it.each(['dock first', 'editor first', 'close interrupted', 'coalesced layout'] as const)(
+    'reserves the Android toolbar once across a reopening with %s, without a focus provider',
+    (order) => {
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      try {
+        const keyboard = cell(false);
+        function Probe() {
+          const value = useComposerExpansion();
+          useEffect(() => {
+            mockExpansion = value;
+          }, [value]);
+          return null;
+        }
+        act(() => {
+          renderer = create(
+            <ComposerExpansion>
+              <Probe />
+              <ComposerDock layoutMode="expandable-overlay">
+                <ComposerEditor
+                  active={false}
+                  activeSignal={keyboard}
+                  expandLabel="Expand"
+                  field={<View />}
+                />
+              </ComposerDock>
+            </ComposerExpansion>,
+          );
+        });
+        const { contentInset } = mockExpansion!.meta;
+        const flush = () => {
+          // The child can publish a second update to its parent in the same frame.
+          mockReactions.forEach((run) => run());
+          mockReactions.forEach((run) => run());
+        };
+        const layout = (part: 'dock' | 'editor' | 'field', height: number) => {
+          const view = renderer!.root.findAllByType(View).find(({ props }) => {
+            if (!props.onLayout) return false;
+            if (part === 'dock') return props.style?.paddingBottom !== undefined;
+            if (part === 'field') return props.style?.[0]?.minHeight !== undefined;
+            return props.collapsable === false && props.style?.paddingBottom === undefined;
+          });
+          act(() => {
+            view!.props.onLayout({ nativeEvent: { layout: { height, y: 9 } } });
+            flush();
+          });
+        };
+        const setKeyboard = (open: boolean) =>
+          act(() => {
+            keyboard.set(open);
+            flush();
+          });
+        const finish = () =>
+          act(() => {
+            mockFinishMorph();
+            flush();
+          });
+        mockNativeHeights = { dock: 181, editor: 67 };
+        layout('dock', 181);
+        layout('editor', 67);
+        layout('field', 67);
+        setKeyboard(true);
+        expect(contentInset.get()).toBe(223);
+        if (order !== 'close interrupted') {
+          layout('dock', 223);
+          layout('editor', 109);
+          finish();
+          setKeyboard(false);
+          finish();
+          // The close can be coalesced away or only one callback may arrive before reopening.
+          if (order === 'dock first') layout('dock', 181);
+          if (order === 'editor first') layout('editor', 67);
+        } else {
+          setKeyboard(false);
+        }
+        setKeyboard(true);
+        expect(contentInset.get()).toBe(223);
+        if (order === 'dock first') layout('editor', 67);
+        if (order === 'editor first') layout('dock', 181);
+        finish();
+        expect(contentInset.get()).toBe(223);
+        layout('dock', 223);
+        expect(contentInset.get()).toBe(223);
+        layout('editor', 109);
+        // Adding an attachment after the open must resize the list again.
+        layout('dock', 256);
+        expect(contentInset.get()).toBe(256);
+      } finally {
+        platform.restore();
+      }
+    },
+  );
 
   it.each([
     { initial: 173, measured: 173, expected: 215 },
