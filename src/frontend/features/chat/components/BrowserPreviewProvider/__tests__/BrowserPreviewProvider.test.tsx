@@ -34,6 +34,7 @@ jest.mock('../../../../../../../modules/agent-browser/view', () => ({ BrowserSur
 
 const activity: BrowserActivity = {
   turnId: 'turn',
+  purpose: 'Compare products',
   site: 'https://example.org',
   control: 'agent',
   step: 'read',
@@ -115,18 +116,20 @@ it('moves the same tab into the panel without taking over, and keeps private inp
   const close = () => act(() => root.findByType('Sheet').props.onClose());
   open();
   expect(root.findByType('Page').props.tabId).toBe('one');
+  expect(root.findByType('Stage').props.title).toBe('Compare products');
   expect(root.findByType('Activity').findAllByType('Page')).toHaveLength(0);
   expect(mockBrowser.control).not.toHaveBeenCalled();
   act(() => root.findByType('Stage').props.action.onPress());
-  expect(mockBrowser.control).toHaveBeenCalledWith('session', 'turn', 'take');
+  expect(mockBrowser.control).toHaveBeenCalledWith('session', 'turn', 'take', undefined);
   publish({ ...activity, control: 'user' });
   close();
   expect(root.findAllByType('Page')).toHaveLength(0);
   open();
   expect(root.findByType('Stage').props.notice).toBe('browser.private');
   expect(mockBrowser.control).toHaveBeenCalledTimes(1);
-  act(() => root.findByType('Stage').props.action.onPress());
-  expect(mockBrowser.control).toHaveBeenLastCalledWith('session', 'turn', 'resume');
+  const viewport = { top: 0, bottom: 0.85 };
+  act(() => root.findByType('Stage').props.action.onPress(viewport));
+  expect(mockBrowser.control).toHaveBeenLastCalledWith('session', 'turn', 'resume', viewport);
   publish(activity);
   close();
   expect(root.findByType('Activity').findByType('Page').props.tabId).toBe('one');
@@ -137,7 +140,7 @@ it('waits for the user before showing a login page and discards the panel when t
   publish({ ...activity, control: 'waiting', step: 'login' });
   expect(root.findAllByType('Page')).toHaveLength(0);
   act(() => root.findByType('Activity').props.onPress());
-  expect(mockBrowser.control).toHaveBeenCalledWith('session', 'turn', 'take');
+  expect(mockBrowser.control).toHaveBeenCalledWith('session', 'turn', 'take', undefined);
   publish({ ...activity, control: 'user' });
   expect(root.findByType('Page').props.tabId).toBe('one');
   publish(null);

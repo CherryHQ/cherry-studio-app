@@ -139,8 +139,8 @@ export function createBrowserTools(
     'Open website',
     'Open silently using the app browser session. Include requested scroll and control. Sign-in pauses automatically. Open tabs one at a time, up to four at one origin per turn. Use browser_use for existing tabs.',
     open,
-    async ({ url, scroll, next }, scope) => {
-      let result = await browser.open(scope, url);
+    async ({ url, purpose, scroll, next }, scope) => {
+      let result = await browser.open(scope, url, purpose);
       if (scroll && result.kind === 'page' && !('handover' in result)) {
         result = await browser.use(scope, { action: 'scroll', direction: scroll });
       }

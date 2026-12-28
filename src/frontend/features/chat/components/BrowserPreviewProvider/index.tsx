@@ -15,7 +15,7 @@ import { Keyboard } from 'react-native';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
 import { useI18n, type TextKey } from '@/frontend/i18n';
-import type { BrowserActivity, BrowserStep } from '@/shared/contracts/browser';
+import type { BrowserActivity, BrowserStep, BrowserViewport } from '@/shared/contracts/browser';
 
 import { BrowserSurface } from '../../../../../../modules/agent-browser/view';
 import { useIsChatShareSelecting } from '../../share/chatShareSelection';
@@ -81,8 +81,8 @@ export function BrowserPreviewProvider({
       control === 'agent' || (control === 'waiting' && step === 'login')
         ? t(steps[step])
         : t(`browser.${control}`);
-    const command = (action: 'take' | 'resume') => {
-      void browser.control(sessionId, turnId, action).catch(() =>
+    const command = (action: 'take' | 'resume', viewport?: BrowserViewport) => {
+      void browser.control(sessionId, turnId, action, viewport).catch(() =>
         toast.show({
           label:
             action === 'resume' && control === 'user'
@@ -149,7 +149,7 @@ function BrowserPanel({
   activity: BrowserActivity;
   location: string;
   status: string;
-  command: (action: 'take' | 'resume') => void;
+  command: (action: 'take' | 'resume', viewport?: BrowserViewport) => void;
 }) {
   const { t, format } = useI18n();
   const [host, setHost] = useState<string>();
@@ -172,14 +172,17 @@ function BrowserPanel({
       {open ? (
         <WebSurface.Stage
           control={control}
+          title={activity.purpose ?? location}
           status={status}
+          moveToTopLabel={t('browser.moveToTop')}
+          moveToBottomLabel={t('browser.moveToBottom')}
           notice={control === 'user' ? t('browser.private') : undefined}
           action={
             handback
               ? {
                   label: t('browser.resume'),
                   testID: 'browser-resume',
-                  onPress: () => command('resume'),
+                  onPress: (viewport) => command('resume', viewport),
                 }
               : { label: t('browser.take'), testID: 'browser-take', onPress: () => command('take') }
           }

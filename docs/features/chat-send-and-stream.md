@@ -68,6 +68,8 @@ translates messages, and responds to agent tool/user-question sheets.
   switching tabs should update the same live preview. Check that the input stays clear while typing
   and that browser calls contribute neither tool rows nor counts to the transcript.
 - Tap the preview to open `testID:browser-panel`. The same tab should expand without reloading.
+  The floating bar shows the original task and who has control. Tap the task to move the bar
+  between the bottom and top edges without changing control or resizing the page.
   The assistant keeps control until you tap `testID:browser-take` or accept a request to sign in.
   Close the panel during manual control. The preview should hide the page. Reopen the panel and
   check that the page is still private and editable. Tap `testID:browser-resume` to hand it back.

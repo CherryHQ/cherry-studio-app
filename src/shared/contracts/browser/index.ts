@@ -17,6 +17,8 @@ export type BrowserStep =
 
 export type BrowserActivity = Readonly<{
   turnId: string;
+  /** The opening request describes the task even while the user changes tabs or signs in. */
+  purpose?: string;
   control: BrowserControl;
   step: BrowserStep;
   site: string;

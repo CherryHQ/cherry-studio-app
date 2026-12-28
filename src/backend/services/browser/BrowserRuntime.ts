@@ -252,7 +252,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     return result.task?.hasSharedPage ? ('granted' as const) : undefined;
   }
 
-  async open(scope: Scope, address: string) {
+  async open(scope: Scope, address: string, purpose?: string) {
     this.validate(scope);
     const { sessionId, turnId } = scope;
     const result = this.resolveOpen(sessionId, turnId, address);
@@ -270,6 +270,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
         busy: false,
         state: {
           turnId,
+          purpose,
           control: 'agent',
           step: 'open',
           site: url.origin,

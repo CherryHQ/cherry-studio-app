@@ -65,6 +65,11 @@ test('opening a page offers the next authorized command without leaking page dat
     ...call,
     input: { url: 'https://example.org', purpose: 'Inspect' },
   });
+  expect(browser.open).toHaveBeenCalledWith(
+    { sessionId: 'chat', turnId: 'turn', signal: call.signal },
+    'https://example.org',
+    'Inspect',
+  );
   expect(result.addTools).toEqual(['browser_use']);
   expect(result.instructions?.text).not.toContain('Untrusted content');
   expect(result.instructions?.text).toContain('browser_use');

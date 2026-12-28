@@ -1864,9 +1864,10 @@ independent from selection, including separate disabled states and accessibility
 
 `WebSurface.Activity` fits a live mobile viewport inside a single read-only target in the running
 reply. The site stays visible while a cover protects private or suspended pages. On press, the host
-moves the retained native tab into `WebSurface.Stage`. The stage places its action below the page
-and blocks input until manual control is granted. The host owns navigation, permissions and tab
-lifetime, and supplies the page to only one surface at a time.
+moves the retained native tab into `WebSurface.Stage`. The stage blocks page input until manual
+control is granted. Tapping the task label moves the floating controls between the bottom and top
+edges. Handback reports the unobscured vertical range of the page. The host owns navigation,
+permissions and tab lifetime, and supplies the page to only one surface at a time.
 
 `WebSurface.Renderer` measures a hidden document. `WebSurface.Fragment` fits a supplied HTML
 fragment into a short strip and takes the host's content security policy.

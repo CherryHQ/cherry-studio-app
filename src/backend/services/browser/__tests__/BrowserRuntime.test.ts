@@ -108,6 +108,14 @@ test('only a live, shared page grants same-origin opens to its own turn', async 
   expect(access()).toBeUndefined();
 });
 
+test('the opening purpose stays with the task across tabs and manual control', async () => {
+  const { runtime, control } = fixture();
+  await runtime.open(scope, site, 'Compare products');
+  await runtime.open(scope, site + '/details', 'Read details');
+  await control('take');
+  expect(runtime.activity(scope.sessionId)?.purpose).toBe('Compare products');
+});
+
 test('an incomplete, failed or mismatched read never grants another open', async () => {
   const { runtime, driver, open } = fixture();
   driver.evaluate.mockRejectedValueOnce(new Error('No document'));
