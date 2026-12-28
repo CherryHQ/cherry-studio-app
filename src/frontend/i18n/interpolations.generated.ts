@@ -161,6 +161,7 @@ export type Interpolations = {
   'library.transcription.saved': 'name';
   'library.upload.partialFailed': 'failed' | 'uploaded';
   'library.upload.progress': 'completed' | 'total';
+  'marketplace.skills.sourcePicker': 'name';
   'mcp.apps.toolApproval': 'name';
   'mcp.interaction.title': 'name';
   'mcp.prompts.argumentTitle': 'name';

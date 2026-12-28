@@ -55,6 +55,7 @@ function makeDetail(
     name: { en: 'Demo Skill', zh: 'Demo Skill' },
     description: { en: 'Desc', zh: 'Desc' },
     longDescription: { en: 'Long desc', zh: 'Long desc' },
+    domain: 'Other',
     author: 'tester',
     version: '1.0.0',
     tags: [],
@@ -62,7 +63,9 @@ function makeDetail(
     packageSize: 1024,
     mobileSupport: 'supported',
     downloads: 1,
+    githubRepoUrl: null,
     sourceUrl: null,
+    icon: null,
     installed: [],
     ...overrides,
   };

@@ -315,6 +315,14 @@ export const CACHE_STORAGE_RESOURCES = {
     restoreReset: 'generic',
     clear: { kind: 'allowlisted', leases: [] },
   },
+  skillMarketplace: {
+    kind: 'cache',
+    name: 'skill-marketplace',
+    category: null,
+    resetOnProfileChange: true,
+    restoreReset: 'generic',
+    clear: { kind: 'allowlisted', leases: [] },
+  },
 
   // Staging & scratch guarded by dedicated leases
   backups: {

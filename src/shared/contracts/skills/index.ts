@@ -10,9 +10,9 @@ import type {
 } from '@/shared/data/types/skill';
 
 import type {
+  CherryinSkill,
   CherryinSkillLibraryDetail,
-  CherryinSkillPage,
-  CherryinSkillQuery,
+  SkillMarketplaceCatalogSnapshot,
 } from '../skillMarketplace';
 
 /** Validated package facts from staging; absent when validation failed. */
@@ -121,10 +121,15 @@ export interface SkillsModule {
   /** Search CherryIN first, then skills.sh when no listing matches. Never downloads packages. */
   search(query: string, signal?: AbortSignal): Promise<SkillListing[]>;
   searchSkillsSh(query: string, signal?: AbortSignal): Promise<SkillListing[]>;
-  listCherryin(input: CherryinSkillQuery, signal?: AbortSignal): Promise<CherryinSkillPage>;
+  readCachedCherryinCatalog(): Promise<SkillMarketplaceCatalogSnapshot<CherryinSkill> | null>;
+  refreshCherryinCatalog(
+    options?: { onProgress?: (items: CherryinSkill[]) => void },
+    signal?: AbortSignal,
+  ): Promise<SkillMarketplaceCatalogSnapshot<CherryinSkill>>;
   getCherryin(id: string, signal?: AbortSignal): Promise<CherryinSkillLibraryDetail>;
-  /** skills.sh's most installed Skills; returns listings without downloading packages. */
-  popular(signal?: AbortSignal): Promise<SkillListing[]>;
+  /** skills.sh's most installed Skills; cached snapshots avoid refetching on every visit. */
+  readCachedPopular(): Promise<SkillMarketplaceCatalogSnapshot<SkillListing> | null>;
+  refreshPopular(signal?: AbortSignal): Promise<SkillMarketplaceCatalogSnapshot<SkillListing>>;
   /** Resolve a CherryIN listing, skills.sh page, or public GitHub package URL. */
   resolve(url: string, signal?: AbortSignal): Promise<SkillCandidate[]>;
   /** Download, validate, and report the app's limitations; never installs. */
