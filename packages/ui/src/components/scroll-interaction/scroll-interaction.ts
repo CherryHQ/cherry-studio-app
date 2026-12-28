@@ -66,12 +66,9 @@ export function createScrollInteraction() {
       if (phase === 'dragging') {
         // On Android, if an earlier postTouchRunnable is still pending when a rapid re-fling
         // releases, handlePostTouchScrolling() returns early without a second onMomentumScrollBegin.
-        if (unclosedMomentum && hasVelocity) {
-          phase = 'momentum';
-        } else {
-          phase = 'idle';
-          unclosedMomentum = false;
-        }
+        // Keep unclosedMomentum until native onMomentumScrollEnd arrives, even across a
+        // zero-velocity drag stop.
+        phase = unclosedMomentum && hasVelocity ? 'momentum' : 'idle';
         phaseObservedByTouch = false;
       }
     },

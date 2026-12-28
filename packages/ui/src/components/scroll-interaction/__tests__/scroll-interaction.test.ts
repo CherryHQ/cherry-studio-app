@@ -100,6 +100,34 @@ describe('scroll interaction ownership', () => {
     expect(scroll.isRecognitionBlocked()).toBe(false);
   });
 
+  test('a zero-velocity drag stop does not clear unclosed native momentum for a subsequent rapid re-fling', () => {
+    const scroll = createScrollInteraction();
+    scroll.beginMomentum();
+
+    // Second drag stops with zero velocity while Android's postTouchRunnable is still alive.
+    scroll.beginTouch(1);
+    scroll.cancelTouch(0);
+    scroll.beginDrag();
+    scroll.endDrag(false);
+    expect(scroll.isActive()).toBe(false);
+    expect(scroll.isRecognitionBlocked()).toBe(true);
+
+    // Third drag immediately re-flings before onMomentumScrollEnd arrives, so Android omits
+    // onMomentumScrollBegin again; momentum protection must still engage.
+    scroll.beginTouch(1);
+    scroll.cancelTouch(0);
+    scroll.beginDrag();
+    scroll.endDrag(true);
+    expect(scroll.isActive()).toBe(true);
+    expect(scroll.shouldBlockTouchDown(1)).toBe(true);
+    expect(scroll.isRecognitionBlocked()).toBe(true);
+
+    scroll.endMomentum();
+    expect(scroll.isActive()).toBe(false);
+    scroll.beginTouch(1);
+    expect(scroll.isRecognitionBlocked()).toBe(false);
+  });
+
   test('a fresh single-pointer touch recovers from a drag whose end event was dropped', () => {
     const scroll = createScrollInteraction();
     scroll.beginTouch(1);
