@@ -121,6 +121,14 @@ public final class WorkspaceV8 implements AutoCloseable {
       return files != null && files.write(offset, view(bytes));
     }
 
+    @V8Function public boolean workspaceResize(int slot, double size) throws Exception {
+      return files != null && files.resize(slot, size);
+    }
+
+    @V8Function public boolean workspaceStage(int slot, double offset, V8ValueArrayBuffer bytes) throws Exception {
+      return files != null && files.stage(slot, offset, view(bytes));
+    }
+
     @V8Function public int workspaceOpen(String host) {
       if (!online || files == null) return 0;
       int id = ++sequence;
