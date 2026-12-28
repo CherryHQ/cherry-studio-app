@@ -15,6 +15,7 @@ import {
   type AgentChange,
   type Cursor,
   type EntryId,
+  type EntryRecord,
   type Extension,
   type HarnessInspection,
   type HookApi,
@@ -96,6 +97,7 @@ import {
   piSubmissionMetadata,
   projectPiTurn,
   readPiSubmission,
+  replayablePiUserMessageId,
   type PiStoredConfiguration,
 } from './piDurableProjection';
 import { hasRunnablePiTasks, PiDurableRuntime, ResourceScope } from './PiDurableRuntime';
@@ -127,6 +129,7 @@ import {
   createWorkingPiEntries,
   fitWorkingPiEntries,
   isPiContextCheckpointCompatible,
+  projectPiContextSummary,
 } from './piWorkingHistory';
 
 const DESCRIPTOR: RuntimeDescriptor = {
@@ -281,6 +284,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   ): boolean {
     return isPiContextCheckpointCompatible(checkpoint, promptMode);
   }
+
+  readonly projectContextSummary = projectPiContextSummary;
+
+  private readonly retainedUserMessageId = async (entry: EntryRecord) =>
+    replayablePiUserMessageId(await this.requireRuntime().inputMetadataForEntry(entry));
 
   async drainUsage() {
     await this.delivery;
@@ -1021,8 +1029,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       const storedConfig =
         this.configurations.get(key) ??
         PiConfigurationSchema.parse(await runtime.configuration(key));
-      const contextCheckpoint = createPiContextCheckpointFromView(stored.turnId, view, {
+      const contextCheckpoint = await createPiContextCheckpointFromView(stored.turnId, view, {
         promptMode: storedConfig.promptMode,
+        retainedUserMessageId: this.retainedUserMessageId,
       });
       return { contextCheckpoint };
     } catch (error) {
@@ -1068,8 +1077,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const updated = await conversation.context(BACKGROUND_CONTEXT);
     const storedConfig =
       this.configurations.get(key) ?? PiConfigurationSchema.parse(await runtime.configuration(key));
-    const checkpoint = createPiContextCheckpointFromView(latest.identity.turnId, updated, {
+    const checkpoint = await createPiContextCheckpointFromView(latest.identity.turnId, updated, {
       promptMode: storedConfig.promptMode,
+      retainedUserMessageId: this.retainedUserMessageId,
     });
     return {
       contextCheckpoint: checkpoint

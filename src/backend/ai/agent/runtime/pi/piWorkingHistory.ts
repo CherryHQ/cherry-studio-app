@@ -5,11 +5,13 @@ import {
   type ContextView,
   ResetEntry,
   type EntryDraft,
+  type EntryRecord,
   SystemEntry,
   ToolResultEntry,
   UserEntry,
 } from '@earendil-works/pi-durable';
 import { fitImages } from '@earendil-works/pi-durable/images/fit';
+import { z } from 'zod';
 
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
@@ -225,15 +227,33 @@ function stripStaleCheckpointUsage(messages: readonly Message[]): Message[] {
  * measurements (`entry.id < head.id`) so restoring after ResetEntry never re-applies pre-compaction
  * token counts and triggers redundant re-compaction.
  */
-export function createPiContextCheckpointFromView(
+export async function createPiContextCheckpointFromView(
   anchorTurnId: string,
   view: Pick<ContextView, 'head' | 'entries' | 'contributions' | 'messages'>,
-  options?: { promptMode?: 'managed' | 'raw' },
-): RuntimeContextCheckpoint | null {
+  options: {
+    promptMode?: 'managed' | 'raw';
+    retainedUserMessageId(entry: EntryRecord): Promise<string | undefined>;
+  },
+): Promise<RuntimeContextCheckpoint | null> {
   if (!view.head || (!CompactionEntry.is(view.head) && !ResetEntry.is(view.head))) return null;
   let messages: readonly Message[] = view.messages;
+  let boundary: ReplayBoundary | undefined;
   if (CompactionEntry.is(view.head)) {
     const headId = view.head.id;
+    // Only Pi's head marks a real summary. A reset or user-authored summary lookalike
+    // cannot establish where to resume in Cherry's transcript.
+    const summary = view.contributions[0]?.[0];
+    const index = view.entries.findIndex(
+      (entry, i) => i > 0 && UserEntry.is(entry) && view.contributions[i]?.[0]?.role === 'user',
+    );
+    const visible = messages.filter((message) => message.role !== 'system');
+    if (summary?.role === 'user' && summary === visible[0] && index > 0) {
+      const prefixLength = visible.indexOf(view.contributions[index]![0]!);
+      if (prefixLength > 0) {
+        const userMessageId = await options.retainedUserMessageId(view.entries[index]!);
+        if (userMessageId) boundary = { userMessageId, prefixLength };
+      }
+    }
     const preCompaction = new Set<Message>();
     for (let index = 0; index < view.entries.length; index += 1) {
       if (view.entries[index]!.id >= headId) continue;
@@ -249,7 +269,10 @@ export function createPiContextCheckpointFromView(
       );
     }
   }
-  return createPiContextCheckpoint(anchorTurnId, messages, options);
+  return createPiContextCheckpoint(anchorTurnId, messages, {
+    promptMode: options.promptMode,
+    boundary,
+  });
 }
 
 function historyEntry(message: Message): EntryDraft {
@@ -267,21 +290,12 @@ function historyEntry(message: Message): EntryDraft {
 
 const logger = loggerService.withContext('piWorkingHistory');
 const CHECKPOINT_KIND = 'pi-durable-context-v1';
+type ReplayBoundary = { userMessageId: string; prefixLength: number };
 export const MAX_PI_CONTEXT_CHECKPOINT_BYTES = 1024 * 1024;
 const OMITTED_CHECKPOINT_IMAGE_NOTE = '[Image attachment omitted from saved context checkpoint.]';
 
-function serializeCheckpointMessages(
-  messages: readonly Message[],
-  promptMode?: 'managed' | 'raw',
-): {
-  serialized: string;
-  byteLength: number;
-} {
-  const serialized = JSON.stringify({
-    kind: CHECKPOINT_KIND,
-    ...(promptMode === 'raw' ? { promptMode: 'raw' } : {}),
-    messages,
-  });
+function serializeCheckpointMessages(messages: readonly Message[]) {
+  const serialized = JSON.stringify({ kind: CHECKPOINT_KIND, messages });
   return {
     serialized,
     byteLength: new TextEncoder().encode(serialized).byteLength,
@@ -328,25 +342,44 @@ function stripInlineImages(messages: readonly Message[]): Message[] {
 }
 
 /**
- * Use the public, already edited ContextView instead of translating Pi entry IDs into Cherry IDs.
- * The whole retained context is anchored after this turn, so partial-turn compaction and reset
- * survive rebuilding without reintroducing an omitted prefix. Fresh configuration owns system text.
+ * Keep the complete edited context when possible. For a bounded prefix, the anchor
+ * still identifies the owner for invalidation; the first retained input starts replay.
  */
 export function createPiContextCheckpoint(
   anchorTurnId: string,
   messages: readonly Message[],
-  options?: { promptMode?: 'managed' | 'raw' },
+  options?: { promptMode?: 'managed' | 'raw'; boundary?: ReplayBoundary },
 ): RuntimeContextCheckpoint | null {
-  const promptMode = options?.promptMode;
+  const boundary = options?.boundary;
+  // A cut inside a turn needs its entire retained assistant/tool suffix. Only a
+  // whole-turn cut can also yield a standalone summary for another prompt mode.
+  const header = {
+    version: 1 as const,
+    anchorTurnId,
+    promptMode: options?.promptMode ?? 'managed',
+    ...(boundary?.prefixLength === 1
+      ? { summaryBoundaryUserMessageId: boundary.userMessageId }
+      : {}),
+  };
   let candidate: Message[] = messages.filter((message) => message.role !== 'system');
-  let encoded = serializeCheckpointMessages(candidate, promptMode);
+  let encoded = serializeCheckpointMessages(candidate);
   if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
     candidate = stripNonWebDiagnostics(candidate);
-    encoded = serializeCheckpointMessages(candidate, promptMode);
+    encoded = serializeCheckpointMessages(candidate);
+  }
+  if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES && boundary) {
+    const prefix = serializeCheckpointMessages(candidate.slice(0, boundary.prefixLength));
+    if (prefix.byteLength <= MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
+      return {
+        ...header,
+        replayFromUserMessageId: boundary.userMessageId,
+        payload: JSON.parse(prefix.serialized) as RuntimeJsonValue,
+      };
+    }
   }
   if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
     candidate = stripInlineImages(candidate);
-    encoded = serializeCheckpointMessages(candidate, promptMode);
+    encoded = serializeCheckpointMessages(candidate);
   }
   // Never truncate a signed block, individual message, or unsummarized turn; skip safely so the
   // anchorTurnId contract stays exact and any earlier valid checkpoint remains intact.
@@ -359,7 +392,43 @@ export function createPiContextCheckpoint(
     });
     return null;
   }
-  return { version: 1, anchorTurnId, payload: JSON.parse(encoded.serialized) as RuntimeJsonValue };
+  return { ...header, payload: JSON.parse(encoded.serialized) as RuntimeJsonValue };
+}
+
+const SummaryMessage = z.object({
+  role: z.literal('user'),
+  content: z.tuple([z.object({ type: z.literal('text'), text: z.string().regex(/\S/u) })]),
+  timestamp: z.number().finite(),
+});
+
+/** Reconstruct just the summary data. Never carry media, usage or tool state across modes. */
+export function projectPiContextSummary(
+  checkpoint: RuntimeContextCheckpoint,
+  promptMode: 'managed' | 'raw',
+): RuntimeContextCheckpoint | null {
+  const { payload, summaryBoundaryUserMessageId: from } = checkpoint;
+  if (
+    !from ||
+    !checkpoint.promptMode ||
+    checkpoint.promptMode === promptMode ||
+    (checkpoint.replayFromUserMessageId && from !== checkpoint.replayFromUserMessageId) ||
+    !payload ||
+    typeof payload !== 'object' ||
+    Array.isArray(payload) ||
+    payload.kind !== CHECKPOINT_KIND ||
+    (payload.promptMode !== undefined && payload.promptMode !== checkpoint.promptMode) ||
+    !Array.isArray(payload.messages)
+  )
+    return null;
+  const summary = SummaryMessage.safeParse(payload.messages[0]);
+  if (!summary.success) return null;
+  return {
+    version: 1,
+    anchorTurnId: checkpoint.anchorTurnId,
+    promptMode,
+    replayFromUserMessageId: from,
+    payload: { kind: CHECKPOINT_KIND, messages: [summary.data] },
+  };
 }
 
 /** Checkpoints capture mode-specific user media envelopes and cannot cross managed/raw modes. */
@@ -375,11 +444,22 @@ export function isPiContextCheckpointCompatible(
     'kind' in payload &&
     payload.kind === CHECKPOINT_KIND
   ) {
-    const savedPromptMode = payload.promptMode === 'raw' ? 'raw' : 'managed';
-    return savedPromptMode === promptMode;
+    // Older Pi snapshots only tagged raw payloads. Never override a conflicting mode.
+    if (
+      (checkpoint.promptMode ?? payload.promptMode ?? 'managed') !== promptMode ||
+      (payload.promptMode !== undefined && payload.promptMode !== promptMode)
+    )
+      return false;
+    try {
+      return readPiContextCheckpoint(payload) !== null;
+    } catch {
+      return false;
+    }
   }
   // Legacy summary checkpoints were only created in managed modes.
-  return promptMode === 'managed';
+  return (
+    promptMode === 'managed' && !checkpoint.promptMode && parseCheckpointPayload(payload) !== null
+  );
 }
 
 function readPiContextCheckpoint(payload: unknown): Message[] | null {

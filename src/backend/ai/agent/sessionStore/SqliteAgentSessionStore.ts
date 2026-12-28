@@ -90,6 +90,7 @@ import { sha256HexOfText } from '@/shared/utils/sha256';
 import { RuntimeCorruptLaneError, type RuntimeContextCheckpoint } from '../runtime';
 import type {
   AgentSessionStore,
+  ContextCheckpointCursor,
   DeleteTurnInput,
   DeleteTurnResult,
   EditMessageInput,
@@ -1465,10 +1466,17 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     sessionId: string,
     afterTurnId: string | null,
     through?: string | null,
-    options?: { includeReferencedFiles?: boolean; signal?: AbortSignal },
+    options?: {
+      includeReferencedFiles?: boolean;
+      signal?: AbortSignal;
+      replayFromUserMessageId?: string;
+    },
   ) {
     return this.dbService.withRead(async (sqlite) => {
       const signal = options?.signal;
+      const replayFrom = options?.replayFromUserMessageId;
+      // Keep the checkpoint owner on the selected path. A bounded prefix may restart
+      // earlier, but never jump over the owner or resume in another branch.
       const [anchor] =
         afterTurnId === null
           ? []
@@ -1476,9 +1484,17 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
               sqlite,
               sql`
               WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, through)})
-              SELECT path.distance AS "distance"
+              SELECT ${replayFrom ? sql`retained.distance + 1` : sql`path.distance`} AS "distance"
               FROM path
               JOIN agent_session_message AS message ON message.id = path.id
+              ${
+                replayFrom
+                  ? sql`JOIN path AS retained ON retained.id = ${replayFrom}
+                AND retained.distance >= path.distance
+                JOIN agent_session_message AS first ON first.id = retained.id
+                AND first.session_id = ${sessionId} AND first.role = 'user'`
+                  : sql``
+              }
               WHERE message.session_id = ${sessionId} AND message.turn_id = ${afterTurnId}
               ORDER BY path.distance ASC, message.id DESC
               LIMIT 1
@@ -1709,7 +1725,29 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     excludeAssistantMessageId?: string,
     through?: string | null,
     signal?: AbortSignal,
+    cursor?: ContextCheckpointCursor,
   ) {
+    // Only inspect envelope fields on fallback. Keep old records without a mode
+    // eligible for the Runtime to interpret, and avoid transferring every large
+    // snapshot of the same rejected prefix to JS.
+    let earlier = sql``;
+    if (cursor) {
+      const {
+        beforeAssistantMessageId,
+        promptMode,
+        nativeSinceUserMessageId,
+        rejectedSummaryBoundary,
+      } = cursor;
+      const matching = sql`COALESCE(json_extract(message.context_checkpoint, '$.promptMode'), ${promptMode}) = ${promptMode}`;
+      const boundary = sql`json_extract(message.context_checkpoint, '$.summaryBoundaryUserMessageId')`;
+      const eligible = nativeSinceUserMessageId
+        ? sql`path.distance < (SELECT distance FROM path WHERE id = ${nativeSinceUserMessageId}) AND ${matching}`
+        : sql`${matching} OR (${boundary} IS NOT NULL AND ${boundary} IS NOT ${rejectedSummaryBoundary ?? null})`;
+      earlier = sql`
+        AND path.distance > (SELECT distance FROM path WHERE id = ${beforeAssistantMessageId})
+        AND CASE WHEN json_valid(message.context_checkpoint) THEN ${eligible} ELSE 0 END
+      `;
+    }
     const [row] = await this.dbService.withRead(
       (sqlite) =>
         readSqliteRows<{ assistantMessageId: string; checkpointJson: string }>(
@@ -1724,6 +1762,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           AND ${settledAssistantStatusSql}
           AND message.context_checkpoint IS NOT NULL
           ${excludeAssistantMessageId ? sql`AND message.id != ${excludeAssistantMessageId}` : sql``}
+          ${earlier}
         ORDER BY path.distance ASC, message.id DESC
         LIMIT 1
       `,
@@ -1742,6 +1781,39 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       // Return the raw value so the Host can classify it and fall back to full history.
     }
     return { assistantMessageId: row.assistantMessageId, checkpoint };
+  }
+
+  async hasTextOnlyPrefix(
+    sessionId: string,
+    firstRetainedUserMessageId: string,
+    signal?: AbortSignal,
+  ) {
+    // Check the actual summarized branch. The retained messages cannot tell us whether
+    // a tool, file, or inherited conversation contributed to the summary.
+    const [row] = await this.dbService.withRead(
+      (sqlite) =>
+        readSqliteRows<{ eligible: number }>(
+          sqlite,
+          sql`
+        WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, firstRetainedUserMessageId)})
+        SELECT 1 AS eligible FROM agent_session AS session
+        WHERE session.id = ${sessionId} AND session.owner_session_id IS NULL
+          AND EXISTS (SELECT 1 FROM path WHERE distance > 0)
+          AND NOT EXISTS (
+            SELECT 1 FROM path
+            JOIN agent_session_message AS message ON message.id = path.id
+            LEFT JOIN agent_session_message_part AS part ON part.message_id = message.id
+            WHERE path.distance > 0 AND (
+              message.session_id != session.id OR message.role NOT IN ('user', 'assistant')
+              OR part.type IS NULL OR part.type NOT IN ('text', 'reasoning', 'data-compaction-anchor')
+            )
+          )
+      `,
+          signal,
+        ),
+      signal,
+    );
+    return row?.eligible === 1;
   }
 
   async saveContextCheckpoint(

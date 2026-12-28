@@ -500,6 +500,11 @@ export interface DurableAgentRuntime {
     checkpoint: RuntimeContextCheckpoint,
     promptMode: 'managed' | 'raw',
   ): boolean;
+  /** Extract only a known compaction summary. The Host must verify its text-only source path. */
+  projectContextSummary?(
+    checkpoint: RuntimeContextCheckpoint,
+    promptMode: 'managed' | 'raw',
+  ): RuntimeContextCheckpoint | null;
   initialize(
     database: RuntimeSqlDatabase,
     ports: RuntimeExecutionPorts,

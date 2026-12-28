@@ -6725,6 +6725,18 @@ describe('Persistent Agent facade', () => {
       const { contextCheckpoint } = await runtime.exportTurn(lane, 'latest', {
         currentContext: true,
       });
+      expect(contextCheckpoint?.summaryBoundaryUserMessageId).toBe(input('latest').userMessageId);
+      expect(runtime.projectContextSummary(contextCheckpoint!, 'raw')).toMatchObject({
+        replayFromUserMessageId: input('latest').userMessageId,
+        payload: {
+          messages: [
+            {
+              role: 'user',
+              content: [{ type: 'text', text: expect.stringContaining('Response 3') }],
+            },
+          ],
+        },
+      });
       expect(contextCheckpoint?.payload).toMatchObject({
         messages: expect.arrayContaining([
           expect.objectContaining({

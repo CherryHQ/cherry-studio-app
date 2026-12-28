@@ -42,6 +42,7 @@ import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import type { AgentInferenceModelSnapshot } from '../inferenceSnapshot';
 import type { SkillTurnEntry, SkillTurnScope } from '../skillScope';
 import {
+  loadTurnContext,
   prepareDurableTurn,
   prepareInitialTurn,
   prepareQueuedTurn,
@@ -1609,6 +1610,84 @@ describe('turn preparation', () => {
     ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
   });
 
+  test('returning to a mode reuses its previous checkpoint and ignores usage measured in the other mode', async () => {
+    const harness = createHarness();
+    const checkpoint = { version: 1 as const, anchorTurnId: 'previous', payload: 'managed' };
+    harness.getLatestContextCheckpoint
+      .mockResolvedValueOnce({
+        assistantMessageId: 'new',
+        checkpoint: { ...checkpoint, anchorTurnId: 'other', payload: 'raw' },
+      })
+      .mockResolvedValueOnce({ assistantMessageId: 'old', checkpoint });
+    harness.dependencies.runtime.isContextCheckpointCompatible = (saved, mode) =>
+      saved.payload === mode;
+    harness.dependencies.runtime.projectContextSummary = (saved) => ({
+      ...saved,
+      replayFromUserMessageId: 'question',
+      payload: 'summary',
+    });
+    harness.dependencies.store.hasTextOnlyPrefix = async () => true;
+    const { signal } = new AbortController();
+    const result = await loadTurnContext(
+      harness.dependencies,
+      SESSION_ID,
+      signal,
+      'retry',
+      'branch',
+    );
+    expect(result.runtimeContextCheckpoint).toEqual(checkpoint);
+    expect(result.contextTokensStale).toBe(true);
+    expect(harness.getLatestContextCheckpoint).toHaveBeenCalledWith(
+      SESSION_ID,
+      'retry',
+      'branch',
+      signal,
+      {
+        beforeAssistantMessageId: 'new',
+        promptMode: 'managed',
+        nativeSinceUserMessageId: 'question',
+      },
+    );
+    expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, 'previous', 'branch');
+  });
+
+  test.each([true, false])(
+    'cross-mode recovery requires a verified text prefix (%s)',
+    async (textOnly) => {
+      const harness = createHarness();
+      const saved = { version: 1 as const, anchorTurnId: 'last', payload: 'managed history' };
+      const summary = { ...saved, payload: 'summary', replayFromUserMessageId: 'keep' };
+      harness.getLatestContextCheckpoint.mockResolvedValueOnce({
+        assistantMessageId: 'answer',
+        checkpoint: saved,
+      });
+      harness.dependencies.runtime.isContextCheckpointCompatible = () => false;
+      harness.dependencies.runtime.projectContextSummary = (_checkpoint, mode) =>
+        mode === 'raw' ? summary : null;
+      harness.dependencies.store.hasTextOnlyPrefix = async (session, from) =>
+        textOnly && session === SESSION_ID && from === 'keep';
+      const { signal } = new AbortController();
+      const result = await loadTurnContext(
+        harness.dependencies,
+        SESSION_ID,
+        signal,
+        undefined,
+        'branch',
+        { promptMode: 'raw' },
+      );
+      expect(result.runtimeContextCheckpoint).toEqual(textOnly ? summary : null);
+      expect(result.contextTokensStale).toBe(true);
+      if (textOnly) {
+        expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, 'last', 'branch', {
+          signal,
+          replayFromUserMessageId: 'keep',
+        });
+      } else {
+        expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, null, 'branch');
+      }
+    },
+  );
+
   test('pure mode ignores an incompatible managed checkpoint and replays full history cleanly', async () => {
     const harness = createHarness();
     const signal = new AbortController().signal;
@@ -2821,6 +2900,17 @@ describe('Skill turn preparation', () => {
     expect(plan.workflowInstructions).toEqual([
       { key: 'workflow:plugin:feishu-1', text: expect.stringContaining('Feishu workflow body') },
     ]);
+
+    // A fork must also evaluate the parent's checkpoint in the receiving agent's mode.
+    harness.getAgent.mockResolvedValueOnce({ ...AGENT, mode: 'pure' });
+    const pure = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      { delegated: true },
+    );
+    expect(pure.runtimeContextCheckpoint).toBeNull();
 
     // Follow-up turns on the native lane also restore parent workflow & skill instructions.
     const followUp = await prepareDurableTurn(

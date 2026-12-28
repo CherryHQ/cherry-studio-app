@@ -24,6 +24,14 @@ import type { RuntimeContextCheckpoint } from '../runtime';
 /** Only successful built-in load receipts and Host-written user selections count. */
 export type StoredSkillActivation = { messageId: string; activation: SkillActivation };
 
+export type ContextCheckpointCursor = {
+  beforeAssistantMessageId: string;
+  promptMode: 'raw' | 'managed';
+  rejectedSummaryBoundary?: string;
+  /** A verified summary already covers everything before this question. */
+  nativeSinceUserMessageId?: string;
+};
+
 export type StoredRuntimeContextCheckpoint = {
   assistantMessageId: string;
   checkpoint: unknown;
@@ -376,7 +384,11 @@ export interface AgentSessionStore {
     sessionId: string,
     afterTurnId: string | null,
     through?: string | null,
-    options?: { includeReferencedFiles?: boolean; signal?: AbortSignal },
+    options?: {
+      includeReferencedFiles?: boolean;
+      signal?: AbortSignal;
+      replayFromUserMessageId?: string;
+    },
   ): Promise<StoredRuntimeTurnContext>;
 
   /** Skill load receipts and explicit selections across the history, oldest first. */
@@ -396,13 +408,21 @@ export interface AgentSessionStore {
    * Returns the newest assistant row of the history carrying an opaque
    * checkpoint candidate. `excludeAssistantMessageId` skips one answer, so a
    * retry does not resume from a summary of the very answer it is replacing.
+   * A cursor moves strictly behind a rejected candidate on the same branch.
    */
   getLatestContextCheckpoint(
     sessionId: string,
     excludeAssistantMessageId?: string,
     through?: string | null,
     signal?: AbortSignal,
+    cursor?: ContextCheckpointCursor,
   ): Promise<StoredRuntimeContextCheckpoint | null>;
+  /** Only plain conversation text can be summarized across prompt-mode boundaries. */
+  hasTextOnlyPrefix(
+    sessionId: string,
+    firstRetainedUserMessageId: string,
+    signal?: AbortSignal,
+  ): Promise<boolean>;
   /** Save idle background compaction without replacing the already committed answer or timing. */
   saveContextCheckpoint(
     assistantMessageId: string,
