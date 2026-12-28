@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { runGuest } from '../bridge.js';
 import { installWorkspaceHost } from '../host.js';
-import { packageNetwork } from '../network.js';
+import { linuxNetwork } from '../network.js';
 
 function fixture(syncCode) {
   const steps = [];
@@ -35,7 +35,7 @@ function fixture(syncCode) {
       }
     },
     createKernel: async ({ net }) => {
-      assert.equal(net, undefined);
+      vm.net = net;
       return vm;
     },
   };
@@ -71,34 +71,46 @@ function fixture(syncCode) {
 test('Linux must finish syncing files before the host flush and journal publication', async () => {
   const ok = fixture(0);
   await ok.run();
+  assert.equal(ok.vm.net, undefined);
   assert.deepEqual(ok.steps, ['sh', 'sync', 'flush', 'stop', 'append', 'append']);
   const failed = fixture(1);
   await assert.rejects(failed.run(), /sync failed/);
   assert.deepEqual(failed.steps, ['sh', 'sync', 'stop']);
 });
 
-test('only the chosen package service and its download host are reachable', async () => {
-  const io = { open: jest.fn(() => 1), close: jest.fn() };
-  const broker = packageNetwork('npm', 'https://registry.npmmirror.com/', io);
-  assert.deepEqual(await broker.lookup('registry.npmjs.org'), []);
-  assert.deepEqual(await broker.lookup('localhost'), []);
-  const [host] = await broker.lookup('cdn.npmmirror.com');
+test('internet and LAN downloads dial the same addresses returned by the phone resolver', async () => {
+  const io = {
+    lookup: jest.fn((host) => (host === 'nas.local' ? '192.168.1.9,127.0.0.1' : '93.184.216.34')),
+    open: jest.fn(() => 1),
+    close: jest.fn(),
+  };
+  const broker = linuxNetwork(io);
+  expect(await broker.lookup('localhost')).toEqual([]);
+  expect(await broker.lookup('other.localhost')).toEqual([]);
+  expect(io.lookup).not.toHaveBeenCalled();
+  const local = await broker.lookup('nas.local.');
+  expect(local).toEqual(['192.168.1.9']);
+  const [host] = await broker.lookup('cdn.example.org');
+  expect(host).toBe('93.184.216.34');
   const events = { onClose: jest.fn(), onConnect: jest.fn() };
-  const next = () => new Promise((resolve) => queueMicrotask(resolve));
-  broker.connect({ host, port: 80 }, events);
-  broker.connect({ host: '127.0.0.1', port: 443 }, events);
-  await next();
-  expect(events.onClose).toHaveBeenCalledTimes(2);
+  const blocked = ['0.0.0.0', '127.0.0.1', '224.0.0.1', '::1', 'bad', '127.1', '1.1.1.999'];
+  for (const address of blocked) broker.connect({ host: address, port: 443 }, events);
+  for (const port of [0, 65536, -2, 3.5]) broker.connect({ host, port }, events);
+  await Promise.resolve();
+  expect(events.onClose).toHaveBeenCalledTimes(blocked.length + 4);
   expect(io.open).not.toHaveBeenCalled();
-  broker.connect({ host, port: 443 }, events);
-  await next();
+  for (const port of [80, 443, 8443]) {
+    broker.connect({ host, port }, events);
+    await Promise.resolve();
+    expect(io.open).toHaveBeenLastCalledWith(host, port);
+    broker.close();
+  }
+  broker.connect({ host: local[0], port: 8000 }, events);
+  await Promise.resolve();
+  expect(io.open).toHaveBeenLastCalledWith('192.168.1.9', 8000);
   broker.close();
-  expect(io.open).toHaveBeenCalledWith('cdn.npmmirror.com');
-  expect(io.close).toHaveBeenCalledWith(1);
-  assert.throws(() => packageNetwork('npm', 'https://elsewhere.invalid/', io));
-  const pip = packageNetwork('pip', 'https://pypi.org/simple/', io);
-  assert.equal((await pip.lookup('files.pythonhosted.org')).length, 1);
-  assert.deepEqual(await pip.lookup('registry.npmjs.org'), []);
+  expect(io.close).toHaveBeenCalledTimes(4);
+  expect(io.lookup).toHaveBeenCalledTimes(2);
 });
 
 function hostFixture() {
@@ -162,6 +174,7 @@ test.each([0, 1])(
     vm.exec = jest.fn(async (program) => ({ exitCode: program === 'node' ? status : 0 }));
     scope.workspaceStart(request);
     const response = await result();
+    expect(vm.net).toBeUndefined();
     expect(response.result.exitCode).toBe(status);
     expect(response.reusable).toBeUndefined();
     expect(vm.exec.mock.calls[0]).toEqual([
@@ -215,7 +228,32 @@ test('one kernel, fresh input mounts and a separate checkpoint per successful co
   assert.equal(scope.workspaceResume(request), false);
 });
 
-test('a mismatched checkpoint never starts work or reuses an online or foreign environment', async () => {
+test('root commands and package installs share one online kernel and commit separately', async () => {
+  const { scope, request, result, steps, vm } = hostFixture();
+  scope.workspaceStart(request);
+  const first = await result();
+  expect(first).toMatchObject({ reusable: true, environmentVersion: 1 });
+  expect(vm.net.connect).toEqual(expect.any(Function));
+  const command = request.operation;
+  const install = {
+    kind: 'install',
+    project: command.project,
+    manager: 'npm',
+    packages: ['demo'],
+    registry: 'https://registry.npmjs.org/',
+  };
+  expect(
+    scope.workspaceResume({ ...request, projectLength: first.length, operation: install }),
+  ).toBe(true);
+  const next = await result();
+  expect(next.length).toBeGreaterThan(first.length);
+  expect(scope.workspaceResume({ ...request, projectLength: next.length })).toBe(true);
+  expect((await result()).reusable).toBe(true);
+  expect(steps.filter((step) => step === 'boot')).toHaveLength(1);
+  expect(steps.filter((step) => step === 'flush')).toHaveLength(3);
+});
+
+test('a mismatched checkpoint never starts work or reuses an installer extension or foreign environment', async () => {
   const { scope, request, result, steps } = hostFixture();
   scope.workspaceStart(JSON.stringify(request));
   request.projectLength = (await result()).length;
@@ -227,7 +265,7 @@ test('a mismatched checkpoint never starts work or reuses an online or foreign e
     { systemLength: 2 },
     { projectLength: 0 },
     { operation: { ...operation, project: 'other' } },
-    { operation: { ...operation, kind: 'install' } },
+    { operation: { ...operation, kind: 'extend' } },
     ...['scope', 'key', 'systemDigest', 'host', 'kernel', 'rootfs'].map((name) => ({
       installation: {
         ...installation,

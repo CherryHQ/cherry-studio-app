@@ -88,7 +88,7 @@ test('a failed native write cannot publish partial data even if the command catc
 
 test.each([0, 1])('publish only after unmount and successful exit (%i)', async (exitCode) => {
   const { mount, handles } = setup();
-  const job = { kind: 'run', root: true, argv: ['id'], files: [], mount };
+  const job = { kind: 'run', argv: ['id'], files: [], mount };
   const unmount = jest.fn();
   const vm = {
     async mount(at, fs, options) {

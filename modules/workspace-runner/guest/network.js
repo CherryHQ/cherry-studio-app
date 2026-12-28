@@ -1,21 +1,27 @@
-import registries from '../registries.json';
+// The guest TCP stack uses IPv4 destinations. Validate the resolved address on every connect,
+// including numeric targets, then dial that exact address without another DNS lookup.
+function tcpDestination(host) {
+  const parts = host.split('.');
+  if (
+    parts.length !== 4 ||
+    parts.some((part) => !/^(0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255)
+  )
+    return false;
+  // Keep loopback inside Linux. The phone routes LAN and internet destinations alike.
+  const first = Number(parts[0]);
+  return first > 0 && first !== 127 && first < 224;
+}
 
-// unkernel resolves DNS to IPs before calling connect. Map its synthetic addresses back to
-// the selected service and download host only. TLS and certificate checks stay in the guest.
-export function packageNetwork(manager, registry, io) {
-  const entry = registries[manager];
-  const region = ['domestic', 'global'].find((key) => entry?.[key] === registry);
-  if (!region || !registry) throw new Error('Unknown package source');
-  const names = [registry.split('/')[2], ...entry.downloads[region]];
-  const addresses = names.map((_, i) => '192.0.2.' + (i + 1));
+export function linuxNetwork(io) {
   const connections = new Set();
   return {
     async lookup(name) {
-      const address = addresses[names.indexOf(name.toLowerCase())];
-      return address ? [address] : [];
+      const host = name.toLowerCase().replace(/\.$/, '');
+      if (!host || host === 'localhost' || host.endsWith('.localhost') || host.includes('\0'))
+        return [];
+      return io.lookup(host).split(',').filter(tcpDestination);
     },
     connect({ host, port }, events) {
-      const name = names[addresses.indexOf(host)];
       let socket;
       let paused = false;
       let timer;
@@ -26,14 +32,15 @@ export function packageNetwork(manager, registry, io) {
       }
       function failed() {
         destroy();
-        events.onClose(new Error('Package connection failed'));
+        events.onClose(new Error('Linux connection failed'));
       }
       connections.add(destroy);
       // Open after connect returns so the TCP stack already owns the handle.
       queueMicrotask(() => {
         if (!connections.has(destroy)) return;
-        if (port !== 443 || !name) return failed();
-        socket = io.open(name);
+        if (!Number.isInteger(port) || port < 1 || port > 65535 || !tcpDestination(host))
+          return failed();
+        socket = io.open(host, port);
         if (!(socket > 0)) return failed();
         timer = setInterval(() => {
           if (paused) return;

@@ -3,7 +3,7 @@ import { executeProject } from './project.js';
 
 /**
  * Entry point of the separately built Linux plugin. The channel supplies the unkernel SDK,
- * its matching sparse seed and a network adapter. Only a dependency job gets a network.
+ * its matching sparse seed and a network adapter. Setup and probes are offline.
  */
 export async function runGuest(sdk, seed, network, handles, request, signal, session) {
   const { mode, installation, operation, systemLength, projectLength } = request;
@@ -16,7 +16,7 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
   }
   const installing = mode === 'prepare';
   const extending = mode === 'execute' && operation.kind === 'extend';
-  const online = mode === 'execute' && operation.kind === 'install';
+  const online = mode === 'execute' && (operation.kind === 'run' || operation.kind === 'install');
   if (!installing && !systemLength) throw new Error('Missing installed image');
   if (online && !network) throw new Error('Unavailable package transport');
   const options = {
@@ -27,7 +27,7 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
     seed,
     rootfs: { identity: rootfs.sha256, size: rootfs.bytes, read: (o, n) => read('root', o, n) },
     memoryMiB: installing || extending ? 128 : online ? 112 : 80,
-    net: online ? network(operation.manager, operation.registry) : undefined,
+    net: online ? network : undefined,
     system: installing ? null : { length: systemLength, read: (o, n) => read('system', o, n) },
     project: {
       length: projectLength,
@@ -74,5 +74,5 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
     session,
   );
   signal.throwIfAborted();
-  return response;
+  return online ? { ...response, environmentVersion: 1 } : response;
 }

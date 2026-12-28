@@ -20,7 +20,7 @@ test('only the approved text files are mounted read-only and released on failure
     async exec(program, args, opts) {
       assert.equal(program, 'node');
       assert.deepEqual(args, ['/workspace/输入.txt']);
-      assert.equal(opts.user, 'user');
+      assert.equal(opts.user, 'root');
       assert.equal(opts.cwd, '/data/project');
       assert.equal(opts.signal, signal);
       throw new Error('interrupted');
@@ -36,6 +36,30 @@ test('only the approved text files are mounted read-only and released on failure
   await assert.rejects(
     executeProject(vm, { ...request, files: [{ name: '../secret', text: 'x' }] }, signal),
     /Invalid input/,
+  );
+});
+
+test('bare downloads use persistent Linux storage even when a read-only folder is attached', async () => {
+  const vm = {
+    mount: jest.fn(async () => ({ unmount: jest.fn() })),
+    exec: jest.fn(async () => ({ exitCode: 0 })),
+  };
+  await executeProject(
+    vm,
+    {
+      kind: 'run',
+      argv: ['wget', 'https://example.org/data.csv'],
+      files: [],
+      mount: { entries: [], writable: false },
+    },
+    signal,
+    {},
+  );
+  expect(vm.mount).toHaveBeenCalledWith('/workspace', expect.anything(), { readOnly: true });
+  expect(vm.exec).toHaveBeenCalledWith(
+    'wget',
+    ['https://example.org/data.csv'],
+    expect.objectContaining({ cwd: '/data/project', user: 'root' }),
   );
 });
 
@@ -63,6 +87,6 @@ for (const manager of ['npm', 'pip']) {
       registry,
     );
     assert.deepEqual(args.slice(args.indexOf('--') + 1), specs);
-    assert.equal(opts.user, 'user');
+    assert.equal(opts.user, 'root');
   });
 }

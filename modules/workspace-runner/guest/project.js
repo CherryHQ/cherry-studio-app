@@ -4,14 +4,15 @@ import { mountDirectory } from './directory.js';
 export async function executeProject(vm, job, signal, handles) {
   const cwd = '/data/project';
   const options = {
-    cwd: job.mount ? '/workspace' : cwd,
-    user: job.kind === 'run' && job.root ? 'root' : 'user',
+    // A bare download belongs to Linux. Use /workspace for the currently attached folder.
+    cwd: job.mount?.writable ? '/workspace' : cwd,
+    user: 'root',
     signal,
     maxBuffer: 131072,
     env: { NODE_PATH: cwd + '/node_modules', PYTHONPATH: cwd + '/python' },
   };
   if (job.kind === 'install') {
-    if (job.mount || job.root) throw new Error('Invalid installer context');
+    if (job.mount) throw new Error('Invalid installer context');
     if (job.manager === 'npm') {
       return vm.exec(
         'npm',

@@ -11,6 +11,8 @@ import com.caoccao.javet.values.reference.V8ValueArrayBuffer;
 import com.caoccao.javet.values.reference.V8ValueGlobalObject;
 
 import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
@@ -27,11 +29,11 @@ public final class WorkspaceV8 implements AutoCloseable {
     if (current != null) current.terminateExecution();
   }
 
-  public String run(String hostDigest, String request, WorkspaceFiles files, boolean online,
-                              boolean reuse) throws Exception {
+  public String run(String hostDigest, String request, WorkspaceFiles files,
+                              boolean interactive) throws Exception {
     try {
       if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-      if (reuse && current != null && hostDigest.equals(host)) {
+      if (interactive && current != null && hostDigest.equals(host)) {
         bridge.files = files;
         try (V8Value reply = current.getGlobalObject().invoke("workspaceResume", request)) {
           if (!(reply instanceof V8ValueBoolean)) throw new IOException("Invalid resume result");
@@ -44,14 +46,17 @@ public final class WorkspaceV8 implements AutoCloseable {
       synchronized (this) { current = runtime; }
       if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
       host = hostDigest;
-      bridge = new Bridge(runtime, files, online);
+      bridge = new Bridge(runtime, files, interactive);
       V8ValueGlobalObject global = runtime.getGlobalObject();
       global.bind(bridge);
       runtime.getExecutor(files.hostSource()).executeVoid();
       global.invokeVoid("workspaceStart", request);
       return waitForResult(runtime);
     } finally {
-      if (bridge != null) bridge.files = null;
+      if (bridge != null) {
+        bridge.close();
+        bridge.files = null;
+      }
     }
   }
 
@@ -129,13 +134,30 @@ public final class WorkspaceV8 implements AutoCloseable {
       return files != null && files.stage(slot, offset, view(bytes));
     }
 
-    @V8Function public int workspaceOpen(String host) {
-      if (!online || files == null) return 0;
+    @V8Function public String workspaceLookup(String host) {
+      if (!online || files == null || Thread.currentThread().isInterrupted()) return "";
+      StringBuilder addresses = new StringBuilder();
+      try {
+        for (InetAddress address : InetAddress.getAllByName(host)) {
+          if (!(address instanceof Inet4Address)) continue;
+          if (addresses.length() > 0) addresses.append(',');
+          addresses.append(address.getHostAddress());
+        }
+      } catch (IOException error) {
+        return "";
+      }
+      return addresses.toString();
+    }
+
+    @V8Function public int workspaceOpen(String host, int port) {
+      if (!online || files == null || port < 1 || port > 65535 || Thread.currentThread().isInterrupted()) return 0;
+      InetAddress address = android.system.Os.inet_pton(android.system.OsConstants.AF_INET, host);
+      if (address == null) return 0;
       int id = ++sequence;
       try {
         SocketChannel client = SocketChannel.open();
         sockets.put(id, client);
-        client.socket().connect(new InetSocketAddress(host, 443), 15000);
+        client.socket().connect(new InetSocketAddress(address, port), 15000);
         client.socket().setTcpNoDelay(true);
         client.configureBlocking(false);
         return id;

@@ -225,23 +225,18 @@ public final class WorkspaceFiles implements AutoCloseable {
     journal = open("project", image, true);
     require(journal.length() >= cursor);
     journal.setLength(cursor);
-    long startLength = cursor;
-    boolean privileged = executing && operation.optBoolean("root", false);
-    require(!privileged || sources != null);
-    boolean reuse = executing && !privileged && "run".equals(operation.getString("kind"));
-    boolean online = executing && "install".equals(operation.getString("kind"));
+    // Old application code cannot silently turn an approved offline operation into an online one.
+    boolean interactive = executing && ("run".equals(operation.getString("kind")) ||
+        "install".equals(operation.getString("kind")));
+    require(!interactive || operation.optInt("environmentVersion") == 1);
     JSONObject request = new JSONObject().put("mode", mode).put("installation", installation)
         .put("operation", operation).put("systemLength", systemLength).put("projectLength", cursor)
-        .put("reuse", reuse);
-    JSONObject response = new JSONObject(engine.run(host.getString("sha256"), request.toString(), this, online, reuse));
+        .put("reuse", interactive);
+    JSONObject response = new JSONObject(engine.run(host.getString("sha256"), request.toString(), this, interactive));
     require(response.getLong("length") == cursor);
     Object value = response.get("result");
     if (sources != null) require(((JSONObject) value).optJSONArray("changes") != null);
-    // An administrator receives a fresh offline VM. Never publish privileged system mutations.
-    if (privileged) {
-      journal.setLength(startLength);
-      return value;
-    }
+    require(!interactive || response.optInt("environmentVersion") == 1);
     journal.getFD().sync();
     if (committed != null && ((JSONObject) value).optInt("exitCode", -1) == 0) {
       byte[] marker = Long.toString(cursor).getBytes(StandardCharsets.UTF_8);
@@ -256,7 +251,7 @@ public final class WorkspaceFiles implements AutoCloseable {
       }
       // AtomicFile can log a failed rename without throwing. Never retain an unpublished checkpoint.
       if (!Arrays.equals(committed.readFully(), marker)) throw new IOException("Unpublished workspace");
-      reusable = reuse && response.optBoolean("reusable", false);
+      reusable = interactive && response.optBoolean("reusable", false);
     }
     return value;
   }

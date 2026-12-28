@@ -1,5 +1,5 @@
 import { runGuest } from './bridge.js';
-import { packageNetwork } from './network.js';
+import { linuxNetwork } from './network.js';
 
 function parse(input) {
   return typeof input === 'string' ? JSON.parse(input) : input;
@@ -10,8 +10,7 @@ function identity({ reuse, mode, operation, installation, systemLength }) {
   if (
     !reuse ||
     mode !== 'execute' ||
-    operation.kind !== 'run' ||
-    operation.root ||
+    (operation.kind !== 'run' && operation.kind !== 'install') ||
     !installation.systemDigest
   )
     return null;
@@ -30,13 +29,14 @@ function identity({ reuse, mode, operation, installation, systemLength }) {
 // Entry point for a separately produced and authenticated plugin, never imported by Metro.
 export function installWorkspaceHost(sdk, seed, scope = globalThis) {
   const transport = {
+    lookup: scope.workspaceLookup,
     open: scope.workspaceOpen,
     send: scope.workspaceSend,
     receive: scope.workspaceReceive,
     end: scope.workspaceEnd,
     close: scope.workspaceClose,
   };
-  const network = (manager, registry) => packageNetwork(manager, registry, transport);
+  const network = linuxNetwork(transport);
   const handles = {
     read: scope.workspaceRead,
     write: scope.workspaceWrite,
@@ -52,6 +52,7 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
     checkpoint = undefined;
     const signal = new AbortController().signal;
     runGuest(sdk, seed, network, handles, request, signal, key ? session : undefined)
+      .finally(() => network.close())
       .then((value) => {
         response = JSON.stringify(value);
         if (value.reusable) checkpoint = { key, length: value.length };
