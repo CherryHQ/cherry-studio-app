@@ -349,6 +349,8 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     matches: (file) =>
       [
         'src/frontend/features/chat/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/index.tsx',
+        'src/frontend/features/chat/components/DesktopTaskQuickBar/index.tsx',
         'src/frontend/features/chat/hooks/useChatComposerSession.ts',
         'src/frontend/features/chat/hooks/useSessionDesktopTasks.ts',
       ].includes(file),
@@ -399,6 +401,7 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       [
         'src/frontend/features/chat/components/ChatWorkspace/index.tsx',
         'src/frontend/features/chat/components/ChatWorkspace/hooks/useConversationFeedback.ts',
+        'src/frontend/appShell/feedback/FeedbackHintProvider/index.tsx',
         'src/frontend/appShell/feedback/useConversationFeedbackHint.ts',
         'src/frontend/appShell/feedback/useFeedbackSource.ts',
       ].includes(file),
@@ -423,6 +426,7 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     matches: (file) =>
       [
         'packages/ui/src/layout/keyboard-form/index.tsx',
+        'packages/ui/src/layout/keyboard-geometry.ts',
         'packages/ui/src/components/agent-creation/agent-create-entry/index.tsx',
         'src/frontend/appShell/layout/FormPage/index.tsx',
         'src/frontend/features/agents/create/index.tsx',
@@ -462,8 +466,10 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
         'packages/ui/src/components/image-viewport/annotated-image/index.tsx',
         'packages/ui/src/components/image-viewport/image-coordinates.ts',
         'packages/ui/src/components/image-viewport/use-image-zoom.ts',
+        'packages/ui/src/components/image-viewport/zoomable-image/index.tsx',
         'src/frontend/features/paintings/components/PaintingBoardWorkspace/index.tsx',
         'src/frontend/features/paintings/components/PaintingFocusChrome/index.tsx',
+        'src/frontend/features/paintings/hooks/usePaintingAnnotationDraft.ts',
         'packages/ui/src/components/image-viewport/viewport-inset.ts',
       ].includes(file),
     tests: [
@@ -478,6 +484,8 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     description: 'Mermaid rendering, cache and display lifecycle',
     matches: (file) =>
       [
+        'packages/mermaid-webview/src/protocol.ts',
+        'src/frontend/components/MermaidDiagram/utils/mermaidDocument.ts',
         'src/frontend/components/MermaidDiagram/utils/mermaidRenderer.ts',
         'src/frontend/components/MermaidDiagram/hooks/useMermaidRender.ts',
         'src/frontend/components/MermaidDiagram/components/MermaidRendererPage/index.tsx',
@@ -498,6 +506,7 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       [
         'src/frontend/features/files/hooks/useDocumentPreviewPage.ts',
         'src/frontend/features/files/components/FileDocumentPreview/index.tsx',
+        'src/frontend/features/files/components/FileDocumentViewer/index.tsx',
         'src/frontend/appShell/filePreview/filePreviewBridge.ts',
       ].includes(file),
     tests: [
@@ -538,7 +547,8 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
   },
   {
     description: 'Navigation lint rule',
-    matches: (file) => file === 'scripts/oxlint/plugins/cherry-navigation.cjs',
+    matches: (file) =>
+      file === 'oxlint.config.mts' || file === 'scripts/oxlint/plugins/cherry-navigation.cjs',
     tests: ['scripts/oxlint/__tests__/cherryNavigationPlugin.test.ts'],
   },
   {
@@ -547,6 +557,7 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       [
         'packages/ui/src/layout/route-transitions.ts',
         'packages/ui/src/layout/route-options.ts',
+        'packages/ui/src/layout/stack-appearance.ts',
         'src/frontend/appShell/navigationShell/index.ts',
         'src/frontend/appShell/navigationShell/MainTabsNavigator/index.ts',
       ].includes(file),

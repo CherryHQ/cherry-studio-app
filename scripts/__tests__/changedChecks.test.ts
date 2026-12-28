@@ -657,6 +657,7 @@ describe('planChangedChecks', () => {
     expect(lintPlan.tests.app.explicitTests).toEqual([
       'scripts/__tests__/architectureBoundaries.test.ts',
       'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/oxlint/__tests__/cherryNavigationPlugin.test.ts',
       'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
     ]);
 
@@ -1132,11 +1133,56 @@ describe('ordinary PR contract checks', () => {
       'packages/ui/src/components/transcript-list/list-metrics.ts',
       'packages/ui/src/components/transcript-list/__tests__/list-metrics.test.ts',
     ],
+    [
+      'src/frontend/features/files/components/FileDocumentViewer/index.tsx',
+      'src/frontend/features/files/components/__tests__/FileDocumentViewer.test.tsx',
+    ],
+    [
+      'src/frontend/components/MermaidDiagram/utils/mermaidDocument.ts',
+      'src/frontend/components/MermaidDiagram/__tests__/mermaidPage.test.ts',
+    ],
+    [
+      'packages/mermaid-webview/src/protocol.ts',
+      'src/frontend/components/MermaidDiagram/__tests__/mermaidPage.test.ts',
+    ],
+    [
+      'packages/ui/src/layout/stack-appearance.ts',
+      'packages/ui/src/layout/__tests__/stack-appearance.test.ts',
+    ],
+    [
+      'packages/ui/src/layout/keyboard-geometry.ts',
+      'packages/ui/src/layout/__tests__/keyboard-geometry.test.ts',
+    ],
+    [
+      'packages/ui/src/components/image-viewport/zoomable-image/index.tsx',
+      'packages/ui/src/components/image-viewport/__tests__/zoomable-image.test.tsx',
+    ],
+    [
+      'src/frontend/features/paintings/hooks/usePaintingAnnotationDraft.ts',
+      'src/frontend/features/paintings/hooks/__tests__/usePaintingAnnotationDraft.test.tsx',
+    ],
+    [
+      'src/frontend/appShell/feedback/FeedbackHintProvider/index.tsx',
+      'src/frontend/appShell/feedback/__tests__/FeedbackHintProvider.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/components/DesktopTaskQuickBar/index.tsx',
+      'src/frontend/features/chat/components/__tests__/DesktopTaskQuickBar.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/index.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/ChatArtifactsDrawer.test.tsx',
+    ],
+    ['oxlint.config.mts', 'scripts/oxlint/__tests__/cherryNavigationPlugin.test.ts'],
   ])('guards rendering regressions on edits and removal of %s', (file, suite) => {
     for (const exists of [true, false]) {
       const selection = planChangedChecks([{ path: file, exists }], { contractsOnly: true });
       expect(selection.tests.app.explicitTests).toContain(suite);
       expect(selection.outputs.run_test).toBe(true);
+      const commands = buildExecutionCommands(selection, { rootDir: REPO_ROOT });
+      expect(commands.test.map((step) => step.args)).toEqual([
+        ['exec', 'jest', '--runTestsByPath', ...selection.tests.app.explicitTests],
+      ]);
     }
     expect(plan(suite).tests.app.explicitTests).toContain(suite);
   });
