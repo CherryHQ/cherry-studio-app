@@ -391,6 +391,9 @@ importers:
       drizzle-orm:
         specifier: ^0.45.2
         version: 0.45.2(patch_hash=f0752da0b8bbfb3f31057a6735061860ec0a2facb1c608a25795bb5a9ad845d6)(@opentelemetry/api@1.9.1)(expo-sqlite@58.0.20(expo@58.1.5)(react-native@0.88.2(patch_hash=d90df58511c01aab1e2ce4fa2e939afe917e558dd9803b888f5ebc2f692f6ff4)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))
+      emoji-picker-element-data:
+        specifier: 1.8.0
+        version: 1.8.0
       expo:
         specifier: 58.1.5
         version: 58.1.5(patch_hash=8dec5d03e248c32a1a9691fc7ba2a519b0f3cb9580ee311931f61f5313c34aae)(50d7f3c465e8efac17e4bdbcb06fe052)
@@ -7366,6 +7369,9 @@ packages:
   emittery@0.13.1:
     resolution: {integrity: sha512-DeWwawk6r5yR9jFgnDKYt4sLS0LmHJJi3ZOnb5/JdbYwj3nW+FxQnHIjhBKz8YLC7oRNPVM9NQ47I3CVx34eqQ==}
     engines: {node: '>=12'}
+
+  emoji-picker-element-data@1.8.0:
+    resolution: {integrity: sha512-VfRuRJNEDLS1JKlNS4olaqhjX5S1nnZ+ZHG73b/dV8QeZyi0yPruTPEE72EmF6XO3k/9hj3lybMIYMOYXb/57A==}
 
   emoji-regex@10.6.0:
     resolution: {integrity: sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A==}
@@ -18026,6 +18032,8 @@ snapshots:
   electron-to-chromium@1.5.514: {}
 
   emittery@0.13.1: {}
+
+  emoji-picker-element-data@1.8.0: {}
 
   emoji-regex@10.6.0: {}
 

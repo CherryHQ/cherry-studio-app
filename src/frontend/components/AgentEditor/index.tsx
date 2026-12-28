@@ -1,16 +1,10 @@
 import {
-  type CherryIpColorId,
-  type CherryIpOutfitId,
-  tagCherryIpAvatar,
-} from '@cherrystudio/cherry-avatar';
-import {
   BottomSheet,
   Button,
   ContentState,
   OptionPickerBottomSheet,
   Profile,
   Section,
-  TactilePressable,
   Typography,
   useAlert,
   useToast,
@@ -35,7 +29,11 @@ import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
-import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
+import {
+  AgentAvatar,
+  AgentAvatarButton,
+  AgentAvatarPickerSheet,
+} from '@/frontend/components/Avatar';
 import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import {
   ModelPickerDrawer,
@@ -92,9 +90,6 @@ import { createAgentSkillBindingDraft } from './utils/agentSkillSettings';
 import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
 const EMPTY_FOLDERS: readonly FileFolder[] = [];
-const CLEARED_AVATAR_FIELDS = {
-  avatarUri: null,
-} as const;
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
 const AddProviderButton = withCapability('providerSettings', Button);
@@ -456,37 +451,17 @@ function AgentEditForm({
     },
     [updateForm],
   );
-  const handleAvatarSelect = useCallback(
+  const handleImageSelect = useCallback(
     (sourceUri: string) => {
-      setForm((current) => ({
-        ...current,
-        ...CLEARED_AVATAR_FIELDS,
-        avatarUri: sourceUri,
-      }));
+      setForm((current) => ({ ...current, avatar: null, avatarUri: sourceUri }));
       saveField('avatarUri', sourceUri);
     },
     [saveField],
   );
-  const handlePresetAvatarSelect = useCallback(
-    (outfit: CherryIpOutfitId, color: CherryIpColorId) => {
-      const nextAvatar = tagCherryIpAvatar(outfit, color);
-      setForm((current) => ({
-        ...current,
-        ...CLEARED_AVATAR_FIELDS,
-        avatar: nextAvatar,
-      }));
-      saveField('avatar', nextAvatar);
-    },
-    [saveField],
-  );
-  const handleEmojiAvatarSelect = useCallback(
-    (emoji: string) => {
-      setForm((current) => ({
-        ...current,
-        ...CLEARED_AVATAR_FIELDS,
-        avatar: emoji,
-      }));
-      saveField('avatar', emoji);
+  const handleAvatarSelect = useCallback(
+    (avatar: string) => {
+      setForm((current) => ({ ...current, avatar, avatarUri: null }));
+      saveField('avatar', avatar);
     },
     [saveField],
   );
@@ -730,27 +705,14 @@ function AgentEditForm({
                 />
               }
             >
-              <TactilePressable
-                accessibilityLabel={t('agent.form.setAvatar')}
-                accessibilityRole="button"
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setIsAvatarPickerOpen(true);
-                }}
+              <AgentAvatarButton
+                animated={isFocused && !isAvatarPickerOpen}
+                avatar={form.avatar}
+                name={form.name}
+                onPress={() => setIsAvatarPickerOpen(true)}
                 testID="agent-editor-avatar-button"
-              >
-                <Profile.EditableAvatar>
-                  <AgentAvatar
-                    accessibilityLabel={t('agent.form.setAvatar')}
-                    animated={isFocused && !isAvatarPickerOpen}
-                    avatar={form.avatar}
-                    name={form.name}
-                    size={Profile.avatarSize}
-                    uri={form.avatarUri}
-                    variant="detail"
-                  />
-                </Profile.EditableAvatar>
-              </TactilePressable>
+                uri={form.avatarUri}
+              />
             </PolicyEditable>
             <Profile.Identity editing>
               <PolicyEditable
@@ -928,9 +890,8 @@ function AgentEditForm({
         currentAvatarUri={form.avatarUri}
         onClose={() => setIsAvatarPickerOpen(false)}
         onImagePickError={reportAvatarPickError}
-        onSelectEmoji={handleEmojiAvatarSelect}
-        onSelectImage={handleAvatarSelect}
-        onSelectPreset={handlePresetAvatarSelect}
+        onSelectAvatar={handleAvatarSelect}
+        onSelectImage={handleImageSelect}
         open={isAvatarPickerOpen}
       />
       <ModelPickerDrawer

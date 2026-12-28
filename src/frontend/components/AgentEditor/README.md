@@ -14,6 +14,8 @@ Import it from `@/frontend/components/AgentEditor`.
   mounted while its loading, error and form content changes.
 - Existing records auto-save through `hooks/useAgentAutoSave`. The form keeps the same field,
   avatar, model, Skill, MCP and managed-resource policy behavior in both presentations.
+- Presets, emoji and photos all replace the same avatar. The form clears the superseded draft
+  value and uses one auto-save key for all three, so Retry only replays the newest choice.
 - Both presentations show a five-line, non-selectable instruction summary without internal
   scrolling. The summary stays plain text; Edit is the only entry and opens the complete instructions
   directly in the input. There is no separate reading mode or View full text action.

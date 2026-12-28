@@ -804,6 +804,13 @@ enabled.
 </TactilePressable>
 ```
 
+`EmojiGrid` renders localized emoji sections in a bounded container. Its host controls the
+query, matching sections and selected value. The category bar follows the first visible section.
+Search flattens the supplied matches into a single grid. The optional `emojiPicker` slot on
+`AvatarPresetPickerSheet` adds a secondary action below the character controls. It opens the
+grid inside the same sheet, with a back action to return to presets. Closing the sheet resets
+the view without changing the caller's selection.
+
 `Picker.Search` places a controlled `SearchField` in the page, a sheet, an embedded slot or a
 toolbar (with an optional trailing action). `SearchField` also supports `variant="glass"` for
 floating optical capsules over scrolling surfaces alongside its default `surface` and `subtle`
