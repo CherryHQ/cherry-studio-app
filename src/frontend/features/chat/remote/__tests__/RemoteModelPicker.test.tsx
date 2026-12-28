@@ -85,10 +85,22 @@ jest.mock('@cherrystudio/ui/components', () => ({
       </>
     ) : null,
   Button: Object.assign(
-    ({ onPress, children }: { onPress(): void; children: ReactNode }) => {
+    ({
+      disabled,
+      onPress,
+      children,
+    }: {
+      disabled?: boolean;
+      onPress(): void;
+      children: ReactNode;
+    }) => {
       const { Text } = jest.requireActual('react-native');
       return (
-        <Text accessibilityRole="button" onPress={onPress}>
+        <Text
+          accessibilityRole="button"
+          accessibilityState={{ disabled }}
+          onPress={disabled ? undefined : onPress}
+        >
           {children}
         </Text>
       );
@@ -137,28 +149,90 @@ beforeEach(() => {
 });
 afterEach(() => act(() => screen.unmount()));
 
-test('uses desktop identity across providers and overlapping pages, and applies a single choice immediately', () => {
-  render({ selected: second });
+test('uses desktop identity across providers and overlapping pages without a synthetic follow-default row', () => {
+  render({ defaultModelIdentity: first, selected: second });
   const { listItems, selectedModelId, onPressRow, onEndReached } = list();
   const choices = listItems.filter((item) => item.type === 'model');
-  expect(choices.map((item) => item.name)).toEqual([
-    'remoteAgent.followAgentModel',
-    'Chat',
-    'Chat',
-  ]);
+  expect(choices.map((item) => item.name)).toEqual(['Chat', 'Chat']);
   expect(listItems.filter((item) => item.type === 'groupHeader').map((item) => item.title)).toEqual(
     ['First', 'Second'],
   );
-  expect(selectedModelId).toBe(choices[2].key);
-  act(() => onPressRow(choices[2].key));
+  expect(selectedModelId).toBe(choices[1].key);
+  act(() => onPressRow(choices[1].key));
   expect(select).toHaveBeenLastCalledWith(second);
   act(() => onPressRow(choices[0].key));
-  expect(select).toHaveBeenLastCalledWith(undefined);
+  expect(select).toHaveBeenLastCalledWith(first);
   act(() => onEndReached?.());
   expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
   act(() => screen.root.findByType(SearchRow).props.onChangeText('Second'));
   expect(useRemoteModels).toHaveBeenLastCalledWith(agent, 'Second', true);
-  expect(list().listItems.some((item) => item.key === choices[0].key)).toBe(false);
+
+  // Without an explicit session override, the picker highlights the agent default model directly.
+  act(() => {
+    screen.update(
+      <RemoteModelPicker
+        agent={agent}
+        defaultModelIdentity={first}
+        onClose={jest.fn()}
+        onSelect={select}
+        open
+      />,
+    );
+  });
+  expect(list().selectedModelId).toBe(choices[0].key);
+});
+
+test('passes agentAvatarUri and alias icon hints to local-agent native models and rail headers only', () => {
+  const nativeDefault = {
+    providerId: 'local-agent:claude',
+    providerName: 'Claude Code',
+    modelId: 'default',
+    name: 'Default',
+  };
+  const nativeSonnet = {
+    providerId: 'local-agent:claude',
+    providerName: 'Claude Code',
+    modelId: 'sonnet',
+    name: 'Claude Sonnet',
+  };
+  const gatewayModel = {
+    providerId: 'openai',
+    providerName: 'OpenAI',
+    modelId: 'gpt-5.4',
+    name: 'GPT-5.4',
+  };
+  jest.mocked(useRemoteModels).mockReturnValue({
+    data: { pages: [{ items: [nativeDefault, nativeSonnet, gatewayModel] }] },
+    isSuccess: true,
+    isEnabled: true,
+    hasNextPage: false,
+    fetchNextPage,
+  } as unknown as ReturnType<typeof useRemoteModels>);
+
+  render({ agentAvatarUri: 'file:///cache/claude.webp' });
+  const { listItems } = list();
+  const headers = listItems.filter((item) => item.type === 'groupHeader');
+  expect(headers[0].provider.avatarUri).toBe('file:///cache/claude.webp');
+  expect(headers[1].provider.avatarUri).toBeUndefined();
+
+  const models = listItems.filter((item) => item.type === 'model');
+  expect(models[0].avatar).toEqual(
+    expect.objectContaining({
+      builtinOnly: true,
+      fallbackAvatarUri: 'file:///cache/claude.webp',
+    }),
+  );
+  expect(models[1].avatar).toEqual(
+    expect.objectContaining({
+      builtinOnly: true,
+      iconModelId: 'claude',
+      fallbackAvatarUri: 'file:///cache/claude.webp',
+    }),
+  );
+  expect(models[2].avatar).toEqual({
+    model: gatewayModel,
+    builtinOnly: true,
+  });
 });
 
 test('recovery keeps selection provisional until Resend and drops it on close', () => {
@@ -175,16 +249,19 @@ test('recovery keeps selection provisional until Resend and drops it on close', 
   act(() => {
     screen = create(view(true));
   });
+  expect(screen.root.findByType(Button).props.disabled).toBe(true);
   const key = list().listItems.find(
     (item) => item.type === 'model' && item.avatar?.model.providerId === 'b',
   )!.key;
   act(() => list().onPressRow(key));
+  expect(screen.root.findByType(Button).props.disabled).toBe(false);
   expect(select).not.toHaveBeenCalled();
   act(() => screen.root.findByType(BottomSheet).props.onClose());
   expect(useRemoteModels).toHaveBeenLastCalledWith(agent, '', false);
   expect(select).not.toHaveBeenCalled();
   act(() => screen.update(view(true)));
-  expect(list().selectedModelId).not.toBe(key);
+  expect(list().selectedModelId).toBeNull();
+  expect(screen.root.findByType(Button).props.disabled).toBe(true);
   act(() => list().onPressRow(key));
   act(() => screen.root.findByType(Button).props.onPress());
   expect(select).toHaveBeenCalledWith(second);

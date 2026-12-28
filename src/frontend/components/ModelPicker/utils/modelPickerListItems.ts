@@ -10,7 +10,10 @@ export type ModelPickerOption = {
   selectionId?: string;
   name: string;
   description?: string;
-  avatar?: Pick<ComponentProps<typeof ModelAvatar>, 'model' | 'provider' | 'builtinOnly'>;
+  avatar?: Pick<
+    ComponentProps<typeof ModelAvatar>,
+    'model' | 'provider' | 'builtinOnly' | 'fallbackAvatarUri' | 'iconModelId'
+  >;
   badges?: readonly ModelPickerBadge[];
   disabled?: boolean;
   /** Subscription or access tag rendered on the metadata line beneath the model name. */
@@ -21,6 +24,7 @@ export type ModelPickerListGroup = {
   key: string;
   title: string;
   provider: {
+    avatarUri?: string;
     id: string;
     logoKey?: string | null;
     name: string;

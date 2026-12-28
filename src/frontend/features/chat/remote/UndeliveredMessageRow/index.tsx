@@ -85,9 +85,11 @@ function messageText(message: UndeliveredMessage) {
  * deliver it. Pending work is recovered silently by the journal and never appears here.
  */
 export function UndeliveredMessageRow({
+  agentAvatarUri,
   message,
   onEdit,
 }: {
+  agentAvatarUri?: string;
   message?: UndeliveredMessage;
   onEdit(input: ConversationInput): void | Promise<void>;
 }) {
@@ -190,6 +192,7 @@ export function UndeliveredMessageRow({
           key={shown.id}
           open={modelPickerFor === shown.id}
           agent={modelRecovery.agent}
+          agentAvatarUri={agentAvatarUri}
           confirmLabel={t('remoteAgent.undelivered.resend')}
           onClose={() => setModelPickerFor(undefined)}
           onSelect={(model) => {
