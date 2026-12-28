@@ -63,6 +63,7 @@ export function KeyboardForm({
             : { paddingBottom: bottom + bottomClearance + layoutSpacing.listBottomPadding }
         }
         contentInsetAdjustmentBehavior={column ? undefined : 'never'}
+        disableScrollOnKeyboardHide={tracksCaret || undefined}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         testID={testID}
