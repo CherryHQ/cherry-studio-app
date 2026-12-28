@@ -79,6 +79,19 @@ describe('MessageFooter and MessageFooter.Usage', () => {
     renderer = undefined;
   });
 
+  test('a standalone disclaimer never reserves a second toolbar', () => {
+    const note = (phase: 'pending' | 'settled') => (
+      <MessageFooter id="answer" phase={phase} disclaimer="Check the answer" />
+    );
+    act(() => {
+      renderer = create(note('pending'));
+    });
+    expect(renderer!.toJSON()).toBeNull();
+    act(() => renderer!.update(note('settled')));
+    expect(renderer!.root.findAllByType(View)).toHaveLength(0);
+    expect(renderer!.root.findByType(Text).props.children).toBe('Check the answer');
+  });
+
   function usageButton(): ReactTestInstance {
     return renderer!.root.findByType('Button' as never);
   }

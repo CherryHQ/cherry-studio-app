@@ -975,6 +975,21 @@ describe('ordinary PR contract checks', () => {
     },
   );
 
+  it('checks chat row measurements when the latest answer changes', () => {
+    const footer = 'packages/ui/src/components/message-row/__tests__/footer.test.tsx';
+    const list = 'src/frontend/components/Message/list/__tests__/MessageList.test.tsx';
+    for (const file of [
+      'packages/ui/src/components/transcript-list/index.tsx',
+      'packages/ui/src/components/message-row/footer/index.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/index.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/context/ChatMessageRowContext/index.tsx',
+      footer,
+      list,
+    ]) {
+      expect(plan(file).tests.app.explicitTests).toEqual(expect.arrayContaining([footer, list]));
+    }
+  });
+
   it('selects contracts on direct edits, source changes and newly added or removed patches', () => {
     const runtime = 'src/backend/ai/agent/runtime/__tests__/runtimeContracts.test.ts';
     expect(plan(runtime).tests.app.explicitTests).toEqual([runtime]);

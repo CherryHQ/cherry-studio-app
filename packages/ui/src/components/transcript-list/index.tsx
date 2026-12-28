@@ -1,6 +1,17 @@
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard';
 import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import { Fragment, memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  memo,
+  type ReactElement,
+  type RefObject,
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { type LayoutChangeEvent, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import {
@@ -26,6 +37,8 @@ import {
   isMessageListLiveTailInView,
   isScrollToBottomButtonHidden,
   MESSAGE_LIST_TOP_PADDING,
+  MESSAGE_ROW_HORIZONTAL_PADDING,
+  MESSAGE_ROW_VERTICAL_PADDING,
 } from './list-metrics';
 import { Row } from './row';
 import type { TranscriptItem, TranscriptListProps, TranscriptVisibleRow } from './types';
@@ -34,6 +47,30 @@ import { useTranscriptScroll } from './use-transcript-scroll';
 const SELECTION_ROW_INSETS = { horizontal: 8, user: 0, assistant: 0 } as const;
 const SCROLL_BUTTON_GAP_ABOVE_ACCESSORY = 12;
 const FULL_WIDTH = { width: '100%' } as const;
+
+function TranscriptFooter({
+  children,
+  listRef,
+  tailKey,
+}: {
+  children: ReactElement;
+  listRef: RefObject<LegendListRef | null>;
+  tailKey: string;
+}) {
+  const [placed, setPlaced] = useState({ tailKey, children });
+  const waiting = placed.tailKey !== tailKey;
+  if (!waiting && placed.children !== children) setPlaced({ tailKey, children });
+
+  // Appends update the list's measured extent in its layout phase. Removing
+  // the previous note earlier lets Android clamp the scroll to a shorter page.
+  useLayoutEffect(() => {
+    if (!waiting) return;
+    return listRef.current?.getState().listen('lastItemKeys', ([key]) => {
+      if (key === tailKey) setPlaced({ tailKey, children });
+    });
+  }, [children, listRef, tailKey, waiting]);
+  return placed.children;
+}
 
 const MessageListScrollToBottom = memo(function MessageListScrollToBottom({
   bottomAccessoryHeight,
@@ -119,6 +156,7 @@ export function TranscriptList<T extends TranscriptItem>({
   contentProvider: ContentProvider = Fragment,
   scrollToBottomLabel,
   selection,
+  assistantFooter,
   bottomAccessoryHeight,
   visualBottomAccessoryHeight,
   contentBottomInset,
@@ -341,6 +379,16 @@ export function TranscriptList<T extends TranscriptItem>({
   const liveTailVisibilityOverride = isFollowing ? true : undefined;
 
   const listHeader = useMemo(() => <View style={{ height: contentTopInset }} />, [contentTopInset]);
+  const tail = messages.at(-1);
+  // Keep the answer's existing bottom padding below the footer without adding
+  // that padding to the list's measured content length a second time.
+  const assistantFooterStyle = useMemo(
+    () => ({
+      paddingHorizontal: rowInsets?.horizontal ?? MESSAGE_ROW_HORIZONTAL_PADDING,
+      top: -(rowInsets?.assistant ?? MESSAGE_ROW_VERTICAL_PADDING.assistant),
+    }),
+    [rowInsets],
+  );
   const contentContainerStyle = useMemo(
     () => ({
       paddingBottom: contentBottomInset,
@@ -414,6 +462,14 @@ export function TranscriptList<T extends TranscriptItem>({
                   keyboardOffset={keyboardOffset}
                   keyboardShouldPersistTaps={keyboardShouldPersistTaps}
                   ListHeaderComponent={listHeader}
+                  ListFooterComponent={
+                    !selection && tail && assistantFooter ? (
+                      <TranscriptFooter listRef={listRef} tailKey={keyExtractor(tail)}>
+                        {assistantFooter}
+                      </TranscriptFooter>
+                    ) : undefined
+                  }
+                  ListFooterComponentStyle={assistantFooterStyle}
                   {...(!dataKey ? { initialScrollAtEnd: true } : {})}
                   maintainVisibleContentPosition={maintainVisibleContentPosition}
                   onContentSizeChange={handleListContentSizeChange}
