@@ -1,5 +1,5 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
-import { ContentState, Tabs, FileCollection } from '@cherrystudio/ui/components';
+import { ContentState, FileCollection } from '@cherrystudio/ui/components';
 import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
@@ -29,7 +29,8 @@ import { useAudioTranscription } from './hooks/useAudioTranscription';
 import type { FileLibraryFilter } from './hooks/useFileEntries';
 import { useFileLibraryItemActions } from './hooks/useFileLibraryItemActions';
 import { useOpenLibraryFile } from './hooks/useOpenLibraryFile';
-import { fileLibrarySearchMaxLength, type FileLibraryBrowseMode } from './utils/constants';
+import { useUploadLibraryFiles } from './hooks/useUploadLibraryFiles';
+import { fileLibrarySearchMaxLength } from './utils/constants';
 
 const filterOrder: readonly FileLibraryFilter[] = ['all', 'image', 'document', 'sharing'];
 const filterLabelKeys: Record<FileLibraryFilter, TextKey> = {
@@ -39,19 +40,37 @@ const filterLabelKeys: Record<FileLibraryFilter, TextKey> = {
   image: 'library.filter.images',
 };
 
-/** Recents spans the library; directory browsing retains its own location. */
+/** Directory-first library; root kind filters and search span every folder. */
 function FileLibraryScreenBody() {
-  const { t } = useI18n();
+  const { t, format } = useI18n();
   const router = useRouter();
   const contentTopInset = useHeaderInset(useHeaderHeight());
-  const [browseMode, setBrowseMode] = useState<FileLibraryBrowseMode>('recent');
-  const isBrowsingFolders = browseMode === 'folders';
   const [folderId, setFolderId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<FileLibraryFilter>('all');
+  const [searchText, setSearchText] = useState('');
+  const [submittedSearch, setSubmittedSearch] = useState<string | null>(null);
+  const trimmedSearch = searchText.trim();
+  const isSearching = trimmedSearch.length > 0;
+  const settledSearch = useDebouncedValue(trimmedSearch, 200);
+  const debouncedSearch = !trimmedSearch
+    ? ''
+    : submittedSearch === trimmedSearch
+      ? submittedSearch
+      : settledSearch;
+  const isSearchPending = isSearching && debouncedSearch !== trimmedSearch;
+  const isCrossLibraryScope = isSearching || (folderId === null && filter !== 'all');
+  const activeFolderId = isSearching ? null : folderId;
   const transcription = useAudioTranscription();
   const itemActions = useFileLibraryItemActions(transcription.start);
   const { moving } = itemActions;
   const folders = useQuery('/files/folders');
-  const { requestCreate, isCreating } = useCreateFileFolder(isBrowsingFolders ? folderId : null);
+  const { requestCreate, isCreating } = useCreateFileFolder(activeFolderId);
+  const {
+    isUploading,
+    progress: uploadProgress,
+    uploadFiles,
+    uploadPhotos,
+  } = useUploadLibraryFiles(activeFolderId);
   const currentFolder = folders.data?.find((folder) => folder.id === folderId);
   const childFolders = useMemo(
     () => (folders.data ?? []).filter((folder) => folder.parentId === folderId),
@@ -69,18 +88,6 @@ function FileLibraryScreenBody() {
     );
   }, [folders.data]);
 
-  const [filter, setFilter] = useState<FileLibraryFilter>('all');
-  const [searchText, setSearchText] = useState('');
-  const [submittedSearch, setSubmittedSearch] = useState<string | null>(null);
-  const trimmedSearch = searchText.trim();
-  const isSearching = trimmedSearch.length > 0;
-  const settledSearch = useDebouncedValue(trimmedSearch, 200);
-  const debouncedSearch = !trimmedSearch
-    ? ''
-    : submittedSearch === trimmedSearch
-      ? submittedSearch
-      : settledSearch;
-  const isSearchPending = isSearching && debouncedSearch !== trimmedSearch;
   const { enterEditing, exitEditing } = useSelectionActions();
   const { isEditing, selectedIds } = useSelectionState();
   const openLibraryFile = useOpenLibraryFile();
@@ -110,14 +117,13 @@ function FileLibraryScreenBody() {
   const navigateToParentFolder = useCallback(() => {
     openFolder(currentFolder?.parentId ?? null);
   }, [currentFolder?.parentId, openFolder]);
-  const hasLocalBack = isSearching || (isBrowsingFolders && Boolean(folderId));
+  const hasLocalBack = isSearching || Boolean(folderId);
   const handleLocalBack = isSearching ? handleSearchClear : navigateToParentFolder;
   useFocusedBackPress(handleLocalBack, hasLocalBack && !isEditing);
   useLocalEdgeBack(handleLocalBack, hasLocalBack && !isEditing);
   const directory = useMemo(
-    () =>
-      !isSearching && isBrowsingFolders ? { folders: childFolders, onOpen: openFolder } : undefined,
-    [childFolders, isBrowsingFolders, isSearching, openFolder],
+    () => (!isCrossLibraryScope ? { folders: childFolders, onOpen: openFolder } : undefined),
+    [childFolders, isCrossLibraryScope, openFolder],
   );
 
   const rightActions = useMemo<HeaderToolbarAction[]>(
@@ -126,18 +132,39 @@ function FileLibraryScreenBody() {
         accessibilityLabel: t('common.more'),
         icon: EllipsisIcon,
         items: [
-          { id: 'library-select', label: t('library.selection.start'), onPress: enterEditing },
-          ...(!isSearching && isBrowsingFolders
+          {
+            disabled: isUploading,
+            group: 'add',
+            id: 'library-upload-files',
+            label: t('library.upload.files'),
+            onPress: () => void uploadFiles(),
+          },
+          {
+            disabled: isUploading,
+            group: 'add',
+            id: 'library-upload-photos',
+            label: t('library.upload.photos'),
+            onPress: () => void uploadPhotos(),
+          },
+          ...(!isCrossLibraryScope
             ? [
                 {
+                  disabled: isCreating,
+                  group: 'add',
                   id: 'library-new-folder',
                   label: t('library.folders.create'),
-                  disabled: isCreating,
                   onPress: requestCreate,
                 },
               ]
             : []),
           {
+            group: 'manage',
+            id: 'library-select',
+            label: t('library.selection.start'),
+            onPress: enterEditing,
+          },
+          {
+            group: 'manage',
             id: 'library-trash',
             label: t('trash.title'),
             onPress: () => router.push('/trash'),
@@ -145,10 +172,21 @@ function FileLibraryScreenBody() {
         ],
         key: 'library-actions',
         nativeIcon: require('@/assets/header-toolbar/ellipsis.png'),
+        testID: 'file-library-actions',
         type: 'menu',
       },
     ],
-    [enterEditing, isBrowsingFolders, isCreating, isSearching, requestCreate, router, t],
+    [
+      enterEditing,
+      isCreating,
+      isCrossLibraryScope,
+      isUploading,
+      requestCreate,
+      router,
+      t,
+      uploadFiles,
+      uploadPhotos,
+    ],
   );
   return (
     <>
@@ -156,11 +194,7 @@ function FileLibraryScreenBody() {
         onBack={hasLocalBack ? handleLocalBack : undefined}
         rightActions={rightActions}
         selection={isEditing ? { onExit: exitEditing, selectedCount: selectedIds.size } : undefined}
-        title={
-          !isSearching && isBrowsingFolders
-            ? (currentFolder?.name ?? t('library.title'))
-            : t('library.title')
-        }
+        title={!isSearching ? (currentFolder?.name ?? t('library.title')) : t('library.title')}
       />
       <FileCollection topInset={contentTopInset}>
         {isEditing ? null : (
@@ -174,29 +208,6 @@ function FileLibraryScreenBody() {
               testID="file-library-search"
               value={searchText}
             />
-            {isSearching ? null : (
-              <Tabs
-                accessibilityLabel={t('library.browse.label')}
-                items={[
-                  {
-                    label: t('library.browse.recent'),
-                    value: 'recent',
-                    testID: 'file-library-recent',
-                  },
-                  {
-                    label: t('library.browse.folders'),
-                    value: 'folders',
-                    testID: 'file-library-folders',
-                  },
-                ]}
-                onValueChange={(value) => {
-                  exitEditing();
-                  setBrowseMode(value);
-                }}
-                testID="file-library-browse"
-                value={browseMode}
-              />
-            )}
             <FileCollection.Filters
               accessibilityLabel={t('library.filter.label')}
               value={filter}
@@ -210,11 +221,21 @@ function FileLibraryScreenBody() {
                 setFilter(value);
               }}
             />
-            {!isSearching && isBrowsingFolders && folderId ? (
+            {!isSearching && folderId ? (
               <FileFolderBreadcrumbs
                 folderId={folderId}
                 folders={folders.data ?? []}
                 onNavigate={openFolder}
+              />
+            ) : null}
+            {uploadProgress ? (
+              <ContentState.Loading
+                layout="row"
+                testID="file-library-upload-progress"
+                title={t('library.upload.progress', {
+                  completed: format.number(uploadProgress.completed),
+                  total: format.number(uploadProgress.total),
+                })}
               />
             ) : null}
             {folders.error ? (
@@ -230,12 +251,15 @@ function FileLibraryScreenBody() {
         )}
         <FileLibraryList
           directory={directory}
-          folderId={isSearching || !isBrowsingFolders ? undefined : folderId}
-          folderPaths={isSearching || !isBrowsingFolders ? folderPaths : undefined}
+          folderId={isCrossLibraryScope ? undefined : folderId}
+          folderPaths={isCrossLibraryScope ? folderPaths : undefined}
           getMenuItems={itemActions.getMenuItems}
           filter={filter}
           isSearching={isSearching}
           isSearchPending={isSearchPending}
+          isUploading={isUploading}
+          onUploadFiles={uploadFiles}
+          onUploadPhotos={uploadPhotos}
           openLibraryFile={openLibraryFile}
           searchQuery={isSearchPending ? '' : debouncedSearch}
         />
