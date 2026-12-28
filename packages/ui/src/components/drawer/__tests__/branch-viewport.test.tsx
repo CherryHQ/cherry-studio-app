@@ -146,9 +146,23 @@ describe('sidebar branch measurement', () => {
     expect(observed.current?.isActive()).toBe(true);
     expect(observed.current?.isRecognitionBlocked()).toBe(true);
 
+    // Remounting the same list mode for a different drawer source (remote list -> local list) starts clean.
+    act(() => {
+      renderer!.update(renderViewport(true, 'local'));
+    });
+    expect(observed.current?.isActive()).toBe(false);
+    expect(observed.current?.isRecognitionBlocked()).toBe(false);
+
+    const localListHost = renderer!.root.findByType('ScrollHost' as never);
+    act(() => {
+      localListHost.props.onMomentumScrollBegin({});
+    });
+    expect(observed.current?.isActive()).toBe(true);
+    expect(observed.current?.isRecognitionBlocked()).toBe(true);
+
     // Switching from virtual list to ScrollView resets interaction state for the new scroll host.
     act(() => {
-      renderer!.update(renderViewport(false, 'remote'));
+      renderer!.update(renderViewport(false, 'local'));
     });
     expect(observed.current?.isActive()).toBe(false);
     expect(observed.current?.isRecognitionBlocked()).toBe(false);
@@ -160,7 +174,7 @@ describe('sidebar branch measurement', () => {
     expect(observed.current?.isActive()).toBe(true);
     expect(observed.current?.isRecognitionBlocked()).toBe(true);
 
-    // Remounting for a different drawer source (e.g. remote -> local) starts unblocked.
+    // Switching back from ScrollView to virtual list resets drag state cleanly.
     act(() => {
       renderer!.update(renderViewport(true, 'local'));
     });

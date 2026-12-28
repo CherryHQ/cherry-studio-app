@@ -35,7 +35,9 @@ export function ScrollInteractionBoundary({
         onScrollBeginDrag?.(event);
       },
       onScrollEndDrag: (event) => {
-        interaction.endDrag();
+        const velocity = event.nativeEvent?.velocity;
+        const hasVelocity = Boolean(velocity && (velocity.x !== 0 || velocity.y !== 0));
+        interaction.endDrag(hasVelocity);
         onScrollEndDrag?.(event);
       },
       onTouchStart: (event) => {
@@ -47,7 +49,7 @@ export function ScrollInteractionBoundary({
       // Ending or cancelling a touch that interrupted momentum still clears stale
       // momentum when Android cancels post-touch scrolling without an end event.
       onTouchCancel: (event) => {
-        interaction.cancelTouch();
+        interaction.cancelTouch(event.nativeEvent?.touches?.length);
         onTouchCancel?.(event);
       },
       onTouchEnd: (event) => {

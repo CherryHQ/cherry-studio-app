@@ -152,8 +152,9 @@ function HostedAndroidEntry({
     enabled: canOpenMenu && menuHost.longPressConfig !== null,
     maxDistance: menuHost.longPressConfig?.maxDistance,
     minDuration: menuHost.longPressConfig?.minDuration,
-    onTouchesDown: ({ handlerTag }) => {
-      if (scrollInteraction?.isActive()) GestureStateManager.fail(handlerTag);
+    onTouchesDown: ({ handlerTag, numberOfTouches }) => {
+      if (scrollInteraction?.shouldBlockTouchDown(numberOfTouches))
+        GestureStateManager.fail(handlerTag);
     },
     onActivate: handleLongPress,
   });

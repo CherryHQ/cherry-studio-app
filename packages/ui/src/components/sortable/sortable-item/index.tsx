@@ -131,8 +131,11 @@ function SortableItemBase({
         .shouldCancelWhenOutside(false)
         .enabled(isGestureEnabled)
         .runOnJS(true)
-        .onTouchesDown((_event, manager) => {
-          if (scrollInteraction?.isActive() || touchInteraction.isRecognitionBlocked()) {
+        .onTouchesDown((event, manager) => {
+          if (
+            scrollInteraction?.shouldBlockTouchDown(event.numberOfTouches) ||
+            touchInteraction.isRecognitionBlocked()
+          ) {
             manager.fail();
           }
         })

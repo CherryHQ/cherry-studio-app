@@ -60,15 +60,39 @@ describe('scroll interaction ownership', () => {
     expect(scroll.isRecognitionBlocked()).toBe(false);
   });
 
-  test('a drag taking over momentum clears momentum when the drag ends without onMomentumScrollEnd', () => {
+  test('a drag taking over momentum clears momentum when the drag ends without velocity', () => {
     const scroll = createScrollInteraction();
     scroll.beginMomentum();
     scroll.beginTouch(1);
-    scroll.cancelTouch();
+    scroll.cancelTouch(0);
     scroll.beginDrag();
     expect(scroll.isActive()).toBe(true);
 
-    scroll.endDrag();
+    scroll.endDrag(false);
+    expect(scroll.isActive()).toBe(false);
+    expect(scroll.isRecognitionBlocked()).toBe(true);
+
+    scroll.beginTouch(1);
+    expect(scroll.isRecognitionBlocked()).toBe(false);
+  });
+
+  test('a rapid re-fling while native momentum is still open preserves momentum protection without a second beginMomentum', () => {
+    const scroll = createScrollInteraction();
+    scroll.beginMomentum();
+    scroll.beginTouch(1);
+    scroll.cancelTouch(0);
+    scroll.beginDrag();
+    scroll.endDrag(true);
+
+    expect(scroll.isActive()).toBe(true);
+    expect(scroll.shouldBlockTouchDown(1)).toBe(true);
+    expect(scroll.isRecognitionBlocked()).toBe(true);
+
+    // An interrupting touch is still blocked, and lifting recovers even if onMomentumScrollEnd is dropped.
+    scroll.beginTouch(1);
+    expect(scroll.shouldBlockTouchDown(1)).toBe(true);
+    expect(scroll.isRecognitionBlocked()).toBe(true);
+    scroll.endTouch(0);
     expect(scroll.isActive()).toBe(false);
     expect(scroll.isRecognitionBlocked()).toBe(true);
 
@@ -79,21 +103,30 @@ describe('scroll interaction ownership', () => {
   test('a fresh single-pointer touch recovers from a drag whose end event was dropped', () => {
     const scroll = createScrollInteraction();
     scroll.beginTouch(1);
-    scroll.cancelTouch();
+    scroll.cancelTouch(0);
     scroll.beginDrag();
     expect(scroll.isActive()).toBe(true);
     expect(scroll.isRecognitionBlocked()).toBe(true);
+    // Single-pointer touch-down recognizes a new gesture even before RN onTouchStart,
+    // while an additional pointer during an active drag remains blocked.
+    expect(scroll.shouldBlockTouchDown(1)).toBe(false);
+    expect(scroll.shouldBlockTouchDown(2)).toBe(true);
 
     scroll.beginTouch(1);
     expect(scroll.isActive()).toBe(false);
     expect(scroll.isRecognitionBlocked()).toBe(false);
   });
 
-  test('multi-touch events do not prematurely clear interrupted momentum or active drag', () => {
+  test('multi-touch end and partial cancel do not prematurely clear interrupted momentum or active drag', () => {
     const scroll = createScrollInteraction();
     scroll.beginMomentum();
     scroll.beginTouch(1);
     scroll.beginTouch(2);
+    scroll.cancelTouch(1);
+    expect(scroll.isActive()).toBe(true);
+    expect(scroll.shouldBlockTouchDown(1)).toBe(true);
+    expect(scroll.isRecognitionBlocked()).toBe(true);
+
     scroll.endTouch(1);
     expect(scroll.isActive()).toBe(true);
     expect(scroll.isRecognitionBlocked()).toBe(true);
