@@ -1522,13 +1522,15 @@ including its selected background.
 
 Use `Drawer.Body` with a header and optional virtual list. It provides one scroll owner and measures
 visible branches in content coordinates. Pass the host header height to `Drawer.Header` and
-`Drawer.Body`. Pass the height reported by `Drawer.Footer` to the body so the scroll viewport
-ends above the controls. Omit the height when the dock is absent. The footer aligns its
-controls to the composer. Use `Drawer.Button` for taps in the pan gesture arena.
-Group the dock avatar and its adjacent actions in one `AvatarTrigger.Capsule`. Set `overPhoto`
-from the same photo as the body so the group gets a local contrast surface only over artwork. Use
-`AvatarTrigger variant="dock"` for the menu anchor and `AvatarTrigger.CapsuleButton` for
-each direct action so they keep separate touch targets and accessibility states.
+`Drawer.Body`. Pass the height reported by `Drawer.Footer` to both `Drawer.Body` and `Drawer.Footer`
+so plain lists scroll beneath the transparent floating dock with enough bottom padding for the final
+row to clear it, while custom photos keep the artwork visible behind the controls. Omit the height
+when the dock is absent. The footer aligns its controls to the composer. Use `Drawer.Button` for
+taps in the pan gesture arena. Group the dock avatar and its adjacent actions in one
+`AvatarTrigger.Capsule` so they share one interactive `chrome` pill surface beside the standalone
+new-chat pill. Use `AvatarTrigger variant="dock"` for the menu anchor and
+`AvatarTrigger.CapsuleButton` for each direct action so they keep separate touch targets and
+accessibility states.
 Pair `Drawer.Button variant="dockAction"` with `Drawer.Glyph` and `Drawer.Caption role="dock"`
 for the standalone labeled action.
 
