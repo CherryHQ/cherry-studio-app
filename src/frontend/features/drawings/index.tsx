@@ -16,7 +16,7 @@ import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerDock,
   ComposerSessionProvider,
-  useComposerPresentationState,
+  useComposerPresentationSignals,
 } from '@/frontend/components/Composer';
 import {
   PaintingInputProvider,
@@ -64,14 +64,16 @@ function DrawingsScreenBody() {
   const { isEditing, selectedIds } = useSelectionState();
   const expansion = useComposerExpansion();
   const isExpanded = Boolean(expansion?.state.isPresented);
-  const { isEditing: isComposerEditing } = useComposerPresentationState();
+  const { keyboardVisible } = useComposerPresentationSignals();
+  const isPresentedSignal = expansion?.meta.isPresentedSignal;
+  const editorMorphing = expansion?.meta.editorMorphing;
   const measureDock = useCallback(
     (height: number) => {
-      if (isExpanded || isComposerEditing) return;
+      if (isPresentedSignal?.get() || editorMorphing?.get() || keyboardVisible.get()) return;
       const next = Math.ceil(height);
       setDockHeight((current) => (current === next ? current : next));
     },
-    [isComposerEditing, isExpanded],
+    [editorMorphing, isPresentedSignal, keyboardVisible],
   );
   useHideFloatingDock(isEditing);
   useFocusedBackPress(exitEditing, isEditing);

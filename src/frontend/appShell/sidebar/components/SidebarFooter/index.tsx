@@ -22,16 +22,17 @@ import { useSidebarPresence } from '../../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../../SidebarSelectionProvider';
 import { SidebarProfileButton } from '../SidebarProfileButton';
 
-// The body reserves the measured row height above the bottom safe area.
+// Floats over the session list while the body owns enough bottom padding to
+// keep its final row reachable.
 export const SidebarFooter = memo(function SidebarFooter({
   accountMenuCovered,
-  overPhoto = false,
   covered,
+  dockHeight,
   onDockHeightChange,
 }: {
   accountMenuCovered?: boolean;
-  overPhoto?: boolean;
   covered: boolean;
+  dockHeight: number;
   onDockHeightChange: (height: number) => void;
 }) {
   const { t } = useI18n();
@@ -56,13 +57,14 @@ export const SidebarFooter = memo(function SidebarFooter({
 
   return (
     <Drawer.Footer
+      dockHeight={dockHeight}
       onDockHeightChange={onDockHeightChange}
       isSelecting={isSelecting}
       progress={progress}
       isWideRail={isWideRail}
       leading={
         !isWideRail ? (
-          <AvatarTrigger.Capsule overPhoto={overPhoto}>
+          <AvatarTrigger.Capsule>
             <SidebarProfileButton disabled={accountMenuDisabled} />
             <SidebarFooterSettingsButton disabled={normalDisabled} onPress={openSettings} />
           </AvatarTrigger.Capsule>
