@@ -283,6 +283,9 @@ describe('buildAgentSystemPrompt', () => {
     expect(withWeb).toContain(
       'an independent, authorized service and there is no global network failure',
     );
+    expect(withWeb).toContain(
+      'If a web_fetch error is limited to a target URL, do not retry that URL; other URLs may still be fetched.',
+    );
     expect(withMcp).not.toContain('## Web Research');
     expect(withMcp).not.toContain('## Web Citations');
   });
