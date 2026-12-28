@@ -100,7 +100,12 @@ jest.mock('react-native-reanimated', () => ({
     const { useRef } = jest.requireActual<typeof import('react')>('react');
     const index = useRef<number | undefined>(undefined);
     index.current ??= mockReactions.length;
-    const evaluate = () => react(prepare(), null);
+    const previous = useRef<T | null>(null);
+    const evaluate = () => {
+      const next = prepare();
+      react(next, previous.current);
+      previous.current = next;
+    };
     mockReactions[index.current] = evaluate;
     evaluate();
   },
@@ -152,6 +157,7 @@ function compactExpansion(
       contentInset: cell(0),
       dockLift: cell(0),
       editorMorphing: cell(false),
+      pendingEditorGrowth: cell(0),
       editorMorphShift: cell(0),
       extraBottomOffset: cell(0),
       extraHeight: cell(0),
@@ -481,6 +487,69 @@ describe('Composer.Dock', () => {
     expect(StyleSheet.flatten(restingBackground().props.style)).not.toHaveProperty('top');
     expect(restingFloor().props.className).toBe('bg-chat-background');
     expect(StyleSheet.flatten(restingFloor().props.style)).toEqual({ height: 102 });
+  });
+
+  it.each([
+    { initial: 173, measured: 173, expected: 215 },
+    { initial: 173, measured: 223, expected: 223 },
+    { initial: 0, measured: 0, expected: 0 },
+  ])(
+    'settles the opening once with a $measured point dock measurement',
+    ({ initial, measured, expected }) => {
+      mockExpansion = compactExpansion();
+      const { compactDockHeight, contentInset, editorMorphing, pendingEditorGrowth } =
+        mockExpansion.meta;
+      compactDockHeight.set(initial);
+      act(() => {
+        renderer = create(
+          <ComposerDock layoutMode="expandable-overlay">
+            <View />
+          </ComposerDock>,
+        );
+      });
+      const flush = () => mockReactions.forEach((reaction) => reaction());
+      expect(contentInset.get()).toBe(initial);
+      pendingEditorGrowth.set(42);
+      editorMorphing.set(true);
+      flush();
+      expect(contentInset.get()).toBe(initial ? 215 : 0);
+      compactDockHeight.set(measured);
+      flush();
+      expect(contentInset.get()).toBe(initial ? 215 : 0);
+      editorMorphing.set(false);
+      flush();
+      expect(contentInset.get()).toBe(expected);
+      expect(compactDockHeight.get()).toBe(measured);
+      expect(pendingEditorGrowth.get()).toBe(0);
+      compactDockHeight.set(223);
+      flush();
+      expect(contentInset.get()).toBe(223);
+      compactDockHeight.set(188);
+      flush();
+      expect(contentInset.get()).toBe(188);
+    },
+  );
+
+  it('releases a reserved toolbar when the keyboard closes before layout', () => {
+    mockExpansion = compactExpansion();
+    const { compactDockHeight, contentInset, editorMorphing, pendingEditorGrowth } =
+      mockExpansion.meta;
+    compactDockHeight.set(146);
+    act(() => {
+      renderer = create(
+        <ComposerDock layoutMode="expandable-overlay">
+          <View />
+        </ComposerDock>,
+      );
+    });
+    pendingEditorGrowth.set(42);
+    editorMorphing.set(true);
+    mockReactions.forEach((reaction) => reaction());
+    expect(contentInset.get()).toBe(188);
+    pendingEditorGrowth.set(0);
+    editorMorphing.set(false);
+    mockReactions.forEach((reaction) => reaction());
+    expect(contentInset.get()).toBe(146);
   });
 
   it('keeps list insets steady while the dock moves and the editor morphs', () => {

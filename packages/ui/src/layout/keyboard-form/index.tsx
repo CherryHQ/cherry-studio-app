@@ -1,6 +1,10 @@
-import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { type ReactNode, useState } from 'react';
+import { Platform, ScrollView, View } from 'react-native';
+import {
+  KeyboardAwareScrollView,
+  KeyboardAvoidingView,
+  KeyboardStickyView,
+} from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CONTENT_WIDTH_CLASSES } from '../content-width';
@@ -28,10 +32,25 @@ export function KeyboardForm({
   testID,
 }: KeyboardFormProps) {
   const { bottom } = useSafeAreaInsets();
+  const [footerHeight, setFooterHeight] = useState(0);
   const column = layout === 'column';
+  // Android scrolls the whole input into its resized viewport. iOS needs explicit caret tracking.
+  const tracksCaret = Platform.OS === 'ios';
+  const FormScroll = tracksCaret ? KeyboardAwareScrollView : ScrollView;
+  const actions = footer ? (
+    <View
+      className="gap-3 border-t border-border-subtle bg-background px-6 pt-4"
+      style={{ paddingBottom: Math.max(bottom, layoutSpacing.pageGutter) }}
+    >
+      {footer}
+    </View>
+  ) : null;
   const content = (
     <>
-      <ScrollView
+      <FormScroll
+        bottomOffset={
+          tracksCaret ? layoutSpacing.keyboardClearance + (footer ? footerHeight : 0) : undefined
+        }
         className={column ? 'flex-1' : 'flex-1 bg-background'}
         contentContainerClassName={
           column
@@ -44,33 +63,38 @@ export function KeyboardForm({
             : { paddingBottom: bottom + bottomClearance + layoutSpacing.listBottomPadding }
         }
         contentInsetAdjustmentBehavior={column ? undefined : 'never'}
+        disableScrollOnKeyboardHide={tracksCaret || undefined}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         testID={testID}
       >
         {children}
-      </ScrollView>
-      {footer ? (
-        <View
-          className="gap-3 border-t border-border-subtle bg-background px-6 pt-4"
-          style={{ paddingBottom: Math.max(bottom, layoutSpacing.pageGutter) }}
-        >
-          {footer}
-        </View>
-      ) : null}
+      </FormScroll>
+      {tracksCaret && actions ? (
+        <KeyboardStickyView onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}>
+          {actions}
+        </KeyboardStickyView>
+      ) : (
+        actions
+      )}
     </>
   );
+  const body = column ? <View className="flex-1 bg-background">{content}</View> : content;
 
   return (
     <>
       {header}
-      <KeyboardAvoidingView
-        behavior="padding"
-        keyboardVerticalOffset={headerHeight}
-        style={{ flex: 1 }}
-      >
-        {column ? <View className="flex-1 bg-background">{content}</View> : content}
-      </KeyboardAvoidingView>
+      {tracksCaret ? (
+        body
+      ) : (
+        <KeyboardAvoidingView
+          behavior="padding"
+          keyboardVerticalOffset={headerHeight}
+          style={{ flex: 1 }}
+        >
+          {body}
+        </KeyboardAvoidingView>
+      )}
     </>
   );
 }

@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 
 import { mainTabsRouterOverride } from '../mainTabsRouter';
 import { MAIN_TAB_ROUTES } from '../manifest';
+import { renderModuleStack } from './ModuleStackProvider';
 
 const renderNoTabBar = () => null;
 
@@ -20,6 +21,7 @@ export function MainTabsNavigator() {
     <Tabs
       backBehavior="history"
       detachInactiveScreens={Platform.OS === 'android'}
+      screenLayout={renderModuleStack}
       screenOptions={screenOptions}
       tabBar={renderNoTabBar}
       UNSTABLE_router={mainTabsRouterOverride}

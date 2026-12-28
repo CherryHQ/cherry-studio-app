@@ -1,5 +1,10 @@
 import type { CherryIpState } from '@cherrystudio/cherry-avatar';
-import { Composer, BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
+import {
+  Composer,
+  BackgroundPressExclusion,
+  ContentState,
+  MessageFooter,
+} from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { SharedValue } from 'react-native-reanimated';
@@ -44,7 +49,10 @@ import { AssistantMessageActionsProvider } from './context/AssistantMessageActio
 import { ChatMessageBlocks } from './context/ChatMessageBlocks';
 import { ChatMessageRowProvider } from './context/ChatMessageRowContext';
 import { ChatSessionProvider } from './context/ChatSessionContext';
-import { useConversationFeedback } from './hooks/useConversationFeedback';
+import {
+  useConversationFeedback,
+  useConversationFeedbackSource,
+} from './hooks/useConversationFeedback';
 import { shouldWaitForInitialHistoryLayout } from './hooks/useMessageListInitialRenderGate';
 import { getTimestampMessageIds } from './messageTimestamps';
 import { MessageTranslationProvider } from './translation/MessageTranslationProvider';
@@ -93,15 +101,21 @@ type ChatWorkspaceProps = {
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
 
-function ConversationHapticsObserver({
+// Keep focus, foreground route and sidebar subscriptions out of the transcript render path.
+function ConversationObservers({
   conversationKey,
-  live,
-}: {
-  conversationKey: string;
-  live: ConversationSnapshot;
-}) {
+  executionSource,
+  feedbackHintBottomOffset,
+  sessionId,
+  snapshot,
+}: Pick<
+  ChatWorkspaceProps,
+  'executionSource' | 'feedbackHintBottomOffset' | 'sessionId' | 'snapshot'
+> & { conversationKey: string }) {
   const sidebarPresence = useSidebarPresence();
-  useConversationHaptics(conversationKey, live, sidebarPresence);
+  useConversationHaptics(conversationKey, snapshot, sidebarPresence);
+  useConversationFeedbackHint(conversationKey, snapshot, feedbackHintBottomOffset);
+  useConversationFeedbackSource({ executionSource, sessionId, snapshot });
   return null;
 }
 
@@ -163,8 +177,16 @@ export function ChatWorkspace({
     messageWindow.citationRetryRevision,
   );
   const conversationKey = messageWindow.dataKey || sessionId || 'draft';
-  useConversationFeedbackHint(conversationKey, live, feedbackHintBottomOffset);
   const listKey = sessionId ?? pendingSend?.sessionId;
+  const observers = (
+    <ConversationObservers
+      conversationKey={conversationKey}
+      executionSource={executionSource}
+      feedbackHintBottomOffset={feedbackHintBottomOffset}
+      sessionId={listKey}
+      snapshot={live}
+    />
+  );
   const speechSource = useMemo(
     () =>
       sessionId
@@ -199,12 +221,6 @@ export function ChatWorkspace({
     [projectedMessages],
   );
   const latestProjectedMessage = projectedMessages.at(-1);
-  const disclaimerMessageId =
-    !hasNewerMessages &&
-    latestProjectedMessage?.role === 'assistant' &&
-    (latestProjectedMessage.status === 'success' || latestProjectedMessage.status === 'paused')
-      ? latestProjectedMessage.id
-      : undefined;
   const modelChoice = useSyncExternalStore(
     subscriptionModelSource?.subscribe ?? subscribeToNoModelChoice,
     subscriptionModelSource?.get ?? getNoModelChoice,
@@ -262,6 +278,30 @@ export function ChatWorkspace({
           ]
         : projectedMessages,
     [forkBoundaryIndex, forkOriginItem, projectedMessages],
+  );
+  const liveTail = hasNewerMessages ? undefined : latestProjectedMessage;
+  const showDisclaimer =
+    liveTail?.role === 'assistant' &&
+    (liveTail.status === 'success' || liveTail.status === 'paused');
+  // Appending a turn must not shrink a previously measured row. A copied
+  // answer above a fork divider or inside an editing group still owns its note.
+  const inlineDisclaimer = !!editing || listMessages.at(-1) !== liveTail;
+  // Keep the footer slot through a user-only update until the list has placed
+  // that row, even if the assistant has not arrived yet.
+  const footerId = inlineDisclaimer ? undefined : liveTail?.id;
+  const pendingAnswer = liveTail?.role === 'assistant' && liveTail.status === 'pending';
+  const disclaimer = showDisclaimer ? t('chat.input.disclaimer') : undefined;
+  const assistantFooter = useMemo(
+    () =>
+      footerId ? (
+        <MessageFooter
+          id={footerId}
+          phase={pendingAnswer ? 'pending' : showDisclaimer ? 'settled' : 'hidden'}
+          disclaimer={disclaimer}
+          disclaimerTestID="assistant-message-disclaimer"
+        />
+      ) : undefined,
+    [disclaimer, footerId, pendingAnswer, showDisclaimer],
   );
   const latestAssistant = hasNewerMessages
     ? undefined
@@ -349,7 +389,7 @@ export function ChatWorkspace({
   if (!sessionId && listMessages.length === 0) {
     return (
       <>
-        <ConversationHapticsObserver conversationKey={conversationKey} live={live} />
+        {observers}
         <ChatDraftState contentBottomInset={contentBottomInset} modelSetup={draftModelSetup} />
       </>
     );
@@ -370,7 +410,7 @@ export function ChatWorkspace({
   if (error && !isLoadingInitial && listMessages.length === 0) {
     return (
       <>
-        <ConversationHapticsObserver conversationKey={conversationKey} live={live} />
+        {observers}
         <Composer.Clearance>
           <StateRegion placement="fill">
             <BackgroundPressExclusion>
@@ -397,11 +437,10 @@ export function ChatWorkspace({
     );
   }
 
-  return (
+  const transcript = (
     // No background of its own: the screen paints it, and a layer reaching over the composer leaves
     // the composer visible beneath it.
     <ContentStack size="fill" onTouchStart={onQuoteTakeover}>
-      <ConversationHapticsObserver conversationKey={conversationKey} live={live} />
       <MessageTranslationProvider
         isEnabled={isTranslationEnabled}
         readingAidScope={readingAidScope}
@@ -420,7 +459,7 @@ export function ChatWorkspace({
         >
           <ChatMessageRowProvider
             breakAfterMessageId={forkBoundary?.id}
-            disclaimerMessageId={disclaimerMessageId}
+            disclaimerMessageId={inlineDisclaimer && showDisclaimer ? liveTail.id : undefined}
             subscriptionPrompt={
               subscriptionPromptMessageId && currentModelChoice
                 ? {
@@ -450,6 +489,7 @@ export function ChatWorkspace({
                 >
                   <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
                     <ChatTranscript
+                      assistantFooter={assistantFooter}
                       artifactsMessages={artifactsMessages}
                       artifactsSessionId={
                         executionSource === 'local' &&
@@ -499,6 +539,12 @@ export function ChatWorkspace({
         </AssistantMessageActionsProvider>
       </MessageTranslationProvider>
     </ContentStack>
+  );
+  return (
+    <>
+      {observers}
+      {transcript}
+    </>
   );
 }
 

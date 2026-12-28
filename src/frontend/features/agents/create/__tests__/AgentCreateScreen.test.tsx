@@ -74,10 +74,6 @@ jest.mock('react-native-reanimated', () => {
     withTiming: (v: unknown) => v,
   };
 });
-jest.mock('react-native-keyboard-controller', () => {
-  const { ScrollView, View } = jest.requireActual('react-native');
-  return { KeyboardAwareScrollView: ScrollView, KeyboardStickyView: View };
-});
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: {
     success: jest.fn(),

@@ -130,7 +130,7 @@ export function resolveRouteTransition(
  * Resolves a semantic transition role into native-stack/tab options while preserving each role's
  * exact literal animation type (e.g. `peer` narrows to `'fade' | 'none'` for Expo Router `Tabs`).
  * `drill` intentionally omits `gestureEnabled` so stack-level locks such as
- * `withCrossTabStackOptions` or screen-level guards are never overwritten by child presets.
+ * `useModuleStackOptions` or screen-level guards are never overwritten by child presets.
  */
 export function resolveRouteTransition(
   role: RouteTransitionRole,

@@ -58,6 +58,8 @@ type ComposerExpansionContextValue = {
     /** Upward translation of the compact dock from its resting position. */
     dockLift: SharedValue<number>;
     editorMorphing: SharedValue<boolean>;
+    /** Android toolbar height awaiting the first settled compact layout. */
+    pendingEditorGrowth: SharedValue<number>;
     /** Unrevealed GPU height offset while Android holds a snapped editing footprint. */
     editorMorphShift: SharedValue<number>;
     /** Space reserved for the compact dock, held steady during manual expansion. */
@@ -105,6 +107,7 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
   const contentInset = useSharedValue(0);
   const dockLift = useSharedValue(0);
   const editorMorphing = useSharedValue(false);
+  const pendingEditorGrowth = useSharedValue(0);
   const editorMorphShift = useSharedValue(0);
   const keyboardTrackingEnabled = useSharedValue(false);
   const hasAccessoriesRow = useSharedValue(false);
@@ -316,6 +319,7 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
         contentInset,
         dockLift,
         editorMorphing,
+        pendingEditorGrowth,
         editorMorphShift,
         keyboardTrackingEnabled,
         hasAccessoriesRow,
@@ -340,6 +344,7 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
       contentInset,
       dockLift,
       editorMorphing,
+      pendingEditorGrowth,
       editorMorphShift,
       keyboardTrackingEnabled,
       hasAccessoriesRow,

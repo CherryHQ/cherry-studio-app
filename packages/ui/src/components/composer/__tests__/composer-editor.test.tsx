@@ -316,7 +316,7 @@ describe('Composer.Editor', () => {
     expect(editorHeight()).toBe(132);
   });
 
-  it('holds static expanded layout, gates accessoryLift on presentation, and applies GPU offsets throughout', () => {
+  function createExpansion(): NonNullable<ReturnType<typeof useComposerExpansion>> {
     const cell = <T,>(initial: T) => {
       let current = initial;
       return {
@@ -335,7 +335,7 @@ describe('Composer.Editor', () => {
     const hasAccessoriesRow = cell(false);
     const accessoriesCompactHeight = cell(0);
     const accessoriesLiveHeight = cell(0);
-    mockExpansion = {
+    return {
       state: { isExpanded: false, isPresented: false },
       actions: { expand: jest.fn(), collapse: jest.fn(), resizeContent: jest.fn() },
       meta: {
@@ -346,6 +346,7 @@ describe('Composer.Editor', () => {
         contentInset: cell(150),
         dockLift: cell(0),
         editorMorphing: cell(false),
+        pendingEditorGrowth: cell(0),
         editorMorphShift: cell(0),
         extraBottomOffset: cell(0),
         extraHeight,
@@ -357,6 +358,67 @@ describe('Composer.Editor', () => {
         sheetOffset,
       },
     };
+  }
+
+  it.each([
+    { os: 'android', source: 'keyboard', expected: 42 },
+    { os: 'android', source: 'manual', expected: 0 },
+    { os: 'ios', source: 'keyboard', expected: 0 },
+  ] as const)('reports snapped growth for a $source opening on $os', ({ os, source, expected }) => {
+    const platform = jest.replaceProperty(Platform, 'OS', os);
+    try {
+      mockExpansion = createExpansion();
+      const { pendingEditorGrowth, contentInset, editorMorphing, isPresentedSignal } =
+        mockExpansion.meta;
+      act(() => renderer.update(renderEditor(false)));
+      mockTiming.mockReturnValue(0.5);
+      visible = source === 'keyboard';
+      isPresentedSignal.set(source === 'manual');
+      runReactions();
+      expect(editorMorphing.get()).toBe(true);
+      expect(pendingEditorGrowth.get()).toBe(expected);
+      expect(contentInset.get()).toBe(150);
+
+      visible = false;
+      isPresentedSignal.set(false);
+      runReactions();
+      expect(pendingEditorGrowth.get()).toBe(0);
+    } finally {
+      platform.restore();
+    }
+  });
+
+  it('does not reserve a second toolbar when an Android close is interrupted', () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'android');
+    try {
+      mockExpansion = createExpansion();
+      const { pendingEditorGrowth } = mockExpansion.meta;
+      act(() => renderer.update(renderEditor(false)));
+      mockTiming.mockReturnValue(0.5);
+      visible = true;
+      runReactions();
+      expect(pendingEditorGrowth.get()).toBe(42);
+      visible = false;
+      runReactions();
+      visible = true;
+      runReactions();
+      expect(pendingEditorGrowth.get()).toBe(0);
+    } finally {
+      platform.restore();
+    }
+  });
+
+  it('holds static expanded layout, gates accessoryLift on presentation, and applies GPU offsets throughout', () => {
+    mockExpansion = createExpansion();
+    const {
+      progress,
+      isPresentedSignal,
+      accessoryLift,
+      sheetOffset,
+      keyboardFlightDelta,
+      extraHeight,
+      hasAccessoriesRow,
+    } = mockExpansion.meta;
     visible = true;
 
     const renderWithAccessories = () => (

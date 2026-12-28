@@ -133,11 +133,14 @@ export function ComposerEditor({
   const focusOwnerRef = useRef({});
   const isPresented = expansion?.state.isPresented ?? false;
   const isPresentedSignal = expansion?.meta.isPresentedSignal;
+  const pendingEditorGrowth = expansion?.meta.pendingEditorGrowth;
+  const isAndroid = Platform.OS === 'android';
   const isInputActive = active || isPresented;
   const [localMorphHeld, setLocalMorphHeld] = useState(isInputActive);
   const isMorphHeld = composerMorph ? composerMorph.isMorphHeld : localMorphHeld;
   const setMorphHeld = composerMorph ? composerMorph.setMorphHeld : setLocalMorphHeld;
   const isWideLayout = isPresented || isInputActive || isMorphHeld;
+  const snapsOnKeyboardOpen = isAndroid && !!activeSignal && !isWideLayout;
   const editingTargetRef = useRef(isInputActive);
   const lastMeasuredHeight = useRef(restingInputHeight);
   const editorTopRef = useRef(surfacePaddingTop);
@@ -186,6 +189,7 @@ export function ComposerEditor({
       if (target) {
         scheduleOnRN(beginMorphOpen);
       } else {
+        pendingEditorGrowth?.set(0);
         scheduleOnRN(beginMorphClose);
       }
       activeProgress.set(
@@ -201,11 +205,20 @@ export function ComposerEditor({
   const editorMorphing = expansion?.meta.editorMorphing;
   const expansionMorphShift = expansion?.meta.editorMorphShift;
   const rootMorphShift = composerMorph?.morphShift;
-  const isAndroid = Platform.OS === 'android';
 
   useAnimatedReaction(
     () => activeProgress.get() !== (editingTarget.get() ? 1 : 0),
-    (morphing) => editorMorphing?.set(morphing),
+    (morphing, previous) => {
+      // Publish the snapped Android toolbar before the dock freezes its list inset.
+      if (morphing && !previous) {
+        pendingEditorGrowth?.set(
+          editingTarget.get() && snapsOnKeyboardOpen && !isPresentedSignal?.get()
+            ? editingExtraHeight
+            : 0,
+        );
+      }
+      editorMorphing?.set(morphing);
+    },
   );
 
   useAnimatedReaction(
@@ -254,12 +267,13 @@ export function ComposerEditor({
   useEffect(() => () => collapseEditor?.(), [collapseEditor]);
   useEffect(
     () => () => {
+      pendingEditorGrowth?.set(0);
       editorMorphing?.set(false);
       rootMorphShift?.set(0);
       expansionMorphShift?.set(0);
       setMorphHeld(false);
     },
-    [editorMorphing, expansionMorphShift, rootMorphShift, setMorphHeld],
+    [editorMorphing, expansionMorphShift, pendingEditorGrowth, rootMorphShift, setMorphHeld],
   );
 
   const publishFieldFocusRect = useCallback(() => {

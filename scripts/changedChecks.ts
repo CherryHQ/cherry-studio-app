@@ -239,6 +239,13 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   ),
   patchRule(
+    ['react-native-keyboard-controller'],
+    [
+      'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
+      'src/frontend/components/Message/list/__tests__/chatKeyboardAndroid.test.ts',
+    ],
+  ),
+  patchRule(
     ['@openrouter/ai-sdk-provider'],
     [
       'scripts/__tests__/openRouterImagePatch.test.ts',
@@ -253,14 +260,57 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   ),
   {
+    description: 'Usage provider search and selection while results are pending',
+    matches: (file) =>
+      [
+        'src/frontend/features/aiUsage/components/AiUsageFilters/index.tsx',
+        'src/frontend/components/ProviderPicker/ProviderPickerDrawer/index.tsx',
+        'src/frontend/data/hooks/useDataApi.ts',
+        'packages/ui/src/components/picker/index.tsx',
+      ].includes(file),
+    tests: [
+      'src/frontend/features/aiUsage/components/__tests__/AiUsageFilters.test.tsx',
+      'src/frontend/data/hooks/__tests__/useDataApi.test.tsx',
+      'packages/ui/src/components/picker/__tests__/picker-result.test.tsx',
+    ],
+  },
+  {
     description: 'Module ownership and initialization order',
     matches: (file) => file.startsWith('scripts/checks/organization/'),
     tests: ['scripts/__tests__/moduleOrganization.test.ts'],
   },
   {
+    description: 'Metro config',
+    matches: (filePath) => filePath === 'metro.config.js',
+    tests: [
+      'scripts/__tests__/metroResolution.test.ts',
+      'scripts/__tests__/metroPackageExports.test.ts',
+    ],
+  },
+  {
     description: 'Atomic writes for bundled worklets',
     matches: (file) => file === 'babel.config.js' || file === 'metro.config.js',
     tests: ['scripts/__tests__/workletPublication.test.ts'],
+  },
+  {
+    description: 'Search loading, measurement and refresh continuity',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/search-panel/index.tsx',
+        'src/frontend/features/search/AppSearchPanel/index.tsx',
+        'src/frontend/features/search/SidebarSearchPanel/index.tsx',
+        'src/frontend/features/search/index.tsx',
+        'src/frontend/appShell/search/useAppSearchResults.ts',
+        'src/frontend/appShell/sidebar/hooks/useSessionSearch.tsx',
+        'packages/ui/src/utils/use-reset-scroll-on-change.ts',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/search-panel/__tests__/search-panel.test.tsx',
+      'src/frontend/features/search/__tests__/AppSearchPanel.test.tsx',
+      'src/frontend/features/search/__tests__/SidebarSearchPanel.test.tsx',
+      'src/frontend/appShell/search/__tests__/useAppSearchResults.test.ts',
+      'src/frontend/appShell/sidebar/hooks/__tests__/useSessionSearch.test.tsx',
+    ],
   },
   {
     description: 'Check selection and CI wiring',
@@ -293,6 +343,28 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ANDROID_BACKGROUND_TESTS,
   },
   {
+    description: 'Chat disclaimer handoff and row sizing',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/message-row/footer/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/components/ChatMessage/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/context/ChatMessageRowContext/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/components/ChatMessageRow/index.tsx',
+        'src/frontend/components/Message/types.ts',
+        'packages/ui/src/components/transcript-list/index.tsx',
+        'packages/ui/src/components/transcript-list/types.ts',
+        'src/frontend/components/Message/MessageList/index.tsx',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/message-row/__tests__/footer.test.tsx',
+      'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/components/__tests__/ChatMessage.test.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/__tests__/ChatWorkspace.test.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/context/__tests__/ChatMessageRowContext.test.tsx',
+    ],
+  },
+  {
     description: 'Android diagnostics and audio lifecycle',
     matches: (file) =>
       file ===
@@ -300,6 +372,17 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       file ===
         'modules/voice-input/android/src/main/java/expo/modules/voiceinput/VoiceInputModule.kt',
     tests: ['scripts/__tests__/androidNativeWork.test.ts'],
+  },
+  {
+    description: 'Painting keyboard movement and viewport placement',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/media-workspace/index.tsx',
+        'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
+        'packages/ui/src/components/image-viewport/viewport-inset.ts',
+        'packages/ui/src/components/composer/utils/composer-dock-layout.ts',
+      ].includes(file),
+    tests: ['packages/ui/src/components/media-workspace/__tests__/use-workspace-viewport.test.tsx'],
   },
   {
     description: 'Agent runtime contracts',
@@ -316,23 +399,67 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ['packages/ui/src/components/background-press/__tests__/background-press.test.tsx'],
   },
   {
+    description: 'Input focus on repeated sheet opens',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/input/use-auto-focus.ts',
+        'packages/ui/src/components/input/control/index.tsx',
+        'src/frontend/components/ProviderConfiguration/components/ProviderAddressSection/index.tsx',
+        'src/frontend/components/ProviderConfiguration/components/ProviderValueSheet/index.tsx',
+        'src/frontend/components/ProviderConfiguration/components/ProviderApiKeySheet/index.tsx',
+        'src/frontend/components/ProviderConfiguration/hooks/useProviderApiKeySheet.ts',
+        'src/frontend/features/settings/provider/models/components/ProviderModelSettings/index.tsx',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/input/__tests__/use-auto-focus.test.tsx',
+      'packages/ui/src/components/input/__tests__/input.test.tsx',
+      'src/frontend/components/ProviderConfiguration/__tests__/ProviderEditorFocus.test.tsx',
+      'src/frontend/components/ProviderConfiguration/__tests__/ProviderConfiguration.test.tsx',
+      'src/frontend/components/ProviderConfiguration/__tests__/useProviderApiKeySheet.test.tsx',
+      'src/frontend/features/settings/provider/models/components/ProviderModelSettings/__tests__/ProviderModelSettings.test.tsx',
+    ],
+  },
+  {
     description: 'Composer layout and keyboard motion contract',
     matches: (file) =>
       [
         'packages/ui/src/components/composer/components/composer-dock/index.tsx',
         'packages/ui/src/components/composer/components/composer-editor/index.tsx',
         'packages/ui/src/components/composer/components/composer-expansion/index.tsx',
+        'packages/ui/src/layout/use-composer-presentation.ts',
       ].includes(file),
     tests: [
       'packages/ui/src/components/composer/__tests__/composer-dock.test.tsx',
       'packages/ui/src/components/composer/__tests__/composer-editor.test.tsx',
       'packages/ui/src/components/composer/__tests__/composer-expansion.test.tsx',
+      'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+      'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
     ],
   },
   {
     description: 'DockedPanel GPU handle and lazy popover clip contract',
     matches: (file) => file === 'packages/ui/src/components/docked-panel/index.tsx',
     tests: ['packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx'],
+  },
+  {
+    description: 'Main tab return gestures and retained stack options',
+    matches: (file) =>
+      (file.startsWith('src/app/(drawer)/(content)/(main)/(tabs)/') &&
+        file.endsWith('/_layout.tsx')) ||
+      [
+        'src/frontend/appShell/navigationShell/mainTabsRouter.ts',
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/ModuleStackProvider/index.tsx',
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.ios.tsx',
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/iosTabEdgeBack.ts',
+      ].includes(file),
+    tests: [
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/__tests__/moduleStackOptions.test.tsx',
+      'src/frontend/appShell/navigationShell/__tests__/mainTabsRouter.test.ts',
+      'src/frontend/appShell/navigationShell/__tests__/mainTabStackLayouts.test.tsx',
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/__tests__/MainTabsNavigator.ios.test.tsx',
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/__tests__/iosTabEdgeBack.test.ts',
+    ],
   },
   {
     description: 'Android LiquidMaterial GPU layer cache contract',
@@ -342,6 +469,282 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       ),
     tests: [
       'packages/ui/src/components/surface/surface-frame/__tests__/androidLiquidMaterialContract.test.ts',
+    ],
+  },
+  {
+    description: 'Chat draft handoff and desktop tasks',
+    matches: (file) =>
+      [
+        'src/frontend/features/chat/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/index.tsx',
+        'src/frontend/features/chat/components/DesktopTaskQuickBar/index.tsx',
+        'src/frontend/features/chat/hooks/useChatComposerSession.ts',
+        'src/frontend/features/chat/hooks/useSessionDesktopTasks.ts',
+      ].includes(file),
+    tests: [
+      'src/frontend/features/chat/__tests__/ChatScreen.test.tsx',
+      'src/frontend/features/chat/hooks/__tests__/useChatComposerSession.test.tsx',
+      'src/frontend/features/chat/components/__tests__/DesktopTaskQuickBar.test.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/ChatArtifactsDrawer.test.tsx',
+    ],
+  },
+  {
+    description: 'Desktop dispatch status and ordering',
+    matches: (file) => file === 'src/frontend/features/chat/utils/sessionDesktopDispatches.ts',
+    tests: [
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/chatArtifactsDrawerModel.test.ts',
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/ChatArtifactsDrawer.test.tsx',
+      'src/frontend/features/chat/components/__tests__/DesktopTaskQuickBar.test.tsx',
+    ],
+  },
+  {
+    description: 'Remote conversation handoff',
+    matches: (file) =>
+      [
+        'src/frontend/features/chat/remote/RemoteConversationBody/index.tsx',
+        'src/frontend/features/chat/remote/useRemoteChatNavigation.ts',
+      ].includes(file),
+    tests: [
+      'src/frontend/features/chat/remote/__tests__/RemoteConversationBody.test.tsx',
+      'src/frontend/features/chat/remote/__tests__/useRemoteChatNavigation.test.tsx',
+    ],
+  },
+  {
+    description: 'File opening from retained routes',
+    matches: (file) =>
+      [
+        'src/frontend/components/FileEntryPreview/hooks/useOpenFileEntry.ts',
+        'src/frontend/components/FileEntryPreview/FileEntryImage/index.tsx',
+        'src/frontend/components/FileFolderPicker/FileWorkspaceFolderSheet/index.tsx',
+        'src/frontend/features/chat/components/FileWorkspaceSheet/index.tsx',
+        'src/frontend/features/library/hooks/useOpenLibraryFile.ts',
+        'src/frontend/features/library/hooks/useFileLibraryItemActions.ts',
+        'src/frontend/features/library/components/FileLibraryList/index.tsx',
+        'src/frontend/features/library/index.tsx',
+      ].includes(file),
+    tests: [
+      'src/frontend/components/FileEntryPreview/hooks/__tests__/useOpenFileEntry.test.tsx',
+      'src/frontend/components/FileEntryPreview/__tests__/FileEntryImage.test.tsx',
+      'src/frontend/components/FileFolderPicker/__tests__/FileWorkspaceFolderSheet.test.tsx',
+      'src/frontend/features/chat/components/__tests__/FileWorkspaceSheet.test.tsx',
+      'src/frontend/features/library/hooks/__tests__/useOpenLibraryFile.test.tsx',
+      'src/frontend/features/library/__tests__/FileLibraryScreen.test.tsx',
+    ],
+  },
+  {
+    description: 'Conversation updates while switching routes',
+    matches: (file) =>
+      [
+        'src/frontend/features/chat/components/ChatWorkspace/index.tsx',
+        'src/frontend/features/chat/components/ChatWorkspace/hooks/useConversationFeedback.ts',
+        'src/frontend/appShell/feedback/FeedbackHintProvider/index.tsx',
+        'src/frontend/appShell/feedback/useConversationFeedbackHint.ts',
+        'src/frontend/appShell/feedback/useFeedbackSource.ts',
+      ].includes(file),
+    tests: [
+      'src/frontend/features/chat/components/ChatWorkspace/__tests__/ChatWorkspace.test.tsx',
+      'src/frontend/appShell/feedback/__tests__/useConversationFeedbackHint.test.tsx',
+      'src/frontend/appShell/feedback/__tests__/FeedbackHintProvider.test.tsx',
+    ],
+  },
+  {
+    description: 'Pairing return paths',
+    matches: (file) =>
+      [
+        'src/frontend/features/deviceConnections/index.tsx',
+        'src/frontend/features/deviceConnections/detail/index.tsx',
+        'src/frontend/features/deviceConnections/pairingCancelDestination.ts',
+        'src/frontend/features/deviceConnections/usePairingNavigation.ts',
+      ].includes(file),
+    tests: ['src/frontend/features/deviceConnections/__tests__/usePairingNavigation.test.tsx'],
+  },
+  {
+    description: 'Desktop pairing cancellation',
+    matches: (file) =>
+      file === 'src/frontend/features/deviceConnections/pairingCancelDestination.ts' ||
+      file === 'src/frontend/features/deviceConnections/useDesktopPairing.ts',
+    tests: ['src/frontend/features/deviceConnections/__tests__/useDesktopPairing.test.tsx'],
+  },
+  {
+    description: 'Form fields and keyboard clearance',
+    matches: (file) =>
+      [
+        'packages/ui/src/layout/keyboard-form/index.tsx',
+        'packages/ui/src/layout/keyboard-geometry.ts',
+        'packages/ui/src/components/agent-creation/agent-create-entry/index.tsx',
+        'src/frontend/appShell/layout/FormPage/index.tsx',
+        'src/frontend/features/agents/create/index.tsx',
+      ].includes(file),
+    tests: [
+      'src/frontend/appShell/layout/__tests__/FormPage.test.tsx',
+      'src/frontend/features/agents/create/__tests__/AgentCreateScreen.test.tsx',
+      'packages/ui/src/layout/__tests__/keyboard-geometry.test.ts',
+    ],
+  },
+  {
+    description: 'Sheet content and indexed model picker lifecycle',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/bottom-sheet/index.tsx',
+        'packages/ui/src/components/bottom-sheet/sheet-content/index.tsx',
+        'packages/ui/src/components/picker/indexed-picker/index.tsx',
+        'packages/ui/src/components/picker/use-searchable-picker-sheet.ts',
+        'src/frontend/components/ModelPicker/components/ModelPickerSheet/index.tsx',
+        'src/frontend/components/ModelPicker/components/ModelPickerList/index.tsx',
+        'src/frontend/features/chat/components/ChatInput/hooks/useChatInputModelPicker.ts',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/bottom-sheet/__tests__/bottom-sheet.test.tsx',
+      'packages/ui/src/components/picker/__tests__/indexed-picker.test.tsx',
+      'src/frontend/components/ModelPicker/components/__tests__/ModelPickerSheet.test.tsx',
+      'src/frontend/components/ModelPicker/components/__tests__/ModelPickerList.test.tsx',
+      'src/frontend/features/chat/components/ChatInput/hooks/__tests__/useChatInputModelPicker.test.tsx',
+    ],
+  },
+  {
+    description: 'Painting viewport and image gestures',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/media-workspace/index.tsx',
+        'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
+        'packages/ui/src/components/image-viewport/annotated-image/index.tsx',
+        'packages/ui/src/components/image-viewport/image-coordinates.ts',
+        'packages/ui/src/components/image-viewport/use-image-zoom.ts',
+        'packages/ui/src/components/image-viewport/zoomable-image/index.tsx',
+        'src/frontend/features/paintings/components/PaintingBoardWorkspace/index.tsx',
+        'src/frontend/features/paintings/components/PaintingFocusChrome/index.tsx',
+        'src/frontend/features/paintings/hooks/usePaintingAnnotationDraft.ts',
+        'packages/ui/src/components/image-viewport/viewport-inset.ts',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/image-viewport/__tests__/image-coordinates.test.ts',
+      'packages/ui/src/components/image-viewport/__tests__/use-image-zoom.test.tsx',
+      'packages/ui/src/components/image-viewport/__tests__/zoomable-image.test.tsx',
+      'src/frontend/features/paintings/components/__tests__/PaintingFocusChrome.test.tsx',
+      'src/frontend/features/paintings/hooks/__tests__/usePaintingAnnotationDraft.test.tsx',
+    ],
+  },
+  {
+    description: 'Painting annotation prompts',
+    matches: (file) => file === 'src/frontend/features/paintings/utils/paintingAnnotations.ts',
+    tests: [
+      'src/frontend/features/paintings/utils/__tests__/paintingAnnotations.test.ts',
+      'src/frontend/features/paintings/hooks/__tests__/usePaintingAnnotationDraft.test.tsx',
+    ],
+  },
+  {
+    description: 'Mermaid rendering, cache and display lifecycle',
+    matches: (file) =>
+      [
+        'packages/mermaid-webview/src/protocol.ts',
+        'src/frontend/components/MermaidDiagram/utils/mermaidDocument.ts',
+        'src/frontend/components/MermaidDiagram/utils/mermaidRenderer.ts',
+        'src/frontend/components/MermaidDiagram/hooks/useMermaidRender.ts',
+        'src/frontend/components/MermaidDiagram/components/MermaidRendererPage/index.tsx',
+        'src/frontend/components/MermaidDiagram/components/MermaidRendererHost/index.tsx',
+        'src/frontend/components/MermaidDiagram/components/MermaidBlock/index.tsx',
+        'src/frontend/components/MermaidDiagram/components/MermaidSvgView/index.tsx',
+      ].includes(file),
+    tests: [
+      'src/frontend/components/MermaidDiagram/__tests__/mermaidRenderer.test.ts',
+      'src/frontend/components/MermaidDiagram/__tests__/MermaidBlock.test.tsx',
+      'src/frontend/components/MermaidDiagram/__tests__/mermaidPage.test.ts',
+      'src/frontend/components/MermaidDiagram/components/__tests__/MermaidRendererHost.test.tsx',
+    ],
+  },
+  {
+    description: 'Mermaid viewer handoff',
+    matches: (file) =>
+      file === 'src/frontend/components/MermaidDiagram/utils/mermaidViewerHandoff.ts',
+    tests: ['src/frontend/components/MermaidDiagram/__tests__/MermaidBlock.test.tsx'],
+  },
+  {
+    description: 'File preview document delivery',
+    matches: (file) =>
+      [
+        'src/frontend/features/files/hooks/useDocumentPreviewPage.ts',
+        'src/frontend/features/files/components/FileDocumentPreview/index.tsx',
+        'src/frontend/features/files/components/FileDocumentViewer/index.tsx',
+        'src/frontend/appShell/filePreview/filePreviewBridge.ts',
+      ].includes(file),
+    tests: [
+      'src/frontend/features/files/components/__tests__/FileDocumentViewer.test.tsx',
+      'src/frontend/appShell/filePreview/__tests__/filePreviewBridge.test.ts',
+    ],
+  },
+  {
+    description: 'File preview bridge protocol',
+    matches: (file) => file === 'packages/file-preview-webview/src/protocol.ts',
+    tests: ['src/frontend/appShell/filePreview/__tests__/filePreviewBridge.test.ts'],
+  },
+  {
+    description: 'Document preview navigation',
+    matches: (file) =>
+      file === 'packages/file-preview-webview/src/protocol.ts' ||
+      file === 'src/frontend/features/files/utils/documentPreviewNavigation.ts' ||
+      file === 'src/frontend/features/files/utils/htmlNavigation.ts',
+    tests: ['src/frontend/features/files/utils/__tests__/documentPreviewNavigation.test.ts'],
+  },
+  {
+    description: 'HTML navigation',
+    matches: (file) => file === 'src/frontend/features/files/utils/htmlNavigation.ts',
+    tests: ['src/frontend/features/files/utils/__tests__/htmlNavigation.test.ts'],
+  },
+  {
+    description: 'Offline WebView assets',
+    matches: (file) =>
+      file === 'scripts/webviewBuildCache.mjs' ||
+      (!isTestPath(file) &&
+        !file.endsWith('.md') &&
+        /^packages\/(?:file-preview|mermaid)-webview\/(?:index\.html|package\.json|tsconfig\.json|vite\.config\.ts|src\/.+)$/.test(
+          file,
+        )),
+    tests: ['scripts/__tests__/webviewBuildCache.test.ts'],
+  },
+  {
+    description: 'Transcript scroll and return button visibility',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/transcript-list/list-metrics.ts',
+        'packages/ui/src/components/transcript-list/index.tsx',
+        'packages/ui/src/components/transcript-list/use-transcript-scroll.ts',
+        'packages/ui/src/components/scroll-to-bottom-button/components/scroll-to-bottom-button/index.tsx',
+        'src/frontend/components/Message/MessageList/index.tsx',
+        'packages/ui/src/components/transcript-list/use-viewport-follow-state.ts',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/transcript-list/__tests__/list-metrics.test.ts',
+      'packages/ui/src/components/scroll-to-bottom-button/__tests__/scroll-to-bottom-button.test.tsx',
+      'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+    ],
+  },
+  {
+    description: 'Transcript scroll anchors',
+    matches: (file) => file === 'packages/ui/src/components/transcript-list/scroll-anchor.ts',
+    tests: [
+      'packages/ui/src/components/transcript-list/__tests__/scroll-anchor.test.ts',
+      'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+    ],
+  },
+  {
+    description: 'Navigation lint rule',
+    matches: (file) =>
+      file === 'oxlint.config.mts' || file === 'scripts/oxlint/plugins/cherry-navigation.cjs',
+    tests: ['scripts/oxlint/__tests__/cherryNavigationPlugin.test.ts'],
+  },
+  {
+    description: 'Navigation exports and screen transitions',
+    matches: (file) =>
+      [
+        'packages/ui/src/layout/route-transitions.ts',
+        'packages/ui/src/layout/route-options.ts',
+        'packages/ui/src/layout/stack-appearance.ts',
+        'src/frontend/appShell/navigationShell/index.ts',
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/index.ts',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/layout/__tests__/stack-appearance.test.ts',
+      'src/frontend/appShell/navigationShell/__tests__/mainTabStackLayouts.test.tsx',
     ],
   },
   {
@@ -461,13 +864,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     ['src/backend/ai/__tests__/behavior/AiService.generateImage.test.ts'],
   ),
   patchRule(['expo-router'], ['src/frontend/appShell/header/__tests__/toolbarSpacerPatch.test.ts']),
-  patchRule(
-    ['react-native-keyboard-controller'],
-    [
-      'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
-      'src/frontend/components/Message/list/__tests__/chatKeyboardAndroid.test.ts',
-    ],
-  ),
   patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
   patchRule(['react-native-reanimated'], ['scripts/__tests__/reanimatedFrameCallback.test.ts']),
   patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
@@ -602,14 +998,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'scripts/__tests__/reactNativeTextCache.test.ts',
       'src/backend/services/permissions/__tests__/androidPhotoPermissions.test.ts',
       'src/bootstrap/__tests__/voiceConfiguration.test.ts',
-    ],
-  },
-  {
-    description: 'Metro config',
-    matches: (filePath) => filePath === 'metro.config.js',
-    tests: [
-      'scripts/__tests__/metroResolution.test.ts',
-      'scripts/__tests__/metroPackageExports.test.ts',
     ],
   },
   {

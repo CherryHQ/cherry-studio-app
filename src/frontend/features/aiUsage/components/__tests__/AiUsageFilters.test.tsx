@@ -1,4 +1,4 @@
-import { BottomSheet, Picker } from '@cherrystudio/ui/components';
+import { Analytics, BottomSheet, ContentState, Picker } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { Keyboard } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -7,11 +7,27 @@ import { useQuery } from '@/frontend/data';
 
 import { AiUsageFilters, type UsageFilterScopes } from '../AiUsageFilters';
 
-const mockProvider = { groupBy: 'provider', providerId: 'historical', providerName: 'Archived' };
+const mockProvider = {
+  groupBy: 'provider' as const,
+  providerId: 'historical',
+  providerName: 'Archived',
+};
+const initialSearch = {
+  buckets: [mockProvider],
+  isLoading: false,
+  isPlaceholderData: false,
+  isError: false,
+  refetch: jest.fn(),
+};
+let mockSearch = initialSearch;
 
 jest.mock('@/frontend/data', () => ({
   useQuery: jest.fn(() => ({
-    data: { stats: { buckets: [mockProvider], other: { recordCount: 0 } } },
+    ...mockSearch,
+    data:
+      mockSearch.isLoading || mockSearch.isError
+        ? undefined
+        : { stats: { buckets: mockSearch.buckets, other: { recordCount: 0 } } },
   })),
 }));
 jest.mock('@/frontend/components/Avatar', () => ({
@@ -28,9 +44,10 @@ jest.mock('@cherrystudio/ui/layout', () => ({
   avatarMetrics: { directory: 32, option: 20 },
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
-  Analytics: { Filter: 'Filter' },
+  Analytics: { Filter: 'Filter', FilterNotice: 'FilterNotice' },
+  ContentState: { Loading: 'Loading', Error: 'Error' },
   BottomSheet: 'BottomSheet',
-  Picker: { Choice: 'Choice', InsetList: 'InsetList' },
+  Picker: { Choice: 'Choice', InsetList: 'InsetList', Notice: 'Notice' },
   useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')
     .useSearchablePickerSheet,
 }));
@@ -73,6 +90,7 @@ it('reopens the provider filter at medium with an empty search after selection o
     });
     expect(sheet().size).toBe('full');
     expect(useQuery).toHaveBeenLastCalledWith('/ai-usage-records/analytics', {
+      keepPreviousData: true,
       query: expect.objectContaining({ from: 1, to: 10, groupBy: 'provider', search: 'Archived' }),
     });
     act(() => search().onSubmit());
@@ -99,5 +117,59 @@ it('reopens the provider filter at medium with an empty search after selection o
   } finally {
     act(() => tree?.unmount());
     dismiss.mockRestore();
+  }
+});
+
+it('keeps matching choices mounted, but only enables the pinned choice while a query is pending', () => {
+  const other = { groupBy: 'provider', providerId: 'a', providerName: 'Archive A' } as const;
+  const onChange = jest.fn();
+  let tree!: ReactTestRenderer;
+  const search = (value: string) => {
+    act(() =>
+      tree.root.findByProps({ testID: 'provider-picker-search' }).props.onChangeText(value),
+    );
+  };
+  const rows = () => tree.root.findAllByType(Picker.Choice);
+  try {
+    mockSearch = { ...initialSearch, isLoading: true };
+    act(() => {
+      tree = create(
+        <AiUsageFilters
+          range={{ from: 1, to: 10, period: 'custom' }}
+          scopes={{ provider: mockProvider }}
+          onChange={onChange}
+        />,
+      );
+    });
+    act(() => tree.root.findByProps({ testID: 'ai-usage-filter-provider' }).props.onPress());
+    expect(tree.root.findAllByType(ContentState.Loading)).toHaveLength(1);
+    expect(tree.root.findAllByType(Analytics.FilterNotice)).toHaveLength(0);
+    mockSearch.isLoading = false;
+    mockSearch.buckets = [other, mockProvider];
+    search('A');
+    const [pinned, match] = rows();
+    mockSearch.isPlaceholderData = true;
+    search('Ar');
+    expect(rows()[0]).toBe(pinned);
+    expect(rows()[1]).toBe(match);
+    expect(pinned.props.disabled).toBeFalsy();
+    expect(match.props.disabled).toBe(true);
+    mockSearch.isPlaceholderData = false;
+    search('Arc');
+    expect(rows()[1]).toBe(match);
+    expect(match.props.disabled).toBeFalsy();
+    mockSearch.buckets = [];
+    search('x');
+    expect(tree.root.findAllByType(Analytics.FilterNotice)).toHaveLength(1);
+    mockSearch.isError = true;
+    search('xy');
+    expect(tree.root.findAllByType(Analytics.FilterNotice)).toHaveLength(0);
+    act(() => tree.root.findByType(ContentState.Error).props.primaryAction.onPress());
+    expect(mockSearch.refetch).toHaveBeenCalledTimes(1);
+    act(() => pinned.props.onPress());
+    expect(onChange).toHaveBeenCalledWith({});
+  } finally {
+    act(() => tree?.unmount());
+    mockSearch = initialSearch;
   }
 });

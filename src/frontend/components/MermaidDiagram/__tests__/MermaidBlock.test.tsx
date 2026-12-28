@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -63,6 +64,31 @@ describe('MermaidBlock', () => {
   beforeAll(() => jest.useFakeTimers());
   afterAll(() => jest.useRealTimers());
 
+  test.each(['rendered', 'failed'] as const)(
+    'shows the %s result when a shared diagram settles before subscription',
+    (outcome) => {
+      const source = 'graph LR; Late --> ' + outcome;
+      function CompleteDuringLayout() {
+        useLayoutEffect(() => settle(source, outcome), []);
+        return null;
+      }
+
+      let view!: ReactTestRenderer;
+      act(() => {
+        view = create(
+          <>
+            <MermaidBlock fallback={fallback} source={source} />
+            <CompleteDuringLayout />
+          </>,
+        );
+      });
+      expect(view.root.findAllByType('Spinner')).toHaveLength(0);
+      if (outcome === 'rendered') expect(view.root.findByType('WebView')).toBeTruthy();
+      else expect(view.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+      act(() => view.unmount());
+    },
+  );
+
   test('mounts a known failure as its code block without a loading frame', () => {
     settle('flowchart LR\nA -->', 'failed');
     const renderer = mount('flowchart LR\nA -->');
@@ -70,6 +96,73 @@ describe('MermaidBlock', () => {
     expect(renderer.root.findByProps({ testID: 'code-block' })).toBeTruthy();
     expect(renderer.root.findAllByType('Spinner')).toHaveLength(0);
     act(() => renderer.unmount());
+  });
+
+  test.each(['rendered', 'unavailable'])(
+    'keeps an open %s diagram stable when its cache entry is evicted',
+    (outcome) => {
+      const source = 'graph TD; Keep --> ' + outcome;
+      const view = mount(source);
+      act(() => {
+        if (outcome === 'rendered') settle(source, 'rendered');
+        else mermaidRenderer.unavailable();
+      });
+      act(() => {
+        for (let i = 0; i < 48; i++) settle(outcome + i, 'rendered');
+      });
+      expect(mermaidRenderer.peek(source, false)).toBeUndefined();
+      expect(view.root.findAllByType('Spinner')).toHaveLength(0);
+      if (outcome === 'rendered') {
+        const original = view.root.findByType('WebView');
+        const next = mount(source);
+        act(() => mermaidRenderer.unavailable());
+        expect(next.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+        expect(view.root.findByType('WebView')).toBe(original);
+        act(() => next.unmount());
+      } else {
+        expect(view.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+      }
+      act(() => view.unmount());
+    },
+  );
+
+  test('falls back once on startup failure and shares the next display attempt', async () => {
+    const source = 'graph LR; Waiting --> Displayed';
+    const first = mount(source);
+    await act(async () => mermaidRenderer.unavailable());
+    expect(first.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+    act(() => first.update(<MermaidBlock fallback={fallback} source={source} />));
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(mermaidRenderer.isActive()).toBe(false);
+
+    const next = mount(source);
+    const concurrent = mount(source);
+    expect(first.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+    const loading = [next, concurrent].map((view) => view.root.findAllByType('Spinner').length);
+    const page = { send: jest.fn(), reset: jest.fn() };
+    act(() => {
+      mermaidRenderer.attach(page);
+      mermaidRenderer.receive(page, { type: 'ready' });
+    });
+    expect(page.send).toHaveBeenCalledTimes(1);
+    const [{ id }] = page.send.mock.calls[0];
+    act(() => {
+      mermaidRenderer.receive(page, {
+        type: 'rendered',
+        id,
+        svg: '<svg/>',
+        width: 100,
+        height: 50,
+      });
+    });
+    for (const view of [first, next, concurrent]) {
+      expect(view.root.findByType('WebView').props.source.html).toContain('<svg/>');
+      act(() => view.unmount());
+    }
+    mermaidRenderer.detach(page);
+    expect(loading).toEqual([1, 1]);
   });
 
   test('mounts a known diagram directly in its fixed frame', () => {

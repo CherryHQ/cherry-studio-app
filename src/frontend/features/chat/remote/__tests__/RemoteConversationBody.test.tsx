@@ -264,12 +264,23 @@ describe('remote composer session', () => {
 
   it('persists follow-up input under the created session without making it an active draft', () => {
     const sessionKey = remoteDraftKey(source, 'session:created');
+    const composer = renderer.root.findByType(RemoteComposer);
     act(() => renderer.update(body('a', { sessionId: 'created' })));
+    expect(renderer.root.findByType(RemoteComposer)).toBe(composer);
     act(() => mockText.set('follow-up'));
     act(() => jest.advanceTimersByTime(500));
     expect(readRemoteDraft(sessionKey)).toBe('follow-up');
     expect(readRemoteDraft(draftKey)).toBe('');
     expect(cacheService.getPersist('remote_agent.active_drafts')).toEqual({});
+  });
+
+  it('resets Agent-specific controls when switching Agents, then keeps them through confirmation', () => {
+    const initial = renderer.root.findByType(RemoteComposer);
+    act(() => renderer.update(body('b')));
+    const selected = renderer.root.findByType(RemoteComposer);
+    expect(selected).not.toBe(initial);
+    act(() => renderer.update(body('b', { sessionId: 'created' })));
+    expect(renderer.root.findByType(RemoteComposer)).toBe(selected);
   });
 
   it('measures connection status separately from the expandable composer', () => {

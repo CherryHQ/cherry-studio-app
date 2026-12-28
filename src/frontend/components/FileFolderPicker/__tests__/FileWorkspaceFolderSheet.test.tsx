@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -9,6 +9,8 @@ import { FileWorkspaceFolderSheet } from '../FileWorkspaceFolderSheet';
 
 const mockRequestCreate = jest.fn();
 const mockOpenFileEntry = jest.fn();
+const mockPortalOpenFileEntry = jest.fn();
+const mockPreviewAction = createContext(mockOpenFileEntry);
 const mockFileEntryPages = jest.fn();
 let mockFocused = true;
 let mockIsCreating = false;
@@ -53,7 +55,9 @@ jest.mock('@cherrystudio/ui/components', () => {
       open ? (
         <>
           {title ? <RNText>{title}</RNText> : null}
-          {children}
+          <mockPreviewAction.Provider value={mockPortalOpenFileEntry}>
+            {children}
+          </mockPreviewAction.Provider>
           {footer}
         </>
       ) : null,
@@ -123,7 +127,7 @@ jest.mock('@legendapp/list/react-native', () => {
 });
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
   FileEntryIcon: () => null,
-  useOpenFileEntry: () => ({ openFileEntry: mockOpenFileEntry }),
+  useOpenFileEntry: () => ({ openFileEntry: jest.requireActual('react').use(mockPreviewAction) }),
 }));
 jest.mock('@/frontend/hooks/file', () => ({
   useFileEntryPages: (args: unknown) => {
@@ -269,7 +273,7 @@ it('renders unavailable hint, custom notice, error retry, and create folder foot
   expect(pressable('file-workspace-create-folder')!.props.disabled).toBe(true);
 });
 
-it('controls file preview interaction via allowFilePreview', () => {
+it('uses the owning route for previews across the sheet portal and honors allowFilePreview', () => {
   const onOpenPreview = jest.fn();
   mockOpenFileEntry.mockReturnValue('pane');
   mockFolderEntries = [
@@ -286,39 +290,42 @@ it('controls file preview interaction via allowFilePreview', () => {
     },
   ];
 
-  act(() => {
-    renderer = create(
+  const folders = [rootFolder];
+  const onClose = jest.fn();
+  const onSelect = jest.fn();
+  const renderRoute = (action: typeof mockOpenFileEntry, allowFilePreview = true) => (
+    <mockPreviewAction.Provider value={action}>
       <FileWorkspaceFolderSheet
-        folders={[rootFolder]}
-        onClose={jest.fn()}
+        allowFilePreview={allowFilePreview}
+        folders={folders}
+        onClose={onClose}
         onOpenPreview={onOpenPreview}
-        onSelect={jest.fn()}
+        onSelect={onSelect}
         open
         selectedFolderId={null}
-      />,
-    );
+      />
+    </mockPreviewAction.Provider>
+  );
+  const previousAction = jest.fn();
+  act(() => {
+    renderer = create(renderRoute(previousAction));
   });
 
   act(() => pressable(`file-workspace-expand-${rootFolder.id}`)!.props.onPress());
   const previewButton = pressable('file-workspace-preview-entry-1');
   expect(previewButton).toBeDefined();
+  const listData = () =>
+    renderer!.root.findByProps({ testID: 'file-workspace-options' }).props.extraData;
+  const previousData = listData();
+  act(() => renderer!.update(renderRoute(mockOpenFileEntry)));
+  expect(listData()).toBe(previousData);
   act(() => previewButton!.props.onPress());
+  expect(previousAction).not.toHaveBeenCalled();
+  expect(mockPortalOpenFileEntry).not.toHaveBeenCalled();
   expect(mockOpenFileEntry).toHaveBeenCalledTimes(1);
   expect(onOpenPreview).toHaveBeenCalledTimes(1);
 
-  act(() => {
-    renderer!.update(
-      <FileWorkspaceFolderSheet
-        allowFilePreview={false}
-        folders={[rootFolder]}
-        onClose={jest.fn()}
-        onOpenPreview={onOpenPreview}
-        onSelect={jest.fn()}
-        open
-        selectedFolderId={null}
-      />,
-    );
-  });
+  act(() => renderer!.update(renderRoute(mockOpenFileEntry, false)));
 
   expect(pressable('file-workspace-preview-entry-1')).toBeUndefined();
   expect(renderer!.root.findAllByType(Text).map((node) => node.props.children)).toContain(

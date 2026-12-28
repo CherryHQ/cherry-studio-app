@@ -12,8 +12,10 @@ const mockRouter = {
   replace: jest.fn(),
 };
 const mockAllowLeave = jest.fn();
+let mockPathname = '/settings/device-connections/scan';
 const mockPreventRemove = jest.fn((_enabled: boolean, _callback: () => void) => mockAllowLeave);
 jest.mock('expo-router', () => ({
+  useCurrentRouteInfo: () => ({ pathname: mockPathname }),
   useRouter: () => mockRouter,
   usePreventRemove: (enabled: boolean, callback: () => void) =>
     mockPreventRemove(enabled, callback),
@@ -33,7 +35,10 @@ function render(props: Parameters<typeof usePairingNavigation>[0]) {
     renderer = create(<Probe {...props} />);
   });
 }
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockPathname = '/settings/device-connections/scan';
+});
 afterEach(() => {
   act(() => renderer?.unmount());
   renderer = undefined;
@@ -74,15 +79,18 @@ it('applies the same missing-connection exit to native back', () => {
   expect(mockRouter.dismissTo).toHaveBeenCalledWith('/settings/device-connections');
 });
 
-it('uses /devices base route when inside standalone devices destination', () => {
+it('keeps the standalone device target when the shell changes destinations', () => {
   mockRouter.canGoBack.mockReturnValue(false);
+  mockPathname = '/devices/scan';
+  const screen = <Probe connectionId="desktop-1" />;
+  const show = (activeDestination: string) => (
+    <NavigationShellContext value={{ activeDestination } as never}>{screen}</NavigationShellContext>
+  );
   act(() => {
-    renderer = create(
-      <NavigationShellContext value={{ activeDestination: 'devices' } as never}>
-        <Probe connectionId="desktop-1" />
-      </NavigationShellContext>,
-    );
+    renderer = create(show('devices'));
   });
+  act(() => renderer?.update(show('chat')));
+  expect(mockPreventRemove).toHaveBeenCalledTimes(1);
   act(() => cancel());
   expect(mockRouter.replace).toHaveBeenCalledWith({
     pathname: '/devices/[connectionId]',
