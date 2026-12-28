@@ -255,49 +255,54 @@ internal object LiquidBackdropRegistry {
     out: FloatArray,
     myLoc: IntArray,
     hostLoc: IntArray,
+    hostAncestors: ArrayList<View> = ArrayList(12),
   ) {
-    val hostAncestors = ArrayList<View>(12)
-    var cur: View? = host
-    while (cur != null) {
-      hostAncestors.add(cur)
-      cur = cur.parent as? View
-    }
-
-    var common: View? = null
-    var cx = 0f
-    var cy = 0f
-    cur = consumer
-    while (cur != null) {
-      if (hostAncestors.contains(cur)) {
-        common = cur
-        break
+    hostAncestors.clear()
+    try {
+      var cur: View? = host
+      while (cur != null) {
+        hostAncestors.add(cur)
+        cur = cur.parent as? View
       }
-      val parent = cur.parent as? View
-      cx += cur.x - (parent?.scrollX ?: 0)
-      cy += cur.y - (parent?.scrollY ?: 0)
-      cur = parent
-    }
 
-    if (common != null) {
-      var hx = 0f
-      var hy = 0f
-      cur = host
-      while (cur != null && cur !== common) {
+      var common: View? = null
+      var cx = 0f
+      var cy = 0f
+      cur = consumer
+      while (cur != null) {
+        if (hostAncestors.contains(cur)) {
+          common = cur
+          break
+        }
         val parent = cur.parent as? View
-        hx += cur.x - (parent?.scrollX ?: 0)
-        hy += cur.y - (parent?.scrollY ?: 0)
+        cx += cur.x - (parent?.scrollX ?: 0)
+        cy += cur.y - (parent?.scrollY ?: 0)
         cur = parent
       }
-      out[0] = cx - hx
-      out[1] = cy - hy
-      return
-    }
 
-    // Cross-window Portal/Modal/OverKeyboardView overlays share no ancestor; use screen coordinates.
-    consumer.getLocationOnScreen(myLoc)
-    host.getLocationOnScreen(hostLoc)
-    out[0] = (myLoc[0] - hostLoc[0]).toFloat()
-    out[1] = (myLoc[1] - hostLoc[1]).toFloat()
+      if (common != null) {
+        var hx = 0f
+        var hy = 0f
+        cur = host
+        while (cur != null && cur !== common) {
+          val parent = cur.parent as? View
+          hx += cur.x - (parent?.scrollX ?: 0)
+          hy += cur.y - (parent?.scrollY ?: 0)
+          cur = parent
+        }
+        out[0] = cx - hx
+        out[1] = cy - hy
+        return
+      }
+
+      // Cross-window Portal/Modal/OverKeyboardView overlays share no ancestor; use screen coordinates.
+      consumer.getLocationOnScreen(myLoc)
+      host.getLocationOnScreen(hostLoc)
+      out[0] = (myLoc[0] - hostLoc[0]).toFloat()
+      out[1] = (myLoc[1] - hostLoc[1]).toFloat()
+    } finally {
+      hostAncestors.clear()
+    }
   }
 
   private inline fun forEachConsumer(id: String, block: (LiquidBackdropConsumer) -> Unit) {
@@ -380,12 +385,14 @@ class LiquidBackdropHostView(
     private set
 
   private fun computeTargetScreenRect(target: View, out: Rect): Boolean {
+    // getGlobalVisibleRect already applies ancestor scale/translation transforms and clip bounds
+    // in window-root coordinates; offset by rootView's screen origin instead of overwriting with
+    // unscaled target.width/height (which drops zoom transforms on scaled canvases).
     if (!target.getGlobalVisibleRect(out) || out.isEmpty) return false
-    target.getLocationOnScreen(targetLoc)
-    val w = target.width
-    val h = target.height
-    if (w > 0 && h > 0) {
-      out.set(targetLoc[0], targetLoc[1], targetLoc[0] + w, targetLoc[1] + h)
+    val root = target.rootView
+    if (root != null) {
+      root.getLocationOnScreen(targetLoc)
+      out.offset(targetLoc[0], targetLoc[1])
     }
     return true
   }

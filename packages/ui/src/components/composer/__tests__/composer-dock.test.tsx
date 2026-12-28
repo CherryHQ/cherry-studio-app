@@ -325,6 +325,24 @@ describe('Composer.Dock', () => {
     expect(floors()[0]!.props.className).toBe('bg-background');
   });
 
+  it('keeps the page floor outside a ProgressiveBlur.Scope even when Android GPU glass is supported', () => {
+    mockExpansion = compactExpansion();
+    mockNativeEdge = 'glass';
+    act(() => {
+      renderer = create(
+        <ComposerDock layoutMode="expandable-overlay" surface="page">
+          <View />
+        </ComposerDock>,
+      );
+    });
+    const floors = renderer!.root.findAllByProps(
+      { testID: 'composer-dock-floor' },
+      { deep: false },
+    );
+    expect(floors).toHaveLength(1);
+    expect(floors[0]!.props.className).toBe('bg-background');
+  });
+
   it('applies safe-area geometry, keyboard offset, and measured height', () => {
     const onHeightChange = jest.fn();
     const onLayout = jest.fn();
