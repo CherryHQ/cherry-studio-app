@@ -144,6 +144,8 @@ export type ConversationInteraction = {
   toolName?: string;
   hasForm?: boolean;
   state: 'pending' | 'approved' | 'denied' | 'expired';
+  /** Only a local approval with a live, backend-issued scope can expose this action. */
+  canRemember?: boolean;
   /** Local health tools disclose the receiving model service before approval. */
   healthDataSharing?: { providerId: string | null };
   input: ResourceRead;

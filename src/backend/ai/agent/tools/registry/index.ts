@@ -127,7 +127,7 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'workspaceRuntime',
     capabilities: ['run_workspace'],
     delegated: false,
-    async create({ fileAccess, services, workspaceName }) {
+    async create({ fileAccess, services, workspaceName, agentId }) {
       if (!workspaceName || !fileAccess.folderId || !services.projects) return [];
       try {
         if (!(await services.projects.available(new AbortController().signal))) return [];
@@ -141,6 +141,7 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
           fileAccess,
           managedFileResolver,
           createWriteFileTool(fileContent, fileAccess),
+          agentId,
         ),
       ];
     },

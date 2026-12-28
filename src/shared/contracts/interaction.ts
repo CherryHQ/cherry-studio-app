@@ -93,7 +93,7 @@ export type InteractionFieldValue =
 
 /** Product interaction values; source adapters own wire and runtime translation. */
 export type InteractionResponse =
-  | { kind: 'approve' }
+  | { kind: 'approve'; rememberForSession?: true }
   | { kind: 'deny'; reason?: string }
   | { kind: 'answer'; answers: Record<string, string> }
   | { kind: 'submit'; actionId: string; values?: Record<string, InteractionFieldValue> };

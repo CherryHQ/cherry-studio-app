@@ -330,6 +330,8 @@ export type RuntimeTool = {
     input: RuntimeJsonValue,
     turnId: string,
   ) => 'granted' | { block: string } | undefined;
+  /** Live built-in opt-in. Explicit scopes require consent even under automatic approval. */
+  sessionApproval?: (input: RuntimeJsonValue) => { key: string; explicit: boolean } | undefined;
   /** Escalate an auto-approved tool to a user decision for this exact input. */
   requiresApproval?: (input: RuntimeJsonValue) => boolean;
   /** Include backend-bound execution context in the human approval payload. */
@@ -462,6 +464,7 @@ export function isImmutableRuntimePart(part: RuntimeOutputPart): boolean {
 }
 
 export type RuntimeApproval = {
+  canRemember?: boolean;
   id: string;
   turnId: string;
   toolCallId: string;

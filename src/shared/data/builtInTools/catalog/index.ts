@@ -281,7 +281,6 @@ export const BUILT_IN_TOOL_CATALOG = {
   mini_app_read: spec('auto', { effect: 'read' }),
   run_js: spec('auto'),
   run_workspace: spec('ask', {
-    autoApprovalEligible: false,
     delegatable: false,
     platforms: ['ios', 'android'],
   }),

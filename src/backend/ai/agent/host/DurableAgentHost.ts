@@ -222,6 +222,7 @@ type LiveSession = {
     string,
     {
       decision: 'approve' | 'deny';
+      rememberForSession?: true;
       delivered: Promise<boolean>;
     }
   >;
@@ -3269,10 +3270,15 @@ export class DurableAgentHost implements AgentProtocol {
       (candidate) => candidate.durableApprovals.get(parsed.approvalId)?.turnId === parsed.turnId,
     );
     if (durable && this.conversations.respondApproval) {
-      const { approvalId, decision } = parsed;
+      const { approvalId, decision, rememberForSession } = parsed;
+      if (
+        rememberForSession &&
+        (decision !== 'approve' || !durable.durableApprovals.get(approvalId)?.canRemember)
+      )
+        fail('APPROVAL_NOT_FOUND', 'The approval is no longer pending.');
       const inFlight = durable.durableApprovalResponses.get(approvalId);
       if (inFlight) {
-        if (inFlight.decision !== decision)
+        if (inFlight.decision !== decision || inFlight.rememberForSession !== rememberForSession)
           fail('APPROVAL_NOT_FOUND', 'The approval is no longer pending.');
         if (!(await inFlight.delivered))
           fail('APPROVAL_NOT_FOUND', 'The approval is no longer pending.');
@@ -3287,7 +3293,12 @@ export class DurableAgentHost implements AgentProtocol {
       const respond = this.conversations.respondApproval.bind(this.conversations);
       const response = {
         decision,
-        delivered: Promise.resolve().then(() => respond(durable.lane, approvalId, decision)),
+        rememberForSession,
+        delivered: Promise.resolve().then(() =>
+          rememberForSession
+            ? respond(durable.lane, approvalId, decision, true)
+            : respond(durable.lane, approvalId, decision),
+        ),
       };
       durable.durableApprovalResponses.set(approvalId, response);
       let delivered = false;
@@ -3306,7 +3317,8 @@ export class DurableAgentHost implements AgentProtocol {
         candidate.approvals.get(parsed.approvalId)?.view.status === 'pending',
     );
     const pending = state?.approvals.get(parsed.approvalId);
-    if (!pending) fail('APPROVAL_NOT_FOUND', 'The approval is no longer pending.');
+    if (!pending || parsed.rememberForSession)
+      fail('APPROVAL_NOT_FOUND', 'The approval is no longer pending.');
     if (state?.active) {
       this.prepared.delete(executionKey(state.lane, state.active.identity.requestId));
     }

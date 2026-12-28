@@ -67,6 +67,7 @@ type PiDurableToolOptions = {
   name: string;
   tools: readonly RuntimeTool[];
   acceptsImages?: boolean;
+  hasSessionApproval?(key: string): boolean;
   codemode?: Extension;
   /** Set false when the shared runtime Registry already installs Code Mode's deadline task once. */
   registerCodemodeTasks?: boolean;
@@ -144,13 +145,14 @@ const MODEL_ONLY_BUILTIN_TOOLS = new Set([
   'adapt_skill',
 ]);
 
-/** Recheck live grants at invocation. Neither the persisted tool nor a prior call owns them. */
-function resolveCallApproval(tool: RuntimeTool, input: RuntimeJsonValue, turnId: string) {
-  const access = tool.ref.source === 'builtin' ? tool.checkTurnAccess?.(input, turnId) : undefined;
-  if (access && access !== 'granted') return access;
-  if (tool.approval === 'ask' && (access !== 'granted' || tool.autoApprovalEligible === false))
-    return 'ask';
-  return tool.requiresApproval?.(input) ? 'ask' : 'auto';
+function sessionScope(tool: RuntimeTool, input: RuntimeJsonValue) {
+  if (tool.ref.source !== 'builtin' || tool.autoApprovalEligible === false) return undefined;
+  const scope = tool.sessionApproval?.(input);
+  if (!scope) return undefined;
+  return {
+    key: JSON.stringify([tool.ref.capabilityId, tool.executionSettingsKey, scope.key]),
+    explicit: scope.explicit,
+  };
 }
 
 /**
@@ -172,6 +174,23 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
   const failedGroups = new Set<string>();
   let failedTurnId: string | undefined;
   let restoringFailures: Promise<void> = Promise.resolve();
+
+  /** Recheck live grants both before admission and immediately before execution. */
+  function resolveCallApproval(tool: RuntimeTool, input: RuntimeJsonValue, turnId: string) {
+    const access =
+      tool.ref.source === 'builtin' ? tool.checkTurnAccess?.(input, turnId) : undefined;
+    if (access && access !== 'granted') return access;
+    const scope = sessionScope(tool, input);
+    const remembered = scope && options.hasSessionApproval?.(scope.key);
+    if (scope?.explicit && !remembered) return 'ask';
+    if (
+      tool.approval === 'ask' &&
+      !remembered &&
+      (access !== 'granted' || tool.autoApprovalEligible === false)
+    )
+      return 'ask';
+    return tool.requiresApproval?.(input) ? 'ask' : 'auto';
+  }
 
   function isApprovedDecision(value: unknown, live: RuntimeTool): boolean {
     const parsed = ToolApprovalDecisionSchema.safeParse(value);
@@ -997,7 +1016,9 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
                 alreadyResponded = true;
                 return;
               }
+              const scope = sessionScope(target, input);
               pending.items[id] = {
+                ...(scope ? { sessionApprovalKey: scope.key } : {}),
                 taskId: Number(api.taskId),
                 key,
                 toolCallId: call.id,

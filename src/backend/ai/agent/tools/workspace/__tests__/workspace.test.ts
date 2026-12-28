@@ -41,6 +41,45 @@ function setup() {
   return { tool, execute, write, access, files, call, controller };
 }
 
+test('only fixed local metadata probes bypass a prompt and use the system executable', async () => {
+  const { tool, call, execute } = setup();
+  const input = { action: 'run', args: ['uname', '-a'] };
+  expect(tool.checkTurnAccess?.(input, 'turn')).toBe('granted');
+  await tool.execute({ ...call, input });
+  expect(execute).toHaveBeenCalledWith(
+    'a',
+    expect.objectContaining({ argv: ['/bin/busybox', 'uname', '-a'] }),
+    call.signal,
+  );
+  for (const args of [
+    ['sh', '-c', 'uname'],
+    ['./uname'],
+    ['ls', '-la;rm'],
+    ['uname -a'],
+    ['python3', '-c', 'pass'],
+  ])
+    expect(tool.checkTurnAccess?.({ ...input, args }, 'turn')).toBeUndefined();
+});
+
+test('offline runs and each installer have separate scopes, and file transfers always require consent', () => {
+  const { tool, call } = setup();
+  const input = { action: 'run', args: ['node', 'build.js'] };
+  const scopes = ['run', 'npm', 'pip'].map((action) =>
+    tool.sessionApproval?.({ ...input, action }),
+  );
+  expect(new Set(scopes.map((scope) => scope?.key)).size).toBe(3);
+  expect(scopes.map((scope) => scope?.explicit)).toEqual([false, true, true]);
+  expect(tool.requiresApproval?.(input)).toBe(false);
+  for (const transfer of [
+    call.input,
+    { ...input, inputs: call.input.inputs },
+    { ...input, output: { filename: 'new.txt' } },
+  ]) {
+    expect(tool.sessionApproval?.(transfer)).toBeUndefined();
+    expect(tool.requiresApproval?.(transfer)).toBe(true);
+  }
+});
+
 test('reads the approved version and publishes stdout through the existing version-aware writer', async () => {
   const { tool, execute, write, call, access } = setup();
   const { value } = await tool.execute(call);
