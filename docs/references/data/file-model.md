@@ -375,9 +375,12 @@ logos are similarly external (`{documentDirectory}/provider-avatars/`, resolved 
 **File library.** `library_file` owns the logical name, folder placement and current-version pointer;
 `file_folder` owns the hierarchy, and `file_entry` owns each content version. The library query joins
 the logical file to its active current version; history reads the versions of that logical file.
-Multi-select can move files from Recents, a kind filter, or a folder into one existing or newly
-created folder, or back to the library root. This is also the batch organization flow for existing
-painting outputs. Selection covers loaded files. Moves resolve selected
+The library opens directly in directory browsing; non-"All" kind filters at the library root and
+full-library search span every folder. Users can also upload files or photos directly into the
+current library folder (or root) via `createInternalEntry`.
+Multi-select can move files from the library root, a kind filter, or a folder into one existing or
+newly created folder, or back to the library root. This is also the batch organization flow for
+existing painting outputs. Selection covers loaded files. Moves resolve selected
 entry IDs to logical files inside each write transaction, keep all versions and references intact,
 and apply the existing destination-name rules. Bounded requests report moved, unchanged, and failed
 entries separately; failures remain selected for retry. Selecting a future output folder for a

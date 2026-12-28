@@ -4,12 +4,20 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import { FileLibraryScreen } from '..';
+import type { LibraryUploadProgress } from '../hooks/useUploadLibraryFiles';
 
 const mockUseFocusedBackPress = jest.fn();
 const mockUseLocalEdgeBack = jest.fn();
 const mockExitEditing = jest.fn();
 const mockOpenLibraryFile = jest.fn();
+const mockRequestCreate = jest.fn();
+const mockUseCreateFileFolder = jest.fn();
+const mockUploadFiles = jest.fn(async () => undefined);
+const mockUploadPhotos = jest.fn(async () => undefined);
+const mockUseUploadLibraryFiles = jest.fn();
 let mockIsEditing = false;
+let mockIsUploading = false;
+let mockUploadProgress: LibraryUploadProgress | null = null;
 const mockFolders: FileFolder[] = [
   {
     createdAt: 1,
@@ -61,8 +69,10 @@ jest.mock('@cherrystudio/ui/components', () => {
     FileCollection: jest.requireActual('@cherrystudio/ui/components').FileCollection,
 
     Chip,
-    ContentState: { Error: () => null },
-    Tabs: (props: object) => createElement('Tabs', props),
+    ContentState: {
+      Error: () => null,
+      Loading: (props: object) => createElement('ContentStateLoading', props),
+    },
   };
 });
 
@@ -96,7 +106,10 @@ jest.mock('@/frontend/components/FileFolderBreadcrumbs', () => ({
 
 jest.mock('@/frontend/components/FileFolderPicker', () => ({
   FileFolderPicker: () => null,
-  useCreateFileFolder: () => ({ isCreating: false, requestCreate: jest.fn() }),
+  useCreateFileFolder: (parentId: string | null) => {
+    mockUseCreateFileFolder(parentId);
+    return { isCreating: false, requestCreate: mockRequestCreate };
+  },
 }));
 
 jest.mock('@/frontend/components/InlineSearch', () => {
@@ -145,12 +158,46 @@ jest.mock('../hooks/useOpenLibraryFile', () => ({
   useOpenLibraryFile: () => mockOpenLibraryFile,
 }));
 
+jest.mock('../hooks/useUploadLibraryFiles', () => ({
+  useUploadLibraryFiles: (targetFolderId: string | null) => {
+    mockUseUploadLibraryFiles(targetFolderId);
+    return {
+      isUploading: mockIsUploading,
+      progress: mockUploadProgress,
+      uploadFiles: mockUploadFiles,
+      uploadPhotos: mockUploadPhotos,
+    };
+  },
+}));
+
+type MenuActionItem = {
+  disabled?: boolean;
+  group?: string;
+  id: string;
+  label: string;
+  onPress: () => void;
+};
+
+type HeaderMenuAction = {
+  items: MenuActionItem[];
+  key: string;
+  testID?: string;
+};
+
+function getMoreMenuItems(renderer: ReactTestRenderer): MenuActionItem[] {
+  const rightActions = renderer.root.findByType('RouteHeader' as never).props
+    .rightActions as HeaderMenuAction[];
+  return rightActions[0].items;
+}
+
 describe('FileLibraryScreen', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsEditing = false;
+    mockIsUploading = false;
+    mockUploadProgress = null;
   });
 
   afterEach(() => {
@@ -159,22 +206,22 @@ describe('FileLibraryScreen', () => {
     jest.useRealTimers();
   });
 
-  it('registers Android back press only when browsing nested folders and pops parent folders step by step', () => {
+  it('opens directly in directory browsing and pops nested folders step by step on back', () => {
     act(() => {
       renderer = create(<FileLibraryScreen />);
     });
 
-    // Recents mode at root -> back handler disabled.
+    // Directory root -> folders are visible and local back is disabled.
     expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), false);
     expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
     expect(renderer!.root.findByType('RouteHeader' as never).props.onBack).toBeUndefined();
-
-    // Switch to Folders mode (still at root) -> back handler remains disabled.
-    act(() => {
-      renderer!.root.findByType('Tabs' as never).props.onValueChange('folders');
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      directory: { folders: [mockFolders[0]], onOpen: expect.any(Function) },
+      folderId: null,
+      folderPaths: undefined,
     });
-    expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), false);
-    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
+    expect(mockUseCreateFileFolder).toHaveBeenLastCalledWith(null);
+    expect(mockUseUploadLibraryFiles).toHaveBeenLastCalledWith(null);
 
     // Enter top-level folder -> Enter child folder -> back pops child -> parent -> root.
     act(() => {
@@ -183,11 +230,14 @@ describe('FileLibraryScreen', () => {
     expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), true);
     expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), true);
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('Work');
+    expect(mockUseCreateFileFolder).toHaveBeenLastCalledWith('folder-root');
+    expect(mockUseUploadLibraryFiles).toHaveBeenLastCalledWith('folder-root');
 
     act(() => {
       renderer!.root.findByType('FileLibraryList' as never).props.directory.onOpen('folder-child');
     });
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('Specs');
+    expect(mockUseUploadLibraryFiles).toHaveBeenLastCalledWith('folder-child');
 
     // Selection editing disables local back handlers so editing exit remains distinct.
     mockIsEditing = true;
@@ -220,19 +270,116 @@ describe('FileLibraryScreen', () => {
     expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
   });
 
+  it('spans the whole library for root kind filters while keeping subfolder filters folder-scoped', () => {
+    act(() => {
+      renderer = create(<FileLibraryScreen />);
+    });
+
+    const selectFilter = (value: 'all' | 'image' | 'document' | 'sharing') => {
+      const chip = renderer!.root
+        .findAllByType('ChipSelectable' as never)
+        .find((node) => node.props.testID === `file-library-filter-${value}`);
+      expect(chip).toBeDefined();
+      act(() => {
+        chip!.props.onSelectedChange(true);
+      });
+    };
+
+    // At root, selecting a non-"all" filter switches to cross-library scope and hides folders.
+    selectFilter('image');
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      directory: undefined,
+      filter: 'image',
+      folderId: undefined,
+    });
+    expect(renderer!.root.findByType('FileLibraryList' as never).props.folderPaths).toBeInstanceOf(
+      Map,
+    );
+    expect(getMoreMenuItems(renderer!).map((item) => item.id)).toEqual([
+      'library-upload-files',
+      'library-upload-photos',
+      'library-select',
+      'library-trash',
+    ]);
+
+    // Switching back to "all" restores root directory browsing and "New folder".
+    selectFilter('all');
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      directory: { folders: [mockFolders[0]], onOpen: expect.any(Function) },
+      filter: 'all',
+      folderId: null,
+      folderPaths: undefined,
+    });
+    expect(getMoreMenuItems(renderer!).map((item) => item.id)).toContain('library-new-folder');
+
+    // Inside a folder, kind filters stay scoped to that folder and retain subfolders.
+    act(() => {
+      renderer!.root.findByType('FileLibraryList' as never).props.directory.onOpen('folder-root');
+    });
+    selectFilter('document');
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      directory: { folders: [mockFolders[1]], onOpen: expect.any(Function) },
+      filter: 'document',
+      folderId: 'folder-root',
+      folderPaths: undefined,
+    });
+    expect(getMoreMenuItems(renderer!).map((item) => item.id)).toContain('library-new-folder');
+  });
+
+  it('exposes file and photo uploads in the more menu, disables them while busy, and shows upload progress', () => {
+    act(() => {
+      renderer = create(<FileLibraryScreen />);
+    });
+
+    const rightActions = renderer!.root.findByType('RouteHeader' as never).props
+      .rightActions as HeaderMenuAction[];
+    expect(rightActions.map((action) => action.key)).toEqual(['library-actions']);
+    expect(rightActions[0].testID).toBe('file-library-actions');
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      isUploading: false,
+      onUploadFiles: mockUploadFiles,
+      onUploadPhotos: mockUploadPhotos,
+      openLibraryFile: mockOpenLibraryFile,
+    });
+
+    const items = getMoreMenuItems(renderer!);
+    expect(items.map((item) => item.id)).toEqual([
+      'library-upload-files',
+      'library-upload-photos',
+      'library-new-folder',
+      'library-select',
+      'library-trash',
+    ]);
+
+    act(() => {
+      items.find((item) => item.id === 'library-upload-files')!.onPress();
+      items.find((item) => item.id === 'library-upload-photos')!.onPress();
+    });
+    expect(mockUploadFiles).toHaveBeenCalledTimes(1);
+    expect(mockUploadPhotos).toHaveBeenCalledTimes(1);
+    expect(renderer!.root.findAllByType('ContentStateLoading' as never)).toHaveLength(0);
+
+    mockIsUploading = true;
+    mockUploadProgress = { completed: 1, total: 3 };
+    act(() => {
+      renderer!.update(<FileLibraryScreen />);
+    });
+
+    const busyItems = getMoreMenuItems(renderer!);
+    expect(busyItems.find((item) => item.id === 'library-upload-files')?.disabled).toBe(true);
+    expect(busyItems.find((item) => item.id === 'library-upload-photos')?.disabled).toBe(true);
+    expect(renderer!.root.findByType('ContentStateLoading' as never).props).toMatchObject({
+      layout: 'row',
+      testID: 'file-library-upload-progress',
+      title: 'library.upload.progress',
+    });
+  });
+
   it('renders in-page search instead of a header button, debounces queries, and clears on back or clear', () => {
     jest.useFakeTimers();
     act(() => {
       renderer = create(<FileLibraryScreen />);
     });
-
-    const rightActions = renderer!.root.findByType('RouteHeader' as never).props.rightActions as {
-      key: string;
-    }[];
-    expect(rightActions.map((action) => action.key)).toEqual(['library-actions']);
-    expect(renderer!.root.findByType('FileLibraryList' as never).props.openLibraryFile).toBe(
-      mockOpenLibraryFile,
-    );
 
     const searchInput = () => renderer!.root.findByType('InlineSearch' as never);
     expect(searchInput().props).toMatchObject({
@@ -243,11 +390,8 @@ describe('FileLibraryScreen', () => {
       value: '',
     });
 
-    // Switch into a nested folder first so we verify full-library search supersedes folder scope
+    // Enter a nested folder first so we verify full-library search supersedes folder scope
     // and clearing restores it cleanly.
-    act(() => {
-      renderer!.root.findByType('Tabs' as never).props.onValueChange('folders');
-    });
     act(() => {
       renderer!.root.findByType('FileLibraryList' as never).props.directory.onOpen('folder-root');
     });
@@ -258,10 +402,10 @@ describe('FileLibraryScreen', () => {
       searchInput().props.onChangeText('report');
     });
     expect(mockExitEditing).not.toHaveBeenCalled();
-    expect(renderer!.root.findAllByType('Tabs' as never)).toHaveLength(0);
     const searchBack = renderer!.root.findByType('RouteHeader' as never).props.onBack;
     expect(searchBack).toEqual(expect.any(Function));
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('library.title');
+    expect(mockUseUploadLibraryFiles).toHaveBeenLastCalledWith(null);
     expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
       directory: undefined,
       folderId: undefined,
@@ -320,6 +464,7 @@ describe('FileLibraryScreen', () => {
     });
     expect(searchInput().props.value).toBe('');
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('Work');
+    expect(mockUseUploadLibraryFiles).toHaveBeenLastCalledWith('folder-root');
     expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
       folderId: 'folder-root',
       isSearching: false,
