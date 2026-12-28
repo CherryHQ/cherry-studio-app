@@ -146,6 +146,10 @@ export function ComposerEditor({
   const editorTopRef = useRef(surfacePaddingTop);
   const editorHeightRef = useRef(restingInputHeight);
   const naturalFieldHeight = useSharedValue(restingInputHeight);
+  const editorMorphing = expansion?.meta.editorMorphing;
+  const compactDockHeight =
+    isAndroid && activeSignal ? expansion?.meta.compactDockHeight : undefined;
+  const measuredEditorHeight = useSharedValue(restingInputHeight);
   const activation = activeSignal ?? active;
   const editingTarget = useDerivedValue(
     () =>
@@ -181,6 +185,26 @@ export function ComposerEditor({
     }
   }, [activeProgress, activeSignal, isInputActive, setMorphHeld]);
 
+  // The outer dock can stay the same height when the toolbar replaces a status
+  // row. The compact editor reports only its field and the toolbar.
+  useAnimatedReaction(
+    () => (compactDockHeight ? measuredEditorHeight.get() - naturalFieldHeight.get() : null),
+    (extra, previous) => {
+      if (extra === null || extra === previous) return;
+      if (Math.abs(extra - editingExtraHeight) < 1) {
+        pendingEditorGrowth?.set(0);
+      } else if (
+        Math.abs(extra) < 1 &&
+        compactDockHeight?.get() &&
+        editorMorphing?.get() &&
+        editingTarget.get() &&
+        !isPresentedSignal?.get()
+      ) {
+        pendingEditorGrowth?.set(editingExtraHeight);
+      }
+    },
+  );
+
   useAnimatedReaction(
     () => editingTarget.get(),
     (target) => {
@@ -202,7 +226,6 @@ export function ComposerEditor({
     },
   );
 
-  const editorMorphing = expansion?.meta.editorMorphing;
   const expansionMorphShift = expansion?.meta.editorMorphShift;
   const rootMorphShift = composerMorph?.morphShift;
 
@@ -212,7 +235,11 @@ export function ComposerEditor({
       // Publish the snapped Android toolbar before the dock freezes its list inset.
       if (morphing && !previous) {
         pendingEditorGrowth?.set(
-          editingTarget.get() && snapsOnKeyboardOpen && !isPresentedSignal?.get()
+          editingTarget.get() &&
+            snapsOnKeyboardOpen &&
+            !isPresentedSignal?.get() &&
+            compactDockHeight?.get() &&
+            Math.abs(measuredEditorHeight.get() - naturalFieldHeight.get()) < 1
             ? editingExtraHeight
             : 0,
         );
@@ -309,11 +336,12 @@ export function ComposerEditor({
       const { height, y } = event.nativeEvent.layout;
       if (typeof y === 'number' && Number.isFinite(y)) editorTopRef.current = y;
       if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
+        if (compactDockHeight && !isPresented) measuredEditorHeight.set(height);
         editorHeightRef.current = height;
       }
       publishFieldFocusRect();
     },
-    [publishFieldFocusRect],
+    [compactDockHeight, isPresented, measuredEditorHeight, publishFieldFocusRect],
   );
 
   // Keep horizontal field bounds in React style so `left`/`right` commit atomically with
@@ -438,7 +466,7 @@ export function ComposerEditor({
       <View
         collapsable={false}
         className={isPresented ? 'relative' : 'relative overflow-hidden'}
-        onLayout={composerFocus ? handleEditorLayout : undefined}
+        onLayout={composerFocus || compactDockHeight ? handleEditorLayout : undefined}
         pointerEvents="box-none"
       >
         <Animated.View pointerEvents="none" style={morphFrameStyle} />

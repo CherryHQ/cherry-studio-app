@@ -175,11 +175,13 @@ export function ComposerDock({
     },
   );
 
-  // Reserve the Android toolbar once at keyboard opening. Intermediate measurements
-  // stay frozen, including throughout a manual expansion.
+  // The editor keeps the Android toolbar reserved until native layout catches up
+  // or reflow cancels the growth. Manual expansion also keeps the compact inset frozen.
   useAnimatedReaction(
     () =>
-      isExpandable && !isPresented && !editorMorphing?.get() ? compactDockHeight?.get() : undefined,
+      isExpandable && !isPresented && !editorMorphing?.get() && !pendingEditorGrowth?.get()
+        ? compactDockHeight?.get()
+        : undefined,
     (height, previous) => {
       if (!contentInset) return;
       const current = contentInset.get();
@@ -189,11 +191,6 @@ export function ComposerDock({
           contentInset.set(current + growth);
         }
         return;
-      }
-      if (growth > 0 && previous === undefined) {
-        pendingEditorGrowth?.set(0);
-        // The keyboard can settle while onLayout still reports the pre-opening footprint.
-        if (height > 0 && height + growth === current) return;
       }
       if (height !== current) contentInset.set(height);
     },

@@ -514,14 +514,16 @@ describe('Composer.Dock', () => {
       flush();
       expect(contentInset.get()).toBe(initial ? 215 : 0);
       compactDockHeight.set(measured);
+      // Simulate the editor confirming a new dock measurement during the morph.
+      if (measured !== initial) pendingEditorGrowth.set(0);
       flush();
       expect(contentInset.get()).toBe(initial ? 215 : 0);
       editorMorphing.set(false);
       flush();
       expect(contentInset.get()).toBe(expected);
       expect(compactDockHeight.get()).toBe(measured);
-      expect(pendingEditorGrowth.get()).toBe(0);
       compactDockHeight.set(223);
+      pendingEditorGrowth.set(0);
       flush();
       expect(contentInset.get()).toBe(223);
       compactDockHeight.set(188);
@@ -529,6 +531,41 @@ describe('Composer.Dock', () => {
       expect(contentInset.get()).toBe(188);
     },
   );
+
+  it('keeps a delayed reservation across an equal rounded layout until a reflow cancels it', () => {
+    mockExpansion = compactExpansion();
+    const { contentInset, editorMorphing, pendingEditorGrowth } = mockExpansion.meta;
+    act(() => {
+      renderer = create(
+        <ComposerDock layoutMode="expandable-overlay">
+          <View />
+        </ComposerDock>,
+      );
+    });
+    const flush = () => mockReactions.forEach((reaction) => reaction());
+    const layout = (height: number) => {
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) => typeof node.props.onLayout === 'function')!
+        .props.onLayout({ nativeEvent: { layout: { height } } });
+      flush();
+    };
+    layout(172.2);
+    pendingEditorGrowth.set(42);
+    editorMorphing.set(true);
+    flush();
+    layout(172.6);
+    editorMorphing.set(false);
+    flush();
+    expect(contentInset.get()).toBe(215);
+    expect(pendingEditorGrowth.get()).toBe(42);
+
+    pendingEditorGrowth.set(0);
+    flush();
+    expect(contentInset.get()).toBe(173);
+    layout(222.7);
+    expect(contentInset.get()).toBe(223);
+  });
 
   it('releases a reserved toolbar when the keyboard closes before layout', () => {
     mockExpansion = compactExpansion();
