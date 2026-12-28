@@ -992,6 +992,19 @@ describe('ordinary PR contract checks', () => {
     }
   });
 
+  it('keeps Metro resolution checks in the ordinary PR test command', () => {
+    const suites = [
+      'scripts/__tests__/metroResolution.test.ts',
+      'scripts/__tests__/metroPackageExports.test.ts',
+    ];
+    for (const file of ['metro.config.js', ...suites]) {
+      const selection = plan(file);
+      expect(selection.tests.app.explicitTests).toEqual(expect.arrayContaining(suites));
+      const commands = buildExecutionCommands(selection).test;
+      expect(commands.flatMap((step) => step.args)).toEqual(expect.arrayContaining(suites));
+    }
+  });
+
   it.each([
     'migrations/sqlite-drizzle/0000_initial.sql',
     'migrations/sqlite-drizzle/meta/_journal.json',

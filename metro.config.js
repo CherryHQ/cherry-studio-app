@@ -13,6 +13,13 @@ config.watcher.additionalExts.push('md', 'txt');
 config.resolver.assetExts.push('bin');
 config.watchFolders.push(path.resolve(__dirname, 'packages'));
 
+// Device receipts and profiles are JSON. Watching them refreshes the app during interactions.
+const localEvidence = RegExp.escape(path.join(__dirname, '.context'));
+config.resolver.blockList = [
+  config.resolver.blockList ?? [],
+  new RegExp(`^${localEvidence}(?:[/\\\\]|$)`),
+].flat();
+
 // libp2p packages pick their Node or browser entry through the legacy package.json `browser`
 // file map, which Metro ignores once a package declares `exports`. Apply that map for relative
 // imports inside those packages so the pure-JS entries win (node:os, node:crypto never bundle).
