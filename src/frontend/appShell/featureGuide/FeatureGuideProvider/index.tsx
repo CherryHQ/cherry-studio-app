@@ -84,6 +84,7 @@ export function FeatureGuideProvider({
   const activeScopesRef = useRef<GuideScopeId[]>([]);
   const measurementRunRef = useRef(0);
   const machineRef = useRef(machine);
+  const presentingOwnOverlayRef = useRef(false);
 
   const getPersistedState = useCallback(() => {
     if (!stateRef.current) {
@@ -104,6 +105,9 @@ export function FeatureGuideProvider({
 
   useLayoutEffect(() => {
     machineRef.current = machine;
+    if (machine.status !== 'presenting') {
+      presentingOwnOverlayRef.current = false;
+    }
   }, [machine]);
 
   useEffect(() => {
@@ -112,28 +116,51 @@ export function FeatureGuideProvider({
     }
   }, [admission.isInFirstUseFlow]);
 
+  const cancelActiveSession = useCallback(() => {
+    measurementRunRef.current++;
+    presentingOwnOverlayRef.current = false;
+    setAnchor(null);
+    dispatch({ type: 'DISMISS' });
+  }, []);
+
   useEffect(() => {
     const updateOverlayFlag = () => {
-      // Ignore our own overlay registration while a guide session is active.
-      if (machineRef.current.status !== 'idle') return;
-      setHasExternalOverlay(overlayNavigation.hasOverlays());
+      // Ignore our own overlay registration while the guide itself is presenting.
+      if (presentingOwnOverlayRef.current) return;
+      const hasOverlays = overlayNavigation.hasOverlays();
+      if (machineRef.current.status === 'measuring' && hasOverlays) {
+        cancelActiveSession();
+      }
+      setHasExternalOverlay(hasOverlays);
     };
     return overlayNavigation.subscribe(updateOverlayFlag);
-  }, [overlayNavigation]);
+  }, [cancelActiveSession, overlayNavigation]);
+
+  useEffect(() => {
+    if (!admission.isBlockingGateActive || machineRef.current.status === 'idle') return;
+    cancelActiveSession();
+  }, [admission.isBlockingGateActive, cancelActiveSession]);
+
+  useEffect(() => {
+    if (machine.status === 'presenting' && machine.session.mode === 'spotlight') {
+      autoSpotlightPlayedRef.current = true;
+    }
+  }, [machine]);
 
   const bumpEvaluation = useCallback(() => {
     setEvaluationTick((tick) => tick + 1);
   }, []);
 
-  const syncActiveScope = useCallback((nextScope: GuideScopeId | null) => {
-    setActiveScope(nextScope);
-    if (machineRef.current.status !== 'idle' && machineRef.current.session.scope !== nextScope) {
-      // Leaving the owning screen cancels measurement without recording a user dismissal.
-      measurementRunRef.current++;
-      setAnchor(null);
-      dispatch({ type: 'DISMISS' });
-    }
-  }, []);
+  const syncActiveScope = useCallback(
+    (nextScope: GuideScopeId | null) => {
+      setActiveScope(nextScope);
+      if (machineRef.current.status !== 'idle' && machineRef.current.session.scope !== nextScope) {
+        // Leaving the owning screen cancels measurement without recording a user dismissal.
+        cancelActiveSession();
+      }
+    },
+    [cancelActiveSession],
+  );
 
   const registerScope = useCallback(
     (scope: GuideScopeId) => {
@@ -174,6 +201,7 @@ export function FeatureGuideProvider({
     const remaining = getRemainingGuideIdsFromStep(current.session, current.stepIndex);
     commitPersistedState(markGuidesDismissedInState(getPersistedState(), remaining, Date.now()));
     logger.debug('guide_dismissed', { guideIds: remaining });
+    presentingOwnOverlayRef.current = false;
     setAnchor(null);
     dispatch({ type: 'DISMISS' });
   }, [commitPersistedState, getPersistedState]);
@@ -222,9 +250,6 @@ export function FeatureGuideProvider({
     });
     if (!session) return;
 
-    if (session.mode === 'spotlight') {
-      autoSpotlightPlayedRef.current = true;
-    }
     setAnchor(null);
     dispatch({ type: 'START_SESSION', session });
     logger.debug('guide_started', {
@@ -309,9 +334,18 @@ export function FeatureGuideProvider({
       if (settled || runId !== measurementRunRef.current) return;
       const rect = await registry.measure(activeStepEntry.step.targetId);
       if (settled || runId !== measurementRunRef.current) return;
+      if (overlayNavigation.hasOverlays()) {
+        settled = true;
+        retryFlush.cancel();
+        setAnchor(null);
+        setHasExternalOverlay(true);
+        dispatch({ type: 'DISMISS' });
+        return;
+      }
       if (rect) {
         settled = true;
         retryFlush.cancel();
+        presentingOwnOverlayRef.current = true;
         setAnchor(rect);
         dispatch({ type: 'TARGET_READY' });
         return;
@@ -345,6 +379,7 @@ export function FeatureGuideProvider({
     commitPersistedState,
     getPersistedState,
     machine.status,
+    overlayNavigation,
     registry,
     scheduleNextFrame,
   ]);
@@ -359,6 +394,7 @@ export function FeatureGuideProvider({
       );
       logger.debug('guide_completed', { guideIds: completed });
     }
+    presentingOwnOverlayRef.current = false;
     setAnchor(null);
     dispatch({ type: 'NEXT_STEP' });
   }, [admission.currentVersion, commitPersistedState, getPersistedState]);

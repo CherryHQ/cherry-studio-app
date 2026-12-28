@@ -22,8 +22,7 @@ function isExcludedStartupRoute(pathname: string): boolean {
     pathname === '/onboarding' ||
     pathname.startsWith('/onboarding/') ||
     isAccountRoute(pathname) ||
-    pathname === '/oauth/callback' ||
-    pathname === '/uu-remote/callback' ||
+    /\/(?:oauth-)?callback$/.test(pathname) ||
     pathname === '/share' ||
     pathname === '/share-destination'
   );
@@ -39,15 +38,20 @@ function isWithinReminderCooldown(releaseId: string, now: number): boolean {
 }
 
 /**
- * Mounted only after startup idle and a confirmed non-mandatory launch. Performs one silent
- * asynchronous channel check once the user is in an admitted main screen, opens the cancelable
- * update dialog if not throttled within 24 hours, and unmounts permanently for the rest of the
- * launch so foreground resumes never prompt.
+ * Mounted after startup idle while no mandatory update is active. Tracks main-UI entry and
+ * background transitions immediately, performs one silent asynchronous channel check once
+ * `canCheck` confirms the mandatory check passed and the user is in an admitted main screen,
+ * opens the cancelable update dialog if not throttled within 24 hours, and unmounts permanently
+ * for the rest of the launch so foreground resumes never prompt.
  */
 export function AppUpdateObserver({
+  backgroundedBeforeIdle = false,
+  canCheck = true,
   onOpen,
   onSettled,
 }: {
+  backgroundedBeforeIdle?: boolean;
+  canCheck?: boolean;
   onOpen: (release: AppUpdateRelease) => void;
   onSettled: () => void;
 }) {
@@ -68,6 +72,7 @@ export function AppUpdateObserver({
 
   const settledRef = useRef(false);
   const enteredMainUiRef = useRef(false);
+  const checkedInitialBackgroundRef = useRef(false);
 
   const settle = useCallback(() => {
     if (settledRef.current) return;
@@ -76,6 +81,7 @@ export function AppUpdateObserver({
   }, [onSettled]);
 
   const isActive = appState === 'active';
+  const isRouteSettled = pathname !== '' && !account.isRestoringSession && admission !== 'checking';
   const isMainUi =
     !privacyPending &&
     admission === 'admitted' &&
@@ -85,14 +91,17 @@ export function AppUpdateObserver({
     !isExcludedStartupRoute(pathname);
 
   useEffect(() => {
+    const handleAppStateChange = (nextState: ReturnType<typeof getAppState>) => {
+      if (!nextState) return;
+      setAppState(nextState);
+      if (nextState === 'background' && enteredMainUiRef.current) {
+        settle();
+      }
+    };
     const subscription = observeAppLifecycle({
-      onChange: (nextState) => {
-        setAppState(nextState);
-        if (nextState === 'background' && enteredMainUiRef.current) {
-          settle();
-        }
-      },
+      onChange: handleAppStateChange,
     });
+    handleAppStateChange(getAppState());
     return () => subscription.remove();
   }, [settle]);
 
@@ -101,6 +110,15 @@ export function AppUpdateObserver({
     if (!appUpdate.isEnabled) {
       settle();
       return;
+    }
+    if (!checkedInitialBackgroundRef.current && isRouteSettled) {
+      checkedInitialBackgroundRef.current = true;
+      // Abandon the startup offer if the user launched on a main screen and backgrounded before
+      // idle mounted this observer, while still allowing onboarding/SSO browser redirects.
+      if (backgroundedBeforeIdle && isMainUi) {
+        settle();
+        return;
+      }
     }
     if (!isMainUi) return;
     // Abandon the startup offer if this launch was already backgrounded before idle mounted on a
@@ -113,17 +131,17 @@ export function AppUpdateObserver({
       enteredMainUiRef.current = true;
       setHasEnteredMainUi(true);
     }
-  }, [appState, appUpdate, isActive, isMainUi, settle]);
+  }, [appState, appUpdate, backgroundedBeforeIdle, isActive, isMainUi, isRouteSettled, settle]);
 
   const { data, status } = useQuery({
     ...appUpdateQueryOptions(appUpdate),
-    enabled: hasEnteredMainUi && !privacyPending && appUpdate.isEnabled,
+    enabled: canCheck && hasEnteredMainUi && !privacyPending && appUpdate.isEnabled,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
 
   useEffect(() => {
-    if (settledRef.current || !hasEnteredMainUi) return;
+    if (settledRef.current || !canCheck || !hasEnteredMainUi) return;
     if (status === 'error') {
       settle();
       return;
@@ -143,6 +161,7 @@ export function AppUpdateObserver({
     onSettled();
   }, [
     appUpdate,
+    canCheck,
     data,
     hasEnteredMainUi,
     hasOverlay,

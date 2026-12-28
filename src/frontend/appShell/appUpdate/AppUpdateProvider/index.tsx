@@ -16,6 +16,7 @@ import { useAfterStartupIdle, useStartupCoverVisible } from '@/frontend/appShell
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useI18n } from '@/frontend/i18n';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { ApkUpdateRelease, AppUpdateRelease } from '@/shared/contracts/appUpdate';
 
 import { AppUpdateDialog } from '../AppUpdateDialog';
@@ -51,6 +52,7 @@ function StartupUpdateObserver({
   const coverVisible = useStartupCoverVisible();
   const isStartupIdle = useAfterStartupIdle(OPTIONAL_STARTUP_CHECK_IDLE_MS);
   const [optionalSettled, setOptionalSettled] = useState(false);
+  const [backgroundedBeforeIdle, setBackgroundedBeforeIdle] = useState(false);
   const { data: requiredVersion = null, status } = useQuery({
     queryKey: queryKeys.appUpdate.requiredVersion,
     queryFn: () => appUpdate.checkRequiredVersion(),
@@ -62,18 +64,36 @@ function StartupUpdateObserver({
   useEffect(() => {
     onRequiredVersionChange(requiredVersion);
   }, [onRequiredVersionChange, requiredVersion]);
+  useEffect(() => {
+    if (coverVisible || privacyPending || isStartupIdle || optionalSettled) return;
+    const recordBackground = (nextState: ReturnType<typeof getAppState>) => {
+      if (nextState === 'background') setBackgroundedBeforeIdle(true);
+    };
+    const subscription = observeAppLifecycle({ onChange: recordBackground });
+    recordBackground(getAppState());
+    return () => subscription.remove();
+  }, [coverVisible, isStartupIdle, optionalSettled, privacyPending]);
   const handleSettled = useCallback(() => setOptionalSettled(true), []);
 
   if (
     optionalSettled ||
     !isStartupIdle ||
+    coverVisible ||
     privacyPending ||
-    status !== 'success' ||
-    requiredVersion !== null
+    status === 'error' ||
+    requiredVersion !== null ||
+    !appUpdate.isEnabled
   ) {
     return null;
   }
-  return <AppUpdateObserver onOpen={onOpenOptional} onSettled={handleSettled} />;
+  return (
+    <AppUpdateObserver
+      backgroundedBeforeIdle={backgroundedBeforeIdle}
+      canCheck={status === 'success'}
+      onOpen={onOpenOptional}
+      onSettled={handleSettled}
+    />
+  );
 }
 
 /**

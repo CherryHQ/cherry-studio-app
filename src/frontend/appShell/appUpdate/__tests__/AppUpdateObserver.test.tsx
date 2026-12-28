@@ -349,3 +349,61 @@ test('abandons the startup offer if already backgrounded on a main route before 
   expect(mockOpen).not.toHaveBeenCalled();
   expect(mockSettled).toHaveBeenCalledTimes(1);
 });
+
+test.each(['/plugins/mcp/oauth-callback', '/plugins/github/callback'])(
+  'waits on callback route %s until navigating to main UI',
+  async (callbackRoute) => {
+    mockPathname = callbackRoute;
+    await mountObserver();
+    expect(mockUpdate.check).not.toHaveBeenCalled();
+    expect(mockSettled).not.toHaveBeenCalled();
+
+    mockPathname = '/';
+    await rerender();
+    expect(mockUpdate.check).toHaveBeenCalledTimes(1);
+    expect(mockOpen).toHaveBeenCalledWith(available);
+    expect(mockSettled).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('abandons the startup offer when backgroundedBeforeIdle is set on a main route, but allows login SSO', async () => {
+  await act(async () => {
+    renderer = create(
+      <QueryClientProvider client={queryClient}>
+        <AppUpdateObserver backgroundedBeforeIdle onOpen={mockOpen} onSettled={mockSettled} />
+      </QueryClientProvider>,
+    );
+  });
+  await flush();
+  expect(mockUpdate.check).not.toHaveBeenCalled();
+  expect(mockSettled).toHaveBeenCalledTimes(1);
+  act(() => renderer.unmount());
+
+  jest.clearAllMocks();
+  queryClient.clear();
+  mockPathname = '/login';
+  mockAccountState = { ...mockAccountState, isEnterprise: true, needsSignIn: true };
+  await act(async () => {
+    renderer = create(
+      <QueryClientProvider client={queryClient}>
+        <AppUpdateObserver backgroundedBeforeIdle onOpen={mockOpen} onSettled={mockSettled} />
+      </QueryClientProvider>,
+    );
+  });
+  await flush();
+  expect(mockUpdate.check).not.toHaveBeenCalled();
+  expect(mockSettled).not.toHaveBeenCalled();
+
+  mockPathname = '/';
+  mockAccountState = { ...mockAccountState, isSignedIn: true, needsSignIn: false };
+  await act(async () => {
+    renderer.update(
+      <QueryClientProvider client={queryClient}>
+        <AppUpdateObserver backgroundedBeforeIdle onOpen={mockOpen} onSettled={mockSettled} />
+      </QueryClientProvider>,
+    );
+  });
+  await flush();
+  expect(mockUpdate.check).toHaveBeenCalledTimes(1);
+  expect(mockOpen).toHaveBeenCalledWith(available);
+});

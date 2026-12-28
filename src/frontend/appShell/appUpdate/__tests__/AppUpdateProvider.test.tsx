@@ -1,7 +1,7 @@
 import type { AlertConfirmOptions, ToastShowOptions } from '@cherrystudio/ui/shell';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { use, useLayoutEffect } from 'react';
-import { AppState } from 'react-native';
+import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { cacheService } from '@/frontend/data/CacheService';
@@ -168,12 +168,27 @@ const recordAvailable = (release: AppUpdateRelease) =>
     ...release,
   });
 
-beforeAll(() => {
-  Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
-});
+let appStateListeners = new Set<(state: AppStateStatus) => void>();
+
+function setAppState(next: AppStateStatus) {
+  Object.defineProperty(AppState, 'currentState', { configurable: true, value: next });
+  for (const listener of [...appStateListeners]) listener(next);
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
+  appStateListeners = new Set();
+  jest
+    .spyOn(AppState, 'addEventListener')
+    .mockImplementation((type, listener: (state: AppStateStatus) => void) => {
+      if (type === 'change') appStateListeners.add(listener);
+      return {
+        remove: () => {
+          appStateListeners.delete(listener);
+        },
+      };
+    });
+  Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
   mockPrivacyPending = false;
   mockCoverVisible = false;
   mockStartupIdle = false;
@@ -195,6 +210,7 @@ async function launch() {
 afterEach(() => {
   act(() => renderer.unmount());
   queryClient.clear();
+  jest.restoreAllMocks();
 });
 
 test('starts the required-version query after the cover exits without rerendering the provider for no requirement', async () => {
@@ -520,6 +536,42 @@ test('a required launch skips the optional check even after startup idle and kee
   expect(mockUpdate.check).toHaveBeenCalledTimes(1);
   expect(mockDialog.release).toMatchObject(store);
   focusManager.setFocused(undefined);
+});
+
+test('never prompts on foreground resume after backgrounding before startup idle or while required-version check is pending', async () => {
+  // Case 1: background + resume before useAfterStartupIdle fires.
+  await launch();
+  await act(async () => {
+    setAppState('background');
+    setAppState('active');
+    mockStartupIdle = true;
+    for (const listener of mockIdleListeners) listener();
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(mockUpdate.check).not.toHaveBeenCalled();
+  expect(mockDialog.release).toBeNull();
+  act(() => renderer.unmount());
+
+  // Case 2: background + resume after startup idle while checkRequiredVersion is still in flight.
+  jest.clearAllMocks();
+  queryClient.clear();
+  mockStartupIdle = false;
+  const required = Promise.withResolvers<string | null>();
+  mockUpdate.checkRequiredVersion.mockReturnValue(required.promise);
+  await launch();
+  await act(async () => {
+    mockStartupIdle = true;
+    for (const listener of mockIdleListeners) listener();
+  });
+  expect(mockUpdate.check).not.toHaveBeenCalled();
+  await act(async () => {
+    setAppState('background');
+    setAppState('active');
+    required.resolve(null);
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(mockUpdate.check).not.toHaveBeenCalled();
+  expect(mockDialog.release).toBeNull();
 });
 
 test('browser download closes an optional dialog on success and keeps it open with a toast on failure', async () => {
