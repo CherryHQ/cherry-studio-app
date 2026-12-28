@@ -3,6 +3,10 @@ import { appendFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
 import { REACT_COMPILER_HOT_PATHS } from './checks/reactCompiler/hotPaths.ts';
+import {
+  cherryUiKeyboardLayoutPrimitives,
+  cherryUiLayoutClipPrimitives,
+} from './oxlint/motionExemptions.ts';
 
 export type ChangedFile = {
   path: string;
@@ -755,8 +759,27 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   },
   {
-    description: 'FloatingNavDock layout isolation',
-    files: ['src/frontend/appShell/navigationShell/FloatingNavDock/index.tsx'],
+    description: 'Motion exemption staleness guard',
+    files: [
+      'scripts/oxlint/motionExemptions.ts',
+      'scripts/oxlint/cherryUiConfig.mts',
+      'scripts/oxlint/cherryUiPlugin.cjs',
+      ...new Set([...cherryUiLayoutClipPrimitives, ...cherryUiKeyboardLayoutPrimitives]),
+    ],
+    tests: ['scripts/oxlint/__tests__/motionExemptions.test.ts'],
+  },
+  {
+    description: 'Liquid glass capability detection',
+    files: ['packages/ui/src/materials/glass-capability.ts', 'packages/ui/src/materials/index.ts'],
+    tests: ['packages/ui/src/materials/__tests__/glass-capability.test.ts'],
+  },
+  {
+    description: 'NavigationShell layout and dock isolation',
+    files: [
+      'src/frontend/appShell/navigationShell/FloatingNavDock/index.tsx',
+      'src/frontend/appShell/navigationShell/NavigationShellProvider/index.tsx',
+      'src/frontend/appShell/navigationShell/state.ts',
+    ],
     tests: [
       'src/frontend/appShell/navigationShell/__tests__/FloatingNavDock.test.tsx',
       'src/frontend/appShell/navigationShell/__tests__/NavigationShellLayoutIsolation.test.tsx',
@@ -807,6 +830,7 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
   {
     description: 'React Compiler hot-path compilation ratchet',
     files: [
+      'app.json',
       'scripts/checks/reactCompiler/hotPaths.ts',
       'scripts/checks/reactCompiler/index.ts',
       ...REACT_COMPILER_HOT_PATHS,
@@ -1454,11 +1478,7 @@ function isRunnableAppTestSuite(filePath: string): boolean {
   if (!RUNNABLE_TEST_SUITE_RE.test(filePath) || TEST_HARNESS_PATH_RE.test(filePath)) {
     return false;
   }
-  if (
-    filePath.startsWith('packages/ai-runtime/') ||
-    filePath.startsWith('packages/file-preview-webview/') ||
-    filePath.startsWith('packages/mermaid-webview/')
-  ) {
+  if (filePath.startsWith('packages/ai-runtime/')) {
     return false;
   }
   return isAppJestRelatedTarget(filePath);
@@ -1722,12 +1742,19 @@ export function planChangedChecks(
   const hasDeletedFile = changedFiles.some((file) => !file.exists);
   const needsSourceCheck = (rule: SourceRule) =>
     forcedFull || paths.some((file) => fullSourceCheck(file) || rule(file));
+  const deletedTrackedContractPath = changedFiles.some(
+    (file) =>
+      !file.exists &&
+      (EXPLICIT_CONTRACT_SOURCE_PATHS.includes(file.path) ||
+        EXPLICIT_NON_IMPORT_TEST_PATHS.includes(file.path)),
+  );
   const specialized = {
     actionlint:
       forcedFull ||
       paths.some((p) => p.startsWith('.github/workflows/') || p === '.github/actionlint.yaml'),
     organization:
       forcedFull ||
+      deletedTrackedContractPath ||
       paths.some(
         (p) =>
           p.startsWith('scripts/checks/organization/') ||

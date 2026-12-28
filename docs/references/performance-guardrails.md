@@ -7,8 +7,9 @@ relayouts, or redundant GPU shader re-evaluations.
 
 ## 1. Frame Budget & Animation Invariants
 
-Oxlint enforces GPU-only `useAnimatedStyle` and bans keyboard/drawer layout animations outside
-[motionExemptions.ts](../../scripts/oxlint/motionExemptions.ts). Keep these structural invariants:
+Oxlint bans dynamic layout properties and keyboard/drawer layout animations in `useAnimatedStyle`
+outside [motionExemptions.ts](../../scripts/oxlint/motionExemptions.ts). Keep these structural
+invariants:
 
 - **Single authority for coupled geometry**: Geometry and insets that settle together at interaction
   endpoints (for example, `Composer.Editor`'s `fieldFrameStyle`, resting height, and Android snapped

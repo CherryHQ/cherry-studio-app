@@ -1,12 +1,3 @@
-import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-
-import {
-  cherryUiKeyboardLayoutPrimitives,
-  cherryUiLayoutClipPrimitives,
-} from '../motionExemptions';
 import { type LintDiagnostic, lintFilesInWaves, lintSingleFile } from '../testHarness';
 
 const productFile = 'src/frontend/components/Field.tsx';
@@ -173,6 +164,7 @@ const keyboardLayoutBlocked = [
   "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ paddingBottom: meta.dockLift.get() }));",
   "import { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated'; const lifted = useDerivedValue(() => dockLift.get()); useAnimatedStyle(() => ({ paddingBottom: lifted.get() }));",
   "import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'; import { useAnimatedStyle } from 'react-native-reanimated'; const { height, progress } = useReanimatedKeyboardAnimation(); useAnimatedStyle(() => ({ height: -height.get() * progress.get() }));",
+  "import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'; import { useAnimatedStyle } from 'react-native-reanimated'; const kb = useReanimatedKeyboardAnimation(); const { height: kbHeight } = kb; useAnimatedStyle(() => ({ height: -kbHeight.get() }));",
 ];
 
 const keyboardLayoutAllowed = [
@@ -429,58 +421,4 @@ describe('glass capability import isolation', () => {
       expect(violations(code, 'no-restricted-imports', file)).toHaveLength(count);
     },
   );
-});
-
-describe('motion exemption staleness guard', () => {
-  it('fails if any exempted layout or keyboard-layout file no longer triggers its rule', () => {
-    const repoRoot = path.resolve(__dirname, '../../..');
-    const tmpCfg = path.join(os.tmpdir(), `oxlint-motion-stale-${process.pid}.json`);
-    fs.writeFileSync(
-      tmpCfg,
-      JSON.stringify({
-        jsPlugins: [
-          {
-            name: 'cherry-motion',
-            specifier: path.join(repoRoot, 'scripts/oxlint/plugins/cherry-motion.cjs'),
-          },
-        ],
-        rules: {
-          'cherry-motion/no-layout-animated-style': 'error',
-          'cherry-motion/no-keyboard-layout-animated-style': 'error',
-        },
-      }),
-    );
-    try {
-      const files = [
-        ...new Set([...cherryUiLayoutClipPrimitives, ...cherryUiKeyboardLayoutPrimitives]),
-      ];
-      const run = spawnSync('pnpm', ['exec', 'oxlint', '-c', tmpCfg, '--format=json', ...files], {
-        cwd: repoRoot,
-        encoding: 'utf8',
-      });
-      const jsonStart = run.stdout.indexOf('{');
-      expect(jsonStart).toBeGreaterThanOrEqual(0);
-      const parsed = JSON.parse(run.stdout.slice(jsonStart)) as {
-        diagnostics?: Array<{ code?: string; filename?: string }>;
-      };
-      const layoutHits = new Set<string>();
-      const keyboardHits = new Set<string>();
-      for (const diag of parsed.diagnostics ?? []) {
-        if (!diag.filename) continue;
-        if (diag.code?.includes('no-keyboard-layout-animated-style')) {
-          keyboardHits.add(diag.filename);
-        } else if (diag.code?.includes('no-layout-animated-style')) {
-          layoutHits.add(diag.filename);
-        }
-      }
-      const staleLayout = cherryUiLayoutClipPrimitives.filter((file) => !layoutHits.has(file));
-      const staleKeyboard = cherryUiKeyboardLayoutPrimitives.filter(
-        (file) => !keyboardHits.has(file),
-      );
-      expect(staleLayout).toEqual([]);
-      expect(staleKeyboard).toEqual([]);
-    } finally {
-      fs.rmSync(tmpCfg, { force: true });
-    }
-  });
 });

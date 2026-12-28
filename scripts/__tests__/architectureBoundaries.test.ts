@@ -1613,6 +1613,10 @@ describe('resolved architecture boundaries', () => {
           "import { useOptionalComposerPresentationState as useOpt } from '@/frontend/components/Composer'; export const x = useOpt;",
         'src/frontend/features/chat/probe.tsx':
           "import * as C from '@/frontend/components/Composer'; export const x = C.useComposerPresentationState;",
+        'src/frontend/features/chat/destructured.tsx':
+          "import * as C from '@/frontend/components/Composer'; const { useComposerPresentationState: useEditing } = C; export const x = useEditing;",
+        'src/frontend/features/chat/unrelated.tsx':
+          'const unrelated = { useComposerPresentationState: () => ({ isEditing: false }) }; export const x = unrelated.useComposerPresentationState;',
         'src/frontend/components/Composer/components/Probe/index.tsx':
           "import { useComposerPresentationState } from '../../context/ComposerProvider'; export const x = useComposerPresentationState;",
       };
@@ -1621,6 +1625,7 @@ describe('resolved architecture boundaries', () => {
         'src/frontend/features/drawings/probe.tsx',
         'src/app/probe.tsx',
         'src/frontend/features/chat/probe.tsx',
+        'src/frontend/features/chat/destructured.tsx',
       ]) {
         expect(results.get(blocked)).toContainEqual(
           expect.objectContaining({
@@ -1630,11 +1635,16 @@ describe('resolved architecture boundaries', () => {
           }),
         );
       }
-      expect(
-        results
-          .get('src/frontend/components/Composer/components/Probe/index.tsx')
-          ?.filter(({ ruleId }) => ruleId === 'cherry-boundaries/frontend-capability-owners'),
-      ).toEqual([]);
+      for (const allowed of [
+        'src/frontend/features/chat/unrelated.tsx',
+        'src/frontend/components/Composer/components/Probe/index.tsx',
+      ]) {
+        expect(
+          results
+            .get(allowed)
+            ?.filter(({ ruleId }) => ruleId === 'cherry-boundaries/frontend-capability-owners'),
+        ).toEqual([]);
+      }
     });
 
     it('restricts react-native-keyboard-controller in app code to KeyboardController and KeyboardEvents', () => {
@@ -1649,6 +1659,8 @@ describe('resolved architecture boundaries', () => {
           "import { KeyboardController } from 'react-native-keyboard-controller/lib/commonjs'; export const x = KeyboardController;",
         'src/frontend/features/chat/good.tsx':
           "import { KeyboardController, KeyboardEvents } from 'react-native-keyboard-controller'; export const x = [KeyboardController, KeyboardEvents];",
+        'src/frontend/features/chat/goodTypes.tsx':
+          "import type { KeyboardEventData } from 'react-native-keyboard-controller'; export type { KeyboardEventData } from 'react-native-keyboard-controller'; export type T = import('react-native-keyboard-controller').KeyboardEventData; export type U = KeyboardEventData;",
       };
       const results = runOxlintBatch(files);
       for (const blocked of [
@@ -1665,21 +1677,28 @@ describe('resolved architecture boundaries', () => {
           }),
         );
       }
-      expect(
-        results
-          .get('src/frontend/features/chat/good.tsx')
-          ?.filter(({ ruleId }) => ruleId === 'cherry-boundaries/frontend-capability-owners'),
-      ).toEqual([]);
+      for (const allowed of [
+        'src/frontend/features/chat/good.tsx',
+        'src/frontend/features/chat/goodTypes.tsx',
+      ]) {
+        expect(
+          results
+            .get(allowed)
+            ?.filter(({ ruleId }) => ruleId === 'cherry-boundaries/frontend-capability-owners'),
+        ).toEqual([]);
+      }
     });
 
-    it('enforces React render-stability rules as non-suppressible errors in production', () => {
+    it('enforces React render-stability rules as non-suppressible errors in production including unprefixed shorthands', () => {
       const files = {
         'src/frontend/components/ContextProbe/index.tsx':
           "import { createContext } from 'react'; const Ctx = createContext({ a: 1 }); export function ContextProbe() { return <Ctx.Provider value={{ a: 1 }} />; }",
         'src/frontend/components/NestedProbe/index.tsx':
           'export function NestedProbe({ List }: { List: any }) { return <List ListHeaderComponent={() => <div />} renderItem={() => <div />} />; }',
-        'src/frontend/components/DisableProbe/index.tsx':
-          "import { createContext } from 'react'; const Ctx = createContext({ a: 1 }); export function DisableProbe() {\n// oxlint-disable-next-line react/jsx-no-constructed-context-values\nreturn <Ctx.Provider value={{ a: 1 }} />;\n}",
+        'src/frontend/components/DisablePrefixed/index.tsx':
+          "import { createContext } from 'react'; const Ctx = createContext({ a: 1 }); export function DisablePrefixed() {\n// oxlint-disable-next-line react/jsx-no-constructed-context-values\nreturn <Ctx.Provider value={{ a: 1 }} />;\n}",
+        'src/frontend/components/DisableShorthand/index.tsx':
+          "import { createContext } from 'react'; const Ctx = createContext({ a: 1 }); export function DisableShorthand() {\n// oxlint-disable-next-line jsx-no-constructed-context-values\nreturn <Ctx.Provider value={{ a: 1 }} />;\n}",
       };
       const results = runOxlintBatch(files);
       expect(results.get('src/frontend/components/ContextProbe/index.tsx')).toContainEqual(
@@ -1694,12 +1713,17 @@ describe('resolved architecture boundaries', () => {
           ?.filter(({ ruleId }) => ruleId === 'react/no-unstable-nested-components') ?? [];
       expect(nestedErrors).toHaveLength(1);
       expect(nestedErrors[0]).toMatchObject({ severity: 'error' });
-      expect(results.get('src/frontend/components/DisableProbe/index.tsx')).toContainEqual(
-        expect.objectContaining({
-          ruleId: 'cherry/no-disable-mandatory-rules',
-          severity: 'error',
-        }),
-      );
+      for (const disabledFile of [
+        'src/frontend/components/DisablePrefixed/index.tsx',
+        'src/frontend/components/DisableShorthand/index.tsx',
+      ]) {
+        expect(results.get(disabledFile)).toContainEqual(
+          expect.objectContaining({
+            ruleId: 'cherry/no-disable-mandatory-rules',
+            severity: 'error',
+          }),
+        );
+      }
     });
   });
 });

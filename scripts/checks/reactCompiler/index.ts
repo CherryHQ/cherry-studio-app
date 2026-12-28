@@ -6,7 +6,21 @@ import { KNOWN_REACT_COMPILER_BAILOUTS, REACT_COMPILER_HOT_PATHS } from './hotPa
 
 type CompilerEvent = {
   kind: string;
+  fnName?: string | null;
+  fnLoc?: { start?: { line?: number } } | null;
   detail?: { reason?: string | null };
+};
+
+type AstNode = {
+  type?: string;
+  id?: { type?: string; name?: string } | null;
+  value?: string;
+  loc?: { start?: { line?: number } } | null;
+};
+
+type AstPath = {
+  node: AstNode;
+  parent?: AstNode;
 };
 
 type BabelTransformSync = (
@@ -24,13 +38,30 @@ export type ReactCompilerFileReport = {
   file: string;
   success: number;
   skips: string[];
+  optOutDirectives: string[];
+  failedFunctions: string[];
   errors: string[];
 };
 
+const OPT_OUT_DIRECTIVES = new Set(['use no memo', 'use no forget']);
 const repoRequire = createRequire(path.resolve(__dirname, '../../../package.json'));
 const { transformSync } = repoRequire('@babel/core') as { transformSync: BabelTransformSync };
 const expoRequire = createRequire(repoRequire.resolve('babel-preset-expo'));
 const reactCompilerPlugin = expoRequire('babel-plugin-react-compiler') as unknown;
+
+function resolveFunctionName(astPath: AstPath): string | undefined {
+  if (astPath.node.id?.type === 'Identifier' && astPath.node.id.name) {
+    return astPath.node.id.name;
+  }
+  if (
+    astPath.parent?.type === 'VariableDeclarator' &&
+    astPath.parent.id?.type === 'Identifier' &&
+    astPath.parent.id.name
+  ) {
+    return astPath.parent.id.name;
+  }
+  return undefined;
+}
 
 export function inspectReactCompilerSource(
   filePath: string,
@@ -38,7 +69,36 @@ export function inspectReactCompilerSource(
 ): ReactCompilerFileReport {
   let success = 0;
   const skips: string[] = [];
-  const errors: string[] = [];
+  const optOutDirectives: string[] = [];
+  const rawErrors: Array<{ fnName?: string | null; line?: number; reason: string }> = [];
+  const functionNamesByLine = new Map<number, string>();
+
+  const metadataPlugin = () => ({
+    visitor: {
+      DirectiveLiteral(astPath: AstPath) {
+        const directive = astPath.node.value;
+        if (directive && OPT_OUT_DIRECTIVES.has(directive)) {
+          const line = astPath.node.loc?.start?.line;
+          optOutDirectives.push(line ? `${directive}@L${line}` : directive);
+        }
+      },
+      FunctionDeclaration(astPath: AstPath) {
+        const line = astPath.node.loc?.start?.line;
+        const name = resolveFunctionName(astPath);
+        if (line && name) functionNamesByLine.set(line, name);
+      },
+      FunctionExpression(astPath: AstPath) {
+        const line = astPath.node.loc?.start?.line;
+        const name = resolveFunctionName(astPath);
+        if (line && name) functionNamesByLine.set(line, name);
+      },
+      ArrowFunctionExpression(astPath: AstPath) {
+        const line = astPath.node.loc?.start?.line;
+        const name = resolveFunctionName(astPath);
+        if (line && name) functionNamesByLine.set(line, name);
+      },
+    },
+  });
 
   transformSync(source, {
     filename: path.resolve(filePath),
@@ -46,6 +106,7 @@ export function inspectReactCompilerSource(
     configFile: false,
     parserOpts: { plugins: ['typescript', 'jsx'] },
     plugins: [
+      metadataPlugin,
       [
         reactCompilerPlugin,
         {
@@ -57,7 +118,11 @@ export function inspectReactCompilerSource(
               } else if (event.kind === 'CompileSkip') {
                 skips.push(event.detail?.reason || 'CompileSkip');
               } else if (event.kind === 'CompileError') {
-                errors.push(event.detail?.reason || 'CompileError');
+                rawErrors.push({
+                  fnName: event.fnName,
+                  line: event.fnLoc?.start?.line,
+                  reason: event.detail?.reason || 'CompileError',
+                });
               }
             },
           },
@@ -66,7 +131,33 @@ export function inspectReactCompilerSource(
     ],
   });
 
-  return { file: filePath, success, skips, errors };
+  const failedFunctions = new Set<string>();
+  const errors: string[] = [];
+  for (const error of rawErrors) {
+    const fnName =
+      error.fnName ||
+      (error.line ? functionNamesByLine.get(error.line) : undefined) ||
+      `<anonymous>@L${error.line ?? 0}`;
+    failedFunctions.add(fnName);
+    errors.push(`${fnName}: ${error.reason}`);
+  }
+
+  return {
+    file: filePath,
+    success,
+    skips,
+    optOutDirectives,
+    failedFunctions: [...failedFunctions].sort(),
+    errors,
+  };
+}
+
+export function checkReactCompilerConfig(appConfig: {
+  expo?: { experiments?: { reactCompiler?: boolean } };
+}): string[] {
+  return appConfig.expo?.experiments?.reactCompiler === true
+    ? []
+    : ['app.json: expo.experiments.reactCompiler must stay true for hot-path compilation checks'];
 }
 
 export function checkReactCompilerHotPaths(rootDir: string): {
@@ -74,7 +165,10 @@ export function checkReactCompilerHotPaths(rootDir: string): {
   violations: string[];
 } {
   const reports: ReactCompilerFileReport[] = [];
-  const violations: string[] = [];
+  const appConfig = JSON.parse(readFileSync(path.join(rootDir, 'app.json'), 'utf8')) as {
+    expo?: { experiments?: { reactCompiler?: boolean } };
+  };
+  const violations: string[] = [...checkReactCompilerConfig(appConfig)];
   const hotPathSet = new Set<string>(REACT_COMPILER_HOT_PATHS);
 
   for (const file of Object.keys(KNOWN_REACT_COMPILER_BAILOUTS)) {
@@ -88,20 +182,29 @@ export function checkReactCompilerHotPaths(rootDir: string): {
     const report = inspectReactCompilerSource(absPath, readFileSync(absPath, 'utf8'));
     reports.push({ ...report, file: relPath });
 
+    if (report.optOutDirectives.length > 0) {
+      violations.push(
+        `${relPath}: explicit React Compiler opt-out directive (${report.optOutDirectives.join(', ')})`,
+      );
+    }
     if (report.success === 0) {
       violations.push(`${relPath}: expected at least 1 compiled function, got 0`);
     }
     if (report.skips.length > 0) {
       violations.push(`${relPath}: unexpected CompileSkip (${report.skips.join('; ')})`);
     }
-    const allowedErrors = KNOWN_REACT_COMPILER_BAILOUTS[relPath] ?? 0;
-    if (report.errors.length > allowedErrors) {
+
+    const allowed = new Set(KNOWN_REACT_COMPILER_BAILOUTS[relPath] ?? []);
+    const unexpected = report.failedFunctions.filter((fn) => !allowed.has(fn));
+    const resolved = [...allowed].filter((fn) => !report.failedFunctions.includes(fn));
+    if (unexpected.length > 0) {
       violations.push(
-        `${relPath}: ${report.errors.length} CompileError(s) exceed ratchet ${allowedErrors} (${report.errors.join('; ')})`,
+        `${relPath}: unexpected CompileError in [${unexpected.join(', ')}] (${report.errors.join('; ')})`,
       );
-    } else if (report.errors.length < allowedErrors) {
+    }
+    if (resolved.length > 0) {
       violations.push(
-        `${relPath}: stale bailout ratchet (${report.errors.length} < ${allowedErrors}); lower KNOWN_REACT_COMPILER_BAILOUTS`,
+        `${relPath}: stale bailout entry for [${resolved.join(', ')}]; remove from KNOWN_REACT_COMPILER_BAILOUTS`,
       );
     }
   }

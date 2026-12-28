@@ -14,7 +14,7 @@ export const REACT_COMPILER_HOT_PATHS = [
   'src/frontend/appShell/navigationShell/FloatingNavDock/index.tsx',
 ] as const;
 
-export const KNOWN_REACT_COMPILER_BAILOUTS: Readonly<Record<string, number>> = {
-  'packages/ui/src/components/composer/components/composer-dock/index.tsx': 1,
-  'src/frontend/appShell/sidebar/components/Sidebar/index.tsx': 2,
+export const KNOWN_REACT_COMPILER_BAILOUTS: Readonly<Record<string, readonly string[]>> = {
+  'packages/ui/src/components/composer/components/composer-dock/index.tsx': ['ComposerDock'],
+  'src/frontend/appShell/sidebar/components/Sidebar/index.tsx': ['SidebarRouteObserver'],
 };

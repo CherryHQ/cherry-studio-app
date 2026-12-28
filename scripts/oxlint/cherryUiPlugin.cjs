@@ -1867,7 +1867,9 @@ module.exports = {
               child.parent.property === child;
             if (!isMemberProperty) {
               const def = binding(sourceCode, child)?.defs[0];
-              const defInit = def?.parent?.kind === 'const' ? unwrap(def.node.init) : undefined;
+              const rawInit = def?.parent?.kind === 'const' ? unwrap(def.node.init) : undefined;
+              const defInit =
+                rawInit?.type === 'Identifier' ? localValue(sourceCode, rawInit) : rawInit;
               if (defInit?.type === 'CallExpression') {
                 const imported = importedBinding(sourceCode, defInit.callee);
                 const calleeName =

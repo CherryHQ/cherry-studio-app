@@ -731,6 +731,7 @@ describe('planChangedChecks', () => {
       'scripts/__tests__/architectureBoundaries.test.ts',
       'scripts/__tests__/cherryUiPlugin.test.ts',
       'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
+      'scripts/oxlint/__tests__/motionExemptions.test.ts',
     ]);
     expect(buildExecutionCommands(plan).lint).toContainEqual({
       label: 'Full lint (oxlint)',
@@ -1170,6 +1171,7 @@ describe('ordinary PR contract checks', () => {
         'packages/ui/src/components/composer/__tests__/composer.test.tsx',
         'packages/ui/src/layout/__tests__/keyboard-spacer.test.tsx',
         'scripts/__tests__/reactCompilerHotPaths.test.ts',
+        'scripts/oxlint/__tests__/motionExemptions.test.ts',
         'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
         'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
       ],
@@ -1194,8 +1196,34 @@ describe('ordinary PR contract checks', () => {
     ],
     [
       'packages/ui/src/components/docked-panel/use-panel-clip.ts',
-      ['packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx'],
+      [
+        'packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx',
+        'scripts/oxlint/__tests__/motionExemptions.test.ts',
+      ],
     ],
+    [
+      'packages/ui/src/components/disclosure/disclosure-content/index.tsx',
+      ['scripts/oxlint/__tests__/motionExemptions.test.ts'],
+    ],
+    [
+      'packages/ui/src/materials/glass-capability.ts',
+      ['packages/ui/src/materials/__tests__/glass-capability.test.ts'],
+    ],
+    [
+      'src/frontend/appShell/navigationShell/NavigationShellProvider/index.tsx',
+      [
+        'src/frontend/appShell/navigationShell/__tests__/FloatingNavDock.test.tsx',
+        'src/frontend/appShell/navigationShell/__tests__/NavigationShellLayoutIsolation.test.tsx',
+      ],
+    ],
+    [
+      'src/frontend/appShell/navigationShell/state.ts',
+      [
+        'src/frontend/appShell/navigationShell/__tests__/FloatingNavDock.test.tsx',
+        'src/frontend/appShell/navigationShell/__tests__/NavigationShellLayoutIsolation.test.tsx',
+      ],
+    ],
+    ['app.json', ['scripts/__tests__/reactCompilerHotPaths.test.ts']],
     [
       'packages/ui/src/components/drawer/frame/index.tsx',
       [
@@ -1535,19 +1563,32 @@ describe('ordinary PR contract checks', () => {
     ).toBe(false);
   });
 
+  it('triggers organization drift checks when a registered test or contract source is deleted', () => {
+    const deletedTest = planChangedChecks(
+      [{ path: 'scripts/__tests__/uniwindAssetRegistry.test.ts', exists: false }],
+      { contractsOnly: true },
+    );
+    expect(deletedTest.specialized.organization).toBe(true);
+    expect(deletedTest.outputs.run_node_lint).toBe(true);
+  });
+
   it('leaves adjacent copy and documentation outside the rendering checks', () => {
     expect(
       plan(
         'packages/file-preview-webview/README.md',
         'packages/mermaid-webview/src/README.md',
-        'packages/mermaid-webview/src/__tests__/protocol.test.ts',
-        'packages/file-preview-webview/src/PageBridge.test.ts',
         'packages/mcp-app-webview/package.json',
         'src/frontend/components/MermaidDiagram/README.md',
         'src/frontend/features/chat/README.md',
         'src/frontend/i18n/locales/zh-cn.json',
       ).outputs.run_test,
     ).toBe(false);
+    expect(
+      plan(
+        'packages/mermaid-webview/src/__tests__/protocol.test.ts',
+        'packages/file-preview-webview/src/PageBridge.test.ts',
+      ).tests.app.explicitTests,
+    ).not.toContain('scripts/__tests__/webviewBuildCache.test.ts');
   });
 
   it('rejects an absent required suite and contradictory switches', () => {
