@@ -112,6 +112,9 @@ describe('MermaidBlock', () => {
     expect(mermaidRenderer.isActive()).toBe(false);
 
     const next = mount(source);
+    const concurrent = mount(source);
+    expect(first.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+    const loading = [next, concurrent].map((view) => view.root.findAllByType('Spinner').length);
     const page = { send: jest.fn(), reset: jest.fn() };
     act(() => {
       mermaidRenderer.attach(page);
@@ -128,11 +131,12 @@ describe('MermaidBlock', () => {
         height: 50,
       });
     });
-    for (const view of [first, next]) {
+    for (const view of [first, next, concurrent]) {
       expect(view.root.findByType('WebView').props.source.html).toContain('<svg/>');
       act(() => view.unmount());
     }
     mermaidRenderer.detach(page);
+    expect(loading).toEqual([1, 1]);
   });
 
   test('mounts a known diagram directly in its fixed frame', () => {

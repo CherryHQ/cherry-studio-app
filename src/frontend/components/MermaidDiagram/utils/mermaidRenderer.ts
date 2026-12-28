@@ -49,9 +49,11 @@ export class MermaidRenderer {
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private nextId = 1;
 
-  /** A cached result, read synchronously so remounted diagrams keep their size. */
+  /** Only reuse a finished render. A startup failure belongs to the readers that waited for it. */
   peek(source: string, dark: boolean): MermaidRenderResult | undefined {
-    return source.length > MERMAID_SOURCE_LIMIT ? FAILED : this.cache.get(cacheKey(source, dark));
+    if (source.length > MERMAID_SOURCE_LIMIT) return FAILED;
+    const cached = this.cache.get(cacheKey(source, dark));
+    return needsMermaidRender(cached) ? undefined : cached;
   }
 
   /** Evicting a cache entry must not clear a mounted diagram or start another render. */

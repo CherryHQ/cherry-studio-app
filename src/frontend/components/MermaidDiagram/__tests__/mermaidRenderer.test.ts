@@ -139,6 +139,29 @@ describe('MermaidRenderer', () => {
     },
   );
 
+  test('reopens a startup failure as loading until the new attempt settles', () => {
+    const renderer = new MermaidRenderer();
+    const source = 'graph TD; A-->';
+    void renderer.render(source, false);
+    renderer.unavailable();
+
+    const retry = renderer.createReader(source, false);
+    expect(retry.getSnapshot()).toBeUndefined();
+    const unsubscribe = retry.subscribe(jest.fn());
+    const { page, sent } = attachPage(renderer);
+    expect(retry.getSnapshot()).toBeUndefined();
+    expect(sent).toHaveLength(1);
+    renderer.receive(page, { type: 'failed', id: sent[0].id });
+    expect(retry.getSnapshot()).toEqual({ status: 'failed' });
+    unsubscribe();
+
+    const reopened = renderer.createReader(source, false);
+    expect(reopened.getSnapshot()).toEqual({ status: 'failed' });
+    const close = reopened.subscribe(jest.fn());
+    expect(sent).toHaveLength(1);
+    close();
+  });
+
   test('keeps the initialization deadline across more requests and page mounts', async () => {
     const renderer = new MermaidRenderer();
     const first = renderer.render('graph TD; A-->B', false);
