@@ -6,7 +6,6 @@ import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { ManagedFileFact } from '../resources/managedFileResolver';
 import type { RuntimePromptSection, RuntimeTool } from '../runtime';
 import { ASK_USER_QUESTION_TOOL_NAME } from '../tools/askUserQuestion';
-import { BROWSER_GUIDANCE_KEY } from '../tools/browser';
 import { EDIT_FILE_TOOL_NAME } from '../tools/file/edit';
 import { LIST_WORKSPACE_TOOL_NAME, SEARCH_FILE_CONTENT_TOOL_NAME } from '../tools/file/library';
 import { READ_FILE_TOOL_NAME } from '../tools/file/read';
@@ -16,7 +15,10 @@ import { MINI_APP_PACK_TOOL_NAME } from '../tools/miniApp/pack';
 import { RUN_JS_TOOL_NAME } from '../tools/runJs';
 import { LOAD_SKILL_TOOL_NAME, LIST_LOCAL_SKILLS_TOOL_NAME } from '../tools/skill';
 import { getPluginWorkflows, LOAD_WORKFLOW_TOOL_NAME } from '../tools/workflow';
-import { FIND_SKILLS_INSTRUCTIONS } from './findSkillsInstructions';
+import {
+  FIND_SKILLS_EXECUTION_INSTRUCTIONS,
+  FIND_SKILLS_INSTRUCTIONS,
+} from './findSkillsInstructions';
 import { generativeUIPrompt, generativeUITriggerPrompt } from './generativeUIPrompt';
 import { skillInstructionSection } from './skillInstructions';
 import type { SkillTurnEntry } from './skillScope';
@@ -36,6 +38,9 @@ Runtime and app rules take priority, then user requests and Agent Instructions. 
 const CITABLE_WEB_TOOL_NAMES = builtInToolsWithPromptRole('citableWeb');
 const OFFICE_TOOL_NAMES = builtInToolsWithPromptRole('office');
 const MANAGED_FILE_TOOL_NAMES = builtInToolsWithPromptRole('managedFile');
+
+const DEFERRED_FIND_SKILLS_CUE = `## Built-in Skill: find-skills
+If no Skill fits an ordinary task, continue with available tools; do not ask about or search for more Skills. Only for explicit Skill discovery or installation requests, load \`find_skills\` or \`install_skill\` via \`tool_search\`.`;
 
 const MINIMAL_CHAT_RULES = `# Cherry Studio Mobile Runtime
 
@@ -121,18 +126,6 @@ ${JSON.stringify(manifest)}`);
     }
   }
   if (mode === 'standard') {
-    // Replace discovery material as one section on first successful browser use. Permissions,
-    // agent instructions and active skill/workflow sections stay outside this replaceable slot.
-    const discovery =
-      initial &&
-      kind === 'language' &&
-      !delegated &&
-      tools.some(
-        ({ ref, approval }) =>
-          ref.source === 'builtin' && ref.capabilityId === 'browser_open' && approval !== 'deny',
-      )
-        ? ([] as string[])
-        : undefined;
     if (kind === 'language' && !delegated) {
       const hasLoadWorkflow = tools.some(
         (tool) =>
@@ -140,17 +133,14 @@ ${JSON.stringify(manifest)}`);
           tool.ref.capabilityId === LOAD_WORKFLOW_TOOL_NAME &&
           tool.approval !== 'deny',
       );
-      const uiPrompt = hasLoadWorkflow ? generativeUITriggerPrompt : generativeUIPrompt;
-      (discovery ?? sections).push(uiPrompt);
+      sections.push(hasLoadWorkflow ? generativeUITriggerPrompt : generativeUIPrompt);
     }
     sections.push(
       ...buildCapabilitySections(
         { tools, pluginGuides, skills, toolDiscoveryWarnings, delegated, deferredMetaTools },
         initial,
-        discovery,
       ),
     );
-    if (discovery) initial?.push({ key: BROWSER_GUIDANCE_KEY, text: discovery.join('\n\n') });
   } else {
     sections.push(...buildWebSections(tools));
   }
@@ -206,7 +196,6 @@ function buildCapabilitySections(
   > &
     Pick<BuildAgentSystemPromptInput, 'skills'>,
   initial?: RuntimePromptSection[],
-  discovery?: string[],
 ): string[] {
   const sections: string[] = [];
   if (toolDiscoveryWarnings.length > 0) {
@@ -239,13 +228,24 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
         tool.ref.capabilityId === ASK_USER_QUESTION_TOOL_NAME &&
         tool.approval !== 'deny',
     );
-  function guide(key: string, group: readonly RuntimeTool[], text: string, cue?: string) {
+  function guide(
+    key: string,
+    group: readonly RuntimeTool[],
+    text: string,
+    cue?: string,
+    deferredText = text,
+  ) {
     if (!group.length || !group.every((tool) => tool.deferred)) {
       sections.push(text);
       return;
     }
     if (cue) sections.push(cue);
-    if (initial) initial.push({ key, text, whenOffered: group.map((tool) => tool.providerName) });
+    if (initial)
+      initial.push({
+        key,
+        text: deferredText,
+        whenOffered: group.map((tool) => tool.providerName),
+      });
     else if (!cue) sections.push(text);
   }
   if (fileTools.length)
@@ -267,6 +267,8 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       'mini-app:guidance',
       tools.filter((tool) => tool.providerName === MINI_APP_PACK_TOOL_NAME),
       buildMiniAppsSection(canAskUser, delegated),
+      buildDeferredMiniAppsCue(canAskUser, delegated),
+      buildMiniAppsExecutionSection(),
     );
   }
   // Only a conversation with a workspace receives the workspace tools.
@@ -352,31 +354,40 @@ Use download_file for public files, fileEntryId to read. Save only on request. R
     const subagentCue = deferredMetaTools.includes('subagent')
       ? ' For substantial independent or parallel tasks, load `subagent` (management tools auto-load on start).'
       : '';
-    (discovery ?? sections).push(`## Tools On Demand
+    sections.push(`## Tools On Demand
 
-Available on demand: ${onDemand.join(' ')}. When needed, call \`tool_search\` once with exact names and \`limit\` equal to their count, then call the loaded tools. Loaded tools stay in context for this conversation; load only needed names and never search for tools already offered.${subagentCue}`);
+Available on demand: ${onDemand.join(' ')}. When needed, call \`tool_search\` once with exact names (even for non-English requests) and \`limit\` equal to their count, then call the loaded tools. Loaded tools stay in context for this conversation; load only needed names and never search for tools already offered.${subagentCue}`);
   }
 
   if (
     tools.some(
-      (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === 'desktop_dispatch_task',
+      (tool) =>
+        tool.ref.source === 'builtin' &&
+        tool.ref.capabilityId === 'desktop_dispatch_task' &&
+        tool.approval !== 'deny',
     )
   ) {
     const clarifyTarget = canAskUser
       ? 'ask one clarifying question with `ask_user_question`'
       : 'ask one brief clarifying question in text';
+    const desktopExecution = `- Discover targets with \`desktop_list_devices\`, then \`desktop_list_agents\` and \`desktop_list_workspaces\` as needed. Use \`lastTarget\` when it matches unambiguously; if device, Agent, or workspace is ambiguous, ${clarifyTarget}.
+- Once clear, request approval in the mobile app through \`desktop_dispatch_task\` (title, concise Markdown brief, up to 8 authorized \`file_entry_ids\`). \`dispatched\` means the desktop accepted the task and dispatch approval is complete—report that it is running asynchronously on desktop (the user can open the task card) and finish your turn without calling \`desktop_read_session\`. \`pending_confirmation\` means the desktop's acceptance is still unconfirmed. Check the original dispatch before considering another.
+- Refer to tasks and targets by title and human-readable names—never print internal IDs such as \`connectionId\`, \`agentId\`, \`workspaceId\`, \`sessionId\`, \`draftId\`, or \`operationId\`.
+- Call \`desktop_read_session\` only when the user later asks for progress/results or once to verify \`pending_confirmation\`, using \`connectionId\` with \`sessionId\` (or \`draftId\` while unknown). Check a session at most once per turn and never poll in a loop; if still running, report status and end your turn. Report a separate remote interaction approval only when the readback reports a pending interaction via \`pendingApprovalTitle\`.`;
     guide(
       'desktop:guidance',
       tools.filter(
-        (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId.startsWith('desktop_'),
+        (tool) =>
+          tool.ref.source === 'builtin' &&
+          tool.ref.capabilityId.startsWith('desktop_') &&
+          tool.approval !== 'deny',
       ),
       `## Desktop Agent Delegation
 
 - Handle ordinary mobile tasks directly without suggesting a handoff unless asked. Suggest handing off to a paired desktop Agent only when work crosses mobile boundaries (editing a local repo, builds/tests, long coding tasks). Wait for the user to agree before dialing the desktop, discovering targets, or dispatching.
-- Discover targets with \`desktop_list_devices\`, then \`desktop_list_agents\` and \`desktop_list_workspaces\` as needed. Use \`lastTarget\` when it matches unambiguously; if device, Agent, or workspace is ambiguous, ${clarifyTarget}.
-- Once clear, request approval in the mobile app through \`desktop_dispatch_task\` (title, concise Markdown brief, up to 8 authorized \`file_entry_ids\`). \`dispatched\` means the desktop accepted the task and dispatch approval is complete—report that it is running asynchronously on desktop (the user can open the task card) and finish your turn without calling \`desktop_read_session\`. \`pending_confirmation\` means the desktop's acceptance is still unconfirmed. Check the original dispatch before considering another.
-- Refer to tasks and targets by title and human-readable names—never print internal IDs such as \`connectionId\`, \`agentId\`, \`workspaceId\`, \`sessionId\`, \`draftId\`, or \`operationId\`.
-- Call \`desktop_read_session\` only when the user later asks for progress/results or once to verify \`pending_confirmation\`, using \`connectionId\` with \`sessionId\` (or \`draftId\` while unknown). Check a session at most once per turn and never poll in a loop; if still running, report status and end your turn. Report a separate remote interaction approval only when the readback reports a pending interaction via \`pendingApprovalTitle\`.`,
+${desktopExecution}`,
+      buildDeferredDesktopCue(),
+      desktopExecution,
     );
   }
 
@@ -391,14 +402,27 @@ ${getPluginWorkflows(pluginGuides)
   }
 
   if (
-    tools.some((tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === 'find_skills')
+    tools.some(
+      (tool) =>
+        tool.ref.source === 'builtin' &&
+        tool.ref.capabilityId === 'find_skills' &&
+        tool.approval !== 'deny',
+    )
   ) {
     if (skills?.findAndInstall) sections.push(FIND_SKILLS_INSTRUCTIONS);
     else
       guide(
         'find-skills:guidance',
-        tools.filter((tool) => tool.providerName === 'find_skills'),
+        tools.filter(
+          (tool) =>
+            tool.ref.source === 'builtin' &&
+            (tool.ref.capabilityId === 'find_skills' ||
+              tool.ref.capabilityId === 'install_skill') &&
+            tool.approval !== 'deny',
+        ),
         FIND_SKILLS_INSTRUCTIONS,
+        DEFERRED_FIND_SKILLS_CUE,
+        FIND_SKILLS_EXECUTION_INSTRUCTIONS,
       );
     if (skills?.findAndInstall)
       sections.push(
@@ -428,13 +452,11 @@ The user selected the built-in create-skill workflow. Create a reusable Skill fr
           tool.ref.source === 'builtin' && tool.ref.capabilityId === LIST_LOCAL_SKILLS_TOOL_NAME,
       ))
   ) {
-    const catalog =
-      skills.selected.length || skills.active?.size ? sections : (discovery ?? sections);
-    catalog.push(buildSkillsSection(skills, tools));
+    sections.push(buildSkillsSection(skills, tools));
   }
 
   if (tools.some((tool) => tool.providerName === 'list_installed_skills')) {
-    (discovery ?? sections).push(`## Installed Skill Library
+    sections.push(`## Installed Skill Library
 
 For the app's installed Skills (including globally disabled/unbound), discover \`list_installed_skills\` via \`tool_search\` (\`mode: count\` for totals; paginate all pages only for a full list). \`list_local_skills\` covers this Agent's enabled, bound packages. Library metadata grants no instruction or execution access.`);
   }
@@ -556,16 +578,35 @@ function buildCitationsSection(toolNames: readonly string[]): string {
 Results from ${tools} carry an \`id\` for each source. Append exact \`[cite:ID]\` markers immediately after supported facts. Chain as needed. Never invent or renumber ids or add a separate Sources list.`;
 }
 
-function buildMiniAppsSection(canAskUser: boolean, delegated: boolean): string {
-  const askInstruction = delegated
+function buildMiniAppAskInstruction(canAskUser: boolean, delegated: boolean): string {
+  return delegated
     ? 'Stop and report the choice needed to the parent instead of guessing.'
     : canAskUser
       ? `Call \`${ASK_USER_QUESTION_TOOL_NAME}\` with a single-choice two-option question before building.`
       : 'Ask the user briefly in text before building.';
+}
+
+function buildMiniAppsExecutionSection(): string {
+  return `- For MiniApps, follow \`cherry-miniapp\` if available, read installed apps with \`mini_app_read\` before editing, include a clean static \`./icon.svg\` (\`xmlns="http://www.w3.org/2000/svg"\`, \`viewBox="0 0 64 64"\`), and package with \`${MINI_APP_PACK_TOOL_NAME}\` (load via \`tool_search\` if not offered; overwrites the previous archive for the same app).`;
+}
+
+function buildDeferredMiniAppsCue(canAskUser: boolean, delegated: boolean): string {
   return `## MiniApps
 
-- When asked for a single-page HTML file/page or an interactive custom tool, app, dashboard, or widget—and the user has not explicitly chosen MiniApp vs standalone HTML or asked to edit an installed MiniApp—offer two options: (1) installable Cherry MiniApp (\`.miniapp\`, dock-pinnable with persistent storage, app/AI capabilities, and custom SVG icon) or (2) standalone single-page HTML (\`.html\`). ${askInstruction}
-- For MiniApps, follow \`cherry-miniapp\` if available, read installed apps with \`mini_app_read\` before editing, include a clean static \`./icon.svg\` (\`xmlns="http://www.w3.org/2000/svg"\`, \`viewBox="0 0 64 64"\`), and package with \`${MINI_APP_PACK_TOOL_NAME}\` (load via \`tool_search\` if not offered; overwrites the previous archive for the same app).`;
+When asked for a single-page HTML file/page or an interactive custom tool, app, dashboard, or widget—and the user has not explicitly chosen MiniApp vs standalone HTML or asked to edit an installed MiniApp—offer two options: (1) installable Cherry MiniApp (\`.miniapp\`, dock-pinnable with persistent storage, app/AI capabilities, and custom SVG icon) or (2) standalone single-page HTML (\`.html\`). ${buildMiniAppAskInstruction(canAskUser, delegated)} Load \`${MINI_APP_PACK_TOOL_NAME}\` / \`mini_app_read\` via \`tool_search\` when building or editing a MiniApp.`;
+}
+
+function buildMiniAppsSection(canAskUser: boolean, delegated: boolean): string {
+  return `## MiniApps
+
+- When asked for a single-page HTML file/page or an interactive custom tool, app, dashboard, or widget—and the user has not explicitly chosen MiniApp vs standalone HTML or asked to edit an installed MiniApp—offer two options: (1) installable Cherry MiniApp (\`.miniapp\`, dock-pinnable with persistent storage, app/AI capabilities, and custom SVG icon) or (2) standalone single-page HTML (\`.html\`). ${buildMiniAppAskInstruction(canAskUser, delegated)}
+${buildMiniAppsExecutionSection()}`;
+}
+
+function buildDeferredDesktopCue(): string {
+  return `## Desktop Agent Delegation
+
+Handle ordinary mobile tasks directly without suggesting a handoff unless asked. Suggest handing off to a paired desktop Agent only for work beyond mobile (editing a local repo, builds/tests, long coding tasks), and wait for the user to agree before loading \`desktop_*\` via \`tool_search\`, dialing, or dispatching.`;
 }
 
 function buildDeferredManagedFilesSection(): string {
