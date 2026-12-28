@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
@@ -74,9 +75,12 @@ class LiquidGlassSurfaceView(
   private var isWaitingForBackdrop = false
   private var lastDx = Float.NaN
   private var lastDy = Float.NaN
+  private var lastObservedDx = Float.NaN
+  private var lastObservedDy = Float.NaN
   private var lastW = -1
   private var lastH = -1
   private var lastScale = 1f
+  private var preDrawObserverAttached = false
 
   private var pressIntensity = 0f
   private var touchLightX = 0f
@@ -87,10 +91,72 @@ class LiquidGlassSurfaceView(
   private val myLoc = IntArray(2)
   private val hostLoc = IntArray(2)
   private val relOffset = FloatArray(2)
+  private val hostAncestorsScratch = ArrayList<View>(16)
   private val visibleRect = Rect()
   private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
+  }
+
+  private val preDrawListener = ViewTreeObserver.OnPreDrawListener {
+    if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) {
+      return@OnPreDrawListener true
+    }
+    val host = hostRef ?: return@OnPreDrawListener true
+    if (
+      !host.hostEnabled ||
+      host.isRecordingBackdrop ||
+      Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+      host.contentNode?.hasDisplayList() != true ||
+      !host.isActuallyVisibleOnScreen()
+    ) {
+      return@OnPreDrawListener true
+    }
+    if (lastDx.isNaN() || lastDy.isNaN()) {
+      return@OnPreDrawListener true
+    }
+    if (!LiquidBackdropRegistry.hasVisibleAlpha(this)) {
+      return@OnPreDrawListener true
+    }
+    if (!getGlobalVisibleRect(visibleRect) || visibleRect.isEmpty) {
+      return@OnPreDrawListener true
+    }
+
+    LiquidBackdropRegistry.computeRelativeOffset(
+      this,
+      host,
+      relOffset,
+      myLoc,
+      hostLoc,
+      hostAncestorsScratch,
+    )
+    val dx = relOffset[0]
+    val dy = relOffset[1]
+    val movedFromRecorded = abs(dx - lastDx) > 0.5f || abs(dy - lastDy) > 0.5f
+    if (!movedFromRecorded) {
+      lastObservedDx = dx
+      lastObservedDy = dy
+      return@OnPreDrawListener true
+    }
+    val movedSinceObserved =
+      lastObservedDx.isNaN() ||
+        lastObservedDy.isNaN() ||
+        abs(dx - lastObservedDx) > 0.5f ||
+        abs(dy - lastObservedDy) > 0.5f
+    if (!movedSinceObserved) {
+      return@OnPreDrawListener true
+    }
+    lastObservedDx = dx
+    lastObservedDy = dy
+
+    val now = SystemClock.uptimeMillis()
+    if (now - lastRecordTimeMs >= RESAMPLE_THROTTLE_MS) {
+      cancelSettleRefresh()
+      invalidate()
+    } else {
+      scheduleSettleRefresh()
+    }
+    true
   }
 
   var backdropId: String? = null
@@ -105,6 +171,7 @@ class LiquidGlassSurfaceView(
         registeredId = value
         LiquidBackdropRegistry.registerConsumer(value, this)
       }
+      updatePreDrawObserver()
       invalidate()
     }
 
@@ -221,6 +288,7 @@ class LiquidGlassSurfaceView(
         }
         lastDrawMode = 0
       }
+      updatePreDrawObserver()
       invalidateSampleCache()
       invalidate()
     }
@@ -239,6 +307,35 @@ class LiquidGlassSurfaceView(
   private fun invalidateSampleCache() {
     lastRecordedGen = -1L
     isWaitingForBackdrop = false
+    lastObservedDx = Float.NaN
+    lastObservedDy = Float.NaN
+  }
+
+  private fun updatePreDrawObserver() {
+    val shouldObserve =
+      isAttachedToWindow &&
+        effectEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        hostRef != null
+
+    if (shouldObserve && !preDrawObserverAttached) {
+      val vto = viewTreeObserver
+      if (vto.isAlive) {
+        vto.addOnPreDrawListener(preDrawListener)
+        preDrawObserverAttached = true
+      }
+    } else if (!shouldObserve && preDrawObserverAttached) {
+      detachPreDrawObserver()
+    }
+  }
+
+  private fun detachPreDrawObserver() {
+    if (!preDrawObserverAttached) return
+    val vto = viewTreeObserver
+    if (vto.isAlive) {
+      vto.removeOnPreDrawListener(preDrawListener)
+    }
+    preDrawObserverAttached = false
   }
 
   private fun scheduleSettleRefresh() {
@@ -368,11 +465,13 @@ class LiquidGlassSurfaceView(
       registeredId = id
       LiquidBackdropRegistry.registerConsumer(id, this)
     }
+    updatePreDrawObserver()
   }
 
   override fun onDetachedFromWindow() {
     cancelPressAnimation()
     cancelSettleRefresh()
+    detachPreDrawObserver()
     registeredId?.let { LiquidBackdropRegistry.unregisterConsumer(it, this) }
     registeredId = null
     hostRef = null
@@ -393,6 +492,7 @@ class LiquidGlassSurfaceView(
 
   override fun onBackdropHostChanged(host: LiquidBackdropHostView?) {
     hostRef = host
+    updatePreDrawObserver()
     invalidateSampleCache()
     invalidate()
   }
@@ -526,7 +626,14 @@ class LiquidGlassSurfaceView(
       effectsDirty = false
     }
 
-    LiquidBackdropRegistry.computeRelativeOffset(this, host, relOffset, myLoc, hostLoc)
+    LiquidBackdropRegistry.computeRelativeOffset(
+      this,
+      host,
+      relOffset,
+      myLoc,
+      hostLoc,
+      hostAncestorsScratch,
+    )
     val dx = relOffset[0]
     val dy = relOffset[1]
     val gen = host.backdropGeneration
@@ -564,6 +671,8 @@ class LiquidGlassSurfaceView(
       lastRecordedGen = gen
       lastDx = dx
       lastDy = dy
+      lastObservedDx = dx
+      lastObservedDy = dy
       lastW = w
       lastH = h
       lastScale = sampleScale
@@ -612,7 +721,14 @@ class LiquidGlassSurfaceView(
       effectsDirty = false
     }
 
-    LiquidBackdropRegistry.computeRelativeOffset(this, host, relOffset, myLoc, hostLoc)
+    LiquidBackdropRegistry.computeRelativeOffset(
+      this,
+      host,
+      relOffset,
+      myLoc,
+      hostLoc,
+      hostAncestorsScratch,
+    )
     val dx = relOffset[0]
     val dy = relOffset[1]
     val gen = host.backdropGeneration
@@ -649,6 +765,8 @@ class LiquidGlassSurfaceView(
       lastRecordedGen = gen
       lastDx = dx
       lastDy = dy
+      lastObservedDx = dx
+      lastObservedDy = dy
       lastW = w
       lastH = h
       lastScale = sampleScale

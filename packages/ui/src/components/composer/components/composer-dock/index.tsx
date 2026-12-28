@@ -34,7 +34,9 @@ import { useResolveClassNames } from 'uniwind';
 import { ConversationEdgeContext } from '../../../../materials/conversation-edge';
 import { EdgeScrim } from '../../../../materials/edge-scrim';
 import { useNativeLiquidGlass } from '../../../../materials/use-glass-capabilities';
+import { useLiquidBackdropId } from '../../../../utils/liquid-backdrop-context';
 import { ProgressiveBlur } from '../../../progressive-blur';
+import { resolveAndroidGlassSurface } from '../../../surface/surface-frame/android-glass-surface';
 import {
   composerHorizontalScreenInset,
   getComposerBottomPadding,
@@ -110,9 +112,11 @@ export function ComposerDock({
 }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
   const edge = use(ConversationEdgeContext);
-  const usesNativeLiquidGlass = useNativeLiquidGlass();
+  const scopedBackdropId = useLiquidBackdropId();
+  const usesGlassSurface =
+    useNativeLiquidGlass() || resolveAndroidGlassSurface(scopedBackdropId) !== null;
   const backgroundClassName =
-    !surface || edge || usesNativeLiquidGlass
+    !surface || edge || usesGlassSurface
       ? undefined
       : surface === 'conversation'
         ? 'bg-chat-background'

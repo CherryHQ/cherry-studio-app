@@ -9,12 +9,14 @@ import { OverlayLayer } from '../../layout/overlay-layer';
 import { EdgeGuard } from '../../materials/edge-guard';
 import { ImageViewportInsetContext } from '../image-viewport/viewport-inset';
 import { ImageGenerationLoader } from '../loading/image-generation-loader';
+import { ProgressiveBlur } from '../progressive-blur';
 import { SurfaceStatusBar } from '../surface-status-bar';
 import { Typography } from '../typography';
 import { useWorkspaceViewport } from './use-workspace-viewport';
 import { Versions } from './versions';
 
 const ViewportContext = createContext<ReturnType<typeof useWorkspaceViewport> | null>(null);
+const ImmersiveContext = createContext(false);
 
 function useViewport() {
   const viewport = use(ViewportContext);
@@ -27,18 +29,23 @@ function Workspace({ children, immersive }: PropsWithChildren<{ immersive: boole
   const viewport = useWorkspaceViewport();
   return (
     <ViewportContext value={viewport}>
-      <ScopedTheme theme={immersive ? 'dark' : theme}>
-        <View className={immersive ? 'flex-1 bg-constant-black' : 'flex-1'}>
-          {immersive ? <SurfaceStatusBar /> : null}
-          {children}
-        </View>
-      </ScopedTheme>
+      <ImmersiveContext value={immersive}>
+        <ScopedTheme theme={immersive ? 'dark' : theme}>
+          <View className={immersive ? 'flex-1 bg-constant-black' : 'flex-1'}>
+            <ProgressiveBlur.Scope>
+              {immersive ? <SurfaceStatusBar /> : null}
+              {children}
+            </ProgressiveBlur.Scope>
+          </View>
+        </ScopedTheme>
+      </ImmersiveContext>
     </ViewportContext>
   );
 }
 
 /** Keep the image mounted beneath selection and full-screen editing. */
 function Canvas({ children, blocked }: PropsWithChildren<{ blocked: boolean }>) {
+  const immersive = use(ImmersiveContext);
   return (
     <View
       accessibilityElementsHidden={blocked}
@@ -46,7 +53,9 @@ function Canvas({ children, blocked }: PropsWithChildren<{ blocked: boolean }>) 
       importantForAccessibility={blocked ? 'no-hide-descendants' : 'auto'}
       pointerEvents={blocked ? 'none' : 'auto'}
     >
-      {children}
+      <ProgressiveBlur.Target className={immersive ? 'bg-constant-black' : 'bg-background'}>
+        {children}
+      </ProgressiveBlur.Target>
     </View>
   );
 }

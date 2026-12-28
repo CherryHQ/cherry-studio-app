@@ -59,6 +59,15 @@ jest.mock('../../button', () => ({ Button: 'Button' }));
 jest.mock('../../menu', () => ({ ActionMenu: 'ActionMenu' }));
 jest.mock('../../content-state', () => ({ ContentState: { Loading: 'Loading' } }));
 jest.mock('../../loading/spinner', () => ({ Spinner: 'Spinner' }));
+jest.mock('../../progressive-blur', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    ProgressiveBlur: {
+      Target: ({ children, ...props }: Record<string, unknown>) =>
+        createElement('ProgressiveBlurTarget', props, children),
+    },
+  };
+});
 jest.mock('../../selection-indicator', () => ({ SelectionIndicator: 'SelectionIndicator' }));
 jest.mock('../header', () => ({ GalleryHeader: 'GallerySectionHeader' }));
 jest.mock('../mosaic', () => ({ Mosaic: 'Mosaic' }));
@@ -132,7 +141,9 @@ describe('GalleryGrid', () => {
       renderer = create(<Example />);
     });
 
-    expect(renderer.root.findByType('LinearGradient' as never).props).toMatchObject({
+    const target = renderer.root.findByType('ProgressiveBlurTarget' as never);
+    expect(target.props.className).toBe('bg-background');
+    expect(target.findByType('LinearGradient' as never).props).toMatchObject({
       colors: ['bg-background', 'bg-background/0'],
       start: { x: 0.5, y: 1 },
       end: { x: 0.5, y: 0 },
@@ -150,6 +161,8 @@ describe('GalleryGrid', () => {
     expect(buttons).toHaveLength(2);
     expect(buttons[0].props).toMatchObject({ shape: 'pill', size: 'lg', variant: 'secondary' });
     expect(buttons[1].props).toMatchObject({ shape: 'pill', size: 'lg' });
+    const target = renderer.root.findByType('ProgressiveBlurTarget' as never);
+    expect(target.findAllByType('SelectionFooter' as never)).toHaveLength(0);
     expect(renderer.root.findAllByType('SelectionFooter' as never)).toHaveLength(1);
   });
 });
