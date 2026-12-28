@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import {
   KeyboardController,
   type NativeEvent,
@@ -6,6 +7,7 @@ import {
 } from 'react-native-keyboard-controller';
 import { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnUI } from 'react-native-worklets';
 
 import { getComposerKeyboardStickyOffset } from '../composer/utils/composer-dock-layout';
 
@@ -22,13 +24,40 @@ export function useWorkspaceViewport() {
   );
   // iOS publishes the destination at keyboard start. Follow the actual movement frames
   // so the center and the fitted image size always describe the same visible area.
-  const initialHeight = KeyboardController.isVisible() ? KeyboardController.state().height : 0;
-  const movement = useSharedValue({ height: initialHeight, progress: initialHeight > 0 ? 1 : 0 });
+  const movement = useSharedValue(() => {
+    const height = KeyboardController.isVisible() ? KeyboardController.state().height : 0;
+    return { height, progress: height > 0 ? 1 : 0, needsInitialSync: true };
+  });
   const track = ({ height, progress }: NativeEvent) => {
     'worklet';
-    movement.set({ height, progress });
+    movement.set({ height, progress, needsInitialSync: false });
   };
-  useGenericKeyboardHandler({ onMove: track, onInteractive: track, onEnd: track }, [movement]);
+  useGenericKeyboardHandler(
+    {
+      onStart: () => {
+        'worklet';
+        const current = movement.get();
+        if (current.needsInitialSync) movement.set({ ...current, needsInitialSync: false });
+      },
+      onMove: track,
+      onInteractive: track,
+      onEnd: track,
+    },
+    [movement],
+  );
+  useLayoutEffect(() => {
+    // The keyboard can settle between render and registration. Any newer event takes priority.
+    scheduleOnUI(() => {
+      'worklet';
+      if (movement.get().needsInitialSync) {
+        movement.set({
+          height: -keyboardHeight.get(),
+          progress: keyboardProgress.get(),
+          needsInitialSync: false,
+        });
+      }
+    });
+  }, [keyboardHeight, keyboardProgress, movement]);
   const canvasInsets = useDerivedValue(() => {
     const { height, progress } = movement.get();
     return {
