@@ -253,6 +253,21 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   ),
   {
+    description: 'Usage provider search and selection while results are pending',
+    matches: (file) =>
+      [
+        'src/frontend/features/aiUsage/components/AiUsageFilters/index.tsx',
+        'src/frontend/components/ProviderPicker/ProviderPickerDrawer/index.tsx',
+        'src/frontend/data/hooks/useDataApi.ts',
+        'packages/ui/src/components/picker/index.tsx',
+      ].includes(file),
+    tests: [
+      'src/frontend/features/aiUsage/components/__tests__/AiUsageFilters.test.tsx',
+      'src/frontend/data/hooks/__tests__/useDataApi.test.tsx',
+      'packages/ui/src/components/picker/__tests__/picker-result.test.tsx',
+    ],
+  },
+  {
     description: 'Module ownership and initialization order',
     matches: (file) => file.startsWith('scripts/checks/organization/'),
     tests: ['scripts/__tests__/moduleOrganization.test.ts'],

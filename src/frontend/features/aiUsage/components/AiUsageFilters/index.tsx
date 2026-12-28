@@ -132,6 +132,7 @@ function AiUsageProviderOptions({
   const { t } = useI18n();
   const [search, setSearch] = useState('');
   const query = useQuery('/ai-usage-records/analytics', {
+    keepPreviousData: true,
     query: {
       from: range.from,
       to: range.to,
@@ -141,7 +142,9 @@ function AiUsageProviderOptions({
       limit: 50,
     },
   });
+  const pending = query.isLoading || query.isPlaceholderData;
   const options = query.data?.stats.buckets ?? [];
+  const onlyPinned = selected && options.length === 0;
   const buckets = selected
     ? [selected, ...options.filter((bucket) => usageGroupKey(bucket) !== usageGroupKey(selected))]
     : options;
@@ -149,7 +152,7 @@ function AiUsageProviderOptions({
   return (
     <ProviderPickerDrawer
       emptyText={query.isError ? '' : t('aiUsage.noMatches')}
-      isLoading={query.isLoading}
+      isLoading={pending}
       loadingText={t('aiUsage.loading')}
       onClose={onClose}
       onSearchTextChange={(value) => setSearch(value.slice(0, 200))}
@@ -173,16 +176,17 @@ function AiUsageProviderOptions({
       selectedProviderKey={selected ? usageGroupKey(selected) : null}
       title={t(GROUP_LABELS.provider)}
     >
-      {query.isLoading && selected ? <ContentState.Loading title={t('aiUsage.loading')} /> : null}
       {query.isError ? (
         <ContentState.Error
           title={t('aiUsage.loadError')}
           primaryAction={{ children: t('aiUsage.retry'), onPress: () => void query.refetch() }}
         />
-      ) : selected && options.length === 0 ? (
+      ) : onlyPinned && pending ? (
+        <ContentState.Loading title={t('aiUsage.loading')} />
+      ) : onlyPinned ? (
         <Analytics.FilterNotice>{t('aiUsage.noMatches')}</Analytics.FilterNotice>
       ) : null}
-      {query.data?.stats.other.recordCount ? (
+      {!pending && query.data?.stats.other.recordCount ? (
         <Analytics.FilterNotice hint>{t('aiUsage.refineSearch')}</Analytics.FilterNotice>
       ) : null}
     </ProviderPickerDrawer>
