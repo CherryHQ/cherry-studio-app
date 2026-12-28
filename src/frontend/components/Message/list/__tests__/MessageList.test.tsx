@@ -74,6 +74,7 @@ const mockListScrollToIndex = jest.fn(async () => undefined);
 const mockListScrollToOffset = jest.fn(async () => undefined);
 const mockScrollTo = jest.fn();
 let mockPendingUI: (() => void)[] | undefined;
+let mockPendingRN: (() => void)[] | undefined;
 const mockFollowSpring = jest.fn((target: number) => target);
 const mockScroller = {};
 let mockReducedMotion = false;
@@ -222,7 +223,10 @@ jest.mock('@/shared/core/logger/LoggerService', () => ({
 
 jest.mock('react-native-worklets', () => ({
   createSynchronizable: jest.requireActual('react-native-worklets/src/mock').createSynchronizable,
-  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
+  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => {
+    if (mockPendingRN) mockPendingRN.push(() => callback(...args));
+    else callback(...args);
+  },
   scheduleOnUI: (callback: (...args: unknown[]) => void, ...args: unknown[]) => {
     if (mockPendingUI) mockPendingUI.push(() => callback(...args));
     else callback(...args);
@@ -2276,6 +2280,33 @@ describe('MessageList scroll-controller ownership', () => {
       expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 600, false);
     });
 
+    test.each([179, 180])(
+      'resumes interrupted growth when a follow-up replaces a dismissal wait at %i ms',
+      async (elapsed) => {
+        isKeyboardDismissPending.set(false);
+        mockListState.contentLength = 1_000;
+        mockFollowSpring.mockReturnValueOnce(375);
+        act(() => mockLatestListProps?.onContentSizeChange?.(390, 748));
+        act(flushAnimationFrames);
+        expect(mockFollowSpring.mock.calls).toEqual([[600]]);
+        expect(frameCallbacks.size).toBe(0);
+        mockFollowSpring.mockClear();
+
+        isKeyboardDismissPending.set(true);
+        send();
+        act(() => jest.advanceTimersByTime(elapsed));
+        expect(frameCallbacks.size).toBe(elapsed === 180 ? 1 : 0);
+        // Refocusing clears the pending flag even if the keyboard did not move.
+        isKeyboardDismissPending.set(false);
+        send(true, undefined, 'user-3');
+        await advance(0);
+        expect(mockFollowSpring.mock.calls).toEqual([[600]]);
+        expect(mockScrollTo.mock.calls).toEqual([[expect.anything(), 0, 600, false]]);
+        expect(mockListScrollToEnd).not.toHaveBeenCalled();
+        expect(frameCallbacks.size).toBe(0);
+      },
+    );
+
     test('recovers a resize consumed by a send that was waiting for dismissal', async () => {
       send();
       await growTo(1_100);
@@ -2963,11 +2994,15 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockScrollTo).not.toHaveBeenCalled();
   });
 
-  async function loadInsetGrowthList() {
+  async function loadInsetGrowthList(isKeyboardDismissPending?: SharedValue<boolean>) {
     const messages = [createMessage('assistant-1', 'assistant')];
     const bottomAccessoryHeight = mockCreateSharedValue(188);
     act(() => {
-      renderer = create(<MessageList {...listProps(messages, { bottomAccessoryHeight })} />);
+      renderer = create(
+        <MessageList
+          {...listProps(messages, { bottomAccessoryHeight, isKeyboardDismissPending })}
+        />,
+      );
     });
     await loadList();
     mockKeyboardHeight.set(-278);
@@ -2995,7 +3030,13 @@ describe('MessageList scroll-controller ownership', () => {
     function send(enteringMessageId: string) {
       act(() => {
         renderer?.update(
-          <MessageList {...listProps(rows, { bottomAccessoryHeight, enteringMessageId })} />,
+          <MessageList
+            {...listProps(rows, {
+              bottomAccessoryHeight,
+              enteringMessageId,
+              isKeyboardDismissPending,
+            })}
+          />,
         );
       });
     }
@@ -3030,6 +3071,39 @@ describe('MessageList scroll-controller ownership', () => {
       }
     },
   );
+
+  test('animates Android message growth after a resize and keyboard dismissal', async () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'android');
+    try {
+      const dismissing = mockCreateSharedValue(false);
+      const { resize, send } = await loadInsetGrowthList(dismissing);
+      mockListScrollToEnd.mockClear();
+      resize(223);
+      expect(frameCallbacks.size).toBe(1);
+      dismissing.set(true);
+      send('user-2');
+      expect(frameCallbacks.size).toBe(0);
+      act(() => mockKeyboardHandlers.onStart?.({} as never));
+      mockKeyboardHeight.set(0);
+      mockKeyboardProgress.set(0);
+      dismissing.set(false);
+      mockListState.scroll = 0;
+      mockLatestListProps?.sharedValues?.scrollOffset.set(0);
+      mockListState.contentLength = 515 + 223;
+      act(() => mockKeyboardHandlers.onEnd?.({} as never));
+      send('user-3');
+      // 715 + 223 - 923 = 15. The old 252-point lift cannot pay for this growth.
+      mockListState.contentLength = 715 + 223;
+      act(() => mockLatestListProps?.onContentSizeChange?.(390, 715));
+      act(flushAnimationFrames);
+      act(flushAnimatedReactions);
+      expect(mockFollowSpring.mock.calls).toEqual([[15]]);
+      expect(mockScrollTo.mock.calls).toEqual([[expect.anything(), 0, 15, false]]);
+      expect(mockListScrollToEnd).not.toHaveBeenCalled();
+    } finally {
+      platform.restore();
+    }
+  });
 
   test.each([false, true])(
     'keeps keyboard-end ownership when a follow-up arrives before the send frame (dragged %s)',
@@ -3076,8 +3150,14 @@ describe('MessageList scroll-controller ownership', () => {
     mockReducedMotion = true;
     const { send } = await loadInsetGrowthList();
     mockListScrollToEnd.mockClear();
+    mockListState.contentLength += 42;
+    mockListState.scroll += 42;
+    mockLatestListProps?.sharedValues?.scrollOffset.set(mockListState.scroll);
+    act(() => mockLatestListProps?.onContentSizeChange?.(390, 557));
+    expect(frameCallbacks.size).toBe(1);
     send('user-2');
     send('user-3');
+    expect(frameCallbacks.size).toBe(1);
     act(flushAnimationFrames);
     act(flushAnimatedReactions);
     expect(mockListScrollToEnd).not.toHaveBeenCalled();
@@ -3230,6 +3310,7 @@ describe('MessageList scroll-controller ownership', () => {
     { action: 'body shrank', growth: 42, nextEdge: 74 },
     { action: 'body shrank', growth: 62, nextEdge: 94 },
     { action: 'drag', growth: 42, nextEdge: 116 },
+    { action: 'drag before callback', growth: 42, nextEdge: 116 },
   ])(
     'rechecks a delayed iOS list range once ($action, body +$growth)',
     async ({ action, growth, nextEdge }) => {
@@ -3250,19 +3331,27 @@ describe('MessageList scroll-controller ownership', () => {
           send('user-2');
           send('user-3');
         }
+        if (action === 'drag before callback') mockPendingRN = [];
         act(() => mockPendingUI?.forEach((run) => run()));
         mockPendingUI = undefined;
-        if (action === 'drag') act(() => mockLatestListProps?.onScrollBeginDrag?.());
+        const dragged = action === 'drag' || action === 'drag before callback';
+        if (dragged) act(() => mockLatestListProps?.onScrollBeginDrag?.());
+        if (mockPendingRN) {
+          expect(mockPendingRN).toHaveLength(1);
+          act(() => mockPendingRN?.forEach((run) => run()));
+          expect(frameCallbacks.size).toBe(0);
+        }
         mockListState.contentLength = mockListState.scrollLength + nextEdge;
         act(flushAnimationFrames);
         act(flushAnimatedReactions);
-        const shouldMove = nextEdge > 74 && action !== 'drag';
+        const shouldMove = nextEdge > 74 && !dragged;
         expect(mockFollowSpring.mock.calls).toEqual(shouldMove ? [[nextEdge]] : []);
         expect(mockScrollTo.mock.calls).toEqual(
           shouldMove ? [[expect.anything(), 0, nextEdge, false]] : [],
         );
         expect(frameCallbacks.size).toBe(0);
       } finally {
+        mockPendingRN = undefined;
         mockPendingUI = undefined;
         platform.restore();
       }

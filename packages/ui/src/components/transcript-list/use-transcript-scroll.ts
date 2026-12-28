@@ -619,7 +619,6 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
         // Earlier rows can still grow before this send arrives. Give each
         // intent one bounded window, even if the row never materializes.
         if (newIntent) {
-          const wasWaiting = keyboardDismissFallbackRef.current?.waitingMessageId !== undefined;
           cancelKeyboardDismissFallback();
           if (!follow.isFollowing() || isKeyboardTransitioning.get()) return false;
           if (getDismissingLift(current) > 0) {
@@ -628,7 +627,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
             cancelScheduledStick();
             scheduleKeyboardDismissRecovery();
             scheduleStickToBottom();
-          } else if (pendingStickRef.current || wasWaiting) {
+          } else if (pendingStickRef.current) {
             // A send can own the only correction after layout or keyboard dismissal.
             scheduleStickToBottom({ reason: 'local-send' });
           }
@@ -658,6 +657,9 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
             scheduleLocalSendScrollRef.current(messageId, { ignorePendingDismiss: true });
           }, KEYBOARD_DISMISS_WAIT_FALLBACK_MS);
           keyboardDismissFallbackRef.current = { timer, waitingMessageId: messageId };
+          // A dismissal can interrupt a spring after its frame has run. Keep
+          // the correction pending even if the timer expires before the next send.
+          if (follow.isFollowing()) scheduleStickToBottom();
         }
         return true;
       }
@@ -712,6 +714,9 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
 
   const handleKeyboardEnd = useCallback(() => {
     cancelKeyboardDismissFallback();
+    // The pre-resize offset included the old keyboard lift. Keep the pending
+    // correction, but don't count that lift toward a later message's growth.
+    if (pendingStickRef.current) pendingStickRef.current.offsetWithoutAccessory = undefined;
     const pendingMessageId = pendingEnteringMessageIdRef.current;
     const sendQueued =
       pendingMessageId &&
