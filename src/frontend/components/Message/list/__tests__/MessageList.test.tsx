@@ -2105,6 +2105,219 @@ describe('MessageList scroll-controller ownership', () => {
     },
   );
 
+  describe('content growth while the keyboard dismissal is late', () => {
+    let isKeyboardDismissPending: SharedValue<boolean>;
+
+    beforeEach(async () => {
+      jest.useFakeTimers({ doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+      isKeyboardDismissPending = mockCreateSharedValue(false);
+      const messages = [createMessage('user-1', 'user')];
+      act(() => {
+        renderer = create(<MessageList {...listProps(messages, { isKeyboardDismissPending })} />);
+      });
+      await loadList();
+      mockListScrollToEnd.mockClear();
+      mockListState.scroll = 300;
+      mockLatestListProps?.sharedValues?.scrollOffset.set(300);
+      mockKeyboardHeight.set(-278);
+      mockKeyboardProgress.set(1);
+      isKeyboardDismissPending.set(true);
+    });
+
+    function send(rowReady = true) {
+      const messages = [createMessage('user-1', 'user')];
+      if (rowReady) messages.push(createMessage('user-2', 'user'));
+      messages.push(createMessage('reply', 'assistant'));
+      act(() => {
+        renderer?.update(
+          <MessageList
+            {...listProps(messages, { enteringMessageId: 'user-2', isKeyboardDismissPending })}
+          />,
+        );
+      });
+    }
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    async function advance(ms: number) {
+      act(() => {
+        jest.advanceTimersByTime(ms);
+      });
+      await act(async () => flushAnimationFrames());
+      act(flushAnimatedReactions);
+    }
+
+    async function growTo(contentLength: number) {
+      mockListState.contentLength = contentLength;
+      act(() => mockLatestListProps?.onContentSizeChange?.(390, contentLength - 252));
+      await advance(0);
+    }
+
+    test('follows only growth beyond the dismissed edge until the keyboard takes over', async () => {
+      send();
+      await advance(180);
+      await advance(50);
+      await growTo(920);
+      expect(mockListScrollToOffset).not.toHaveBeenCalled();
+      expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      expect(mockScrollTo).not.toHaveBeenCalled();
+
+      await growTo(1_000);
+      expect(mockListScrollToOffset.mock.calls).toEqual([[{ animated: false, offset: 348 }]]);
+      await advance(250);
+      act(() => mockKeyboardHandlers.onStart?.({} as never));
+      await growTo(1_020);
+      await advance(1_000);
+      expect(mockListScrollToOffset).toHaveBeenCalledTimes(1);
+      expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      expect(mockScrollTo).not.toHaveBeenCalled();
+
+      mockListState.contentLength = 768;
+      mockKeyboardHeight.set(0);
+      mockKeyboardProgress.set(0);
+      isKeyboardDismissPending.set(false);
+      act(() => mockKeyboardHandlers.onEnd?.({} as never));
+      await advance(0);
+      expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 368, false);
+    });
+
+    test('reaches the visible edge if the keyboard never starts closing', async () => {
+      send();
+      await advance(180);
+      await growTo(920);
+      expect(mockScrollTo).not.toHaveBeenCalled();
+      await advance(499);
+      expect(mockScrollTo).not.toHaveBeenCalled();
+      await advance(1);
+      expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 520, false);
+      await growTo(940);
+      expect(mockScrollTo).toHaveBeenLastCalledWith(expect.anything(), 0, 540, false);
+    });
+
+    test.each([80, 230])(
+      'a second send at %i ms waits for its own row and dismissal',
+      async (ms) => {
+        send();
+        await advance(ms);
+        const rows = [
+          createMessage('user-1', 'user'),
+          createMessage('user-2', 'user'),
+          createMessage('reply', 'assistant'),
+        ];
+        const props = { enteringMessageId: 'user-3', isKeyboardDismissPending };
+        act(() => {
+          renderer?.update(<MessageList {...listProps(rows, props)} />);
+        });
+        await advance(230 - ms);
+        await growTo(920);
+        expect(mockScrollTo).not.toHaveBeenCalled();
+        await advance(30);
+        mockListState.contentLength = 1_000;
+        act(() => {
+          renderer?.update(
+            <MessageList {...listProps([...rows, createMessage('user-3', 'user')], props)} />,
+          );
+        });
+        await advance(179);
+        expect(mockListScrollToOffset).not.toHaveBeenCalled();
+        await advance(1);
+        expect(mockListScrollToOffset.mock.calls).toEqual([[{ animated: false, offset: 348 }]]);
+        await advance(40);
+        act(() => mockKeyboardHandlers.onStart?.({} as never));
+        await advance(1_000);
+        expect(mockListScrollToEnd).not.toHaveBeenCalled();
+        expect(mockScrollTo).not.toHaveBeenCalled();
+      },
+    );
+
+    test('releases the visible edge if neither the first sent row nor a dismissal arrives', async () => {
+      send(false);
+      await advance(230);
+      await growTo(920);
+      expect(mockScrollTo).not.toHaveBeenCalled();
+      send(false);
+      await advance(270);
+      expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 520, false);
+      expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      expect(mockListScrollToOffset).not.toHaveBeenCalled();
+    });
+
+    test('keeps following normally before a sent row when no keyboard dismissal is pending', async () => {
+      isKeyboardDismissPending.set(false);
+      send(false);
+      await growTo(920);
+      expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 520, false);
+      expect(mockListScrollToEnd).not.toHaveBeenCalled();
+    });
+
+    test('keeps a reader in place while the sent row is missing', async () => {
+      act(() => {
+        mockLatestListProps?.onScrollBeginDrag?.();
+        mockLatestListProps?.onScrollEndDrag?.();
+      });
+      await advance(0);
+      send(false);
+      await growTo(1_000);
+      await advance(1_000);
+      expect(mockListScrollToOffset).not.toHaveBeenCalled();
+      expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      expect(mockScrollTo).not.toHaveBeenCalled();
+      send();
+      await advance(180);
+      expect(mockListScrollToOffset.mock.calls).toEqual([[{ animated: false, offset: 348 }]]);
+    });
+
+    test('uses the full keyboard inset again on refocus', async () => {
+      send();
+      await advance(180);
+      isKeyboardDismissPending.set(false);
+      await growTo(920);
+      expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 520, false);
+      expect(mockListScrollToOffset).not.toHaveBeenCalled();
+    });
+
+    test.each([80, 230])(
+      'a drag at %i ms releases the send and lets the user follow again',
+      async (ms) => {
+        send();
+        await advance(ms);
+        act(() => mockLatestListProps?.onScrollBeginDrag?.());
+        await growTo(920);
+        expect(mockScrollTo).not.toHaveBeenCalled();
+        mockListState.scroll = 520;
+        mockLatestListProps?.sharedValues?.scrollOffset.set(520);
+        act(() => mockLatestListProps?.onScrollEndDrag?.());
+        await advance(0);
+        await growTo(940);
+        expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 540, false);
+        await advance(1_000);
+        expect(mockListScrollToEnd).not.toHaveBeenCalled();
+        expect(mockListScrollToOffset).not.toHaveBeenCalled();
+        expect(mockScrollTo).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    test('does not correct another conversation when the dismissal never arrives', async () => {
+      send();
+      await advance(180);
+      act(() => {
+        renderer?.update(
+          <MessageList
+            {...listProps([createMessage('other', 'user')], { dataKey: 'session-2' })}
+          />,
+        );
+      });
+      await loadList();
+      mockListScrollToEnd.mockClear();
+      await advance(1_000);
+      expect(mockScrollTo).not.toHaveBeenCalled();
+      expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      expect(mockListScrollToOffset).not.toHaveBeenCalled();
+    });
+  });
+
   test('hands a Draft list to its durable Session without restoring or scrolling again', async () => {
     const pending = [
       { ...createMessage('user-1', 'user'), status: 'pending' as const },
