@@ -172,6 +172,7 @@ jest.mock('@/frontend/components/Avatar', () => {
   const { Pressable, View } = jest.requireActual('react-native');
   return {
     AgentAvatar: () => null,
+    AgentAvatarButton: Pressable,
     AgentAvatarPickerSheet: ({
       onSelectAvatar,
       open,

@@ -1,4 +1,5 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
+import FaceSlightlySmilingIcon from '@cherrystudio/app-icons/icons/face-slightly-smiling';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import type { CherryIpColorId, CherryIpOutfitId } from '@cherrystudio/cherry-avatar';
@@ -10,11 +11,12 @@ import { useLayoutWidth } from '../../../layout/use-layout-width';
 import { cn } from '../../../utils/cn';
 import { BottomSheet } from '../../bottom-sheet';
 import { Button } from '../../button';
-import { Tabs } from '../../tabs';
 import { TactilePressable } from '../../tactile-pressable';
+import { Typography } from '../../typography';
+import { Glyph, type GlyphProps } from '../../typography/glyph';
 import { CherryIpAvatar } from '../cherry-ip-avatar';
 
-const PREVIEW_SIZE = 88;
+const PREVIEW_SIZE = 128;
 const CHERRY_IP_PREVIEW_SIZE = Math.round(PREVIEW_SIZE * 0.84);
 const GRID_AVATAR_SIZE = 44;
 const COLOR_TARGET_SIZE = 44;
@@ -32,8 +34,6 @@ export type AvatarPresetColorOption = {
   selected: boolean;
 };
 
-type AvatarTab = 'presets' | 'emoji';
-
 export type AvatarPresetPickerSheetProps = {
   open: boolean;
   onClose: () => void;
@@ -46,8 +46,7 @@ export type AvatarPresetPickerSheetProps = {
   presetsLabel: string;
   colorGroupLabel: string;
   cameraLabel: string;
-  emojiPicker?: { label: string; content: ReactNode };
-  initialTab?: AvatarTab;
+  emojiPicker?: { label: string; backLabel: string; content: ReactNode };
   photosLabel: string;
   outfits: readonly AvatarPresetOutfitOption[];
   colors: readonly AvatarPresetColorOption[];
@@ -58,6 +57,34 @@ export type AvatarPresetPickerSheetProps = {
   onSelectCamera: () => void;
   onSelectPhotos: () => void;
 };
+
+function AvatarSourceAction({
+  icon,
+  label,
+  onPress,
+  testID,
+}: {
+  icon: GlyphProps['icon'];
+  label: string;
+  onPress: () => void;
+  testID: string;
+}) {
+  return (
+    <TactilePressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      className="min-w-0 flex-1"
+      contentClassName="min-h-11 items-center justify-center gap-1"
+      onPress={onPress}
+      testID={testID}
+    >
+      <Glyph icon={icon} size="control" tone="muted" />
+      <Typography.Caption align="center" numberOfLines={2}>
+        {label}
+      </Typography.Caption>
+    </TactilePressable>
+  );
+}
 
 /** Keep one sheet and one keyboard owner when switching avatar sources. */
 export function AvatarPresetPickerSheet({
@@ -73,7 +100,6 @@ export function AvatarPresetPickerSheet({
   colorGroupLabel,
   cameraLabel,
   emojiPicker,
-  initialTab = 'presets',
   photosLabel,
   outfits,
   colors,
@@ -84,45 +110,44 @@ export function AvatarPresetPickerSheet({
   onSelectCamera,
   onSelectPhotos,
 }: AvatarPresetPickerSheetProps) {
-  const [tab, setTab] = useState<AvatarTab | null>(open ? initialTab : null);
+  const [page, setPage] = useState<'presets' | 'emoji' | null>(open ? 'presets' : null);
+  const activePicker = page === 'emoji' ? emojiPicker : undefined;
   const { onLayout, width } = useLayoutWidth();
   const wrapColors = width > 0 && width < colors.length * COLOR_TARGET_SIZE;
-  if (open && !tab) setTab(initialTab);
+
+  // Keep the outgoing content through dismissal, then release the grid until the next open.
+  if (open && !page) setPage('presets');
+
+  function showPresets() {
+    Keyboard.dismiss();
+    setPage('presets');
+  }
 
   return (
     <BottomSheet
       avoidKeyboard
+      backAction={
+        activePicker
+          ? { accessibilityLabel: activePicker.backLabel, onPress: showPresets }
+          : undefined
+      }
       closeAction={{ accessibilityLabel: closeLabel }}
+      onBack={activePicker ? showPresets : undefined}
       onClose={onClose}
-      onClosed={() => setTab(null)}
+      onClosed={() => setPage(null)}
       open={open}
       presentation="default"
       size="large"
       testID={testID}
-      title={title}
+      title={activePicker?.label ?? title}
+      titleAlign="center"
     >
-      {emojiPicker && tab ? (
-        <View className="px-4 pb-3">
-          <Tabs<AvatarTab>
-            accessibilityLabel={title}
-            items={[
-              { value: 'presets', label: presetsLabel, testID: 'agent-avatar-presets-tab' },
-              { value: 'emoji', label: emojiPicker.label, testID: 'agent-avatar-emoji-tab' },
-            ]}
-            onValueChange={(next) => {
-              Keyboard.dismiss();
-              setTab(next);
-            }}
-            value={tab}
-          />
-        </View>
-      ) : null}
-      {tab === 'emoji' && emojiPicker ? (
-        emojiPicker.content
-      ) : tab ? (
+      {activePicker ? (
+        activePicker.content
+      ) : page ? (
         <ScrollView
           alwaysBounceVertical={false}
-          contentContainerClassName="grow justify-center gap-5 px-4 pt-2 pb-4"
+          contentContainerClassName="grow justify-center gap-6 px-4 pt-2 pb-4"
           showsVerticalScrollIndicator={false}
         >
           <View className="items-center gap-2">
@@ -156,14 +181,18 @@ export function AvatarPresetPickerSheet({
             </Button>
           </View>
 
-          <View className="flex-row flex-wrap justify-center gap-y-2">
+          <View
+            accessibilityLabel={presetsLabel}
+            accessibilityRole="radiogroup"
+            className="flex-row flex-wrap justify-center gap-y-2"
+          >
             {outfits.map((outfit) => (
               <TactilePressable
                 key={outfit.id}
                 accessibilityLabel={outfit.label}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: outfit.selected }}
-                className="w-1/6 min-w-12 items-center"
+                className="w-[16%] min-w-12 items-center"
                 contentClassName={cn(
                   'size-12 items-center justify-center',
                   outfit.selected && 'rounded-2xl border-2 border-border-selected bg-secondary',
@@ -220,27 +249,27 @@ export function AvatarPresetPickerSheet({
             ))}
           </View>
 
-          <View className="flex-row gap-3 border-t border-border-subtle pt-4">
-            <View className="flex-1">
-              <Button
-                icon={<CameraIcon className="size-4 text-foreground" />}
-                onPress={onSelectCamera}
-                testID="cherry-avatar-camera"
-                variant="secondary"
-              >
-                {cameraLabel}
-              </Button>
-            </View>
-            <View className="flex-1">
-              <Button
-                icon={<ImageIcon className="size-4 text-foreground" />}
-                onPress={onSelectPhotos}
-                testID="cherry-avatar-photos"
-                variant="secondary"
-              >
-                {photosLabel}
-              </Button>
-            </View>
+          <View className="flex-row border-t border-border-subtle pt-4">
+            {emojiPicker ? (
+              <AvatarSourceAction
+                icon={FaceSlightlySmilingIcon}
+                label={emojiPicker.label}
+                onPress={() => setPage('emoji')}
+                testID="cherry-avatar-emoji"
+              />
+            ) : null}
+            <AvatarSourceAction
+              icon={CameraIcon}
+              label={cameraLabel}
+              onPress={onSelectCamera}
+              testID="cherry-avatar-camera"
+            />
+            <AvatarSourceAction
+              icon={ImageIcon}
+              label={photosLabel}
+              onPress={onSelectPhotos}
+              testID="cherry-avatar-photos"
+            />
           </View>
         </ScrollView>
       ) : null}

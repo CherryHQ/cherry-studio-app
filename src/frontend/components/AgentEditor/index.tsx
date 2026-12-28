@@ -5,7 +5,6 @@ import {
   OptionPickerBottomSheet,
   Profile,
   Section,
-  TactilePressable,
   Typography,
   useAlert,
   useToast,
@@ -30,7 +29,11 @@ import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
-import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
+import {
+  AgentAvatar,
+  AgentAvatarButton,
+  AgentAvatarPickerSheet,
+} from '@/frontend/components/Avatar';
 import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import {
   ModelPickerDrawer,
@@ -702,27 +705,14 @@ function AgentEditForm({
                 />
               }
             >
-              <TactilePressable
-                accessibilityLabel={t('agent.form.setAvatar')}
-                accessibilityRole="button"
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setIsAvatarPickerOpen(true);
-                }}
+              <AgentAvatarButton
+                animated={isFocused && !isAvatarPickerOpen}
+                avatar={form.avatar}
+                name={form.name}
+                onPress={() => setIsAvatarPickerOpen(true)}
                 testID="agent-editor-avatar-button"
-              >
-                <Profile.EditableAvatar>
-                  <AgentAvatar
-                    accessibilityLabel={t('agent.form.setAvatar')}
-                    animated={isFocused && !isAvatarPickerOpen}
-                    avatar={form.avatar}
-                    name={form.name}
-                    size={Profile.avatarSize}
-                    uri={form.avatarUri}
-                    variant="detail"
-                  />
-                </Profile.EditableAvatar>
-              </TactilePressable>
+                uri={form.avatarUri}
+              />
             </PolicyEditable>
             <Profile.Identity editing>
               <PolicyEditable

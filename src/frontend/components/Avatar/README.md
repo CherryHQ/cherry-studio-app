@@ -26,12 +26,16 @@ icon registry. A custom logo or a model-specific canvas keeps its native proport
   IP characters and 8 palettes using `react-native-svg` from `@cherrystudio/cherry-avatar`,
   adapting to dark mode, OS Reduce Motion, and app foreground state, and accepts `reactionTrigger`
   for interactive gaze glances.
-- `AgentAvatarPickerSheet` supplies [EmojiPicker](../EmojiPicker/README.md) to the optional
-  `emojiPicker` slot in CherryUI's `AvatarPresetPickerSheet`. One sheet hosts both tabs.
-  `initialTab` can open a specific tab. Otherwise a current emoji opens the emoji tab and
-  other avatars open the character, palette and photo controls. Picking a character or
-  palette keeps the preview open. Tapping an emoji closes the sheet. `onSelectAvatar`
-  returns a validated emoji or serialized preset, and `onSelectImage` returns a photo URI.
+- `AgentAvatarButton` is the shared entry for creation and editing. It dismisses the form
+  keyboard before opening the sheet. The form owns the current avatar and updates the draft
+  or schedules a save only when the user makes a selection.
+- `AgentAvatarPickerSheet` always opens on the animated character and palette controls,
+  preserving the current avatar in the preview. Randomizing or picking a character or color
+  keeps the sheet open. Camera, photos and emoji are secondary actions. The optional
+  `emojiPicker` slot presents [EmojiPicker](../EmojiPicker/README.md) in the same sheet.
+  Back returns to the character controls without changing the avatar. Selecting an emoji
+  closes the sheet. `onSelectAvatar` returns a validated emoji or serialized preset, and
+  `onSelectImage` returns a photo URI.
 - `deriveCherryIpStateFromMessage` maps mobile message status and streaming parts to a semantic
   `CherryIpState`.
 - `AvatarImagePicker` owns the shared camera/library and square-crop interaction while leaving

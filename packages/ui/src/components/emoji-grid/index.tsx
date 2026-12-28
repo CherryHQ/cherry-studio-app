@@ -206,7 +206,14 @@ export function EmojiGrid({
       if (index < 0) return;
       haptics.selection();
       setActive(id);
-      void listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
+      // LegendList rounds scroll offsets to whole points. Land just inside the header's
+      // top padding so a fractional edge of the previous row cannot reclaim the category.
+      void listRef.current?.scrollToIndex({
+        index,
+        animated: false,
+        viewOffset: -1,
+        viewPosition: 0,
+      });
     },
     [listRef, rows],
   );

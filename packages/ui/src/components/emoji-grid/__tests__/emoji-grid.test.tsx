@@ -46,6 +46,7 @@ it('links category navigation to section headers and resets scrolling when searc
   const list = get('emoji-list');
   act(() => get('emoji-category-travel').props.onPress());
   const target = scrollToIndex.mock.calls[0][0];
+  expect(target.viewOffset).toBe(-1);
   expect(list.props.data[target.index]).toMatchObject({ kind: 'header', title: 'Travel' });
   expect(get('emoji-category-travel').props.accessibilityState.selected).toBe(true);
   act(() => list.props.onFirstVisibleItemChanged({ item: list.props.data[1] }));

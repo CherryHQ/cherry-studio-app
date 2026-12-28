@@ -13,8 +13,9 @@ surfaces.
 - When an authenticated enterprise Team context is available, `AgentListScreen` exposes a Team
   Agents pill tab alongside My Agents; selecting a Team Agent opens `/team` for that Agent.
 - The list header's plus action opens the create-Agent route.
-- Blank creation starts with a randomize action, an editable avatar and a shortcut to the
-  emoji tab. Only a name is required. Next focuses the optional purpose. Manual carries
+- Blank creation starts with an animated sprout. Creation and editing share one avatar
+  button. Tapping it opens the character and palette controls, with emoji, camera and
+  photos below. Only a name is required. Next focuses the optional purpose. Manual carries
   the draft avatar, name, purpose and model into the shared editor. Generation can be cancelled
   until the create request begins. A failed create returns to the draft. The completion view
   uses the saved Agent and confirmed bindings, with separate feedback for failed writes.

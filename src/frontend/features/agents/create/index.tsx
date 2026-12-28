@@ -1,11 +1,5 @@
-import {
-  CHERRY_IP_COLOR_IDS,
-  CHERRY_IP_OUTFIT_IDS,
-  parseCherryIpAvatarSpec,
-  tagCherryIpAvatar,
-} from '@cherrystudio/cherry-avatar';
+import { tagCherryIpAvatar } from '@cherrystudio/cherry-avatar';
 import { AgentCreation, type AgentCreateSummaryRow, useToast } from '@cherrystudio/ui/components';
-import { haptics } from '@cherrystudio/ui/haptics';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import { useIsFocused, usePathname, useRouter } from 'expo-router';
@@ -16,7 +10,11 @@ import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { AgentEditor } from '@/frontend/components/AgentEditor';
-import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
+import {
+  AgentAvatar,
+  AgentAvatarButton,
+  AgentAvatarPickerSheet,
+} from '@/frontend/components/Avatar';
 import {
   ModelPickerDrawer,
   ModelPickerIcon,
@@ -40,19 +38,6 @@ type CreateWizardView = 'entry' | 'manual' | 'working' | 'result';
 
 const DEFAULT_CREATE_AVATAR = tagCherryIpAvatar('sprout', 'emerald');
 const logger = loggerService.withContext('AgentCreateScreen');
-
-function pickRandomCherryIpAvatar(currentAvatar: string | null): string {
-  const currentSpec = parseCherryIpAvatarSpec(currentAvatar ?? undefined);
-  const outfit =
-    CHERRY_IP_OUTFIT_IDS[Math.floor(Math.random() * CHERRY_IP_OUTFIT_IDS.length)] ?? 'sprout';
-  let color =
-    CHERRY_IP_COLOR_IDS[Math.floor(Math.random() * CHERRY_IP_COLOR_IDS.length)] ?? 'emerald';
-  if (currentSpec && currentSpec.outfit === outfit && currentSpec.color === color) {
-    const nextIndex = (CHERRY_IP_COLOR_IDS.indexOf(color) + 1) % CHERRY_IP_COLOR_IDS.length;
-    color = CHERRY_IP_COLOR_IDS[nextIndex] ?? color;
-  }
-  return tagCherryIpAvatar(outfit, color);
-}
 
 function buildPromptPreviewLines(prompt: string) {
   const entries: { id: string; text: string }[] = [];
@@ -89,9 +74,8 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
   });
   const [hasPickedModel, setHasPickedModel] = useState(false);
   const [seededModelId, setSeededModelId] = useState<UniqueModelId | null>(null);
-  const [avatarTab, setAvatarTab] = useState<'presets' | 'emoji' | null>(null);
+  const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
-  const [popTrigger, setPopTrigger] = useState(0);
   const [createdSummary, setCreatedSummary] = useState<CreatedAgentSummary | null>(null);
 
   const [defaultModelPreference] = usePreference('agent.default_model_id');
@@ -145,16 +129,6 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
 
   const selectedModel = modelPickerData.getModelItem(draft.model);
   const summaryModel = modelPickerData.getModelItem(createdSummary?.model ?? null);
-
-  const handleRandomizeAvatar = useCallback(() => {
-    haptics.selection();
-    setDraft((current) => ({
-      ...current,
-      avatar: pickRandomCherryIpAvatar(current.avatar),
-      avatarUri: null,
-    }));
-    setPopTrigger((count) => count + 1);
-  }, []);
 
   const handleSelectImage = useCallback((sourceUri: string) => {
     setDraft((current) => ({ ...current, avatar: null, avatarUri: sourceUri }));
@@ -403,39 +377,30 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
     <>
       <RouteHeader rightActions={entryActions} title={t('agent.create.title')} />
       <AgentCreation.Entry
-        avatarAccessibilityLabel={t('agent.form.setAvatar')}
+        avatar={
+          <AgentAvatarButton
+            animated={isFocused && !isAvatarPickerOpen}
+            avatar={draft.avatar}
+            name={draft.name}
+            onPress={() => setIsAvatarPickerOpen(true)}
+            testID="agent-create-avatar-button"
+            uri={draft.avatarUri}
+          />
+        }
         canStart={draft.name.trim().length > 0}
-        emojiLabel={t('agent.avatar.emojiLabel')}
         modelLabel={t('agent.create.wizard.modelLabel')}
         name={draft.name}
         nameLabel={t('agent.form.name')}
         namePlaceholder={t('agent.create.wizard.namePlaceholder')}
         onChangeName={(name) => setDraft((current) => ({ ...current, name }))}
         onChangePurpose={(purpose) => setDraft((current) => ({ ...current, purpose }))}
-        onOpenAvatarPicker={() => setAvatarTab('presets')}
-        onOpenEmojiPicker={() => setAvatarTab('emoji')}
         onOpenModelPicker={() => setIsModelPickerOpen(true)}
-        onRandomizeAvatar={handleRandomizeAvatar}
         onStartCreate={() => void handleStartCreate()}
         optionalLabel={t('agent.create.wizard.optional')}
-        popTrigger={popTrigger}
         purpose={draft.purpose}
         purposeHint={t('agent.create.wizard.purposeHint')}
         purposeLabel={t('agent.create.wizard.purposeLabel')}
         purposePlaceholder={t('agent.create.wizard.purposePlaceholder')}
-        randomAvatarLabel={t('agent.avatar.random')}
-        renderAvatar={(avatarSize) => (
-          <AgentAvatar
-            accessibilityLabel={t('agent.form.setAvatar')}
-            animated={isFocused && avatarTab === null}
-            avatar={draft.avatar}
-            cherryState="idle"
-            name={draft.name}
-            size={avatarSize}
-            uri={draft.avatarUri}
-            variant="detail"
-          />
-        )}
         selectedModelIcon={
           selectedModel ? (
             <ModelPickerIcon
@@ -452,12 +417,11 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
         agentName={draft.name}
         currentAvatar={draft.avatar}
         currentAvatarUri={draft.avatarUri}
-        initialTab={avatarTab ?? undefined}
-        onClose={() => setAvatarTab(null)}
+        onClose={() => setIsAvatarPickerOpen(false)}
         onImagePickError={handleAvatarPickError}
         onSelectAvatar={handleSelectAvatar}
         onSelectImage={handleSelectImage}
-        open={avatarTab !== null}
+        open={isAvatarPickerOpen}
       />
       <ModelPickerDrawer
         loginReturnTo={returnTo}

@@ -89,7 +89,7 @@ test.each(['🚀', '👩🏽‍💻', '👨‍👩‍👧‍👦', '1️⃣', '�
     const { getPickerProps, getSheetProps, onSelectAvatar, props } = renderSheet({
       currentAvatar: '🦊',
     });
-    expect(getSheetProps().initialTab).toBe('emoji');
+    expect(getSheetProps().renderCustomPreview).toBeDefined();
     expect(getPickerProps().value).toBe('🦊');
     expect(onSelectAvatar).not.toHaveBeenCalled();
     act(() => getPickerProps().onSelect(input));
@@ -106,15 +106,13 @@ test('closes without re-saving the selected emoji', () => {
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
-test('prefers a photo over an old emoji while honoring a direct link to the emoji tab', () => {
-  const { getPickerProps, getSheetProps, onSelectAvatar, props } = renderSheet({
+test('previews a photo over an old emoji and allows restoring that emoji', () => {
+  const { getPickerProps, getSheetProps, onSelectAvatar } = renderSheet({
     currentAvatar: '🦊',
     currentAvatarUri: 'file:///photo.jpg',
   });
-  expect(getSheetProps().initialTab).toBe('presets');
+  expect(getSheetProps().renderCustomPreview).toBeDefined();
   expect(getPickerProps().value).toBeUndefined();
-  act(() => tree!.update(<AgentAvatarPickerSheet {...props} initialTab="emoji" />));
-  expect(getSheetProps().initialTab).toBe('emoji');
   act(() => getPickerProps().onSelect('🦊'));
   expect(onSelectAvatar).toHaveBeenCalledWith('🦊');
 });

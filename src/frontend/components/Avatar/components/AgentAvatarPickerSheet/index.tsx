@@ -33,7 +33,6 @@ export type AgentAvatarPickerSheetProps = {
   agentName: string;
   currentAvatar?: string | null;
   currentAvatarUri?: string | null;
-  initialTab?: 'presets' | 'emoji';
   onClose: () => void;
   onImagePickError: (error: unknown) => void;
   onSelectAvatar: (avatar: string) => void;
@@ -51,7 +50,6 @@ export function AgentAvatarPickerSheet({
   agentName,
   currentAvatar,
   currentAvatarUri,
-  initialTab,
   onClose,
   onImagePickError,
   onSelectAvatar,
@@ -153,6 +151,7 @@ export function AgentAvatarPickerSheet({
       colorGroupLabel={t('agent.avatar.colorGroup')}
       colors={colors}
       emojiPicker={{
+        backLabel: t('common.back'),
         label: t('agent.avatar.emojiLabel'),
         content: (
           <EmojiPicker
@@ -165,7 +164,6 @@ export function AgentAvatarPickerSheet({
           />
         ),
       }}
-      initialTab={initialTab ?? (currentEmoji ? 'emoji' : 'presets')}
       onClose={onClose}
       onRandom={() => {
         selectPreset(

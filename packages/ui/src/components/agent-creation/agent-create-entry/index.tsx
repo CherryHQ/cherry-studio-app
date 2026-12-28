@@ -1,5 +1,3 @@
-import FaceSlightlySmilingIcon from '@cherrystudio/app-icons/icons/face-slightly-smiling';
-import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import { type ReactNode, useRef, useState } from 'react';
 import { Keyboard, type TextInputInstance, View } from 'react-native';
@@ -10,92 +8,45 @@ import { CONTENT_WIDTH_CLASSES, layoutSpacing, PageFooter } from '../../../layou
 import { Button } from '../../button';
 import { Input } from '../../input';
 import { Section } from '../../section';
-import { TactilePressable } from '../../tactile-pressable';
 import { Typography } from '../../typography';
-import { Glyph, type GlyphProps } from '../../typography/glyph';
-import { AgentCreationHero } from '../agent-creation-hero';
 
 export type AgentCreateEntryProps = {
-  avatarAccessibilityLabel: string;
+  avatar: ReactNode;
   canStart: boolean;
-  emojiLabel: string;
   modelLabel: string;
   name: string;
   nameLabel: string;
   namePlaceholder: string;
   onChangeName: (value: string) => void;
   onChangePurpose: (value: string) => void;
-  onOpenAvatarPicker: () => void;
-  onOpenEmojiPicker: () => void;
   onOpenModelPicker: () => void;
-  onRandomizeAvatar: () => void;
   onStartCreate: () => void;
   optionalLabel: string;
-  popTrigger: number;
   purpose: string;
   purposeHint: string;
   purposeLabel: string;
   purposePlaceholder: string;
-  randomAvatarLabel: string;
-  renderAvatar: (size: number) => ReactNode;
   selectedModelIcon?: ReactNode;
   selectedModelName: string;
   startCreateLabel: string;
 };
 
-function AvatarAction({
-  icon,
-  label,
-  onPress,
-  testID,
-}: {
-  icon: GlyphProps['icon'];
-  label: string;
-  onPress: () => void;
-  testID: string;
-}) {
-  return (
-    <TactilePressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      className="min-w-0 flex-1"
-      contentClassName="items-center gap-1"
-      onPress={onPress}
-      testID={testID}
-    >
-      <View className="size-11 items-center justify-center rounded-full bg-secondary">
-        <Glyph icon={icon} size="control" />
-      </View>
-      <Typography.Caption align="center" numberOfLines={2}>
-        {label}
-      </Typography.Caption>
-    </TactilePressable>
-  );
-}
-
 export function AgentCreateEntry({
-  avatarAccessibilityLabel,
+  avatar,
   canStart,
-  emojiLabel,
   modelLabel,
   name,
   nameLabel,
   namePlaceholder,
   onChangeName,
   onChangePurpose,
-  onOpenAvatarPicker,
-  onOpenEmojiPicker,
   onOpenModelPicker,
-  onRandomizeAvatar,
   onStartCreate,
   optionalLabel,
-  popTrigger,
   purpose,
   purposeHint,
   purposeLabel,
   purposePlaceholder,
-  randomAvatarLabel,
-  renderAvatar,
   selectedModelIcon,
   selectedModelName,
   startCreateLabel,
@@ -117,35 +68,7 @@ export function AgentCreateEntry({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View className="w-full max-w-xs flex-row items-center self-center">
-          <AvatarAction
-            icon={RefreshCwIcon}
-            label={randomAvatarLabel}
-            onPress={onRandomizeAvatar}
-            testID="agent-create-random-avatar-button"
-          />
-          <AgentCreationHero
-            accessibilityLabel={avatarAccessibilityLabel}
-            onPress={() => {
-              Keyboard.dismiss();
-              onOpenAvatarPicker();
-            }}
-            popTrigger={popTrigger}
-            renderAvatar={renderAvatar}
-            showEditBadge
-            testID="agent-create-avatar-button"
-            variant="entry"
-          />
-          <AvatarAction
-            icon={FaceSlightlySmilingIcon}
-            label={emojiLabel}
-            onPress={() => {
-              Keyboard.dismiss();
-              onOpenEmojiPicker();
-            }}
-            testID="agent-create-emoji-button"
-          />
-        </View>
+        <View className="items-center py-3">{avatar}</View>
 
         <View className="gap-2">
           <Typography.Compact emphasis="medium">{nameLabel}</Typography.Compact>

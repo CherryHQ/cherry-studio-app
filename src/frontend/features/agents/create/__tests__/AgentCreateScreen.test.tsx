@@ -11,7 +11,6 @@ const mockReplace = jest.fn();
 const mockStart = jest.fn();
 const mockCancel = jest.fn();
 const mockToastShow = jest.fn();
-const mockHapticsSelection = jest.fn();
 let mockDefaultModelPreference: string | null = 'openai::gpt-5';
 let mockProgress = {
   phase: 'instructions',
@@ -81,7 +80,6 @@ jest.mock('react-native-keyboard-controller', () => {
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: {
-    selection: () => mockHapticsSelection(),
     success: jest.fn(),
   },
 }));
@@ -201,6 +199,7 @@ jest.mock('@/frontend/components/Avatar', () => {
     AgentAvatar: ({ avatar, cherryState }: { avatar?: string | null; cherryState?: string }) => (
       <RNText testID="agent-avatar-mock">{`${avatar ?? ''}:${cherryState ?? ''}`}</RNText>
     ),
+    AgentAvatarButton: () => null,
     AgentAvatarPickerSheet: () => null,
   };
 });
@@ -249,12 +248,21 @@ describe('AgentCreateScreen', () => {
     const submitButton = tree.root.findByProps({ testID: 'agent-create-submit-button' });
     expect(submitButton.props.disabled).toBe(true);
 
-    const avatarBefore = tree.root.findByProps({ testID: 'agent-avatar-mock' }).props.children;
-    await act(async () => {
-      tree.root.findByProps({ testID: 'agent-create-random-avatar-button' }).props.onPress();
+    const avatar = tree.root.findByProps({ testID: 'agent-create-avatar-button' });
+    expect(avatar.props).toMatchObject({ avatar: 'cherry-ip:sprout:emerald', animated: true });
+    expect(tree.root.findAllByProps({ testID: 'agent-create-random-avatar-button' })).toHaveLength(
+      0,
+    );
+    expect(tree.root.findAllByProps({ testID: 'agent-create-emoji-button' })).toHaveLength(0);
+    act(() => avatar.props.onPress());
+    const picker = tree.root.findByType(AgentAvatarPickerSheet);
+    expect(picker.props.open).toBe(true);
+    expect(avatar.props.animated).toBe(false);
+    act(() => {
+      picker.props.onSelectAvatar('cherry-ip:whale:cobalt');
+      picker.props.onClose();
     });
-    const avatarAfter = tree.root.findByProps({ testID: 'agent-avatar-mock' }).props.children;
-    expect(avatarAfter).not.toBe(avatarBefore);
+    expect(avatar.props).toMatchObject({ avatar: 'cherry-ip:whale:cobalt', animated: true });
 
     await act(async () => {
       tree.root.findByProps({ testID: 'agent-create-name-input' }).props.onChangeText('Code Buddy');
@@ -378,7 +386,7 @@ describe('AgentCreateScreen', () => {
     });
   });
 
-  it('opens the emoji tab directly and carries the choice and text into manual creation', async () => {
+  it('carries the selected emoji and text from the shared avatar entry into manual creation', async () => {
     let tree!: ReactTestRenderer;
     await act(async () => {
       tree = create(<AgentCreateScreen />);
@@ -391,16 +399,16 @@ describe('AgentCreateScreen', () => {
     });
 
     act(() => {
-      tree.root.findByProps({ testID: 'agent-create-emoji-button' }).props.onPress();
+      tree.root.findByProps({ testID: 'agent-create-avatar-button' }).props.onPress();
     });
     const picker = tree.root.findByType(AgentAvatarPickerSheet);
-    expect(picker.props).toMatchObject({ open: true, initialTab: 'emoji' });
+    expect(picker.props.open).toBe(true);
     act(() => {
       picker.props.onSelectAvatar('🗓️');
       picker.props.onClose();
     });
     expect(picker.props.open).toBe(false);
-    expect(tree.root.findByProps({ testID: 'agent-avatar-mock' }).props.children).toContain('🗓️');
+    expect(tree.root.findByProps({ testID: 'agent-create-avatar-button' }).props.avatar).toBe('🗓️');
     expect(mockStart).not.toHaveBeenCalled();
 
     act(() => {
@@ -425,14 +433,14 @@ describe('AgentCreateScreen', () => {
       tree.root.findByProps({ testID: 'agent-create-name-input' }).props.onChangeText('Analyst');
       tree.root.findByProps({ testID: 'agent-create-avatar-button' }).props.onPress();
     });
-    expect(picker.props).toMatchObject({ open: true, initialTab: 'presets' });
+    expect(picker.props.open).toBe(true);
     act(() => {
       picker.props.onSelectImage('file:///old.jpg');
       picker.props.onClose();
     });
     expect(picker.props.currentAvatar).toBeNull();
     act(() => {
-      tree.root.findByProps({ testID: 'agent-create-emoji-button' }).props.onPress();
+      tree.root.findByProps({ testID: 'agent-create-avatar-button' }).props.onPress();
     });
     act(() => {
       picker.props.onSelectAvatar('📈');
