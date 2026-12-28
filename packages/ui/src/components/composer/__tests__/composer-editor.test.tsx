@@ -714,4 +714,34 @@ describe('Composer.Editor', () => {
     expect(fieldFrame()).toMatchObject({ left: 40, right: 40 });
     expect(observedInput).toEqual({ layout: 'content', style: undefined });
   });
+
+  it('holds active horizontal width without snapping to resting when a collapse is reversed mid-flight', () => {
+    mockExpansion = createExpansion();
+    act(() => {
+      renderer.unmount();
+    });
+    mockReactions.length = 0;
+    mockTransitions.length = 0;
+    visible = true;
+    act(() => {
+      renderer = create(renderEditor(true));
+    });
+    expect(fieldFrame()).toMatchObject({ left: 0, right: 40 });
+
+    mockTiming.mockImplementation((target, config, complete) => {
+      mockTransitions.push({ target, config, complete });
+      return 0.675;
+    });
+    visible = false;
+    runReactions();
+    const interruptedClose = mockTransitions.findLast((transition) => transition.target === 0);
+    expect(interruptedClose?.complete).toEqual(expect.any(Function));
+    expect(fieldFrame()).toMatchObject({ left: 0, right: 40 });
+    expect(fieldLift().transform[0].translateX).toBeCloseTo(20);
+
+    visible = true;
+    runReactions();
+    act(() => interruptedClose!.complete!(false));
+    expect(fieldFrame()).toMatchObject({ left: 0, right: 40 });
+  });
 });

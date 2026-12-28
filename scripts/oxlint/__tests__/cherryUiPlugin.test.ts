@@ -163,6 +163,8 @@ const keyboardLayoutBlocked = [
   "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => (bottomY.get() > 0 ? { display: 'flex' } : { display: 'none' }));",
   "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ paddingBottom: meta.dockLift.get() }));",
   "import { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated'; const lifted = useDerivedValue(() => dockLift.get()); useAnimatedStyle(() => ({ paddingBottom: lifted.get() }));",
+  "import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'; import { useAnimatedStyle } from 'react-native-reanimated'; const { height, progress } = useReanimatedKeyboardAnimation(); useAnimatedStyle(() => ({ height: -height.get() * progress.get() }));",
+  "import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'; import { useAnimatedStyle } from 'react-native-reanimated'; const kb = useReanimatedKeyboardAnimation(); const { height: kbHeight } = kb; useAnimatedStyle(() => ({ height: -kbHeight.get() }));",
 ];
 
 const keyboardLayoutAllowed = [
@@ -173,12 +175,42 @@ const keyboardLayoutAllowed = [
 ];
 
 const unexemptedComposerAndPanelFiles = [
+  'packages/ui/src/components/bottom-sheet/index.tsx',
   'packages/ui/src/components/composer/components/composer-dock/index.tsx',
   'packages/ui/src/components/composer/components/composer-editor/index.tsx',
   'packages/ui/src/components/docked-panel/index.tsx',
 ];
+const unexemptedLayoutOnlyFiles = [
+  'packages/ui/src/components/bottom-sheet/index.tsx',
+  'packages/ui/src/components/composer/components/composer-dock/index.tsx',
+];
+const unexemptedLayoutSnippet =
+  "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ height: measured.get() }));";
 const unexemptedKeyboardSnippet =
   "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ paddingBottom: dockLift.get() }));";
+
+const glassCapabilityCases: ReadonlyArray<readonly [string, string, number]> = [
+  [
+    'packages/ui/src/components/example.tsx',
+    "import { isLiquidGlassAvailable } from 'expo-glass-effect';",
+    1,
+  ],
+  [
+    'packages/ui/src/components/example.tsx',
+    "import { isGlassEffectAPIAvailable } from 'expo-glass-effect';",
+    1,
+  ],
+  [
+    'packages/ui/src/components/surface/surface-frame/surface-frame.ios.tsx',
+    "import { GlassView } from 'expo-glass-effect';",
+    0,
+  ],
+  [
+    'packages/ui/src/materials/glass-capability.ts',
+    "import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';",
+    0,
+  ],
+];
 
 const caseKey = (filePath: string, source: string) => `${filePath}\0${source}`;
 let cached = new Map<string, LintDiagnostic[]>();
@@ -212,6 +244,8 @@ beforeAll(() => {
   for (const code of keyboardLayoutBlocked) add(uiFile, code);
   for (const code of keyboardLayoutAllowed) add(uiFile, code);
   for (const file of unexemptedComposerAndPanelFiles) add(file, unexemptedKeyboardSnippet);
+  for (const file of unexemptedLayoutOnlyFiles) add(file, unexemptedLayoutSnippet);
+  for (const [file, code] of glassCapabilityCases) add(file, code);
 
   cached = lintFilesInWaves([...unique.values()]);
 });
@@ -362,6 +396,29 @@ describe('cherry-motion/no-keyboard-layout-animated-style', () => {
           message: expect.stringContaining('synchronous Fabric Yoga commits'),
         },
       ]);
+    },
+  );
+
+  it.each(unexemptedLayoutOnlyFiles)(
+    'enforces no-layout-animated-style on %s after extracting its clip helper',
+    (file) => {
+      expect(
+        violations(unexemptedLayoutSnippet, 'cherry-motion/no-layout-animated-style', file),
+      ).toMatchObject([
+        {
+          severity: 'error',
+          message: expect.stringContaining('Animating layout property'),
+        },
+      ]);
+    },
+  );
+});
+
+describe('glass capability import isolation', () => {
+  it.each(glassCapabilityCases)(
+    'restricts raw expo-glass-effect probes in %s',
+    (file, code, count) => {
+      expect(violations(code, 'no-restricted-imports', file)).toHaveLength(count);
     },
   );
 });
