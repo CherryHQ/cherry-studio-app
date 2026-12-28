@@ -8,6 +8,7 @@ import { PageContainer } from '../../../layout/page-container';
 import { useLayoutWidth } from '../../../layout/use-layout-width';
 import { ContentState } from '../../content-state';
 import { Spinner } from '../../loading/spinner';
+import { ProgressiveBlur } from '../../progressive-blur';
 import { ScrollShadow } from '../../scroll-shadow';
 import { SelectionActions, type SelectionActionsProps } from '../../selection-actions';
 import { GalleryCard, type GalleryCardProps } from '../card';
@@ -101,39 +102,41 @@ export function GalleryGrid<T>({
   );
   return (
     <>
-      {/* Keep gallery content beneath the floating composer. */}
-      <ScrollShadow
-        className="flex-1"
-        isEnabled={!selection}
-        size={bottomInset}
-        visibility={selection ? 'none' : 'bottom'}
-      >
-        <FlashList
-          key={columns}
-          alwaysBounceVertical={false}
-          contentContainerStyle={contentContainerStyle}
-          contentInsetAdjustmentBehavior="automatic"
-          data={rest}
-          extraData={extraData}
-          keyExtractor={keyExtractor}
-          ListFooterComponent={
-            loadingMoreLabel ? (
-              <View className="h-16 items-center justify-center">
-                <Spinner accessibilityLabel={loadingMoreLabel} accessibilityRole="progressbar" />
-              </View>
-            ) : null
-          }
-          ListHeaderComponent={listHeader}
-          ListHeaderComponentStyle={listHeaderStyle}
-          numColumns={columns}
-          onEndReached={onEndReached}
-          onEndReachedThreshold={0.7}
-          onLayout={onLayout}
-          renderItem={renderGalleryItem<T>}
-          showsVerticalScrollIndicator={false}
-          testID={testID}
-        />
-      </ScrollShadow>
+      <ProgressiveBlur.Target className="bg-background">
+        {/* Keep gallery content beneath the floating composer. */}
+        <ScrollShadow
+          className="flex-1"
+          isEnabled={!selection}
+          size={bottomInset}
+          visibility={selection ? 'none' : 'bottom'}
+        >
+          <FlashList
+            key={columns}
+            alwaysBounceVertical={false}
+            contentContainerStyle={contentContainerStyle}
+            contentInsetAdjustmentBehavior="automatic"
+            data={rest}
+            extraData={extraData}
+            keyExtractor={keyExtractor}
+            ListFooterComponent={
+              loadingMoreLabel ? (
+                <View className="h-16 items-center justify-center">
+                  <Spinner accessibilityLabel={loadingMoreLabel} accessibilityRole="progressbar" />
+                </View>
+              ) : null
+            }
+            ListHeaderComponent={listHeader}
+            ListHeaderComponentStyle={listHeaderStyle}
+            numColumns={columns}
+            onEndReached={onEndReached}
+            onEndReachedThreshold={0.7}
+            onLayout={onLayout}
+            renderItem={renderGalleryItem<T>}
+            showsVerticalScrollIndicator={false}
+            testID={testID}
+          />
+        </ScrollShadow>
+      </ProgressiveBlur.Target>
 
       {selection ? (
         <SelectionActions {...selection} onHeightChange={setSelectionFooterHeight} />

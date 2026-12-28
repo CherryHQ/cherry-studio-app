@@ -5,6 +5,7 @@ import {
   SideSafeFrame,
   useHeaderInset,
 } from '@cherrystudio/ui/layout';
+import { ProgressiveBlur } from '@cherrystudio/ui/materials';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useState } from 'react';
@@ -92,20 +93,26 @@ function DrawingsScreenBody() {
         title={t('navigation.paintings')}
       />
       <SideSafeFrame>
-        <PaintingBoardList bottomInset={dockHeight} />
-        <OverlayLayer hidden={isEditing}>
-          <ComposerDock layoutMode="expandable-overlay" onHeightChange={measureDock} surface="page">
-            <PageContainer gutter="none" maxWidth={isExpanded ? 'full' : 'reading'}>
-              <PaintingWorkspaceInput
-                onCancel={noop}
-                onGenerate={handleGenerate}
-                onRatioChange={noop}
-                placeholder={t('painting.home.placeholder')}
-                status="idle"
-              />
-            </PageContainer>
-          </ComposerDock>
-        </OverlayLayer>
+        <ProgressiveBlur.Scope>
+          <PaintingBoardList bottomInset={dockHeight} />
+          <OverlayLayer hidden={isEditing}>
+            <ComposerDock
+              layoutMode="expandable-overlay"
+              onHeightChange={measureDock}
+              surface="page"
+            >
+              <PageContainer gutter="none" maxWidth={isExpanded ? 'full' : 'reading'}>
+                <PaintingWorkspaceInput
+                  onCancel={noop}
+                  onGenerate={handleGenerate}
+                  onRatioChange={noop}
+                  placeholder={t('painting.home.placeholder')}
+                  status="idle"
+                />
+              </PageContainer>
+            </ComposerDock>
+          </OverlayLayer>
+        </ProgressiveBlur.Scope>
       </SideSafeFrame>
     </>
   );
