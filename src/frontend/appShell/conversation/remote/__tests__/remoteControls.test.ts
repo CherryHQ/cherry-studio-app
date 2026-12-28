@@ -1,0 +1,290 @@
+import type {
+  RemoteAgentSource,
+  RemoteSessionSnapshot,
+  RemoteSessionView,
+  RemoteSourceState,
+} from '@/shared/contracts/remoteAgent';
+
+import type { AgentRef, AgentSummary } from '../../contracts';
+import { createRemoteConversationSession } from '../createRemoteConversationSession';
+import {
+  buildDraftEffortSelection,
+  buildFallbackRemoteAgentDetail,
+  getRemoteAgentControlCapabilities,
+  isFullAccessPermissionMode,
+  resolveRemoteEffortSelection,
+} from '../remoteControls';
+
+describe('remoteControls helpers', () => {
+  it('detects full-access permission mode accurately', () => {
+    expect(isFullAccessPermissionMode('bypassPermissions')).toBe(true);
+    expect(isFullAccessPermissionMode('auto')).toBe(false);
+    expect(isFullAccessPermissionMode('plan')).toBe(false);
+    expect(isFullAccessPermissionMode(undefined)).toBe(false);
+  });
+
+  it('derives agent control capabilities from agentType consistently across local, built-in, and legacy hosts', () => {
+    expect(getRemoteAgentControlCapabilities('local')).toEqual({
+      supportsDraftEffort: true,
+      supportsAgentLevelEffort: false,
+      supportsAgentServiceTier: false,
+      supportsResetToCliDefault: true,
+    });
+    expect(getRemoteAgentControlCapabilities('claude-code')).toEqual({
+      supportsDraftEffort: false,
+      supportsAgentLevelEffort: true,
+      supportsAgentServiceTier: true,
+      supportsResetToCliDefault: false,
+    });
+    expect(getRemoteAgentControlCapabilities('pi-durable')).toEqual({
+      supportsDraftEffort: false,
+      supportsAgentLevelEffort: true,
+      supportsAgentServiceTier: true,
+      supportsResetToCliDefault: false,
+    });
+    expect(getRemoteAgentControlCapabilities(undefined)).toEqual({
+      supportsDraftEffort: false,
+      supportsAgentLevelEffort: false,
+      supportsAgentServiceTier: false,
+      supportsResetToCliDefault: false,
+    });
+  });
+
+  it('clamps effort values cleanly across models and falls back to model defaults', () => {
+    const codexCatalog = {
+      controlId: 'codex-effort',
+      defaultValue: 'medium',
+      options: [
+        { value: 'low', name: 'Low' },
+        { value: 'medium', name: 'Medium' },
+        { value: 'high', name: 'High' },
+        { value: 'xhigh', name: 'Extra High' },
+      ],
+    };
+
+    expect(resolveRemoteEffortSelection(codexCatalog, 'high')).toBe('high');
+    expect(resolveRemoteEffortSelection(codexCatalog, 'HIGH')).toBe('high');
+    expect(resolveRemoteEffortSelection(codexCatalog, 'max')).toBe('xhigh');
+    expect(resolveRemoteEffortSelection(codexCatalog, undefined)).toBe('medium');
+
+    expect(buildDraftEffortSelection(codexCatalog, 'xhigh', 'gpt-5.4')).toEqual({
+      controlId: 'codex-effort',
+      value: 'xhigh',
+      modelId: 'gpt-5.4',
+    });
+    expect(
+      buildDraftEffortSelection(
+        { options: [{ value: 'default', name: 'Default' }] },
+        'default',
+        'gpt-5.4',
+      ),
+    ).toBeUndefined();
+  });
+
+  it('builds a read-only fallback RemoteAgentDetail from AgentSummary', () => {
+    const agent: AgentSummary = {
+      id: 'a1',
+      ref: 'agent:a1' as AgentRef,
+      name: 'Claude Code',
+      agentType: 'local',
+      presetId: 'claude',
+      permissionMode: 'plan',
+      configuration: 'available',
+      modelName: 'Claude Sonnet',
+      modelIdentity: { providerId: 'local-agent:claude', modelId: 'sonnet' },
+      modelSource: 'local-native',
+      modelIconId: 'claude-sonnet-4-6',
+      modelProviderIconHint: 'anthropic',
+    };
+
+    expect(buildFallbackRemoteAgentDetail(agent)).toEqual({
+      id: 'a1',
+      agentType: 'local',
+      name: 'Claude Code',
+      presetId: 'claude',
+      modelDefaultKind: 'explicit',
+      permission: {
+        status: 'unavailable',
+        currentMode: 'plan',
+        options: [],
+      },
+      model: {
+        providerId: 'local-agent:claude',
+        modelId: 'sonnet',
+        name: 'Claude Sonnet',
+        source: 'local-native',
+        iconModelId: 'claude-sonnet-4-6',
+        providerIconHint: 'anthropic',
+      },
+    });
+  });
+});
+
+describe('createRemoteConversationSession control actions', () => {
+  function createHarness(state: RemoteSourceState, initial: RemoteSessionView) {
+    let observer: ((snapshot: RemoteSessionSnapshot) => void) | undefined;
+    const setSessionModel = jest.fn(async (_sessionId, model) => ({
+      ...initial,
+      controls: {
+        ...initial.controls,
+        modelSelection: 'selectable' as const,
+        modelOverride: model !== null,
+        model: model ? { ...model, name: 'GPT-5.4' } : null,
+      },
+    }));
+    const setSessionEffort = jest.fn(async ({ value }) => ({
+      ...initial,
+      controls: {
+        ...initial.controls,
+        effort: initial.controls?.effort
+          ? { ...initial.controls.effort, currentValue: value }
+          : undefined,
+      },
+    }));
+
+    const source = {
+      scope: 'scope-1',
+      draftScope: 'draft-1',
+      tasks: {} as RemoteAgentSource['tasks'],
+      getState: () => state,
+      subscribeState: () => () => {},
+      subscribeOperations: () => () => {},
+      getCommands: () => [],
+      getStarts: () => [],
+      getDispatch: () => undefined,
+      peekSession: () => undefined,
+      subscribeReads: () => () => {},
+      readSession: jest.fn(async () => initial),
+      observe: (_sessionId: string, listener: (snapshot: RemoteSessionSnapshot) => void) => {
+        observer = listener;
+        listener({
+          session: initial,
+          current: true,
+          messages: [],
+          executions: [],
+          interactions: [],
+        });
+        return () => {
+          observer = undefined;
+        };
+      },
+      setSessionModel,
+      setSessionEffort,
+    } as unknown as RemoteAgentSource;
+
+    const session = createRemoteConversationSession(
+      source,
+      { source: { kind: 'desktop', connectionId: 'd1' }, sessionId: initial.id },
+      initial,
+      () => {},
+      () => {},
+    );
+    const release = session.activate();
+    return {
+      session,
+      release,
+      setSessionModel,
+      setSessionEffort,
+      emit: (s: RemoteSessionSnapshot) => observer?.(s),
+    };
+  }
+
+  it('omits session control actions when desktop controls are unavailable or absent', () => {
+    const initial: RemoteSessionView = {
+      id: 's1',
+      agentId: 'a1',
+      workspaceId: 'w1',
+      title: 'Chat',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+      historyVersion: '1',
+    };
+    const { session, release } = createHarness({ status: 'ready', agentControls: false }, initial);
+    const snapshot = session.state.getSnapshot();
+    expect(snapshot.agentControls).toBe(false);
+    expect(snapshot.actions.setModel).toBeUndefined();
+    expect(snapshot.actions.setEffort).toBeUndefined();
+    release();
+    session.dispose();
+  });
+
+  it('enables idle-gated session control mutations when session.controls is present and supports clearing model override', async () => {
+    const initial: RemoteSessionView = {
+      id: 's1',
+      agentId: 'a1',
+      workspaceId: 'w1',
+      title: 'Chat',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+      historyVersion: '1',
+      controls: {
+        modelSelection: 'selectable',
+        model: { providerId: 'local-agent:codex', modelId: 'gpt-5.3', name: 'GPT-5.3' },
+        effort: {
+          controlId: 'codex-effort',
+          modelId: 'gpt-5.3',
+          currentValue: 'medium',
+          application: 'session',
+          options: [
+            { value: 'low', name: 'Low' },
+            { value: 'medium', name: 'Medium' },
+            { value: 'high', name: 'High' },
+          ],
+        },
+      },
+    };
+    const { session, release, setSessionModel, setSessionEffort, emit } = createHarness(
+      { status: 'ready' },
+      initial,
+    );
+
+    expect(session.state.getSnapshot().actions.setModel?.availability).toEqual({
+      state: 'enabled',
+    });
+
+    const modelOutcome = await session.state
+      .getSnapshot()
+      .actions.setModel!.execute({ providerId: 'local-agent:codex', modelId: 'gpt-5.4' });
+    expect(modelOutcome).toEqual({ state: 'applied', value: undefined });
+    expect(setSessionModel).toHaveBeenCalledWith('s1', {
+      providerId: 'local-agent:codex',
+      modelId: 'gpt-5.4',
+    });
+    expect(session.state.getSnapshot().controls?.model?.modelId).toBe('gpt-5.4');
+
+    const clearOutcome = await session.state.getSnapshot().actions.setModel!.execute(null);
+    expect(clearOutcome).toEqual({ state: 'applied', value: undefined });
+    expect(setSessionModel).toHaveBeenLastCalledWith('s1', null);
+    expect(session.state.getSnapshot().controls?.modelOverride).toBe(false);
+
+    const effortOutcome = await session.state
+      .getSnapshot()
+      .actions.setEffort!.execute({ controlId: 'codex-effort', value: 'high', modelId: 'gpt-5.3' });
+    expect(effortOutcome).toEqual({ state: 'applied', value: undefined });
+    expect(setSessionEffort).toHaveBeenCalledWith({
+      sessionId: 's1',
+      controlId: 'codex-effort',
+      value: 'high',
+      modelId: 'gpt-5.3',
+    });
+    expect(session.state.getSnapshot().controls?.effort?.currentValue).toBe('high');
+
+    // While an execution is running, idle-gated control actions become disabled.
+    emit({
+      session: initial,
+      current: true,
+      messages: [],
+      executions: [{ id: 'exec-1', state: 'running' }],
+      interactions: [],
+    });
+    expect(session.state.getSnapshot().actions.setModel?.availability).toEqual({
+      state: 'disabled',
+      reason: 'busy',
+    });
+    expect(session.state.getSnapshot().actions.setEffort?.availability).toEqual({
+      state: 'disabled',
+      reason: 'busy',
+    });
+
+    release();
+    session.dispose();
+  });
+});

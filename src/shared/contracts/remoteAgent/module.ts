@@ -1,4 +1,11 @@
 import type { InteractionResponse } from '../interaction';
+import type {
+  RemoteAgentControlsPatch,
+  RemoteAgentDetail,
+  RemoteAgentPermissionMode,
+  RemoteAgentType,
+  RemoteModelDefaultKind,
+} from './controls';
 import type { RemoteTaskQueries } from './tasks';
 import type {
   RemoteAgentAvatar,
@@ -8,6 +15,7 @@ import type {
   RemoteDispatchReceipt,
   RemoteModelSummary,
   RemoteModelOption,
+  RemoteModelSelection,
   RemoteStartInput,
   RemoteMessageView,
   RemotePage,
@@ -43,10 +51,37 @@ export interface RemoteAgentSource {
       id: string;
       name: string;
       emoji?: string;
+      agentType?: RemoteAgentType;
+      presetId?: string;
+      modelDefaultKind?: RemoteModelDefaultKind;
+      permissionMode?: RemoteAgentPermissionMode;
       model?: RemoteModelSummary | null;
       avatar?: RemoteAgentAvatar;
     }>
   >;
+  getAgent?(
+    agentId: string,
+    sessionId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<RemoteAgentDetail>;
+  updateAgentControls?(patch: RemoteAgentControlsPatch): Promise<RemoteAgentDetail>;
+  setSessionModel?(
+    sessionId: string,
+    model: RemoteModelSelection | null,
+  ): Promise<RemoteSessionView>;
+  setSessionEffort?(input: {
+    sessionId: string;
+    controlId: string;
+    value: string;
+    modelId?: string;
+  }): Promise<RemoteSessionView>;
+  setSessionConfigOption?(input: {
+    sessionId: string;
+    configId: string;
+    value: string | boolean;
+    confirmedRisk?: boolean;
+  }): Promise<RemoteSessionView>;
+  prepareSessionControls?(sessionId: string, signal?: AbortSignal): Promise<RemoteSessionView>;
   peekAvatarUri?(digest: string): string | undefined;
   readAvatar?(digest: string, signal?: AbortSignal): Promise<string | undefined>;
   listModels(

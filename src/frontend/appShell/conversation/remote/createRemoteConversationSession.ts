@@ -11,6 +11,7 @@ import type {
   RemoteAgentSource,
   RemoteCommand,
   RemoteMessageView,
+  RemoteModelSelection,
   RemoteSessionSnapshot,
   RemoteSessionView,
 } from '@/shared/contracts/remoteAgent';
@@ -334,6 +335,96 @@ export function createRemoteConversationSession(
   const sendAction = createActionProjector<ConversationInput, Submission>();
   const respondAction = createActionProjector<ConversationInteractionResponse, void>();
   const cancelAction = createActionProjector<void, void>();
+  function createSessionActionProjector<Input, Result = void>(options?: {
+    onSuccess?: (result: Result) => void;
+  }) {
+    let cached: {
+      availability: Availability;
+      action: ConversationAction<Input, void>;
+    } | null = null;
+    return (
+      key: string,
+      supported: boolean,
+      requiresIdle: boolean,
+      run: (input: Input) => Promise<Result>,
+      isBusy = false,
+    ): ConversationAction<Input, void> | undefined => {
+      if (!supported) {
+        cached = null;
+        return undefined;
+      }
+      const sourceAvailability = remoteAvailability(source.getState(), disposed);
+      const availability: Availability =
+        sourceAvailability.state === 'disabled'
+          ? sourceAvailability
+          : pending.has(key) || (requiresIdle && isBusy)
+            ? { state: 'disabled', reason: 'busy' }
+            : !latest?.current && requiresIdle
+              ? { state: 'disabled', reason: 'synchronizing' }
+              : sourceAvailability;
+      if (cached && deepEqual(cached.availability, availability)) {
+        return cached.action;
+      }
+      const action: ConversationAction<Input, void> = {
+        availability,
+        execute: async (input) => {
+          try {
+            assertCurrent();
+            if (pending.has(key) || (requiresIdle && (isBusy || !latest?.current))) {
+              return { state: 'rejected', failure: { code: 'conflict', retry: 'read-again' } };
+            }
+            pending.add(key);
+            publish();
+            const result = await run(input);
+            if (!disposed && options?.onSuccess) {
+              options.onSuccess(result);
+              publish();
+            }
+            return { state: 'applied', value: undefined };
+          } catch (error) {
+            return {
+              state: 'rejected',
+              failure:
+                error instanceof ConversationReadError
+                  ? error.failure
+                  : remoteConversationFailure(error),
+            };
+          } finally {
+            pending.delete(key);
+            if (!disposed) publish();
+          }
+        },
+      };
+      cached = { availability, action };
+      return action;
+    };
+  }
+  const applyUpdatedSession = (updated: RemoteSessionView) => {
+    session = updated;
+  };
+  const setModelAction = createSessionActionProjector<
+    RemoteModelSelection | null,
+    RemoteSessionView
+  >({ onSuccess: applyUpdatedSession });
+  const setEffortAction = createSessionActionProjector<
+    {
+      controlId: string;
+      value: string;
+      modelId?: string;
+    },
+    RemoteSessionView
+  >({ onSuccess: applyUpdatedSession });
+  const setConfigOptionAction = createSessionActionProjector<
+    {
+      configId: string;
+      value: string | boolean;
+      confirmedRisk?: boolean;
+    },
+    RemoteSessionView
+  >({ onSuccess: applyUpdatedSession });
+  const prepareControlsAction = createSessionActionProjector<void, RemoteSessionView>({
+    onSuccess: applyUpdatedSession,
+  });
   const canCancelExecution = (execution: RemoteSessionSnapshot['executions'][number]) =>
     execution.state === 'running' ||
     execution.state === 'awaiting-approval' ||
@@ -505,11 +596,45 @@ export function createRemoteConversationSession(
     } else {
       previousUndelivered = undefined;
     }
+    const hasActiveExecution = Boolean(latest?.executions.some(canCancelExecution));
+    const supportsControls =
+      sourceState.agentControls !== false &&
+      (sourceState.agentControls === true || Boolean(session.controls));
+    const setModel = setModelAction(
+      'control:setModel',
+      supportsControls && Boolean(source.setSessionModel),
+      true,
+      (model) => source.setSessionModel!(ref.sessionId, model),
+      hasActiveExecution || isSendQueued(),
+    );
+    const setEffort = setEffortAction(
+      'control:setEffort',
+      supportsControls && Boolean(source.setSessionEffort),
+      true,
+      (input) => source.setSessionEffort!({ sessionId: ref.sessionId, ...input }),
+      hasActiveExecution || isSendQueued(),
+    );
+    const setConfigOption = setConfigOptionAction(
+      'control:setConfigOption',
+      supportsControls && Boolean(source.setSessionConfigOption),
+      true,
+      (input) => source.setSessionConfigOption!({ sessionId: ref.sessionId, ...input }),
+      hasActiveExecution || isSendQueued(),
+    );
+    const prepareControls = prepareControlsAction(
+      'control:prepareControls',
+      supportsControls && Boolean(source.prepareSessionControls),
+      false,
+      () => source.prepareSessionControls!(ref.sessionId, lifetime.signal),
+      false,
+    );
     return {
       title: session.title,
       agentId: session.agentId,
       workspaceId: session.workspaceId,
       workspaceKind: session.workspaceKind,
+      agentControls: supportsControls,
+      ...(session.controls ? { controls: session.controls } : {}),
       freshness: projectedFreshness,
       historyVersion: refs.issue<HistoryVersion>(
         'history',
@@ -551,6 +676,10 @@ export function createRemoteConversationSession(
           attachments: sourceState.attachments === true,
         },
         send,
+        ...(setModel ? { setModel } : {}),
+        ...(setEffort ? { setEffort } : {}),
+        ...(setConfigOption ? { setConfigOption } : {}),
+        ...(prepareControls ? { prepareControls } : {}),
       },
       attachmentPreparation: projectedPreparation,
       upload: projectedUpload,

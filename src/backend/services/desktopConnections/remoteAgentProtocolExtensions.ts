@@ -1,0 +1,231 @@
+import {
+  agentAvatarSchema,
+  agentMethods,
+  commandReceiptSchema,
+  modelSelectionSchema,
+  modelSummarySchema,
+  sessionSchema,
+  workspaceSelectionSchema,
+} from '@cherrystudio/remote-protocol/agent';
+import * as z from 'zod';
+
+import {
+  REMOTE_AGENT_PERMISSION_MODES,
+  REMOTE_AGENT_TYPES,
+  REMOTE_LOCAL_AGENT_PROTOCOLS,
+  REMOTE_MODEL_DEFAULT_KINDS,
+  REMOTE_REASONING_EFFORT_OPTIONS,
+  REMOTE_SERVICE_TIERS,
+} from '@/shared/contracts/remoteAgent';
+
+const opaqueId = z.string().min(1).max(256);
+const unicodeText = z.string();
+const timestamp = z.iso.datetime({ offset: false });
+const sessionTarget = { sessionId: opaqueId };
+
+const method = <P extends z.ZodType, R extends z.ZodType>(params: P, result: R) => ({
+  params,
+  result,
+});
+
+const commandMethod = <P extends z.ZodType>(params: P) => method(params, commandReceiptSchema);
+
+const AGENT_INSTRUCTIONS_MAX_BYTES = 16_384;
+const utf8Encoder = new TextEncoder();
+
+const boundedInstructionsSchema = unicodeText
+  .max(AGENT_INSTRUCTIONS_MAX_BYTES)
+  .refine((value) => utf8Encoder.encode(value).length <= AGENT_INSTRUCTIONS_MAX_BYTES, {
+    message: 'Instructions exceed 16 KiB UTF-8 limit',
+  });
+
+const agentTypeSchema = z.enum(REMOTE_AGENT_TYPES);
+const agentPermissionModeSchema = z.enum(REMOTE_AGENT_PERMISSION_MODES);
+const reasoningEffortOptionSchema = z.enum(REMOTE_REASONING_EFFORT_OPTIONS);
+const serviceTierSelectionSchema = z.enum(REMOTE_SERVICE_TIERS);
+const localAgentProtocolSchema = z.enum(REMOTE_LOCAL_AGENT_PROTOCOLS);
+const modelDefaultKindSchema = z.enum(REMOTE_MODEL_DEFAULT_KINDS);
+const controlApplicationSchema = z.enum(['session', 'next-turn', 'reconnect']);
+
+const agentResourceRefSchema = z.looseObject({
+  id: opaqueId,
+  name: unicodeText.max(1024),
+  enabled: z.boolean(),
+});
+
+const agentLocalRuntimeSummarySchema = z.looseObject({
+  enabled: z.boolean(),
+  protocol: localAgentProtocolSchema,
+  presetId: opaqueId.optional(),
+  presetName: unicodeText.max(256).optional(),
+  supportsGatewayModels: z.boolean(),
+  supportsSessionRestoreCheck: z.boolean().optional(),
+});
+
+const agentPermissionChoiceSchema = z.looseObject({
+  mode: agentPermissionModeSchema.optional(),
+  value: unicodeText.min(1).max(128),
+  name: unicodeText.min(1).max(256),
+  description: unicodeText.max(1024).optional(),
+  requiresConfirmation: z.boolean().optional(),
+  requiresReconnect: z.boolean().optional(),
+});
+
+const agentPermissionControlSchema = z.looseObject({
+  status: z.enum(['available', 'connecting', 'unavailable']),
+  currentMode: agentPermissionModeSchema.optional(),
+  currentValue: unicodeText.min(1).max(128).optional(),
+  application: controlApplicationSchema.optional(),
+  options: z.array(agentPermissionChoiceSchema).max(32),
+});
+
+export const wireAgentDetailSchema = z.looseObject({
+  agentId: opaqueId,
+  agentType: agentTypeSchema,
+  name: unicodeText.max(4096),
+  description: unicodeText.max(4096).optional(),
+  emoji: unicodeText.trim().min(1).max(64).optional(),
+  avatar: agentAvatarSchema.optional(),
+  instructions: boundedInstructionsSchema.optional(),
+  instructionsTruncated: z.boolean().optional(),
+  model: modelSummarySchema.nullable(),
+  modelDefaultKind: modelDefaultKindSchema,
+  permission: agentPermissionControlSchema,
+  reasoningEffort: reasoningEffortOptionSchema.optional(),
+  serviceTier: serviceTierSelectionSchema.optional(),
+  mcps: z.array(agentResourceRefSchema).max(200).optional(),
+  skills: z.array(agentResourceRefSchema).max(200).optional(),
+  knowledgeBases: z.array(agentResourceRefSchema).max(200).optional(),
+  localRuntime: agentLocalRuntimeSummarySchema.optional(),
+  updatedAt: timestamp,
+});
+
+export type WireAgentDetail = z.output<typeof wireAgentDetailSchema>;
+
+export const sessionCreateEffortSchema = z.strictObject({
+  controlId: opaqueId.optional(),
+  value: unicodeText.min(1).max(128),
+  modelId: unicodeText.min(1).max(2048).optional(),
+});
+
+/**
+ * Temporary client-side wire schemas mirroring Desktop PR #30708 until
+ * `@cherrystudio/remote-protocol` >= 0.15.0 is published and upgraded here.
+ */
+export const remoteAgentExtensionMethods = {
+  'agent.sessions.create': commandMethod(
+    z.union([
+      z.strictObject({
+        commandId: opaqueId,
+        agentId: opaqueId,
+        workspace: workspaceSelectionSchema,
+        model: modelSelectionSchema.optional(),
+        title: unicodeText.max(4096).optional(),
+        effort: sessionCreateEffortSchema.optional(),
+      }),
+      z.strictObject({
+        commandId: opaqueId,
+        agentId: opaqueId,
+        workspaceId: opaqueId,
+        model: modelSelectionSchema.optional(),
+        title: unicodeText.max(4096).optional(),
+        effort: sessionCreateEffortSchema.optional(),
+      }),
+    ]),
+  ),
+  'agent.agents.get': method(
+    z.strictObject({ agentId: opaqueId, sessionId: opaqueId.optional() }),
+    z.looseObject({ agent: wireAgentDetailSchema }),
+  ),
+  'agent.agents.updateControls': method(
+    z
+      .strictObject({
+        agentId: opaqueId,
+        sessionId: opaqueId.optional(),
+        model: modelSelectionSchema.nullable().optional(),
+        permissionMode: agentPermissionModeSchema.optional(),
+        confirmedFullAccess: z.boolean().optional(),
+        reasoningEffort: reasoningEffortOptionSchema.optional(),
+        reasoningValidationModel: modelSelectionSchema.optional(),
+        serviceTier: serviceTierSelectionSchema.optional(),
+      })
+      .refine(
+        (input) =>
+          input.model !== undefined ||
+          input.permissionMode !== undefined ||
+          input.reasoningEffort !== undefined ||
+          input.serviceTier !== undefined,
+        { message: 'At least one control field must be provided' },
+      ),
+    z.looseObject({ agent: wireAgentDetailSchema }),
+  ),
+  'agent.sessions.setModel': method(
+    z.strictObject({ ...sessionTarget, model: modelSelectionSchema.nullable() }),
+    z.looseObject({ session: sessionSchema }),
+  ),
+  'agent.sessions.setEffort': method(
+    z.strictObject({
+      ...sessionTarget,
+      controlId: opaqueId,
+      value: unicodeText.min(1).max(128),
+      modelId: unicodeText.min(1).max(2048).optional(),
+    }),
+    z.looseObject({ session: sessionSchema }),
+  ),
+  'agent.sessions.setConfigOption': method(
+    z.strictObject({
+      ...sessionTarget,
+      configId: opaqueId,
+      value: z.union([unicodeText.min(1).max(256), z.boolean()]),
+      confirmedRisk: z.boolean().optional(),
+    }),
+    z.looseObject({ session: sessionSchema }),
+  ),
+  'agent.sessions.prepareControls': method(
+    z.strictObject(sessionTarget),
+    z.looseObject({ session: sessionSchema }),
+  ),
+};
+
+export const extendedAgentMethods = {
+  ...agentMethods,
+  ...remoteAgentExtensionMethods,
+};
+
+export const REMOTE_EXTENSION_CAPABILITIES = ['agentControls'] as const;
+export type RemoteExtensionCapability = (typeof REMOTE_EXTENSION_CAPABILITIES)[number];
+
+/**
+ * Single authoritative registry mapping opt-in extension RPC methods to their negotiated runtime
+ * capability domain. `RemoteAgentScope.request()` / `call()` reads this table to gate, mark
+ * supported, and degrade capabilities uniformly without per-method boilerplate.
+ */
+export const REMOTE_EXTENSION_METHOD_CAPABILITY: Readonly<
+  Partial<Record<string, RemoteExtensionCapability>>
+> = {
+  'agent.agents.get': 'agentControls',
+  'agent.agents.updateControls': 'agentControls',
+  'agent.sessions.setModel': 'agentControls',
+  'agent.sessions.setEffort': 'agentControls',
+  'agent.sessions.setConfigOption': 'agentControls',
+  'agent.sessions.prepareControls': 'agentControls',
+};
+
+const STANDALONE_OPT_IN_METHODS = new Set<string>(['agent.tasks.list', 'agent.tasks.runs.list']);
+
+export function getExtensionMethodCapability(
+  methodName: string,
+): RemoteExtensionCapability | undefined {
+  return REMOTE_EXTENSION_METHOD_CAPABILITY[methodName];
+}
+
+/**
+ * Methods that may return JSON-RPC `-32601` (`METHOD_NOT_FOUND`) on older v0.14.1 desktops
+ * without requiring a connection-wide upgrade banner (Desktop #30737).
+ */
+export function isOptInAgentExtensionMethod(methodName: string): boolean {
+  return (
+    STANDALONE_OPT_IN_METHODS.has(methodName) ||
+    getExtensionMethodCapability(methodName) !== undefined
+  );
+}

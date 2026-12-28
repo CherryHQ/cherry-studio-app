@@ -190,10 +190,19 @@ export function createRemoteConversationSource(
               ref: catalogRefs.issue<AgentRef>('agent', agent.id),
               name: agent.name,
               emoji: agent.emoji,
+              ...(agent.agentType ? { agentType: agent.agentType } : {}),
+              ...(agent.presetId ? { presetId: agent.presetId } : {}),
+              ...(agent.modelDefaultKind ? { modelDefaultKind: agent.modelDefaultKind } : {}),
+              ...(agent.permissionMode ? { permissionMode: agent.permissionMode } : {}),
               ...(agent.avatar ? { remoteAvatar: agent.avatar } : {}),
               modelName: agent.model?.name,
               ...(agent.model && {
                 modelIdentity: { providerId: agent.model.providerId, modelId: agent.model.modelId },
+                ...(agent.model.source ? { modelSource: agent.model.source } : {}),
+                ...(agent.model.iconModelId ? { modelIconId: agent.model.iconModelId } : {}),
+                ...(agent.model.providerIconHint
+                  ? { modelProviderIconHint: agent.model.providerIconHint }
+                  : {}),
               }),
               configuration:
                 agent.model === undefined
@@ -205,6 +214,33 @@ export function createRemoteConversationSource(
             ...(page.next ? { next: catalogRefs.issue<CatalogCursor>('agents', page.next) } : {}),
           };
         }),
+      supportsAgentControls: () =>
+        remote.getState().agentControls !== false && Boolean(remote.getAgent),
+      getAgentDetail: (agent, sessionId, signal) =>
+        read(signal, async () => {
+          if (!remote.getAgent) {
+            throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+          }
+          const id = catalogRefs.resolve(agent, 'agent').id;
+          return remote.getAgent(id, sessionId, signal);
+        }),
+      updateAgentControls: async (agent, patch) => {
+        assertSource();
+        if (!remote.updateAgentControls) {
+          throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+        }
+        const id = catalogRefs.resolve(agent, 'agent').id;
+        try {
+          const detail = await remote.updateAgentControls({ agentId: id, ...patch });
+          assertSource();
+          for (const listener of catalogListeners) listener('agents');
+          return detail;
+        } catch (error) {
+          throw error instanceof ConversationReadError
+            ? error
+            : new ConversationReadError(remoteConversationFailure(error));
+        }
+      },
       listModels: (agent, search, cursor, signal) =>
         read(signal, async () => {
           const id = catalogRefs.resolve(agent, 'agent').id;
@@ -312,6 +348,9 @@ export function createRemoteConversationSource(
                 agentId: target.agentId,
                 workspace: target.workspace,
                 ...modelParam(target.model),
+                ...(remote.getState().agentControls !== false && input.effort
+                  ? { effort: input.effort }
+                  : {}),
                 ...(replaceStartId && { replaceStartId }),
                 ...preparedInput,
               }),
@@ -434,6 +473,7 @@ export function createRemoteConversationSource(
               attachments: sourceState.attachments === true,
             },
             sessionModelSelection: sourceState.sessionModelSelection === true,
+            agentControls: sourceState.agentControls !== false,
             attachmentPreparation:
               target.workspace &&
               (!unsupportedModel || staged) &&

@@ -15,7 +15,14 @@ import type {
   InteractionQuestion,
 } from '@/shared/contracts/interaction';
 import type { RelayAdmissionReason } from '@/shared/contracts/relayAdmission';
-import type { RemoteAgentAvatar } from '@/shared/contracts/remoteAgent';
+import type {
+  RemoteAgentAvatar,
+  RemoteAgentPermissionMode,
+  RemoteAgentType,
+  RemoteModelDefaultKind,
+  RemoteModelSource,
+  RemoteProviderIconHint,
+} from '@/shared/contracts/remoteAgent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 /**
@@ -265,8 +272,15 @@ export type AgentSummary = {
   name: string;
   groupName?: string;
   configuration: 'available' | 'unavailable' | 'unknown';
+  agentType?: RemoteAgentType;
+  presetId?: string;
+  modelDefaultKind?: RemoteModelDefaultKind;
+  permissionMode?: RemoteAgentPermissionMode;
   modelName?: string | null;
   modelIdentity?: { providerId: string; modelId: string };
+  modelSource?: RemoteModelSource;
+  modelIconId?: string;
+  modelProviderIconHint?: RemoteProviderIconHint;
   emoji?: string;
   avatar?: string | null;
   avatarUri?: string | null;
