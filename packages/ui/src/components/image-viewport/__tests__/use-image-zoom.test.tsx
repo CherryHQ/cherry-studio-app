@@ -196,6 +196,24 @@ describe('useImageZoom', () => {
     expect(latestZoom.scale.get()).toBe(1);
   });
 
+  it.each([
+    [100, 400],
+    [300, 100],
+  ])('keeps the original pan limits at 1.1x for a %i by %i image', (width, height) => {
+    const resize = fitViewport(width, height);
+    mockPinchHandlers.onStart?.({ focalX: 150, focalY: 200 });
+    mockPinchHandlers.onUpdate?.({ focalX: 150, focalY: 200, numberOfPointers: 2, scale: 1.1 });
+    mockPinchHandlers.onFinalize?.();
+    latestZoom.beginPan();
+    latestZoom.panBy(100, -100);
+    latestZoom.settlePan();
+    expect(latestZoom.translateX.get()).toBeCloseTo(15);
+    expect(latestZoom.translateY.get()).toBeCloseTo(-20);
+    resize(200);
+    expect(latestZoom.translateX.get()).toBeCloseTo(15);
+    expect(latestZoom.translateY.get()).toBeCloseTo(-10);
+  });
+
   it('uses the original frame bounds without an annotation viewport', () => {
     mockDoubleTapHandlers.onEnd?.({ x: 150, y: 200 });
     latestZoom.beginPan();

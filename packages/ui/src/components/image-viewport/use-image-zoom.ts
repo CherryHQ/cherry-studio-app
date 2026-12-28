@@ -27,15 +27,19 @@ const ZOOM_TIMING = {
 
 type ImageViewport = ReturnType<typeof fitImageViewport>;
 
+function panLimit(size: number, zoom: number, imageSize?: number) {
+  'worklet';
+  if (zoom <= 1 || imageSize === 0) return 0;
+  const limit = (size * (zoom - 1)) / 2;
+  // Image margins may tighten the frame limit, never extend it at low zoom.
+  return imageSize === undefined ? limit : Math.min(limit, Math.abs(imageSize * zoom - size) / 2);
+}
+
 function panLimits(width: number, height: number, zoom: number, viewport?: ImageViewport) {
   'worklet';
-  if (zoom <= 1 || viewport?.imageWidth === 0) return { maxX: 0, maxY: 0 };
-  // On each axis, cover the canvas or keep the entire image within the available space.
   return {
-    maxX: viewport ? Math.abs(viewport.imageWidth * zoom - width) / 2 : (width * (zoom - 1)) / 2,
-    maxY: viewport
-      ? Math.abs(viewport.imageHeight * zoom - viewport.height) / 2
-      : (height * (zoom - 1)) / 2,
+    maxX: panLimit(width, zoom, viewport?.imageWidth),
+    maxY: panLimit(viewport?.height ?? height, zoom, viewport?.imageHeight),
   };
 }
 
