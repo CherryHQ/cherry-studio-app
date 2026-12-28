@@ -496,6 +496,7 @@ describe('buildAgentSystemPrompt', () => {
       text: expect.stringContaining('./icon.svg'),
     });
     expect(miniApp?.text).not.toContain('offer two options');
+    expect(miniApp?.text).not.toContain('tool_search');
     expect(desktop).toMatchObject({
       whenOffered: ['desktop_list_devices', 'desktop_dispatch_task'],
       text: expect.stringContaining('desktop_read_session'),

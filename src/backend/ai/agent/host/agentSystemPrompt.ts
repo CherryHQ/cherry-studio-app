@@ -268,7 +268,7 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       tools.filter((tool) => tool.providerName === MINI_APP_PACK_TOOL_NAME),
       buildMiniAppsSection(canAskUser, delegated),
       buildDeferredMiniAppsCue(canAskUser, delegated),
-      buildMiniAppsExecutionSection(),
+      buildMiniAppsExecutionSection(true),
     );
   }
   // Only a conversation with a workspace receives the workspace tools.
@@ -586,8 +586,11 @@ function buildMiniAppAskInstruction(canAskUser: boolean, delegated: boolean): st
       : 'Ask the user briefly in text before building.';
 }
 
-function buildMiniAppsExecutionSection(): string {
-  return `- For MiniApps, follow \`cherry-miniapp\` if available, read installed apps with \`mini_app_read\` before editing, include a clean static \`./icon.svg\` (\`xmlns="http://www.w3.org/2000/svg"\`, \`viewBox="0 0 64 64"\`), and package with \`${MINI_APP_PACK_TOOL_NAME}\` (load via \`tool_search\` if not offered; overwrites the previous archive for the same app).`;
+function buildMiniAppsExecutionSection(offered = false): string {
+  const packNote = offered
+    ? 'overwrites the previous archive for the same app'
+    : 'load via `tool_search` if not offered; overwrites the previous archive for the same app';
+  return `- For MiniApps, follow \`cherry-miniapp\` if available, read installed apps with \`mini_app_read\` before editing, include a clean static \`./icon.svg\` (\`xmlns="http://www.w3.org/2000/svg"\`, \`viewBox="0 0 64 64"\`), and package with \`${MINI_APP_PACK_TOOL_NAME}\` (${packNote}).`;
 }
 
 function buildDeferredMiniAppsCue(canAskUser: boolean, delegated: boolean): string {
