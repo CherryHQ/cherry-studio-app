@@ -16,7 +16,9 @@ caller-preserving sign-in/setup return flows.
   `testID:wide-rail-notifications`) to open `testID:notification-center-list`. Pull down to
   refresh or use the More menu to refresh or mark all as read. Tap a row to read
   `testID:notification-detail`. Supported subscription events can open the existing
-  subscription sheet through `testID:notification-subscription`.
+  subscription sheet through `testID:notification-subscription`, and available app updates can
+  open the existing update dialog through `testID:notification-app-update` while retaining upgraded
+  or superseded entries quietly in history.
   See the [signed-out empty state](../../.github/images/sidebar/notification-empty.png) and
   example [unread bell](../../.github/images/sidebar/notification-entry.png),
   [inbox](../../.github/images/sidebar/notification-list.png),

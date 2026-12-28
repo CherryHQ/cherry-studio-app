@@ -16,13 +16,15 @@ const FeedSchema = z.object({
 });
 type Feed = z.infer<typeof FeedSchema>;
 type Source = NotificationItem['source'];
+const SOURCES = ['announcement', 'cloud', 'app_update'] as const;
 const CLOUD_HISTORY_MS = 30 * 24 * 60 * 60 * 1000;
 
 function retained(item: NotificationItem, now: number) {
-  return item.source === 'announcement' || item.createdAt > now - CLOUD_HISTORY_MS;
+  return item.source !== 'cloud' || item.createdAt > now - CLOUD_HISTORY_MS;
 }
 
 function highlighted(item: NotificationItem, now: number) {
+  if (item.source === 'app_update' && !item.appUpdate?.active) return false;
   return !item.read && (item.expiresAt === undefined || item.expiresAt > now);
 }
 
@@ -41,7 +43,7 @@ export class NotificationRecordService {
     this.keys = keys;
     this.feeds = {};
     const saved = this.cache.getPersist('notifications.feeds');
-    for (const source of ['announcement', 'cloud'] as const) {
+    for (const source of SOURCES) {
       const key = keys[source];
       if (!key) continue;
       const parsed = FeedSchema.safeParse(saved?.[key]);
@@ -53,6 +55,10 @@ export class NotificationRecordService {
 
   get cursor() {
     return this.feeds.cloud?.cursor;
+  }
+
+  itemsFor(scope: string, source: Source): readonly NotificationItem[] {
+    return scope && scope === this.scope ? (this.feeds[source]?.items ?? []) : [];
   }
 
   /** Foregrounding may cross a reminder deadline even when offline or receiving an empty page. */
@@ -121,7 +127,7 @@ export class NotificationRecordService {
     if (!scope || scope !== this.scope) return;
     const requested = new Set(ids);
     const updates: Partial<Record<Source, Feed>> = {};
-    for (const source of ['announcement', 'cloud'] as const) {
+    for (const source of SOURCES) {
       const feed = this.feeds[source];
       if (!feed) continue;
       updates[source] = {
@@ -138,7 +144,7 @@ export class NotificationRecordService {
     const next = { ...this.cache.getPersist('notifications.feeds') };
     let changed = false;
     let visibleChanged = false;
-    for (const source of ['announcement', 'cloud'] as const) {
+    for (const source of SOURCES) {
       const key = this.keys[source];
       const feed = updates[source];
       if (!key || !feed) continue;

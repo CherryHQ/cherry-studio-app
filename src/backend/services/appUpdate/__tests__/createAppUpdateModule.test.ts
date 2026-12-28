@@ -773,3 +773,37 @@ test('skips the alternate if the primary returns another 429 before the alternat
   await expect(updates.check()).resolves.toEqual({ status: 'available', ...githubApk });
   expect(mockCheckApk.mock.calls[3]?.[0]).toBe(githubApi);
 });
+
+test('exposes installed version, in-flight check state, and broadcasts settled non-aborted check results', async () => {
+  const updates = create();
+  expect(updates.getInstalledVersion()).toEqual({ version: '1.9.0', buildNumber: 19 });
+  expect(updates.getLastCheck()).toBeNull();
+  expect(updates.isChecking()).toBe(false);
+
+  const received: unknown[] = [];
+  const unsubscribe = updates.subscribeCheck((result) => received.push(result));
+
+  const pending = Promise.withResolvers<{ data: typeof gitcodeMetadata }>();
+  mockCheckApk.mockReturnValueOnce(pending.promise);
+  const request = updates.check();
+  expect(updates.isChecking()).toBe(true);
+  pending.resolve({ data: gitcodeMetadata });
+  const result = await request;
+
+  expect(updates.isChecking()).toBe(false);
+  expect(updates.getLastCheck()?.result).toEqual(result);
+  expect(received).toEqual([result]);
+
+  // Failed and aborted checks neither overwrite lastCheck nor notify listeners.
+  const controller = new AbortController();
+  mockCheckApk.mockImplementationOnce(async () => {
+    controller.abort();
+    controller.signal.throwIfAborted();
+  });
+  await expect(updates.check(controller.signal)).rejects.toThrow();
+  expect(updates.isChecking()).toBe(false);
+  expect(received).toHaveLength(1);
+
+  unsubscribe();
+  await updates.dispose();
+});

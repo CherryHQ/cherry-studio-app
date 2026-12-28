@@ -36,9 +36,11 @@ dispatches it. In particular:
 - `file` owns the Expo managed-file storage adapter, the validated `fileContent` port over it,
   native local-file hashing (`fileHash`), and file maintenance orchestration. File-entry and
   reference persistence remain in `src/backend/data/services`.
-- [`notifications`](./notifications) pulls published mobile announcements and account events.
-  `CloudRuntime` owns the signed session and current entitlements. The notification runtime
-  coalesces foreground requests and drops results from superseded accounts or audiences.
+- [`notifications`](./notifications) pulls published mobile announcements, account events, and
+  installed-package update results from `appUpdate`. `CloudRuntime` owns the signed session and
+  current entitlements. The notification runtime coalesces foreground requests, drops results from
+  superseded accounts or audiences, and preserves version-update history while clearing highlight
+  and action state after upgrade or supersession.
   [NotificationRecordService](../data/services/notificationRecord) stores each feed,
   its local read receipts and the account cursor in the profile's backend cache.
 - `jobs` owns durable job orchestration. `JobHandlerRegistry` is the composition assembly service:

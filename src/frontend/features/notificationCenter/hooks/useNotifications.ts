@@ -3,6 +3,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 
 import { useBackendModule, useMutation, useQuery } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
+import type { NotificationRefreshOptions } from '@/shared/contracts/notifications';
 
 export function useNotifications() {
   const { t } = useI18n();
@@ -16,10 +17,13 @@ export function useNotifications() {
   });
 
   const { isError, refetch } = list;
-  const refresh = useCallback(() => {
-    if (scope && isError) void refetch();
-    return notifications.refresh();
-  }, [scope, isError, refetch, notifications]);
+  const refresh = useCallback(
+    (options?: NotificationRefreshOptions) => {
+      if (scope && isError) void refetch();
+      return notifications.refresh(options);
+    },
+    [scope, isError, refetch, notifications],
+  );
 
   const markRead = useCallback(
     (ids: string[]) => {

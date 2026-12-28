@@ -1,12 +1,18 @@
 import BellRingIcon from '@cherrystudio/app-icons/icons/bell-ring';
 import CloudIcon from '@cherrystudio/app-icons/icons/cloud';
+import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { ActivityDot, Glyph, Section, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { memo } from 'react';
 
 import { useI18n } from '@/frontend/i18n';
 import type { NotificationListItem } from '@/shared/data/api/schemas/notifications';
-import { stripMarkdownFormatting } from '@/shared/utils/markdownFormatting';
+
+import {
+  getNotificationSourceLabel,
+  getNotificationSummary,
+  getNotificationTitle,
+} from '../../utils/notificationPresentation';
 
 type Props = {
   item: NotificationListItem;
@@ -24,11 +30,17 @@ export const NotificationRow = memo(function NotificationRow({
   onOpen,
 }: Props) {
   const { t } = useI18n();
-  const official = item.source === 'announcement';
-  const source = official ? t('notificationCenter.official') : 'Cherry Cloud';
-  const body = official ? stripMarkdownFormatting(item.body) : item.body;
-  const [intro = ''] = body.trim().split(/\n\s*\n/, 1);
-  const summary = intro.replace(/\s+/g, ' ').slice(0, 240);
+  const source = getNotificationSourceLabel(item, t);
+  const title = getNotificationTitle(item, t);
+  const summary = getNotificationSummary(item, t);
+  const icon =
+    item.source === 'announcement'
+      ? BellRingIcon
+      : item.source === 'app_update'
+        ? RefreshCwIcon
+        : CloudIcon;
+  const tone =
+    item.source === 'announcement' ? 'brand' : item.source === 'app_update' ? 'primary' : 'tagBlue';
 
   return (
     <Section.Slice first={first} last={last} gutter="page">
@@ -37,7 +49,7 @@ export const NotificationRow = memo(function NotificationRow({
         accessibilityLabel={[
           item.highlighted && t('notificationCenter.unread'),
           source,
-          item.title,
+          title,
           time,
           summary,
         ]
@@ -49,11 +61,7 @@ export const NotificationRow = memo(function NotificationRow({
         label={
           <ContentStack gap="tight">
             <Inline gap="snug">
-              <Glyph
-                icon={official ? BellRingIcon : CloudIcon}
-                size="inline"
-                tone={official ? 'brand' : 'tagBlue'}
-              />
+              <Glyph icon={icon} size="inline" tone={tone} />
               <Typography.Caption fit="remaining" numberOfLines={1}>
                 {source}
               </Typography.Caption>
@@ -61,7 +69,7 @@ export const NotificationRow = memo(function NotificationRow({
               {item.highlighted && <ActivityDot tone="destructive" />}
             </Inline>
             <Typography.Body emphasis={item.highlighted ? 'strong' : undefined} numberOfLines={2}>
-              {item.title}
+              {title}
             </Typography.Body>
           </ContentStack>
         }

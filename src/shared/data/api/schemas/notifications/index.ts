@@ -1,15 +1,30 @@
 import * as z from 'zod';
 
-export const NotificationItemSchema = z.object({
-  id: z.string().min(1),
-  source: z.enum(['announcement', 'cloud']),
-  title: z.string(),
-  body: z.string(),
-  createdAt: z.number(),
-  read: z.boolean(),
-  expiresAt: z.number().optional(),
-  action: z.literal('open_subscription').optional(),
+export const NotificationAppUpdateSchema = z.object({
+  releaseId: z.string().min(1),
+  channel: z.enum(['apk', 'google-play', 'app-store', 'domestic-stores']),
+  version: z.string().min(1).nullable(),
+  bodyFormat: z.enum(['markdown', 'plain']),
+  active: z.boolean(),
 });
+
+export type NotificationAppUpdate = z.infer<typeof NotificationAppUpdateSchema>;
+
+export const NotificationItemSchema = z
+  .object({
+    id: z.string().min(1),
+    source: z.enum(['announcement', 'cloud', 'app_update']),
+    title: z.string(),
+    body: z.string(),
+    createdAt: z.number(),
+    read: z.boolean(),
+    expiresAt: z.number().optional(),
+    action: z.enum(['open_subscription', 'open_app_update']).optional(),
+    appUpdate: NotificationAppUpdateSchema.optional(),
+  })
+  .refine((item) => item.source !== 'app_update' || item.appUpdate !== undefined, {
+    message: 'app_update notification must include appUpdate metadata',
+  });
 
 export type NotificationItem = z.infer<typeof NotificationItemSchema>;
 

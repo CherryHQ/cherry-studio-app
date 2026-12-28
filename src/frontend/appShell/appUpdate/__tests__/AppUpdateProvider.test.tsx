@@ -251,6 +251,21 @@ test('a recorded release opens the dialog without another request', async () => 
   expect(mockDialog.release).toMatchObject({ id: latestRelease.id });
 });
 
+test('a notification update action reuses a matching cached release and rechecks when a newer release id is requested', async () => {
+  await launch();
+  recordAvailable(oldRelease);
+
+  await act(async () => actions.check({ releaseId: oldRelease.id }));
+  expect(mockUpdate.check).not.toHaveBeenCalled();
+  expect(mockDialog.release).toMatchObject({ id: oldRelease.id });
+
+  act(() => mockDialog.actions.close());
+  await act(async () => actions.check({ releaseId: latestRelease.id }));
+  expect(mockUpdate.check).toHaveBeenCalledTimes(1);
+  expect(mockUpdate.check).toHaveBeenCalledWith(expect.any(AbortSignal), { force: true });
+  expect(mockDialog.release).toMatchObject({ id: latestRelease.id });
+});
+
 test('a manual App Store check does not reopen an offer from a previous storefront', async () => {
   await launch();
   mockUpdate.channel = 'app-store';

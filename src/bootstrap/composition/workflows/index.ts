@@ -531,6 +531,7 @@ export function createBackend(
       infrastructure.cloud,
       services.preference,
       Platform.OS,
+      () => getAppUpdate(),
     );
   });
   const ssh = createLazyServicePort<Backend['ssh']>(() => infrastructure.ssh, {

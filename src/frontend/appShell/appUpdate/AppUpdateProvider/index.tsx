@@ -34,9 +34,13 @@ const UNAVAILABLE_KEYS = {
   storefrontUnavailable: 'appUpdate.failed',
 } as const;
 
+type AppUpdateCheckOptions = {
+  releaseId?: string;
+};
+
 type AppUpdateActions = {
   /** A manual check: opens the dialog for a known or newly found update, otherwise reports why not. */
-  check(): Promise<void>;
+  check(options?: AppUpdateCheckOptions): Promise<void>;
 };
 const AppUpdateActionsContext = createContext<AppUpdateActions | null>(null);
 
@@ -221,7 +225,7 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
   }, [appUpdate, queryClient, alert, toast, t, requiredVersion]);
 
   const actions = useMemo<AppUpdateActions>(() => {
-    const check = async () => {
+    const check = async (checkOptions?: AppUpdateCheckOptions) => {
       const transfer = appUpdate.getDownload();
       if (transfer.status !== 'idle') {
         openOptional(transfer.release);
@@ -229,7 +233,11 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
       }
       const options = appUpdateQueryOptions(appUpdate);
       const recorded = queryClient.getQueryData(options.queryKey);
-      if (recorded?.status === 'available' && recorded.channel !== 'app-store') {
+      if (
+        recorded?.status === 'available' &&
+        recorded.channel !== 'app-store' &&
+        (!checkOptions?.releaseId || recorded.id === checkOptions.releaseId)
+      ) {
         openOptional(recorded);
         return;
       }
@@ -248,9 +256,9 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
     };
 
     return {
-      check: () => {
+      check: (checkOptions?: AppUpdateCheckOptions) => {
         // Share the complete action, including its feedback, across repeated taps and rerenders.
-        pendingCheck.current ??= check().finally(() => {
+        pendingCheck.current ??= check(checkOptions).finally(() => {
           pendingCheck.current = null;
         });
         return pendingCheck.current;

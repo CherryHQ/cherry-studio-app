@@ -1,9 +1,14 @@
 import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/cache';
 import { NotificationRecordService } from '@/backend/data/services/notificationRecord';
 import { HttpError } from '@/backend/services/http';
+import type {
+  AppUpdateChannel,
+  AppUpdateRelease,
+  AppUpdateResult,
+} from '@/shared/contracts/appUpdate';
 import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
 
-import { NotificationRuntime } from '..';
+import { type AppUpdateNotificationSource, NotificationRuntime } from '..';
 import type { NotificationAccount } from '../cloudNotificationClient';
 
 const mockRequest = jest.fn();
@@ -42,9 +47,87 @@ function account(scope: string, list: NotificationAccount['list']) {
   return { scope, list, signal: new AbortController().signal };
 }
 
+function createMockAppUpdate(options?: {
+  channel?: AppUpdateChannel | null;
+  version?: string | null;
+  buildNumber?: number | null;
+  checkResult?: AppUpdateResult;
+  notesByLanguage?: Record<string, string | null>;
+}) {
+  const listeners = new Set<(result: AppUpdateResult) => void>();
+  const channel: AppUpdateChannel | null = options?.channel === undefined ? 'apk' : options.channel;
+  const installed = {
+    version: options?.version === undefined ? '1.9.0' : options.version,
+    buildNumber: options?.buildNumber === undefined ? 19 : options.buildNumber,
+  };
+  let lastCheck: { result: AppUpdateResult; checkedAt: number } | null = null;
+  let checking = false;
+
+  const emit = (result: AppUpdateResult, checkedAt = Date.now()) => {
+    lastCheck = { result, checkedAt };
+    for (const listener of [...listeners]) listener(result);
+  };
+
+  const check = jest.fn(async (_signal?: AbortSignal, _options?: { force?: boolean }) => {
+    const result: AppUpdateResult = options?.checkResult ?? {
+      status: 'upToDate',
+      currentVersion: installed.version ?? '1.9.0',
+    };
+    emit(result);
+    return result;
+  });
+
+  const releaseNotes = jest.fn(async (release: AppUpdateRelease, language: string) => {
+    if (options?.notesByLanguage && language in options.notesByLanguage) {
+      return options.notesByLanguage[language] ?? null;
+    }
+    return release.notes;
+  });
+
+  const source: AppUpdateNotificationSource = {
+    get channel() {
+      return channel;
+    },
+    get isEnabled() {
+      return channel !== null;
+    },
+    check,
+    releaseNotes,
+    getInstalledVersion: () => installed,
+    getLastCheck: () => lastCheck,
+    isChecking: () => checking,
+    subscribeCheck(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+
+  return {
+    source,
+    check,
+    releaseNotes,
+    emit,
+    setChecking(value: boolean) {
+      checking = value;
+    },
+  };
+}
+
 async function setup(
   current: NotificationAccount | null,
-  { consent = true, storage = createInMemoryBackendCacheStorage() } = {},
+  {
+    consent = true,
+    storage = createInMemoryBackendCacheStorage(),
+    platform = 'ios',
+    appUpdate,
+  }: {
+    consent?: boolean;
+    storage?: ReturnType<typeof createInMemoryBackendCacheStorage>;
+    platform?: string;
+    appUpdate?: AppUpdateNotificationSource;
+  } = {},
 ) {
   const cache = new CacheService(storage);
   await cache._doInit();
@@ -69,7 +152,8 @@ async function setup(
       }),
       subscribeChange: () => () => () => {},
     },
-    'ios',
+    platform,
+    appUpdate ? () => appUpdate : undefined,
   );
   return {
     runtime,
@@ -267,5 +351,305 @@ test('separates accounts, including late reads and writes, and stops requesting 
   expect(records.list(disabledScope)).toEqual([
     expect.objectContaining({ source: 'announcement', read: true }),
   ]);
+  await close();
+});
+
+test('records external app updates with localized notes, preserves read receipts across language and account changes, and avoids duplicate cold-start checks', async () => {
+  const apkRelease: AppUpdateRelease = {
+    channel: 'apk',
+    id: 'apk:1.10.0',
+    currentVersion: '1.9.0',
+    latestVersion: '1.10.0',
+    notes: '## Highlights\n\n- Faster startup',
+    downloadUrl:
+      'https://gitcode.com/CherryHQ/cherry-studio-app/releases/download/v1.10.0/cherry-studio-1.10.0-android.apk',
+    checksumUrl:
+      'https://gitcode.com/CherryHQ/cherry-studio-app/releases/download/v1.10.0/SHA256SUMS',
+  };
+  const updates = createMockAppUpdate({
+    channel: 'apk',
+    version: '1.9.0',
+    notesByLanguage: {
+      'zh-CN': '## 更新亮点\n\n- 启动更快',
+      'en-US': '## Highlights\n\n- Faster startup',
+    },
+  });
+  const { runtime, records, open, change, close } = await setup(null, {
+    platform: 'android',
+    appUpdate: updates.source,
+  });
+
+  const scopeZh = await open('zh-CN');
+  expect(updates.check).not.toHaveBeenCalled();
+
+  updates.emit({ status: 'available', ...apkRelease });
+  await Promise.resolve();
+  await Promise.resolve();
+
+  expect(records.unreadCount(scopeZh)).toBe(1);
+  const [firstItem] = records.list(scopeZh);
+  expect(firstItem).toMatchObject({
+    id: 'app_update:apk:1.10.0',
+    source: 'app_update',
+    body: '## 更新亮点\n\n- 启动更快',
+    read: false,
+    highlighted: true,
+    action: 'open_app_update',
+    appUpdate: {
+      releaseId: 'apk:1.10.0',
+      channel: 'apk',
+      version: '1.10.0',
+      bodyFormat: 'markdown',
+      active: true,
+    },
+  });
+
+  records.markRead(scopeZh, ['app_update:apk:1.10.0']);
+  expect(records.unreadCount(scopeZh)).toBe(0);
+
+  // Signing into a Cloud account preserves device-scoped app update notifications and read marks.
+  const signedInScope = change(account('a', async () => page([], 'c1')));
+  await runtime.refresh();
+  expect(records.list(signedInScope)).toEqual([
+    expect.objectContaining({
+      id: 'app_update:apk:1.10.0',
+      createdAt: firstItem?.createdAt,
+      read: true,
+      highlighted: false,
+      action: 'open_app_update',
+    }),
+  ]);
+
+  // Switching app language refreshes localized release notes without losing createdAt or read state.
+  const scopeEn = await open('en-US');
+  expect(records.list(scopeEn)).toEqual([
+    expect.objectContaining({
+      id: 'app_update:apk:1.10.0',
+      createdAt: firstItem?.createdAt,
+      body: '## Highlights\n\n- Faster startup',
+      read: true,
+      highlighted: false,
+      action: 'open_app_update',
+    }),
+  ]);
+  await close();
+});
+
+test('keeps superseded and upgraded app update notifications in history without highlight or update action', async () => {
+  const storage = createInMemoryBackendCacheStorage();
+  const release10: AppUpdateRelease = {
+    channel: 'apk',
+    id: 'apk:1.10.0',
+    currentVersion: '1.9.0',
+    latestVersion: '1.10.0',
+    notes: '- 1.10.0 notes',
+    downloadUrl:
+      'https://gitcode.com/CherryHQ/cherry-studio-app/releases/download/v1.10.0/cherry-studio-1.10.0-android.apk',
+    checksumUrl:
+      'https://gitcode.com/CherryHQ/cherry-studio-app/releases/download/v1.10.0/SHA256SUMS',
+  };
+  const release11: AppUpdateRelease = {
+    ...release10,
+    id: 'apk:1.11.0',
+    latestVersion: '1.11.0',
+    notes: '- 1.11.0 notes',
+    downloadUrl: release10.downloadUrl.replaceAll('1.10.0', '1.11.0'),
+    checksumUrl: release10.checksumUrl.replace('1.10.0', '1.11.0'),
+  };
+  const updates = createMockAppUpdate({ channel: 'apk', version: '1.9.0' });
+  const first = await setup(null, { platform: 'android', storage, appUpdate: updates.source });
+  const scope = await first.open('zh-CN');
+
+  updates.emit({ status: 'available', ...release10 });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(first.records.unreadCount(scope)).toBe(1);
+
+  updates.emit({ status: 'available', ...release11 });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(first.records.unreadCount(scope)).toBe(1);
+  expect(first.records.list(scope)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: 'app_update:apk:1.11.0',
+        highlighted: true,
+        action: 'open_app_update',
+        appUpdate: expect.objectContaining({ version: '1.11.0', active: true }),
+      }),
+      expect.objectContaining({
+        id: 'app_update:apk:1.10.0',
+        highlighted: false,
+        action: undefined,
+        appUpdate: expect.objectContaining({ version: '1.10.0', active: false }),
+      }),
+    ]),
+  );
+  await first.close();
+
+  // After upgrading to 1.11.0, offline reconciliation on launch immediately clears highlight and action.
+  const upgradedUpdates = createMockAppUpdate({ channel: 'apk', version: '1.11.0' });
+  const second = await setup(null, {
+    platform: 'android',
+    storage,
+    appUpdate: upgradedUpdates.source,
+  });
+  const upgradedScope = await second.open('zh-CN');
+  expect(upgradedUpdates.check).not.toHaveBeenCalled();
+  expect(second.records.unreadCount(upgradedScope)).toBe(0);
+  expect(second.records.list(upgradedScope)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: 'app_update:apk:1.11.0',
+        highlighted: false,
+        action: undefined,
+        appUpdate: expect.objectContaining({ active: false }),
+      }),
+      expect.objectContaining({
+        id: 'app_update:apk:1.10.0',
+        highlighted: false,
+        action: undefined,
+        appUpdate: expect.objectContaining({ active: false }),
+      }),
+    ]),
+  );
+  await second.close();
+});
+
+test('reconciles build-number updates offline for Google Play and native domestic stores', async () => {
+  const storage = createInMemoryBackendCacheStorage();
+  const xiaomiRelease: AppUpdateRelease = {
+    channel: 'domestic-stores',
+    store: 'xiaomi',
+    id: 'domestic-stores:com.example.app:xiaomi:20',
+    currentVersion: '1.9.0',
+    latestVersion: '1.9.0',
+    notesSource: 'store',
+    notes: 'Bug fixes',
+  };
+  const beforeUpgrade = createMockAppUpdate({
+    channel: 'domestic-stores',
+    version: '1.9.0',
+    buildNumber: 19,
+  });
+  const first = await setup(null, {
+    platform: 'android',
+    storage,
+    appUpdate: beforeUpgrade.source,
+  });
+  const scope = await first.open('zh-CN');
+  beforeUpgrade.emit({ status: 'available', ...xiaomiRelease });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(first.records.list(scope)).toEqual([
+    expect.objectContaining({
+      id: 'app_update:domestic-stores:com.example.app:xiaomi:20',
+      highlighted: true,
+      action: 'open_app_update',
+      appUpdate: expect.objectContaining({ bodyFormat: 'plain', active: true }),
+    }),
+  ]);
+  await first.close();
+
+  // Same display version with build 19 stays active; upgrading to build 20 deactivates it offline.
+  const sameBuild = createMockAppUpdate({
+    channel: 'domestic-stores',
+    version: '1.9.0',
+    buildNumber: 19,
+  });
+  const second = await setup(null, { platform: 'android', storage, appUpdate: sameBuild.source });
+  const scopeSame = await second.open('zh-CN');
+  expect(second.records.unreadCount(scopeSame)).toBe(1);
+  await second.close();
+
+  const newerBuild = createMockAppUpdate({
+    channel: 'domestic-stores',
+    version: '1.9.0',
+    buildNumber: 20,
+  });
+  const third = await setup(null, { platform: 'android', storage, appUpdate: newerBuild.source });
+  const scopeUpgraded = await third.open('zh-CN');
+  expect(third.records.unreadCount(scopeUpgraded)).toBe(0);
+  expect(third.records.list(scopeUpgraded)).toEqual([
+    expect.objectContaining({
+      id: 'app_update:domestic-stores:com.example.app:xiaomi:20',
+      highlighted: false,
+      action: undefined,
+      appUpdate: expect.objectContaining({ active: false }),
+    }),
+  ]);
+  await third.close();
+});
+
+test('respects passive 6-hour staleness and in-flight checks, supports forced refresh, and keeps inbox healthy on update check failure', async () => {
+  const now = Date.UTC(2026, 11, 28, 10, 0, 0);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const playRelease: AppUpdateRelease = {
+    channel: 'google-play',
+    id: 'google-play:20',
+    currentVersion: '1.9.0',
+    latestVersion: null,
+    notes: null,
+    storeUrl: 'https://play.google.com/store/apps/details?id=com.example.app',
+  };
+  const updates = createMockAppUpdate({
+    channel: 'google-play',
+    version: '1.9.0',
+    buildNumber: 19,
+    checkResult: { status: 'available', ...playRelease },
+  });
+  const { runtime, records, open, close } = await setup(null, {
+    platform: 'android',
+    appUpdate: updates.source,
+  });
+
+  const scope = await open('en-US');
+  expect(updates.check).not.toHaveBeenCalled();
+
+  // Skips passive refresh while another check is already in flight.
+  updates.setChecking(true);
+  await runtime.refresh();
+  expect(updates.check).not.toHaveBeenCalled();
+
+  // Passive refresh runs when no check has completed yet.
+  updates.setChecking(false);
+  await runtime.refresh();
+  expect(updates.check).toHaveBeenCalledTimes(1);
+  expect(updates.check).toHaveBeenLastCalledWith(expect.any(AbortSignal), { force: false });
+  expect(records.unreadCount(scope)).toBe(1);
+
+  // Within 6 hours, passive refresh does not re-check.
+  clock.mockReturnValue(now + 5 * 60 * 60 * 1000);
+  await runtime.refresh();
+  expect(updates.check).toHaveBeenCalledTimes(1);
+
+  // Forced refresh runs immediately, and an update failure preserves the active item without failing the inbox.
+  updates.check.mockRejectedValueOnce(new Error('Store timeout'));
+  await runtime.refresh({ forceAppUpdate: true });
+  expect(updates.check).toHaveBeenCalledTimes(2);
+  expect(updates.check).toHaveBeenLastCalledWith(expect.any(AbortSignal), { force: true });
+  expect(runtime.getState().failed).toBe(false);
+  expect(records.unreadCount(scope)).toBe(1);
+
+  // After 6 hours, passive refresh checks again and deactivates history on upToDate.
+  clock.mockReturnValue(now + 6 * 60 * 60 * 1000);
+  updates.check.mockImplementationOnce(async () => {
+    const result: AppUpdateResult = { status: 'upToDate', currentVersion: '1.9.0' };
+    updates.emit(result);
+    return result;
+  });
+  await runtime.refresh();
+  expect(updates.check).toHaveBeenCalledTimes(3);
+  expect(records.unreadCount(scope)).toBe(0);
+  expect(records.list(scope)).toEqual([
+    expect.objectContaining({
+      id: 'app_update:google-play:20',
+      highlighted: false,
+      action: undefined,
+      appUpdate: expect.objectContaining({ active: false }),
+    }),
+  ]);
+
+  clock.mockRestore();
   await close();
 });

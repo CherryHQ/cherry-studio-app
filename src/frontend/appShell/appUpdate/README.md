@@ -48,9 +48,13 @@ cannot replace an open prompt.
 
 ## Entry
 
-About keeps its single row with an optional `NEW` badge. A tap rechecks the current storefront on
-iOS. On Android, a recorded release or an active transfer reopens without a request. Repeated taps
-share one check, and up-to-date, unavailable or failed checks are reported with a toast.
+About keeps its single row with an optional `NEW` badge. Notification Center also records
+discovered releases from the active channel alongside their localized release notes and opens the
+same dialog from `testID:notification-app-update` while the release remains current; upgraded or
+superseded records stay in history without unread highlight or an update action. A tap rechecks
+the current storefront on iOS. On Android, a recorded release or an active transfer reopens without
+a request. Repeated taps share one check, and up-to-date, unavailable or failed checks are reported
+with a toast.
 Domestic store releases use the same dialog and a generic "Go to app store" action. Query-source
 selection and store routing remain in the backend; there is no store chooser or domestic-specific
 cache policy. Store-open failures use the existing translated failure toast.
