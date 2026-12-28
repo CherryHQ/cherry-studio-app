@@ -28,11 +28,13 @@ import {
   useConversationWorkspaces,
 } from '@/frontend/appShell/conversation';
 import {
+  buildDraftEffortSelection,
   clearActiveRemoteDraft,
   type DraftId,
   type PendingRemoteSubmission,
   type RemoteDraftHandoff,
   type RemoteConversationSource,
+  resolveRemoteEffortSelection,
   type useConversation,
   useConversationDraft,
   useConversationHistory,
@@ -315,11 +317,37 @@ export function RemoteConversationBody({
     setComposerAgentKey({ agentRef: agent.ref, generation: composerGeneration });
   }
   const modelSelection = useRemoteDraftModel(draftKey, activeDraftId ? agent?.id : undefined);
+  const [draftEffortState, setDraftEffortState] = useState<{
+    agentRef?: AgentRef;
+    value?: string;
+  }>(() => ({ agentRef: agent?.ref }));
+  if (draftEffortState.agentRef !== agent?.ref) {
+    setDraftEffortState({ agentRef: agent?.ref, value: undefined });
+  }
+  const draftEffortCatalog = modelSelection.model?.effort;
+  const resolvedDraftEffortValue = resolveRemoteEffortSelection(
+    draftEffortCatalog,
+    draftEffortState.agentRef === agent?.ref ? draftEffortState.value : undefined,
+  );
+  const draftEffort = useMemo(
+    () =>
+      buildDraftEffortSelection(
+        draftEffortCatalog,
+        resolvedDraftEffortValue,
+        modelSelection.model?.modelId,
+      ),
+    [draftEffortCatalog, modelSelection.model?.modelId, resolvedDraftEffortValue],
+  );
+  const selectDraftEffort = useCallback(
+    (value: string) => setDraftEffortState({ agentRef: agent?.ref, value }),
+    [agent?.ref],
+  );
   const draft = useConversationDraft(
     agent?.ref,
     selectedWorkspace?.ref,
     activeDraftId,
     modelSelection.model,
+    draftEffort,
   );
   const activePending = existing ? snapshot.pendingSubmission : draft.state?.pendingSubmission;
   const pendingAlreadyVisible = isPendingRemoteSubmissionVisible(activePending, messages);
@@ -493,8 +521,14 @@ export function RemoteConversationBody({
                   draftKey={draftKey}
                   agent={agent}
                   agentAvatarUri={assistantAvatarUri}
+                  controls={existing ? snapshot.controls : undefined}
+                  draftEffortValue={resolvedDraftEffortValue}
+                  onSelectDraftEffort={selectDraftEffort}
                   selectedModel={modelSelection.model}
                   setModel={modelSelection.setModel}
+                  setSessionConfigOption={existing ? snapshot.actions.setConfigOption : undefined}
+                  setSessionEffort={existing ? snapshot.actions.setEffort : undefined}
+                  setSessionModel={existing ? snapshot.actions.setModel : undefined}
                   draftState={draft.state}
                   draftError={Boolean(draft.error)}
                   workspaces={workspaceCatalog}

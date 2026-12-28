@@ -2,13 +2,22 @@ import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import {
   Button,
   Composer,
-  useToast,
-  Typography,
-  Glyph,
   ComposerNotice,
+  EffortPicker,
+  Glyph,
+  Typography,
+  useToast,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
-import { type ComponentProps, memo, useEffectEvent, useLayoutEffect, useState } from 'react';
+import {
+  type ComponentProps,
+  memo,
+  useCallback,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import {
   type AgentSummary,
@@ -25,6 +34,7 @@ import {
   type useRemoteDraftModel,
   useRemoteDraftPromotion,
 } from '@/frontend/appShell/conversation/remote';
+import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import {
   ComposerAttachments,
   ComposerModelPillButton,
@@ -39,6 +49,7 @@ import { ModelPickerIcon } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
 import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 import { useI18n } from '@/frontend/i18n';
+import type { RemoteEffortOption, RemoteModelOption } from '@/shared/contracts/remoteAgent';
 
 import {
   ChatInputAccessories,
@@ -47,15 +58,33 @@ import {
 import { toAgentInputParts } from '../../components/ChatInput/utils/agentInputParts';
 import { ConversationActionError, conversationFailureKey } from '../../runtime/conversationFailure';
 import { RemoteComposerMenu, RemoteWorkspaceSheet } from '../RemoteComposerMenu';
+import {
+  getRemoteEffortLabel,
+  resolveRemoteComposerEffortState,
+  resolveRemoteComposerModelState,
+} from '../remoteControlsPresentation';
 import { resolveRemoteModelAvatarProps } from '../remoteModelDisplay';
 import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
+
+const EMPTY_EFFORT_OPTIONS: readonly RemoteEffortOption[] = [];
+
+function EffortBackHandler({ enabled, onBack }: { enabled: boolean; onBack: () => void }) {
+  useFocusedBackPress(onBack, enabled);
+  return null;
+}
 
 export const RemoteComposer = memo(function RemoteComposer({
   agent,
   agentAvatarUri,
   selectedModel,
   setModel,
+  draftEffortValue,
+  onSelectDraftEffort,
+  controls,
+  setSessionModel,
+  setSessionEffort,
+  setSessionConfigOption,
   hasSession,
   workspaceId: sessionWorkspaceId,
   workspaceKind,
@@ -79,6 +108,12 @@ export const RemoteComposer = memo(function RemoteComposer({
   agentAvatarUri?: string;
   selectedModel: ReturnType<typeof useRemoteDraftModel>['model'];
   setModel: ReturnType<typeof useRemoteDraftModel>['setModel'];
+  draftEffortValue?: string;
+  onSelectDraftEffort?: (value: string) => void;
+  controls?: RemoteConversationSnapshot['controls'];
+  setSessionModel?: RemoteConversationSnapshot['actions']['setModel'];
+  setSessionEffort?: RemoteConversationSnapshot['actions']['setEffort'];
+  setSessionConfigOption?: RemoteConversationSnapshot['actions']['setConfigOption'];
   hasSession: boolean;
   workspaceId?: RemoteConversationSnapshot['workspaceId'];
   workspaceKind?: RemoteConversationSnapshot['workspaceKind'];
@@ -108,7 +143,10 @@ export const RemoteComposer = memo(function RemoteComposer({
   const { runInputReplacement } = useComposerPresentationActions();
   const [choosingModel, setChoosingModel] = useState(false);
   const [choosingWorkspace, setChoosingWorkspace] = useState(false);
-  const canSelectModel = !existing && draftState?.sessionModelSelection === true;
+  const [isUpdatingModel, setIsUpdatingModel] = useState(false);
+  const [isUpdatingConfigOption, setIsUpdatingConfigOption] = useState(false);
+  const [pendingEffort, setPendingEffort] = useState<{ controlId: string; value: string }>();
+  const effortRequestIdRef = useRef(0);
   useRemoteDraftPromotion(draftState?.created, hasSession, onSessionCreated);
 
   const startAvailability = draftState?.start.availability;
@@ -116,15 +154,6 @@ export const RemoteComposer = memo(function RemoteComposer({
   const needsDefaultModel =
     startAvailability?.state === 'disabled' && startAvailability.reason === 'model-unavailable';
   const action = existing ? send : draftState?.start;
-  const selectModel: typeof setModel = (model) => {
-    try {
-      preparation?.reviseModel?.(model);
-      setModel(model);
-    } catch {
-      toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
-    }
-    setChoosingModel(false);
-  };
   const boundTarget = preparation?.draft?.draftTarget;
   const stagedModel = boundTarget?.model;
   const boundWorkspace = boundTarget?.workspace;
@@ -143,22 +172,139 @@ export const RemoteComposer = memo(function RemoteComposer({
     fetchNextPage: workspaces.fetchNextPage,
   });
   const modelLocked = !preparation?.reviseModel && (attachments.length > 0 || !!preparation?.draft);
-  const modelIdentity = (boundTarget ? stagedModel : selectedModel) ?? agent?.modelIdentity;
-  const modelName =
-    boundTarget && stagedModel
-      ? stagedModel.modelId === selectedModel?.modelId &&
-        stagedModel.providerId === selectedModel?.providerId
-        ? selectedModel.name
-        : stagedModel.modelId
-      : boundTarget
-        ? agent?.modelName
-        : (selectedModel?.name ?? agent?.modelName);
+  const modelState = resolveRemoteComposerModelState({
+    existing,
+    agent,
+    selectedModel,
+    boundTargetModel: stagedModel,
+    hasBoundTarget: Boolean(boundTarget),
+    draftCanSelect: draftState?.sessionModelSelection === true,
+    draftDisabled: starting || modelLocked,
+    controls,
+    setSessionModel,
+    isUpdatingModel,
+  });
+  const canSelectModel = modelState.canSelect;
+  const modelIdentity = modelState.identity;
+  const modelName = modelState.name;
+  const effortState = resolveRemoteComposerEffortState({
+    existing,
+    agentId: agent?.id,
+    sessionScopeKey: draftKey,
+    selectedModel,
+    draftState,
+    draftEffortCatalog: selectedModel?.effort,
+    draftEffortValue,
+    draftDisabled: starting || modelLocked,
+    controls,
+    setSessionEffort,
+    pendingEffort,
+  });
+
+  const selectDraftModel: typeof setModel = (model) => {
+    try {
+      preparation?.reviseModel?.(model);
+      setModel(model);
+    } catch {
+      toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
+    }
+    setChoosingModel(false);
+  };
+
+  const handleSelectSessionModel = async (model: RemoteModelOption) => {
+    setChoosingModel(false);
+    if (!setSessionModel || setSessionModel.availability.state !== 'enabled') return;
+    if (
+      modelIdentity?.providerId === model.providerId &&
+      modelIdentity?.modelId === model.modelId
+    ) {
+      return;
+    }
+    setIsUpdatingModel(true);
+    try {
+      const result = await setSessionModel.execute({
+        providerId: model.providerId,
+        modelId: model.modelId,
+      });
+      if (result.state === 'rejected' || result.state === 'interrupted') {
+        toast.show({ label: t('remoteAgent.controls.updateFailed'), variant: 'danger' });
+      }
+    } finally {
+      setIsUpdatingModel(false);
+    }
+  };
+
+  const effortControl = controls?.effort;
+  const localState = controls?.localState;
+  const handleEffortChange = useCallback(
+    async (value: string) => {
+      if (!existing) {
+        onSelectDraftEffort?.(value);
+        return;
+      }
+      if (
+        !effortControl ||
+        !setSessionEffort ||
+        setSessionEffort.availability.state !== 'enabled' ||
+        localState === 'connecting' ||
+        localState === 'unavailable'
+      ) {
+        return;
+      }
+      if (value === effortControl.currentValue) return;
+      const requestId = ++effortRequestIdRef.current;
+      setPendingEffort({ controlId: effortControl.controlId, value });
+      try {
+        const result = await setSessionEffort.execute({
+          controlId: effortControl.controlId,
+          value,
+          ...(effortControl.modelId ? { modelId: effortControl.modelId } : {}),
+        });
+        if (
+          requestId === effortRequestIdRef.current &&
+          (result.state === 'rejected' || result.state === 'interrupted')
+        ) {
+          toast.show({ label: t('remoteAgent.controls.updateFailed'), variant: 'danger' });
+        }
+      } finally {
+        if (requestId === effortRequestIdRef.current) {
+          setPendingEffort(undefined);
+        }
+      }
+    },
+    [effortControl, existing, localState, onSelectDraftEffort, setSessionEffort, t, toast],
+  );
+
+  const handleSelectConfigOption = useCallback(
+    async (input: { configId: string; value: string | boolean; confirmedRisk?: boolean }) => {
+      if (!setSessionConfigOption || setSessionConfigOption.availability.state !== 'enabled') {
+        return;
+      }
+      setIsUpdatingConfigOption(true);
+      try {
+        const result = await setSessionConfigOption.execute(input);
+        if (result.state === 'rejected' || result.state === 'interrupted') {
+          toast.show({ label: t('remoteAgent.controls.updateFailed'), variant: 'danger' });
+        }
+      } finally {
+        setIsUpdatingConfigOption(false);
+      }
+    },
+    [setSessionConfigOption, t, toast],
+  );
+
   const canChangeWorkspace = !existing && !starting && attachments.length === 0 && !boundTarget;
   if (choosingWorkspace && !canChangeWorkspace) {
     setChoosingWorkspace(false);
   }
   const showWorkspaceRow = !existing || workspaceKind === 'system' || Boolean(sessionWorkspaceId);
-  const hasMenuContent = supportsAttachments || showWorkspaceRow;
+  const configOptions = existing ? controls?.configOptions : undefined;
+  const canChangeConfigOptions = Boolean(
+    setSessionConfigOption &&
+    setSessionConfigOption.availability.state === 'enabled' &&
+    !isUpdatingConfigOption,
+  );
+  const hasMenuContent = supportsAttachments || showWorkspaceRow || Boolean(configOptions?.length);
   const workspaceValue =
     workspaceKind === 'system' ||
     boundWorkspace?.kind === 'system' ||
@@ -252,170 +398,192 @@ export const RemoteComposer = memo(function RemoteComposer({
           <ComposerNotice.Delivery state="error" label={t('remoteAgent.loadFailed')} />
         ) : null}
       </Composer.ExpansionMeasure>
-      <ComposerSurface
-        allowFollowUp={allowFollowUp}
-        getSendErrorLabel={(error) =>
-          error instanceof ConversationActionError
-            ? t(conversationFailureKey(error.failure))
-            : undefined
-        }
-        canSend={
-          action?.availability.state === 'enabled' &&
-          !upload &&
-          uploadsReady &&
-          hasContent &&
-          (!attachments.length || supportsAttachments)
-        }
-        streaming={canStop}
-        dismissKeyboardOnSend
-        onSend={async (input) => {
-          if (!action || action.availability.state !== 'enabled') throw new Error('UNAVAILABLE');
-          const result = await action.execute({ parts: toAgentInputParts(input) });
-          // A recorded rejection is held by the undelivered row; only unadmitted input returns here.
-          if (result.state === 'rejected' && !result.operationId)
-            throw new ConversationActionError(result.failure);
-          // Pending work is recovered by the journal; never create a second send here.
-        }}
-        onStop={handleStop}
-        testID="chat-composer"
+      <EffortPicker
+        BackHandler={EffortBackHandler}
+        enabled={Boolean(effortState?.enabled && effortState.options.length > 1)}
+        onChange={(value) => void handleEffortChange(value)}
+        options={(effortState?.options ?? EMPTY_EFFORT_OPTIONS).map((option) => ({
+          label: getRemoteEffortLabel(option, t),
+          value: option.value,
+        }))}
+        selectionScope={effortState?.selectionScope ?? draftKey}
+        testID="remote-composer-effort"
+        title={t('chat.reasoning.title')}
+        value={effortState?.value ?? ''}
       >
-        <ChatInputAccessories>
-          <ComposerAttachments
-            transfer={(file) => {
-              if (!preparation) return undefined;
-              const item = preparation.draft?.items.find(
-                (item) => item.fileEntryId === file.fileEntryId,
-              );
-              if (item?.state === 'ready') return undefined;
-              const progress = item ? item.sent / Math.max(1, item.total) : undefined;
-              return {
-                progress,
-                state: item?.state === 'failed' ? 'failed' : 'uploading',
-                label:
-                  item?.state === 'failed'
-                    ? t(
-                        item.error === 'MODEL_UNAVAILABLE'
-                          ? 'settings.model.unavailable'
-                          : item.error === 'UPLOAD_SOURCE_CHANGED'
-                            ? 'remoteAgent.uploadSourceChanged'
-                            : item.error === 'CHECKSUM_MISMATCH'
-                              ? 'remoteAgent.uploadChecksumMismatch'
-                              : item.error === 'VERIFICATION_FAILED'
-                                ? 'remoteAgent.uploadVerificationFailed'
-                                : item.error === 'NATIVE_HASH_UNAVAILABLE'
-                                  ? 'remoteAgent.uploadNativeUnavailable'
-                                  : 'remoteAgent.loadFailed',
-                      )
-                    : item?.state === 'verifying'
-                      ? t('remoteAgent.uploadVerifying')
-                      : t('remoteAgent.uploadProgress', {
-                          percent: format.percent(Math.floor((progress ?? 0) * 100) / 100),
-                        }),
-              };
-            }}
-          />
-          {!needsDefaultModel &&
-          preparation?.draft?.items.some((item) => item.state === 'failed') ? (
-            <ComposerNotice.Transfer
-              label={t(preparation.reviseModel ? 'chat.model.select' : 'common.retry')}
-              onPress={() =>
-                preparation.reviseModel
-                  ? void runInputReplacement(() => setChoosingModel(true))
-                  : stageAttachments(attachments)
-              }
+        <ComposerSurface
+          allowFollowUp={allowFollowUp}
+          getSendErrorLabel={(error) =>
+            error instanceof ConversationActionError
+              ? t(conversationFailureKey(error.failure))
+              : undefined
+          }
+          canSend={
+            action?.availability.state === 'enabled' &&
+            !upload &&
+            uploadsReady &&
+            hasContent &&
+            (!attachments.length || supportsAttachments)
+          }
+          streaming={canStop}
+          dismissKeyboardOnSend
+          onSend={async (input) => {
+            if (!action || action.availability.state !== 'enabled') throw new Error('UNAVAILABLE');
+            const result = await action.execute({ parts: toAgentInputParts(input) });
+            // A recorded rejection is held by the undelivered row; only unadmitted input returns here.
+            if (result.state === 'rejected' && !result.operationId)
+              throw new ConversationActionError(result.failure);
+            // Pending work is recovered by the journal; never create a second send here.
+          }}
+          onStop={handleStop}
+          testID="chat-composer"
+        >
+          <ChatInputAccessories>
+            <ComposerAttachments
+              transfer={(file) => {
+                if (!preparation) return undefined;
+                const item = preparation.draft?.items.find(
+                  (item) => item.fileEntryId === file.fileEntryId,
+                );
+                if (item?.state === 'ready') return undefined;
+                const progress = item ? item.sent / Math.max(1, item.total) : undefined;
+                return {
+                  progress,
+                  state: item?.state === 'failed' ? 'failed' : 'uploading',
+                  label:
+                    item?.state === 'failed'
+                      ? t(
+                          item.error === 'MODEL_UNAVAILABLE'
+                            ? 'settings.model.unavailable'
+                            : item.error === 'UPLOAD_SOURCE_CHANGED'
+                              ? 'remoteAgent.uploadSourceChanged'
+                              : item.error === 'CHECKSUM_MISMATCH'
+                                ? 'remoteAgent.uploadChecksumMismatch'
+                                : item.error === 'VERIFICATION_FAILED'
+                                  ? 'remoteAgent.uploadVerificationFailed'
+                                  : item.error === 'NATIVE_HASH_UNAVAILABLE'
+                                    ? 'remoteAgent.uploadNativeUnavailable'
+                                    : 'remoteAgent.loadFailed',
+                        )
+                      : item?.state === 'verifying'
+                        ? t('remoteAgent.uploadVerifying')
+                        : t('remoteAgent.uploadProgress', {
+                            percent: format.percent(Math.floor((progress ?? 0) * 100) / 100),
+                          }),
+                };
+              }}
             />
-          ) : null}
-          {upload ? (
-            <ComposerNotice.Transfer
-              progress={t('remoteAgent.uploadProgress', {
-                percent: format.percent(
-                  Math.floor((upload.sent / Math.max(1, upload.total)) * 100) / 100,
-                ),
-              })}
-              label={t('common.cancel')}
-              onPress={upload.cancel}
-            />
-          ) : null}
-        </ChatInputAccessories>
-        <ChatInputSurface
-          attachmentMode={supportsAttachments ? 'images' : 'text-only'}
-          dictation
-          leadingAction={
-            hasMenuContent ? (
-              <RemoteComposerMenu
-                attachmentsCount={attachments.length}
-                canChangeWorkspace={canChangeWorkspace}
-                enabled
-                onSelectWorkspace={onSelectWorkspace}
-                selectedWorkspace={visibleWorkspace}
-                showWorkspaceRow={showWorkspaceRow}
-                supportsAttachments={supportsAttachments}
-                workspaceValue={workspaceValue}
-                workspaces={workspaces}
+            {!needsDefaultModel &&
+            preparation?.draft?.items.some((item) => item.state === 'failed') ? (
+              <ComposerNotice.Transfer
+                label={t(preparation.reviseModel ? 'chat.model.select' : 'common.retry')}
+                onPress={() =>
+                  preparation.reviseModel
+                    ? void runInputReplacement(() => setChoosingModel(true))
+                    : stageAttachments(attachments)
+                }
               />
-            ) : undefined
-          }
-          secondaryAction={
-            canSelectModel || needsDefaultModel || isWorkspaceRequired ? (
-              <Inline gap="tight" size="compress">
-                {canSelectModel ? (
-                  <ComposerModelPillButton
-                    disabled={starting || modelLocked}
-                    icon={
-                      modelIdentity && modelName ? (
-                        <ModelPickerIcon
-                          {...resolveRemoteModelAvatarProps(
-                            { ...modelIdentity, name: modelName },
-                            agentAvatarUri,
-                          )}
-                          size={avatarMetrics.control}
-                        />
-                      ) : undefined
-                    }
-                    label={modelName ?? undefined}
-                    onPress={() => setChoosingModel(true)}
-                    testID="remote-composer-model-button"
-                  />
-                ) : needsDefaultModel ? (
-                  <ContentStack size="compress">
-                    <Button size="xs" variant="ghost" onPress={() => selectModel()}>
-                      <Button.Label numberOfLines={1}>
-                        {t('remoteAgent.followAgentModel')}
-                      </Button.Label>
-                    </Button>
-                  </ContentStack>
-                ) : null}
-                {isWorkspaceRequired ? (
-                  <ContentStack
-                    size={canSelectModel || needsDefaultModel ? 'pairedAccessory' : 'compress'}
-                  >
-                    <Composer.Pill
-                      accessibilityLabel={t('remoteAgent.workspace')}
-                      disabled={!canChangeWorkspace}
-                      onPress={() => void runInputReplacement(() => setChoosingWorkspace(true))}
-                      icon={<Glyph icon={FolderIcon} size="control" />}
-                      testID="composer-workspace-button"
+            ) : null}
+            {upload ? (
+              <ComposerNotice.Transfer
+                progress={t('remoteAgent.uploadProgress', {
+                  percent: format.percent(
+                    Math.floor((upload.sent / Math.max(1, upload.total)) * 100) / 100,
+                  ),
+                })}
+                label={t('common.cancel')}
+                onPress={upload.cancel}
+              />
+            ) : null}
+          </ChatInputAccessories>
+          <ChatInputSurface
+            attachmentMode={supportsAttachments ? 'images' : 'text-only'}
+            dictation
+            leadingAction={
+              hasMenuContent ? (
+                <RemoteComposerMenu
+                  attachmentsCount={attachments.length}
+                  canChangeConfigOptions={canChangeConfigOptions}
+                  canChangeWorkspace={canChangeWorkspace}
+                  configOptions={configOptions}
+                  enabled
+                  onSelectConfigOption={handleSelectConfigOption}
+                  onSelectWorkspace={onSelectWorkspace}
+                  selectedWorkspace={visibleWorkspace}
+                  showWorkspaceRow={showWorkspaceRow}
+                  supportsAttachments={supportsAttachments}
+                  workspaceValue={workspaceValue}
+                  workspaces={workspaces}
+                />
+              ) : undefined
+            }
+            secondaryAction={
+              canSelectModel || needsDefaultModel || isWorkspaceRequired ? (
+                <Inline gap="tight" size="compress">
+                  {canSelectModel ? (
+                    <ComposerModelPillButton
+                      disabled={modelState.disabled}
+                      icon={
+                        modelState.displayModel ? (
+                          <ModelPickerIcon
+                            {...resolveRemoteModelAvatarProps(
+                              modelState.displayModel,
+                              agentAvatarUri,
+                            )}
+                            size={avatarMetrics.control}
+                          />
+                        ) : undefined
+                      }
+                      label={modelName ?? undefined}
+                      onPress={() => setChoosingModel(true)}
+                      testID="remote-composer-model-button"
+                    />
+                  ) : needsDefaultModel ? (
+                    <ContentStack size="compress">
+                      <Button size="xs" variant="ghost" onPress={() => selectDraftModel()}>
+                        <Button.Label numberOfLines={1}>
+                          {t('remoteAgent.followAgentModel')}
+                        </Button.Label>
+                      </Button>
+                    </ContentStack>
+                  ) : null}
+                  {isWorkspaceRequired ? (
+                    <ContentStack
+                      size={canSelectModel || needsDefaultModel ? 'pairedAccessory' : 'compress'}
                     >
-                      <Typography.Compact emphasis="strong" fit="compress" numberOfLines={1}>
-                        {t('remoteAgent.workspace')}
-                      </Typography.Compact>
-                    </Composer.Pill>
-                  </ContentStack>
-                ) : null}
-              </Inline>
-            ) : undefined
-          }
-        />
-      </ComposerSurface>
-      {!existing && agent ? (
+                      <Composer.Pill
+                        accessibilityLabel={t('remoteAgent.workspace')}
+                        disabled={!canChangeWorkspace}
+                        onPress={() => void runInputReplacement(() => setChoosingWorkspace(true))}
+                        icon={<Glyph icon={FolderIcon} size="control" />}
+                        testID="composer-workspace-button"
+                      >
+                        <Typography.Compact emphasis="strong" fit="compress" numberOfLines={1}>
+                          {t('remoteAgent.workspace')}
+                        </Typography.Compact>
+                      </Composer.Pill>
+                    </ContentStack>
+                  ) : null}
+                </Inline>
+              ) : undefined
+            }
+            trailingAction={
+              effortState ? (
+                <EffortPicker.Trigger testID="remote-composer-effort-gauge" />
+              ) : undefined
+            }
+          />
+        </ComposerSurface>
+      </EffortPicker>
+      {agent ? (
         <RemoteModelPicker
           agent={agent.ref}
           agentAvatarUri={agentAvatarUri}
-          open={choosingModel && canSelectModel && !modelLocked}
+          open={choosingModel && canSelectModel && !modelState.disabled}
           defaultModelIdentity={agent.modelIdentity}
-          selected={boundTarget ? stagedModel : selectedModel}
+          selected={existing ? modelIdentity : boundTarget ? stagedModel : selectedModel}
           onClose={() => setChoosingModel(false)}
-          onSelect={selectModel}
+          onSelect={existing ? (option) => void handleSelectSessionModel(option) : selectDraftModel}
         />
       ) : null}
       {choosingWorkspace && canChangeWorkspace ? (
