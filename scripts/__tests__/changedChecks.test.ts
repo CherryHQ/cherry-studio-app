@@ -657,6 +657,7 @@ describe('planChangedChecks', () => {
     expect(lintPlan.tests.app.explicitTests).toEqual([
       'scripts/__tests__/architectureBoundaries.test.ts',
       'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/oxlint/__tests__/cherryNavigationPlugin.test.ts',
       'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
     ]);
 
@@ -1060,6 +1061,237 @@ describe('ordinary PR contract checks', () => {
     ],
   ])('selects performance contracts on ordinary PRs for %s', (file, expectedTests) => {
     expect(plan(file).tests.app.explicitTests).toEqual(expectedTests);
+  });
+
+  it.each([
+    [
+      'src/frontend/features/chat/components/FileWorkspaceSheet/index.tsx',
+      'src/frontend/features/chat/components/__tests__/FileWorkspaceSheet.test.tsx',
+    ],
+    [
+      'scripts/oxlint/plugins/cherry-navigation.cjs',
+      'scripts/oxlint/__tests__/cherryNavigationPlugin.test.ts',
+    ],
+    [
+      'packages/ui/src/layout/route-transitions.ts',
+      'packages/ui/src/layout/__tests__/stack-appearance.test.ts',
+    ],
+    [
+      'src/frontend/appShell/navigationShell/index.ts',
+      'src/frontend/appShell/navigationShell/__tests__/mainTabStackLayouts.test.tsx',
+    ],
+    [
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/index.ts',
+      'src/frontend/appShell/navigationShell/__tests__/mainTabStackLayouts.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/index.tsx',
+      'src/frontend/features/chat/__tests__/ChatScreen.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/remote/RemoteConversationBody/index.tsx',
+      'src/frontend/features/chat/remote/__tests__/RemoteConversationBody.test.tsx',
+    ],
+    [
+      'src/frontend/components/FileEntryPreview/hooks/useOpenFileEntry.ts',
+      'src/frontend/components/FileEntryPreview/hooks/__tests__/useOpenFileEntry.test.tsx',
+    ],
+    [
+      'src/frontend/components/FileFolderPicker/FileWorkspaceFolderSheet/index.tsx',
+      'src/frontend/components/FileFolderPicker/__tests__/FileWorkspaceFolderSheet.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/components/ChatWorkspace/index.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/__tests__/ChatWorkspace.test.tsx',
+    ],
+    [
+      'src/frontend/features/deviceConnections/index.tsx',
+      'src/frontend/features/deviceConnections/__tests__/usePairingNavigation.test.tsx',
+    ],
+    [
+      'packages/ui/src/layout/keyboard-form/index.tsx',
+      'src/frontend/appShell/layout/__tests__/FormPage.test.tsx',
+    ],
+    [
+      'packages/ui/src/components/bottom-sheet/index.tsx',
+      'packages/ui/src/components/bottom-sheet/__tests__/bottom-sheet.test.tsx',
+    ],
+    [
+      'packages/ui/src/components/media-workspace/index.tsx',
+      'packages/ui/src/components/image-viewport/__tests__/image-coordinates.test.ts',
+    ],
+    [
+      'src/frontend/components/MermaidDiagram/utils/mermaidRenderer.ts',
+      'src/frontend/components/MermaidDiagram/__tests__/mermaidRenderer.test.ts',
+    ],
+    [
+      'src/frontend/features/files/hooks/useDocumentPreviewPage.ts',
+      'src/frontend/features/files/components/__tests__/FileDocumentViewer.test.tsx',
+    ],
+    ['packages/file-preview-webview/vite.config.ts', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    [
+      'packages/ui/src/components/transcript-list/list-metrics.ts',
+      'packages/ui/src/components/transcript-list/__tests__/list-metrics.test.ts',
+    ],
+    [
+      'src/frontend/features/files/components/FileDocumentViewer/index.tsx',
+      'src/frontend/features/files/components/__tests__/FileDocumentViewer.test.tsx',
+    ],
+    [
+      'src/frontend/components/MermaidDiagram/utils/mermaidDocument.ts',
+      'src/frontend/components/MermaidDiagram/__tests__/mermaidPage.test.ts',
+    ],
+    [
+      'packages/mermaid-webview/src/protocol.ts',
+      'src/frontend/components/MermaidDiagram/__tests__/mermaidPage.test.ts',
+    ],
+    [
+      'packages/ui/src/layout/stack-appearance.ts',
+      'packages/ui/src/layout/__tests__/stack-appearance.test.ts',
+    ],
+    [
+      'packages/ui/src/layout/keyboard-geometry.ts',
+      'packages/ui/src/layout/__tests__/keyboard-geometry.test.ts',
+    ],
+    [
+      'packages/ui/src/components/image-viewport/zoomable-image/index.tsx',
+      'packages/ui/src/components/image-viewport/__tests__/zoomable-image.test.tsx',
+    ],
+    [
+      'src/frontend/features/paintings/hooks/usePaintingAnnotationDraft.ts',
+      'src/frontend/features/paintings/hooks/__tests__/usePaintingAnnotationDraft.test.tsx',
+    ],
+    [
+      'src/frontend/appShell/feedback/FeedbackHintProvider/index.tsx',
+      'src/frontend/appShell/feedback/__tests__/FeedbackHintProvider.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/components/DesktopTaskQuickBar/index.tsx',
+      'src/frontend/features/chat/components/__tests__/DesktopTaskQuickBar.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/index.tsx',
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/ChatArtifactsDrawer.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/utils/sessionDesktopDispatches.ts',
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/chatArtifactsDrawerModel.test.ts',
+    ],
+    [
+      'src/frontend/features/chat/utils/sessionDesktopDispatches.ts',
+      'src/frontend/features/chat/components/__tests__/DesktopTaskQuickBar.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/utils/sessionDesktopDispatches.ts',
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/ChatArtifactsDrawer.test.tsx',
+    ],
+    [
+      'src/frontend/features/deviceConnections/pairingCancelDestination.ts',
+      'src/frontend/features/deviceConnections/__tests__/usePairingNavigation.test.tsx',
+    ],
+    [
+      'src/frontend/features/deviceConnections/pairingCancelDestination.ts',
+      'src/frontend/features/deviceConnections/__tests__/useDesktopPairing.test.tsx',
+    ],
+    [
+      'src/frontend/features/deviceConnections/useDesktopPairing.ts',
+      'src/frontend/features/deviceConnections/__tests__/useDesktopPairing.test.tsx',
+    ],
+    [
+      'src/frontend/features/paintings/utils/paintingAnnotations.ts',
+      'src/frontend/features/paintings/utils/__tests__/paintingAnnotations.test.ts',
+    ],
+    [
+      'src/frontend/features/paintings/utils/paintingAnnotations.ts',
+      'src/frontend/features/paintings/hooks/__tests__/usePaintingAnnotationDraft.test.tsx',
+    ],
+    [
+      'src/frontend/components/MermaidDiagram/utils/mermaidViewerHandoff.ts',
+      'src/frontend/components/MermaidDiagram/__tests__/MermaidBlock.test.tsx',
+    ],
+    [
+      'packages/file-preview-webview/src/protocol.ts',
+      'src/frontend/appShell/filePreview/__tests__/filePreviewBridge.test.ts',
+    ],
+    [
+      'packages/file-preview-webview/src/protocol.ts',
+      'src/frontend/features/files/utils/__tests__/documentPreviewNavigation.test.ts',
+    ],
+    [
+      'src/frontend/features/files/utils/documentPreviewNavigation.ts',
+      'src/frontend/features/files/utils/__tests__/documentPreviewNavigation.test.ts',
+    ],
+    [
+      'src/frontend/features/files/utils/htmlNavigation.ts',
+      'src/frontend/features/files/utils/__tests__/htmlNavigation.test.ts',
+    ],
+    [
+      'src/frontend/features/files/utils/htmlNavigation.ts',
+      'src/frontend/features/files/utils/__tests__/documentPreviewNavigation.test.ts',
+    ],
+    [
+      'packages/ui/src/components/transcript-list/scroll-anchor.ts',
+      'packages/ui/src/components/transcript-list/__tests__/scroll-anchor.test.ts',
+    ],
+    [
+      'packages/ui/src/components/transcript-list/scroll-anchor.ts',
+      'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+    ],
+    ['packages/file-preview-webview/package.json', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    ['packages/mermaid-webview/package.json', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    ['packages/file-preview-webview/tsconfig.json', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    ['packages/mermaid-webview/tsconfig.json', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    [
+      'packages/file-preview-webview/src/PageBridge.ts',
+      'scripts/__tests__/webviewBuildCache.test.ts',
+    ],
+    [
+      'packages/file-preview-webview/src/protocol.ts',
+      'scripts/__tests__/webviewBuildCache.test.ts',
+    ],
+    ['packages/mermaid-webview/src/protocol.ts', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    ['packages/file-preview-webview/src/page.css', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    ['packages/file-preview-webview/src/env.d.ts', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    ['oxlint.config.mts', 'scripts/oxlint/__tests__/cherryNavigationPlugin.test.ts'],
+  ])('edits and removal of %s select %s', (file, suite) => {
+    for (const exists of [true, false]) {
+      const selection = planChangedChecks([{ path: file, exists }], { contractsOnly: true });
+      expect(selection.tests.app.explicitTests).toContain(suite);
+      expect(selection.outputs.run_test).toBe(true);
+      const commands = buildExecutionCommands(selection, { rootDir: REPO_ROOT });
+      expect(commands.test.map((step) => step.args)).toEqual([
+        ['exec', 'jest', '--runTestsByPath', ...selection.tests.app.explicitTests],
+      ]);
+    }
+    expect(plan(suite).tests.app.explicitTests).toContain(suite);
+  });
+
+  it('keeps each WebView protocol isolated from the other viewer', () => {
+    expect(plan('packages/file-preview-webview/src/protocol.ts').tests.app.explicitTests).toEqual([
+      'scripts/__tests__/webviewBuildCache.test.ts',
+      'src/frontend/appShell/filePreview/__tests__/filePreviewBridge.test.ts',
+      'src/frontend/features/files/utils/__tests__/documentPreviewNavigation.test.ts',
+    ]);
+    expect(
+      plan('packages/mermaid-webview/src/protocol.ts').tests.app.explicitTests.some((suite) =>
+        /\/filePreview\/|\/features\/files\//.test(suite),
+      ),
+    ).toBe(false);
+  });
+
+  it('leaves adjacent copy and documentation outside the rendering checks', () => {
+    expect(
+      plan(
+        'packages/file-preview-webview/README.md',
+        'packages/mermaid-webview/src/README.md',
+        'packages/mermaid-webview/src/__tests__/protocol.test.ts',
+        'packages/file-preview-webview/src/PageBridge.test.ts',
+        'packages/mcp-app-webview/package.json',
+        'src/frontend/components/MermaidDiagram/README.md',
+        'src/frontend/features/chat/README.md',
+        'src/frontend/i18n/locales/zh-cn.json',
+      ).outputs.run_test,
+    ).toBe(false);
   });
 
   it('rejects an absent required suite and contradictory switches', () => {
