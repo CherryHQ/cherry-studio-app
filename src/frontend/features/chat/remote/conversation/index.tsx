@@ -9,7 +9,6 @@ import {
   use,
   useCallback,
   useMemo,
-  useState,
 } from 'react';
 import { Keyboard, type ViewInstance } from 'react-native';
 
@@ -20,6 +19,7 @@ import {
   useResolvedConversationAgent,
 } from '@/frontend/appShell/conversation';
 import {
+  type RemoteConversationSnapshot,
   type RemoteConversationSource,
   remoteDraftKey,
   useConversation,
@@ -33,14 +33,17 @@ import {
   type RemoteChatTarget,
 } from '@/frontend/appShell/navigation/chat';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
+import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { type AgentPickerItem, AgentPickerSheet } from '@/frontend/components/AgentPicker';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { useI18n } from '@/frontend/i18n';
 
 import { ChatScreenFrame } from '../../components/ChatScreenFrame';
+import { RemoteAgentDetailSheet } from '../RemoteAgentDetailSheet';
 import { RemoteConversationBody, useRemoteConversation } from '../RemoteConversationBody';
 import { useRemoteChatNavigation } from '../useRemoteChatNavigation';
+import { useRemoteHeaderController } from './useRemoteHeaderController';
 
 export function RemoteChatScreen() {
   const target = parseRemoteChatRoute(useLocalSearchParams<RemoteChatRouteParams>());
@@ -137,6 +140,8 @@ const HeaderContext = createContext<{
   agent?: AgentSummary;
   agents: ComponentProps<typeof AgentPickerSheet>['catalog'];
   navigation?: ReturnType<typeof useRemoteChatNavigation>;
+  prepareControls?: RemoteConversationSnapshot['actions']['prepareControls'];
+  sessionId?: string;
 } | null>(null);
 function RemoteHeader(props: {
   agentActivity?: CherryIpState;
@@ -144,8 +149,10 @@ function RemoteHeader(props: {
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };
 }) {
-  const { agent, agents, navigation } = use(HeaderContext)!;
+  const { agent, agents, navigation, prepareControls, sessionId } = use(HeaderContext)!;
   const source = useRemoteConversationSource();
+  const layout = useOptionalNavigationShellLayout();
+  const showAgentSwitch = Boolean(navigation && layout?.shellMode === 'wide-rail');
   const remoteAvatarUri = useRemoteAgentAvatarUri(
     agent?.remoteAvatar,
     source.catalog,
@@ -158,39 +165,51 @@ function RemoteHeader(props: {
         : agent,
     [agent, remoteAvatarUri],
   );
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const agentId = agent?.id;
-  const handleNewChat = useCallback(() => {
-    navigation?.startNewChat(agentId);
-  }, [agentId, navigation]);
-  const handleAgentPress = useCallback(() => {
-    Keyboard.dismiss();
-    setPickerOpen(true);
-  }, []);
+  const headerController = useRemoteHeaderController({ agent, navigation, prepareControls });
   const renderPickerAvatar = useCallback(
     (item: AgentPickerItem, size: number) => (
-      <RemoteAgentPickerAvatar agent={item} enabled={pickerOpen} source={source} size={size} />
+      <RemoteAgentPickerAvatar
+        agent={item}
+        enabled={headerController.pickerOpen}
+        source={source}
+        size={size}
+      />
     ),
-    [pickerOpen, source],
+    [headerController.pickerOpen, source],
   );
-  if (!navigation) return <MainHeaderView {...props} agent={headerAgent} />;
   return (
     <>
       <MainHeaderView
         {...props}
         agent={headerAgent}
-        onNewChat={handleNewChat}
-        onAgentPress={handleAgentPress}
+        onNewChat={navigation ? headerController.handleNewChat : undefined}
+        onAgentPress={agent || navigation ? headerController.handleAgentPress : undefined}
+        onAgentSwitch={showAgentSwitch ? headerController.handleAgentSwitch : undefined}
       />
-      <AgentPickerSheet
-        testID="main-header-agent-picker"
-        catalog={agents}
-        currentAgentId={agent?.id}
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        onSelect={navigation.selectAgent}
-        renderAvatar={renderPickerAvatar}
-      />
+      {agent ? (
+        <RemoteAgentDetailSheet
+          agent={agent}
+          agentAvatarUri={remoteAvatarUri ?? agent.avatarUri ?? undefined}
+          isPreparingControls={headerController.isPreparingControls}
+          onClose={headerController.closeDetail}
+          onClosed={headerController.handleDetailClosed}
+          onPrepareControls={prepareControls ? headerController.handlePrepareControls : undefined}
+          onSwitchAgent={navigation ? headerController.handleSwitchFromDetail : undefined}
+          open={headerController.detailOpen}
+          sessionId={sessionId}
+        />
+      ) : null}
+      {navigation ? (
+        <AgentPickerSheet
+          testID="main-header-agent-picker"
+          catalog={agents}
+          currentAgentId={agent?.id}
+          open={headerController.pickerOpen}
+          onClose={headerController.closePicker}
+          onSelect={navigation.selectAgent}
+          renderAvatar={renderPickerAvatar}
+        />
+      ) : null}
     </>
   );
 }
@@ -237,6 +256,7 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
   const draftKey = remoteDraftKey(source, target.sessionId ? sessionKey : identity);
   const { items, isError, isLoading, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } =
     agents;
+  const prepareControls = conversation.snapshot.actions.prepareControls;
   const header = useMemo(
     () => ({
       agent,
@@ -250,6 +270,8 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
         fetchNextPage,
       },
       navigation,
+      prepareControls,
+      sessionId: target.sessionId,
     }),
     [
       agent,
@@ -261,6 +283,8 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
       isFetchingNextPage,
       fetchNextPage,
       navigation,
+      prepareControls,
+      target.sessionId,
     ],
   );
   return (

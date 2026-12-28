@@ -14,6 +14,7 @@ import {
 import { useI18n } from '@/frontend/i18n';
 import type { RemoteModelOption, RemoteModelSelection } from '@/shared/contracts/remoteAgent';
 
+import { getRemoteModelPickerBadges } from '../remoteControlsPresentation';
 import {
   isRemoteNativeModel,
   remoteModelChoiceKey,
@@ -70,16 +71,21 @@ export function RemoteModelPicker({
             id: providerId,
             name: title,
             builtinOnly: true,
+            ...(first.providerIconHint
+              ? { presetProviderId: first.providerIconHint, logoKey: first.providerIconHint }
+              : {}),
             ...(isNativeGroup && agentAvatarUri ? { avatarUri: agentAvatarUri } : {}),
           },
           items: items.map((model) => {
             const key = remoteModelChoiceKey(model);
+            const badges = getRemoteModelPickerBadges(model.capabilities);
             return {
               key,
               selectionId: key,
               name: model.name,
               description: model.name === model.modelId ? undefined : model.modelId,
               avatar: resolveRemoteModelAvatarProps(model, agentAvatarUri),
+              ...(badges ? { badges } : {}),
             };
           }),
         };

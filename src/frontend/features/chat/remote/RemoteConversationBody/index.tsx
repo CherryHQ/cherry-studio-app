@@ -75,6 +75,7 @@ import {
 import { prepareRemoteChatSelection, remoteChatShareTarget } from '../remoteChatShareTarget';
 import { RemoteComposer } from '../RemoteComposer';
 import { useRemoteChatTurns } from '../useRemoteChatTurns';
+import { useRemoteDraftEffort } from '../useRemoteDraftEffort';
 
 const renderRemoteUsage = (message: MessageListItem) => (
   <RemoteAssistantMessageUsage message={message} />
@@ -315,11 +316,13 @@ export function RemoteConversationBody({
     setComposerAgentKey({ agentRef: agent.ref, generation: composerGeneration });
   }
   const modelSelection = useRemoteDraftModel(draftKey, activeDraftId ? agent?.id : undefined);
+  const draftEffort = useRemoteDraftEffort(agent, modelSelection.model);
   const draft = useConversationDraft(
     agent?.ref,
     selectedWorkspace?.ref,
     activeDraftId,
     modelSelection.model,
+    draftEffort.selection,
   );
   const activePending = existing ? snapshot.pendingSubmission : draft.state?.pendingSubmission;
   const pendingAlreadyVisible = isPendingRemoteSubmissionVisible(activePending, messages);
@@ -493,8 +496,14 @@ export function RemoteConversationBody({
                   draftKey={draftKey}
                   agent={agent}
                   agentAvatarUri={assistantAvatarUri}
+                  controls={existing ? snapshot.controls : undefined}
+                  draftEffortValue={draftEffort.value}
+                  onSelectDraftEffort={draftEffort.select}
                   selectedModel={modelSelection.model}
                   setModel={modelSelection.setModel}
+                  setSessionConfigOption={existing ? snapshot.actions.setConfigOption : undefined}
+                  setSessionEffort={existing ? snapshot.actions.setEffort : undefined}
+                  setSessionModel={existing ? snapshot.actions.setModel : undefined}
                   draftState={draft.state}
                   draftError={Boolean(draft.error)}
                   workspaces={workspaceCatalog}
