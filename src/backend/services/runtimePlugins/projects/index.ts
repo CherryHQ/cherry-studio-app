@@ -76,6 +76,11 @@ export function createProjectBindings(root: string, builtIn: RuntimeSelection) {
       const selection = pinned ?? (await current());
       return { selection, pinned: !!pinned };
     },
+    // The base pin must never be replaced. This receipt records only additions already
+    // committed in the project journal. A lost receipt can repeat offline apk add, not a user job.
+    tools: (project: string) => read(`${root}/projects/${project}/tools.json`),
+    recordTools: (project: string, selection: RuntimeSelection, signal: AbortSignal) =>
+      write(`${root}/projects/${project}/tools.json`, selection, signal),
     async bind(project: string, selection: RuntimeSelection, signal: AbortSignal) {
       const directory = `${root}/projects/${project}`;
       await FileSystem.makeDirectoryAsync(directory, { intermediates: true });

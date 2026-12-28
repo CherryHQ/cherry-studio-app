@@ -149,6 +149,35 @@ function hostFixture() {
   return { vm, scope, steps, request, result };
 }
 
+test.each([0, 1])(
+  'an offline extension publishes only after a successful check (%i)',
+  async (status) => {
+    const { scope, request, result, vm } = hostFixture();
+    request.reuse = false;
+    request.operation = { kind: 'extend', project: 'orders' };
+    request.installation.packages = [{ name: 'node.apk', sha256: 'pkg', bytes: 10 }];
+    request.installation.checks = [['node', '-v']];
+    const unmount = jest.fn();
+    vm.mount = jest.fn(async () => ({ unmount }));
+    vm.exec = jest.fn(async (program) => ({ exitCode: program === 'node' ? status : 0 }));
+    scope.workspaceStart(request);
+    const response = await result();
+    expect(response.result.exitCode).toBe(status);
+    expect(response.reusable).toBeUndefined();
+    expect(vm.exec.mock.calls[0]).toEqual([
+      'sh',
+      ['-ec', 'apk --no-network add /mnt/packages/*.apk'],
+      expect.objectContaining({ user: 'root' }),
+    ]);
+    expect(vm.exec.mock.calls[1]).toEqual([
+      'node',
+      ['-v'],
+      expect.objectContaining({ user: 'user' }),
+    ]);
+    expect(unmount).toHaveBeenCalledTimes(1);
+  },
+);
+
 test('one kernel, fresh input mounts and a separate checkpoint per successful command', async () => {
   const { scope, request, result, steps, vm } = hostFixture();
   vm.mount = async (_, files) => {

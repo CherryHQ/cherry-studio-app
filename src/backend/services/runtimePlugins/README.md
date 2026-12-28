@@ -60,6 +60,12 @@ and committed length. Failed or interrupted attempts always discard the running 
 The plugin page lists compatible tools and previews missing bytes before a user starts a download.
 The active installation is the default for new projects. The first approved job binds its folder
 to exact builds before executing, so changing the default cannot change an existing project's base.
+An installed superset can extend an existing folder on its next operation. The installer checks
+the additional archives and mounts them offline against the original system and project journal.
+Only a successful install, probe and sync can advance the native cursor. The separate tools receipt
+then avoids repeating setup. Missing archives leave the original environment usable. Replacing or
+removing a pin never rebases project blocks. For the first device catalog, a replacement host can
+reopen its existing disk key only when the full disk recipe still matches the reviewed digest.
 
 `run_workspace` always asks for approval. Ordinary commands have no network. Only their selected
 UTF-8 file revisions appear in the read-only `/workspace` mount. An optional stdout destination

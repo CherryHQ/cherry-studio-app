@@ -48,15 +48,20 @@ function packageMount(packages) {
   };
 }
 
-export async function installTools(vm, packages, signal) {
+export async function installTools(vm, packages, signal, extending = false) {
   const mount = packages.length
     ? await vm.mount('/mnt/packages', packageMount(packages), { readOnly: true })
     : null;
   try {
-    const setup =
-      (mount ? 'apk --no-network add /mnt/packages/*.apk && ' : '') +
-      'mkdir -p /data/project && chown 1000:1000 /data/project';
-    const result = await vm.exec('sh', ['-ec', setup], { user: 'root', maxBuffer: 131072, signal });
+    const setup = [];
+    if (mount) setup.push('apk --no-network add /mnt/packages/*.apk');
+    if (!extending) setup.push('mkdir -p /data/project && chown 1000:1000 /data/project');
+    if (!setup.length) throw new Error('Missing extension packages');
+    const result = await vm.exec('sh', ['-ec', setup.join(' && ')], {
+      user: 'root',
+      maxBuffer: 131072,
+      signal,
+    });
     if (result.exitCode !== 0) throw new Error('Workspace setup failed: ' + result.stderr);
   } finally {
     await mount?.unmount();

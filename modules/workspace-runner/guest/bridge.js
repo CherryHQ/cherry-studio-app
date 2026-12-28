@@ -15,6 +15,7 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
     return new Uint8Array(raw);
   }
   const installing = mode === 'prepare';
+  const extending = mode === 'execute' && operation.kind === 'extend';
   const online = mode === 'execute' && operation.kind === 'install';
   if (!installing && !systemLength) throw new Error('Missing installed image');
   if (online && !network) throw new Error('Unavailable package transport');
@@ -25,7 +26,7 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
     kernel: () => read('kernel'),
     seed,
     rootfs: { identity: rootfs.sha256, size: rootfs.bytes, read: (o, n) => read('root', o, n) },
-    memoryMiB: installing ? 128 : online ? 112 : 80,
+    memoryMiB: installing || extending ? 128 : online ? 112 : 80,
     net: online ? network(operation.manager, operation.registry) : undefined,
     system: installing ? null : { length: systemLength, read: (o, n) => read('system', o, n) },
     project: {
@@ -42,21 +43,24 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
     options,
     async (vm) => {
       signal.throwIfAborted();
-      if (installing) {
+      if (installing || extending) {
         await installTools(
           vm,
           packages.map((asset) => ({ ...asset, read: (o, n) => read(asset.sha256, o, n) })),
           signal,
+          extending,
         );
-        return null;
+        if (installing) return null;
       }
-      if (mode === 'probe') {
+      if (mode === 'probe' || extending) {
         const statuses = [];
         for (const [program, ...args] of checks) {
           const result = await vm.exec(program, args, { user: 'user', signal, maxBuffer: 131072 });
           statuses.push(result.exitCode ?? -1);
         }
-        return statuses;
+        if (!extending) return statuses;
+        // Native advances the existing project cursor only for a verified, synced extension.
+        return { stdout: '', stderr: '', exitCode: statuses.every((code) => code === 0) ? 0 : 1 };
       }
       if (mode !== 'execute') throw new Error('Unknown operation');
       const { stdout, stderr, exitCode } = await executeProject(vm, operation, signal);

@@ -12,6 +12,7 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import {
+  matchesOriginalDisk,
   planRuntimePlugins,
   RuntimeAssetSchema,
   RuntimePluginPinSchema,
@@ -147,8 +148,10 @@ export function createRuntimePlugins(
 
   async function catalog(digest: string, signal: AbortSignal) {
     const pin = pins.find((entry) => entry.sha256 === digest);
-    if (!pin) throw new RuntimePluginError('untrusted-catalog');
-    return downloads.readCatalog(pin, signal);
+    if (pin) return downloads.readCatalog(pin, signal);
+    const current = await downloads.readCatalog(pins[0]!, signal);
+    if (!matchesOriginalDisk(digest, current)) throw new RuntimePluginError('untrusted-catalog');
+    return current;
   }
 
   async function resolve(selection: RuntimeSelection, signal: AbortSignal) {
@@ -339,6 +342,49 @@ export function createRuntimePlugins(
     );
   }
 
+  async function projectTools(
+    project: string,
+    selection: RuntimeSelection,
+    installation: Installation,
+    signal: AbortSignal,
+  ) {
+    const applied = (await bindings.tools(project)) ?? selection;
+    const active = await bindings.current();
+    const previous = applied.plugins;
+    if (
+      active.plugins.length <= previous.length ||
+      !previous.every(({ id, version }) =>
+        active.plugins.some((tool) => tool.id === id && tool.version === version),
+      )
+    )
+      return previous;
+    const source = await catalog(active.catalog, signal);
+    if (selection.catalog !== active.catalog && !matchesOriginalDisk(selection.catalog, source))
+      return previous;
+    const { releases } = planRuntimePlugins(source, active.plugins, engine.target);
+    const additions = releases.filter(
+      (item) => item.kind === 'linux' || !previous.some((tool) => tool.id === item.id),
+    );
+    // An older project remains usable if a cached archive was evicted. Only an explicit
+    // plugin install may go online. Native verifies the exact handles again before use.
+    for (const item of additions) {
+      if (item.kind !== 'tool') continue;
+      for (const asset of item.packages) {
+        if (!(await downloads.inspect(asset, signal))) return previous;
+      }
+    }
+    // Only the native installer may mount verified archives. Never put a different
+    // ext4 system under a live project, or replay a user command to apply an upgrade.
+    const result = await engine.execute(
+      { ...installation, releases: additions },
+      { kind: 'extend', project },
+      signal,
+    );
+    if (result.exitCode !== 0) throw new RuntimePluginError('probe');
+    await bindings.recordTools(project, active, signal);
+    return active.plugins;
+  }
+
   return {
     busy: () => pending.size > 0,
     selected(signal: AbortSignal) {
@@ -358,11 +404,12 @@ export function createRuntimePlugins(
         try {
           const { selection, pinned } = await bindings.resolve(project);
           const installation = await open(selection, linked, pinned);
+          const tools = pinned
+            ? await projectTools(project, selection, installation, linked)
+            : installation.releases;
           if (
             job.kind === 'install' &&
-            !installation.releases.some(
-              (item) => item.id === (job.manager === 'npm' ? 'node' : 'python'),
-            )
+            !tools.some((item) => item.id === (job.manager === 'npm' ? 'node' : 'python'))
           )
             throw new RuntimePluginError('missing');
           const operation =

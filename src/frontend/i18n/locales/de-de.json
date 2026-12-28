@@ -2376,7 +2376,7 @@
   "plugins.runtime.preparing": "Vorbereitung…",
   "plugins.runtime.repair": "Reparieren",
   "plugins.runtime.storage": "Speicherplatz freigeben und erneut versuchen.",
-  "plugins.runtime.summary": "Projektdateien offline bearbeiten. Jedes Projekt behält die Werkzeuge vom ersten Start. Verwende neu installierte Werkzeuge in einem neuen Ordner.",
+  "plugins.runtime.summary": "Wähle im Chat einen Ordner für Linux aus. Bestehende Projekte übernehmen kompatible Tools beim nächsten Start.",
   "plugins.runtime.title": "Lokale Werkzeuge",
   "plugins.showCredential": "Anmeldedaten anzeigen",
   "plugins.title": "Plugins",

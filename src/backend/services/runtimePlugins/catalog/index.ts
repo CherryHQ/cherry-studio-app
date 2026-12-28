@@ -1,3 +1,5 @@
+import { sha256HexOfText } from '@/shared/utils/sha256';
+
 import type { RuntimeAsset, RuntimeCatalog, RuntimePluginPin, RuntimeRelease } from './manifest';
 
 export {
@@ -8,6 +10,26 @@ export {
   RuntimePluginPinSchema,
 } from './manifest';
 export type { RuntimeAsset, RuntimeCatalog, RuntimePluginPin, RuntimeRelease } from './manifest';
+
+// The first device builds (including Android 391) keyed their disks by the full catalog.
+// A host-only update changes that digest and the generated base tags. Keep those keys only
+// for the exact same disk recipe. Executable bytes always come from the new signed bundle.
+export function matchesOriginalDisk(digest: string, current: RuntimeCatalog) {
+  if (digest !== '3125732f1bd62d69b0d8992110ef24a0544287d442bbcdff3d370060c2a7af88') return false;
+  const releases = current.releases.map((item) => {
+    if (item.kind !== 'linux') return item;
+    return {
+      ...item,
+      host: undefined,
+      kernel: { ...item.kernel, tag: undefined },
+      rootfs: { ...item.rootfs, tag: undefined },
+    };
+  });
+  return (
+    sha256HexOfText(JSON.stringify({ ...current, releases })) ===
+    'f5037cc91f99641c65149dac8ac1ea13de3b334cd74202e0c9d4bcb612b923be'
+  );
+}
 
 /** Guest capabilities reported by the engine. The phone CPU alone cannot establish compatibility. */
 export type RuntimeTarget = {

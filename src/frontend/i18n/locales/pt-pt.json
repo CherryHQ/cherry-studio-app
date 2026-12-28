@@ -2400,7 +2400,7 @@
   "plugins.runtime.preparing": "A preparar…",
   "plugins.runtime.repair": "Reparar",
   "plugins.runtime.storage": "Liberte espaço e tente novamente.",
-  "plugins.runtime.summary": "Trabalhe com os ficheiros do projeto offline. Cada projeto mantém as ferramentas da primeira execução. Use as novas ferramentas numa nova pasta.",
+  "plugins.runtime.summary": "Selecione uma pasta na conversa para usar o Linux. Os projetos existentes recebem as ferramentas compatíveis na próxima execução.",
   "plugins.runtime.title": "Ferramentas locais",
   "plugins.showCredential": "Mostrar credencial",
   "plugins.title": "Plugins",

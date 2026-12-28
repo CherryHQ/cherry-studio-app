@@ -2352,7 +2352,7 @@
   "plugins.runtime.preparing": "准备中…",
   "plugins.runtime.repair": "修复",
   "plugins.runtime.storage": "请释放存储空间后重试。",
-  "plugins.runtime.summary": "可离线处理项目文件。每个项目沿用首次运行时的工具。请在新文件夹中使用新安装的工具。",
+  "plugins.runtime.summary": "在聊天中选择文件夹即可使用 Linux。已有项目下次运行时会自动添加兼容的新工具。",
   "plugins.runtime.title": "本地工具",
   "plugins.showCredential": "显示密钥",
   "plugins.title": "插件",

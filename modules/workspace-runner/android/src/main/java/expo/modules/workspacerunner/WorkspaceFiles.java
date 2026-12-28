@@ -137,11 +137,11 @@ public final class WorkspaceFiles implements AutoCloseable {
     verify(bundled, host, "host");
     verify(bundled, installation.getJSONObject("kernel"), "kernel");
     verify(bundled, installation.getJSONObject("rootfs"), "root");
-    if ("prepare".equals(mode)) {
+    boolean executing = "execute".equals(mode);
+    if ("prepare".equals(mode) || (executing && "extend".equals(operation.getString("kind")))) {
       JSONArray packages = installation.getJSONArray("packages");
       for (int i = 0; i < packages.length(); i++) verify(objects, packages.getJSONObject(i), null);
     }
-    boolean executing = "execute".equals(mode);
     boolean published = executing || ("probe".equals(mode) && installation.has("systemDigest"));
     File folder = new File(directory, "installations/" + key + (published ? "" : ".part"));
     File image = new File(folder, "system.img");

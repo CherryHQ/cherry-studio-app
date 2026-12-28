@@ -471,6 +471,62 @@ const command = {
   files: [{ name: 'orders.csv', text: '123' }],
 };
 
+test('an existing project gains installed tools offline without swapping out its committed base', async () => {
+  const { runtime, execute, create, getRegion, requests } = setup();
+  const first = await runtime.install(selection, signal);
+  await runtime.execute('folder A', command, signal);
+  const second = await runtime.install({ catalog, plugins: [node, python] }, signal);
+  await runtime.dispose();
+  getRegion.mockClear();
+  requests.length = 0;
+  const reopened = create();
+  await reopened.execute('folder A', command, signal);
+  await reopened.dispose();
+  await create().execute('folder A', command, signal);
+  await create().execute('folder B', command, signal);
+  expect(execute.mock.calls.map(([image, op]) => [image.key, op.kind])).toEqual([
+    [first, 'run'],
+    [first, 'extend'],
+    [first, 'run'],
+    [first, 'run'],
+    [second, 'run'],
+  ]);
+  expect(execute.mock.calls[1]![0].releases.map(({ id }) => id)).toEqual(['linux', 'python']);
+  expect(new Set(execute.mock.calls.slice(0, 4).map(([, op]) => op.project)).size).toBe(1);
+  expect(getRegion).not.toHaveBeenCalled();
+  expect(requests).toEqual([]);
+});
+
+test('missing archives leave previous tools usable without a background download', async () => {
+  const { runtime, execute, contents, requests } = setup();
+  await runtime.execute('folder A', command, signal);
+  await runtime.install(selection, signal);
+  contents.delete(objectUri('4'.repeat(64)));
+  requests.length = 0;
+  await runtime.execute('folder A', command, signal);
+  await expect(
+    runtime.execute(
+      'folder A',
+      { kind: 'install', manager: 'npm', packages: ['is-number'] },
+      signal,
+    ),
+  ).rejects.toMatchObject({ code: 'missing' });
+  expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'run']);
+  expect(requests).toEqual([]);
+});
+
+test('failed extension never advances the tools or starts the requested command', async () => {
+  const { runtime, execute, create } = setup();
+  await runtime.execute('folder A', command, signal);
+  await runtime.install(selection, signal);
+  execute.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: 'probe failed' });
+  await expect(runtime.execute('folder A', command, signal)).rejects.toMatchObject({
+    code: 'probe',
+  });
+  await create().execute('folder A', command, signal);
+  expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'extend', 'extend', 'run']);
+});
+
 test('existing folders reopen their pinned environment after a change of default and process restart', async () => {
   const { runtime, execute, create, getRegion } = setup();
   expect(await runtime.selected(signal)).toEqual({ catalog, plugins: [linux] });
