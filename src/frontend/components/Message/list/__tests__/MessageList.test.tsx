@@ -2814,6 +2814,272 @@ describe('MessageList scroll-controller ownership', () => {
     }
   });
 
+  test('does not animate a fraction of a point after the keyboard pins a short chat', async () => {
+    const messages = [createMessage('assistant-1', 'assistant')];
+    act(() => {
+      renderer = create(<MessageList {...listProps(messages)} />);
+    });
+    await loadList();
+    mockListState = { ...mockListState, contentLength: 940.38, scrollLength: 923 };
+    act(() => {
+      mockLatestListProps?.sharedValues?.scrollOffset.set(17.14);
+      mockLatestListProps?.onLayout?.(layoutEvent(923));
+      mockLatestListProps?.onContentSizeChange?.(390, 940.38);
+    });
+    act(flushAnimationFrames);
+    act(flushAnimatedReactions);
+    expect(mockFollowSpring).not.toHaveBeenCalled();
+    expect(mockScrollTo).not.toHaveBeenCalled();
+  });
+
+  test('does not pull a chat back when the keyboard reaches the new inset before the spring', async () => {
+    const messages = [createMessage('assistant-1', 'assistant')];
+    act(() => {
+      renderer = create(<MessageList {...listProps(messages)} />);
+    });
+    await loadList();
+    mockListState = { ...mockListState, contentLength: 990, scrollLength: 923 };
+    mockFollowSpring.mockReturnValueOnce(19);
+    act(() => {
+      mockLatestListProps?.sharedValues?.scrollOffset.set(17);
+      mockLatestListProps?.onLayout?.(layoutEvent(923));
+      mockLatestListProps?.onContentSizeChange?.(390, 990);
+    });
+    act(flushAnimationFrames);
+    expect(mockFollowSpring).toHaveBeenCalledWith(67);
+    mockLatestListProps?.sharedValues?.scrollOffset.set(67);
+    act(flushAnimatedReactions);
+    expect(mockScrollTo).not.toHaveBeenCalled();
+  });
+
+  test('ignores an older measured edge after a second inset growth has already scrolled', async () => {
+    const messages = [createMessage('assistant-1', 'assistant')];
+    const bottomAccessoryHeight = mockCreateSharedValue(223);
+    act(() => {
+      renderer = create(<MessageList {...listProps(messages, { bottomAccessoryHeight })} />);
+    });
+    await loadList();
+    mockKeyboardHeight.set(-278);
+    mockKeyboardProgress.set(1);
+    // JS queued the previous 215 point inset. The native list already applied 223.
+    mockListState = { ...mockListState, contentLength: 982, scrollLength: 923 };
+    act(() => {
+      mockLatestListProps?.sharedValues?.scrollOffset.set(67);
+      mockLatestListProps?.onLayout?.(layoutEvent(923));
+      mockLatestListProps?.onContentSizeChange?.(390, 515);
+    });
+    act(flushAnimationFrames);
+    act(flushAnimatedReactions);
+    expect(mockScrollTo).not.toHaveBeenCalled();
+  });
+
+  async function loadInsetGrowthList() {
+    const messages = [createMessage('assistant-1', 'assistant')];
+    const bottomAccessoryHeight = mockCreateSharedValue(188);
+    act(() => {
+      renderer = create(<MessageList {...listProps(messages, { bottomAccessoryHeight })} />);
+    });
+    await loadList();
+    mockKeyboardHeight.set(-278);
+    mockKeyboardProgress.set(1);
+    mockListState = { ...mockListState, contentLength: 955, scroll: 32, scrollLength: 923 };
+    act(() => {
+      mockLatestListProps?.sharedValues?.scrollOffset.set(32);
+      mockLatestListProps?.onLayout?.(layoutEvent(923));
+      mockLatestListProps?.onContentSizeChange?.(390, 515);
+    });
+    act(flushAnimationFrames);
+    act(flushAnimatedReactions);
+    mockScrollTo.mockClear();
+
+    function resize(height: number, rowGrowth = 0) {
+      mockListState.contentLength = 515 + rowGrowth + 252 + height;
+      bottomAccessoryHeight.set(height);
+      act(flushAnimatedReactions);
+    }
+    return { bottomAccessoryHeight, messages, resize };
+  }
+
+  test.each(['same frame', 'content first', 'send queued', 'send in flight'])(
+    'coalesces two missed Android inset adjustments into one direct scroll (%s)',
+    async (phase) => {
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      try {
+        const { bottomAccessoryHeight, messages, resize } = await loadInsetGrowthList();
+        let completeScroll: (() => void) | undefined;
+        if (phase === 'content first') {
+          act(() => {
+            mockLatestListProps?.onContentSizeChange?.(390, 514);
+            mockLatestListProps?.onContentSizeChange?.(390, 515);
+          });
+        }
+        if (phase === 'send queued' || phase === 'send in flight') {
+          mockListScrollToEnd.mockImplementationOnce(
+            () =>
+              new Promise<void>((resolve) => {
+                completeScroll = resolve;
+              }),
+          );
+          const rows = [
+            ...messages,
+            createMessage('user-2', 'user'),
+            createMessage('reply', 'assistant'),
+          ];
+          act(() => {
+            renderer?.update(
+              <MessageList
+                {...listProps(rows, { bottomAccessoryHeight, enteringMessageId: 'user-2' })}
+              />,
+            );
+          });
+          if (phase === 'send in flight') act(flushAnimationFrames);
+        }
+
+        resize(205);
+        resize(223);
+        if (phase === 'send queued') act(flushAnimationFrames);
+        if (phase === 'send queued' || phase === 'send in flight') {
+          expect(completeScroll).toBeDefined();
+          act(flushAnimationFrames);
+          expect(mockScrollTo).not.toHaveBeenCalled();
+          expect(mockFollowSpring).not.toHaveBeenCalled();
+          await act(async () => completeScroll?.());
+        }
+        act(flushAnimationFrames);
+        act(flushAnimatedReactions);
+        expect(mockFollowSpring).not.toHaveBeenCalled();
+        expect(mockScrollTo).toHaveBeenCalledTimes(1);
+        expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 67, false);
+      } finally {
+        platform.restore();
+      }
+    },
+  );
+
+  test.each([
+    { lastHeight: 223, rowGrowth: 8, target: 75, nativeOffset: 32, early: false },
+    { lastHeight: 223, rowGrowth: 8, target: 75, nativeOffset: 49, early: false },
+    { lastHeight: 223, rowGrowth: 8, target: 75, nativeOffset: 49, early: true },
+    { lastHeight: 198, rowGrowth: 5, target: 47, nativeOffset: 32, early: false },
+    { lastHeight: 188, rowGrowth: 8, target: 40, nativeOffset: 32, early: false },
+  ])(
+    'preserves streaming motion across Android inset changes at $lastHeight from $nativeOffset (early scroll $early)',
+    async ({ lastHeight, rowGrowth, target, nativeOffset, early }) => {
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      try {
+        const { resize } = await loadInsetGrowthList();
+        if (early) mockLatestListProps?.sharedValues?.scrollOffset.set(nativeOffset);
+        resize(205);
+        mockLatestListProps?.sharedValues?.scrollOffset.set(nativeOffset);
+        resize(lastHeight, rowGrowth);
+        act(() => mockLatestListProps?.onContentSizeChange?.(390, 515 + rowGrowth));
+        act(flushAnimationFrames);
+        act(flushAnimatedReactions);
+        expect(mockFollowSpring.mock.calls).toEqual([[target]]);
+      } finally {
+        platform.restore();
+      }
+    },
+  );
+
+  test.each(['drag', 'conversation'])(
+    'forgets a queued Android inset after a %s change',
+    async (reason) => {
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      try {
+        const { bottomAccessoryHeight, messages, resize } = await loadInsetGrowthList();
+        resize(205);
+        resize(223);
+        mockListState.scroll = 67;
+        mockLatestListProps?.sharedValues?.scrollOffset.set(67);
+        if (reason === 'drag') {
+          act(() => {
+            mockLatestListProps?.onScrollBeginDrag?.();
+            mockLatestListProps?.onScrollEndDrag?.();
+          });
+        } else {
+          act(() => {
+            renderer?.update(
+              <MessageList
+                {...listProps(messages, { bottomAccessoryHeight, dataKey: 'session-2' })}
+              />,
+            );
+          });
+          await loadList();
+        }
+        act(flushAnimationFrames);
+        expect(mockScrollTo).not.toHaveBeenCalled();
+        expect(mockFollowSpring).not.toHaveBeenCalled();
+        resize(223, 8);
+        act(() => mockLatestListProps?.onContentSizeChange?.(390, 523));
+        act(flushAnimationFrames);
+        expect(mockFollowSpring.mock.calls).toEqual([[75]]);
+      } finally {
+        platform.restore();
+      }
+    },
+  );
+
+  test('leaves consecutive composer adjustments to the native iOS keyboard', async () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'ios');
+    try {
+      const { resize } = await loadInsetGrowthList();
+      resize(205);
+      resize(223);
+      act(flushAnimationFrames);
+      act(flushAnimatedReactions);
+      expect(mockScrollTo).not.toHaveBeenCalled();
+      expect(mockFollowSpring).not.toHaveBeenCalled();
+      mockLatestListProps?.sharedValues?.scrollOffset.set(67);
+      resize(223, 8);
+      act(() => mockLatestListProps?.onContentSizeChange?.(390, 523));
+      act(flushAnimationFrames);
+      expect(mockFollowSpring.mock.calls).toEqual([[75]]);
+    } finally {
+      platform.restore();
+    }
+  });
+
+  test.each(['before scheduling', 'after scheduling', 'during a larger gap'])(
+    'rechecks Android inset growth but yields to a drag %s',
+    async (phase) => {
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      try {
+        const { bottomAccessoryHeight } = await loadInsetGrowthList();
+        // The platform clamped the first 49-point request to the old 32-point maximum.
+        mockListState = { ...mockListState, contentLength: 972 };
+        bottomAccessoryHeight.set(205);
+        act(flushAnimatedReactions);
+        act(flushAnimationFrames);
+        act(flushAnimatedReactions);
+        expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 49, false);
+        expect(mockFollowSpring).not.toHaveBeenCalled();
+        mockScrollTo.mockClear();
+        const drag = () => {
+          mockLatestListProps?.onScrollBeginDrag?.();
+          mockLatestListProps?.sharedValues?.scrollOffset.set(
+            phase === 'during a larger gap' ? 32 : 57,
+          );
+        };
+        mockPendingUI = [];
+        if (phase === 'before scheduling') act(drag);
+        mockListState = { ...mockListState, contentLength: 990 };
+        bottomAccessoryHeight.set(223);
+        act(flushAnimatedReactions);
+        act(flushAnimationFrames);
+        expect(mockPendingUI).toHaveLength(phase === 'before scheduling' ? 0 : 1);
+        if (phase !== 'before scheduling') act(drag);
+        act(() => mockPendingUI?.forEach((run) => run()));
+        act(flushAnimatedReactions);
+        expect(mockScrollTo).not.toHaveBeenCalled();
+        expect(mockFollowSpring).not.toHaveBeenCalled();
+      } finally {
+        mockPendingUI = undefined;
+        platform.restore();
+      }
+    },
+  );
+
   test('deduplicates follow spring writes and clamps over-estimated content length to measured bounds', async () => {
     const messages = [createMessage('user-1', 'user'), createMessage('assistant-1', 'assistant')];
     act(() => {
