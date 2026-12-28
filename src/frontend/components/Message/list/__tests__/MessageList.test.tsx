@@ -1159,6 +1159,34 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockScrollTo).toHaveBeenLastCalledWith(expect.anything(), 0, 1_430, false);
   });
 
+  test.each([false, true])(
+    'waits for the first measured viewport after an empty window receives a send (reduced motion %s)',
+    (reducedMotion) => {
+      mockReducedMotion = reducedMotion;
+      mockListState = { ...mockListState, contentLength: 700, scroll: 0, scrollLength: 0 };
+      act(() => {
+        renderer = create(<MessageList {...listProps([])} />);
+      });
+      const messages = [createMessage('user-1', 'user'), createMessage('reply', 'assistant')];
+      act(() => {
+        renderer?.update(<MessageList {...listProps(messages, { enteringMessageId: 'user-1' })} />);
+      });
+      act(flushAnimationFrames);
+      act(() => mockKeyboardHandlers.onEnd?.({} as never));
+      act(flushAnimationFrames);
+      act(flushAnimatedReactions);
+      expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      expect(mockScrollTo).not.toHaveBeenCalled();
+
+      mockListState.scrollLength = 400;
+      act(() => mockLatestListProps?.onLayout?.(layoutEvent(400)));
+      act(flushAnimationFrames);
+      act(flushAnimatedReactions);
+      if (reducedMotion) expect(mockListScrollToEnd.mock.calls).toEqual([[{ animated: false }]]);
+      else expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 300, false);
+    },
+  );
+
   test('sticks immediately without motion when reduced motion is enabled', async () => {
     mockReducedMotion = true;
     act(() => {
@@ -2899,6 +2927,42 @@ describe('MessageList scroll-controller ownership', () => {
     }
     return { bottomAccessoryHeight, messages, resize };
   }
+
+  test.each([0, 8])(
+    'retains an Android resize when a queued follow-up replaces the send frame (row growth %i)',
+    async (rowGrowth) => {
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      try {
+        const { bottomAccessoryHeight, messages, resize } = await loadInsetGrowthList();
+        mockListScrollToEnd.mockClear();
+        const rows = [
+          ...messages,
+          createMessage('user-2', 'user'),
+          createMessage('reply', 'assistant'),
+        ];
+        function send(enteringMessageId: string) {
+          act(() => {
+            renderer?.update(
+              <MessageList {...listProps(rows, { bottomAccessoryHeight, enteringMessageId })} />,
+            );
+          });
+        }
+
+        send('user-2');
+        resize(205);
+        resize(223, rowGrowth);
+        act(() => mockLatestListProps?.onContentSizeChange?.(390, 515 + rowGrowth));
+        send('user-3');
+        act(flushAnimationFrames);
+        act(flushAnimatedReactions);
+        expect(mockListScrollToEnd).not.toHaveBeenCalled();
+        expect(mockScrollTo.mock.calls).toEqual([[expect.anything(), 0, 67 + rowGrowth, false]]);
+        expect(mockFollowSpring.mock.calls).toEqual(rowGrowth ? [[75]] : []);
+      } finally {
+        platform.restore();
+      }
+    },
+  );
 
   test.each(['same frame', 'content first', 'send queued', 'send in flight'])(
     'coalesces two missed Android inset adjustments into one direct scroll (%s)',

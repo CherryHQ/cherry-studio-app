@@ -344,12 +344,15 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
           }
           cancelKeyboardDismissFallback();
         }
+        // An empty window can start following before the first measurement.
+        // A positive layout will retry against the actual scroll range.
+        const { contentLength, scrollLength } = list.getState();
+        if (scrollLength <= 0) return;
         if (!reducedMotion && current.messages.at(-1)?.role === 'assistant') {
           // The measured length already includes the composer inset. Retarget a
           // single spring even when the final height arrives after settlement.
-          const { contentLength, scrollLength } = list.getState();
           const native = list.getNativeScrollRef();
-          if (native && scrollLength > 0) {
+          if (native) {
             const target = Math.max(0, contentLength - scrollLength);
             if (scrollView.current !== native) scrollView(native);
             scheduleOnUI(
@@ -382,8 +385,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
   const scheduleKeyboardDismissRecovery = useCallback(() => {
     const timer = setTimeout(() => {
       keyboardDismissFallbackRef.current = null;
-      const list = inputsRef.current.listRef.current;
-      if (follow.isFollowing() && list && list.getState().scrollLength > 0) scheduleStickToBottom();
+      if (follow.isFollowing()) scheduleStickToBottom();
     }, KEYBOARD_DISMISS_RECOVERY_MS);
     keyboardDismissFallbackRef.current = { timer };
   }, [follow, scheduleStickToBottom]);
@@ -595,6 +597,9 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
             // on the UI thread. Recheck growth that had no chance to settle.
             cancelScheduledStick();
             scheduleKeyboardDismissRecovery();
+            scheduleStickToBottom();
+          } else if (pendingStickRef.current) {
+            // The canceled send frame may have deferred an earlier resize.
             scheduleStickToBottom();
           }
         }
