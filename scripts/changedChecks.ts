@@ -439,6 +439,26 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ['packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx'],
   },
   {
+    description: 'Main tab return gestures and retained stack options',
+    matches: (file) =>
+      (file.startsWith('src/app/(drawer)/(content)/(main)/(tabs)/') &&
+        file.endsWith('/_layout.tsx')) ||
+      [
+        'src/frontend/appShell/navigationShell/mainTabsRouter.ts',
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/ModuleStackProvider/index.tsx',
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.ios.tsx',
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/iosTabEdgeBack.ts',
+      ].includes(file),
+    tests: [
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/__tests__/moduleStackOptions.test.tsx',
+      'src/frontend/appShell/navigationShell/__tests__/mainTabsRouter.test.ts',
+      'src/frontend/appShell/navigationShell/__tests__/mainTabStackLayouts.test.tsx',
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/__tests__/MainTabsNavigator.ios.test.tsx',
+      'src/frontend/appShell/navigationShell/MainTabsNavigator/__tests__/iosTabEdgeBack.test.ts',
+    ],
+  },
+  {
     description: 'Android LiquidMaterial GPU layer cache contract',
     matches: (file) =>
       /^modules\/liquid-material\/android\/src\/main\/java\/expo\/modules\/liquidmaterial\/(?:LiquidBackdropHostView|LiquidEdgeBlurView|LiquidGlassSurfaceView|LiquidMaterialShaders)\.kt$/.test(

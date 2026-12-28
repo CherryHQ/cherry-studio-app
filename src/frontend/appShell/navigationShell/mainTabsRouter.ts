@@ -206,12 +206,12 @@ export function mainModuleStackRouterOverride(
 ): Pick<ModuleStackRouter, 'getStateForAction'> {
   return {
     getStateForAction(state, action, options) {
-      const topEntry = (state as ModuleStackState).crossTabReturnEntries?.at(-1);
+      const returnKey = getCrossTabReturnKey(state);
       if (
         action.type === 'GO_BACK' &&
         (!action.target || action.target === state.key) &&
-        topEntry &&
-        state.routes[state.index]?.key === topEntry.key
+        returnKey !== undefined &&
+        state.routes[state.index]?.key === returnKey
       ) {
         // The tabs router owns the back step from a cross-tab entry.
         return RouterActionHandling.Unhandled;
@@ -253,21 +253,8 @@ export function mainModuleStackRouterOverride(
   };
 }
 
-export function withCrossTabStackOptions<TOptions extends Record<string, unknown>>(
-  options: TOptions,
-) {
-  return ({
-    navigation,
-    route,
-  }: {
-    navigation: { getState: () => Readonly<NavigationState> | undefined };
-    route: { key?: string };
-  }): TOptions & { gestureEnabled?: boolean } => {
-    if (route.key === undefined) return options;
-    const state = navigation.getState() as ModuleStackState | undefined;
-    const topEntry = state?.crossTabReturnEntries?.at(-1);
-    return topEntry?.key === route.key ? { ...options, gestureEnabled: false } : options;
-  };
+export function getCrossTabReturnKey(stack: ModuleStackState | undefined) {
+  return stack?.crossTabReturnEntries?.at(-1)?.key;
 }
 
 export function mainTabsRouterOverride(

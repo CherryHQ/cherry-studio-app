@@ -57,6 +57,8 @@ const rawTransitionAllowed = [
 ];
 
 const layoutAppearanceBlocked = [
+  'const appearance = useStackAppearance(); const opts = useModuleStackOptions(appearance.conversationRoot, { headerShown: false }); <Stack screenOptions={opts} />;',
+  'const appearance = useStackAppearance(); const opts = useModuleStackOptions({}, appearance.conversationPushed); <Stack screenOptions={opts} />;',
   '<Stack />;',
   '<Stack screenOptions={{ headerShown: false }} />;',
   'const custom = { headerShadowVisible: false }; <Stack screenOptions={custom} />;',
@@ -81,9 +83,9 @@ const layoutAppearanceBlocked = [
 
 const layoutAppearanceAllowed = [
   'const appearance = useStackAppearance(); <Stack screenOptions={appearance.root}><Stack.Screen name="index" options={appearance.hidden} /></Stack>;',
-  'const appearance = useStackAppearance(); <Stack screenOptions={withCrossTabStackOptions(appearance.form)}><Stack.Screen name="index" options={appearance.moduleStack} /></Stack>;',
+  'const appearance = useStackAppearance(); <Stack screenOptions={useModuleStackOptions(appearance.form)}><Stack.Screen name="index" options={appearance.moduleStack} /></Stack>;',
   'const appearance = useStackAppearance(); <Stack screenOptions={appearance.moduleStack}><Stack.Screen name="index" options={routeOptions.headerVisibility(false)} /></Stack>;',
-  'const appearance = useStackAppearance(); const rootOpts = useMemo(() => ({ ...appearance.conversationRoot }), [appearance]); const pushedOpts = useMemo(() => ({ ...appearance.conversationPushed }), [appearance]); const a = useMemo(() => withCrossTabStackOptions(rootOpts), [rootOpts]); const b = useMemo(() => withCrossTabStackOptions(pushedOpts), [pushedOpts]); <Stack screenOptions={(ctx) => (ctx.route.key ? b(ctx) : a(ctx))} />;',
+  'const appearance = useStackAppearance(); const rootOpts = useMemo(() => ({ ...appearance.conversationRoot }), [appearance]); const pushedOpts = useMemo(() => ({ ...appearance.conversationPushed }), [appearance]); const opts = useModuleStackOptions(rootOpts, pushedOpts); <Stack screenOptions={opts} />;',
   'const { tabs } = useStackAppearance(); <Tabs screenOptions={tabs} />;',
   'const screenOptions = useSidebarDrawerScreenOptions(); <Drawer screenOptions={screenOptions}><Drawer.Screen name="(main)" /></Drawer>;',
   'const screenOptions = useDrawerAppearance(opts); <Drawer screenOptions={screenOptions} />;',
