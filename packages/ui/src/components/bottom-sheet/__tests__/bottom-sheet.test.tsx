@@ -152,6 +152,42 @@ describe('BottomSheet', () => {
     backHandlerSpy.mockRestore();
   });
 
+  test('keeps loading and loaded content under the same native parent through dismissal', () => {
+    const sheet = (loaded: boolean, open = true) => (
+      <BottomSheet
+        avoidKeyboard
+        bodyInset="none"
+        onClose={jest.fn()}
+        open={open}
+        sizes={['medium', 'full']}
+      >
+        <Text testID="search">Search</Text>
+        {loaded ? (
+          <>
+            <Text testID="choices">Models</Text>
+            <Text testID="rail">Index</Text>
+          </>
+        ) : (
+          <Text testID="loading">Loading</Text>
+        )}
+      </BottomSheet>
+    );
+    const parent = (testID: string) => renderer!.root.findByProps({ testID }).parent!;
+    act(() => {
+      renderer = create(sheet(false));
+    });
+    const body = parent('loading');
+    expect(body.props.collapsable).toBe(false);
+    act(() => renderer!.update(sheet(true)));
+    expect(parent('choices')).toBe(body);
+    expect(parent('rail')).toBe(body);
+    act(() => renderer!.update(sheet(false)));
+    expect(parent('loading')).toBe(body);
+    act(() => renderer!.update(sheet(true, false)));
+    expect(parent('rail')).toBe(body);
+    expect(mockBottomSheetProps.index).toBe(0);
+  });
+
   test('navigation waits for sheet settlement and owner closure', async () => {
     let prepare!: ReturnType<typeof useOverlayNavigation>['prepareForNavigation'];
     function Sheet() {
