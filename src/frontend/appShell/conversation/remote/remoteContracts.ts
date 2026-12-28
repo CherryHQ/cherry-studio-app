@@ -1,10 +1,14 @@
 import type { AgentSubmitMessageInput } from '@/shared/contracts/agent';
 import type {
+  RemoteAgentControlsPatch,
+  RemoteAgentDetail,
   RemoteAgentSource,
   RemoteAttachment,
   RemoteAttachmentDraftView,
+  RemoteEffortSelection,
   RemoteModelOption,
   RemoteModelSelection,
+  RemoteSessionControls,
 } from '@/shared/contracts/remoteAgent';
 
 import type {
@@ -88,10 +92,20 @@ export type RemoteConversationExecution = ConversationExecution & {
 };
 export type RemoteConversationSnapshot = Omit<ConversationSnapshot, 'executions'> & {
   historyVersion: HistoryVersion;
+  /** Whether the connected desktop supports remote agent/session control RPCs. */
+  agentControls?: boolean;
+  controls?: RemoteSessionControls;
   executions: readonly RemoteConversationExecution[];
   actions: {
     inputPolicy: InputPolicy;
     send?: ConversationAction<ConversationInput, Submission>;
+    setModel?: ConversationAction<RemoteModelSelection | null, void>;
+    setEffort?: ConversationAction<{ controlId: string; value: string; modelId?: string }, void>;
+    setConfigOption?: ConversationAction<
+      { configId: string; value: string | boolean; confirmedRisk?: boolean },
+      void
+    >;
+    prepareControls?: ConversationAction<void, void>;
   };
   attachmentPreparation?: AttachmentPreparation;
   upload?: { sent: number; total: number; cancel(): void };
@@ -173,6 +187,8 @@ export interface ConversationDraft {
     inputPolicy: InputPolicy;
     /** Whether the desktop accepts a model chosen for the Session this draft creates. */
     sessionModelSelection: boolean;
+    /** Whether the connected desktop may support agent/session control RPCs (not confirmed unsupported). */
+    agentControls?: boolean;
     start: ConversationAction<ConversationInput, Submission>;
     /** The Session this draft's start created; the route hands off to it, then releases the start. */
     created?: RemoteDraftHandoff & { release(): void };
@@ -184,6 +200,19 @@ export interface ConversationDraft {
   dispose(): void;
 }
 export interface RemoteConversationCatalog extends ConversationCatalog {
+  /** Whether the connected desktop may support agent/session controls (degrades on `-32601`). */
+  supportsAgentControls?(): boolean;
+  /** Full read-only Agent profile and Agent-level control catalog (permission mode, default model, etc.). */
+  getAgentDetail?(
+    agent: AgentRef,
+    sessionId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<RemoteAgentDetail>;
+  /** Mutates Agent-level controls on desktop (permission mode, default model, reasoning effort, service tier). */
+  updateAgentControls?(
+    agent: AgentRef,
+    patch: Omit<RemoteAgentControlsPatch, 'agentId'>,
+  ): Promise<RemoteAgentDetail>;
   /** Models the desktop lets this Agent's new Sessions select. */
   listModels(
     agent: AgentRef,
@@ -196,6 +225,7 @@ export interface RemoteConversationCatalog extends ConversationCatalog {
       agent: AgentRef;
       workspace?: WorkspaceRef;
       model?: RemoteModelSelection;
+      effort?: RemoteEffortSelection;
       draftId: DraftId;
     },
     signal: AbortSignal,

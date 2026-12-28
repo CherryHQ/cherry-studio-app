@@ -2,8 +2,6 @@ import {
   agentMethods,
   questionInputSchema,
   interactionFormSchema,
-  type AgentMethod,
-  type AgentParams,
   type AgentResult,
   type AgentMessageListItem,
   type ContentRef,
@@ -25,7 +23,13 @@ import type {
   DesktopAgentMethod,
   DesktopSession,
   DesktopParams,
+  DesktopResult,
 } from '@/backend/services/desktopConnections/DesktopSession';
+import {
+  extendedAgentMethods,
+  isAgentControlExtensionMethod,
+  isOptInAgentExtensionMethod,
+} from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
 import {
   DesktopUnreachableError,
   RemoteFailureError,
@@ -36,8 +40,10 @@ import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import type { JsonValue } from '@/shared/contracts/agent';
 import type {
+  RemoteAgentControlsPatch,
   RemoteAgentSource,
   RemoteHistoryIndexItem,
+  RemoteModelSelection,
   RemoteSessionLivePreview,
   RemoteSessionSnapshot,
   RemoteSourceState,
@@ -53,8 +59,10 @@ import { RemoteAgentActions } from './RemoteAgentActions';
 import { RemoteAgentError } from './RemoteAgentError';
 import {
   createMessageViewCache,
+  projectAgentDetail,
   projectAgentPage,
   projectMessage,
+  projectModelOption,
   projectSession,
   projectSnapshot,
   type MessageViewCache,
@@ -162,6 +170,7 @@ function withStoredSession(session: AgentSession, stored: AgentSession | undefin
     title: stored.title,
     updatedAt: stored.updatedAt,
     idleRevision: stored.idleRevision,
+    ...('controls' in stored && stored.controls !== undefined ? { controls: stored.controls } : {}),
   };
 }
 const targetSchema = z.object({
@@ -197,6 +206,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
   private readonly appStateSubscription?: { remove(): void };
   private stopped = false;
   private avatarsSupported?: boolean;
+  private agentControlsSupported?: boolean;
   private preparing = 0;
   private readonly downloadAttachment = createAttachmentDownloader();
   private uploadAbort?: { id: string; controller: AbortController };
@@ -245,15 +255,19 @@ export class RemoteAgentScope implements RemoteAgentSource {
     this.scope = `${lease.scope}:${randomUUID()}`;
     this.draftScope = lease.scope;
     this.state = lease.getSnapshot();
-    this.taskCatalog = new RemoteTaskCatalog(this.reads, this.request);
+    this.taskCatalog = new RemoteTaskCatalog(this.reads, this.baseRequest);
     this.tasks = this.taskCatalog;
     this.actions = new RemoteAgentActions(
       `${lease.connectionId}:${lease.scope}`,
       journal,
       async (method, params) => {
-        if (!Object.hasOwn(agentMethods, method)) throw new RemoteAgentError('PROTOCOL_ERROR');
-        const key = method as AgentMethod;
-        return this.request(key, agentMethods[key].params.parse(params));
+        if (!Object.hasOwn(extendedAgentMethods, method))
+          throw new RemoteAgentError('PROTOCOL_ERROR');
+        const key = method as DesktopAgentMethod;
+        return this.request(
+          key,
+          extendedAgentMethods[key].params.parse(params) as DesktopParams<typeof key>,
+        );
       },
       () => this.scheduleRecovery(),
       async (attachments, saved, save, owner) => {
@@ -267,7 +281,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
           return await uploadAttachments(
             attachments,
             this.files,
-            this.request,
+            this.baseRequest,
             signal,
             (sent, total) => {
               this.state = { ...this.state, upload: { sent, total, ...owner } };
@@ -327,7 +341,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
         `${lease.connectionId}:${lease.scope}:attachment-drafts`,
         journal,
         files,
-        this.request,
+        this.baseRequest,
         lease.signal,
         () => {
           this.state = { ...this.state, attachmentDrafts: this.attachmentDrafts?.get() };
@@ -595,9 +609,10 @@ export class RemoteAgentScope implements RemoteAgentSource {
     if (this.stopped || this.lease.signal.aborted) throw new RemoteAgentError('CLOSED');
   }
   private onConnectionChanged() {
-    const { reason: _previousReason, ...rest } = this.state;
+    const { reason: _previousReason, agentControls: _previousControls, ...rest } = this.state;
     this.state = { ...rest, ...this.lease.getSnapshot() };
     this.avatarsSupported = undefined;
+    this.agentControlsSupported = undefined;
     for (const [sessionId, observation] of this.observations) {
       this.stopObservation(observation);
       this.withdrawTargets(sessionId, observation);
@@ -655,6 +670,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       this.issueResource,
       this.messageViews,
     );
+    if (observation.snapshot.session.controls) this.setAgentControlsSupported(true);
     if (
       current &&
       observation.awaitingAdmittedSend &&
@@ -706,6 +722,12 @@ export class RemoteAgentScope implements RemoteAgentSource {
       throw error;
     }
   }
+  private setAgentControlsSupported(supported: boolean) {
+    if (this.agentControlsSupported === supported && this.state.agentControls === supported) return;
+    this.agentControlsSupported = supported;
+    this.state = { ...this.state, agentControls: supported };
+    for (const listener of this.stateListeners) listener();
+  }
   private syncCapabilities(session: DesktopSession) {
     this.avatarsSupported = session.agentAvatarsVersion === 1;
     const preupload = session.agentAttachmentSelections === true;
@@ -720,11 +742,11 @@ export class RemoteAgentScope implements RemoteAgentSource {
       for (const listener of this.stateListeners) listener();
     }
   }
-  private request = async <M extends AgentMethod>(
+  private request = async <M extends DesktopAgentMethod>(
     method: M,
-    params: AgentParams<M>,
+    params: DesktopParams<M>,
     caller?: AbortSignal,
-  ): Promise<AgentResult<M>> => {
+  ): Promise<DesktopResult<M>> => {
     this.assertActive();
     const linked = caller ? linkAbortSignals([caller, this.lease.signal]) : undefined;
     const signal = linked?.signal ?? this.lease.signal;
@@ -735,13 +757,19 @@ export class RemoteAgentScope implements RemoteAgentSource {
       this.syncCapabilities(session);
       const negotiatedParams =
         method === 'agent.messages.list' && session.agentMessageSummariesVersion === 1
-          ? { ...params, partsMode: 'paged' as const }
+          ? { ...(params as Record<string, unknown>), partsMode: 'paged' as const }
           : params;
       return await this.call(session, method, negotiatedParams as DesktopParams<M>, signal);
     } finally {
       linked?.dispose();
     }
   };
+  private baseRequest: AgentRequest = (method, params, signal) =>
+    this.request(
+      method,
+      params as unknown as DesktopParams<typeof method>,
+      signal,
+    ) as unknown as Promise<AgentResult<typeof method>>;
   private async call<M extends DesktopAgentMethod>(
     session: DesktopSession,
     method: M,
@@ -769,16 +797,17 @@ export class RemoteAgentScope implements RemoteAgentSource {
           typeof params.sessionId === 'string'
         )
           this.readCache.remove(this.cacheEntry(params.sessionId));
-        if (
-          error.reason === 'UPGRADE_REQUIRED' &&
-          method !== 'agent.avatars.read' &&
-          method !== 'agent.tasks.list' &&
-          method !== 'agent.tasks.runs.list' &&
-          method !== 'agent.models.list' &&
-          !(method === 'agent.sessions.create' && 'model' in params)
-        ) {
-          this.state = { ...this.state, reason: 'upgrade-required' };
-          for (const listener of this.stateListeners) listener();
+        if (error.reason === 'UPGRADE_REQUIRED') {
+          if (isAgentControlExtensionMethod(method)) this.setAgentControlsSupported(false);
+          if (
+            !isOptInAgentExtensionMethod(method) &&
+            method !== 'agent.avatars.read' &&
+            method !== 'agent.models.list' &&
+            !(method === 'agent.sessions.create' && 'model' in params)
+          ) {
+            this.state = { ...this.state, reason: 'upgrade-required' };
+            for (const listener of this.stateListeners) listener();
+          }
         }
         if (error.reason === 'FORBIDDEN' || error.reason === 'GRANT_REVOKED')
           await this.connections.revoke(this.lease.connectionId, 'agent', this.lease.grantId);
@@ -797,6 +826,60 @@ export class RemoteAgentScope implements RemoteAgentSource {
   async listAgents(cursor: string | undefined, signal: AbortSignal) {
     const page = await this.request('agent.agents.list', { cursor }, signal);
     return projectAgentPage(page, this.avatarsSupported === true);
+  }
+  private applyUpdatedSession(sessionId: string, session: AgentSession) {
+    this.setAgentControlsSupported(true);
+    const entry = this.cacheEntry(sessionId);
+    this.readCache.put(entry, entry.generation, 'session', session);
+    const observation = this.observations.get(sessionId);
+    if (observation) observation.stored = session;
+    return projectSession(session);
+  }
+  async getAgent(agentId: string, sessionId: string | undefined, signal: AbortSignal) {
+    if (this.agentControlsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const { agent } = await this.request(
+      'agent.agents.get',
+      { agentId, ...(sessionId ? { sessionId } : {}) },
+      signal,
+    );
+    this.setAgentControlsSupported(true);
+    return projectAgentDetail(agent, this.avatarsSupported === true);
+  }
+  async updateAgentControls(patch: RemoteAgentControlsPatch) {
+    if (this.agentControlsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const { agent } = await this.request('agent.agents.updateControls', patch);
+    this.setAgentControlsSupported(true);
+    return projectAgentDetail(agent, this.avatarsSupported === true);
+  }
+  async setSessionModel(sessionId: string, model: RemoteModelSelection | null) {
+    if (this.agentControlsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const { session } = await this.request('agent.sessions.setModel', { sessionId, model });
+    return this.applyUpdatedSession(sessionId, session);
+  }
+  async setSessionEffort(input: {
+    sessionId: string;
+    controlId: string;
+    value: string;
+    modelId?: string;
+  }) {
+    if (this.agentControlsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const { session } = await this.request('agent.sessions.setEffort', input);
+    return this.applyUpdatedSession(input.sessionId, session);
+  }
+  async setSessionConfigOption(input: {
+    sessionId: string;
+    configId: string;
+    value: string | boolean;
+    confirmedRisk?: boolean;
+  }) {
+    if (this.agentControlsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const { session } = await this.request('agent.sessions.setConfigOption', input);
+    return this.applyUpdatedSession(input.sessionId, session);
+  }
+  async prepareSessionControls(sessionId: string, signal?: AbortSignal) {
+    if (this.agentControlsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const { session } = await this.request('agent.sessions.prepareControls', { sessionId }, signal);
+    return this.applyUpdatedSession(sessionId, session);
   }
   peekAvatarUri(digest: string) {
     if (this.stopped || this.lease.signal.aborted || this.avatarsSupported === false) {
@@ -855,7 +938,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     signal: AbortSignal,
   ) {
     const page = await this.request('agent.models.list', { agentId, search, cursor }, signal);
-    return { items: page.items, next: page.nextCursor ?? undefined };
+    return { items: page.items.map(projectModelOption), next: page.nextCursor ?? undefined };
   }
   async listWorkspaces(agentId: string, cursor: string | undefined, signal: AbortSignal) {
     const page = await this.request('agent.workspaces.list', { agentId, cursor }, signal);
@@ -909,11 +992,13 @@ export class RemoteAgentScope implements RemoteAgentSource {
       const generation = entry.generation;
       const result = await this.request('agent.sessions.get', { sessionId }, signal);
       this.readCache.put(entry, generation, 'session', result.session);
-      return projectSession(result.session);
+      const projected = projectSession(result.session);
+      if (projected.controls) this.setAgentControlsSupported(true);
+      return projected;
     });
   }
   private historyRequest: AgentRequest = (method, params, signal = this.lease.signal) =>
-    this.reads.run(signal, () => this.request(method, params, signal));
+    this.reads.run(signal, () => this.baseRequest(method, params, signal));
   private content(sessionId: string, ref: ContentRef, signal: AbortSignal): Promise<Uint8Array> {
     const entry = this.cacheEntry(sessionId);
     const generation = entry.generation;
