@@ -1158,6 +1158,8 @@ describe('ordinary PR contract checks', () => {
         'packages/ui/src/components/composer/__tests__/composer-dock.test.tsx',
         'packages/ui/src/components/composer/__tests__/composer-editor.test.tsx',
         'packages/ui/src/components/composer/__tests__/composer-expansion.test.tsx',
+        'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+        'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
       ],
     ],
     [

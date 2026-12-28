@@ -426,11 +426,14 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
         'packages/ui/src/components/composer/components/composer-dock/index.tsx',
         'packages/ui/src/components/composer/components/composer-editor/index.tsx',
         'packages/ui/src/components/composer/components/composer-expansion/index.tsx',
+        'packages/ui/src/layout/use-composer-presentation.ts',
       ].includes(file),
     tests: [
       'packages/ui/src/components/composer/__tests__/composer-dock.test.tsx',
       'packages/ui/src/components/composer/__tests__/composer-editor.test.tsx',
       'packages/ui/src/components/composer/__tests__/composer-expansion.test.tsx',
+      'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+      'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
     ],
   },
   {

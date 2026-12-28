@@ -135,6 +135,7 @@ export function ComposerDock({
   const contentInset = expansion?.meta.contentInset;
   const dockLift = expansion?.meta.dockLift;
   const editorMorphing = expansion?.meta.editorMorphing;
+  const pendingEditorGrowth = expansion?.meta.pendingEditorGrowth;
   const editorMorphShift = expansion?.meta.editorMorphShift;
   const sheetOffset = expansion?.meta.sheetOffset;
   const keyboardFlightDelta = expansion?.meta.keyboardFlightDelta;
@@ -174,13 +175,27 @@ export function ComposerDock({
     },
   );
 
-  // The list uses the settled compact footprint. Intermediate editor layout events only move
-  // visual accessories. Manual expansion separately keeps the compact footprint reserved.
+  // Reserve the Android toolbar once at keyboard opening. Intermediate measurements
+  // stay frozen, including throughout a manual expansion.
   useAnimatedReaction(
     () =>
       isExpandable && !isPresented && !editorMorphing?.get() ? compactDockHeight?.get() : undefined,
-    (height) => {
-      if (height !== undefined && height !== contentInset?.get()) contentInset?.set(height);
+    (height, previous) => {
+      if (!contentInset) return;
+      const current = contentInset.get();
+      const growth = pendingEditorGrowth?.get() ?? 0;
+      if (height === undefined) {
+        if (growth > 0 && !isPresented && previous === current && current > 0) {
+          contentInset.set(current + growth);
+        }
+        return;
+      }
+      if (growth > 0 && previous === undefined) {
+        pendingEditorGrowth?.set(0);
+        // The keyboard can settle while onLayout still reports the pre-opening footprint.
+        if (height > 0 && height + growth === current) return;
+      }
+      if (height !== current) contentInset.set(height);
     },
   );
 
