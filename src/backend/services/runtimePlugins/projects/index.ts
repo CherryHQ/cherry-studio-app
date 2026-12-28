@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { RuntimePluginError, type RuntimeSelection } from '@/shared/contracts/runtimePlugins';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
+import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { RuntimePluginPinSchema } from '../catalog';
 
@@ -61,7 +62,7 @@ export interface ProjectRunner {
   supported?(): boolean;
   supportsProjectMount?(): boolean;
   available(signal: AbortSignal): Promise<boolean>;
-  execute(folderId: string, job: ProjectJob, signal: AbortSignal): Promise<ProjectResult>;
+  execute(folderId: string | null, job: ProjectJob, signal: AbortSignal): Promise<ProjectResult>;
 }
 
 async function read(uri: string) {
@@ -76,9 +77,52 @@ async function read(uri: string) {
 export function createProjectBindings(root: string, builtIn: RuntimeSelection) {
   const active = root + '/active.json';
   const backup = root + '/previous.json';
+  const environment = root + '/environment.json';
+  const projects = root + '/projects';
+  const keyPattern = /^[a-f0-9]{64}$/;
+  const selectionPath = (project: string) => `${projects}/${project}/selection.json`;
+
+  // Adopt the selected folder's original Linux disk, or the only old disk, without moving
+  // user data. Independent ext4 journals cannot be concatenated or safely merged.
+  async function firstDisk(folderKey: string | null) {
+    if (folderKey && (await FileSystem.getInfoAsync(selectionPath(folderKey))).exists)
+      return folderKey;
+    if ((await FileSystem.getInfoAsync(projects)).exists) {
+      const existing = (await FileSystem.readDirectoryAsync(projects)).filter((key) =>
+        keyPattern.test(key),
+      );
+      if (
+        existing.length === 1 &&
+        (await FileSystem.getInfoAsync(selectionPath(existing[0]!))).exists
+      )
+        return existing[0]!;
+    }
+    return sha256HexOfText('cherry.shared-linux');
+  }
+
+  async function resolve(folderId: string | null, shared: boolean) {
+    const folderKey = folderId ? sha256HexOfText(folderId) : null;
+    let project = folderKey;
+    let attach = false;
+    if (shared) {
+      if ((await FileSystem.getInfoAsync(environment)).exists) {
+        const key = safeParseJson(await FileSystem.readAsStringAsync(environment));
+        if (!key.ok || typeof key.value !== 'string' || !keyPattern.test(key.value))
+          throw new RuntimePluginError('invalid');
+        project = key.value;
+      } else {
+        project = await firstDisk(folderKey);
+        attach = true;
+      }
+    }
+    if (!project) throw new RuntimePluginError('invalid');
+    const pinned = await read(selectionPath(project));
+    if (shared && !attach && !pinned) throw new RuntimePluginError('not-ready');
+    return { project, selection: pinned ?? (await current()), pinned: !!pinned, attach };
+  }
   const current = async () =>
     (await read(active)) ?? (await read(backup)) ?? Selection.parse(builtIn);
-  async function write(to: string, selection: RuntimeSelection, signal: AbortSignal) {
+  async function write(to: string, selection: RuntimeSelection | string, signal: AbortSignal) {
     const from = to + '.part';
     await FileSystem.writeAsStringAsync(from, JSON.stringify(selection));
     signal.throwIfAborted();
@@ -92,20 +136,21 @@ export function createProjectBindings(root: string, builtIn: RuntimeSelection) {
       if (prior) await write(backup, prior, signal);
       await write(active, selection, signal);
     },
-    async resolve(project: string) {
-      const pinned = await read(`${root}/projects/${project}/selection.json`);
-      const selection = pinned ?? (await current());
-      return { selection, pinned: !!pinned };
-    },
+    resolve,
     // The base pin must never be replaced. This receipt records only additions already
     // committed in the project journal. A lost receipt can repeat offline apk add, not a user job.
     tools: (project: string) => read(`${root}/projects/${project}/tools.json`),
     recordTools: (project: string, selection: RuntimeSelection, signal: AbortSignal) =>
       write(`${root}/projects/${project}/tools.json`, selection, signal),
-    async bind(project: string, selection: RuntimeSelection, signal: AbortSignal) {
-      const directory = `${root}/projects/${project}`;
-      await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
-      await write(directory + '/selection.json', selection, signal);
+    async bind(
+      { project, pinned, selection, attach }: Awaited<ReturnType<typeof resolve>>,
+      signal: AbortSignal,
+    ) {
+      if (!pinned) {
+        await FileSystem.makeDirectoryAsync(`${projects}/${project}`, { intermediates: true });
+        await write(selectionPath(project), selection, signal);
+      }
+      if (attach) await write(environment, project, signal);
     },
   };
 }

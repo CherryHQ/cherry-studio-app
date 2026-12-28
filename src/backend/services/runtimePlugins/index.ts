@@ -416,17 +416,20 @@ export function createRuntimePlugins(
           : result;
       });
     },
-    execute(folderId: string, input: ProjectJob, signal: AbortSignal) {
+    execute(folderId: string | null, input: ProjectJob, signal: AbortSignal) {
       return run(signal, async (linked) => {
         const parsed = ProjectJob.safeParse(input);
-        if (!folderId || !parsed.success) throw new RuntimePluginError('invalid');
+        if (!parsed.success || (!folderId && (!engine.sharedLinux || folderId !== null)))
+          throw new RuntimePluginError('invalid');
         const job = parsed.data;
+        if (!folderId && job.kind === 'run' && (job.files.length || job.workspace))
+          throw new RuntimePluginError('invalid');
         if (job.kind === 'run' && job.workspace && !engine.supportsProjectMount)
           throw new RuntimePluginError('unavailable');
-        const project = sha256HexOfText(folderId);
         const release = await writer.acquire(linked);
         try {
-          const { selection, pinned } = await bindings.resolve(project);
+          const binding = await bindings.resolve(folderId, engine.sharedLinux === true);
+          const { project, selection, pinned } = binding;
           const installation = await open(selection, linked, pinned);
           const tools = pinned
             ? await projectTools(project, selection, installation, linked)
@@ -445,9 +448,9 @@ export function createRuntimePlugins(
                 }
               : { ...job, project };
           linked.throwIfAborted();
-          if (!pinned)
-            await bindings.bind(project, { ...selection, catalog: installation.disk }, linked);
-          if (job.kind === 'run' && job.workspace) {
+          if (!pinned) binding.selection = { ...selection, catalog: installation.disk };
+          await bindings.bind(binding, linked);
+          if (job.kind === 'run' && job.workspace && folderId) {
             return await runMountedProject({
               engine,
               installation,
