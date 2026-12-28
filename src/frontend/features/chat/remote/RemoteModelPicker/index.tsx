@@ -14,14 +14,16 @@ import {
 import { useI18n } from '@/frontend/i18n';
 import type { RemoteModelOption, RemoteModelSelection } from '@/shared/contracts/remoteAgent';
 
-const FOLLOW_DEFAULT_KEY = 'default';
-const choiceKey = ({ providerId, modelId }: RemoteModelSelection) =>
-  JSON.stringify([providerId, modelId]);
+import {
+  isRemoteNativeModel,
+  remoteModelChoiceKey,
+  resolveRemoteModelAvatarProps,
+} from '../remoteModelDisplay';
 
 export function RemoteModelPicker({
   agent,
+  agentAvatarUri,
   open,
-  defaultModelName,
   defaultModelIdentity,
   selected,
   confirmLabel,
@@ -29,12 +31,12 @@ export function RemoteModelPicker({
   onClose,
 }: {
   agent: AgentRef;
+  agentAvatarUri?: string;
   open: boolean;
-  defaultModelName?: string | null;
   defaultModelIdentity?: RemoteModelSelection;
   selected?: RemoteModelSelection;
   confirmLabel?: string;
-  onSelect(model?: RemoteModelOption): void;
+  onSelect(model: RemoteModelOption): void;
   onClose(): void;
 }) {
   const { t } = useI18n();
@@ -48,7 +50,7 @@ export function RemoteModelPicker({
     const groups = new Map<string, RemoteModelOption[]>();
     for (const page of pages ?? []) {
       for (const option of page.items) {
-        const key = choiceKey(option);
+        const key = remoteModelChoiceKey(option);
         if (options.has(key)) continue;
         options.set(key, option);
         const group = groups.get(option.providerId);
@@ -58,49 +60,37 @@ export function RemoteModelPicker({
     }
     const rows = buildModelPickerListItems(
       Array.from(groups, ([providerId, items]) => {
-        const title = items[0]!.providerName;
+        const first = items[0]!;
+        const title = first.providerName;
+        const isNativeGroup = isRemoteNativeModel(first);
         return {
           key: providerId,
           title,
-          provider: { id: providerId, name: title, builtinOnly: true },
+          provider: {
+            id: providerId,
+            name: title,
+            builtinOnly: true,
+            ...(isNativeGroup && agentAvatarUri ? { avatarUri: agentAvatarUri } : {}),
+          },
           items: items.map((model) => {
-            const key = choiceKey(model);
+            const key = remoteModelChoiceKey(model);
             return {
               key,
               selectionId: key,
               name: model.name,
               description: model.name === model.modelId ? undefined : model.modelId,
-              avatar: { model, builtinOnly: true },
+              avatar: resolveRemoteModelAvatarProps(model, agentAvatarUri),
             };
           }),
         };
       }),
-      {
-        leading: query
-          ? []
-          : [
-              {
-                key: FOLLOW_DEFAULT_KEY,
-                selectionId: FOLLOW_DEFAULT_KEY,
-                name: t('remoteAgent.followAgentModel'),
-                description: defaultModelName ?? undefined,
-                avatar:
-                  defaultModelIdentity && defaultModelName
-                    ? {
-                        model: { ...defaultModelIdentity, name: defaultModelName },
-                        builtinOnly: true,
-                      }
-                    : undefined,
-              },
-            ],
-      },
     );
     return { options, rows };
-  }, [defaultModelIdentity, defaultModelName, pages, query, t]);
-  const choice = confirmLabel ? replacement : selected;
+  }, [agentAvatarUri, pages]);
+  const choice = confirmLabel ? replacement : (selected ?? defaultModelIdentity);
   const choose = (key: string) => {
     const option = options.get(key);
-    if (!option && key !== FOLLOW_DEFAULT_KEY) return;
+    if (!option) return;
     if (confirmLabel) setReplacement(option);
     else onSelect(option);
   };
@@ -129,7 +119,14 @@ export function RemoteModelPicker({
       onReset={reset}
       footer={
         confirmLabel ? (
-          <Button onPress={() => onSelect(replacement)}>{confirmLabel}</Button>
+          <Button
+            disabled={!replacement}
+            onPress={() => {
+              if (replacement) onSelect(replacement);
+            }}
+          >
+            {confirmLabel}
+          </Button>
         ) : undefined
       }
     >
@@ -153,7 +150,7 @@ export function RemoteModelPicker({
           ) : (
             <ModelPickerList
               listItems={rows}
-              selectedModelId={choice ? choiceKey(choice) : FOLLOW_DEFAULT_KEY}
+              selectedModelId={choice ? remoteModelChoiceKey(choice) : null}
               onPressRow={choose}
               onEndReached={loadMore}
               bottomInset={bottomInset}

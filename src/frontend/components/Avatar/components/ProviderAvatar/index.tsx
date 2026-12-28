@@ -5,6 +5,8 @@ import { useProviderAvatar } from '@/frontend/hooks/useProviderAvatar';
 import { ProviderBrandAvatar } from '../ProviderBrandAvatar';
 
 type ProviderAvatarProps = {
+  /** Caller-supplied resolved photo URI (e.g. a cached remote Agent brand icon). */
+  avatarUri?: string;
   logoKey?: string | null;
   presetProviderId?: string;
   providerId: string;
@@ -17,10 +19,11 @@ type ProviderAvatarProps = {
 
 /**
  * Provider logo with three-tier fallback (mirrors desktop `ProviderAvatar`):
- * ① uploaded custom avatar → ② built-in brand icon (`logoKey` / `resolveProviderIcon`) →
+ * ① uploaded/supplied avatar → ② built-in brand icon (`logoKey` / `resolveProviderIcon`) →
  * ③ first-character placeholder.
  */
 export function ProviderAvatar({
+  avatarUri,
   logoKey,
   presetProviderId,
   providerId,
@@ -29,12 +32,13 @@ export function ProviderAvatar({
   size,
   builtinOnly,
 }: ProviderAvatarProps) {
-  const avatarUri = useProviderAvatar(builtinOnly ? undefined : providerId);
+  const storedAvatarUri = useProviderAvatar(builtinOnly || avatarUri ? undefined : providerId);
+  const resolvedAvatarUri = avatarUri ?? storedAvatarUri;
 
-  if (avatarUri) {
+  if (resolvedAvatarUri) {
     return (
       <BrandAvatar label={providerName} shape={shape} size={size}>
-        <BrandAvatar.Photo uri={avatarUri} />
+        <BrandAvatar.Photo uri={resolvedAvatarUri} />
       </BrandAvatar>
     );
   }
