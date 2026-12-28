@@ -151,6 +151,8 @@ export function ComposerEditor({
   const editorMorphing = expansion?.meta.editorMorphing;
   const compactDockHeight =
     isAndroid && activeSignal ? expansion?.meta.compactDockHeight : undefined;
+  const compactRef = expansion?.meta.compactRef;
+  const contentInset = expansion?.meta.contentInset;
   const editorRef = useAnimatedRef<ViewInstance>();
   const measuredEditorHeight = useSharedValue(restingInputHeight);
   const activation = activeSignal ?? active;
@@ -193,10 +195,11 @@ export function ComposerEditor({
   useAnimatedReaction(
     () => (compactDockHeight ? measuredEditorHeight.get() - naturalFieldHeight.get() : null),
     (extra, previous) => {
-      if (extra === null || extra === previous) return;
+      if (extra === null) return;
       if (Math.abs(extra - editingExtraHeight) < 1) {
         pendingEditorGrowth?.set(0);
       } else if (
+        extra !== previous &&
         Math.abs(extra) < 1 &&
         compactDockHeight?.get() &&
         editorMorphing?.get() &&
@@ -213,17 +216,37 @@ export function ComposerEditor({
     (target) => {
       if (target === lastEditingTarget.get()) return;
       lastEditingTarget.set(target);
+      const reversing = target && editorMorphing?.get() && !isPresentedSignal?.get();
+      // Freeze before clearing a late reservation, even if the new animation finishes immediately.
+      editorMorphing?.set(true);
       if (target) {
+        if (
+          !reversing &&
+          snapsOnKeyboardOpen &&
+          compactDockHeight?.get() &&
+          !isPresentedSignal?.get()
+        ) {
+          // Read both views before asking React to replace the compact layout.
+          const editor = measure(editorRef);
+          const measured = editor && editor.height > 0;
+          const height = measured ? editor.height : measuredEditorHeight.get();
+          const missing = Math.abs(height - naturalFieldHeight.get()) < 1;
+          const dock = missing && measured && compactRef ? measure(compactRef) : null;
+          if (measured) measuredEditorHeight.set(height);
+          pendingEditorGrowth?.set(missing ? editingExtraHeight : 0);
+          if (dock && dock.height > 0) {
+            contentInset?.set(Math.ceil(dock.height) + editingExtraHeight);
+          }
+        }
         scheduleOnRN(beginMorphOpen);
       } else {
         pendingEditorGrowth?.set(0);
         scheduleOnRN(beginMorphClose);
       }
-      const reversing = target && editorMorphing?.get() && !isPresentedSignal?.get();
       activeProgress.set(
         withTiming(target ? 1 : 0, activeTransitionMotion, (finished) => {
-          if (!finished) return;
-          if (!lastEditingTarget.get()) {
+          if (!finished || target !== lastEditingTarget.get()) return;
+          if (!target) {
             scheduleOnRN(finishMorphClose);
           } else if (
             reversing &&
@@ -234,6 +257,7 @@ export function ComposerEditor({
             // restore the wait before the dock unfreezes, without adding it twice.
             pendingEditorGrowth?.set(editingExtraHeight);
           }
+          editorMorphing?.set(false);
         }),
       );
     },
@@ -241,32 +265,6 @@ export function ComposerEditor({
 
   const expansionMorphShift = expansion?.meta.editorMorphShift;
   const rootMorphShift = composerMorph?.morphShift;
-
-  useAnimatedReaction(
-    () => activeProgress.get() !== (editingTarget.get() ? 1 : 0),
-    (morphing, previous) => {
-      if (
-        morphing &&
-        !previous &&
-        editingTarget.get() &&
-        snapsOnKeyboardOpen &&
-        compactDockHeight?.get() &&
-        !isPresentedSignal?.get()
-      ) {
-        // The dock and editor callbacks can straddle the keyboard target.
-        const bounds = measure(editorRef);
-        // Remember a compact frame even if native coalesces its layout callback.
-        // The next open may report the same height as the previous one.
-        if (bounds && bounds.height > 0) measuredEditorHeight.set(bounds.height);
-        pendingEditorGrowth?.set(
-          Math.abs(measuredEditorHeight.get() - naturalFieldHeight.get()) < 1
-            ? editingExtraHeight
-            : 0,
-        );
-      }
-      editorMorphing?.set(morphing);
-    },
-  );
 
   useAnimatedReaction(
     () => {

@@ -360,6 +360,7 @@ describe('Composer.Editor', () => {
         accessoriesCompactHeight,
         accessoriesLiveHeight,
         accessoryLift,
+        compactRef: Object.assign(jest.fn(), { current: null, observe: jest.fn() }),
         compactDockHeight: cell(150),
         contentInset: cell(150),
         dockLift: cell(0),
