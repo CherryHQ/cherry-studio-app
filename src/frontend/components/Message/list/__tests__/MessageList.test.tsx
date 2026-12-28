@@ -72,6 +72,8 @@ const mockListScrollToEnd = jest.fn(
 const mockListScrollToIndex = jest.fn(async () => undefined);
 const mockListScrollToOffset = jest.fn(async () => undefined);
 const mockScrollTo = jest.fn();
+let mockPendingUI: (() => void)[] | undefined;
+const mockFollowSpring = jest.fn((target: number) => target);
 const mockScroller = {};
 let mockReducedMotion = false;
 let mockListState = {
@@ -216,8 +218,12 @@ jest.mock('@/shared/core/logger/LoggerService', () => ({
 }));
 
 jest.mock('react-native-worklets', () => ({
+  createSynchronizable: jest.requireActual('react-native-worklets/src/mock').createSynchronizable,
   scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
-  scheduleOnUI: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
+  scheduleOnUI: (callback: (...args: unknown[]) => void, ...args: unknown[]) => {
+    if (mockPendingUI) mockPendingUI.push(() => callback(...args));
+    else callback(...args);
+  },
 }));
 
 jest.mock('@cherrystudio/ui/motion', () => ({ spring: { settle: {} } }));
@@ -237,7 +243,7 @@ jest.mock('react-native-reanimated', () => {
         return ref;
       }, []),
     scrollTo: (...args: unknown[]) => mockScrollTo(...args),
-    withSpring: (target: number) => target,
+    withSpring: (target: number) => mockFollowSpring(target),
     useAnimatedReaction: (
       prepare: MockAnimatedReaction['prepare'],
       react: MockAnimatedReaction['react'],
@@ -333,6 +339,12 @@ describe('MessageList scroll-controller ownership', () => {
     });
     act(flushAnimationFrames);
   };
+
+  beforeAll(() => {
+    // The Worklets mock replaces requestAnimationFrame on its first import.
+    // Load it before each test takes control of the frame queue.
+    jest.requireMock('react-native-worklets');
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -2105,7 +2117,7 @@ describe('MessageList scroll-controller ownership', () => {
     beforeEach(async () => {
       jest.useFakeTimers({ doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
       isKeyboardDismissPending = mockCreateSharedValue(false);
-      const messages = [createMessage('user-1', 'user')];
+      const messages = [createMessage('user-1', 'user'), createMessage('reply', 'assistant')];
       act(() => {
         renderer = create(<MessageList {...listProps(messages, { isKeyboardDismissPending })} />);
       });
@@ -2118,14 +2130,18 @@ describe('MessageList scroll-controller ownership', () => {
       isKeyboardDismissPending.set(true);
     });
 
-    function send(rowReady = true) {
+    function send(rowReady = true, bottomAccessoryHeight?: SharedValue<number>) {
       const messages = [createMessage('user-1', 'user')];
       if (rowReady) messages.push(createMessage('user-2', 'user'));
       messages.push(createMessage('reply', 'assistant'));
       act(() => {
         renderer?.update(
           <MessageList
-            {...listProps(messages, { enteringMessageId: 'user-2', isKeyboardDismissPending })}
+            {...listProps(messages, {
+              bottomAccessoryHeight,
+              enteringMessageId: 'user-2',
+              isKeyboardDismissPending,
+            })}
           />,
         );
       });
@@ -2148,6 +2164,266 @@ describe('MessageList scroll-controller ownership', () => {
       act(() => mockLatestListProps?.onContentSizeChange?.(390, contentLength - 252));
       await advance(0);
     }
+
+    test.each(['frame', 'UI task', 'spring'])(
+      'replaces an old stream %s with the dismissed edge while a follow-up is queued',
+      async (phase) => {
+        isKeyboardDismissPending.set(false);
+        mockListState.contentLength = 1_000;
+        if (phase === 'UI task') mockPendingUI = [];
+        if (phase === 'spring') mockFollowSpring.mockReturnValueOnce(375);
+        try {
+          act(() => mockLatestListProps?.onContentSizeChange?.(390, 748));
+          if (phase !== 'frame') act(flushAnimationFrames);
+          if (phase === 'UI task') expect(mockPendingUI).toHaveLength(1);
+          if (phase === 'spring') expect(mockFollowSpring).toHaveBeenCalledWith(600);
+          mockFollowSpring.mockClear();
+
+          isKeyboardDismissPending.set(true);
+          send(false);
+          act(() => mockPendingUI?.forEach((run) => run()));
+          mockPendingUI = undefined;
+          await advance(0);
+          expect(mockScrollTo).not.toHaveBeenCalled();
+          expect(mockFollowSpring).not.toHaveBeenCalled();
+          expect(mockListScrollToOffset.mock.calls).toEqual([[{ animated: false, offset: 348 }]]);
+          expect(mockListScrollToEnd).not.toHaveBeenCalled();
+          await advance(499);
+          expect(mockScrollTo).not.toHaveBeenCalled();
+          await advance(1);
+          expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 600, false);
+        } finally {
+          mockPendingUI = undefined;
+        }
+      },
+    );
+
+    test.each(['following', 'reading'])(
+      'resumes %s after the keyboard closes while a follow-up is queued',
+      async (mode) => {
+        mockListState.start = 1;
+        if (mode === 'reading') {
+          act(() => {
+            mockLatestListProps?.onScrollBeginDrag?.();
+            mockLatestListProps?.onScrollEndDrag?.();
+          });
+          await advance(0);
+          expect(cacheService.get('chat.scroll_anchor.session-1')).toEqual({
+            key: 'reply',
+            offset: 100,
+          });
+        }
+        send(false);
+        act(() => mockKeyboardHandlers.onStart?.({} as never));
+        await growTo(1_100);
+        expect(mockScrollTo).not.toHaveBeenCalled();
+        mockListState.contentLength = 848;
+        if (mode === 'reading') mockListState.scroll = 280;
+        mockKeyboardHeight.set(0);
+        mockKeyboardProgress.set(0);
+        isKeyboardDismissPending.set(false);
+        act(() => mockKeyboardHandlers.onEnd?.({} as never));
+        await advance(0);
+        if (mode === 'following') {
+          expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 448, false);
+        } else {
+          expect(mockScrollTo).not.toHaveBeenCalled();
+          expect(cacheService.get('chat.scroll_anchor.session-1')).toEqual({
+            key: 'reply',
+            offset: 80,
+          });
+        }
+        expect(mockListScrollToEnd).not.toHaveBeenCalled();
+        expect(mockListScrollToOffset).not.toHaveBeenCalled();
+        send();
+        await advance(0);
+        expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    test.each([80, 180])(
+      'keeps following when a queued follow-up supersedes a ready send after %i ms',
+      async (delay) => {
+        send();
+        act(() => {
+          jest.advanceTimersByTime(delay);
+          renderer?.update(
+            <MessageList
+              {...listProps(
+                [
+                  createMessage('user-1', 'user'),
+                  createMessage('user-2', 'user'),
+                  createMessage('reply', 'assistant'),
+                ],
+                { enteringMessageId: 'user-3', isKeyboardDismissPending },
+              )}
+            />,
+          );
+        });
+        await growTo(1_000);
+        expect(mockListScrollToOffset.mock.calls).toEqual([[{ animated: false, offset: 348 }]]);
+        act(() => mockKeyboardHandlers.onStart?.({} as never));
+        await growTo(1_100);
+        mockListState.contentLength = 848;
+        mockKeyboardHeight.set(0);
+        mockKeyboardProgress.set(0);
+        isKeyboardDismissPending.set(false);
+        act(() => mockKeyboardHandlers.onEnd?.({} as never));
+        await advance(0);
+        expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 448, false);
+        expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      },
+    );
+
+    test.each([
+      { viewport: 420, accessory: 78, total: 1_814, target: 1_158 },
+      { viewport: 280, accessory: 0, total: 1_736, target: 1_220 },
+    ])(
+      'keeps the early correction above an uncapped accessory of $accessory',
+      async ({ viewport, accessory, total, target }) => {
+        mockKeyboardHeight.set(-262);
+        mockListState = { ...mockListState, contentLength: total, scrollLength: viewport };
+        send(true, mockCreateSharedValue(accessory));
+        await advance(180);
+        expect(mockListScrollToOffset.mock.calls).toEqual([[{ animated: false, offset: target }]]);
+        expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      },
+    );
+
+    test.each([
+      { viewport: 280, accessory: 78, closed: 78, ready: true, target: 1_298 },
+      { viewport: 320, accessory: 120, closed: 120, ready: true, target: 1_600 },
+      { viewport: 320, accessory: 120, closed: 78, ready: true, target: 1_558 },
+      { viewport: 320, accessory: 120, closed: 78, ready: false, target: 1_558 },
+      { viewport: 320, accessory: 84, closed: 42, ready: true, target: 1_522 },
+    ])(
+      'waits for the measured edge when $accessory fills $viewport and shrinks to $closed (ready=$ready)',
+      async ({ viewport, accessory, closed, ready, target }) => {
+        const height = mockCreateSharedValue(accessory);
+        const content = viewport === 280 ? 1_500 : 1_800;
+        mockKeyboardHeight.set(-262);
+        mockListState = {
+          ...mockListState,
+          contentLength: content + viewport,
+          scrollLength: viewport,
+        };
+        send(ready, height);
+        await advance(180);
+        expect(mockListScrollToOffset).not.toHaveBeenCalled();
+        expect(mockScrollTo).not.toHaveBeenCalled();
+
+        act(() => mockKeyboardHandlers.onStart?.({} as never));
+        height.set(closed);
+        mockListState.contentLength = content + closed;
+        mockKeyboardHeight.set(0);
+        mockKeyboardProgress.set(0);
+        isKeyboardDismissPending.set(false);
+        act(() => mockKeyboardHandlers.onEnd?.({} as never));
+        await advance(0);
+        expect(mockScrollTo.mock.calls).toEqual([[expect.anything(), 0, target, false]]);
+        expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      },
+    );
+
+    test.each([true, false])(
+      'recovers a capped viewport when the keyboard stays open (ready=%s)',
+      async (ready) => {
+        mockKeyboardHeight.set(-262);
+        mockListState = { ...mockListState, contentLength: 2_120, scrollLength: 320 };
+        send(ready, mockCreateSharedValue(120));
+        await advance(ready ? 180 : 0);
+        await advance(499);
+        expect(mockListScrollToOffset).not.toHaveBeenCalled();
+        expect(mockScrollTo).not.toHaveBeenCalled();
+        await advance(1);
+        expect(mockScrollTo.mock.calls).toEqual([[expect.anything(), 0, 1_800, false]]);
+        expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      },
+    );
+
+    test('waits for a measured viewport and uses the latest accessory during recovery', async () => {
+      const height = mockCreateSharedValue(78);
+      mockKeyboardHeight.set(-262);
+      mockListState = { ...mockListState, contentLength: 1_500, scrollLength: 0 };
+      send(true, height);
+      await advance(180);
+      expect(mockListScrollToOffset).not.toHaveBeenCalled();
+      expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      mockListState = { ...mockListState, contentLength: 1_780, scrollLength: 280 };
+      act(() => mockLatestListProps?.onLayout?.(layoutEvent(280)));
+      await advance(0);
+      expect(mockListScrollToOffset).not.toHaveBeenCalled();
+
+      height.set(30);
+      mockListState.contentLength = 1_786;
+      act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_520));
+      await advance(0);
+      expect(mockListScrollToOffset.mock.calls).toEqual([[{ animated: false, offset: 1_270 }]]);
+      act(() => mockKeyboardHandlers.onStart?.({} as never));
+      await growTo(1_820);
+      expect(mockListScrollToOffset).toHaveBeenCalledTimes(1);
+      expect(mockScrollTo).not.toHaveBeenCalled();
+    });
+
+    test.each(['before timeout', 'during recovery', 'after recovery', 'queued'])(
+      'ignores stale list dimensions when the viewport collapses (%s)',
+      async (timing) => {
+        const height = mockCreateSharedValue(120);
+        mockKeyboardHeight.set(-262);
+        mockListState = { ...mockListState, contentLength: 2_556, scrollLength: 450 };
+        act(() => mockLatestListProps?.onLayout?.(layoutEvent(450)));
+        send(timing !== 'queued', height);
+        // The keyboard adapter drops its inset at zero height, but the list
+        // keeps its previous scrollLength until the next positive layout.
+        mockListState.contentLength = 2_200;
+        act(() => mockLatestListProps?.onLayout?.(layoutEvent(0)));
+        if (timing !== 'before timeout') await advance(180);
+        if (timing === 'after recovery' || timing === 'queued') await advance(500);
+        act(() => mockKeyboardHandlers.onStart?.({} as never));
+        height.set(78);
+        mockKeyboardHeight.set(0);
+        mockKeyboardProgress.set(0);
+        isKeyboardDismissPending.set(false);
+        act(() => mockKeyboardHandlers.onEnd?.({} as never));
+        await advance(0);
+        expect(mockListScrollToOffset).not.toHaveBeenCalled();
+        expect(mockListScrollToEnd).not.toHaveBeenCalled();
+        expect(mockScrollTo).not.toHaveBeenCalled();
+
+        mockListState.contentLength = 2_278;
+        act(() => mockLatestListProps?.onLayout?.(layoutEvent(450)));
+        await advance(0);
+        expect(mockScrollTo.mock.calls).toEqual([[expect.anything(), 0, 1_828, false]]);
+      },
+    );
+
+    test('retains the remaining dismissal window if the viewport reopens early', async () => {
+      mockListState.contentLength = 1_000;
+      send();
+      act(() => mockLatestListProps?.onLayout?.(layoutEvent(0)));
+      await advance(180);
+      expect(mockListScrollToOffset).not.toHaveBeenCalled();
+      act(() => mockLatestListProps?.onLayout?.(layoutEvent(400)));
+      await advance(0);
+      expect(mockListScrollToOffset.mock.calls).toEqual([[{ animated: false, offset: 348 }]]);
+      await advance(499);
+      expect(mockScrollTo).not.toHaveBeenCalled();
+      await advance(1);
+      expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 600, false);
+    });
+
+    test('does not expire the recovery into an unmeasured viewport', async () => {
+      mockListState.scrollLength = 0;
+      send();
+      await advance(180);
+      await advance(500);
+      expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      expect(mockListScrollToOffset).not.toHaveBeenCalled();
+      mockListState.scrollLength = 400;
+      act(() => mockLatestListProps?.onLayout?.(layoutEvent(400)));
+      await advance(0);
+      expect(mockScrollTo).toHaveBeenCalledWith(expect.anything(), 0, 500, false);
+    });
 
     test('follows only growth beyond the dismissed edge until the keyboard takes over', async () => {
       send();
