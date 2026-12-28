@@ -31,8 +31,11 @@ function IosKeyboardMovementProvider({ children }: PropsWithChildren) {
   const movement = useMemo(() => ({ height, progress }), [height, progress]);
   const track = (frame: NativeEvent) => {
     'worklet';
-    height.set(-frame.height);
-    progress.set(frame.progress);
+    // iOS divides by the target height, which can be zero during rotation.
+    const visible = frame.height > 0;
+    if (visible && !Number.isFinite(frame.progress)) return;
+    height.set(visible ? -frame.height : 0);
+    progress.set(visible ? frame.progress : 0);
   };
   useGenericKeyboardHandler({ onMove: track, onInteractive: track, onEnd: track }, [
     height,

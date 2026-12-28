@@ -69,7 +69,7 @@ function Probe({ beforeLayout }: { beforeLayout?: () => void }) {
   return <Animated.View style={state.canvasStyle} />;
 }
 
-function dispatch(event: keyof Handler, height: number) {
+function dispatch(event: keyof Handler, height: number, progress = height / 312) {
   // The controller exposes targets on iOS but actual moving frames on Android.
   if (
     event === 'onInteractive' ||
@@ -77,7 +77,7 @@ function dispatch(event: keyof Handler, height: number) {
   ) {
     mockProviderHeight = height;
   }
-  for (const handler of mockHandlers) handler[event]?.({ height, progress: height / 312 });
+  for (const handler of mockHandlers) handler[event]?.({ height, progress });
 }
 
 describe('painting workspace keyboard motion', () => {
@@ -232,6 +232,40 @@ describe('painting workspace keyboard motion', () => {
     expectFrame(168, -58);
     expect(mockHandlers.size).toBe(0);
   });
+
+  it.each([
+    { event: 'onMove', height: 78, progress: Infinity, inset: 336, shift: -116 },
+    { event: 'onEnd', height: 0, progress: NaN, inset: 0, shift: 0 },
+  ] as const)(
+    'handles a zero denominator on iOS $event before mounting',
+    ({ event, height, progress, inset, shift }) => {
+      mount();
+      dispatch('onMove', 156);
+      dispatch(event, height, progress);
+      update(<Probe />);
+      expectFrame(inset, shift);
+      dispatch('onMove', 78);
+      expectFrame(168, -58);
+    },
+  );
+
+  it.each(['ios', 'android'] as const)(
+    'keeps the in-flight frame when an interactive dismissal reverses on %s',
+    (os) => {
+      Platform.OS = os;
+      mount(<Probe />);
+      dispatch('onEnd', 312);
+      dispatch('onInteractive', 78);
+      expectFrame(168, -58);
+      dispatch('onStart', 312);
+      expectFrame(168, -58);
+      dispatch('onMove', 156);
+      expectFrame(336, -116);
+      dispatch('onEnd', 312);
+      expectFrame(672, -232);
+      expect(commit).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('keeps a standalone workspace at rest without a keyboard host', () => {
     act(() => {
