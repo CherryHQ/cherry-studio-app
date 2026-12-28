@@ -3,11 +3,36 @@ import { fitImage, fitImageViewport, screenPointToCanvasPoint } from '../image-c
 describe('image viewport coordinates', () => {
   it('fits the same base image between the header and dock as keyboard space changes', () => {
     const image = fitImage(402, 874, 3 / 2);
-    expect(fitImageViewport(874, image.height, 0)).toEqual({ height: 874, scale: 1 });
-    expect(fitImageViewport(874, image.height, 623)).toEqual({ height: 251, scale: 251 / 268 });
-    expect(fitImageViewport(874, image.height, 787)).toEqual({ height: 87, scale: 87 / 268 });
-    expect(fitImageViewport(874, image.height, 900)).toEqual({ height: 0, scale: 0 });
-    expect(fitImageViewport(0, 0, 0)).toEqual({ height: 0, scale: 0 });
+    expect(fitImageViewport(874, image, 0)).toEqual({
+      height: 874,
+      imageHeight: 268,
+      imageWidth: 402,
+      scale: 1,
+    });
+    expect(fitImageViewport(874, image, 623)).toEqual({
+      height: 251,
+      imageHeight: 251,
+      imageWidth: 376.5,
+      scale: 251 / 268,
+    });
+    expect(fitImageViewport(874, image, 787)).toEqual({
+      height: 87,
+      imageHeight: 87,
+      imageWidth: 130.5,
+      scale: 87 / 268,
+    });
+    expect(fitImageViewport(874, image, 900)).toEqual({
+      height: 0,
+      imageHeight: 0,
+      imageWidth: 0,
+      scale: 0,
+    });
+    expect(fitImageViewport(0, { height: 0, width: 0 }, 0)).toEqual({
+      height: 0,
+      imageHeight: 0,
+      imageWidth: 0,
+      scale: 0,
+    });
   });
 
   it('maps touches back to the same image point under keyboard fit and user zoom', () => {

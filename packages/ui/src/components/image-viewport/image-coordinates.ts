@@ -11,12 +11,19 @@ export function fitImage(width: number, height: number, aspectRatio: number) {
 }
 
 /** Keep the base image and gestures in the original frame as the space around them changes. */
-export function fitImageViewport(height: number, imageHeight: number, inset: number) {
+export function fitImageViewport(
+  height: number,
+  image: { height: number; width: number },
+  inset: number,
+) {
   'worklet';
   const available = Math.max(0, height - inset);
+  const scale = image.height > 0 ? Math.min(1, available / image.height) : 0;
   return {
     height: available,
-    scale: imageHeight > 0 ? Math.min(1, available / imageHeight) : 0,
+    imageHeight: image.height * scale,
+    imageWidth: image.width * scale,
+    scale,
   };
 }
 

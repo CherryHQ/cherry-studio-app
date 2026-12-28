@@ -2,11 +2,7 @@ import { useImage, type ImageRef } from 'expo-image';
 import { use, useMemo, useState } from 'react';
 import { Dimensions, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  useAnimatedStyle,
-  useDerivedValue,
-  useSharedValue,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { ContentStack } from '../../../layout/content-stack';
@@ -112,14 +108,13 @@ function AnnotatedImageContent({
 
   const { height, width } = size;
   const inset = use(ImageViewportInsetContext);
-  const viewport = useDerivedValue(() => fitImageViewport(height, image.height, inset?.get() ?? 0));
+  const viewport = useDerivedValue(() => fitImageViewport(height, image, inset?.get() ?? 0));
   const {
     animatedStyle,
     beginPan,
     doubleTap,
     panBy,
     pinch,
-    pinchActive,
     scale,
     settlePan,
     translateX,
@@ -189,44 +184,22 @@ function AnnotatedImageContent({
   });
 
   // Zoomed: pan the image freely. At rest: a horizontal swipe changes the image.
-  const isPanningZoomed = useSharedValue(false);
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
       .minDistance(6)
       .maxPointers(1)
-      .onStart(() => {
-        if (pinchActive.get() || scale.get() <= 1 || viewport.get().height === 0) {
-          isPanningZoomed.set(false);
-          return;
-        }
-        isPanningZoomed.set(true);
-        beginPan();
-      })
+      .onStart(beginPan)
       .onUpdate((event) => {
-        if (pinchActive.get() || viewport.get().height === 0) return;
-        if (!isPanningZoomed.get()) {
-          if (scale.get() <= 1) return;
-          isPanningZoomed.set(true);
-        }
         panBy(event.translationX, event.translationY);
       })
-      .onEnd((event) => {
-        const wasPanning = isPanningZoomed.get();
-        isPanningZoomed.set(false);
-        if (pinchActive.get() || viewport.get().height === 0) return;
-        if (wasPanning || scale.get() > 1) {
-          settlePan();
-          return;
-        }
+      .onEnd((event, success) => {
+        if (settlePan() !== 'swipe' || !success) return;
         if (
           Math.abs(event.translationX) > SWIPE_DISTANCE &&
           Math.abs(event.translationX) > Math.abs(event.translationY)
         ) {
           scheduleOnRN(triggerSwipe, event.translationX < 0 ? 1 : -1);
         }
-      })
-      .onFinalize(() => {
-        isPanningZoomed.set(false);
       });
 
     const singleTap = Gesture.Tap().onEnd((event) => {
@@ -265,10 +238,8 @@ function AnnotatedImageContent({
   }, [
     beginPan,
     doubleTap,
-    isPanningZoomed,
     panBy,
     pinch,
-    pinchActive,
     scale,
     settlePan,
     translateX,
