@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { FileLibraryList } from '../FileLibraryList';
 
 let mockIsEditing = false;
+let mockIsPlaceholderData = false;
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
@@ -60,7 +61,7 @@ jest.mock('../../hooks/useFileEntries', () => ({
     error: undefined,
     isLoading: false,
     isLoadingMore: false,
-    isPlaceholderData: false,
+    isPlaceholderData: mockIsPlaceholderData,
     loadMore: jest.fn(),
     refresh: jest.fn(),
   }),
@@ -76,6 +77,7 @@ describe('FileLibraryList empty-state upload actions', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsEditing = false;
+    mockIsPlaceholderData = false;
   });
 
   afterEach(() => {
@@ -148,7 +150,16 @@ describe('FileLibraryList empty-state upload actions', () => {
     };
 
     act(() => {
-      renderer = create(<FileLibraryList {...baseProps} filter="sharing" />);
+      renderer = create(<FileLibraryList {...baseProps} filter="document" />);
+    });
+    const documentEmpty = renderer!.root.findByType('ContentStateEmpty' as never);
+    expect(documentEmpty.props.primaryAction).toMatchObject({
+      testID: 'file-library-empty-upload-files',
+    });
+    expect(documentEmpty.props.secondaryAction).toBeUndefined();
+
+    act(() => {
+      renderer!.update(<FileLibraryList {...baseProps} filter="sharing" />);
     });
     const sharingEmpty = renderer!.root.findByType('ContentStateEmpty' as never);
     expect(sharingEmpty.props.primaryAction).toBeUndefined();
@@ -166,5 +177,25 @@ describe('FileLibraryList empty-state upload actions', () => {
     });
     const editingEmpty = renderer!.root.findByType('ContentStateEmpty' as never);
     expect(editingEmpty.props.primaryAction).toBeUndefined();
+  });
+
+  it('shows the loading skeleton instead of empty upload actions while placeholder data is settling', () => {
+    mockIsPlaceholderData = true;
+    act(() => {
+      renderer = create(
+        <FileLibraryList
+          filter="image"
+          folderId={undefined}
+          getMenuItems={() => []}
+          onUploadFiles={jest.fn(async () => undefined)}
+          onUploadPhotos={jest.fn(async () => undefined)}
+          openLibraryFile={jest.fn(async () => undefined)}
+        />,
+      );
+    });
+    expect(renderer!.root.findByType('FileCollectionLoading' as never).props.testID).toBe(
+      'file-library-skeleton',
+    );
+    expect(renderer!.root.findAllByType('ContentStateEmpty' as never)).toHaveLength(0);
   });
 });

@@ -126,6 +126,7 @@ it('imports selected photos through the shared photo picker', async () => {
 
   expect(mockCreateInternalEntry).toHaveBeenNthCalledWith(1, {
     folderId: null,
+    mediaType: 'image/heic',
     name: 'IMG_001.HEIC',
     uri: 'file:///cache/ImagePicker/1.heic',
   });
@@ -136,6 +137,30 @@ it('imports selected photos through the shared photo picker', async () => {
     uri: 'file:///cache/ImagePicker/2.jpg',
   });
   expect(mockToastShow).toHaveBeenCalledWith({ label: 'library.changed', variant: 'success' });
+});
+
+it('replaces generic octet-stream types with image extension types and omits generic non-image types', async () => {
+  mockPickFiles.mockResolvedValueOnce([
+    { mediaType: 'application/octet-stream', name: 'photo.jpg', uri: 'file:///cache/photo.jpg' },
+    { mediaType: 'application/octet-stream', name: 'notes.pdf', uri: 'file:///cache/notes.pdf' },
+  ]);
+  mockCreateInternalEntry.mockResolvedValue({});
+
+  await act(async () => {
+    await current.uploadFiles();
+  });
+
+  expect(mockCreateInternalEntry).toHaveBeenNthCalledWith(1, {
+    folderId: null,
+    mediaType: 'image/jpeg',
+    name: 'photo.jpg',
+    uri: 'file:///cache/photo.jpg',
+  });
+  expect(mockCreateInternalEntry).toHaveBeenNthCalledWith(2, {
+    folderId: null,
+    name: 'notes.pdf',
+    uri: 'file:///cache/notes.pdf',
+  });
 });
 
 it('handles cancellation, picker errors, partial failures, and missing destination folders', async () => {

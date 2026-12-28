@@ -268,7 +268,8 @@ export function FileLibraryList({
     ],
   );
 
-  const canUploadFromEmpty = !isEditing && !isSearching && filter !== 'sharing';
+  const canUploadFilesFromEmpty = !isEditing && !isSearching && filter !== 'sharing';
+  const canUploadPhotosFromEmpty = canUploadFilesFromEmpty && filter !== 'document';
   // A kind tab with nothing in it yet is still filling itself, so it shows the
   // same placeholders as the first load rather than claiming the library is
   // empty.
@@ -281,14 +282,14 @@ export function FileLibraryList({
             title={t('library.loadFailed')}
           />
         </FileCollection.Feedback>
-      ) : isSearchPending || isLoading || isLoadingMore ? (
+      ) : isSearchPending || isLoading || isLoadingMore || isPlaceholderData ? (
         <FileCollection.Loading testID="file-library-skeleton" />
       ) : (
         <FileCollection.Feedback>
           <ContentState.Empty
             icon={<EmptyIllustration scene={isSearching ? 'search' : 'collection'} />}
             primaryAction={
-              canUploadFromEmpty && onUploadFiles
+              canUploadFilesFromEmpty && onUploadFiles
                 ? {
                     children: t('library.upload.files'),
                     disabled: isUploading,
@@ -299,7 +300,7 @@ export function FileLibraryList({
             }
             prominence="prominent"
             secondaryAction={
-              canUploadFromEmpty && onUploadPhotos
+              canUploadPhotosFromEmpty && onUploadPhotos
                 ? {
                     children: t('library.upload.photos'),
                     disabled: isUploading,
@@ -314,10 +315,12 @@ export function FileLibraryList({
         </FileCollection.Feedback>
       ),
     [
-      canUploadFromEmpty,
+      canUploadFilesFromEmpty,
+      canUploadPhotosFromEmpty,
       error,
       isLoading,
       isLoadingMore,
+      isPlaceholderData,
       isSearchPending,
       isSearching,
       isUploading,

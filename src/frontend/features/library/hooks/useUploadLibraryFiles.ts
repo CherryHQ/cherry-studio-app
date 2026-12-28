@@ -11,7 +11,13 @@ import { useI18n } from '@/frontend/i18n';
 import type { CreateInternalEntryInput } from '@/shared/contracts/file';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
-import { MediaTypeSchema, SafeNameSchema } from '@/shared/data/types/file';
+import {
+  FALLBACK_MEDIA_TYPE,
+  filenameExtension,
+  MediaTypeSchema,
+  SafeNameSchema,
+} from '@/shared/data/types/file';
+import { imageMediaTypeFromExtension, isImageFileExtension } from '@/shared/utils/imageFileTypes';
 
 const logger = loggerService.withContext('FileLibraryUpload');
 
@@ -25,13 +31,23 @@ function toImportInput(
   selection: FileUploadSelection,
 ): CreateInternalEntryInput {
   const name = selection.name.trim();
-  const mediaType = selection.mediaType?.split(';', 1)[0]?.trim();
+  const safeName = name && SafeNameSchema.safeParse(name).success ? name : undefined;
+  const rawMediaType = selection.mediaType?.split(';', 1)[0]?.trim();
+  const specificMediaType =
+    rawMediaType &&
+    rawMediaType.toLowerCase() !== FALLBACK_MEDIA_TYPE &&
+    !rawMediaType.endsWith('/*') &&
+    MediaTypeSchema.safeParse(rawMediaType).success
+      ? rawMediaType
+      : undefined;
+  const extension = safeName ? filenameExtension(safeName) : null;
+  const mediaType =
+    specificMediaType ??
+    (isImageFileExtension(extension) ? imageMediaTypeFromExtension(extension) : undefined);
   return {
     folderId,
-    ...(mediaType && !mediaType.endsWith('/*') && MediaTypeSchema.safeParse(mediaType).success
-      ? { mediaType }
-      : {}),
-    ...(name && SafeNameSchema.safeParse(name).success ? { name } : {}),
+    ...(mediaType ? { mediaType } : {}),
+    ...(safeName ? { name: safeName } : {}),
     uri: selection.uri,
   };
 }

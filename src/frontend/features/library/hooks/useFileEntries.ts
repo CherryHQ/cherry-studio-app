@@ -11,14 +11,13 @@ export type FileLibraryFilter = 'all' | 'document' | 'image' | 'sharing';
 export type FileLibraryEntry = ResolvedFileEntry;
 
 /**
- * One cursor walk over every file, filtered by kind or provenance client-side.
- * An omitted folder spans the library; null selects only root-level files.
+ * One cursor walk over a folder or the whole library, filtered by kind or
+ * provenance client-side. An omitted folder spans the library; null selects
+ * only root-level files.
  *
- * The tabs are a filter over what is already on screen, not separate
- * lists: switching them must not re-query, must not blank the results, and must
- * carry the pages the previous tab already paged in. That rules out putting the
- * filter in the DataApi query — it would key independent page stacks that
- * cannot share a thing.
+ * Within one folder scope (inside a folder, or across the library's root kind
+ * filters), switching tabs filters what is already paged in without re-querying
+ * or blanking the list.
  */
 export function useFileEntries(
   filter: FileLibraryFilter,
