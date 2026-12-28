@@ -5,12 +5,30 @@ after the startup cover and privacy disclosure. All installed distributions use 
 minimum. A missing key clears the last valid value. If the request fails, the app uses the last
 valid minimum saved for this installation. With no known minimum, startup continues normally.
 
-Only an installed native version below the minimum opens the existing update dialog automatically.
-The `requiredUpdate` sub-entry exposes that confirmed decision to startup measurement.
+An installed native version below the minimum opens the existing update dialog automatically in
+mandatory mode, which cannot be dismissed back into the app.
+The `requiredUpdate` sub-entry exposes that confirmed decision to startup measurement and feature
+guides.
 Tapping update looks up the current release and starts the usual store or APK flow. Returning from
 the store keeps the same dialog and target available. Android offers an exit action. On iOS the
 user can leave the app through the system. A published change to the minimum takes effect on the
 next cold launch. Publish a higher minimum after all channels have distributed the update.
+
+## Optional Cold-Start Offer
+
+When the minimum-version check passes (`null`), `AppUpdateProvider` waits for startup idle
+(`useAfterStartupIdle(300)`) before mounting `AppUpdateObserver` so optional update checks stay
+off the cold-start critical path and never re-render the provider when nothing is shown. Once the
+user is in an admitted main screen (excluding onboarding, login/auth callbacks, share overlays,
+and pending enterprise session restoration) and the app is active, the observer performs one silent
+asynchronous channel check, waits for any active overlay to close, and opens the cancelable update
+dialog when a newer release is available and no transfer is active.
+
+Each optional release dialog presentation (automatic or manual) records `app_update.last_reminder`
+in frontend persist cache so the same release is auto-prompted at most once every 24 hours. Once
+this launch settles—or if the app backgrounds after entering the main UI—the observer unmounts for
+the remainder of the process so foreground resumes never prompt. Failed, up-to-date, or unavailable
+automatic checks stay silent.
 
 ## Dialog
 

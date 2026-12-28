@@ -22,7 +22,7 @@ import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import type { PropsWithChildren } from 'react';
+import { type PropsWithChildren, use } from 'react';
 import { Platform } from 'react-native';
 
 import {
@@ -34,6 +34,7 @@ import {
 } from '@/bootstrap';
 import { AccountSessionGate, OrganizationLockAppearance } from '@/frontend/appShell/account';
 import { AppUpdateProvider } from '@/frontend/appShell/appUpdate';
+import { RequiredUpdateContext } from '@/frontend/appShell/appUpdate/requiredUpdate';
 import { BackgroundActivityBridge } from '@/frontend/appShell/backgroundActivity';
 import { ConversationProvider } from '@/frontend/appShell/conversation';
 import { FeatureGuideProvider } from '@/frontend/appShell/featureGuide';
@@ -165,13 +166,14 @@ function AppFeatureGuideProvider({ children }: PropsWithChildren) {
   const isStartupIdle = useAfterStartupIdle(300);
   const admission = useFirstUseAdmission();
   const isPrivacyPending = usePrivacyConsentPending();
+  const isRequiredUpdate = use(RequiredUpdateContext);
 
   return (
     <FeatureGuideProvider
       admission={{
         currentVersion: APP_RELEASE_VERSION,
         isAdmitted: admission === 'admitted',
-        isBlockingGateActive: isPrivacyPending,
+        isBlockingGateActive: isPrivacyPending || isRequiredUpdate,
         isInFirstUseFlow: admission === 'new' || admission === 'resume',
         isStartupIdle,
       }}

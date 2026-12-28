@@ -116,6 +116,8 @@ export type PersistCacheSchema = {
   'account.sign_in.return_to': string | null;
   'cloud.model_login_return': string | null;
   'cloud.subscription_login_return': { href: string; request: unknown } | null;
+  /** Last optional update dialog shown on this profile; throttles cold-start re-prompts for 24 h. */
+  'app_update.last_reminder': { releaseId: string; remindedAt: number } | null;
   /** Skill document translations indexed by content hash and target language. */
   'skills.translations': Record<string, string>;
   'diagnostics.feedback_history': DiagnosticFeedbackRecord[];
@@ -144,6 +146,7 @@ export const DefaultPersistCache: PersistCacheSchema = {
   'account.sign_in.return_to': null,
   'cloud.model_login_return': null,
   'cloud.subscription_login_return': null,
+  'app_update.last_reminder': null,
   'skills.translations': {},
   'diagnostics.feedback_history': [],
   'remote_agent.drafts': {},
