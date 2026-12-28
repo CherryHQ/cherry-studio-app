@@ -68,7 +68,11 @@ export function createRuntimePluginsModule(options: {
   const module: RuntimePluginsModule = {
     availability: () =>
       device && !stopped
-        ? { status: 'supported', catalogs: device.catalogs.map(({ sha256 }) => sha256) }
+        ? {
+            status: 'supported',
+            catalogs: device.catalogs.map(({ sha256 }) => sha256),
+            sharedLinux: device.engine.sharedLinux,
+          }
         : { status: 'unavailable' },
     readCatalog(digest, signal) {
       return call(signal, false, async (owner) => {
@@ -94,7 +98,7 @@ export function createRuntimePluginsModule(options: {
     },
   };
   const projects: ProjectRunner = {
-    supportsProjectMount: () => !stopped && device?.engine.supportsProjectMount === true,
+    sharedLinux: () => !stopped && device?.engine.sharedLinux === true,
     supported: () => module.availability().status === 'supported',
     async available(signal) {
       if (!runtime || stopped) return false;
@@ -424,7 +428,7 @@ export function createRuntimePlugins(
         const job = parsed.data;
         if (!folderId && job.kind === 'run' && (job.files.length || job.workspace))
           throw new RuntimePluginError('invalid');
-        if (job.kind === 'run' && job.workspace && !engine.supportsProjectMount)
+        if (job.kind === 'run' && job.workspace && !engine.sharedLinux)
           throw new RuntimePluginError('unavailable');
         const release = await writer.acquire(linked);
         try {

@@ -1,4 +1,4 @@
-/** Never remember guest administrator, explicit file import, or Cherry publication access. */
+/** Never remember explicit file imports or Cherry publication access. */
 export function canRememberWorkspaceApproval(input: unknown): input is {
   action: 'run' | 'npm' | 'pip';
   args: string[];
@@ -71,7 +71,9 @@ export class RuntimePluginError extends Error {
 
 /** Catalog digests and exact builds are the only user-selectable installation inputs. */
 export interface RuntimePluginsModule {
-  availability(): { status: 'unavailable' } | { status: 'supported'; catalogs: readonly string[] };
+  availability():
+    | { status: 'unavailable' }
+    | { status: 'supported'; catalogs: readonly string[]; sharedLinux?: boolean };
   readCatalog(catalog: string, signal: AbortSignal): Promise<readonly RuntimeCatalogEntry[]>;
   selected(signal: AbortSignal): Promise<RuntimeSelection | null>;
   preview(selection: RuntimeSelection, signal: AbortSignal): Promise<RuntimePreview>;

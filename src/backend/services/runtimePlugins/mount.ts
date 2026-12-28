@@ -52,7 +52,6 @@ export async function runMountedProject({
         project,
         argv: job.argv,
         files: [],
-        root: job.root === true,
         mount: { entries, sources, writable },
       },
       signal,

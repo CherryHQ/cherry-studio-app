@@ -129,7 +129,13 @@ ${JSON.stringify(manifest)}`);
   }
   if (mode === 'standard') {
     if (kind === 'language' && !delegated) {
-      if (!readOnly && canSelectWorkspace) {
+      if (
+        !readOnly &&
+        canSelectWorkspace &&
+        !tools.some(
+          (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === 'run_workspace',
+        )
+      ) {
         sections.push(
           'For local Linux, Node.js/npm or Python/pip execution, ask the user to select a folder in this chat’s file workspace first. Toolchains are optional under Plugins. Do not assume they are installed.',
         );
@@ -267,15 +273,21 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       schema && typeof schema === 'object' && 'properties' in schema
         ? schema.properties
         : undefined;
+    const mounted = fields && typeof fields === 'object' && 'workspace' in fields;
+    const standalone =
+      fields && typeof fields === 'object' && 'action' in fields && !('inputs' in fields);
     const access =
-      fields && typeof fields === 'object' && 'workspace' in fields
-        ? 'Work directly in /workspace, the current Cherry folder. Inspect relative paths there instead of exporting files or listing IDs. Nested folders and binary reads work by default. Set workspace=write for creations or edits. Only exit 0 publishes changes, as one version-checked batch. Use published.files[].fileEntryId for subsequent file tools or mini_app_pack. Keep dependencies and temporary work in /data/project. Use guest root only when needed. Its private disk changes are discarded.'
-        : 'Cherry files are separate. Use file tools for ordinary reads, pass exact revisions as inputs under /workspace, and use output for a requested saved file.';
+      mounted || standalone
+        ? 'Commands run as root inside Linux and can use the phone network, including reachable local servers. Downloads and system changes persist across chats and folder changes. Run downloads in /data/project and check existing tools before installing. ' +
+          (mounted
+            ? 'Read nested files and binary data by absolute path under /workspace, the current Cherry folder. Avoid exporting files or collecting IDs. Use workspace=write to work directly there and publish new or changed files as one version-checked batch on exit 0. Use published.files[].fileEntryId for subsequent tools or mini_app_pack. Never send user data to a service without authorization.'
+            : 'No Cherry folder is mounted. Ask to link one only for tasks that need project files.')
+        : '/data/project persists per folder. Run programs offline. Only npm and pip actions install packages online. Pass exact UTF-8 revisions as inputs under /workspace and use output for a requested saved file.';
     guide(
       'workspace:guidance',
       [workspace],
-      `Use run_workspace for local Linux. /data/project persists per folder. ${access} Run programs offline. Only npm and pip actions install packages online. Node.js/npm and Python/pip are optional under Plugins. On missing tools, ask the user to install them there, then continue in this folder. Never replay an interrupted command automatically.`,
-      'For local Linux, Node.js/npm or Python/pip in this folder, load `run_workspace` via `tool_search` if needed.',
+      `Use run_workspace for local Linux. ${access} Node.js/npm and Python/pip are optional under Plugins. If missing, ask the user to install them there. Never replay an interrupted command automatically.`,
+      'For local Linux, downloads, Node.js/npm or Python/pip, load `run_workspace` via `tool_search` if needed.',
     );
   }
   if (fileTools.length)

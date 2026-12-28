@@ -1586,6 +1586,23 @@ describe('createSystemCapabilitySource', () => {
     expect(unknown.value).toMatchObject({ status: 'error' });
   });
 
+  test('shared Linux is offered without a folder, with no Cherry file parameters', async () => {
+    const projects = {
+      sharedLinux: () => true,
+      available: jest.fn(async () => true),
+      execute: jest.fn(),
+    };
+    const tool = (await resolve({}, { projects })).find(
+      (item) => item.providerName === 'run_workspace',
+    );
+    expect(tool?.deferred).toBe(true);
+    expect(Object.keys((tool?.inputSchema as { properties: object }).properties)).toEqual([
+      'action',
+      'args',
+    ]);
+    expect(projects.execute).not.toHaveBeenCalled();
+  });
+
   test('only a supported workspace offers the deferred Linux tool', async () => {
     jest.spyOn(fileLibraryService, 'folder').mockResolvedValue({
       id: 'folder-1',

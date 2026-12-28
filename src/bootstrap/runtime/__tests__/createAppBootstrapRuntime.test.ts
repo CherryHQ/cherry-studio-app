@@ -1,3 +1,4 @@
+import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 
 import { application } from '@/backend/core/application';
@@ -89,7 +90,7 @@ const mockRemoteAgent = {
 };
 const mockDesktopConnections = { kind: 'desktop-connections' };
 const mockBrowser = { kind: 'browser' };
-const mockGetWorkspaceRunner = jest.fn(() => null);
+const mockGetWorkspaceRunner = jest.fn((): unknown => null);
 jest.mock('../../../../modules/workspace-runner', () => ({
   getWorkspaceRunner: () => mockGetWorkspaceRunner(),
 }));
@@ -418,6 +419,47 @@ describe('createAppBootstrapRuntime', () => {
     expect(mockConversationImportConstructor).not.toHaveBeenCalled();
     expect(mockDisposeConversationImport).not.toHaveBeenCalled();
     expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
+  });
+
+  test('the real Agent composition forwards shared Linux support without booting it', async () => {
+    const digest = '1'.repeat(64);
+    const execute = jest.fn();
+    mockGetWorkspaceRunner.mockReturnValueOnce({
+      configuration: () => ({
+        protocol: 1,
+        environmentVersion: 1,
+        architecture: 'arm64',
+        kernelAbi: 7,
+        host: Platform.OS === 'android' ? 'android-v8' : 'ios-jsc',
+        fingerprint: 'current',
+        privateRoot: 'file:///private/runtime',
+        bundledRoot: 'file:///assets/linux',
+        bundle: { version: 'linux-1', digests: [digest] },
+        catalogs: [{ tag: 'base', name: 'catalog.json', bytes: 10, sha256: digest }],
+      }),
+      restoreBundledAsset: jest.fn(),
+      execute,
+    });
+    const runtime = createRuntimeWithRealComposition();
+    try {
+      runtime.backend.agent.getSessionStatusIds();
+      expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
+      const projects = mockAgentHostDependencies.configureProjects.mock.calls.at(-1)![0];
+      expect(projects.supported()).toBe(true);
+      expect(projects.sharedLinux()).toBe(true);
+      const info = jest
+        .spyOn(FileSystem, 'getInfoAsync')
+        .mockImplementation(async (uri) => ({ exists: false, uri, isDirectory: false }));
+      try {
+        expect(await projects.available(new AbortController().signal)).toBe(true);
+      } finally {
+        info.mockRestore();
+      }
+      expect(mockGetWorkspaceRunner).toHaveBeenCalledTimes(1);
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose();
+    }
   });
 
   test('only an explicit runtime query looks up the optional device binding', async () => {

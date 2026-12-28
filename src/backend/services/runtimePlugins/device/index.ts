@@ -35,7 +35,6 @@ export type RuntimePluginEngine = {
     operation: WorkspaceOperation,
     signal: AbortSignal,
   ): ReturnType<NativeWorkspaceRunner['execute']>;
-  supportsProjectMount?: boolean;
   sharedLinux?: boolean;
   releaseWorkspace?(): void;
   target: RuntimeTarget;
@@ -50,7 +49,7 @@ export type RuntimePluginEngine = {
 const FileUri = z.string().regex(/^file:\/\/\/[^/?#][^?#]*$/);
 const Configuration = z.object({
   protocol: z.literal(1),
-  projectMountVersion: z.int().optional(),
+  environmentVersion: z.int().optional(),
   host: z.enum(['ios-jsc', 'android-v8']),
   architecture: z.string().min(1),
   kernelAbi: z.int().positive(),
@@ -132,16 +131,24 @@ export function getRuntimeDevice() {
     }
   };
 
-  const supportsProjectMount = parsed.data.projectMountVersion === 1;
+  const sharedLinux = parsed.data.environmentVersion === 1;
   const engine: RuntimePluginEngine = {
-    supportsProjectMount,
+    sharedLinux,
     target: { architecture, kernelAbi, protocol },
     fingerprint: JSON.stringify([host, fingerprint]),
     releaseWorkspace: () => native.releaseWorkspace?.(),
     execute: async (installation, operation, signal) => {
-      if (operation.kind === 'run' && (operation.mount || operation.root) && !supportsProjectMount)
+      if (operation.kind === 'run' && operation.mount && !sharedLinux)
         throw new RuntimePluginError('unavailable');
-      return invoke(signal, (id) => native.execute(id, toNative(scope, installation), operation));
+      return invoke(signal, (id) =>
+        native.execute(
+          id,
+          toNative(scope, installation),
+          sharedLinux && operation.kind !== 'extend'
+            ? { ...operation, environmentVersion: 1 }
+            : operation,
+        ),
+      );
     },
     prepare: (installation, signal) =>
       invoke(signal, (id) => native.prepare(id, toNative(scope, installation))),
