@@ -1,4 +1,9 @@
-import { useScreenOrientation, useStackAppearance, routeOptions } from '@cherrystudio/ui/layout';
+import {
+  KeyboardProvider,
+  useScreenOrientation,
+  useStackAppearance,
+  routeOptions,
+} from '@cherrystudio/ui/layout';
 import {
   Alert,
   BottomSheetProvider,
@@ -19,7 +24,6 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import type { PropsWithChildren } from 'react';
 import { Platform } from 'react-native';
-import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import {
   AppBootstrapGate,

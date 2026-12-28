@@ -1,40 +1,41 @@
-import { useLayoutEffect } from 'react';
-import { View } from 'react-native';
+import {
+  Activity,
+  type PropsWithChildren,
+  type ReactNode,
+  useInsertionEffect,
+  useLayoutEffect,
+} from 'react';
+import { Keyboard, Platform, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { KeyboardProvider } from '../../../layout/keyboard-movement';
 import { useWorkspaceViewport } from '../use-workspace-viewport';
 
 type Motion = (event: { height: number; progress: number }) => void;
-let mockEvents: { onStart?: Motion; onMove: Motion; onInteractive: Motion; onEnd: Motion };
-let mockVisible = false;
+type Handler = Partial<Record<'onStart' | 'onMove' | 'onInteractive' | 'onEnd', Motion>>;
+const mockHandlers = new Set<Handler>();
 let mockProviderHeight = 0;
-let mockAtRegistration: (() => void) | undefined;
 const mockProvider = {
   height: { get: () => -mockProviderHeight },
   progress: { get: () => mockProviderHeight / 312 },
 };
-const mockTasks: (() => void)[] = [];
-
-function flushUI() {
-  for (const task of mockTasks.splice(0)) task();
-}
-
-jest.mock('react-native-worklets', () => ({
-  scheduleOnUI: (task: () => void) => mockTasks.push(task),
-}));
+const mockChanges = jest.fn();
+const commit = jest.fn();
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 48, bottom: 8 }),
 }));
 jest.mock('react-native-keyboard-controller', () => ({
-  KeyboardController: { isVisible: () => mockVisible, state: () => ({ height: 312 }) },
+  KeyboardProvider: ({ children }: PropsWithChildren) => children,
   useReanimatedKeyboardAnimation: () => mockProvider,
-  useGenericKeyboardHandler: (events: typeof mockEvents) => {
+  useGenericKeyboardHandler: (events: Handler, deps: unknown[]) => {
     jest.requireActual<typeof import('react')>('react').useLayoutEffect(() => {
-      mockAtRegistration?.();
-      mockEvents = events;
-    }, [events]);
+      mockHandlers.add(events);
+      return () => {
+        mockHandlers.delete(events);
+      };
+    }, deps);
   },
 }));
 jest.mock('react-native-reanimated', () => ({
@@ -42,13 +43,14 @@ jest.mock('react-native-reanimated', () => ({
   default: { View: jest.requireActual('react-native').View },
   useAnimatedStyle: (read: () => object) => read,
   useDerivedValue: (read: () => unknown) => ({ get: read }),
-  useSharedValue: <T,>(initial: T | (() => T)) =>
+  useSharedValue: <T,>(initial: T) =>
     jest.requireActual<typeof import('react')>('react').useState(() => ({
-      value: typeof initial === 'function' ? (initial as () => T)() : initial,
+      value: initial,
       get() {
         return this.value;
       },
       set(value: T) {
+        if (value !== this.value) mockChanges();
         this.value = value;
       },
     }))[0],
@@ -56,58 +58,87 @@ jest.mock('react-native-reanimated', () => ({
 
 let viewport: ReturnType<typeof useWorkspaceViewport>;
 
-function Probe() {
+function Probe({ beforeLayout }: { beforeLayout?: () => void }) {
   const state = useWorkspaceViewport();
+  useInsertionEffect(() => beforeLayout?.(), [beforeLayout]);
   useLayoutEffect(() => {
+    commit();
     viewport = state;
     state.onDockHeightChange(200);
   });
   return <Animated.View style={state.canvasStyle} />;
 }
 
+function dispatch(event: keyof Handler, height: number) {
+  // The controller exposes targets on iOS but actual moving frames on Android.
+  if (
+    event === 'onInteractive' ||
+    (Platform.OS === 'ios' ? event === 'onStart' : event !== 'onStart')
+  ) {
+    mockProviderHeight = height;
+  }
+  for (const handler of mockHandlers) handler[event]?.({ height, progress: height / 312 });
+}
+
 describe('painting workspace keyboard motion', () => {
   let renderer: ReactTestRenderer;
-  afterEach(() => {
-    act(() => renderer.unmount());
-    mockVisible = false;
-    mockProviderHeight = 0;
-    mockAtRegistration = undefined;
-    mockTasks.length = 0;
+  const platform = Platform.OS;
+
+  beforeEach(() => {
+    Platform.OS = 'ios';
+    jest.spyOn(Keyboard, 'metrics').mockReturnValue(undefined);
+    commit.mockClear();
   });
 
-  it('moves and fits the image from the same frame without resizing the gesture host', () => {
+  afterEach(() => {
+    act(() => renderer.unmount());
+    expect(mockHandlers.size).toBe(0);
+    jest.restoreAllMocks();
+    Platform.OS = platform;
+    mockProviderHeight = 0;
+  });
+
+  function mount(children?: ReactNode) {
     act(() => {
-      renderer = create(<Probe />);
+      renderer = create(<KeyboardProvider>{children}</KeyboardProvider>);
     });
-    flushUI();
-    const read = renderer.root.findByType(View).props.style;
-    // The iOS provider publishes the target before the first actual movement frame.
-    mockProviderHeight = 312;
-    expect(read()).toEqual({ transform: [{ translateY: 0 }] });
-    expect(viewport.canvasInset.get()).toBe(0);
-    mockEvents.onMove({ height: 156, progress: 0.5 });
-    expect(read()).toEqual({ transform: [{ translateY: -116 }] });
-    expect(viewport.canvasInset.get()).toBe(336);
-    mockEvents.onEnd({ height: 312, progress: 1 });
-    expect(read()).toEqual({ transform: [{ translateY: -232 }] });
-    expect(viewport.canvasInset.get()).toBe(672);
+  }
+
+  function update(children: ReactNode) {
+    act(() => renderer.update(<KeyboardProvider>{children}</KeyboardProvider>));
+  }
+
+  function expectFrame(inset: number, translateY: number) {
+    expect(viewport.canvasInset.get()).toBe(inset);
+    expect(renderer.root.findByType(View).props.style()).toEqual({ transform: [{ translateY }] });
+  }
+
+  it('moves and fits the image from the same frame without another page commit', () => {
+    mount(<Probe />);
+    mockChanges.mockClear();
+    act(() => dispatch('onStart', 312));
+    expectFrame(0, 0);
+    expect(mockChanges).not.toHaveBeenCalled();
+    act(() => dispatch('onMove', 156));
+    expectFrame(336, -116);
+    mockChanges.mockClear();
+    act(() => dispatch('onMove', 156));
+    expect(mockChanges).not.toHaveBeenCalled();
+    act(() => dispatch('onEnd', 312));
+    expectFrame(672, -232);
+    expect(commit).toHaveBeenCalledTimes(1);
   });
 
   it('starts open when already typing and follows an interactive dismissal', () => {
-    mockVisible = true;
-    mockProviderHeight = 312;
-    act(() => {
-      renderer = create(<Probe />);
-    });
-    flushUI();
-    const read = renderer.root.findByType(View).props.style;
-    expect(read()).toEqual({ transform: [{ translateY: -232 }] });
-    mockEvents.onInteractive({ height: 78, progress: 0.25 });
-    expect(read()).toEqual({ transform: [{ translateY: -58 }] });
-    expect(viewport.canvasInset.get()).toBe(168);
-    mockEvents.onEnd({ height: 0, progress: 0 });
-    expect(read()).toEqual({ transform: [{ translateY: 0 }] });
-    expect(viewport.canvasInset.get()).toBe(0);
+    jest
+      .mocked(Keyboard.metrics)
+      .mockReturnValue({ height: 312, width: 320, screenX: 0, screenY: 420 });
+    mount(<Probe />);
+    expectFrame(672, -232);
+    dispatch('onInteractive', 78);
+    expectFrame(168, -58);
+    dispatch('onEnd', 0);
+    expectFrame(0, 0);
   });
 
   it.each([
@@ -115,61 +146,98 @@ describe('painting workspace keyboard motion', () => {
     { previous: 0, current: 312, inset: 672, translateY: -232 },
     { previous: 312, current: 156, inset: 336, translateY: -116 },
   ])(
-    'picks up a missed frame from $previous to $current on registration',
+    'keeps the frame from $previous to $current between render and layout',
     ({ previous, current, inset, translateY }) => {
-      mockVisible = previous > 0;
-      mockProviderHeight = previous;
-      mockAtRegistration = () => {
-        mockProviderHeight = current;
-      };
-      act(() => {
-        renderer = create(<Probe />);
-      });
-      flushUI();
-      expect(viewport.canvasInset.get()).toBe(inset);
-      expect(renderer.root.findByType(View).props.style()).toEqual({
-        transform: [{ translateY }],
-      });
+      mount();
+      dispatch('onEnd', previous);
+      update(
+        <Probe beforeLayout={() => dispatch(current === 156 ? 'onMove' : 'onEnd', current)} />,
+      );
+      expectFrame(inset, translateY);
     },
   );
 
   it.each([
-    { previous: 0, target: 312, inset: 0 },
-    { previous: 312, target: 0, inset: 672 },
+    { previous: 0, target: 312, inset: 0, translateY: 0 },
+    { previous: 312, target: 0, inset: 672, translateY: -232 },
   ])(
-    'holds the origin when iOS announces $target before initialization',
-    ({ previous, target, inset }) => {
-      mockVisible = previous > 0;
-      mockProviderHeight = previous;
-      act(() => {
-        renderer = create(<Probe />);
-      });
-      mockProviderHeight = target;
-      mockEvents.onStart?.({ height: target, progress: target / 312 });
-      flushUI();
-      expect(viewport.canvasInset.get()).toBe(inset);
-      mockEvents.onMove({ height: 156, progress: 0.5 });
-      expect(viewport.canvasInset.get()).toBe(336);
+    'holds the origin when iOS announces $target before mounting',
+    ({ previous, target, inset, translateY }) => {
+      mount();
+      dispatch('onEnd', previous);
+      dispatch('onStart', target);
+      update(<Probe />);
+      expectFrame(inset, translateY);
+      dispatch('onMove', 156);
+      expectFrame(336, -116);
     },
   );
+
+  it.each([0, 312])('mounts mid-transition toward %i at the current iOS position', (target) => {
+    mount();
+    dispatch('onEnd', 312 - target);
+    dispatch('onStart', target);
+    dispatch('onMove', 78);
+    update(<Probe />);
+    expectFrame(168, -58);
+    dispatch('onEnd', target);
+    expectFrame(target ? 672 : 0, target ? -232 : 0);
+  });
 
   it.each([
     { event: 'onMove', height: 156, inset: 336, translateY: -116 },
     { event: 'onInteractive', height: 78, inset: 168, translateY: -58 },
     { event: 'onEnd', height: 0, inset: 0, translateY: 0 },
-  ] as const)(
-    'keeps $event when initialization and JS visibility lag',
-    ({ event, height, inset, translateY }) => {
-      act(() => {
-        renderer = create(<Probe />);
-      });
-      mockProviderHeight = 312;
-      mockEvents[event]({ height, progress: height / 312 });
-      mockVisible = true;
-      act(() => renderer.update(<Probe />));
-      flushUI();
-      expect(viewport.canvasInset.get()).toBe(inset);
-      expect(renderer.root.findByType(View).props.style()).toEqual({ transform: [{ translateY }] });
+  ] as const)('keeps $event when JS visibility lags', ({ event, height, inset, translateY }) => {
+    mount(<Probe />);
+    dispatch('onStart', 312);
+    dispatch(event, height);
+    jest
+      .mocked(Keyboard.metrics)
+      .mockReturnValue({ height: 312, width: 320, screenX: 0, screenY: 420 });
+    update(<Probe />);
+    expectFrame(inset, translateY);
+  });
+
+  it.each(['ios', 'android'] as const)(
+    'recovers the last frame when %s effects reconnect',
+    (os) => {
+      Platform.OS = os;
+      const screen = (mode: 'hidden' | 'visible') => (
+        <Activity mode={mode}>
+          <Probe />
+        </Activity>
+      );
+      mount(screen('visible'));
+      dispatch('onEnd', 312);
+      expectFrame(672, -232);
+      update(screen('hidden'));
+      dispatch('onEnd', 0);
+      update(screen('visible'));
+      expectFrame(0, 0);
+      expect(mockHandlers.size).toBe(os === 'ios' ? 1 : 0);
     },
   );
+
+  it('uses the Android movement value even when JS and the announced target are ahead', () => {
+    Platform.OS = 'android';
+    jest
+      .mocked(Keyboard.metrics)
+      .mockReturnValue({ height: 312, width: 320, screenX: 0, screenY: 420 });
+    mount();
+    dispatch('onStart', 312);
+    update(<Probe />);
+    expectFrame(0, 0);
+    dispatch('onMove', 78);
+    expectFrame(168, -58);
+    expect(mockHandlers.size).toBe(0);
+  });
+
+  it('keeps a standalone workspace at rest without a keyboard host', () => {
+    act(() => {
+      renderer = create(<Probe />);
+    });
+    expectFrame(0, 0);
+    expect(mockHandlers.size).toBe(0);
+  });
 });

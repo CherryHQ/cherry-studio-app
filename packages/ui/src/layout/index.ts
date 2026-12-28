@@ -9,6 +9,7 @@ export type { ContentWidth } from './content-width';
 export { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from './keyboard-geometry';
 export { KeyboardForm } from './keyboard-form';
 export type { KeyboardFormProps } from './keyboard-form';
+export { KeyboardProvider } from './keyboard-movement';
 export { KeyboardSpacer } from './keyboard-spacer';
 export { PAGE_GUTTER_CLASSES, PageContainer } from './page-container';
 export type { PageContainerProps, PageGutter } from './page-container';
