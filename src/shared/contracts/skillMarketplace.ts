@@ -23,13 +23,8 @@ export type CherryinSkillLibraryDetail = CherryinSkillDetail & {
 };
 export type CherryinSkillQuery = {
   query?: string;
-  domain?: string;
   offset?: number;
   limit?: number;
-};
-export type CherryinSkillPage = {
-  items: CherryinSkill[];
-  nextOffset: number | null;
 };
 export type SkillMarketplaceCatalogSnapshot<TItem> = {
   fetchedAt: number;

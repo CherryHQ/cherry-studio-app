@@ -422,11 +422,9 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
       return deps.marketplace.search(trimmed, signal);
     },
 
-    popular: (signal) => deps.marketplace.popular(signal),
     readCachedPopular: () => deps.marketplace.readCachedPopular(),
     refreshPopular: (signal) => deps.marketplace.refreshPopular(signal),
     searchSkillsSh: (query, signal) => deps.marketplace.searchSkillsSh(query, signal),
-    listCherryin: (input, signal) => deps.marketplace.listCherryin(input, signal),
     readCachedCherryinCatalog: () => deps.marketplace.readCachedCherryinCatalog(),
     refreshCherryinCatalog: (options, signal) =>
       deps.marketplace.refreshCherryinCatalog(options, signal),

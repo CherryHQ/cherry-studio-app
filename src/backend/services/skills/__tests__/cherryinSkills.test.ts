@@ -93,7 +93,7 @@ it('keeps details addressable when upstream no longer marks an installed Skill a
   expect(mockRequest.mock.calls[0]![0].query).toBeUndefined();
 });
 
-it('preserves domain, githubRepoUrl, and icon metadata and paginates listAll with progress', async () => {
+it('preserves domain, githubRepoUrl, and icon metadata and emits progress only after the first page', async () => {
   const firstItem = {
     ...listing,
     id: 'skill-a',
@@ -108,11 +108,21 @@ it('preserves domain, githubRepoUrl, and icon metadata and paginates listAll wit
     githubRepoUrl: null,
     icon: null,
   };
+  const thirdItem = {
+    ...listing,
+    id: 'skill-c',
+    domain: 'Automation',
+    githubRepoUrl: null,
+    icon: 'workflow',
+  };
   mockRequest.mockResolvedValueOnce({
     data: { items: [firstItem], pagination: { offset: 0, limit: 100, hasMore: true } },
   });
   mockRequest.mockResolvedValueOnce({
-    data: { items: [secondItem], pagination: { offset: 100, limit: 100, hasMore: false } },
+    data: { items: [secondItem], pagination: { offset: 100, limit: 100, hasMore: true } },
+  });
+  mockRequest.mockResolvedValueOnce({
+    data: { items: [thirdItem], pagination: { offset: 200, limit: 100, hasMore: false } },
   });
 
   const progress: string[][] = [];
@@ -134,9 +144,16 @@ it('preserves domain, githubRepoUrl, and icon metadata and paginates listAll wit
       githubRepoUrl: null,
       icon: null,
     },
+    {
+      id: 'skill-c',
+      domain: 'Automation',
+      githubRepoUrl: null,
+      icon: 'workflow',
+    },
   ]);
   expect(mockRequest.mock.calls[0]![0].query).toMatchObject({ offset: 0, limit: 100 });
   expect(mockRequest.mock.calls[1]![0].query).toMatchObject({ offset: 100, limit: 100 });
+  expect(mockRequest.mock.calls[2]![0].query).toMatchObject({ offset: 200, limit: 100 });
 });
 
 it('caches CherryIN skill details in memory across repeated reads', async () => {

@@ -21,8 +21,13 @@ import type { MarketplaceEntry } from '../renderMarketplaceEntry';
 
 export type SkillDiscoverySource = 'cherryin' | 'skills-sh';
 
+export const SKILL_SOURCE_TITLES = {
+  cherryin: 'CherryIN',
+  'skills-sh': 'skills.sh',
+} as const satisfies Record<SkillDiscoverySource, string>;
+
 const SEARCH_DEBOUNCE_MS = 300;
-export const SKILL_CATALOG_STALE_MS = 60 * 60_000;
+const SKILL_CATALOG_STALE_MS = 60 * 60_000;
 
 const CHERRYIN_SAVED_KEY = ['skills', 'cherryin-catalog', 'saved'] as const;
 const CHERRYIN_REMOTE_KEY = ['skills', 'cherryin-catalog', 'remote'] as const;
@@ -257,7 +262,7 @@ export function useSkillLinkResolution(search: string) {
   };
 }
 
-export function useOpenSkillMarketplaceResult() {
+function useOpenSkillMarketplaceResult() {
   const router = useRouter();
   return useCallback(
     (result: {

@@ -64,8 +64,7 @@ export function createCherryinSkillClient() {
       !Number.isSafeInteger(limit) ||
       limit < 1 ||
       limit > 100 ||
-      (input.query?.length ?? 0) > 200 ||
-      (input.domain?.length ?? 0) > 100
+      (input.query?.length ?? 0) > 200
     )
       throw new SkillsError('source-invalid', 'Invalid marketplace query.');
     try {
@@ -74,7 +73,6 @@ export function createCherryinSkillClient() {
         path: '/api/skills',
         query: {
           q: input.query?.trim() || undefined,
-          domain: input.domain?.trim() || undefined,
           sort: 'popular',
           offset,
           limit,
@@ -108,7 +106,8 @@ export function createCherryinSkillClient() {
       const page = await list({ offset, limit: CATALOG_PAGE_LIMIT }, signal);
       for (const item of page.items) items.set(item.id, item);
       if (page.nextOffset === null) break;
-      options?.onProgress?.([...items.values()]);
+      // Surface the first page immediately on cold starts without reshuffling categories on every page.
+      if (pageCount === 0) options?.onProgress?.([...items.values()]);
       offset = page.nextOffset;
     }
     return [...items.values()];

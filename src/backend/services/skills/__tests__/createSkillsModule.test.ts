@@ -141,18 +141,17 @@ function createFakes() {
 }
 
 const marketplace = {
-  popular: async () => [],
   readCachedPopular: async () => null,
   refreshPopular: async () => ({ fetchedAt: 1, items: [] }),
   resolveUrl: async () => [],
   search: async () => [],
   searchSkillsSh: async () => [],
-  listCherryin: async () => ({ items: [], nextOffset: null }),
   readCachedCherryinCatalog: async () => null,
   refreshCherryinCatalog: async () => ({ fetchedAt: 1, items: [] }),
   getCherryin: async (): Promise<never> => {
     throw new Error('unused');
   },
+  dispose: async () => {},
 };
 
 function suggestionHistory(): SkillsModuleDependencies['suggestions'] {

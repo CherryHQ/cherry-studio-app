@@ -5,7 +5,8 @@ import CpuIcon from '@cherrystudio/app-icons/icons/cpu';
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { getSkillSourceAvatarUrl, getSkillSourceOwner, SkillMark } from '..';
+import { SkillMark } from '..';
+import { getSkillSourceAvatarUrl, getSkillSourceOwner } from '../skillSourceAvatar';
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');

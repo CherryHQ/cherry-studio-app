@@ -72,5 +72,3 @@ export function SkillMark({ domain, githubRepoUrl, icon, size, sourceUrl }: Skil
 
   return <Catalog.Mark icon={fallbackIcon} imageUri={avatarUrl ?? undefined} size={size} />;
 }
-
-export { getSkillSourceAvatarUrl, getSkillSourceOwner } from './skillSourceAvatar';

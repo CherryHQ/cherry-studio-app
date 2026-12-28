@@ -15,6 +15,7 @@ it already exists. For a user action that crosses layers, start with
 | --- | --- |
 | Pure within-array reordering | `reorderLocally` in `src/shared/utils/reorder.ts`; the frontend `data/utils/reorder.ts` entry re-exports it alongside query-cache ordering helpers |
 | Parse JSON with an explicit success or error result | `safeParseJson` in `src/shared/utils/safeParseJson.ts`; callers own schema validation and domain errors |
+| Dual-slot atomic JSON disk snapshots | `readDualSlotSnapshot` and `writeDualSlotSnapshot` in `src/backend/utils/dualSlotSnapshot.ts`, shared by Agent template and Skill marketplace catalog snapshots |
 | Installed-package updates | `appUpdate` in `src/backend/services/appUpdate`; app-shell `appUpdate` owns the update dialog, cold-start offer and entry state |
 | Numeric release version parsing and comparison | `src/shared/utils/releaseVersion.ts` (`parseReleaseVersion`, `compareReleaseVersions`, `tryParseReleaseVersion`), re-exported by `src/backend/services/appUpdate/releaseVersion.ts` |
 | Egress region for provider discovery, recommendations and distribution | `RegionService` in `src/backend/services/region`; Config Service `POST /v1/resolve` lookup independent of data-collection consent, session-pinned once detected (with backoff retries after cold-start failures), and explicit unknown-region result |

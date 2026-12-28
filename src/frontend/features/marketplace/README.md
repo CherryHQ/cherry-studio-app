@@ -44,7 +44,7 @@ aligned with desktop:
   Screens render the saved snapshot immediately and skip network fetches while within the 1-hour
   TTL. Expired snapshots refresh in the background and retain cached content with a quiet Retry note
   when a refresh fails; pull-to-refresh forces a fresh fetch. Cold starts without a saved CherryIN
-  snapshot stream early pages into view as they arrive.
+  snapshot surface the first page immediately before committing the full catalog.
 - CherryIN browse and search filter the cached catalog locally without network latency; `skills.sh`
   uses its cached popular list and debounced remote search. A pasted CherryIN, `skills.sh`, or
   GitHub link resolves directly to its package.

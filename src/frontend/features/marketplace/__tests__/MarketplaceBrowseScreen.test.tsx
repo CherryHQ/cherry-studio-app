@@ -78,10 +78,9 @@ jest.mock('../components/MarketplaceList', () => {
   };
 });
 
-jest.mock('../skills/MarketplaceSkills', () => {
+jest.mock('../skills/SkillCatalogState', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    SKILL_SOURCE_TITLES: { cherryin: 'CherryIN', 'skills-sh': 'skills.sh' },
     SkillCatalogState: (props: object) => createElement('SkillCatalogState', props),
   };
 });
