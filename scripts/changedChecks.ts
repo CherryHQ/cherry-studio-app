@@ -362,6 +362,15 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   },
   {
+    description: 'Desktop dispatch status and ordering',
+    matches: (file) => file === 'src/frontend/features/chat/utils/sessionDesktopDispatches.ts',
+    tests: [
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/chatArtifactsDrawerModel.test.ts',
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/ChatArtifactsDrawer.test.tsx',
+      'src/frontend/features/chat/components/__tests__/DesktopTaskQuickBar.test.tsx',
+    ],
+  },
+  {
     description: 'Remote conversation handoff',
     matches: (file) =>
       [
@@ -417,9 +426,17 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       [
         'src/frontend/features/deviceConnections/index.tsx',
         'src/frontend/features/deviceConnections/detail/index.tsx',
+        'src/frontend/features/deviceConnections/pairingCancelDestination.ts',
         'src/frontend/features/deviceConnections/usePairingNavigation.ts',
       ].includes(file),
     tests: ['src/frontend/features/deviceConnections/__tests__/usePairingNavigation.test.tsx'],
+  },
+  {
+    description: 'Desktop pairing cancellation',
+    matches: (file) =>
+      file === 'src/frontend/features/deviceConnections/pairingCancelDestination.ts' ||
+      file === 'src/frontend/features/deviceConnections/useDesktopPairing.ts',
+    tests: ['src/frontend/features/deviceConnections/__tests__/useDesktopPairing.test.tsx'],
   },
   {
     description: 'Form fields and keyboard clearance',
@@ -481,6 +498,14 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   },
   {
+    description: 'Painting annotation prompts',
+    matches: (file) => file === 'src/frontend/features/paintings/utils/paintingAnnotations.ts',
+    tests: [
+      'src/frontend/features/paintings/utils/__tests__/paintingAnnotations.test.ts',
+      'src/frontend/features/paintings/hooks/__tests__/usePaintingAnnotationDraft.test.tsx',
+    ],
+  },
+  {
     description: 'Mermaid rendering, cache and display lifecycle',
     matches: (file) =>
       [
@@ -501,6 +526,12 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   },
   {
+    description: 'Mermaid viewer handoff',
+    matches: (file) =>
+      file === 'src/frontend/components/MermaidDiagram/utils/mermaidViewerHandoff.ts',
+    tests: ['src/frontend/components/MermaidDiagram/__tests__/MermaidBlock.test.tsx'],
+  },
+  {
     description: 'File preview document delivery',
     matches: (file) =>
       [
@@ -515,17 +546,32 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     ],
   },
   {
+    description: 'File preview bridge protocol',
+    matches: (file) => file === 'packages/file-preview-webview/src/protocol.ts',
+    tests: ['src/frontend/appShell/filePreview/__tests__/filePreviewBridge.test.ts'],
+  },
+  {
+    description: 'Document preview navigation',
+    matches: (file) =>
+      file === 'packages/file-preview-webview/src/protocol.ts' ||
+      file === 'src/frontend/features/files/utils/documentPreviewNavigation.ts' ||
+      file === 'src/frontend/features/files/utils/htmlNavigation.ts',
+    tests: ['src/frontend/features/files/utils/__tests__/documentPreviewNavigation.test.ts'],
+  },
+  {
+    description: 'HTML navigation',
+    matches: (file) => file === 'src/frontend/features/files/utils/htmlNavigation.ts',
+    tests: ['src/frontend/features/files/utils/__tests__/htmlNavigation.test.ts'],
+  },
+  {
     description: 'Offline WebView assets',
     matches: (file) =>
-      [
-        'packages/file-preview-webview/vite.config.ts',
-        'packages/mermaid-webview/vite.config.ts',
-        'packages/file-preview-webview/src/main.tsx',
-        'packages/mermaid-webview/src/main.ts',
-        'packages/file-preview-webview/index.html',
-        'packages/mermaid-webview/index.html',
-        'scripts/webviewBuildCache.mjs',
-      ].includes(file),
+      file === 'scripts/webviewBuildCache.mjs' ||
+      (!isTestPath(file) &&
+        !file.endsWith('.md') &&
+        /^packages\/(?:file-preview|mermaid)-webview\/(?:index\.html|package\.json|tsconfig\.json|vite\.config\.ts|src\/.+)$/.test(
+          file,
+        )),
     tests: ['scripts/__tests__/webviewBuildCache.test.ts'],
   },
   {
@@ -542,6 +588,14 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: [
       'packages/ui/src/components/transcript-list/__tests__/list-metrics.test.ts',
       'packages/ui/src/components/scroll-to-bottom-button/__tests__/scroll-to-bottom-button.test.tsx',
+      'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+    ],
+  },
+  {
+    description: 'Transcript scroll anchors',
+    matches: (file) => file === 'packages/ui/src/components/transcript-list/scroll-anchor.ts',
+    tests: [
+      'packages/ui/src/components/transcript-list/__tests__/scroll-anchor.test.ts',
       'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
     ],
   },

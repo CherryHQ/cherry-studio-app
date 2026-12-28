@@ -1173,8 +1173,87 @@ describe('ordinary PR contract checks', () => {
       'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/index.tsx',
       'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/ChatArtifactsDrawer.test.tsx',
     ],
+    [
+      'src/frontend/features/chat/utils/sessionDesktopDispatches.ts',
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/chatArtifactsDrawerModel.test.ts',
+    ],
+    [
+      'src/frontend/features/chat/utils/sessionDesktopDispatches.ts',
+      'src/frontend/features/chat/components/__tests__/DesktopTaskQuickBar.test.tsx',
+    ],
+    [
+      'src/frontend/features/chat/utils/sessionDesktopDispatches.ts',
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/__tests__/ChatArtifactsDrawer.test.tsx',
+    ],
+    [
+      'src/frontend/features/deviceConnections/pairingCancelDestination.ts',
+      'src/frontend/features/deviceConnections/__tests__/usePairingNavigation.test.tsx',
+    ],
+    [
+      'src/frontend/features/deviceConnections/pairingCancelDestination.ts',
+      'src/frontend/features/deviceConnections/__tests__/useDesktopPairing.test.tsx',
+    ],
+    [
+      'src/frontend/features/deviceConnections/useDesktopPairing.ts',
+      'src/frontend/features/deviceConnections/__tests__/useDesktopPairing.test.tsx',
+    ],
+    [
+      'src/frontend/features/paintings/utils/paintingAnnotations.ts',
+      'src/frontend/features/paintings/utils/__tests__/paintingAnnotations.test.ts',
+    ],
+    [
+      'src/frontend/features/paintings/utils/paintingAnnotations.ts',
+      'src/frontend/features/paintings/hooks/__tests__/usePaintingAnnotationDraft.test.tsx',
+    ],
+    [
+      'src/frontend/components/MermaidDiagram/utils/mermaidViewerHandoff.ts',
+      'src/frontend/components/MermaidDiagram/__tests__/MermaidBlock.test.tsx',
+    ],
+    [
+      'packages/file-preview-webview/src/protocol.ts',
+      'src/frontend/appShell/filePreview/__tests__/filePreviewBridge.test.ts',
+    ],
+    [
+      'packages/file-preview-webview/src/protocol.ts',
+      'src/frontend/features/files/utils/__tests__/documentPreviewNavigation.test.ts',
+    ],
+    [
+      'src/frontend/features/files/utils/documentPreviewNavigation.ts',
+      'src/frontend/features/files/utils/__tests__/documentPreviewNavigation.test.ts',
+    ],
+    [
+      'src/frontend/features/files/utils/htmlNavigation.ts',
+      'src/frontend/features/files/utils/__tests__/htmlNavigation.test.ts',
+    ],
+    [
+      'src/frontend/features/files/utils/htmlNavigation.ts',
+      'src/frontend/features/files/utils/__tests__/documentPreviewNavigation.test.ts',
+    ],
+    [
+      'packages/ui/src/components/transcript-list/scroll-anchor.ts',
+      'packages/ui/src/components/transcript-list/__tests__/scroll-anchor.test.ts',
+    ],
+    [
+      'packages/ui/src/components/transcript-list/scroll-anchor.ts',
+      'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+    ],
+    ['packages/file-preview-webview/package.json', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    ['packages/mermaid-webview/package.json', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    ['packages/file-preview-webview/tsconfig.json', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    ['packages/mermaid-webview/tsconfig.json', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    [
+      'packages/file-preview-webview/src/PageBridge.ts',
+      'scripts/__tests__/webviewBuildCache.test.ts',
+    ],
+    [
+      'packages/file-preview-webview/src/protocol.ts',
+      'scripts/__tests__/webviewBuildCache.test.ts',
+    ],
+    ['packages/mermaid-webview/src/protocol.ts', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    ['packages/file-preview-webview/src/page.css', 'scripts/__tests__/webviewBuildCache.test.ts'],
+    ['packages/file-preview-webview/src/env.d.ts', 'scripts/__tests__/webviewBuildCache.test.ts'],
     ['oxlint.config.mts', 'scripts/oxlint/__tests__/cherryNavigationPlugin.test.ts'],
-  ])('guards rendering regressions on edits and removal of %s', (file, suite) => {
+  ])('edits and removal of %s select %s', (file, suite) => {
     for (const exists of [true, false]) {
       const selection = planChangedChecks([{ path: file, exists }], { contractsOnly: true });
       expect(selection.tests.app.explicitTests).toContain(suite);
@@ -1187,9 +1266,27 @@ describe('ordinary PR contract checks', () => {
     expect(plan(suite).tests.app.explicitTests).toContain(suite);
   });
 
+  it('keeps each WebView protocol isolated from the other viewer', () => {
+    expect(plan('packages/file-preview-webview/src/protocol.ts').tests.app.explicitTests).toEqual([
+      'scripts/__tests__/webviewBuildCache.test.ts',
+      'src/frontend/appShell/filePreview/__tests__/filePreviewBridge.test.ts',
+      'src/frontend/features/files/utils/__tests__/documentPreviewNavigation.test.ts',
+    ]);
+    expect(
+      plan('packages/mermaid-webview/src/protocol.ts').tests.app.explicitTests.some((suite) =>
+        /\/filePreview\/|\/features\/files\//.test(suite),
+      ),
+    ).toBe(false);
+  });
+
   it('leaves adjacent copy and documentation outside the rendering checks', () => {
     expect(
       plan(
+        'packages/file-preview-webview/README.md',
+        'packages/mermaid-webview/src/README.md',
+        'packages/mermaid-webview/src/__tests__/protocol.test.ts',
+        'packages/file-preview-webview/src/PageBridge.test.ts',
+        'packages/mcp-app-webview/package.json',
         'src/frontend/components/MermaidDiagram/README.md',
         'src/frontend/features/chat/README.md',
         'src/frontend/i18n/locales/zh-cn.json',
