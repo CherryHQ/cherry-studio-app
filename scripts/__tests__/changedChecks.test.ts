@@ -1019,6 +1019,17 @@ describe('ordinary PR contract checks', () => {
     }
   });
 
+  it('checks focus when a retained input or its tests change', () => {
+    const suite = 'packages/ui/src/components/input/__tests__/use-auto-focus.test.tsx';
+    for (const file of [
+      'packages/ui/src/components/input/use-auto-focus.ts',
+      'packages/ui/src/components/input/control/index.tsx',
+      suite,
+    ]) {
+      expect(plan(file).tests.app.explicitTests).toContain(suite);
+    }
+  });
+
   it('checks the list regressions once on a version change', () => {
     const { app } = planChangedChecks(
       [
