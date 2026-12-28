@@ -1,11 +1,11 @@
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/CacheService';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
+import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/cache';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ErrorCode } from '@/shared/data/api/errors';
 
 import { createServiceTestDatabase } from '../../serviceTestDatabase';
-import { ProviderService } from '../ProviderService';
+import { ProviderService } from '../provider';
 
 describe('ProviderService integration', () => {
   let testDatabase: ReturnType<typeof createServiceTestDatabase>;

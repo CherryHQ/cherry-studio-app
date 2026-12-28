@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import type { ApkUpdateRelease } from '@/shared/contracts/appUpdate';
 
 import { readApkChecksum } from '../apkRelease';
@@ -14,7 +14,7 @@ jest.mock('expo-file-system/legacy', () => ({
   getInfoAsync: jest.fn(),
   createDownloadResumable: jest.fn(),
 }));
-jest.mock('@/backend/services/file/fileHash', () => ({ hashLocalFile: jest.fn() }));
+jest.mock('@/backend/services/file/hash', () => ({ hashLocalFile: jest.fn() }));
 jest.mock('../apkRelease', () => ({ readApkChecksum: jest.fn() }));
 const hash = 'a'.repeat(64);
 const release: ApkUpdateRelease = {

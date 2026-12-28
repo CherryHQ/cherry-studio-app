@@ -36,6 +36,11 @@ export class RegionService extends BaseService {
     if (signal?.aborted) abort();
   }
 
+  /** Read-only cached egress region; never triggers a network lookup. */
+  getCachedRegion(): NetworkRegion | null {
+    return this.resolvedRegion ?? null;
+  }
+
   /**
    * Resolves the egress region (`CN` or `GLOBAL`), pinning the first successful cold-start
    * result for the rest of the session while allowing a backed-off retry if detection failed.

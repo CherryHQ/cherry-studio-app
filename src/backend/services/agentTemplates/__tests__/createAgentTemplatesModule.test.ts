@@ -1,9 +1,9 @@
 import type { NetworkRegion } from '@/backend/services/region';
 import type { AgentTemplateCatalog } from '@/shared/data/types/agentTemplate';
 
+import { createAgentTemplatesModule } from '..';
 import { parseAgentTemplateCatalog } from '../agentTemplateCatalog';
 import { readAgentTemplateSnapshot, writeAgentTemplateSnapshot } from '../agentTemplateSnapshot';
-import { createAgentTemplatesModule } from '../createAgentTemplatesModule';
 
 const mockRequest = jest.fn();
 jest.mock('@/backend/services/http', () => ({

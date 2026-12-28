@@ -1,3 +1,5 @@
+import { installLogWriter, type LogRecord } from '@/shared/core/logger/LoggerService';
+
 import { getNativeStoreBilling } from '../../../../../modules/store-billing';
 import { getNativeWechatPay } from '../../../../../modules/wechat-pay';
 import { storeMocks, storeState } from '../__fixtures__/storeBillingFixtures';
@@ -212,4 +214,46 @@ test('preserves purchase intent across bridge restore recovery after a transient
     'restore',
   ]);
   expect(native.finishTransaction).toHaveBeenCalledTimes(2);
+});
+
+test('logs store transaction finish failures without leaking purchase references', async () => {
+  const logs: LogRecord[] = [];
+  const dispose = installLogWriter((record: LogRecord) => {
+    logs.push(record);
+  });
+  try {
+    const { cloud, native, record } = storeMocks();
+    native.finishTransaction.mockRejectedValueOnce(
+      Object.assign(new Error('StoreKit finish failed'), {
+        code: 'E_FINISH_FAILED',
+      }),
+    );
+    await expect(
+      verifyAndFinishStoreTransaction({
+        cloud,
+        native,
+        provider: 'app_store',
+        purchaseReference: record.purchaseReference,
+        intent: 'purchase',
+        expectedAccountId: 'account',
+      }),
+    ).resolves.toMatchObject({ status: 'active' });
+    expect(logs).toEqual([
+      expect.objectContaining({
+        level: 'warn',
+        module: 'CloudBilling',
+        message: 'Store transaction finish failed',
+        error: expect.objectContaining({ code: 'E_FINISH_FAILED' }),
+        data: [
+          expect.objectContaining({
+            operation: 'cloud.billing.finish',
+            providerId: 'app_store',
+          }),
+        ],
+      }),
+    ]);
+    expect(JSON.stringify(logs)).not.toContain(record.purchaseReference);
+  } finally {
+    dispose();
+  }
 });

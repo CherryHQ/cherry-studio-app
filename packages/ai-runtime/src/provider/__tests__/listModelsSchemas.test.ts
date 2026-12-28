@@ -4,7 +4,7 @@ import {
   GeminiModelsResponseSchema,
   OpenAIModelsResponseSchema,
   PoeModelsResponseSchema,
-} from '../listModelsSchemas';
+} from '../listModels/schemas';
 
 describe('model-list response compatibility', () => {
   it.each([

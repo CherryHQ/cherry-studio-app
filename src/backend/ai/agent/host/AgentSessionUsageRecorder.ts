@@ -1,7 +1,7 @@
 import {
   aiUsageRecordService,
   type AiUsageRecordService,
-} from '@/backend/data/services/AiUsageRecordService';
+} from '@/backend/data/services/aiUsageRecord';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import type { RuntimeUsageReport } from '../runtime';

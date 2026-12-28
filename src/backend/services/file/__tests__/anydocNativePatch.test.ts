@@ -5,18 +5,11 @@ const anydocGradle = readFileSync(
   join(dirname(require.resolve('react-native-anydoc/package.json')), 'android/build.gradle'),
   'utf8',
 );
-const reactNativeVersions = readFileSync(
-  join(dirname(require.resolve('react-native/package.json')), 'gradle/libs.versions.toml'),
-  'utf8',
-);
 
-// Upgrade guard for the patched AnyDoc Gradle build. A dynamic fbjni version resolves to
-// the newest release, wins Gradle conflict resolution over React Native's own fbjni, and
-// the app then fails at launch with `couldn't find DSO to load: libfbjni.so`.
-test('AnyDoc links the fbjni release React Native declares', () => {
-  const reactNativeFbjni = /^fbjni = "([^"]+)"$/m.exec(reactNativeVersions)?.[1];
-  const anydocFbjni = /"com\.facebook\.fbjni:fbjni:([^"]+)"/.exec(anydocGradle)?.[1];
-
-  expect(reactNativeFbjni).toBeDefined();
-  expect(anydocFbjni).toBe(reactNativeFbjni);
+// Upgrade guard for AnyDoc's Android Gradle dependencies. 0.4.2+ retired the dynamic `fbjni:+`
+// line so AnyDoc inherits the exact fbjni version declared by react-android instead of drifting
+// and breaking `libfbjni.so` loading at launch.
+test('AnyDoc inherits fbjni from react-android without declaring a conflicting fbjni version', () => {
+  expect(anydocGradle).toContain('implementation "com.facebook.react:react-android:+"');
+  expect(anydocGradle).not.toMatch(/com\.facebook\.fbjni:fbjni:/);
 });

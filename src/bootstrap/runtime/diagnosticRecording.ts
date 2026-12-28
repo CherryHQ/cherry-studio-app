@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 // at the app's first import.
 import { createDiagnosticLogWriter } from '@/backend/services/diagnostics/diagnosticRecording';
 import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
+import { reportAppFailure } from '@/shared/core/logger/appFailureReporting';
 import {
   flushLogWriter,
   installLogWriter,
@@ -14,7 +15,7 @@ import {
   recordStartupEvent,
 } from '@/shared/core/logger/startupDiagnostics';
 
-import { captureDiagnosticContext } from './diagnosticContext';
+import { captureDiagnosticContext, onDiagnosticProfileSelected } from './diagnosticContext';
 
 type RejectionOptions = {
   allRejections: boolean;
@@ -44,7 +45,9 @@ try {
 
 try {
   installDiagnosticContextReader(captureDiagnosticContext);
-  installLogWriter(createDiagnosticLogWriter());
+  const writer = createDiagnosticLogWriter({ deferUntilProfile: true });
+  installLogWriter(writer);
+  onDiagnosticProfileSelected(() => writer.commitDeferredProfile?.());
 } catch (error) {
   // Unavailable file storage must not turn diagnostic setup into a boot failure.
   logger.warn('Diagnostic file logging unavailable', { error });
@@ -82,7 +85,8 @@ if (previousHandler) {
 }
 
 // Preserve RN's development reporting and handled-rejection behavior. Release
-// Hermes has no tracker by default; recording adds one without changing throws.
+// Hermes has no tracker by default; recording owns the single Hermes hook and
+// forwards unexpected errors to the installed crash reporter.
 if (runtime.HermesInternal?.enablePromiseRejectionTracker) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- RN exposes these runtime callbacks only from this internal module.
   const defaults = require('react-native/Libraries/promiseRejectionTrackingOptions')
@@ -90,11 +94,15 @@ if (runtime.HermesInternal?.enablePromiseRejectionTracker) {
   runtime.HermesInternal.enablePromiseRejectionTracker({
     allRejections: true,
     onUnhandled: (id, error) => {
-      logger.error('Unhandled promise rejection', { id, error });
+      logger.error('Unhandled promise rejection', { rejectionId: id, error });
+      reportAppFailure(error, {
+        module: 'CrashTelemetry',
+        operation: 'unhandled.rejection',
+      });
       if (__DEV__) defaults.onUnhandled(id, error);
     },
     onHandled: (id) => {
-      logger.warn('Promise rejection handled', { id });
+      logger.warn('Promise rejection handled', { rejectionId: id });
       if (__DEV__) defaults.onHandled(id);
     },
   });

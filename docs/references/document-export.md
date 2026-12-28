@@ -8,7 +8,7 @@ establish native fidelity or measured performance; acceptance remains user-owned
 
 | Owner | Responsibility |
 | --- | --- |
-| `shared/contracts/documentExport.ts` | Documents, targets, artifacts, sessions and capture callbacks |
+| [`src/shared/contracts/documentExport/index.ts`](../../src/shared/contracts/documentExport/index.ts) | Documents, targets, artifacts, sessions and capture callbacks |
 | `backend/services/documentExport` | Validation, resources, rendering, temporary files and explicit persistence |
 | `DocumentExportRuntime` | Foreground admission and cleanup of sessions and HTML artifacts |
 | `frontend/appShell/sharing` | Frozen requests, one `/share` panel, operation retention and disposal |

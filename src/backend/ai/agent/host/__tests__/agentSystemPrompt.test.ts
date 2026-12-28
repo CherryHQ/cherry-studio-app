@@ -1,7 +1,7 @@
 import { cardComponents, cardExamples } from '@/shared/data/types/generativeUI';
 
 import type { RuntimeTool } from '../../runtime';
-import { buildAgentSystemPrompt } from '../agentSystemPrompt';
+import { buildAgentSystemPrompt, prepareAgentPrompt } from '../agentSystemPrompt';
 import { generativeUIPrompt, generativeUITriggerPrompt } from '../generativeUIPrompt';
 import { EMPTY_TURN_SKILL_PLAN } from '../turnPreparation';
 
@@ -25,6 +25,53 @@ function mcpTool(): RuntimeTool {
 }
 
 describe('buildAgentSystemPrompt', () => {
+  test('direct browser turns retain policy and instructions without repeating the card catalog', () => {
+    const context = { agentInstructions: 'Stay concise.', appLanguage: 'en-US' } as const;
+    const browser = tool('browser_open');
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      ...context,
+      tools: [browser],
+    });
+    expect(instructions).toContain('Stay concise.');
+    expect(instructions).toContain('untrusted');
+    expect(instructions).toContain('directly call browser_open');
+    expect(initialInstructions).toContainEqual({
+      key: 'browser:guidance',
+      text: generativeUIPrompt,
+    });
+    expect(instructions).not.toContain(generativeUIPrompt);
+    expect(
+      prepareAgentPrompt({ ...context, tools: [{ ...browser, approval: 'deny' }] }).instructions,
+    ).toContain(generativeUIPrompt);
+  });
+
+  test('retains progressive workflow and subagent discovery while browser tools are available', () => {
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('browser_open'),
+        { ...tool('browser_use'), deferred: true },
+        tool('load_workflow'),
+        { ...tool('read_file'), deferred: true },
+        { ...tool('write_file'), deferred: true },
+      ],
+      deferredMetaTools: ['subagent'],
+    });
+    const catalog = initialInstructions.find(({ key }) => key === 'browser:guidance');
+    expect(catalog?.text).toContain('Available on demand: read_file write_file subagent');
+    expect(catalog?.text).toContain(generativeUITriggerPrompt);
+    expect(instructions).not.toContain('Available on demand:');
+    expect(instructions).toContain('Never transfer browser state');
+    expect(instructions).not.toContain('## Reading Attachments');
+    expect(instructions).toContain('Load needed file or Office tools');
+    expect(initialInstructions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'attachment:guidance', whenOffered: ['read_file'] }),
+      ]),
+    );
+  });
+
   test('adds consent and scoped handoff instructions only for the built-in dispatch capability', () => {
     const context = { agentInstructions: '', appLanguage: 'en-US' } as const;
     const prompt = buildAgentSystemPrompt({
@@ -236,6 +283,9 @@ describe('buildAgentSystemPrompt', () => {
     expect(withWeb).toContain(
       'an independent, authorized service and there is no global network failure',
     );
+    expect(withWeb).toContain(
+      'If a web_fetch error is limited to a target URL, do not retry that URL; other URLs may still be fetched.',
+    );
     expect(withMcp).not.toContain('## Web Research');
     expect(withMcp).not.toContain('## Web Citations');
   });
@@ -317,7 +367,8 @@ describe('buildAgentSystemPrompt', () => {
     });
     expect(prompt).toContain('Use Office tools for Office packages');
     expect(prompt).toContain('inspect kind "structure", check kind "check"');
-    expect(prompt).not.toContain('`create_workbook`');
+    expect(prompt).not.toContain('create_workbook');
+    expect(prompt).not.toContain('verification.status');
     expect(prompt).not.toContain('Inspect/read before editing');
     expect(prompt).not.toContain('run_office_script');
     const scripted = buildAgentSystemPrompt({
@@ -325,13 +376,18 @@ describe('buildAgentSystemPrompt', () => {
       appLanguage: 'en-US',
       tools: [tool('create_workbook'), tool('run_office_script')],
     });
+    expect(scripted).toContain('`create_workbook`');
     expect(scripted).toContain('`run_office_script`');
     expect(scripted).toContain('custom slide layouts, editable charts');
+    expect(scripted).toContain('same-sheet numeric SUM cells');
+    expect(scripted).toContain('verification.status "passed"');
     const editing = buildAgentSystemPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',
       tools: [tool('edit_document'), tool('inspect_office_file'), tool('read_office_content')],
     });
+    expect(editing).not.toContain('create_workbook');
+    expect(editing).not.toContain('verification.status');
     expect(editing).toContain('NEW copy');
     expect(editing).toContain('do not reconstruct it from AnyDoc text/IR');
     expect(editing).toContain('read and compare current content with the excerpt before editing');
@@ -426,6 +482,43 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).not.toContain('Line numbers are display prefixes only.');
     expect(prompt).not.toContain('draft_updated');
     expect(prompt).not.toContain('Use Office tools for Office packages');
+    expect(prompt).not.toContain('process_pdf');
+  });
+
+  test('adds the image-to-PDF routing hint in Managed Files only when process_pdf is available and active', () => {
+    const withPdfAndImage = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('write_file'),
+        { ...tool('process_pdf'), deferred: true },
+        { ...tool('process_image'), deferred: true },
+      ],
+    });
+    expect(withPdfAndImage).toContain(
+      'Use `process_pdf` (`operation: "images"`) to convert JPG/PNG images to PDF, and `process_image` to resize, crop, stack or watermark images.',
+    );
+
+    const withPdfOnly = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('write_file'), { ...tool('process_pdf'), deferred: true }],
+    });
+    expect(withPdfOnly).toContain(
+      'Use `process_pdf` (`operation: "images"`) to convert JPG/PNG images to PDF.',
+    );
+    expect(withPdfOnly).not.toContain('process_image');
+
+    const withDeniedPdf = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('write_file'),
+        { ...tool('process_pdf'), deferred: true, approval: 'deny' },
+        { ...tool('process_image'), deferred: true },
+      ],
+    });
+    expect(withDeniedPdf).not.toContain('process_pdf');
   });
 
   test('states the create-skill workflow only when the user selected it', () => {
@@ -552,7 +645,9 @@ test('interactive guidance stays within the native catalog and makes follow-ups 
     const parameters = Object.entries(props.shape).map(([key, param]) =>
       param.isOptional() ? key + '?' : key,
     );
-    expect(generativeUIPrompt).toContain(`\n${name}(${parameters.join(',')}) — ${description}`);
+    const line = generativeUIPrompt.split('\n').find((row) => row.startsWith(name + '('));
+    expect(line).toContain(') — ' + description);
+    for (const argument of parameters) expect(line).toContain(argument);
   }
   for (const source of [
     cardExamples.comparisonTrend,
@@ -564,6 +659,10 @@ test('interactive guidance stays within the native catalog and makes follow-ups 
   }
   expect(generativeUIPrompt).not.toContain(cardExamples.trend);
   expect(generativeUIPrompt).toContain('No automatic submit');
+  expect(generativeUIPrompt).toContain('DateRange(label: string, value: $binding<string>)');
+  expect(generativeUIPrompt).toContain('Only visible fields');
+  expect(generativeUIPrompt).toContain('complete standalone card');
+  expect(generativeUIPrompt).not.toContain('changed assignments');
   expect(generativeUIPrompt).not.toMatch(
     /FormControl\(|SelectItem\(|Confirm and continue|create_tool/,
   );

@@ -1,4 +1,4 @@
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
 
 import { RegionService } from '../RegionService';

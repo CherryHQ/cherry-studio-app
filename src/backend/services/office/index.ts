@@ -9,10 +9,19 @@ export {
   officeImageIds,
   officeInputSchemas,
   OFFICE_MEDIA_TYPES,
+  workbookFormulaCellSchema,
   type OfficeFormat,
   type OfficeImage,
   type OfficeRequest,
+  type WorkbookFormulaCell,
+  type WorkbookSpec,
 } from './officeSpec';
+export {
+  resolveWorkbookFormulas,
+  type ExpectedWorkbookSheet,
+  type PreparedWorkbookSpec,
+  type ResolvedWorkbookFormula,
+} from './workbookFormulas';
 
 export {
   officeAnchorSchemas,

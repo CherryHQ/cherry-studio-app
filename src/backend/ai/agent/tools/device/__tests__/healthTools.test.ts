@@ -1,5 +1,5 @@
 import type { HealthDataReaderLoader } from '@/backend/services/device';
-import type { PermissionStatuses, PermissionsModule } from '@/shared/contracts';
+import type { PermissionStatuses, PermissionsModule } from '@/shared/contracts/permissions';
 
 import { createHealthTools } from '../healthTools';
 

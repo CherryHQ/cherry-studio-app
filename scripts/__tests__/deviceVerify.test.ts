@@ -5,13 +5,19 @@ import * as path from 'node:path';
 
 import {
   assertSafeDeviceTarget,
+  buildAgentDeviceBatchCommand,
   buildCleanupPlan,
   buildMaestroCommand,
   checkFeatureMap,
   initEvidenceRun,
+  inspectAgentDeviceBatchSafety,
+  inspectMaestroFlowSafety,
   isVersionAtLeast,
+  parseAdbReverseMappings,
+  planAdbReverse,
   redactSecrets,
   renderEvidenceMarkdown,
+  resolveMetroDevClientUrl,
   runCli,
 } from '../deviceVerify';
 
@@ -495,6 +501,378 @@ describe('deviceVerify CLI helpers', () => {
         'missing-flow',
         'missing-maestro-testid',
       ]),
+    );
+  });
+
+  it('preserves existing state by default across YAML/batch flows and requires --allow-clear-data on disposable simulators', () => {
+    const root = makeTempDir();
+
+    // YAML AST scanner catches clearState, launchApp.clearState, missing subflows, and globs.
+    const subflow = path.join(root, '_reset.yaml');
+    const parentFlow = path.join(root, 'parent.yaml');
+    const launchClearFlow = path.join(root, 'launch-clear.yaml');
+    const missingSubflow = path.join(root, 'missing-subflow.yaml');
+    const safeFlow = path.join(root, 'safe.yaml');
+    fs.writeFileSync(subflow, 'appId: test\n---\n- clearState\n');
+    fs.writeFileSync(parentFlow, 'appId: test\n---\n- runFlow: _reset.yaml\n');
+    fs.writeFileSync(launchClearFlow, 'appId: test\n---\n- launchApp:\n    clearState: true\n');
+    fs.writeFileSync(missingSubflow, 'appId: test\n---\n- runFlow: _missing.yaml\n');
+    fs.writeFileSync(safeFlow, 'appId: test\n---\n- tapOn:\n    id: chat-composer\n');
+
+    expect(inspectMaestroFlowSafety(parentFlow)).toMatchObject({
+      safe: false,
+      violations: [{ file: subflow, command: 'clearState' }],
+    });
+    expect(inspectMaestroFlowSafety(launchClearFlow)).toMatchObject({
+      safe: false,
+      violations: [{ file: launchClearFlow, command: 'launchApp.clearState' }],
+    });
+    expect(inspectMaestroFlowSafety(missingSubflow)).toMatchObject({
+      safe: false,
+      violations: [{ command: 'missing-subflow' }],
+    });
+    expect(inspectMaestroFlowSafety(safeFlow).safe).toBe(true);
+
+    // Even when --target-kind is omitted, destructive flows are refused unless --allow-clear-data is passed.
+    const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', CONDUCTOR_WORKSPACE_NAME: 'ws-phys' };
+    expect(() =>
+      runCli(
+        [
+          'run',
+          '--flow',
+          launchClearFlow,
+          '--platform',
+          'android',
+          '--device',
+          'emulator-5554',
+          '--dev-client-url',
+          'exp+cherry-studio://?__expo_url=http%3A%2F%2F127.0.0.1%3A42000',
+        ],
+        env,
+      ),
+    ).toThrow(/Refusing destructive maestro flow/);
+
+    // --allow-clear-data works on a disposable simulator but is refused on physical devices and resident simulators.
+    expect(() =>
+      runCli(
+        [
+          'run',
+          '--flow',
+          parentFlow,
+          '--platform',
+          'android',
+          '--target-kind',
+          'physical',
+          '--allow-clear-data',
+          '--device',
+          'ANDROID-TEST-1',
+          '--dev-client-url',
+          'exp+cherry-studio://?__expo_url=http%3A%2F%2F127.0.0.1%3A42000',
+        ],
+        env,
+      ),
+    ).toThrow(/physical device/);
+
+    expect(() =>
+      runCli(
+        [
+          'run',
+          '--flow',
+          parentFlow,
+          '--platform',
+          'ios',
+          '--allow-clear-data',
+          '--device',
+          'Cherry Test',
+          '--dev-client-url',
+          'exp+cherry-studio://?__expo_url=http%3A%2F%2F127.0.0.1%3A42000',
+        ],
+        env,
+      ),
+    ).toThrow(/resident test device/);
+
+    // Physical iOS refuses Maestro.
+    expect(() =>
+      runCli(
+        [
+          'run',
+          '--flow',
+          safeFlow,
+          '--platform',
+          'ios',
+          '--target-kind',
+          'physical',
+          '--device',
+          'IOS-TEST-1',
+          '--dev-client-url',
+          'exp+cherry-studio://?__expo_url=http%3A%2F%2F192.168.1.5%3A42000',
+        ],
+        env,
+      ),
+    ).toThrow(/does not officially support local iOS physical devices/);
+
+    // agent-device batch scanner normalizes case and catches close.shutdown.
+    const badBatch = path.join(root, 'bad-batch.json');
+    const closeShutdownBatch = path.join(root, 'close-shutdown.json');
+    const safeBatch = path.join(root, 'safe-batch.json');
+    fs.writeFileSync(badBatch, JSON.stringify([{ command: 'REINSTALL', input: {} }]));
+    fs.writeFileSync(
+      closeShutdownBatch,
+      JSON.stringify([{ command: 'close', input: { shutdown: true } }]),
+    );
+    fs.writeFileSync(
+      safeBatch,
+      JSON.stringify([{ command: 'snapshot', input: { interactiveOnly: true } }]),
+    );
+    expect(inspectAgentDeviceBatchSafety(badBatch).safe).toBe(false);
+    expect(inspectAgentDeviceBatchSafety(closeShutdownBatch)).toMatchObject({
+      safe: false,
+      violations: [{ command: 'close.shutdown' }],
+    });
+    expect(inspectAgentDeviceBatchSafety(safeBatch).safe).toBe(true);
+
+    // Rejects conflicting --dev-client-url and --metro-port.
+    expect(() =>
+      runCli(
+        [
+          'run',
+          '--flow',
+          safeFlow,
+          '--platform',
+          'ios',
+          '--device',
+          'UDID-1',
+          '--dev-client-url',
+          'exp+cherry-studio://?__expo_url=http%3A%2F%2F127.0.0.1%3A42000',
+          '--metro-port',
+          '42000',
+        ],
+        env,
+      ),
+    ).toThrow(/not both/);
+
+    const output = jest.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(
+        runCli(
+          [
+            'run',
+            '--engine',
+            'agent-device',
+            '--flow',
+            safeBatch,
+            '--platform',
+            'ios',
+            '--target-kind',
+            'physical',
+            '--device',
+            'IOS-TEST-1',
+            '--dry-run',
+            '--json',
+          ],
+          env,
+        ),
+      ).toBe(0);
+      expect(JSON.parse(output.mock.calls.at(-1)?.[0])).toMatchObject({
+        dryRun: true,
+        engine: 'agent-device',
+        targetKind: 'physical',
+        command: 'agent-device',
+      });
+    } finally {
+      output.mockRestore();
+    }
+  });
+
+  it('validates .maestro/batches/*.json selectors in checkFeatureMap', () => {
+    const root = makeTempDir();
+    fs.mkdirSync(path.join(root, 'src', 'frontend'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'docs', 'features'), { recursive: true });
+    fs.mkdirSync(path.join(root, '.maestro', 'batches'), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, 'src', 'frontend', 'Chat.tsx'),
+      'export function Composer({ testID }) { return <Field testID={`${testID}-input`} />; }\nexport const view = <Composer testID="chat-composer" />;',
+    );
+    fs.writeFileSync(path.join(root, 'docs', 'features', 'README.md'), '[Chat](./chat.md)');
+    fs.writeFileSync(
+      path.join(root, 'docs', 'features', 'chat.md'),
+      [
+        '## User Entry',
+        '`testID:chat-composer-input`',
+        '## Verification Driver',
+        '`.maestro/batches/warm.json`',
+        '## Observable Acceptance',
+        '## Known Pitfalls',
+      ].join('\n'),
+    );
+    fs.writeFileSync(
+      path.join(root, '.maestro', 'batches', 'warm.json'),
+      JSON.stringify([
+        { command: 'wait', input: { selector: 'id="chat-composer-input"' } },
+        { command: 'press', input: { target: { selector: 'id="stale-batch-control"' } } },
+      ]),
+    );
+    const result = checkFeatureMap(root);
+    expect(result.issues).toMatchObject([
+      {
+        kind: 'missing-maestro-testid',
+        file: path.join('.maestro', 'batches', 'warm.json'),
+        detail: expect.stringContaining('stale-batch-control'),
+      },
+    ]);
+  });
+
+  it('scopes physical cleanup and Android adb-reverse with --no-rebind and no remove-all', () => {
+    expect(() =>
+      buildCleanupPlan({
+        platform: 'ios',
+        workspace: 'ws-phys',
+        stateDir: '/tmp/state',
+        deleteTempDevice: true,
+        targetKind: 'physical',
+      }),
+    ).toThrow(/physical device/);
+
+    const physicalSteps = buildCleanupPlan({
+      platform: 'android',
+      workspace: 'ws-phys',
+      stateDir: '/tmp/state',
+      deleteTempDevice: false,
+      targetKind: 'physical',
+      deviceId: 'PIXEL-1',
+      reversePort: 43210,
+    });
+    expect(physicalSteps).toHaveLength(2);
+    expect(physicalSteps[0].args).not.toContain('--shutdown');
+    expect(physicalSteps[1].command).toBe('adb');
+    expect(physicalSteps[1].args).toEqual(['-s', 'PIXEL-1', 'reverse', '--remove', 'tcp:43210']);
+
+    expect(parseAdbReverseMappings('UsbFfs tcp:43210 tcp:43210\n').get(43210)).toBe('tcp:43210');
+    expect(planAdbReverse({ deviceId: 'PIXEL-1', port: 43210 })).toMatchObject({
+      action: 'create',
+      args: ['-s', 'PIXEL-1', 'reverse', '--no-rebind', 'tcp:43210', 'tcp:43210'],
+    });
+    expect(
+      planAdbReverse({
+        deviceId: 'PIXEL-1',
+        port: 43210,
+        existingOutput: 'UsbFfs tcp:43210 tcp:43210\n',
+      }).action,
+    ).toBe('reuse');
+    expect(() =>
+      planAdbReverse({
+        deviceId: 'PIXEL-1',
+        port: 43210,
+        existingOutput: 'UsbFfs tcp:43210 tcp:9999\n',
+      }),
+    ).toThrow(/Refusing to overwrite/);
+  });
+
+  it('resolves Metro dev-client URLs via Expo SDK /_expo/open, decodes URI root, and requires root header', () => {
+    const root = path.join(makeTempDir(), 'work tree');
+    fs.mkdirSync(root, { recursive: true });
+    jest
+      .mocked(spawnSync)
+      .mockReturnValueOnce({
+        ...success,
+        stdout: `HTTP/1.1 200 OK\r\nX-React-Native-Project-Root: ${encodeURI(root)}\r\n\r\npackager-status:running`,
+      })
+      .mockReturnValueOnce({
+        ...success,
+        stdout: JSON.stringify({
+          url: 'exp+cherry-studio://?__expo_url=http%3A%2F%2F192.168.1.10%3A43210',
+          appId: 'com.cherryai.cherrystudio_app.dev',
+        }),
+      })
+      .mockReturnValueOnce({ ...success, stdout: '200' });
+
+    const resolved = resolveMetroDevClientUrl({
+      metroPort: 43210,
+      platform: 'android',
+      rootDir: root,
+      hostOverride: '127.0.0.1',
+      prewarm: true,
+    });
+    expect(resolved.appId).toBe('com.cherryai.cherrystudio_app.dev');
+    expect(resolved.devClientUrl).toContain('127.0.0.1%3A43210');
+    expect(resolved.devClientUrl).toContain('__expo_disable_onboarding=1');
+    expect(resolved.prewarmMs).toEqual(expect.any(Number));
+
+    // Rejects a Metro server missing X-React-Native-Project-Root.
+    jest.mocked(spawnSync).mockReturnValueOnce({
+      ...success,
+      stdout: 'HTTP/1.1 200 OK\r\n\r\npackager-status:running',
+    });
+    expect(() =>
+      resolveMetroDevClientUrl({ metroPort: 43210, platform: 'ios', rootDir: root }),
+    ).toThrow(/X-React-Native-Project-Root/);
+  });
+
+  it('skips Maestro probe in agent-device doctor mode and checks exact fingerprint filenames under --strict', () => {
+    const root = makeTempDir();
+    const cacheDir = path.join(root, '.local', 'dev-clients');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, 'ios-abc123.tar.gz'), '');
+
+    jest.mocked(spawnSync).mockReturnValue({ ...success, stdout: '0.21.36' });
+    const output = jest.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const env: NodeJS.ProcessEnv = {
+        NODE_ENV: 'test',
+        CONDUCTOR_ROOT_PATH: root,
+        CONDUCTOR_PORT: '43210',
+      };
+      expect(
+        runCli(
+          [
+            'doctor',
+            '--platform',
+            'ios',
+            '--engine',
+            'agent-device',
+            '--fingerprint',
+            'abc123',
+            '--strict',
+            '--json',
+          ],
+          env,
+        ),
+      ).toBe(0);
+      const report = JSON.parse(output.mock.calls.at(-1)?.[0]);
+      expect(report.ok).toBe(true);
+      expect(report.checks.some((c: { name: string }) => c.name === 'maestro')).toBe(false);
+
+      // Substring-only fingerprint collision fails under exact filename matching.
+      expect(
+        runCli(
+          [
+            'doctor',
+            '--platform',
+            'ios',
+            '--engine',
+            'agent-device',
+            '--fingerprint',
+            'abc',
+            '--strict',
+            '--json',
+          ],
+          env,
+        ),
+      ).toBe(1);
+    } finally {
+      output.mockRestore();
+    }
+
+    const batchCmd = buildAgentDeviceBatchCommand({
+      stepsFilePath: '/tmp/steps.json',
+      platform: 'ios',
+      deviceId: 'UDID-9',
+      workspace: 'ws-1',
+      stateDir: '/tmp/state',
+    });
+    expect(batchCmd.command).toBe('agent-device');
+    expect(batchCmd.args).toEqual(
+      expect.arrayContaining(['batch', '--steps-file', '/tmp/steps.json', '--udid', 'UDID-9']),
     );
   });
 });

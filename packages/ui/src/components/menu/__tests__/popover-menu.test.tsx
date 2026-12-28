@@ -6,7 +6,7 @@ import { easing } from '../../../motion';
 import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../../utils/press-surface';
 import { popoverCloseMotion, popoverOpenMotion } from '../menu-motion';
-import { PopoverMenu } from '../popover-menu/popover-menu';
+import { PopoverMenu } from '../popover-menu';
 
 let mockShouldUseNativePresses = false;
 let mockAnchor = { height: 44, pageX: 16, pageY: 700, width: 44 };

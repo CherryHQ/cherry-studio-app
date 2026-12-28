@@ -52,24 +52,166 @@ function encodeSseEvents(events: unknown[]): Uint8Array[] {
   ];
 }
 
-function buildStreamingResponse(events: unknown[], signal?: AbortSignal | null): Response {
+interface StreamBehaviorOptions {
+  chunkDelayMs?: number;
+  disconnectAfterChunks?: number;
+}
+
+const DEFAULT_SLOW_CHUNK_DELAY_MS = 180;
+const MIN_CHUNK_DELAY_MS = 10;
+const MAX_CHUNK_DELAY_MS = 2_000;
+const DEFAULT_DISCONNECT_AFTER_CHUNKS = 2;
+
+function parseStreamBehavior(userText: string): StreamBehaviorOptions {
+  const delayMatch = userText.match(/\[mock:delay=(\d+)\]/u);
+  const hasSlow = userText.includes('[mock:slow]');
+  const hasDisconnect = userText.includes('[mock:disconnect]');
+
+  let chunkDelayMs: number | undefined;
+  if (delayMatch) {
+    const parsed = Number(delayMatch[1]);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      chunkDelayMs = Math.min(MAX_CHUNK_DELAY_MS, Math.max(MIN_CHUNK_DELAY_MS, parsed));
+    }
+  } else if (hasSlow) {
+    chunkDelayMs = DEFAULT_SLOW_CHUNK_DELAY_MS;
+  } else if (hasDisconnect) {
+    chunkDelayMs = 20;
+  }
+
+  return {
+    ...(chunkDelayMs !== undefined ? { chunkDelayMs } : {}),
+    ...(hasDisconnect ? { disconnectAfterChunks: DEFAULT_DISCONNECT_AFTER_CHUNKS } : {}),
+  };
+}
+
+function buildStreamingResponse(
+  events: unknown[],
+  signal?: AbortSignal | null,
+  options: StreamBehaviorOptions = {},
+): Response {
   const chunks = encodeSseEvents(events);
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      if (signal?.aborted) {
-        controller.error(createAbortError());
-        return;
-      }
-      for (const chunk of chunks) {
+  const chunkDelayMs = options.chunkDelayMs ?? 0;
+  const disconnectAfterChunks = options.disconnectAfterChunks;
+
+  let stream: ReadableStream<Uint8Array>;
+  if (chunkDelayMs <= 0 && disconnectAfterChunks === undefined) {
+    stream = new ReadableStream<Uint8Array>({
+      start(controller) {
         if (signal?.aborted) {
           controller.error(createAbortError());
           return;
         }
-        controller.enqueue(chunk);
+        for (const chunk of chunks) {
+          if (signal?.aborted) {
+            controller.error(createAbortError());
+            return;
+          }
+          controller.enqueue(chunk);
+        }
+        controller.close();
+      },
+    });
+  } else {
+    let index = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let resolvePendingPull: (() => void) | null = null;
+    let onAbort: (() => void) | null = null;
+    let settled = false;
+
+    const cleanup = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
       }
-      controller.close();
-    },
-  });
+      if (resolvePendingPull) {
+        const resolve = resolvePendingPull;
+        resolvePendingPull = null;
+        resolve();
+      }
+      if (signal && onAbort) {
+        signal.removeEventListener('abort', onAbort);
+        onAbort = null;
+      }
+    };
+
+    // Pull-driven async emission guarantees slow consumers receive initial chunks before
+    // mid-stream disconnect errors fire, while AbortSignal immediately cancels pending waits.
+    stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const fail = (error: Error) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          controller.error(error);
+        };
+        if (signal?.aborted) {
+          fail(createAbortError());
+          return;
+        }
+        onAbort = () => fail(createAbortError());
+        signal?.addEventListener('abort', onAbort, { once: true });
+      },
+      pull(controller) {
+        if (settled) return;
+        if (signal?.aborted) {
+          settled = true;
+          cleanup();
+          controller.error(createAbortError());
+          return;
+        }
+        const emit = () => {
+          if (settled) return;
+          if (signal?.aborted) {
+            settled = true;
+            cleanup();
+            controller.error(createAbortError());
+            return;
+          }
+          if (disconnectAfterChunks !== undefined && index >= disconnectAfterChunks) {
+            settled = true;
+            cleanup();
+            controller.error(new Error('Simulated dev-mock mid-stream disconnect'));
+            return;
+          }
+          if (index >= chunks.length) {
+            settled = true;
+            cleanup();
+            controller.close();
+            return;
+          }
+          controller.enqueue(chunks[index]);
+          index += 1;
+          if (
+            index >= chunks.length &&
+            (disconnectAfterChunks === undefined || index < disconnectAfterChunks)
+          ) {
+            settled = true;
+            cleanup();
+            controller.close();
+          }
+        };
+
+        if (index === 0 || chunkDelayMs <= 0) {
+          emit();
+          return;
+        }
+        return new Promise<void>((resolve) => {
+          resolvePendingPull = resolve;
+          timer = setTimeout(() => {
+            timer = null;
+            resolvePendingPull = null;
+            emit();
+            resolve();
+          }, chunkDelayMs);
+        });
+      },
+      cancel() {
+        settled = true;
+        cleanup();
+      },
+    });
+  }
 
   const response = new Response(null, {
     status: 200,
@@ -93,10 +235,13 @@ function splitWordsIntoChunks(text: string, chunkSize = 18): string[] {
  * Deterministic offline OpenAI-compatible fetch adapter for development E2E and Maestro flows.
  *
  * Prompt directives:
- * - `[mock:error]`     -> HTTP 500 JSON error for retry/failure UI verification
- * - `[mock:reasoning]` -> streams `reasoning_content` before the final answer
- * - `[mock:tool]`      -> emits a tool_call for the first declared tool, then summarizes tool output
- * - any other prompt   -> streams `[dev-mock] Echo: <lastUserText>`
+ * - `[mock:error]`      -> HTTP 500 JSON error for retry/failure UI verification
+ * - `[mock:reasoning]`  -> streams `reasoning_content` before the final answer
+ * - `[mock:tool]`       -> emits a tool_call for the first declared tool, then summarizes tool output
+ * - `[mock:slow]`       -> streams chunks asynchronously (~180ms/chunk) for incremental UI & stop verification
+ * - `[mock:delay=<ms>]` -> streams chunks with explicit per-chunk delay (clamped to 10..2000ms)
+ * - `[mock:disconnect]` -> emits initial chunks asynchronously, then terminates the stream mid-flight
+ * - any other prompt    -> streams `[dev-mock] Echo: <lastUserText>` immediately
  */
 export function createDevMockFetch(): (
   input: RequestInfo | URL,
@@ -120,6 +265,7 @@ export function createDevMockFetch(): (
       }
     }
     const lastUserText = extractText(lastUserMessage?.content).trim();
+    const streamBehavior = parseStreamBehavior(lastUserText);
     const completionId = 'chatcmpl-dev-mock-1';
     const created = 1_760_000_000;
 
@@ -229,6 +375,7 @@ export function createDevMockFetch(): (
           },
         ],
         signal,
+        streamBehavior,
       );
     }
 
@@ -237,11 +384,16 @@ export function createDevMockFetch(): (
       extractText(messages[0]?.content).includes('Write a conversation summary');
     const toolResultText =
       lastMessage?.role === 'tool' ? extractText(lastMessage.content).trim() : '';
-    const replyText = toolResultText
+    const isSlowStream = request.stream !== false && streamBehavior.chunkDelayMs !== undefined;
+    const baseReplyText = toolResultText
       ? `[dev-mock] Tool result: ${toolResultText}`
       : isCompactionSummary
         ? '<analysis>Summarizing conversation in dev-mock mode.</analysis>\n<summary>[dev-mock] Compacted summary</summary>'
         : `[dev-mock] Echo: ${lastUserText || 'ready'}`;
+    const replyText =
+      isSlowStream && !toolResultText && !isCompactionSummary && baseReplyText.length < 96
+        ? `${baseReplyText} — chunk-1 chunk-2 chunk-3 chunk-4 chunk-5 chunk-6 chunk-7 chunk-8`
+        : baseReplyText;
     const reasoningText = lastUserText.includes('[mock:reasoning]')
       ? 'Analyzing request deterministically in dev-mock mode.'
       : '';
@@ -311,6 +463,6 @@ export function createDevMockFetch(): (
       usage: { prompt_tokens: 10, completion_tokens: 14, total_tokens: 24 },
     });
 
-    return buildStreamingResponse(events, signal);
+    return buildStreamingResponse(events, signal, streamBehavior);
   };
 }

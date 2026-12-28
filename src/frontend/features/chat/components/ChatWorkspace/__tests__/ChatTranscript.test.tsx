@@ -1,9 +1,11 @@
+import { toolbarMetrics } from '@cherrystudio/ui/layout';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ChatTranscript } from '../ChatTranscript';
 import type { ChatTurnNavigator } from '../chatTurns';
+import { ChatTranscript } from '../components/ChatTranscript';
 
 let mockHeaderHeight = 0;
+let mockSafeTop = 0;
 let mockSpeechPlaybackInset = 0;
 let mockIsSelecting = false;
 let mockCoverVisible = false;
@@ -47,7 +49,7 @@ jest.mock('../components/ChatArtifactsDrawer', () => {
 });
 
 jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
+  useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: mockSafeTop }),
 }));
 
 jest.mock('@/frontend/appShell/speechPlayback', () => ({
@@ -103,6 +105,7 @@ describe('ChatTranscript', () => {
 
   beforeEach(() => {
     mockHeaderHeight = 0;
+    mockSafeTop = 0;
     mockSpeechPlaybackInset = 0;
     mockIsSelecting = false;
     mockCoverVisible = false;
@@ -145,6 +148,20 @@ describe('ChatTranscript', () => {
     mockComposerPresented = false;
     act(() => renderer!.update(element()));
     expect(drawer()).toHaveLength(1);
+  });
+
+  test('clears the hanging name above the first timestamp without adding space below inline headers', () => {
+    mockSafeTop = 62;
+    mockHeaderHeight = 116;
+    act(() => {
+      renderer = create(transcript());
+    });
+    expect(mockList.mock.lastCall?.[0].contentTopInset).toBe(
+      mockSafeTop + toolbarMetrics.hangingRowHeight,
+    );
+
+    act(() => renderer!.update(transcript({ contentTopInset: 0 })));
+    expect(mockList.mock.lastCall?.[0].contentTopInset).toBe(0);
   });
 
   test('keeps the transcript under the header while a layer hides it', () => {

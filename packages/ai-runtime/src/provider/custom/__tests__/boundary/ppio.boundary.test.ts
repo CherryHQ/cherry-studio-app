@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as z from 'zod';
 
 import type { ImageGenerationSubmitInput } from '../../imageGenerationModel';
-import { createPpioTransport } from '../../ppio/ppioTransport';
+import { createPpioTransport } from '../../ppio/transport';
 import { captureImageRequest } from './captureRequest';
 
 /**

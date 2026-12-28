@@ -1,11 +1,44 @@
 import type { TFunction } from 'i18next';
 
+import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+
 import { resolveAiFailurePresentation } from '../resolveAiFailurePresentation';
 
 const t = ((key: string, params?: Record<string, unknown>) =>
   params?.provider ? `${key}:${String(params.provider)}` : key) as unknown as TFunction;
 
 describe('resolveAiFailurePresentation', () => {
+  test.each([
+    ['concurrency_limited', 'provider_unavailable', 'chat.errorPart.reason.modelBusy'],
+    ['concurrency_limited', 'rate_limit', 'chat.errorPart.reason.modelBusy'],
+    ['rate_limited', 'rate_limit', 'chat.errorPart.reason.requestLimited'],
+  ])('shows the known Cloud limit for %s with saved reason %s', (code, reasonCode, title) => {
+    expect(
+      resolveAiFailurePresentation({
+        data: { context: { providerId: CLOUD_PROVIDER_ID }, reasonCode, retryable: true },
+        sourceLayer: 'provider',
+        code,
+        t,
+      }),
+    ).toEqual({ title, message: 'chat.errorPart.message.retryLater' });
+  });
+
+  test('keeps provider throttling and more specific quota failures distinct', () => {
+    const params = { sourceLayer: 'provider', code: 'rate_limited', t };
+    expect(
+      resolveAiFailurePresentation({
+        ...params,
+        data: { context: { providerId: 'custom' }, reasonCode: 'rate_limit' },
+      }).title,
+    ).toBe('chat.errorPart.reason.rateLimit');
+    expect(
+      resolveAiFailurePresentation({
+        ...params,
+        data: { context: { providerId: CLOUD_PROVIDER_ID }, reasonCode: 'quota' },
+      }).title,
+    ).toBe('chat.errorPart.reason.quota');
+  });
+
   test('gives attachment errors highest precedence over title and fallback message', () => {
     expect(
       resolveAiFailurePresentation({

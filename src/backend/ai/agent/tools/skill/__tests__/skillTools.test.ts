@@ -1,7 +1,7 @@
 import { BUILT_IN_SKILL_NAMES, BUILT_IN_SKILL_TITLES } from '@cherrystudio/mobile-skills';
 import { getBuiltInSkillFiles } from '@cherrystudio/mobile-skills/files';
 
-import { validateSkillPackage } from '@/backend/services/skill';
+import { validateSkillPackage } from '@/backend/services/skills';
 import { AgentUserQuestionsSchema } from '@/shared/contracts/agent';
 import {
   CHERRY_SKILL_COMPATIBILITY,

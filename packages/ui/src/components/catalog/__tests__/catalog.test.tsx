@@ -3,9 +3,9 @@ import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-screens/experimental';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Catalog } from '..';
 import { layoutSpacing } from '../../../layout/spacing';
 import { supportsLiquidGlass } from '../../../materials/glass-capability';
-import { Catalog } from '../catalog';
 import { CompactRow } from '../compact-row';
 import { IdentityList } from '../identity-list';
 

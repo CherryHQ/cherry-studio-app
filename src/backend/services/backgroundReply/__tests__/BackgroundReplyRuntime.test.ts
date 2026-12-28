@@ -1,11 +1,8 @@
 import Constants from 'expo-constants';
 import { AppState } from 'react-native';
 
-import type { BackgroundActivitySessionInput } from '@/backend/services/backgroundActivity/BackgroundActivityManager';
-import type {
-  KeepAliveLease,
-  KeepAliveSource,
-} from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { BackgroundActivitySessionInput } from '@/backend/services/backgroundActivity';
+import type { KeepAliveLease, KeepAliveSource } from '@/backend/services/keepAlive';
 import type { BackgroundReplyActivityProps } from '@/shared/backgroundActivity/chatReply';
 import type { AgentMessagePart } from '@/shared/contracts/agent';
 

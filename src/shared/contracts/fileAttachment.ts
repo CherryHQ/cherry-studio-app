@@ -52,6 +52,7 @@ export const FileAttachmentReportSchema = z.strictObject({
     'document-ir',
     'provider-document',
     'audio',
+    'reference',
   ]),
   sourceTruncated: z.boolean(),
   /** One-based PDF pages whose visual content did not yield recognized text. */
@@ -152,6 +153,8 @@ export type FileAttachmentFact = {
 export type FileAttachmentTarget = {
   purpose: 'chat' | 'painting';
   acceptsImages: boolean;
+  /** Standard chat can pass an unrecognized file to tools without reading its contents. */
+  canReferenceUnsupportedFiles?: boolean;
   maxImages?: number;
   maxInputTokens?: number;
 };

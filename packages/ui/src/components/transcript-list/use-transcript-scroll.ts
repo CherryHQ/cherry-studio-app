@@ -1,11 +1,12 @@
 import type { LegendListRef } from '@legendapp/list/react-native';
 import type { RefObject } from 'react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import type {
-  LayoutChangeEvent,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-  ScrollView,
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Platform,
+  type ScrollView,
 } from 'react-native';
 import { useGenericKeyboardHandler } from 'react-native-keyboard-controller';
 import {
@@ -16,7 +17,7 @@ import {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
+import { createSynchronizable, scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
@@ -32,9 +33,13 @@ import {
 
 // A negative value cancels the spring and releases the scroll view to the next owner.
 const IDLE_FOLLOW_OFFSET = -1;
+const FOLLOW_OFFSET_TOLERANCE = 0.5;
 const SAVE_THROTTLE_MS = 200;
 const ANCHOR_SAMPLE_INTERVAL_MS = 40;
 const KEYBOARD_DISMISS_WAIT_FALLBACK_MS = 180;
+// A failed blur can leave the pending signal set. After one late keyboard
+// transition window, follow the still-visible keyboard even without new rows.
+const KEYBOARD_DISMISS_RECOVERY_MS = 500;
 
 type MessageListScrollControllerInputs = {
   memory?: TranscriptMemory;
@@ -56,6 +61,27 @@ type MessageListScrollControllerInputs = {
   viewportHeight?: SharedValue<number>;
 };
 
+function getDismissingLift(inputs: MessageListScrollControllerInputs) {
+  return inputs.isKeyboardDismissPending?.get() ? (inputs.keyboardLift?.get() ?? 0) : 0;
+}
+
+// LegendList retries end-relative requests against the changing range. Use a
+// fixed offset so it cannot subtract the same lift again as the keyboard closes.
+function scrollToDismissedEdge(
+  list: LegendListRef,
+  lift: number,
+  bottomAccessoryHeight?: SharedValue<number>,
+) {
+  const { contentLength, scroll, scrollLength } = list.getState();
+  if (scrollLength <= 0) return;
+  // A capped inset leaves no visible rows. The accessory may also shrink
+  // on blur, so wait for the measured end or the bounded recovery.
+  if (lift + Math.max(0, bottomAccessoryHeight?.get() ?? 0) >= scrollLength) return;
+  const height = contentLength - lift;
+  if (isMessageListAtBottom(scroll, height, scrollLength)) return;
+  return list.scrollToOffset({ animated: false, offset: Math.max(0, height - scrollLength) });
+}
+
 type ObservedScrollAnchor = Readonly<{
   anchor: TranscriptAnchor;
   dataKey: string;
@@ -73,17 +99,24 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
   const scrollView = useAnimatedRef<ScrollView>();
   const scrollOffset = useSharedValue(0);
   const followOffset = useSharedValue(IDLE_FOLLOW_OFFSET);
+  // Shared-value writes from JS queue behind work already posted to the native UI
+  // thread. A drag must invalidate that work before it can start a new spring.
+  const [followGeneration] = useState(() =>
+    Platform.OS === 'web' ? undefined : createSynchronizable(0, { fixedType: true }),
+  );
   const lastAppliedFollowOffset = useSharedValue(IDLE_FOLLOW_OFFSET);
   const applyFollowScroll = useCallback(
-    (offset: number) => {
+    (offset: number, shrinking = false) => {
       'worklet';
       if (isKeyboardTransitioning.get()) return;
+      // The keyboard may have moved ahead since the spring was seeded.
+      if (!shrinking && offset <= scrollOffset.get()) return;
       const last = lastAppliedFollowOffset.get();
-      if (last >= 0 && Math.abs(offset - last) < 0.5) return;
+      if (last >= 0 && Math.abs(offset - last) < FOLLOW_OFFSET_TOLERANCE) return;
       lastAppliedFollowOffset.set(offset);
       scrollTo(scrollView, 0, offset, false);
     },
-    [isKeyboardTransitioning, lastAppliedFollowOffset, scrollView],
+    [isKeyboardTransitioning, lastAppliedFollowOffset, scrollOffset, scrollView],
   );
   useAnimatedReaction(
     () => followOffset.get(),
@@ -101,16 +134,21 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
   const lastAnchorSampleAtRef = useRef(-Infinity);
   const readyFrameRef = useRef<number | null>(null);
   const sendFrameRef = useRef<number | null>(null);
-  const stickFrameRef = useRef<number | null>(null);
+  const pendingStickRef = useRef<{
+    frame?: number;
+    offsetWithoutAccessory?: number;
+  } | null>(null);
   const resizeFrameRef = useRef<number | null>(null);
   const dragSettleFrameRef = useRef<number | null>(null);
-  const keyboardDismissFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keyboardDismissFallbackRef = useRef<{
+    timer: ReturnType<typeof setTimeout>;
+    waitingMessageId?: string;
+  } | null>(null);
   const scheduleLocalSendScrollRef = useRef<
     (messageId: string, options?: { ignorePendingDismiss?: boolean }) => void
   >(() => {});
-  const viewportWidthRef = useRef<number | null>(null);
+  const viewportRef = useRef({ width: 0, collapsed: false });
   const liveEdgeScrollCountRef = useRef(0);
-  const needsStickAfterScrollRef = useRef(false);
   const isMomentumScrollingRef = useRef(false);
   const userInteractionGenerationRef = useRef<number | null>(null);
   const observedScrollAnchorRef = useRef<ObservedScrollAnchor | null>(null);
@@ -152,14 +190,24 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
     [persistAnchor],
   );
 
-  const cancelScheduledStick = useCallback(() => {
-    followOffset.set(IDLE_FOLLOW_OFFSET);
-    lastAppliedFollowOffset.set(IDLE_FOLLOW_OFFSET);
-    if (stickFrameRef.current !== null) {
-      cancelAnimationFrame(stickFrameRef.current);
-      stickFrameRef.current = null;
+  const deferScheduledStick = useCallback(() => {
+    const pending = pendingStickRef.current;
+    if (pending?.frame !== undefined) {
+      cancelAnimationFrame(pending.frame);
+      pending.frame = undefined;
     }
-  }, [followOffset, lastAppliedFollowOffset]);
+  }, []);
+
+  const cancelScheduledStick = useCallback(
+    (preservePending = false) => {
+      if (followGeneration) followGeneration.setDirty(followGeneration.getDirty() + 1);
+      followOffset.set(IDLE_FOLLOW_OFFSET);
+      lastAppliedFollowOffset.set(IDLE_FOLLOW_OFFSET);
+      deferScheduledStick();
+      if (!preservePending) pendingStickRef.current = null;
+    },
+    [deferScheduledStick, followGeneration, followOffset, lastAppliedFollowOffset],
+  );
 
   const cancelDragSettle = useCallback(() => {
     if (dragSettleFrameRef.current !== null) {
@@ -169,14 +217,14 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
   }, []);
 
   const cancelKeyboardDismissFallback = useCallback(() => {
-    if (keyboardDismissFallbackTimerRef.current !== null) {
-      clearTimeout(keyboardDismissFallbackTimerRef.current);
-      keyboardDismissFallbackTimerRef.current = null;
+    if (keyboardDismissFallbackRef.current !== null) {
+      clearTimeout(keyboardDismissFallbackRef.current.timer);
+      keyboardDismissFallbackRef.current = null;
     }
   }, []);
 
-  // Send just the target. The native offset can already be ahead of the JS
-  // snapshot when the UI thread starts or retargets a scroll.
+  // The native offset can already be ahead of the JS snapshot when the UI
+  // thread starts or retargets a scroll.
   const {
     bottomAccessoryHeight: nativeBottomAccessoryHeight,
     contentHeight: nativeContentHeight,
@@ -184,31 +232,65 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
     keyboardLift: nativeKeyboardLift,
     viewportHeight: nativeViewportHeight,
   } = inputs;
-  const followMeasuredEdge = useCallback(
-    (rawTarget: number) => {
+  const measureLiveEdge = useCallback(
+    (accessoryHeight: number) => {
       'worklet';
-      if (isKeyboardTransitioning.get()) return;
+      const content = nativeContentHeight?.get();
+      const viewport = nativeViewportHeight?.get() ?? 0;
+      if (!content || content.dataKey !== activeDataKey || content.height <= 0 || viewport <= 0) {
+        return undefined;
+      }
+      const inset = Math.min(viewport, accessoryHeight + (nativeKeyboardLift?.get() ?? 0));
+      return content.height + inset - viewport;
+    },
+    [activeDataKey, nativeContentHeight, nativeKeyboardLift, nativeViewportHeight],
+  );
+
+  const followMeasuredEdge = useCallback(
+    (
+      rawTarget: number,
+      offsetWithoutAccessory: number | undefined,
+      generation: number | undefined,
+      recheck?: (request: { recheckGeneration: number }) => void,
+    ) => {
+      'worklet';
+      if (generation !== followGeneration?.getDirty() || isKeyboardTransitioning.get()) return;
       let target = rawTarget;
-      const measuredContent = nativeContentHeight?.get();
-      const measuredViewport = nativeViewportHeight?.get() ?? 0;
-      if (
-        measuredContent &&
-        measuredContent.dataKey === activeDataKey &&
-        measuredContent.height > 0 &&
-        measuredViewport > 0
-      ) {
-        const inset = Math.min(
-          measuredViewport,
-          (nativeBottomAccessoryHeight?.get() ?? 0) + (nativeKeyboardLift?.get() ?? 0),
-        );
-        const nativeMax = Math.max(0, measuredContent.height + inset - measuredViewport);
-        if (target > nativeMax) target = nativeMax;
+      const accessoryHeight = nativeBottomAccessoryHeight?.get() ?? 0;
+      const measuredEdge = measureLiveEdge(accessoryHeight);
+      if (measuredEdge !== undefined) {
+        // An older list snapshot can arrive after the native keyboard adapter
+        // has already advanced. Only the measured range can require a retreat.
+        target = Math.min(Math.max(0, measuredEdge), Math.max(target, scrollOffset.get()));
+        // The iOS inset can precede its list update. The same gap can also mean
+        // the body shrank. Re-read the list once before choosing a spring target.
+        if (
+          recheck &&
+          generation !== undefined &&
+          accessoryHeight > 0 &&
+          measuredEdge - target >= FOLLOW_OFFSET_TOLERANCE
+        ) {
+          scheduleOnRN(recheck, { recheckGeneration: generation });
+          return;
+        }
       }
       const current = followOffset.get();
       const start = current >= 0 ? current : Math.max(0, scrollOffset.get());
-      if (target <= start) {
+      // Reapply the latest height to the offset before the first resize.
+      // Any native progress already made counts towards this same limit.
+      if (
+        current < 0 &&
+        offsetWithoutAccessory !== undefined &&
+        target >= start &&
+        target <= offsetWithoutAccessory + accessoryHeight + FOLLOW_OFFSET_TOLERANCE
+      ) {
+        if (target - start >= FOLLOW_OFFSET_TOLERANCE) applyFollowScroll(target);
+        lastAppliedFollowOffset.set(IDLE_FOLLOW_OFFSET);
+        return;
+      }
+      if (target - start < FOLLOW_OFFSET_TOLERANCE) {
         if (current >= 0) followOffset.set(IDLE_FOLLOW_OFFSET);
-        if (target < start) applyFollowScroll(target);
+        if (start - target >= FOLLOW_OFFSET_TOLERANCE) applyFollowScroll(target, true);
         lastAppliedFollowOffset.set(IDLE_FOLLOW_OFFSET);
         return;
       }
@@ -229,73 +311,122 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
       );
     },
     [
-      activeDataKey,
       applyFollowScroll,
+      followGeneration,
       followOffset,
       isKeyboardTransitioning,
       lastAppliedFollowOffset,
+      measureLiveEdge,
       nativeBottomAccessoryHeight,
-      nativeContentHeight,
-      nativeKeyboardLift,
-      nativeViewportHeight,
       scrollOffset,
     ],
   );
 
-  const scheduleStickToBottom = useCallback(() => {
-    if (liveEdgeScrollCountRef.current > 0 || sendFrameRef.current !== null) {
-      needsStickAfterScrollRef.current = true;
-      return;
-    }
-
-    if (stickFrameRef.current !== null) {
-      return;
-    }
-
-    const generation = restoreGenerationRef.current;
-    stickFrameRef.current = requestAnimationFrame(() => {
-      stickFrameRef.current = null;
+  const scheduleStickToBottom = useCallback(
+    function schedule({
+      offsetWithoutAccessory,
+      reason,
+      recheckGeneration,
+    }: {
+      offsetWithoutAccessory?: number;
+      reason?: FollowingReason;
+      recheckGeneration?: number;
+    } = {}) {
+      if (recheckGeneration !== undefined && recheckGeneration !== followGeneration?.getDirty()) {
+        return;
+      }
+      // Keep the first resize even when a content notification queued the
+      // frame or a send must finish before we can follow.
+      const pending = (pendingStickRef.current ??= {});
+      pending.offsetWithoutAccessory ??= offsetWithoutAccessory;
       if (
-        generation !== restoreGenerationRef.current ||
-        !follow.isFollowing() ||
-        isKeyboardTransitioning.get()
+        liveEdgeScrollCountRef.current > 0 ||
+        sendFrameRef.current !== null ||
+        keyboardDismissFallbackRef.current?.waitingMessageId ||
+        pending.frame !== undefined
       ) {
         return;
       }
 
-      const { listRef, messages } = inputsRef.current;
-      const list = listRef.current;
-      if (!list) return;
-      if (!reducedMotion && messages.at(-1)?.role === 'assistant') {
-        // The measured length already includes the composer inset. Retarget a
-        // single spring even when the final height arrives after settlement.
-        const { contentLength, scrollLength } = list.getState();
-        const native = list.getNativeScrollRef();
-        if (native && scrollLength > 0) {
-          const target = Math.max(0, contentLength - scrollLength);
-          if (scrollView.current !== native) scrollView(native);
-          scheduleOnUI(followMeasuredEdge, target);
+      const generation = restoreGenerationRef.current;
+      pending.frame = requestAnimationFrame(() => {
+        pendingStickRef.current = null;
+        if (
+          generation !== restoreGenerationRef.current ||
+          !follow.isFollowing() ||
+          viewportRef.current.collapsed ||
+          isKeyboardTransitioning.get()
+        ) {
           return;
         }
-      }
-      followOffset.set(IDLE_FOLLOW_OFFSET);
-      lastAppliedFollowOffset.set(IDLE_FOLLOW_OFFSET);
-      void list.scrollToEnd({ animated: false });
-    });
-  }, [
-    follow,
-    followMeasuredEdge,
-    followOffset,
-    isKeyboardTransitioning,
-    lastAppliedFollowOffset,
-    reducedMotion,
-    scrollView,
-  ]);
+
+        const current = inputsRef.current;
+        const list = current.listRef.current;
+        if (!list) return;
+        if (keyboardDismissFallbackRef.current !== null) {
+          // Follow the dismissed edge until native scrolling takes over.
+          const lift = getDismissingLift(current);
+          if (lift > 0) {
+            void scrollToDismissedEdge(list, lift, current.bottomAccessoryHeight);
+            return;
+          }
+          cancelKeyboardDismissFallback();
+        }
+        // An empty window can start following before the first measurement.
+        // A positive layout will retry against the actual scroll range.
+        const { contentLength, scroll, scrollLength } = list.getState();
+        if (scrollLength <= 0) return;
+        const target = Math.max(0, contentLength - scrollLength);
+        if (!reducedMotion && current.messages.at(-1)?.role === 'assistant') {
+          // The measured length already includes the composer inset. Retarget a
+          // single spring even when the final height arrives after settlement.
+          const native = list.getNativeScrollRef();
+          if (native) {
+            if (scrollView.current !== native) scrollView(native);
+            scheduleOnUI(
+              followMeasuredEdge,
+              target,
+              pending.offsetWithoutAccessory,
+              followGeneration?.getDirty(),
+              Platform.OS === 'ios' && recheckGeneration === undefined ? schedule : undefined,
+            );
+            return;
+          }
+        }
+        followOffset.set(IDLE_FOLLOW_OFFSET);
+        lastAppliedFollowOffset.set(IDLE_FOLLOW_OFFSET);
+        // A send may have already applied the pending layout.
+        if (reason !== 'local-send' || Math.abs(scroll - target) >= FOLLOW_OFFSET_TOLERANCE) {
+          void list.scrollToEnd({ animated: false });
+        }
+      });
+    },
+    [
+      cancelKeyboardDismissFallback,
+      follow,
+      followGeneration,
+      followMeasuredEdge,
+      followOffset,
+      isKeyboardTransitioning,
+      lastAppliedFollowOffset,
+      reducedMotion,
+      scrollView,
+    ],
+  );
+
+  const scheduleKeyboardDismissRecovery = useCallback(() => {
+    const timer = setTimeout(() => {
+      keyboardDismissFallbackRef.current = null;
+      if (follow.isFollowing()) scheduleStickToBottom();
+    }, KEYBOARD_DISMISS_RECOVERY_MS);
+    keyboardDismissFallbackRef.current = { timer };
+  }, [follow, scheduleStickToBottom]);
 
   const scrollToLiveEdge = useCallback(
     async (reason: FollowingReason, options: { animated: boolean }) => {
       follow.enterFollowing(reason);
-      cancelScheduledStick();
+      cancelKeyboardDismissFallback();
+      cancelScheduledStick(reason === 'local-send');
       // Native momentum events from this programmatic scroll must not complete
       // an earlier drag and accidentally opt the reader back into following.
       cancelDragSettle();
@@ -311,12 +442,20 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
           current.onReturnToLatest();
         } else {
           const list = current.listRef.current;
-          const state = list?.getState();
+          if (!list) return;
+          const lift = reason === 'local-send' ? getDismissingLift(current) : 0;
+          if (lift > 0) scheduleKeyboardDismissRecovery();
+          if (reason === 'local-send' && viewportRef.current.collapsed) return;
+          if (lift > 0) {
+            await scrollToDismissedEdge(list, lift, current.bottomAccessoryHeight);
+            return;
+          }
+          const { contentLength, scroll, scrollLength } = list.getState();
+          if (reason === 'local-send' && scrollLength <= 0) return;
           // A no-op native animation may never report completion, which would
           // leave later content growth waiting on liveEdgeScrollCountRef forever.
-          const isAtBottom =
-            state && isMessageListAtBottom(state.scroll, state.contentLength, state.scrollLength);
-          await list?.scrollToEnd({
+          const isAtBottom = isMessageListAtBottom(scroll, contentLength, scrollLength);
+          await list.scrollToEnd({
             animated: options.animated && !isAtBottom,
           });
         }
@@ -325,33 +464,53 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
       } finally {
         if (owner === activeListInstanceRef.current) {
           liveEdgeScrollCountRef.current -= 1;
-          if (liveEdgeScrollCountRef.current === 0 && needsStickAfterScrollRef.current) {
-            needsStickAfterScrollRef.current = false;
-            if (follow.isFollowing()) scheduleStickToBottom();
+          if (liveEdgeScrollCountRef.current === 0 && pendingStickRef.current) {
+            if (follow.isFollowing()) scheduleStickToBottom({ reason });
+            else pendingStickRef.current = null;
           }
         }
       }
     },
-    [cancelDragSettle, cancelScheduledStick, clearStoredAnchor, follow, scheduleStickToBottom],
+    [
+      cancelDragSettle,
+      cancelKeyboardDismissFallback,
+      cancelScheduledStick,
+      clearStoredAnchor,
+      follow,
+      scheduleKeyboardDismissRecovery,
+      scheduleStickToBottom,
+    ],
   );
 
   /** Keeps the live edge exact whenever the viewport is in following mode. */
-  const stickToBottomIfFollowing = useCallback(() => {
-    if (follow.isFollowing()) {
-      scheduleStickToBottom();
-    }
-  }, [follow, scheduleStickToBottom]);
+  const stickToBottomIfFollowing = useCallback(
+    (offsetWithoutAccessory?: number) => {
+      if (follow.isFollowing()) {
+        scheduleStickToBottom({ offsetWithoutAccessory });
+      }
+    },
+    [follow, scheduleStickToBottom],
+  );
 
-  // KeyboardChatScrollView adjusts scroll position directly when extra bottom padding
-  // changes (e.g. multiline composer growth while streaming). Cancel any in-flight follow
-  // spring so it does not write stale offsets against the keyboard controller, then re-stick.
+  // Android may clamp the keyboard controller's deferred scroll to the old range
+  // before the larger inset commits. Recheck the live edge even without a spring.
+  const isAndroid = Platform.OS === 'android';
   useAnimatedReaction(
     () => nativeBottomAccessoryHeight?.get() ?? 0,
     (current, previous) => {
-      if (previous === null || current === previous) return;
-      if (followOffset.get() >= 0) {
+      if (previous === null || current === previous || isKeyboardTransitioning.get()) return;
+      const hadActiveSpring = followOffset.get() >= 0;
+      if (hadActiveSpring) {
         followOffset.set(IDLE_FOLLOW_OFFSET);
         lastAppliedFollowOffset.set(IDLE_FOLLOW_OFFSET);
+      }
+      if (isAndroid && current > previous) {
+        // Native may have applied this resize already. The old measured
+        // edge keeps that progress from masking actual message growth.
+        const offset = Math.max(0, scrollOffset.get());
+        const beforeResize = Math.min(offset, measureLiveEdge(previous) ?? offset);
+        scheduleOnRN(stickToBottomIfFollowing, beforeResize - previous);
+      } else if (hadActiveSpring) {
         scheduleOnRN(stickToBottomIfFollowing);
       }
     },
@@ -429,7 +588,6 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
       sendFrameRef.current = null;
     }
     liveEdgeScrollCountRef.current = 0;
-    needsStickAfterScrollRef.current = false;
     processedEnteringMessageIdRef.current = inputs.enteringMessageId;
     pendingEnteringMessageIdRef.current = undefined;
     follow.enterReading('navigation');
@@ -445,7 +603,12 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
 
   const scheduleLocalSendScroll = useCallback(
     (messageId: string, options?: { ignorePendingDismiss?: boolean }) => {
+      const newIntent = pendingEnteringMessageIdRef.current !== messageId;
       pendingEnteringMessageIdRef.current = messageId;
+      if (sendFrameRef.current !== null) {
+        cancelAnimationFrame(sendFrameRef.current);
+        sendFrameRef.current = null;
+      }
       const current = inputsRef.current;
       // Send intent precedes the transcript update. Keep the reader's position
       // until the target exists, unless navigation must first load the live edge.
@@ -453,19 +616,37 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
         !current.onReturnToLatest &&
         !current.messages.some((message) => message.id === messageId)
       ) {
-        return;
+        // Earlier rows can still grow before this send arrives. Give each
+        // intent one bounded window, even if the row never materializes.
+        if (newIntent) {
+          cancelKeyboardDismissFallback();
+          if (!follow.isFollowing() || isKeyboardTransitioning.get()) return false;
+          if (getDismissingLift(current) > 0) {
+            // Replace the previous stream target, including work already queued
+            // on the UI thread. Recheck growth that had no chance to settle.
+            cancelScheduledStick();
+            scheduleKeyboardDismissRecovery();
+            scheduleStickToBottom();
+          } else if (pendingStickRef.current) {
+            // A send can own the only correction after layout or keyboard dismissal.
+            scheduleStickToBottom({ reason: 'local-send' });
+          }
+        }
+        return false;
       }
       if (isKeyboardTransitioning.get()) {
         cancelKeyboardDismissFallback();
-        return;
+        return true;
       }
       const awaitingDismiss =
         !options?.ignorePendingDismiss && Boolean(current.isKeyboardDismissPending?.get());
       if (awaitingDismiss) {
-        if (keyboardDismissFallbackTimerRef.current === null) {
+        if (keyboardDismissFallbackRef.current?.waitingMessageId !== messageId) {
+          cancelKeyboardDismissFallback();
+          cancelScheduledStick(true);
           const generation = restoreGenerationRef.current;
-          keyboardDismissFallbackTimerRef.current = setTimeout(() => {
-            keyboardDismissFallbackTimerRef.current = null;
+          const timer = setTimeout(() => {
+            keyboardDismissFallbackRef.current = null;
             if (
               generation !== restoreGenerationRef.current ||
               pendingEnteringMessageIdRef.current !== messageId ||
@@ -475,17 +656,20 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
             }
             scheduleLocalSendScrollRef.current(messageId, { ignorePendingDismiss: true });
           }, KEYBOARD_DISMISS_WAIT_FALLBACK_MS);
+          keyboardDismissFallbackRef.current = { timer, waitingMessageId: messageId };
+          // A dismissal can interrupt a spring after its frame has run. Keep
+          // the correction pending even if the timer expires before the next send.
+          if (follow.isFollowing()) scheduleStickToBottom();
         }
-        return;
+        return true;
       }
       cancelKeyboardDismissFallback();
       processedEnteringMessageIdRef.current = messageId;
       clearStoredAnchor();
-      cancelScheduledStick();
+      // A queued send can still be replaced. Keep the resize baseline and allow
+      // in-flight motion to finish until scrollToLiveEdge takes ownership.
+      deferScheduledStick();
 
-      if (sendFrameRef.current !== null) {
-        cancelAnimationFrame(sendFrameRef.current);
-      }
       const generation = restoreGenerationRef.current;
       sendFrameRef.current = requestAnimationFrame(() => {
         sendFrameRef.current = null;
@@ -509,12 +693,17 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
         pendingEnteringMessageIdRef.current = undefined;
         void scrollToLiveEdge('local-send', { animated: true });
       });
+      return true;
     },
     [
       cancelKeyboardDismissFallback,
       cancelScheduledStick,
       clearStoredAnchor,
+      deferScheduledStick,
+      follow,
       isKeyboardTransitioning,
+      scheduleKeyboardDismissRecovery,
+      scheduleStickToBottom,
       scrollToLiveEdge,
     ],
   );
@@ -525,12 +714,18 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
 
   const handleKeyboardEnd = useCallback(() => {
     cancelKeyboardDismissFallback();
+    // The pre-resize offset included the old keyboard lift. Keep the pending
+    // correction, but don't count that lift toward a later message's growth.
+    if (pendingStickRef.current) pendingStickRef.current.offsetWithoutAccessory = undefined;
     const pendingMessageId = pendingEnteringMessageIdRef.current;
-    if (pendingMessageId && didRestoreRef.current) {
+    const sendQueued =
+      pendingMessageId &&
+      didRestoreRef.current &&
       scheduleLocalSendScroll(pendingMessageId, { ignorePendingDismiss: true });
-    } else if (follow.isFollowing()) {
-      stickToBottomIfFollowing();
-    } else {
+    // Keep the correction if another intent replaces the send before its frame.
+    if (follow.isFollowing()) {
+      scheduleStickToBottom();
+    } else if (!sendQueued) {
       saveScrollAnchor(true);
     }
   }, [
@@ -538,7 +733,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
     follow,
     saveScrollAnchor,
     scheduleLocalSendScroll,
-    stickToBottomIfFollowing,
+    scheduleStickToBottom,
   ]);
 
   // The native keyboard adapter owns scrolling during its animation. A send
@@ -730,15 +925,23 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
   const handleLayout = useCallback(
     (event: LayoutChangeEvent) => {
       lastScrollOffsetYRef.current = null;
-      const width = event.nativeEvent.layout.width;
-      const previousWidth = viewportWidthRef.current;
-      if (width > 0) viewportWidthRef.current = width;
+      const { height, width } = event.nativeEvent.layout;
+      // LegendList retains the previous scrollLength at zero height. Resume
+      // following on the next positive layout, not against that stale range.
+      const viewport = viewportRef.current;
+      viewport.collapsed = height <= 0;
+      if (viewport.collapsed) {
+        cancelScheduledStick();
+        return;
+      }
+      const previousWidth = viewport.width;
+      if (width > 0) viewport.width = width;
       stickToBottomIfFollowing();
 
       const observed = observedScrollAnchorRef.current;
       if (
         width <= 0 ||
-        previousWidth === null ||
+        previousWidth === 0 ||
         width === previousWidth ||
         follow.isFollowing() ||
         !observed?.anchor ||
@@ -779,7 +982,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
           .then(complete, complete);
       });
     },
-    [follow, reportReadyAfterRestore, stickToBottomIfFollowing],
+    [cancelScheduledStick, follow, reportReadyAfterRestore, stickToBottomIfFollowing],
   );
 
   const enterReadingForUser = useCallback(
@@ -787,6 +990,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
       lastScrollOffsetYRef.current = null;
       lastAnchorSampleAtRef.current = -Infinity;
       cancelDragSettle();
+      cancelKeyboardDismissFallback();
       cancelScheduledStick();
       if (pendingEnteringMessageIdRef.current) {
         processedEnteringMessageIdRef.current = pendingEnteringMessageIdRef.current;
@@ -803,7 +1007,13 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
         reportReadyAfterRestore(restoreGenerationRef.current);
       }
     },
-    [cancelDragSettle, cancelScheduledStick, follow, reportReadyAfterRestore],
+    [
+      cancelDragSettle,
+      cancelKeyboardDismissFallback,
+      cancelScheduledStick,
+      follow,
+      reportReadyAfterRestore,
+    ],
   );
 
   const handleDisclosureToggle = useCallback(() => {

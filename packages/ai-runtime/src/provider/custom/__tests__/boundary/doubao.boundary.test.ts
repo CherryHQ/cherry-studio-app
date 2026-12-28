@@ -4,7 +4,7 @@ import type { ImageModelV3CallOptions } from '@ai-sdk/provider';
 import { describe, expect, it } from 'vitest';
 import * as z from 'zod';
 
-import { buildVendorProviderOptions } from '../../wire/buildImageRequest';
+import { buildVendorProviderOptions } from '../../wire';
 import { WIRE_REGISTRY } from '../../wire/wireProfile';
 import { captureWithFetch, runWithResponse } from './captureRequest';
 

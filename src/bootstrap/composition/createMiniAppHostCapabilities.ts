@@ -13,7 +13,7 @@ import {
 } from '@/backend/ai/agent/tools/painting';
 import { createWebTools, type WebSearchToolDependencies } from '@/backend/ai/agent/tools/web';
 import type { McpExecutableToolDescriptor, McpRuntimeToolSelection } from '@/backend/ai/mcp';
-import type { MiniAppHostCapabilityExecutor } from '@/backend/services/miniApp';
+import type { MiniAppHostCapabilityExecutor } from '@/backend/services/miniApps';
 import type { TranslationModule } from '@/shared/contracts/translation';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { McpServer } from '@/shared/data/types/mcpServer';
@@ -189,17 +189,15 @@ export function createMiniAppHostCapabilityExecutor(
               undefined,
               signal,
             );
-            return descriptors.map(
-              (descriptor): MiniAppHostMcpToolSummary => ({
-                serverId: server.id,
-                serverName: server.name,
-                ...(descriptor.pluginId ? { pluginId: descriptor.pluginId } : {}),
-                toolName: descriptor.rawToolName,
-                displayName: descriptor.displayName,
-                description: descriptor.description,
-                inputSchema: descriptor.inputSchema,
-              }),
-            );
+            return descriptors.map((descriptor): MiniAppHostMcpToolSummary => ({
+              serverId: server.id,
+              serverName: server.name,
+              ...(descriptor.pluginId ? { pluginId: descriptor.pluginId } : {}),
+              toolName: descriptor.rawToolName,
+              displayName: descriptor.displayName,
+              description: descriptor.description,
+              inputSchema: descriptor.inputSchema,
+            }));
           } catch {
             return [];
           }

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { Accordion } from '../accordion';
+import { Accordion } from '..';
 
 const mockSelectionHaptic = jest.fn();
 

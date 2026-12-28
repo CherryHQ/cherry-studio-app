@@ -13,13 +13,13 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
+import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
 import { isHttpError } from '@/backend/services/http';
 import type {
   DesktopConnectionsModule,
   DesktopPairingProgress,
-  ProvidersModule,
-} from '@/shared/contracts';
+} from '@/shared/contracts/desktopConnections';
+import type { ProvidersModule } from '@/shared/contracts/providers';
 import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import {
@@ -56,8 +56,7 @@ export function desktopError(reason: string, message: string): DataApiError {
   return new DataApiError(ErrorCode.INVALID_OPERATION, message, { reason });
 }
 
-// A deleted re-pair target can only be paired from scratch. How a stale ID reaches pairing is
-// still unknown, so the failure stays reported.
+// A deleted re-pair target can only be paired from scratch; record the event in local diagnostics.
 function missingRepairTarget(error: unknown): unknown {
   if (
     !(error instanceof DataApiError) ||
@@ -473,7 +472,7 @@ function translate(error: unknown): unknown {
   }
   if (!(error instanceof RemoteFailureError)) {
     if (error instanceof Error && error.name !== 'AbortError') {
-      logger.warn('Desktop connection failed', { error: error.message, name: error.name });
+      logger.warn('Desktop connection failed', error);
     }
     return error;
   }

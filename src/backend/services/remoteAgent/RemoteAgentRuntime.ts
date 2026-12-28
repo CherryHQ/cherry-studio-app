@@ -6,7 +6,7 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import type { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
+import type { RemoteAgentCommandJournal } from '@/backend/data/services/remoteAgentCommandJournal';
 import type { DesktopConnections } from '@/backend/services/desktopConnections';
 import { RemoteFailureError } from '@/backend/services/desktopConnections/remoteErrors';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';

@@ -4,21 +4,42 @@ Status: as-built.
 
 ## Choose an entry point
 
-Start from the operation. [Bootstrap](../../bootstrap/composition/createBackend.ts) supplies
+Start from the operation. [Bootstrap](../../bootstrap/composition/workflows/index.ts) supplies
 the narrow dependency a service needs. Frontend callers use [workflow contracts](../../shared/contracts/README.md).
 
 | Operation | Entry point | Scope and result |
 | --- | --- | --- |
 | Chat and tools | [MobileAgentHost](./agent/host/MobileAgentHost.ts) through `Backend.agent` | Cherry owns the complete transcript. Pi maintains the resumable working copy and tool loop. |
 | Translate, name a Session, auto-configure an Agent or stream MiniApp text | [RuntimeTextGenerator.generateText](./agent/runtime/types.ts) → [generatePiText](./agent/runtime/pi/generatePiText.ts) | One language invocation with the bound provider and account. No stored conversation or tools. [Workflow language](./createWorkflowLanguage.ts) records each reported invocation for translation, Agent configuration and MiniApps. The Host owns Session naming usage. |
-| Check a chat model | [Backend.models](../services/models/createModelsModule.ts) → [checkChatModel](./agent/modelCheck/checkChatModel.ts) | `checkHealth` and `checkChat` open an isolated probe through `AgentRuntime.open()`. An explicit test key disables key switching. |
-| Discover models | [ModelsModule.pull](../services/models/createModelsModule.ts) | Bootstrap first asks [the bound runtime](./agent/runtime/pi/PiRuntimeService.ts) for an authenticated catalog. Otherwise [AiService.listModels](./AiService.ts) uses the provider ID to select registry or remote discovery. |
-| Generate or edit images | [AiService.generateImage](./AiService.ts) | Accepts an explicit model ID. The [painting job](../services/paintings/tasks/paintingGenerateJobHandler.ts) or calling capability owns output import and recovery. |
+| Check a chat model | [Backend.models](../services/models/index.ts) → [checkChatModel](./agent/modelCheck/checkChatModel.ts) | `checkHealth` and `checkChat` open an isolated probe through `AgentRuntime.open()`. An explicit test key disables key switching. |
+| Discover models | [ModelsModule.pull](../services/models/index.ts) | Bootstrap first asks [the bound runtime](./agent/runtime/pi/PiRuntimeService.ts) for an authenticated catalog. Otherwise [AiService.listModels](./AiService.ts) uses the provider ID to select registry or remote discovery. |
+| Generate or edit images | [AiService.generateImage](./AiService.ts) | Accepts an explicit model ID. The [painting job](../services/paintings/tasks/generate/index.ts) or calling capability owns output import and recovery. |
 
 For an endpoint or adapter change, start with [Provider Integration](../../../docs/references/ai/provider-integration.md).
 The [vendor package](../../../packages/ai-runtime/README.md) supplies portable connection,
 image and discovery adapters. [CloudRuntime](../services/cloud/README.md#session-and-transport)
 owns managed Cloud admission and inference requests.
+
+## Model request failures
+
+Chat, connection checks and catalog discovery share
+[`classifyAiFailureReason`](../../shared/utils/aiFailure.ts). At the point of failure, pass the
+Runtime error directly or use [`normalizeAiError`](../utils/normalizeAiError.ts) on the original
+exception. Copying an exception first can lose its non-enumerable cause and account diagnostics.
+
+- Chat stores the source and product reason in the existing [failure snapshot](../../shared/utils/createAiFailure.ts).
+  Pi uses the [direct attempt](./agent/runtime/pi/piModelError.ts) for retry and
+  [overflow recovery](./agent/runtime/pi/piCompaction.ts), including summary requests.
+  A wrapped 413 can explain a rejection without triggering compaction or another request.
+  The terminal projection records missing status and allowlisted provider fields in the context
+  without replacing the source code or the original redacted body.
+- Checks return the closed reason to the caller. Individual and batch results use the same contract.
+- Discovery uses `createModelPullFailure` for remote errors. A missing catalog endpoint can prompt
+  connection editing. A server error retains the onboarding recovery action. Local reads and incomplete configuration stay separate from remote failures.
+
+[Model workflows](../../shared/contracts/models/index.ts) expose no provider message or body to
+settings. Screens select copy and recovery actions from the result. The runtime still owns key and
+model fallback, Cloud owns cooldowns, and each operation owns cancellation and deadlines.
 
 ## Backend Ownership
 

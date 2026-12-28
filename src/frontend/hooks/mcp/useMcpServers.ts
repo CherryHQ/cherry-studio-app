@@ -12,7 +12,7 @@ import {
   restoreQuerySnapshot,
   updateQueriesOptimistically,
 } from '@/frontend/data/utils/optimisticQueryUpdate';
-import type { McpPromptEntry, McpServerRuntimeSummary } from '@/shared/contracts';
+import type { McpPromptEntry, McpServerRuntimeSummary } from '@/shared/contracts/mcp';
 import { mcpServerPaths } from '@/shared/data/api/mcpServerPaths';
 import type { CreateMcpServerDto, UpdateMcpServerDto } from '@/shared/data/api/schemas/mcpServers';
 import type { McpServer } from '@/shared/data/types/mcpServer';

@@ -1,8 +1,8 @@
 // Logic-only and deep-importable: hooks and their tests use it without loading the composer UI.
-import type { PaintingGenerationInput } from '@/shared/contracts';
+import type { PaintingGenerationInput } from '@/shared/contracts/paintings';
 import type { CreationAnnotationSnapshot } from '@/shared/data/types/painting';
 
-import type { PaintingInputSubmission } from './PaintingInput';
+import type { PaintingInputSubmission } from './types';
 
 /** The generation request a submission makes: on `boardId`, or on a new board when omitted. */
 export function paintingGenerationInput(

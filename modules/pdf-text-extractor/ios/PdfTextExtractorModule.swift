@@ -36,6 +36,20 @@ public class PdfTextExtractorModule: Module {
       active.forEach { $0.cancel() }
     }
 
+    AsyncFunction("processPdf") {
+      (input: String, output: String, requestId: String) -> Void in
+      self.requestsLock.lock()
+      let request = self.requests[requestId]
+      self.requestsLock.unlock()
+      guard let request else { throw PdfExtractionCancelledException() }
+      defer {
+        self.requestsLock.lock()
+        self.requests.removeValue(forKey: requestId)
+        self.requestsLock.unlock()
+      }
+      try PdfOperations.run(input, output, check: request.checkCancellation)
+    }.runOnQueue(extractionQueue)
+
     AsyncFunction("extractText") {
       (filePath: String, options: ExtractOptions?, requestId: String) -> [String: Any] in
       self.requestsLock.lock()

@@ -6,7 +6,7 @@ import { miniAppHref } from '@/frontend/appShell/navigation/miniAppRoute';
 import type { MiniAppInstallConfirmOptions } from '@/frontend/components/MiniApp';
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
-import type { MiniAppInstallOptions, MiniAppModule } from '@/shared/contracts/miniApp';
+import type { MiniAppInstallOptions, MiniAppModule } from '@/shared/contracts/miniApps';
 import { isMiniAppError, type MiniAppPreview } from '@/shared/miniApp';
 
 type FileSource = { kind: 'file'; uri: string; filename?: string; fileEntryId?: string };

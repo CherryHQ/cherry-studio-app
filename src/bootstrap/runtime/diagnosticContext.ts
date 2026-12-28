@@ -24,6 +24,12 @@ const version: DiagnosticEventContext = {
 };
 let profileContext: DiagnosticEventContext = {};
 let readAccount: (() => AccountContext) | undefined;
+const profileSelectedListeners = new Set<() => void>();
+
+export function onDiagnosticProfileSelected(listener: () => void): () => void {
+  profileSelectedListeners.add(listener);
+  return () => profileSelectedListeners.delete(listener);
+}
 
 /** Called only after startup selected the data owner; early boot is deliberately unattributed. */
 export function setDiagnosticProfile(profile: ActiveProfile): void {
@@ -40,6 +46,13 @@ export function setDiagnosticProfile(profile: ActiveProfile): void {
         }
       : {}),
   };
+  for (const listener of profileSelectedListeners) {
+    try {
+      listener();
+    } catch {
+      // Diagnostic listeners must not interrupt profile selection.
+    }
+  }
 }
 
 /** The account runtime remains the source of truth; no diagnostic subscription mirrors it. */

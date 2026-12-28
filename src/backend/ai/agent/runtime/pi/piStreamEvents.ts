@@ -8,6 +8,8 @@ import type {
   Usage,
 } from '@earendil-works/pi-ai';
 
+import { readAiErrorMetadata } from '@/backend/utils/normalizeAiError';
+
 import type { RuntimeUsage, RuntimeUsageReport } from '../types';
 
 /** Native tokens include cached input in total input; keep the existing analytics convention. */
@@ -100,6 +102,7 @@ export function providerErrorEvent(
   partial: AssistantMessage,
   error: unknown,
   aborted = false,
+  modelError = readAiErrorMetadata(error),
 ): PiStreamErrorEvent {
   const record = errorRecord(error);
   // Normalized failures are plain objects; read their fields instead of stringifying them.
@@ -134,6 +137,8 @@ export function providerErrorEvent(
             status: record?.statusCode ?? record?.status,
             body: record?.error ?? record?.body,
             retryable: record?.retryable,
+            // The attempt's status, code and retry flag above are owned by Pi and Auto.
+            modelError,
             ...(record?.isUpstreamRateLimit === true ? { isUpstreamRateLimit: true } : {}),
           }),
         },

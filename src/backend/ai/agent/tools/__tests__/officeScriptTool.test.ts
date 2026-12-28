@@ -1,10 +1,10 @@
-import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
 import { OFFICE_MEDIA_TYPES } from '@/backend/services/office';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import type { RuntimeTool } from '../../runtime';
-import { createOfficeScriptTool } from '../officeScriptTool';
+import { createOfficeScriptTool } from '../office/script';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
 import { fakeOfficeFiles, fakeOfficeSandbox } from './_officeFiles';
 

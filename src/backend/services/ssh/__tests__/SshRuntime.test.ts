@@ -3,8 +3,8 @@ import { randomUUID as mockRandomUUID } from 'node:crypto';
 import * as SecureStore from 'expo-secure-store';
 
 import type { DbService } from '@/backend/data/db/DbService';
-import { AgentService } from '@/backend/data/services/AgentService';
-import { SshProfileService } from '@/backend/data/services/SshProfileService';
+import { AgentService } from '@/backend/data/services/agent';
+import { SshProfileService } from '@/backend/data/services/sshProfile';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import type { SaveSshProfile, SshProfile } from '@/shared/data/types/ssh';
 

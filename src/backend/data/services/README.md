@@ -18,10 +18,10 @@ Mobile data services migrated from the desktop `src/main/data/services` director
 
 ## Runtime
 
-`src/bootstrap/composition/createDataServices.ts` names the entity singletons and exposes the
-current host's cache and preference services. `createBackendServices.ts` combines these with the
+`src/bootstrap/composition/dataServices/index.ts` names the entity singletons and exposes the
+current host's cache and preference services. `backendServices/index.ts` combines these with the
 runtime dependencies. That concrete graph is private to bootstrap. Resource operations are exposed through
-handlers in `src/backend/data/api`, while `src/bootstrap/composition/createBackend.ts` exposes only
+handlers in `src/backend/data/api`, while `src/bootstrap/composition/workflows/index.ts` exposes only
 orchestration that qualifies for a frontend-visible `XxxModule` in `src/shared/contracts`.
 
 The service layer supplies workflow decisions when it creates the entity services.

@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { Input } from '../input';
+import { Input } from '../control';
 
 let mockTextFieldState: { disabled: boolean; invalid: boolean; required: boolean } | undefined;
 

@@ -10,6 +10,7 @@ A `.docx` is a ZIP archive of XML files. Choose your approach by task:
 | **Create** a new document | Use `run_office_script` with a .docx filename and the supplied `docx` library. See the gotchas below. |
 | **Edit** an existing document | Use `edit_document` for targeted replacements, `docx.patchDocument` for explicit {{key}} placeholders or edit selected XML parts in a copy. |
 | **Read** content | Inspect the structure and read exact paragraphs with `read_office_content`. Use the script for other parts such as notes or headers. |
+| **Compare** two documents' text | `compare_documents` compares locally extracted PDF/DOCX/PPTX text only (not layout, signatures or visuals) and never replaces `inspect_office_file` (`kind: "check"` / `against_file_entry_id`) or `source_sha256` verification. Verify `read_pdf_page` OCR output from scanned PDFs against rendered pages. |
 
 ## Creating with docx-js — gotchas
 

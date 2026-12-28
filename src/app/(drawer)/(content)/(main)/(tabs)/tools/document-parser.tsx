@@ -1,1 +1,1 @@
-export { DocumentParserToolScreen as default } from '@/frontend/features/plugin/builtinTool';
+export { DocumentParserToolScreen as default } from '@/frontend/features/plugin/toolSettings';

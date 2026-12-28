@@ -2,8 +2,8 @@ import {
   getApiKeyValidationError,
   maskProviderApiKey,
   normalizeApiKeyEntries,
-} from '../apiService/utils/providerApiServiceApiKeys';
-import { shouldShowApiKeys } from '../apiService/utils/providerApiServiceAuth';
+} from '@/frontend/components/ProviderConfiguration/editing/utils/providerApiServiceApiKeys';
+import { shouldShowApiKeys } from '@/frontend/components/ProviderConfiguration/editing/utils/providerApiServiceAuth';
 import {
   buildCustomProviderCreationPayload,
   canEditProviderEndpoint,
@@ -11,11 +11,11 @@ import {
   getCustomProviderEndpointRequestPreview,
   getProviderPrimaryBaseUrl,
   normalizeCustomProviderDefaultEndpoint,
-} from '../apiService/utils/providerApiServiceEndpointRules';
+} from '@/frontend/components/ProviderConfiguration/editing/utils/providerApiServiceEndpointRules';
 import {
   buildProviderPrimaryBaseUrlUpdates,
   buildProviderTextEndpointUpdates,
-} from '../apiService/utils/providerApiServiceSave';
+} from '@/frontend/components/ProviderConfiguration/editing/utils/providerApiServiceSave';
 
 describe('provider API service form helpers', () => {
   it('never displays a complete credential in the key list', () => {

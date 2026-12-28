@@ -1,16 +1,16 @@
 import { isCloudOcrEngine, normalizeOcrEngine } from '@/shared/contracts/fileAttachment';
 
-import { readDeepseekOcr } from '../deepseekOcr';
-import { getFileOcrEngine, readImageText } from '../fileTextExtraction';
-import { readImageUriText } from '../imageText';
+import { readImageUriText } from '../readers/image';
+import { getFileOcrEngine, readImageText } from '../textExtraction';
+import { readDeepseekOcr } from '../textExtraction/deepseekOcr';
 
 const mockFile = { size: 12, exists: true };
 jest.mock('expo-file-system', () => ({ File: jest.fn(() => mockFile) }));
-jest.mock('../fileTextExtraction', () => ({
+jest.mock('../textExtraction', () => ({
   getFileOcrEngine: jest.fn(() => 'local'),
   readImageText: jest.fn(),
 }));
-jest.mock('../deepseekOcr', () => ({ readDeepseekOcr: jest.fn() }));
+jest.mock('../textExtraction/deepseekOcr', () => ({ readDeepseekOcr: jest.fn() }));
 const result = {
   text: '  Receipt 🍒  ',
   totalPages: 1,

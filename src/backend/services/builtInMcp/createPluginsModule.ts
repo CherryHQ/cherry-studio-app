@@ -1,4 +1,4 @@
-import { pluginAuthorizationService } from '@/backend/data/services/PluginAuthorizationService';
+import { pluginAuthorizationService } from '@/backend/data/services/pluginAuthorization';
 import {
   ConnectPluginSchema,
   PluginError,
@@ -11,11 +11,7 @@ import { createPluginCredentialsSchema } from '@/shared/utils/pluginCredentials'
 import type { PluginAuthorizationManager } from './authorization/PluginAuthorizationManager';
 import type { PluginToolCatalog } from './pluginDefinition';
 import type { PluginDiagnosticStage } from './pluginDiagnostics';
-import {
-  getPluginDefinition,
-  requirePluginAuthMethod,
-  requirePluginDefinition,
-} from './pluginRegistry';
+import { getPluginDefinition, requirePluginAuthMethod, requirePluginDefinition } from './registry';
 import { validatePluginConnection } from './transport/validatePluginConnection';
 
 export function createPluginsModule(

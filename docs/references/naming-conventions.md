@@ -12,13 +12,14 @@ official product and SDK spellings, and follow established tool or library filen
 
 | Location or role | Convention | Example |
 | --- | --- | --- |
-| Product React component under `src/frontend` | `PascalCase.tsx` | `ChatScreen.tsx` |
+| Product React component under `src/frontend` | `PascalCase/index.tsx` | `ChatHeader/index.tsx` |
 | JSX helper, registry, or variant module | `camelCase.tsx` | `sidebarVariants.tsx` |
 | Expo Router route under `src/app` | `kebab-case.tsx` or a reserved route token | `api-key-settings.tsx`, `_layout.tsx` |
 | Hook | `useXxx.ts` or `useXxx.tsx` when it returns JSX | `useMessages.ts` |
-| Class | `PascalCase.ts` matching the class | `MobileAgentHost.ts`, `MinimaxImageModel.ts` |
+| Service or registry | `camelCase/index.ts` | `webSearch/index.ts`, `providers/registry/index.ts` |
+| Private class | `PascalCase.ts` matching the class | `MobileAgentHost.ts`, `MinimaxImageModel.ts` |
 | Function, constants, or function group | `camelCase.ts` | `messageQueryOptions.ts` |
-| File under `packages/ui/**` | `kebab-case` regardless of primary export | `button.tsx`, `use-dnd-reorder.ts` |
+| File under `packages/ui/**` | `kebab-case` regardless of primary export | `button/index.tsx`, `use-dnd-reorder.ts` |
 | Re-export barrel | `index.ts` | named re-exports only |
 | Test | matching base name plus `*.test.ts(x)` | `rowMappers.test.ts` |
 | Config | `*.config.ts`, or JS/MJS when TypeScript is unsupported | `drizzle.config.ts` |
@@ -28,8 +29,8 @@ official product and SDK spellings, and follow established tool or library filen
 
 Only `packages/ui/**` requires `kebab-case` for every source filename. Other packages follow the
 primary-export rules above: class files use `PascalCase`, function modules use `camelCase`, and
-tests match their source filenames. Tool-mandated names, generator-owned paths, `README.md`, and
-lowercase barrels such as `index.ts` keep their required spellings.
+tests use the module name when the source is an index. Tool-mandated names, generator-owned paths, `README.md`, and
+module entries such as `index.ts` keep their required spellings.
 
 Tests use `.test.*`, not `.spec.*`, and normally live in a co-located `__tests__` directory. Files
 inside `utils` do not repeat a `Utils` suffix.
@@ -43,6 +44,7 @@ shared stem instead of placing platform siblings alongside unrelated files:
 
 ```text
 Name/
+├── index.ts
 ├── Name.tsx
 ├── Name.ios.tsx
 └── Name.android.tsx
@@ -50,7 +52,8 @@ Name/
 
 Under `packages/ui/**`, apply the UI package naming rule to both directory and file stems, for example
 `icon-glyph/icon-glyph.ios.tsx`. Keep shared types, APIs, and implementation in the same family
-directory when both platform variants need them; Metro selects the platform file at build time.
+directory. Export the shared stem from the directory entry so Metro selects the platform file.
+A platform-only adapter stays behind its platform-specific caller.
 
 ## Directories
 
@@ -60,7 +63,7 @@ directory when both platform variants need them; Metro selects the platform file
 | Directory under `packages/ui/**` | `kebab-case` | `bottom-sheet` |
 | Component family | the `PascalCase` component name | `MainHeader` |
 | Collection bucket | plural `camelCase` noun | `services`, `hooks`, `chatModels` |
-| Business or domain module | singular `camelCase` name | `modelPicker`, `webSearch`, `aiSdk` |
+| Business or domain module | `camelCase` matching the public domain or contract key | `modelPicker`, `webSearch`, `aiSdk` |
 | Namespace or subject | singular lowercase name | `config`, `data`, `runtime` |
 
 Use tool-reserved directory forms unchanged, including Expo Router groups and dynamic segments such

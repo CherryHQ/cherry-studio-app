@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { RadioGroup } from '..';
 import { haptics } from '../../../haptics';
-import { RadioGroup } from '../radio-group';
 import type { RadioGroupProps } from '../radio-group.types';
 
 jest.mock('../../../haptics', () => ({ haptics: { selection: jest.fn() } }));

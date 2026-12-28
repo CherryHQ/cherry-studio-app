@@ -1,7 +1,8 @@
 import { queryOptions, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 
-import type { PaintingGenerationInput, PaintingsModule, ResolvedFile } from '@/shared/contracts';
+import type { ResolvedFile } from '@/shared/contracts/file';
+import type { PaintingGenerationInput, PaintingsModule } from '@/shared/contracts/paintings';
 import type { Painting, PaintingBoard, PaintingBoardSummary } from '@/shared/data/types/painting';
 
 import { useBackendModule } from '../BackendProvider';

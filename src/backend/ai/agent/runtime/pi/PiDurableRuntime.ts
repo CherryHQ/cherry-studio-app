@@ -41,7 +41,11 @@ import {
 
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
-import type { RuntimeInputParent, RuntimeQueueSelection } from '../durableTypes';
+import type {
+  RuntimeInputParent,
+  RuntimePromptSection,
+  RuntimeQueueSelection,
+} from '../durableTypes';
 import { RuntimeOptionsSchema } from '../runtimeSchemas';
 import type { RuntimeOptions } from '../types';
 import { estimatePiContextUsage } from './modelMessages';
@@ -217,7 +221,7 @@ type PiConversationSeed = {
   agent: AgentChange;
   options?: RuntimeOptions;
   configuration?: JsonObject;
-  initialInstructions?: readonly { key: string; text: string }[];
+  initialInstructions?: readonly RuntimePromptSection[];
   resourceFileEntryIds?: readonly string[];
   entries?: readonly EntryDraft[];
 };
@@ -484,7 +488,7 @@ export class PiDurableRuntime {
     options: RuntimeOptions,
     context: Context = BACKGROUND_CONTEXT,
     configuration?: JsonObject,
-    initialInstructions: readonly { key: string; text: string }[] = [],
+    initialInstructions: readonly RuntimePromptSection[] = [],
   ): Promise<void> {
     const conversation = await this.requireSession(sessionId, context);
     await conversation.commit(async (tx) => {

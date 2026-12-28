@@ -4,16 +4,17 @@ import { Stack } from 'expo-router';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
-  withCrossTabStackOptions,
+  useModuleStackOptions,
 } from '@/frontend/appShell/navigationShell';
 
 export default function MiniAppsStackLayout() {
   const appearance = useStackAppearance();
+  const screenOptions = useModuleStackOptions(appearance.form);
   return (
     <NavRouteHeaderScope destination="miniApps">
       <Stack
         screenLayout={ReadingFrame}
-        screenOptions={withCrossTabStackOptions(appearance.form)}
+        screenOptions={screenOptions}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen name="index" options={appearance.moduleStack} />

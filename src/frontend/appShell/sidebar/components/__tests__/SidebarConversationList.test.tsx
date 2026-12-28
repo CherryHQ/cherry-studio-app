@@ -888,11 +888,10 @@ it.each(['applied', 'rejected', 'unselected'] as const)(
       selectedSessionId: outcome === 'unselected' ? undefined : session.ref.sessionId,
     };
     mockChatSource = { ...mockChatSource, source: 'team' };
-    const execute = jest.fn(
-      async (): Promise<OperationOutcome<void>> =>
-        outcome === 'rejected'
-          ? { state: 'rejected', failure: { code: 'target-unavailable', retry: 'read-again' } }
-          : { state: 'applied', value: undefined },
+    const execute = jest.fn(async (): Promise<OperationOutcome<void>> =>
+      outcome === 'rejected'
+        ? { state: 'rejected', failure: { code: 'target-unavailable', retry: 'read-again' } }
+        : { state: 'applied', value: undefined },
     );
     mockPreview.mockImplementation((address) =>
       address.source.kind === 'team'
@@ -1110,12 +1109,10 @@ it.each(['before', 'after'] as const)(
   'keeps a failed child selected when deletion finishes %s its promotion to a root',
   async (timing) => {
     const deletion = Promise.withResolvers<OperationOutcome<void>>();
-    const remove = jest.fn(
-      async (_id: string): Promise<OperationOutcome<void>> => ({
-        state: 'applied',
-        value: undefined,
-      }),
-    );
+    const remove = jest.fn(async (_id: string): Promise<OperationOutcome<void>> => ({
+      state: 'applied',
+      value: undefined,
+    }));
     const root = { ...mockSession, hasChildren: true };
     const child: ConversationSummary = {
       ...mockSession,

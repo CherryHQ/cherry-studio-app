@@ -3,11 +3,11 @@ import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import { EffortPicker } from '..';
 import { haptics } from '../../../haptics';
 import { duration, easing } from '../../../motion';
 import { findPressTarget } from '../../__tests__/_press-target';
 import { EffortBackdrop } from '../effort-backdrop';
-import { EffortPicker } from '../effort-picker';
 import { EffortSliderTrack } from '../effort-slider-track';
 
 type TestProgress = { value: number; get: () => number; set: (value: number) => void };

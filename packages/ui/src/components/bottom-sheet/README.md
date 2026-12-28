@@ -13,8 +13,8 @@ window overlay.
 Dark mode uses an opaque `popover` base with a neutral `secondary` overlay and a fine border to
 separate the sheet from the page. The full-height card container renders this card background across
 every detent, and the header, body, and fixed footer share this fill
-(`@swmansion/react-native-bottom-sheet@0.15.3`'s native `surface` prop is omitted because its iOS
-`BottomSheetSurfaceComponentView` lacks `_props` initialization).
+(`@swmansion/react-native-bottom-sheet`'s native `surface` prop is omitted so the full-height card
+container renders one consistent fill across detents).
 
 The card fills the horizontal safe area up to 720 logical points and remains centered on wider
 windows. Its native host and scrim still span the window; the transparent space beside the card
@@ -47,7 +47,7 @@ fixed height, but do not receive detents, geometry, close reasons, or types from
 library.
 
 For multiple heights (`sizes`), scrollable gesture negotiation is disabled
-(`disableScrollableNegotiation`) so nested lists and fast scrollers scroll freely at every detent,
+(`scrollCoordination="none"`) so nested lists and fast scrollers scroll freely at every detent,
 while dragging the top non-scrollable region resizes or dismisses the sheet. The full-height card
 container renders the card background across the sheet, and the body adopts taller detent heights on
 commit and smaller heights on settlement to avoid per-frame layout passes; when a `footer` is

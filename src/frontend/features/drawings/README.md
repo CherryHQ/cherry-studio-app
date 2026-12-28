@@ -22,7 +22,7 @@ Board summaries come from `GET /painting-boards` (`usePaintingBoards`), and cove
 ## Template Stage
 
 The stage is a transparent modal so it can grow out of the gallery. Its motion contract lives in
-`templates/components/TemplateStage.tsx`: the tapped card scales up from where it sat, pulling the
+[`templates/components/TemplateStage/index.tsx`](./templates/components/TemplateStage/index.tsx): the tapped card scales up from where it sat, pulling the
 card down follows the finger and, past a threshold or with a flick, shrinks it back to that place
 (any other template fades away instead), and "Use template" moves the same card up to make room for
 its fields. With Reduce Motion the stage appears, switches, and closes without travel. There is no

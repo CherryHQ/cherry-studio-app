@@ -19,7 +19,7 @@ import {
   type NavRouteSpec,
   type NavTabId,
   type StaticNavDestinationId,
-} from './navRouteManifest';
+} from './manifest';
 
 export {
   CHAT_ROOT_ROUTE_NAMES,

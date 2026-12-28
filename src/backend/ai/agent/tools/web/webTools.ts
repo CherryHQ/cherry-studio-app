@@ -8,12 +8,9 @@
 
 import * as z from 'zod';
 
+import type { WebSearchService, WebSearchServiceIdentity } from '@/backend/services/webSearch';
 import { boundWebFetchResults } from '@/backend/services/webSearch/postProcessing';
-import type {
-  WebSearchService,
-  WebSearchServiceIdentity,
-} from '@/backend/services/webSearch/WebSearchService';
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/builtInTools/names';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
@@ -53,6 +50,14 @@ function resolveWebToolFailureGroup(identity: WebSearchServiceIdentity | null | 
   );
 }
 
+function supportsTargetPageHttpStatuses(
+  identity: WebSearchServiceIdentity | null | undefined,
+): boolean {
+  if (!identity) return false;
+  if (identity.kind === 'local') return true;
+  return identity.providerId === 'jina' && identity.isOfficialDirect;
+}
+
 export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
   const runSearch = createLookupRunner();
   const runFetch = createLookupRunner();
@@ -66,6 +71,7 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
   const fetchServiceScoped =
     fetchGroup !== WEB_FAILURE_GROUP &&
     (searchIdentity === undefined || !isOverlappingFailureGroup(searchGroup, fetchGroup));
+  const allowTargetPageHttpStatuses = supportsTargetPageHttpStatuses(fetchIdentity);
   const searchOptions = {
     providerId: searchIdentity?.providerId,
     expectedServiceIdentity:
@@ -120,7 +126,7 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
             runFetch(url, () => fetchWeb(deps.webSearch, [url], signal, fetchOptions), signal),
           ),
         );
-        return lookupResults(outputs, 'fetchUrls', fetchServiceScoped);
+        return lookupResults(outputs, 'fetchUrls', fetchServiceScoped, allowTargetPageHttpStatuses);
       },
     },
   ];
@@ -130,6 +136,7 @@ function lookupResults(
   outputs: WebLookupResult[],
   capability: WebSearchCapability,
   serviceScoped: boolean,
+  allowTargetPageHttpStatuses = false,
 ) {
   const failures = outputs.filter(isWebLookupError);
   const items = outputs.flatMap((output) => (isWebLookupError(output) ? output.results : output));
@@ -143,7 +150,7 @@ function lookupResults(
           failures[0].providerId,
         )
       : results,
-    { serviceScoped },
+    { serviceScoped, allowTargetPageHttpStatuses },
   );
 }
 

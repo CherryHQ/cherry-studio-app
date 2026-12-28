@@ -1,11 +1,11 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
-import { uninstallTestHost } from '@/backend/core/application/testHost';
+import { uninstallTestHost } from '@/backend/core/testHost';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import { JOB_ERROR_CODES } from '@/shared/data/api/schemas/jobs';
 
-import { DISPOSE_DRAIN_TIMEOUT_MS } from '../JobRuntime';
+import { DISPOSE_DRAIN_TIMEOUT_MS } from '../runtime';
 import { MAX_CANCEL_REASON_CHARS } from '../types';
 import {
   createTestRuntime,

@@ -2,8 +2,8 @@ import { type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { IndexRail } from '..';
 import { haptics } from '../../../haptics';
-import { IndexRail } from '../index-rail';
 
 type TapHandlers = {
   onBegin?: (event: { y: number }) => void;

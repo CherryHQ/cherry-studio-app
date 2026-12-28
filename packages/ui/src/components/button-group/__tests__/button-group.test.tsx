@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { AccessibilityInfo, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ButtonGroup } from '../button-group';
+import { ButtonGroup } from '..';
 
 const mockTriggerHaptic = jest.fn();
 

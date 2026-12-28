@@ -6,15 +6,32 @@ import {
 } from '@cherrystudio/remote-protocol/failure';
 import * as z from 'zod';
 
+import {
+  diagnosticProviderCode,
+  diagnosticRequestParameter,
+} from '@/shared/utils/providerDiagnostics';
+
 export { AiFailureReasonSchema };
 export type { AiFailureReason, ExecutionFailure };
 
 export const AiRequestStageSchema = z.enum(['submit', 'poll', 'download']);
 
+const ProviderCodeSchema = z.string().refine((value) => diagnosticProviderCode(value) === value);
+
+export const ProviderErrorFactsSchema = z.object({
+  code: ProviderCodeSchema.optional(),
+  type: ProviderCodeSchema.optional(),
+  param: z
+    .string()
+    .refine((value) => diagnosticRequestParameter(value) === value)
+    .optional(),
+});
+
 export const AiFailureSnapshotSchema = aiFailureSnapshotSchema.extend({
   context: aiFailureSnapshotSchema.shape.context
     .unwrap()
     .extend({
+      providerError: ProviderErrorFactsSchema.optional(),
       requestUrl: z.string().max(512).optional(),
       protocol: z.string().max(128).optional(),
       stage: AiRequestStageSchema.optional(),

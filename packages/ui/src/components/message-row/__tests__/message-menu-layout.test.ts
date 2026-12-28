@@ -55,15 +55,15 @@ describe('message menu placement', () => {
     expect(menu.maxHeight).toBeGreaterThanOrEqual(12 + 90 + 3 * 44);
   });
 
-  test('reserves just one row for selecting a streaming answer', () => {
+  test('fits a file-only question with one share action and its timestamp', () => {
     const menu = getMessageMenuLayout({
       ...viewport,
       anchor: press(300),
       rows: 1,
-      fixedHeight: 0,
-      preferredWidth: 144,
+      fixedHeight: 35,
+      preferredWidth: 168,
     });
-    expect(menu.maxHeight).toBe(56);
-    expect(menu.width).toBe(144);
+    expect(menu.maxHeight).toBe(12 + 44 + 35);
+    expect(menu.width).toBe(168);
   });
 });

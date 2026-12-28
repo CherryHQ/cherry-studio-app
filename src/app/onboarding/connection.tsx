@@ -1,12 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import { OnboardingConnectionScreen } from '@/frontend/features/onboarding/provider';
-import { useProviderApiServiceSheetClose } from '@/frontend/features/settings/provider/apiService';
 import {
   ProviderConfiguration,
   useNewProviderConfiguration,
   useSavedProviderConfiguration,
-} from '@/frontend/features/settings/provider/new';
+} from '@/frontend/components/ProviderConfiguration';
+import { useProviderEditGuard } from '@/frontend/components/ProviderConfiguration/editing';
+import { OnboardingConnectionScreen } from '@/frontend/features/onboarding/provider';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 /** Mount the original configuration UI and controllers inside the first-use frame. */
@@ -25,7 +25,7 @@ export default function OnboardingConnectionRoute() {
 function NewConnection() {
   const router = useRouter();
   const configuration = useNewProviderConfiguration();
-  const { allowNavigation, requestClose } = useProviderApiServiceSheetClose({
+  const { allowNavigation, requestClose } = useProviderEditGuard({
     hasUnsavedChanges: configuration.isDirty,
     isSaving: configuration.isCreating,
     onClose: () => router.replace('/onboarding/provider'),

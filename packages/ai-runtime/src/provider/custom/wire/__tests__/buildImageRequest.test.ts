@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { buildImageRequest, buildVendorProviderOptions } from '..';
 import { splitParamValues } from '../../../../utils/imageOptions';
-import { buildImageRequest, buildVendorProviderOptions } from '../buildImageRequest';
 import {
   DEFAULT_DIFFUSION_REGISTRATION,
   DIFFUSION_WIRE_PROFILE,

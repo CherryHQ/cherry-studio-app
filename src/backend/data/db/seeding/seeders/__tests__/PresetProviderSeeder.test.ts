@@ -1,6 +1,6 @@
 import type { DbService } from '@/backend/data/db/DbService';
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
-import { batchUpsertProviders } from '@/backend/data/services/ProviderService';
+import { batchUpsertProviders } from '@/backend/data/services/provider';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 
 import { PresetProviderSeeder } from '../PresetProviderSeeder';
@@ -11,7 +11,7 @@ jest.mock('@/backend/data/services/presetProviders', () => ({
     providerId: provider.id,
   })),
 }));
-jest.mock('@/backend/data/services/ProviderRegistryService', () => ({
+jest.mock('@/backend/data/services/providerRegistry', () => ({
   providerRegistryService: {
     getProvidersVersion: jest.fn(() => 'test-version'),
     loadProviders: jest.fn(() => [
@@ -21,7 +21,7 @@ jest.mock('@/backend/data/services/ProviderRegistryService', () => ({
     ]),
   },
 }));
-jest.mock('@/backend/data/services/ProviderService', () => ({
+jest.mock('@/backend/data/services/provider', () => ({
   batchUpsertProviders: jest.fn(async () => undefined),
 }));
 

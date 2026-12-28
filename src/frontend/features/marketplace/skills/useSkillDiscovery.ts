@@ -12,7 +12,7 @@ import {
   parseCherryinSkillUrl,
 } from '@/shared/utils/cherryinSkills';
 
-import type { MarketplaceEntry } from '../components/MarketplaceRow';
+import type { MarketplaceEntry } from '../renderMarketplaceEntry';
 
 export type SkillDiscoverySource = 'cherryin' | 'skills-sh';
 

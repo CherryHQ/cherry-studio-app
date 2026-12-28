@@ -4,11 +4,12 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
-import { application } from '@/backend/core/application/Application';
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { application } from '@/backend/core/application';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { schema } from '@/backend/data/db/schemas';
+import { installLogWriter, type LogRecord } from '@/shared/core/logger/LoggerService';
 import {
   AiUsageRecordListQuerySchema,
   AiUsageRecordStatsQuerySchema,
@@ -19,8 +20,8 @@ import type {
   AiUsageCaptureContext,
   CommittedAiInvocationUsage,
   RecordAiInvocationInput,
-} from '../AiUsageRecordService';
-import { AiUsageRecordService } from '../AiUsageRecordService';
+} from '../aiUsageRecord';
+import { AiUsageRecordService } from '../aiUsageRecord';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
 
@@ -764,12 +765,31 @@ describe('AI usage analytics', () => {
       }),
     );
     const committed = jest.fn();
+    const logged: LogRecord[] = [];
+    const disposeLog = installLogWriter((record) => {
+      logged.push(record);
+    });
     const subscription = service.onInvocationsCommitted(committed);
     try {
       await service.recordInvocation(invocation('rolled-back', 1000, { inputTokens: 1 }));
       expect(committed).not.toHaveBeenCalled();
       expect(sqlite.prepare('SELECT COUNT(*) AS count FROM ai_usage_record').get()?.count).toBe(0);
+      expect(logged).toEqual([
+        expect.objectContaining({
+          level: 'error',
+          message: 'Failed to record AI usage',
+          data: [
+            expect.objectContaining({
+              operation: 'ai.usage.record',
+              requestId: 'rolled-back',
+              providerId: 'a',
+              modelId: 'model-1',
+            }),
+          ],
+        }),
+      ]);
     } finally {
+      disposeLog();
       subscription.dispose();
       failure.mockRestore();
     }

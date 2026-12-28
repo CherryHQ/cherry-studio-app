@@ -121,19 +121,17 @@ describe('ProviderModelList empty state', () => {
   });
 
   it('persists a purpose-tab drag in the full provider order, keeping other models in place', () => {
-    const [a, image, b] = ['a', 'image', 'b'].map(
-      (name): Model => ({
-        capabilities: [],
-        id: `provider::${name}`,
-        isDeprecated: false,
-        isEnabled: true,
-        isHidden: false,
-        modelId: name,
-        name,
-        providerId: 'provider',
-        supportsStreaming: true,
-      }),
-    );
+    const [a, image, b] = ['a', 'image', 'b'].map((name): Model => ({
+      capabilities: [],
+      id: `provider::${name}`,
+      isDeprecated: false,
+      isEnabled: true,
+      isHidden: false,
+      modelId: name,
+      name,
+      providerId: 'provider',
+      supportsStreaming: true,
+    }));
     const full = [a, image, b];
     act(() => {
       renderer = create(

@@ -2,7 +2,7 @@ import {
   enforceDisallowedChatImageInput,
   mergePresetModel,
   providerRegistryService,
-} from '@/backend/data/services/ProviderRegistryService';
+} from '@/backend/data/services/providerRegistry';
 import { createUniqueModelId, type Model, type UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 

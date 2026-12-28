@@ -5,7 +5,7 @@ import { HttpError } from '@/backend/services/http';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
 
-import { McpOAuthRuntime } from '../McpOAuthRuntime';
+import { McpOAuthRuntime } from '..';
 
 jest.mock('expo-constants', () => ({
   __esModule: true,

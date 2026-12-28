@@ -1,1 +1,0 @@
-export { ShareDestinationScreen } from './ShareDestinationScreen';

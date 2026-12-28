@@ -32,19 +32,38 @@ describe('provider error codes', () => {
     });
   });
 
-  // Synthetic invalid identifiers and numbers.
+  // Synthetic invalid identifiers, network addresses, and overly long numeric IDs.
   test.each([
     '-0',
     '-01',
+    '01',
     '-private',
     '-sk-secret',
     'Bearer secret',
+    '10.12.0.7',
+    'internal.gateway.example',
+    'proxy.internal',
+    'order_123456789012',
+    123456789012,
+    '123456789012',
+    -123456789012,
+    '-123456789012',
     -1.5,
     -9007199254740992,
     '-9007199254740992',
     '9007199254740992',
   ])('rejects invalid provider code %p', (code) => {
     expect(diagnosticProviderCode(code)).toBeUndefined();
+  });
+
+  test.each([
+    [0, '0'],
+    ['0', '0'],
+    [429, '429'],
+    [99991672, '99991672'],
+    ['InvalidParameter.UnsupportedValue', 'InvalidParameter.UnsupportedValue'],
+  ])('preserves bounded provider code %p', (input, expected) => {
+    expect(diagnosticProviderCode(input)).toBe(expected);
   });
 
   test('reports only structured public parameters in a generic parameter error', () => {

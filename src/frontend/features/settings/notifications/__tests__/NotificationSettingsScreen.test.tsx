@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { PreferenceProvider } from '@/frontend/data/PreferenceProvider';
 import type { PreferenceClient, PreferenceKeyType } from '@/shared/data/preference';
 
-import NotificationSettingsScreen from '../NotificationSettingsScreen';
+import { NotificationSettingsScreen } from '..';
 
 const preferenceKey = 'app.ios_continued_processing.enabled';
 const titleKey = 'settings.notifications.continuedProcessing.title';
@@ -27,7 +27,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     useToast: () => ({ toast: { show: mockShowToast } }),
   };
 });
-jest.mock('../../components/SettingsScrollPage', () => ({
+jest.mock('@/frontend/components/SettingsScrollPage', () => ({
   SettingsScrollPage: ({ children }: PropsWithChildren) => children,
 }));
 jest.mock('@/frontend/data', () => ({

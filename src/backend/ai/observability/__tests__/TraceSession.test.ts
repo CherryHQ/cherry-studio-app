@@ -58,7 +58,7 @@ describe('TraceSession', () => {
     const { root, records, advance } = capture();
     const child = root.startSpan('pi.generate_content');
     advance();
-    child?.end('ok', { 'gen_ai.usage.input_tokens': 12 });
+    child?.end('ok', { 'gen_ai.request.estimated_input_tokens': 12 });
     root.end('ok');
 
     expect(records).toHaveLength(4);
@@ -69,7 +69,7 @@ describe('TraceSession', () => {
       durationMs: 25,
       startedAt: 1000,
       endedAt: 500,
-      attributes: { 'gen_ai.usage.input_tokens': 12 },
+      attributes: { 'gen_ai.request.estimated_input_tokens': 12 },
     });
     expect(records.every((record) => record.context.sessionId === root.traceId)).toBe(true);
   });
@@ -94,12 +94,13 @@ describe('TraceSession', () => {
     expect(second.records.slice(2).map((record) => record.status)).toEqual(['ok', 'ok']);
   });
 
-  it('excludes content-bearing attributes and error bodies while retaining bounded diagnostic facts', () => {
+  it('excludes content-bearing and unlisted attributes while retaining bounded diagnostic facts', () => {
     const { root, records } = capture();
     root.end('error', {
       prompt: 'private prompt',
       authorization: 'Bearer secret',
-      'gen_ai.usage.input_tokens': 9,
+      unlisted_fact: 'dropped',
+      'gen_ai.request.estimated_input_tokens': 9,
       'gen_ai.request.model': 'x'.repeat(500),
       ...traceErrorAttributes(
         Object.assign(new Error('private response'), {
@@ -111,12 +112,12 @@ describe('TraceSession', () => {
       ),
     });
     expect(records[1].attributes).toEqual({
-      'gen_ai.usage.input_tokens': 9,
+      'gen_ai.request.estimated_input_tokens': 9,
       'error.type': 'Error',
       'error.code': 'rate_limit',
       'http.status_code': 429,
     });
-    expect(JSON.stringify(records)).not.toMatch(/private|Bearer|stack/);
+    expect(JSON.stringify(records)).not.toMatch(/private|Bearer|stack|unlisted_fact/);
   });
 
   it('bounds per-trace work and reports spans omitted by the limit', () => {
@@ -156,33 +157,116 @@ describe('TraceSession', () => {
     },
   );
 
-  it('counts only retained attributes toward the limit and makes truncation visible', () => {
+  it('counts only retained allowlisted attributes toward the limit and prioritizes failure/correlation facts', () => {
     const omitted = Object.fromEntries(
       Array.from({ length: 32 }, (_, index) => [`prompt${index}`, 'private']),
     );
     expect(sanitizeTraceAttributes({ ...omitted, 'http.status_code': 400 })).toEqual({
       'http.status_code': 400,
     });
-    const attributes = Object.fromEntries(
-      Array.from({ length: 33 }, (_, index) => [`fact${index}`, index]),
-    );
-    const safe = sanitizeTraceAttributes(attributes);
-    expect(safe).toHaveProperty('fact31', 31);
-    expect(safe).not.toHaveProperty('fact32');
+    const fullRequestAndFailure = {
+      'gen_ai.model.context_window': 128000,
+      'gen_ai.model.context_window_source': 'catalog',
+      'gen_ai.model.max_input_tokens': 120000,
+      'gen_ai.model.max_output_tokens': 8192,
+      'gen_ai.model.max_output_tokens_source': 'catalog',
+      'gen_ai.request.include': 'reasoning.encrypted_content',
+      'gen_ai.request.reasoning.effort': 'high',
+      'gen_ai.request.reasoning.summary': 'concise',
+      'gen_ai.request.text.verbosity': 'low',
+      'gen_ai.request.text.format.type': 'json_schema',
+      'gen_ai.request.truncation': 'auto',
+      'gen_ai.request.service_tier': 'auto',
+      'gen_ai.request.max_tokens': 4096,
+      'gen_ai.request.max_tokens_field': 'max_output_tokens',
+      'gen_ai.request.output_budget_tokens': 4096,
+      'gen_ai.request.output_budget_source': 'catalog',
+      'gen_ai.request.output_context_clamped': false,
+      'gen_ai.request.estimated_input_tokens': 500,
+      'gen_ai.request.estimate_source': 'pi_estimate',
+      'gen_ai.request.message_count': 4,
+      'gen_ai.request.tool_count': 3,
+      'gen_ai.request.message_roles': 'system|user|assistant|user',
+      'runtime.name': 'pi-durable',
+      'gen_ai.provider.id': 'cherryai',
+      'gen_ai.provider.api': 'openai-responses',
+      'gen_ai.request.model': 'claude-haiku-4-5@20251001',
+      'gen_ai.response.finish_reason': 'error',
+      'gen_ai.response.raw_finish_reason': 'failed',
+      'gen_ai.request.payload_bytes': 8192,
+      'error.type': 'CloudGatewayRequestError',
+      'error.code': 'RATE_LIMIT',
+      'error.origin': 'provider',
+      'error.category': 'quota',
+      'error.stage': 'stream',
+      'error.retryable': false,
+      'http.status_code': 429,
+      'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+      'cherry.usage.request_id': '12345678-1234-4abc-8def-123456789012',
+    };
+    const safe = sanitizeTraceAttributes(fullRequestAndFailure);
     expect(safe['trace.attributes_truncated']).toBe(true);
+    expect(safe).toMatchObject({
+      'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+      'cherry.usage.request_id': '12345678-1234-4abc-8def-123456789012',
+      'gen_ai.request.payload_bytes': 8192,
+      'gen_ai.request.model': 'claude-haiku-4-5@20251001',
+      'error.code': 'RATE_LIMIT',
+      'http.status_code': 429,
+    });
+    expect(Object.keys(safe).filter((key) => key !== 'trace.attributes_truncated')).toHaveLength(
+      32,
+    );
     expect(sanitizeTraceAttributes(safe)).toEqual(safe);
   });
 
   it('keeps terminal facts when request facts already fill the attribute limit', () => {
     const { root, records } = capture();
-    root.setAttributes(
-      Object.fromEntries(Array.from({ length: 35 }, (_, index) => [`fact${index}`, index])),
-    );
-    root.end('error', { 'error.category': 'network', 'error.retry_scope': 'automatic' });
+    root.setAttributes({
+      'gen_ai.model.context_window': 128000,
+      'gen_ai.model.context_window_source': 'catalog',
+      'gen_ai.model.max_input_tokens': 120000,
+      'gen_ai.model.max_output_tokens': 8192,
+      'gen_ai.model.max_output_tokens_source': 'catalog',
+      'gen_ai.request.include': 'reasoning.encrypted_content',
+      'gen_ai.request.reasoning.effort': 'high',
+      'gen_ai.request.reasoning.summary': 'concise',
+      'gen_ai.request.text.verbosity': 'low',
+      'gen_ai.request.text.format.type': 'json_schema',
+      'gen_ai.request.truncation': 'auto',
+      'gen_ai.request.service_tier': 'auto',
+      'gen_ai.request.max_tokens': 4096,
+      'gen_ai.request.max_tokens_field': 'max_output_tokens',
+      'gen_ai.request.output_budget_tokens': 4096,
+      'gen_ai.request.output_budget_source': 'catalog',
+      'gen_ai.request.output_context_clamped': false,
+      'gen_ai.request.estimated_input_tokens': 500,
+      'gen_ai.request.estimate_source': 'pi_estimate',
+      'gen_ai.request.message_count': 4,
+      'gen_ai.request.tool_count': 3,
+      'gen_ai.request.message_roles': 'user',
+      'runtime.name': 'pi-durable',
+      'gen_ai.provider.id': 'cherryai',
+      'gen_ai.provider.api': 'openai-responses',
+      'gen_ai.request.model': 'gpt-5',
+      'gen_ai.request.payload_bytes': 4096,
+      'agent.recovery.session_count': 1,
+      'agent.recovery.unfinished_count': 1,
+      'agent.recovery.task_count': 1,
+      'agent.recovery.blocked_task_count': 0,
+      'agent.recovery.sleeping_task_count': 0,
+      'agent.recovery.queued_input_count': 0,
+    });
+    root.end('error', {
+      'error.category': 'network',
+      'error.retry_scope': 'automatic',
+      'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    });
     const attributes = records.at(-1)?.attributes;
     expect(attributes).toMatchObject({
       'error.category': 'network',
       'error.retry_scope': 'automatic',
+      'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
       'trace.attributes_truncated': true,
     });
   });

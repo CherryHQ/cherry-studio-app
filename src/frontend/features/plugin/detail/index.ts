@@ -1,1 +1,0 @@
-export { PluginDetailScreen } from './PluginDetailScreen';

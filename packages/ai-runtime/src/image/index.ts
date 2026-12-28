@@ -10,10 +10,7 @@ export {
   isImageTransportDescriptorSupported,
   resolveImageTransport,
 } from '../provider/custom/imageTransportRegistry';
-export {
-  buildImageRequest,
-  buildVendorProviderOptions,
-} from '../provider/custom/wire/buildImageRequest';
+export { buildImageRequest, buildVendorProviderOptions } from '../provider/custom/wire';
 export {
   DEFAULT_DIFFUSION_REGISTRATION,
   WIRE_REGISTRY,

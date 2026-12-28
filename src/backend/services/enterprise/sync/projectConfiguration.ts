@@ -18,7 +18,7 @@ import {
   type InsertUserProviderRow,
 } from '@/backend/data/db/schemas';
 import type { InsertAgentGlobalSkillRow } from '@/backend/data/db/schemas/agentGlobalSkill';
-import { inferCustomModelReasoning } from '@/backend/data/services/ProviderRegistryService';
+import { inferCustomModelReasoning } from '@/backend/data/services/providerRegistry';
 import { insertManyWithOrderKey } from '@/backend/data/services/utils/orderKey';
 import {
   hasProjectionChanges,

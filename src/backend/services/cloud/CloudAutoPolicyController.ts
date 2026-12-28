@@ -266,6 +266,7 @@ export class CloudAutoPolicyController {
         logger.warn(
           'Could not clear persisted Auto model choices after withdrawal',
           error as Error,
+          { operation: 'cloud.auto_policy.clear_stickiness' },
         );
       }
       signal.throwIfAborted();
@@ -339,6 +340,10 @@ export class CloudAutoPolicyController {
       if (isHttpError(error) && cloudSessionIssue(error.status, error.code)) {
         throw error;
       }
+      logger.warn('Auto model policy refresh failed', error as Error, {
+        operation: 'cloud.auto_policy',
+        phase: 'signed',
+      });
       return undefined;
     }
   }
@@ -381,6 +386,10 @@ export class CloudAutoPolicyController {
         this.recordRetryAfter(seq, error.retryAfter ?? null);
         return undefined;
       }
+      logger.warn('Auto model policy refresh failed', error as Error, {
+        operation: 'cloud.auto_policy',
+        phase: 'guest',
+      });
       return undefined;
     }
   }

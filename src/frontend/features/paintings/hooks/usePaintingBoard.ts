@@ -8,7 +8,7 @@ import {
   usePaintingJobs,
 } from '@/frontend/data/paintings/usePaintingJobs';
 import { resolvedPaintingFilesQueryOptions } from '@/frontend/data/paintings/usePaintings';
-import type { ResolvedPaintingFiles } from '@/shared/contracts';
+import type { ResolvedPaintingFiles } from '@/shared/contracts/paintings';
 import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
 import type { Painting, PaintingBoard } from '@/shared/data/types/painting';
 

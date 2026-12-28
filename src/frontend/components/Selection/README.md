@@ -39,6 +39,6 @@ selection controls and the list clearance they need.
 
 ## Organization
 
-- `SelectionProvider.tsx` owns shared state and the feature-source registry.
-- `SelectionControls.tsx` composes provider state with the toolbar and delete confirmation.
+- [`SelectionProvider/index.tsx`](./SelectionProvider/index.tsx) owns shared state and the feature-source registry.
+- [`SelectionControls/index.tsx`](./SelectionControls/index.tsx) composes provider state with the toolbar and delete confirmation.
 - `SelectionToolbar/` and `hooks/` remain private implementation paths behind `index.ts`.

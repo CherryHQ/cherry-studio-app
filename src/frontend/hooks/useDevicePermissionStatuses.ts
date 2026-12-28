@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
-import type { DevicePermissionScope, PermissionStatuses } from '@/shared/contracts';
+import type { DevicePermissionScope, PermissionStatuses } from '@/shared/contracts/permissions';
 
 /**
  * Current OS permission state for the given scopes.

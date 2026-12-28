@@ -7,7 +7,7 @@ import type {
   Model,
 } from '@earendil-works/pi-ai';
 
-import { normalizeAiError } from '@/backend/ai/normalizeAiError';
+import { normalizeAiErrorSource, readAiErrorMetadata } from '@/backend/utils/normalizeAiError';
 
 import { emptyAssistantMessage, errorRecord, providerErrorEvent } from './piStreamEvents';
 
@@ -70,26 +70,15 @@ function protectedError(
       ...failure,
       statusCode: failure.context?.statusCode,
       body: failure.context?.responseBody,
+      isUpstreamRateLimit: errorRecord(error)?.isUpstreamRateLimit === true,
     },
     aborted,
+    readAiErrorMetadata(error, secrets),
   );
 }
 
 function normalizeProtectedError(error: unknown, secrets: readonly string[]) {
-  if (typeof error === 'string') return normalizeAiError(redactResponsesFileEcho(error), secrets);
-  const record = errorRecord(error);
-  if (!record) return normalizeAiError(error, secrets);
-  const { name, message, responseBody } = record;
-  return normalizeAiError(
-    {
-      ...record,
-      name,
-      message: typeof message === 'string' ? redactResponsesFileEcho(message) : message,
-      responseBody:
-        typeof responseBody === 'string' ? redactResponsesFileEcho(responseBody) : responseBody,
-    },
-    secrets,
-  );
+  return normalizeAiErrorSource(error, secrets, undefined, redactResponsesFileEcho);
 }
 
 function protectedMessage(message: AssistantMessage, secrets: readonly string[]): AssistantMessage {

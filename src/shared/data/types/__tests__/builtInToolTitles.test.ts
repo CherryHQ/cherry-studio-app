@@ -1,5 +1,5 @@
-import { BUILT_IN_TOOL_CAPABILITY_IDS } from '../builtInTool';
-import { getBuiltInToolTitleKey } from '../builtInToolTitles';
+import { BUILT_IN_TOOL_CAPABILITY_IDS } from '../../builtInTools/catalog';
+import { getBuiltInToolTitleKey } from '../../builtInTools/titles';
 
 describe('built-in tool titles', () => {
   test('names every catalog capability', () => {

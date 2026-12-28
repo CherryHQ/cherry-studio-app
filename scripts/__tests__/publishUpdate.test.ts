@@ -118,7 +118,7 @@ test.each([
 
     expect(worker.plugins).toEqual(local.plugins);
     expect(local.plugins).toContainEqual([
-      './scripts/withAppUpdates.js',
+      './plugins/withAppUpdates',
       { apkUpdatesEnabled: name === 'apk', domesticStoresEnabled: name === 'domestic-stores' },
     ]);
   } finally {

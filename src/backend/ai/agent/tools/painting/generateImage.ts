@@ -11,12 +11,12 @@ import type { CanonicalParamKey, ParamValues } from '@cherrystudio/provider-regi
 import { ZodError } from 'zod';
 
 import type { AiService, AiUsageAttribution } from '@/backend/ai/AiService';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
-import type { ModelService } from '@/backend/data/services/ModelService';
-import type { CreateInternalEntryInput } from '@/backend/services/file/fileStorage';
+import type { PreferenceService } from '@/backend/data/preference';
+import type { ModelService } from '@/backend/data/services/model';
+import type { CreateInternalEntryInput } from '@/backend/services/file/storage';
 import { isAbortError } from '@/backend/services/webSearch/utils/errors';
-import type { ResolvedFile } from '@/shared/contracts';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
+import type { ResolvedFile } from '@/shared/contracts/file';
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import {

@@ -18,15 +18,18 @@ jest.mock('../RecoveryScreen', () => {
       title,
       description,
       secondaryAction,
+      diagnosticsAction,
     }: {
       title: string;
       description: string;
       secondaryAction?: { label: string; onPress: () => void };
+      diagnosticsAction?: { actionLabel: string };
     }) => (
       <>
         <MockText>{`title:${title}`}</MockText>
         <MockText>{`description:${description}`}</MockText>
         {secondaryAction && <MockText>{`secondary:${secondaryAction.label}`}</MockText>}
+        {diagnosticsAction && <MockText>{`diagnostics:${diagnosticsAction.actionLabel}`}</MockText>}
       </>
     ),
   };
@@ -104,5 +107,23 @@ describe('StartupFailureScreen copy prioritization', () => {
       'description:Something stopped the app from starting. Try again. If this keeps happening, close Cherry Studio completely and reopen it.',
     ]);
     await act(async () => genericRenderer?.unmount());
+  });
+
+  test('exposes fallback diagnostic log upload action when onReportDiagnostics is provided', async () => {
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(
+        <StartupFailureScreen
+          error={new Error('boot failure')}
+          onReportDiagnostics={jest.fn(async () => ({
+            status: 'uploaded' as const,
+            reportId: 'rep-1',
+          }))}
+          onRetry={jest.fn()}
+        />,
+      );
+    });
+    expect(renderedTexts(renderer!)).toContain('diagnostics:Upload diagnostic logs');
+    await act(async () => renderer?.unmount());
   });
 });

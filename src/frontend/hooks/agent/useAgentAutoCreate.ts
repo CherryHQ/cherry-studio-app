@@ -17,8 +17,9 @@ import {
 } from '@/shared/data/types/agent';
 import { isCreateAgentAvatarLiteral } from '@/shared/data/types/agentAvatar';
 import type { McpServer } from '@/shared/data/types/mcpServer';
-import type { UniqueModelId } from '@/shared/data/types/model';
+import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { SkillListItem } from '@/shared/data/types/skill';
+import { isAgentModelCompatible } from '@/shared/utils/modelPurpose';
 
 import { useAgentMutations } from './useAgents';
 import { useAgentToolBindingMutations } from './useAgentToolBindings';
@@ -27,7 +28,7 @@ const logger = loggerService.withContext('useAgentAutoCreate');
 const DEFAULT_CELEBRATION_HOLD_MS = 3500;
 
 export type AgentCreateDraft = {
-  avatar: string;
+  avatar: string | null;
   avatarUri: string | null;
   name: string;
   purpose: string;
@@ -57,15 +58,16 @@ export type AgentAutoCreateProgressView = {
 export type CreatedAgentSummary = {
   id: string;
   name: string;
-  avatar: string;
+  avatar: string | null;
   avatarUri: string | null;
   description: string;
   instructionsState: 'generated' | 'filled' | 'empty';
   model: UniqueModelId | null;
   mode: AgentMode;
   toolApprovalMode: AgentToolApprovalMode;
-  mcpServerNames: string[];
-  skillNames: string[];
+  /** null indicates a failed write. Empty arrays mean no bindings were selected. */
+  mcpServerNames: string[] | null;
+  skillNames: string[] | null;
   usedFallback: boolean;
 };
 
@@ -120,9 +122,7 @@ function derivePhase(
   hasAvailableSkills: boolean,
 ): AgentAutoCreatePhase {
   if (!progress.promptDone) return 'instructions';
-  if (!progress.tools.done) return 'tools';
-  if (hasAvailableSkills && !progress.skills.done) return 'skills';
-  return 'saving';
+  return progress.tools.done && hasAvailableSkills ? 'skills' : 'tools';
 }
 
 /**
@@ -152,33 +152,38 @@ export function useAgentAutoCreate({
     ...createInitialProgress(false),
     phase: 'idle',
   }));
-  const abortRef = useRef<AbortController | null>(null);
+  const activeRun = useRef<{ controller: AbortController; saving: boolean } | null>(null);
 
   useEffect(() => {
     return () => {
-      abortRef.current?.abort();
-      abortRef.current = null;
+      activeRun.current?.controller.abort();
+      activeRun.current = null;
     };
   }, []);
 
   const cancel = useCallback(() => {
-    const controller = abortRef.current;
-    abortRef.current = null;
-    controller?.abort();
+    const run = activeRun.current;
+    // Only generation is abortable. Once the create request starts it may already have written.
+    if (!run || run.saving) return false;
+    activeRun.current = null;
+    run.controller.abort();
     setProgress((current) => ({ ...current, phase: 'idle' }));
+    return true;
   }, []);
 
   const start = useCallback(
-    async (draft: AgentCreateDraft): Promise<AgentAutoCreateResult> => {
+    async (
+      draft: Omit<AgentCreateDraft, 'model'> & { model: Model | null },
+    ): Promise<AgentAutoCreateResult> => {
       const trimmedName = draft.name.trim();
       const trimmedPurpose = draft.purpose.trim();
       if (!trimmedName) {
         return { status: 'save-failed' };
       }
 
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
+      if (activeRun.current) return { status: 'cancelled' };
+      const run = { controller: new AbortController(), saving: false };
+      activeRun.current = run;
 
       setProgress(createInitialProgress(hasAvailableSkills));
 
@@ -187,13 +192,14 @@ export function useAgentAutoCreate({
         skills: bindableSkills.map(({ id, name, description }) => ({ id, name, description })),
       };
 
+      // The user chose the model. An automatically suggested mode must work with it.
+      const compatibleMode = (mode: AgentMode) =>
+        draft.model && !isAgentModelCompatible(mode, draft.model) ? DEFAULT_AGENT_MODE : mode;
       const applyStreamProgress = (streamProgress: AgentAutoConfigureProgress) => {
-        if (controller.signal.aborted || abortRef.current !== controller) return;
+        if (activeRun.current !== run || run.saving) return;
         const toolNames = resolveNames(catalogs.mcpServers, streamProgress.tools.mcpServerIds);
-        const modeLabel =
-          streamProgress.tools.mode && formatModeLabel
-            ? formatModeLabel(streamProgress.tools.mode)
-            : streamProgress.tools.mode;
+        const mode = streamProgress.tools.mode && compatibleMode(streamProgress.tools.mode);
+        const modeLabel = mode && formatModeLabel ? formatModeLabel(mode) : mode;
         const approvalLabel =
           streamProgress.tools.toolApprovalMode && formatApprovalLabel
             ? formatApprovalLabel(streamProgress.tools.toolApprovalMode)
@@ -228,25 +234,17 @@ export function useAgentAutoCreate({
             catalogs,
           },
           {
-            signal: controller.signal,
+            signal: run.controller.signal,
             onProgress: applyStreamProgress,
           },
         );
       } catch (error) {
-        if (controller.signal.aborted) {
-          if (abortRef.current === controller) {
-            abortRef.current = null;
-            setProgress((current) => ({ ...current, phase: 'idle' }));
-          }
-          return { status: 'cancelled' };
-        }
+        if (activeRun.current !== run) return { status: 'cancelled' };
         logger.warn('Auto-configure module threw unexpectedly, using fallback defaults', { error });
         generatedResult = { status: 'fallback', reason: 'failed' };
       }
 
-      if (controller.signal.aborted || abortRef.current !== controller) {
-        return { status: 'cancelled' };
-      }
+      if (activeRun.current !== run) return { status: 'cancelled' };
 
       const resolved: AgentAutoConfigureDraft =
         generatedResult.status === 'generated'
@@ -261,13 +259,13 @@ export function useAgentAutoCreate({
             };
       const usedFallback = generatedResult.status !== 'generated';
 
-      const mcpServerNames = resolveNames(catalogs.mcpServers, resolved.mcpServerIds);
-      const skillNames = resolveNames(catalogs.skills, resolved.skillIds);
-      const modeLabel = formatModeLabel ? formatModeLabel(resolved.mode) : resolved.mode;
+      const mode = compatibleMode(resolved.mode);
+      const modeLabel = formatModeLabel ? formatModeLabel(mode) : mode;
       const approvalLabel = formatApprovalLabel
         ? formatApprovalLabel(resolved.toolApprovalMode)
         : resolved.toolApprovalMode;
 
+      run.saving = true;
       setProgress((current) => ({
         ...current,
         phase: 'saving',
@@ -275,12 +273,12 @@ export function useAgentAutoCreate({
         promptDone: true,
         toolsDone: true,
         toolPicks: [
-          ...mcpServerNames,
+          ...resolveNames(catalogs.mcpServers, resolved.mcpServerIds),
           ...(modeLabel ? [modeLabel] : []),
           ...(approvalLabel ? [approvalLabel] : []),
         ],
         skillsDone: true,
-        skillPicks: skillNames,
+        skillPicks: resolveNames(catalogs.skills, resolved.skillIds),
         savingDone: false,
       }));
 
@@ -291,35 +289,35 @@ export function useAgentAutoCreate({
             ? { avatar: draft.avatar }
             : {}),
           instructions: resolved.instructions,
-          mode: resolved.mode,
-          ...(draft.model ? { model: draft.model } : {}),
+          mode,
+          ...(draft.model ? { model: draft.model.id } : {}),
           name: trimmedName,
           toolApprovalMode: resolved.toolApprovalMode,
         });
       } catch (error) {
         logger.error('Failed to persist auto-created agent', error as Error);
-        if (abortRef.current === controller) {
-          abortRef.current = null;
-          setProgress((current) => ({ ...current, phase: 'idle' }));
-        }
+        if (activeRun.current !== run) return { status: 'cancelled' };
+        activeRun.current = null;
+        setProgress((current) => ({ ...current, phase: 'idle' }));
         return { status: 'save-failed' };
       }
 
       if (draft.avatarUri) {
         try {
-          await setAgentAvatar(created.id, draft.avatarUri);
+          created = await setAgentAvatar(created.id, draft.avatarUri);
         } catch (error) {
           logger.warn('Failed to upload avatar for auto-created agent', {
             agentId: created.id,
             error,
           });
-          onAvatarSaveFailed?.();
+          if (activeRun.current === run) onAvatarSaveFailed?.();
         }
       }
 
+      let mcpServerNames: string[] | null = [];
       if (resolved.mcpServerIds.length > 0) {
         try {
-          await replaceAgentToolBindings(
+          const { items } = await replaceAgentToolBindings(
             created.id,
             resolved.mcpServerIds.map((serverId) => ({
               approval: 'ask',
@@ -328,7 +326,12 @@ export function useAgentAutoCreate({
               source: 'mcp',
             })),
           );
+          mcpServerNames = resolveNames(
+            catalogs.mcpServers,
+            items.filter((item) => item.enabled).map((item) => item.serverId),
+          );
         } catch (error) {
+          mcpServerNames = null;
           logger.warn('Failed to bind MCP servers for auto-created agent', {
             agentId: created.id,
             error,
@@ -336,16 +339,22 @@ export function useAgentAutoCreate({
         }
       }
 
+      let skillNames: string[] | null = [];
       if (resolved.skillIds.length > 0) {
         try {
-          await replaceAgentSkills(
+          const { items } = await replaceAgentSkills(
             created.id,
             resolved.skillIds.map((skillId) => ({
               isEnabled: true,
               skillId,
             })),
           );
+          skillNames = resolveNames(
+            catalogs.skills,
+            items.filter((item) => item.isEnabled).map((item) => item.skillId),
+          );
         } catch (error) {
+          skillNames = null;
           logger.warn('Failed to bind skills for auto-created agent', {
             agentId: created.id,
             error,
@@ -353,9 +362,8 @@ export function useAgentAutoCreate({
         }
       }
 
-      if (abortRef.current === controller) {
-        abortRef.current = null;
-      }
+      if (activeRun.current !== run) return { status: 'cancelled' };
+      activeRun.current = null;
 
       haptics.success();
       setProgress((current) => ({
@@ -371,13 +379,13 @@ export function useAgentAutoCreate({
         summary: {
           id: created.id,
           name: created.name,
-          avatar: created.avatar ?? draft.avatar,
-          avatarUri: created.avatarUri ?? draft.avatarUri,
+          avatar: created.avatar,
+          avatarUri: created.avatarUri,
           description: resolved.description,
           instructionsState,
-          model: created.model ?? draft.model,
-          mode: resolved.mode,
-          toolApprovalMode: resolved.toolApprovalMode,
+          model: created.model,
+          mode: created.mode,
+          toolApprovalMode: created.toolApprovalMode,
           mcpServerNames,
           skillNames,
           usedFallback,

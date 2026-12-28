@@ -171,6 +171,14 @@ describe('buildAgentDto', () => {
     });
   });
 
+  it('keeps a draft emoji through manual creation until a photo supersedes it', () => {
+    const form = createAgentFormState(undefined, undefined, { avatar: '👩🏽‍💻', name: 'Developer' });
+    expect(buildAgentDto(form)).toMatchObject({ ok: true, value: { avatar: '👩🏽‍💻' } });
+    const result = buildAgentDto({ ...form, avatarUri: 'file:///photo.png' });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value).not.toHaveProperty('avatar');
+  });
+
   it('includes a selected Cherry IP preset in the create DTO and excludes managed file refs', () => {
     const withPreset = buildAgentDto({
       ...baseForm,

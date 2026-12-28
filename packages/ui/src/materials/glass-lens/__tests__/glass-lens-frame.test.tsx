@@ -1,8 +1,8 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-const { GlassLensFrame } = jest.requireActual<
-  typeof import('../glass-lens-frame/glass-lens-frame')
->('../glass-lens-frame/glass-lens-frame.tsx');
+const { GlassLensFrame } = jest.requireActual<typeof import('../glass-lens-frame')>(
+  '../glass-lens-frame/glass-lens-frame.tsx',
+);
 
 describe('GlassLensFrame non-native fallback', () => {
   let renderer: ReactTestRenderer | undefined;

@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { AccessibilityInfo, AppState, Modal, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { VoiceVisualizer } from '..';
 import { haptics } from '../../../haptics';
-import { VoiceVisualizer } from '../voice-visualizer';
 import type { VoiceVisualRendererProps } from '../voice-visualizer.types';
 
 jest.mock('expo-linear-gradient', () => ({

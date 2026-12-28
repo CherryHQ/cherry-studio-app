@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as z from 'zod';
 
 import type { ImageGenerationSubmitInput } from '../../imageGenerationModel';
-import { createModelscopeTransport } from '../../modelscope/modelscopeTransport';
+import { createModelscopeTransport } from '../../modelscope/transport';
 import { captureImageRequest } from './captureRequest';
 
 /**

@@ -7,23 +7,25 @@ import {
   CLOUD_PROVIDER_ID,
   cloudModelUnavailable,
   isCloudModelListed,
-  type CloudModelUse,
 } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
-
-import type { ModelTypeFilter } from '../utils/modelTypeFilter';
+import {
+  cloudUseForModel,
+  MODEL_SELECTIONS,
+  type ModelSelectionPurpose,
+} from '@/shared/utils/modelPurpose';
 
 type Target = {
   enabled: boolean;
-  modelType: ModelTypeFilter;
-  cloudUse: CloudModelUse;
+  purpose: ModelSelectionPurpose;
   providerId?: string;
   id?: UniqueModelId;
 };
 
 // Single selection and browse use the same eligibility rules but keep their own query shapes.
-export function useModelAvailability({ enabled, modelType, providerId, cloudUse, id }: Target) {
+export function useModelAvailability({ enabled, purpose, providerId, id }: Target) {
+  const { modelType } = MODEL_SELECTIONS[purpose];
   const target = id && parseUniqueModelId(id);
   const includeCloud =
     enabled &&
@@ -49,20 +51,25 @@ export function useModelAvailability({ enabled, modelType, providerId, cloudUse,
     providers: enabledProviders,
     providersQuery,
     refetch: refetchProviders,
-  } = useProviders({ enabled: true }, { enabled });
+  } = useProviders(purpose === 'connectionTest' && providerId ? {} : { enabled: true }, {
+    enabled,
+  });
   const error = modelsQuery.error ?? providersQuery.error;
-  const providers = useMemo(
-    () =>
-      providerId
-        ? enabledProviders.filter((provider) => provider.id === providerId)
-        : enabledProviders,
-    [enabledProviders, providerId],
-  );
+  const providers = useMemo(() => {
+    if (!providerId && purpose !== 'naming') return enabledProviders;
+    return enabledProviders.filter(
+      (provider) =>
+        (!providerId || provider.id === providerId) &&
+        (purpose !== 'naming' || !provider.authMethods?.includes('external-cli')),
+    );
+  }, [enabledProviders, providerId, purpose]);
 
   const cloudEnabled =
     includeCloud && providers.some((provider) => provider.id === CLOUD_PROVIDER_ID);
   const reason =
-    cloudEnabled && target ? cloudModelUnavailable(cloud, target.modelId, cloudUse) : undefined;
+    cloudEnabled && target
+      ? cloudModelUnavailable(cloud, target.modelId, cloudUseForModel(purpose, target.modelId))
+      : undefined;
   const projected = models.some((model) =>
     id ? model.id === id : model.providerId === CLOUD_PROVIDER_ID,
   );
@@ -78,8 +85,9 @@ export function useModelAvailability({ enabled, modelType, providerId, cloudUse,
       (!projected &&
         (target
           ? !reason
-          : isCloudModelListed(cloud, CLOUD_AUTO_MODEL_ID) ||
-            cloud.models.some((model) => isCloudModelListed(cloud, model.id)))));
+          : isCloudModelListed(cloud, CLOUD_AUTO_MODEL_ID, [
+              cloudUseForModel(purpose, CLOUD_AUTO_MODEL_ID),
+            ]) || cloud.models.some((model) => isCloudModelListed(cloud, model.id)))));
   const hasLoadedCatalog =
     enabled &&
     !error &&
@@ -94,9 +102,9 @@ export function useModelAvailability({ enabled, modelType, providerId, cloudUse,
     return models.filter(
       (model) =>
         model.providerId !== CLOUD_PROVIDER_ID ||
-        !cloudModelUnavailable(cloud, model.modelId, cloudUse),
+        !cloudModelUnavailable(cloud, model.modelId, cloudUseForModel(purpose, model.modelId)),
     );
-  }, [cloud, cloudEnabled, cloudUse, projected, models, id, reason]);
+  }, [cloud, cloudEnabled, purpose, projected, models, id, reason]);
 
   return {
     cloud,

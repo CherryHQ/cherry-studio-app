@@ -1,7 +1,7 @@
 import {
   isBuiltInToolTitleName,
   type BuiltInToolTitleName,
-} from '@/shared/data/types/builtInToolTitles';
+} from '@/shared/data/builtInTools/titles';
 
 export type BuiltInToolIconName =
   | 'calendar'
@@ -41,6 +41,7 @@ export const builtInToolIconNames = {
   create_workspace_folder: 'fileEdit',
   library_search_files: 'fileText',
   library_read_file: 'fileText',
+  library_authorize_file: 'fileText',
   library_list_folders: 'fileText',
   library_create_folder: 'fileEdit',
   library_move_item: 'fileEdit',
@@ -88,10 +89,26 @@ export const builtInToolIconNames = {
   edit_file: 'fileEdit',
   read_file: 'fileText',
   search_file_content: 'fileText',
+  scan_text: 'fileText',
+  read_archive: 'fileText',
+  extract_archive: 'fileText',
+  query_data: 'fileText',
+  diff_files: 'fileText',
+  compare_documents: 'fileText',
+  compare_workbooks: 'fileText',
+  file_history: 'fileText',
+  restore_version: 'fileText',
+  process_pdf: 'fileText',
+  read_pdf_page: 'fileText',
+  process_image: 'fileText',
+  process_media: 'fileText',
   write_file: 'fileText',
   mini_app_pack: 'code',
   mini_app_read: 'fileText',
   transcribe_audio: 'fileText',
+  browser_open: 'web',
+  browser_use: 'web',
+  browser_capture: 'web',
   download_file: 'fileText',
   generate_image: 'image',
   web_search: 'web',
@@ -116,6 +133,7 @@ export type BuiltInToolRendererKind =
   | 'writeFile';
 
 export type BuiltInToolPlacementRule =
+  | 'invisible'
   | 'process'
   | 'body'
   | 'bodyOnOutput'
@@ -144,6 +162,9 @@ const BUILT_IN_TOOL_SPECIAL_PRESENTATIONS: Partial<
   run_js: { renderer: 'runJs' },
   codemode: { renderer: 'runJs' },
   run_office_script: { renderer: 'runJs' },
+  browser_open: { placement: 'invisible' },
+  browser_use: { placement: 'invisible' },
+  browser_capture: { placement: 'invisible' },
   ssh_execute: { renderer: 'sshExecute' },
   generate_image: { renderer: 'generateImage', placement: 'bodyWhileGenerating' },
   ask_user_question: { renderer: 'userQuestion', placement: 'body' },

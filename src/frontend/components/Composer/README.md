@@ -139,17 +139,17 @@ walk to verify it.
 
 ## Organization
 
-- `components/ComposerSurface.tsx`: the root and the send protocol.
-- `components/ComposerField.tsx`, `components/ComposerAttachments.tsx`,
-  `components/ComposerModelPill.tsx`: the parts.
-- `components/ComposerMenu.tsx`: the anchored ＋ menu used by painting.
+- [`components/ComposerSurface/index.tsx`](./components/ComposerSurface/index.tsx) owns the send protocol.
+- [`components/ComposerField/index.tsx`](./components/ComposerField/index.tsx), [`components/ComposerAttachments/index.tsx`](./components/ComposerAttachments/index.tsx),
+  [`components/ComposerModelPill/index.tsx`](./components/ComposerModelPill/index.tsx) render the input, attachments and model selection.
+- [`components/ComposerMenu/index.tsx`](./components/ComposerMenu/index.tsx) opens the anchored ＋ menu used by painting.
   `hooks/useComposerMediaActions.ts` shares camera and photo-library handoffs with the chat tools
   sheet, retaining permission and input-replacement behavior through `expo-image-picker`. Files use the caller's destination when supplied and
   otherwise use the shared file-upload picker through the Composer adapter.
-- `components/ComposerAttachmentStrip.tsx`: internal to `ComposerAttachments`;
-  shows import progress, then delegates ready files to `FileEntryPreview`.
-- `components/ComposerSessionProvider.tsx` and
-  `hooks/useManagedComposerAttachments.ts`: own one composer session and import
+- [`components/ComposerAttachmentStrip/index.tsx`](./components/ComposerAttachmentStrip/index.tsx) shows import progress inside `ComposerAttachments`
+  and delegates ready files to `FileEntryPreview`.
+- [`components/ComposerSessionProvider/index.tsx`](./components/ComposerSessionProvider/index.tsx) and
+  `hooks/useManagedComposerAttachments.ts` own one composer session and import
   transient picker results into My Files before exposing their references to
   Chat or Painting. Every import belongs to the library as soon as it completes.
   Removing a draft reference, leaving the screen, or failing a send never
@@ -157,12 +157,12 @@ walk to verify it.
   removed, but cannot restore that stale tile. Only explicit library deletion
   removes the file. Managed-file storage announces committed writes and the
   app-wide `DataApiProvider` refreshes shared file lists after unmount too.
-- `context/ComposerProvider.tsx`: the session's private draft, attachments, and
-  field-ref contexts, plus the input-presentation transition. Its contexts are
+- [`context/ComposerProvider/index.tsx`](./context/ComposerProvider/index.tsx) owns the private draft, attachment and
+  field-ref contexts and the input-presentation transition. Its contexts are
   split so dispatch-only components and the dock skip keystroke re-renders.
 - `useComposerPresentation` from `@cherrystudio/ui/layout`: the shared editing state and keyboard handoff.
   Native keyboard transitions update the frame without issuing another blur.
-- `components/ComposerDock.tsx`: pins or reconnects CherryUI's keyboard-tracking
+- [`components/ComposerDock/index.tsx`](./components/ComposerDock/index.tsx) pins or reconnects CherryUI's keyboard-tracking
   dock according to the current input context.
 - `utils/composerAttachments.ts`: attachment drafts and the message parts they
   turn into, with tests.

@@ -10,7 +10,7 @@ import {
 import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/client/validators/cf-worker';
 
-import { mcpServerService } from '@/backend/data/services/McpServerService';
+import { mcpServerService } from '@/backend/data/services/mcpServer';
 import { McpLegacyFallbackError } from '@/shared/contracts/mcp';
 import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
 

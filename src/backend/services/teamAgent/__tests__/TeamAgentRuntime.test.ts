@@ -33,18 +33,14 @@ function fixture(view = idle) {
   );
   const connection = {
     context: { bindingId: 'enterprise', key: 'a' },
-    listAgents: jest.fn(
-      async (): Promise<readonly TeamAgent[]> => [
-        { id: 'agent', name: 'Agent', canCreateSession: true },
-      ],
-    ),
+    listAgents: jest.fn(async (): Promise<readonly TeamAgent[]> => [
+      { id: 'agent', name: 'Agent', canCreateSession: true },
+    ]),
     listSessions: async () => [{ ...target, canDelete: true }],
-    createSession: jest.fn(
-      async (_id: string, _signal: AbortSignal): Promise<TeamSession> => ({
-        ...target,
-        canDelete: true,
-      }),
-    ),
+    createSession: jest.fn(async (_id: string, _signal: AbortSignal): Promise<TeamSession> => ({
+      ...target,
+      canDelete: true,
+    })),
     deleteSession: jest.fn(async (_target: TeamSessionRef, _signal: AbortSignal) => {}),
     releaseSession: jest.fn(),
     readDetail: async () => ({ skills: [], mcp: [] }),

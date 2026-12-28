@@ -5,7 +5,7 @@ import type { AgentToolBinding } from '@/shared/data/types/agentToolBinding';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 
 import type { RuntimeToolCall } from '../../runtime';
-import { createAgentConfigurationTools } from '../agentConfigurationTools';
+import { createAgentConfigurationTools } from '../agent/configuration';
 
 const agentId = '00000000-0000-4000-8000-000000000001';
 const serverId = '00000000-0000-4000-8000-000000000002';

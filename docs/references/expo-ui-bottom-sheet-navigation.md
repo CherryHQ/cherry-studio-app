@@ -59,7 +59,7 @@ Consequently, there is no supported Expo UI equivalent of a provider that coordi
 ## Repository Fit
 
 The [app root](../../src/app/_layout.tsx) mounts CherryUI's `BottomSheetProvider`.
-[CherryUI's sheet](../../packages/ui/src/components/bottom-sheet/bottom-sheet.tsx) wraps
+[CherryUI's sheet](../../packages/ui/src/components/bottom-sheet/index.tsx) wraps
 `@swmansion/react-native-bottom-sheet`. Its `BottomSheetProps` define three sizing options.
 Choose a fixed height, a single size including content height, or multiple draggable sizes.
 Features own page state and supply `backAction` for nested content.

@@ -1,0 +1,48 @@
+import { MessagePart } from '@cherrystudio/ui/components';
+
+import { AiFailureMessage } from '@/frontend/components/AiFailure';
+import { useI18n } from '@/frontend/i18n';
+import type { CherryMessagePart } from '@/shared/data/types/message';
+
+import { useMessageFailureReport } from '../MessageFailureReportContext';
+
+export function ErrorPart({
+  messageId,
+  part,
+}: {
+  messageId?: string;
+  part: Extract<CherryMessagePart, { type: 'data-error' }>;
+}) {
+  const { t } = useI18n();
+  const report = useMessageFailureReport();
+  if (part.data.code === 'MESSAGE_UNREADABLE') {
+    return (
+      <MessagePart.Error
+        message={t('chat.errorPart.unreadable.message')}
+        title={t('chat.errorPart.unreadable.title')}
+      />
+    );
+  }
+  if (part.data.code === 'PERSISTENCE_FAILED') {
+    return (
+      <MessagePart.Error
+        message={t('chat.errorPart.notSaved.message')}
+        title={t('chat.errorPart.notSaved.title')}
+      />
+    );
+  }
+  if (part.data.code === 'INTERRUPTED') {
+    return (
+      <MessagePart.Error
+        message={t('chat.errorPart.interrupted.message')}
+        title={t('chat.errorPart.interrupted.title')}
+      />
+    );
+  }
+  return (
+    <AiFailureMessage
+      data={part.data}
+      onReport={report && messageId ? (destination) => report(messageId, destination) : undefined}
+    />
+  );
+}

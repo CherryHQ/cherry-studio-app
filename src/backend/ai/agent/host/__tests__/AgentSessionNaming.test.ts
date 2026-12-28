@@ -1,6 +1,6 @@
-import type { PreferenceService } from '@/backend/data/PreferenceService';
-import type { ModelService } from '@/backend/data/services/ModelService';
-import type { ProviderService } from '@/backend/data/services/ProviderService';
+import type { PreferenceService } from '@/backend/data/preference';
+import type { ModelService } from '@/backend/data/services/model';
+import type { ProviderService } from '@/backend/data/services/provider';
 import {
   CLOUD_AUTO_MODEL_ID,
   CLOUD_PROVIDER_ID,

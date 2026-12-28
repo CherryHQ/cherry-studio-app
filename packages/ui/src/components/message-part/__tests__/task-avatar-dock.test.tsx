@@ -18,7 +18,7 @@ jest.mock('../../../motion-preferences', () => ({
 jest.mock('../../background-press', () => ({
   BackgroundPressExclusion: ({ children }: { children?: React.ReactNode }) => children,
 }));
-jest.mock('../../surface/surface-frame/surface-frame', () => {
+jest.mock('../../surface/surface-frame', () => {
   const { createElement } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {

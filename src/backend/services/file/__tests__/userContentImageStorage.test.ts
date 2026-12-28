@@ -2,7 +2,7 @@ import { Directory } from 'expo-file-system';
 
 import * as storagePaths from '@/backend/data/storage/storagePaths';
 
-import { createUserContentImageStorage } from '../userContentImageStorage';
+import { createUserContentImageStorage } from '../storage/userImages';
 
 jest.mock('expo-file-system', () => {
   const directories = new Set<string>();

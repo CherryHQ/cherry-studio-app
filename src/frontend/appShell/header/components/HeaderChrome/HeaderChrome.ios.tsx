@@ -6,7 +6,7 @@ import { usePaneChrome } from '@/frontend/appShell/layout';
 
 import { headerScreenOptions } from '../../headerScreenOptions';
 import { renderHeaderToolbarItem } from '../HeaderAction';
-import { HeaderActionGroup } from '../HeaderActionGroup/HeaderActionGroup';
+import { HeaderActionGroup } from '../HeaderActionGroup';
 import type { HeaderChromeProps } from './HeaderChrome.types';
 import { InlineHeaderChrome } from './InlineHeaderChrome';
 

@@ -8,7 +8,7 @@
 import type { LanguageModelV3CallOptions } from '@ai-sdk/provider';
 import { describe, expect, it } from 'vitest';
 
-import { createAihubmix } from '../../aihubmix/aihubmixProvider';
+import { createAihubmix } from '../../aihubmix';
 import { captureWithFetch } from './captureRequest';
 
 const PROMPT: LanguageModelV3CallOptions['prompt'] = [

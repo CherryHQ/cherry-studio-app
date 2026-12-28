@@ -4,7 +4,7 @@ import {
   createUserContentImageStorage,
   type UserContentImageStorage,
   type UserContentImageStorageConfig,
-} from '@/backend/services/file/userContentImageStorage';
+} from '@/backend/services/file/storage/userImages';
 import {
   AGENT_AVATAR_FILE_PREFIX,
   AGENT_AVATAR_IMAGE_STORED_NAME_PATTERN,

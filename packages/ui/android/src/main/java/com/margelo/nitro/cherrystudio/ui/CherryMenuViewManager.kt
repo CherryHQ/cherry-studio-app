@@ -10,12 +10,17 @@ import com.margelo.nitro.R.id.associated_hybrid_view_tag
 import com.margelo.nitro.cherrystudio.ui.views.HybridCherryMenuViewStateUpdater
 
 class CherryMenuViewManager : ViewGroupManager<FrameLayout>() {
+    private class HybridViewHolder(
+        val hybridView: HybridCherryMenuView,
+        var lastState: StateWrapper? = null,
+    )
+
     override fun getName(): String = "CherryMenuView"
 
     override fun createViewInstance(reactContext: ThemedReactContext): FrameLayout {
         val hybridView = HybridCherryMenuView(reactContext)
         val view = hybridView.view as FrameLayout
-        view.setTag(associated_hybrid_view_tag, hybridView)
+        view.setTag(associated_hybrid_view_tag, HybridViewHolder(hybridView))
         return view
     }
 
@@ -24,14 +29,24 @@ class CherryMenuViewManager : ViewGroupManager<FrameLayout>() {
         props: ReactStylesDiffMap,
         stateWrapper: StateWrapper,
     ): Any? {
-        val hybridView = view.getTag(associated_hybrid_view_tag) as? HybridCherryMenuView
+        val holder = view.getTag(associated_hybrid_view_tag) as? HybridViewHolder
             ?: error("Couldn't find HybridCherryMenuView for $view")
+        val hybridView = holder.hybridView
+        val oldState = holder.lastState
 
         hybridView.beforeUpdate()
-        HybridCherryMenuViewStateUpdater.updateViewProps(hybridView, stateWrapper)
+        HybridCherryMenuViewStateUpdater.updateViewProps(hybridView, stateWrapper, oldState)
         hybridView.afterUpdate()
+        holder.lastState = stateWrapper
 
         return super.updateState(view, props, stateWrapper)
+    }
+
+    override fun onDropViewInstance(view: FrameLayout) {
+        val holder = view.getTag(associated_hybrid_view_tag) as? HybridViewHolder
+        holder?.lastState = null
+        holder?.hybridView?.onDropView()
+        super.onDropViewInstance(view)
     }
 
     override fun addView(parent: FrameLayout, child: View, index: Int) {

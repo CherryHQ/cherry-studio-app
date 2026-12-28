@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ImageCropPreview as ImageCropPreviewType } from '../image-crop-preview';
+import type { ImageCropPreview as ImageCropPreviewType } from '..';
 
 const mockUseImage = jest.fn((_uri: string, _onError?: unknown): string | null => 'skia-image');
 const mockLoadImage = jest.fn();

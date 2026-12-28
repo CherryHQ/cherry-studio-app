@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { TextField } from '../text-field';
+import { TextField } from '..';
 
 describe('TextField', () => {
   let renderer: ReactTestRenderer | undefined;

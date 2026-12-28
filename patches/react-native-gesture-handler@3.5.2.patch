@@ -1,0 +1,58 @@
+diff --git a/lib/module/v3/components/StatefulPressable.js b/lib/module/v3/components/StatefulPressable.js
+index 10ad9cc..3eb0b8f 100644
+--- a/lib/module/v3/components/StatefulPressable.js
++++ b/lib/module/v3/components/StatefulPressable.js
+@@ -7,6 +7,7 @@ import { PressableStateMachine } from '../../components/Pressable/StateMachine';
+ import { addInsets, gestureToPressableEvent, gestureTouchToPressableEvent, isTouchWithinInset, numberAsInset, viewCenterToPressableEvent } from '../../components/Pressable/utils';
+ import { getTVProps } from '../../components/utils';
+ import { PressabilityDebugView } from '../../handlers/PressabilityDebugView';
++import { PointerType } from '../../PointerType';
+ import { useIsScreenReaderEnabled } from '../../useIsScreenReaderEnabled';
+ import { INT32_MAX, isTestEnv } from '../../utils';
+ import { GestureDetector } from '../detectors';
+@@ -213,6 +214,16 @@ const StatefulPressable = props => {
+     },
+     onTouchesCancel: event => {
+       const pressableEvent = gestureTouchToPressableEvent(event);
++      const cancelledTouch = pressableEvent.nativeEvent.changedTouches.at(-1);
++      if (
++        Platform.OS === 'android' &&
++        event.pointerType === PointerType.MOUSE &&
++        requireToFail != null &&
++        cancelledTouch != null &&
++        isTouchWithinInset(dimensions.current, appliedHitSlop, cancelledTouch)
++      ) {
++        return;
++      }
+       stateMachine.reset();
+       handlePressOut(pressableEvent, false);
+     },
+diff --git a/src/v3/components/StatefulPressable.tsx b/src/v3/components/StatefulPressable.tsx
+index b87f6fc..4dbb80e 100644
+--- a/src/v3/components/StatefulPressable.tsx
++++ b/src/v3/components/StatefulPressable.tsx
+@@ -34,6 +34,7 @@ import {
+ } from '../../components/Pressable/utils';
+ import { getTVProps } from '../../components/utils';
+ import { PressabilityDebugView } from '../../handlers/PressabilityDebugView';
++import { PointerType } from '../../PointerType';
+ import { useIsScreenReaderEnabled } from '../../useIsScreenReaderEnabled';
+ import { INT32_MAX, isTestEnv } from '../../utils';
+ import { GestureDetector } from '../detectors';
+@@ -321,6 +322,16 @@ const StatefulPressable = (props: PressableProps) => {
+     },
+     onTouchesCancel: (event) => {
+       const pressableEvent = gestureTouchToPressableEvent(event);
++      const cancelledTouch = pressableEvent.nativeEvent.changedTouches.at(-1);
++      if (
++        Platform.OS === 'android' &&
++        event.pointerType === PointerType.MOUSE &&
++        requireToFail != null &&
++        cancelledTouch != null &&
++        isTouchWithinInset(dimensions.current, appliedHitSlop, cancelledTouch)
++      ) {
++        return;
++      }
+       stateMachine.reset();
+       handlePressOut(pressableEvent, false);
+     },

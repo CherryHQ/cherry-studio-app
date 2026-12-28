@@ -99,7 +99,7 @@ cancellation, output import, and cleanup. See
 `AiService` remains a private, desktop-aligned backend adapter for non-conversation operations:
 
 - `listModels()` for registry or remote discovery by `providerId`, when the bound runtime
-  returns no authenticated catalog to [bootstrap](../../../src/bootstrap/composition/createBackend.ts);
+  returns no authenticated catalog to [bootstrap](../../../src/bootstrap/composition/workflows/index.ts);
 - `generateImage()` for painting jobs and the Agent image tool.
 
 It has no text-generation path; every language request goes through Pi.
@@ -198,7 +198,7 @@ a runtime-wide compatibility policy rather than a provider or model capability.
 
 ## Special Providers
 
-The managed CherryAI subscription provider is selected by [`CLOUD_PROVIDER_ID`](../../../src/shared/contracts/cloud.ts).
+The managed CherryAI subscription provider is selected by [`CLOUD_PROVIDER_ID`](../../../src/shared/contracts/cloud/index.ts).
 [CloudRuntime](../../../src/backend/services/cloud/README.md#session-and-transport) checks model
 access and signs the final request for the current guest or member session. The selected model
 determines the Chat Completions or Anthropic Messages route. A provider's display name or

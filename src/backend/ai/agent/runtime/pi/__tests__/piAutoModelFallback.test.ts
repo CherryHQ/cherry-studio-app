@@ -8,8 +8,8 @@ import type {
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 
+import type { AutoModelAttempt, AutoModelTurnPlan } from '@/backend/ai/agent/autoModel';
 import { callableCloudModels } from '@/backend/services/cloud/__tests__/_cloudFixtures';
-import type { AutoModelAttempt, AutoModelTurnPlan } from '@/backend/services/cloud/autoModelRouter';
 import { CloudGatewayRequestError } from '@/backend/services/cloud/cloudGatewayError';
 import {
   CLOUD_AUTO_MODEL_ID,

@@ -1,4 +1,9 @@
-import { useScreenOrientation, useStackAppearance, routeOptions } from '@cherrystudio/ui/layout';
+import {
+  KeyboardProvider,
+  useScreenOrientation,
+  useStackAppearance,
+  routeOptions,
+} from '@cherrystudio/ui/layout';
 import {
   Alert,
   BottomSheetProvider,
@@ -17,18 +22,19 @@ import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import type { PropsWithChildren } from 'react';
+import { type PropsWithChildren, use } from 'react';
 import { Platform } from 'react-native';
-import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import {
   AppBootstrapGate,
   AppBootstrapPostReady,
   AppBootstrapProvider,
+  createRecoveryDiagnosticsUploader,
   useAppBootstrapState,
 } from '@/bootstrap';
 import { AccountSessionGate, OrganizationLockAppearance } from '@/frontend/appShell/account';
 import { AppUpdateProvider } from '@/frontend/appShell/appUpdate';
+import { RequiredUpdateContext } from '@/frontend/appShell/appUpdate/requiredUpdate';
 import { BackgroundActivityBridge } from '@/frontend/appShell/backgroundActivity';
 import { ConversationProvider } from '@/frontend/appShell/conversation';
 import { FeatureGuideProvider } from '@/frontend/appShell/featureGuide';
@@ -63,6 +69,10 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 // runs at module scope alongside the splash screen hold rather than in an effect.
 configureReporting('layout');
 
+function resolveRenderFailureDiagnostics() {
+  return createRecoveryDiagnosticsUploader('render_failed');
+}
+
 function RootLayout() {
   return (
     <NavigationFrame.Root>
@@ -78,7 +88,9 @@ function RootLayout() {
                       <AppBootstrapGate>
                         <StartupRouteReadyReporter>
                           {/* Inside the reporter so a failed first render still lays out and ends startup. */}
-                          <AppErrorBoundary>
+                          <AppErrorBoundary
+                            resolveReportDiagnostics={resolveRenderFailureDiagnostics}
+                          >
                             <NavigationThemeProvider>
                               <AppStatusBar />
                               <BackgroundKeyboardDismissBridge />
@@ -154,13 +166,14 @@ function AppFeatureGuideProvider({ children }: PropsWithChildren) {
   const isStartupIdle = useAfterStartupIdle(300);
   const admission = useFirstUseAdmission();
   const isPrivacyPending = usePrivacyConsentPending();
+  const isRequiredUpdate = use(RequiredUpdateContext);
 
   return (
     <FeatureGuideProvider
       admission={{
         currentVersion: APP_RELEASE_VERSION,
         isAdmitted: admission === 'admitted',
-        isBlockingGateActive: isPrivacyPending,
+        isBlockingGateActive: isPrivacyPending || isRequiredUpdate,
         isInFirstUseFlow: admission === 'new' || admission === 'resume',
         isStartupIdle,
       }}
@@ -192,6 +205,7 @@ type PostSplashOverlayComponents = {
   CloudAmdReturnBridge: typeof import('@/frontend/appShell/cloud').CloudAmdReturnBridge;
   CloudSubscriptionSheetHost: typeof import('@/frontend/appShell/cloud').CloudSubscriptionSheetHost;
   McpInteractionDialog: typeof import('@/frontend/appShell/mcp').McpInteractionDialog;
+  NotificationSync: typeof import('@/frontend/appShell/notifications').NotificationSync;
   RestoreOutcomeNotice: typeof import('@/frontend/appShell/backup').RestoreOutcomeNotice;
   SshAuthenticationDialog: typeof import('@/frontend/appShell/ssh').SshAuthenticationDialog;
 };
@@ -206,6 +220,8 @@ function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
     const cloud =
       require('@/frontend/appShell/cloud') as typeof import('@/frontend/appShell/cloud');
     const mcp = require('@/frontend/appShell/mcp') as typeof import('@/frontend/appShell/mcp');
+    const notifications =
+      require('@/frontend/appShell/notifications') as typeof import('@/frontend/appShell/notifications');
     const ssh = require('@/frontend/appShell/ssh') as typeof import('@/frontend/appShell/ssh');
     /* eslint-enable @typescript-eslint/no-require-imports */
     cachedPostSplashOverlays = {
@@ -213,6 +229,7 @@ function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
       CloudAmdReturnBridge: cloud.CloudAmdReturnBridge,
       CloudSubscriptionSheetHost: cloud.CloudSubscriptionSheetHost,
       McpInteractionDialog: mcp.McpInteractionDialog,
+      NotificationSync: notifications.NotificationSync,
       RestoreOutcomeNotice: backup.RestoreOutcomeNotice,
       SshAuthenticationDialog: ssh.SshAuthenticationDialog,
     };
@@ -228,11 +245,13 @@ function PostSplashOverlays() {
     CloudAmdReturnBridge,
     CloudSubscriptionSheetHost,
     McpInteractionDialog,
+    NotificationSync,
     RestoreOutcomeNotice,
     SshAuthenticationDialog,
   } = getPostSplashOverlayComponents();
   return (
     <>
+      <NotificationSync />
       <CloudAmdReturnBridge />
       <CloudSubscriptionSheetHost />
       <RestoreOutcomeNotice />

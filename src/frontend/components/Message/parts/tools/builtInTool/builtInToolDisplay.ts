@@ -1,7 +1,7 @@
 import {
   BUILT_IN_TOOL_TITLE_KEYS,
   isBuiltInToolTitleName,
-} from '@/shared/data/types/builtInToolTitles';
+} from '@/shared/data/builtInTools/titles';
 
 import type { BuiltInToolDisplay } from './builtInToolDisplay.types';
 import { getBuiltInToolIcon } from './builtInToolIcon/builtInToolIcon';

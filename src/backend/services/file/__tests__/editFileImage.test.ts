@@ -1,14 +1,14 @@
 import { FileEntrySchema } from '@/shared/data/types/file';
 
-import { editFileImage } from '../editFileImage';
-import { generateFilePreviewUri } from '../filePreviewStorage';
-import { createInternalEntry, discardInternalEntries, resolveFileEntry } from '../fileStorage';
-import { renderEditedImage } from '../renderEditedImage';
+import { editFileImage } from '../imageEditing';
+import { renderEditedImage } from '../imageEditing/renderEditedImage';
+import { generateFilePreviewUri } from '../preview';
+import { createInternalEntry, discardInternalEntries, resolveFileEntry } from '../storage';
 
-jest.mock('@/backend/data/services/FileEntryService', () => ({ fileEntryService: {} }));
-jest.mock('../renderEditedImage', () => ({ renderEditedImage: jest.fn() }));
-jest.mock('../filePreviewStorage', () => ({ generateFilePreviewUri: jest.fn() }));
-jest.mock('../fileStorage', () => ({
+jest.mock('@/backend/data/services/fileEntry', () => ({ fileEntryService: {} }));
+jest.mock('../imageEditing/renderEditedImage', () => ({ renderEditedImage: jest.fn() }));
+jest.mock('../preview', () => ({ generateFilePreviewUri: jest.fn() }));
+jest.mock('../storage', () => ({
   createInternalEntry: jest.fn(),
   discardInternalEntries: jest.fn(),
   resolveFileEntry: jest.fn(),

@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { MessageDetailValue } from '../MessageDetail';
+import { MessageDetailValue } from '..';
 
 const mockToast = jest.fn();
 let capturedCodeProps: { code: string; onCopy: (code: string) => void } | undefined;

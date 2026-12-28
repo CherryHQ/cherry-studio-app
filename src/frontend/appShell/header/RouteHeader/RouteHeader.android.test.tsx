@@ -6,7 +6,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { PaneChromeProvider } from '@/frontend/appShell/layout';
 import { type SidebarToggle, SidebarToggleContext } from '@/frontend/appShell/sidebar/toggle';
 
-import { RouteHeader } from './RouteHeader';
+import { RouteHeader } from '.';
 import { RouteHeaderProvider } from './RouteHeaderProvider';
 
 type MockNavigationState = {

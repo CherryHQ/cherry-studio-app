@@ -1,7 +1,6 @@
-import type { ProfileModule } from '@/shared/contracts';
-import type { ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
+import type { ProfileModule, ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
 
-import { createProfileModule, type ProfileModuleDependencies } from '../createProfileModule';
+import { createProfileModule, type ProfileModuleDependencies } from '..';
 
 const original = 'b48d23a9-a657-474e-8a52-4a4f61fe5924.webp';
 const replacement = 'bf9b102c-570b-410d-ad33-5677daf38298.webp';

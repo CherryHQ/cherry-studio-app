@@ -25,6 +25,7 @@ export {
   isValidMiniAppId,
   isValidNetworkHost,
   isValidSemver,
+  normalizeLocalizedManifestField,
   normalizePackagePath,
   parseMiniAppDistributionManifest,
   parseMiniAppManifest,

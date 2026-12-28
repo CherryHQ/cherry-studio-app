@@ -6,13 +6,19 @@ surfaces.
 
 ## Public Interface
 
-- `AgentListScreen` is the root page. `edit/AgentEditScreen` adapts existing edits and template
+- `AgentListScreen` is the root page. [`edit`](./edit/index.tsx) adapts existing edits and template
   creation to `AgentEditor`, and routes blank creation (`/agents/new`) through
-  `create/AgentCreateScreen` (the animated auto-create wizard with a header Manual fallback into
+  [`create`](./create/index.tsx) (the animated auto-create wizard with a header Manual fallback into
   `AgentEditor`). The chat header uses its sheet presentation.
 - When an authenticated enterprise Team context is available, `AgentListScreen` exposes a Team
   Agents pill tab alongside My Agents; selecting a Team Agent opens `/team` for that Agent.
 - The list header's plus action opens the create-Agent route.
+- Blank creation starts with an animated sprout. Creation and editing share one avatar
+  button. Tapping it opens the character and palette controls, with emoji, camera and
+  photos below. Only a name is required. Next focuses the optional purpose. Manual carries
+  the draft avatar, name, purpose and model into the shared editor. Generation can be cancelled
+  until the create request begins. A failed create returns to the draft. The completion view
+  uses the saved Agent and confirmed bindings, with separate feedback for failed writes.
 - Creating from the management list returns to that list. The chat header edits the current Agent
   from its name and switches Agents from the adjacent circle-user button.
 - Creating from the Marketplace seeds the shared form with the template's name, instructions
@@ -55,28 +61,25 @@ surfaces.
   approval promotes only eligible interactive `ask` tools for future turns; it cannot enable a
   missing/disabled tool or bypass system permission and managed-resource checks. Existing agents
   keep their saved approval mode.
-- Uploaded avatars are managed files with their own endpoint
-  (`PUT /agents/:id/avatar`) and is written after the record lands — on create, only once the POST
-  returns an id. Picking one saves immediately when editing; on create, Save commits the draft.
-  An avatar can be set and replaced but not cleared. Creation also accepts emoji avatars from
-  templates without a file write. The preinstalled Cherry Agent stores `🍒`;
-  onboarding uses the same emoji when it creates an Agent. Renaming preserves the stored emoji,
-  and choosing a photo replaces it. Unset avatars render the name's first character on the
-  neutral fallback fill, which stays empty while the name is still blank.
+- Creation sends presets and emoji with the Agent definition. Photos use `PUT /agents/:id/avatar`
+  after the create request returns an id. Existing Agents use that endpoint for all three
+  kinds of avatar. The [avatar sheet](../../components/Avatar/README.md) supports replacement
+  while preserving the current value on dismissal without a selection. The preinstalled Cherry
+  Agent and onboarding use `🍒`. Unset avatars use the red mochi character.
 
 ## Organization
 
-- `edit/AgentEditScreen.tsx` parses route parameters and resolves template content before mounting
+- [`edit/index.tsx`](./edit/index.tsx) parses route parameters and resolves template content before mounting
   the shared editor. Once selected, template content and source language belong to the draft;
   background refreshes or removals cannot replace user edits. First-use failures offer Retry
   before the form opens.
 - The form, auto-save hook, binding sections and pure helpers belong to
   [AgentEditor](../../components/AgentEditor/README.md).
-- The list and editor follow the settings pages: rows sit in grouped cards on the ordinary page
-  background. Create and edit render the same form — a centered
+- The list and editor use grouped cards on the ordinary page background. Manual creation,
+  template creation and editing share a centered
   avatar and underlined name, then instructions, mode/model and approval, and MCP
   bindings. Existing Agents also expose Skill bindings. Create
-  writes the avatar and MCP bindings after the record exists; edit deletes after confirmation and
+  writes photos and MCP bindings after the record exists. Edit deletes after confirmation and
   returns to the previous screen.
 - The editor's route is the one screen in this stack with an opaque header, so the native stack owns
   the top inset. Under the stack's floating header that inset comes from `useHeaderHeight()`, which

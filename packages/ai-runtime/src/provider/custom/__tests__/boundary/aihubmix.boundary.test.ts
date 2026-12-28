@@ -2,7 +2,7 @@ import type { ImageModelV3CallOptions } from '@ai-sdk/provider';
 import { describe, expect, it, vi } from 'vitest';
 import * as z from 'zod';
 
-import { createAihubmixImageModel } from '../../aihubmix/aihubmixImageModel';
+import { createAihubmixImageModel } from '../../aihubmix/imageModel';
 import { captureWithFetch } from './captureRequest';
 
 vi.mock('@main/i18n', () => ({ t: (key: string) => key }));

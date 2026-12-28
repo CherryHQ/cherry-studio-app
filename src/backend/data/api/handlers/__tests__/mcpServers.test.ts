@@ -1,7 +1,4 @@
-import type {
-  McpServerService,
-  McpServerMutations,
-} from '@/backend/data/services/McpServerService';
+import type { McpServerService, McpServerMutations } from '@/backend/data/services/mcpServer';
 
 import { createMcpServerHandlers } from '../mcpServers';
 

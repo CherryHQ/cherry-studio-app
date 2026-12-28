@@ -1,6 +1,9 @@
 import { eq } from 'drizzle-orm';
 
-import type { DiagnosticFeedbackContext } from '@/shared/contracts/diagnostics';
+import {
+  isRemoteExecutionSource,
+  type DiagnosticFeedbackContext,
+} from '@/shared/contracts/diagnostics';
 
 import type { DbService } from '../db/DbService';
 import { agentTable } from '../db/schemas/agent';
@@ -21,7 +24,8 @@ export async function readDiagnosticDataState(
     // Access an application table even when this incident has no local Session.
     await db.select({ id: agentSessionTable.id }).from(agentSessionTable).limit(1);
     signal.throwIfAborted();
-    if (!context?.sessionId || context.executionSource === 'desktop') return { missingCount: 0 };
+    if (!context?.sessionId || isRemoteExecutionSource(context.executionSource))
+      return { missingCount: 0 };
     const [session] = await db
       .select({ agentId: agentSessionTable.agentId })
       .from(agentSessionTable)

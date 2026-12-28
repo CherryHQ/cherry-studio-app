@@ -2,8 +2,8 @@ import { strToU8, zlibSync } from 'fflate';
 
 import { AiContentLabelSchema, type AiContentLabel } from '@/shared/data/types/aiContent';
 
-import { imageMetadata, type ImageMetadataSource } from '../imageMetadata';
-import { readAiContentXmp, writeAiContentXmp } from '../xmpMetadata';
+import { imageMetadata, type ImageMetadataSource } from '../metadata/imageMetadata';
+import { readAiContentXmp, writeAiContentXmp } from '../metadata/xmpMetadata';
 
 const label = AiContentLabelSchema.parse({
   Label: '1',

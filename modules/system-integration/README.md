@@ -9,7 +9,7 @@ This local Expo module owns Cherry Mobile's native share boundary and platform e
 - Android: `ShareReceiverActivity` receives text, links, images, and files.
 - iOS: `CherryShareExtension` supports iOS 17 and stages shares in the app group.
 
-`scripts/withSystemIntegration.js` configures the iOS share extension, its resources, and its
+`plugins/withSystemIntegration/index.js` configures the iOS share extension, its resources, and its
 App Group entitlement. The Android activity is registered by the local Expo module. These
 native changes require a new custom development client; an OTA update or Expo Go cannot add them.
 

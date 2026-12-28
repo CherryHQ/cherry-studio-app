@@ -1,6 +1,6 @@
 import type { File } from 'expo-file-system';
 
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import { createHttpClient, HttpError } from '@/backend/services/http';
 
 import { downloadBackupArchive, uploadBackupArchive } from '../cloudBackupTransfer';
@@ -22,7 +22,7 @@ jest.mock('@/backend/services/http', () => {
   };
 });
 
-jest.mock('@/backend/services/file/fileHash', () => ({
+jest.mock('@/backend/services/file/hash', () => ({
   hashLocalFile: jest.fn(async () => 'b'.repeat(64)),
 }));
 

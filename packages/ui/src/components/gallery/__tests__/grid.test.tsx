@@ -9,7 +9,7 @@ jest.mock('react-native', () => {
   return {
     Platform: { OS: 'ios' },
     Pressable: (props: object) => createElement('Pressable', props),
-    StyleSheet: { absoluteFill: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 } },
+    StyleSheet: jest.requireActual('react-native').StyleSheet,
     Text: (props: object) => createElement('Text', props),
     View: (props: object) => createElement('View', props),
   };
@@ -17,8 +17,10 @@ jest.mock('react-native', () => {
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 47 }),
 }));
+jest.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }));
 jest.mock('uniwind', () => ({
-  useResolveClassNames: () => ({ backgroundColor: 'rgba(255,255,255,0)' }),
+  useResolveClassNames: (className: string) => ({ backgroundColor: className }),
+  withUniwind: (component: unknown) => component,
 }));
 jest.mock('@shopify/flash-list', () => ({
   FlashList: ({
@@ -50,7 +52,6 @@ jest.mock('../../../layout/use-layout-width', () => ({
 }));
 jest.mock('../../../utils/use-theme-color', () => ({ useThemeColor: () => 'white' }));
 jest.mock('../../../haptics', () => ({ haptics: { light: () => mockLightHaptic() } }));
-jest.mock('../../scroll-shadow', () => ({ ScrollShadow: 'ScrollShadow' }));
 jest.mock('../../background-press', () => ({
   BackgroundPressExclusion: 'BackgroundPressExclusion',
 }));
@@ -126,14 +127,24 @@ describe('GalleryGrid', () => {
     expect(mockSelect).toHaveBeenCalledTimes(1);
   });
 
-  it('disables ScrollShadow and aligns the bottom bar with chat share during selection', () => {
+  it('fades the gallery into the page behind the composer without a transparent black stop', () => {
+    act(() => {
+      renderer = create(<Example />);
+    });
+
+    expect(renderer.root.findByType('LinearGradient' as never).props).toMatchObject({
+      colors: ['bg-background', 'bg-background/0'],
+      start: { x: 0.5, y: 1 },
+      end: { x: 0.5, y: 0 },
+    });
+  });
+
+  it('disables the gallery fade and aligns the bottom bar with chat share during selection', () => {
     act(() => {
       renderer = create(<Example editing />);
     });
 
-    const shadow = renderer.root.findByType('ScrollShadow' as never);
-    expect(shadow.props.isEnabled).toBe(false);
-    expect(shadow.props.visibility).toBe('none');
+    expect(renderer.root.findAllByType('LinearGradient' as never)).toHaveLength(0);
 
     const buttons = renderer.root.findAllByType('Button' as never);
     expect(buttons).toHaveLength(2);

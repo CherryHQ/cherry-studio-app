@@ -1,7 +1,7 @@
 # Local Storage Management
 
-The [Data settings section](../../../src/frontend/features/settings/data/LocalStorageSection.tsx)
-reads [`Backend.storage`](../../../src/shared/contracts/storage.ts) on entry, on return from
+The [Data settings section](../../../src/frontend/features/settings/data/LocalStorageSection/index.tsx)
+reads [`Backend.storage`](../../../src/shared/contracts/storage/index.ts) on entry, on return from
 another screen and after cleanup. Its total covers the categories below. It excludes unmeasured
 app and operating system data. A failed directory read during inspection offers a retry.
 
@@ -24,7 +24,7 @@ The optional directories are measured directly. Browser cookies and credentials 
 both scans and cleanup. The updater owns `app-updates/update.apk` and can retain a ready-to-install
 state after its download ends. The entire updater directory stays outside the measured categories.
 
-[StorageBreakdownBar](../../../packages/ui/src/components/storage-breakdown-bar/storage-breakdown-bar.tsx)
+[StorageBreakdownBar](../../../packages/ui/src/components/storage-breakdown-bar/index.tsx)
 uses CherryUI's semantic chart colors in both themes. The feature supplies localized labels,
 sizes and an accessible total. Only positive values receive a segment.
 
@@ -37,7 +37,7 @@ between batches and checks cancellation. The traversal bounds depth and rejects 
 components, known symbolic links and canonical path mismatches. Expo's JavaScript metadata alone
 cannot identify every symbolic link during measurement.
 
-[Bootstrap](../../../src/bootstrap/composition/createBackend.ts) supplies the active work probes.
+[Bootstrap](../../../src/bootstrap/composition/workflows/index.ts) supplies the active work probes.
 Cleanup is serialized. A second concurrent cleanup returns a busy error.
 
 - The Agent host controls suspension, discard and reopening of the rebuildable Pi working copy.
@@ -45,7 +45,8 @@ Cleanup is serialized. A second concurrent cleanup returns a busy error.
   database and its sidecars are never cleanup targets.
 - Cache cleanup matches root names and types against the allowlist and checks active work again
   for each entry. SSH staging is protected through file handoff. File imports protect picker
-  sources and `mcp-<UUID>` files. The current diagnostic run and active downloads are preserved.
+  sources and `mcp-<UUID>` files. Conversation imports protect picker copies and staged previews
+  through commit or disposal. The current diagnostic run and active downloads are preserved.
 - Remote attachment downloads use their own partial files. Their directory, SSH previews and
   remote avatars stay read only because consumers can retain paths outside a download's lifetime.
 - A listing failure leaves the affected subtree intact. Other verified siblings can still be

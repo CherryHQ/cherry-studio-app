@@ -1,4 +1,4 @@
-import { hashLocalFile } from '../fileHash';
+import { hashLocalFile } from '../hash';
 
 const mockFileHash = jest.fn();
 jest.mock('@preeternal/react-native-file-hash', () => ({
@@ -42,7 +42,7 @@ test('reports a client built without the native module as unavailable', async ()
   jest.doMock('@preeternal/react-native-file-hash', () => {
     throw new Error('FileHash could not be found');
   });
-  const isolated: typeof import('../fileHash') = jest.requireActual('../fileHash');
+  const isolated: typeof import('../hash') = jest.requireActual('../hash');
   await expect(isolated.hashLocalFile(URI, new AbortController().signal)).rejects.toMatchObject({
     code: 'NATIVE_HASH_UNAVAILABLE',
   });

@@ -123,12 +123,10 @@ function setup(
         accessToken: 'rotated-token',
         refreshToken: 'refresh-2',
       })),
-      readSignInMethods: jest.fn(
-        async (): Promise<PrivateSignInMethods> => ({
-          sso: 'token',
-          canUsePassword: true,
-        }),
-      ),
+      readSignInMethods: jest.fn(async (): Promise<PrivateSignInMethods> => ({
+        sso: 'token',
+        canUsePassword: true,
+      })),
       tokenSsoUrl: jest.fn((redirectUri: string) => `https://sso.example.com/?to=${redirectUri}`),
       codeSsoUrl: jest.fn(
         (input: { redirectUri: string; state: string; codeChallenge: string }) =>

@@ -1,5 +1,5 @@
 import { openFilePreview, useToast } from '@cherrystudio/ui/components';
-import { useLocalSearchParams, usePathname, useRouter } from 'expo-router';
+import { useCurrentRouteInfo, useLocalSearchParams, useRouter } from 'expo-router';
 
 import {
   finishImagePreviewEditRequest,
@@ -32,7 +32,8 @@ export type FileEntryOpenTarget = 'pane' | 'route' | 'system';
 /** Shared by cards and the viewer's explicit system-open escape hatch. */
 export function useOpenFileEntry(options: FileExportOptions = {}) {
   const router = useRouter();
-  const pathname = usePathname();
+  // A retained row belongs to its own route even when another tab is in front.
+  const pathname = useCurrentRouteInfo()?.pathname;
   const params = useLocalSearchParams<ChatRouteParamsInput & { sourceChat?: string | string[] }>();
   const { t } = useI18n();
   const { toast } = useToast();
@@ -56,7 +57,7 @@ export function useOpenFileEntry(options: FileExportOptions = {}) {
       });
     } catch (error) {
       logger.warn('File preview operation failed', error as Error, {
-        entryId: entry.id,
+        fileEntryId: entry.id,
         operation: 'open',
       });
       toast.show({ label: t('filePreview.openFailed'), variant: 'danger' });
@@ -107,7 +108,7 @@ export function useOpenFileEntry(options: FileExportOptions = {}) {
 
 /** The chat a preview returns to: the chat page itself, or the chat a library page came from. */
 function resolveSourceChat(
-  pathname: string,
+  pathname: string | undefined,
   params: ChatRouteParamsInput & { sourceChat?: string | string[] },
 ): ChatTarget | undefined {
   if (pathname !== '/') return parseChatPreviewSource(getSingleRouteParam(params.sourceChat));

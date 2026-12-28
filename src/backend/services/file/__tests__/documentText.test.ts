@@ -3,19 +3,19 @@ import {
   MAX_PDF_ATTACHMENT_BYTES,
 } from '@/shared/utils/fileAttachmentPolicy';
 
-import { readDeepseekOcr } from '../deepseekOcr';
-import { DocumentTextError, readDocumentUriText } from '../documentText';
-import { readFileUriBytes } from '../fileStorage';
-import { getFileOcrEngine, readPdfText } from '../fileTextExtraction';
+import { DocumentTextError, readDocumentUriText } from '../readers/document';
+import { readFileUriBytes } from '../storage';
+import { getFileOcrEngine, readPdfText } from '../textExtraction';
+import { readDeepseekOcr } from '../textExtraction/deepseekOcr';
 
 const mockFile = { size: 64, exists: true };
 jest.mock('expo-file-system', () => ({ File: jest.fn(() => mockFile) }));
-jest.mock('../fileTextExtraction', () => ({
+jest.mock('../textExtraction', () => ({
   getFileOcrEngine: jest.fn(() => 'local'),
   readPdfText: jest.fn(),
 }));
-jest.mock('../deepseekOcr', () => ({ readDeepseekOcr: jest.fn() }));
-jest.mock('../fileStorage', () => ({ readFileUriBytes: jest.fn() }));
+jest.mock('../textExtraction/deepseekOcr', () => ({ readDeepseekOcr: jest.fn() }));
+jest.mock('../storage', () => ({ readFileUriBytes: jest.fn() }));
 const URI = 'file:///managed/document.pdf';
 const extracted = {
   text: '  PDF body  ',

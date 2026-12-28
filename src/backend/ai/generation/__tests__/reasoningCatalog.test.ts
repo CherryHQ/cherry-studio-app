@@ -11,12 +11,12 @@ import {
 } from '@cherrystudio/provider-registry';
 import type { ReasoningEffortOption } from '@cherrystudio/universal/types/aiSdk';
 
-import { MobileRegistryLoader } from '@/backend/data/services/MobileRegistryLoader';
+import { MobileRegistryLoader } from '@/backend/data/services/mobileRegistryLoader';
 import {
   projectRuntimeReasoning,
   providerRegistryService,
   resolveReasoningProfileFromRegistry,
-} from '@/backend/data/services/ProviderRegistryService';
+} from '@/backend/data/services/providerRegistry';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 

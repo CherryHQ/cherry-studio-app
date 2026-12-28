@@ -25,34 +25,44 @@ export function useDiagnosticSession(context: DiagnosticFeedbackContext) {
   const [error, setError] = useState<DiagnosticSessionError['reason']>();
 
   useEffect(() => {
-    const owned = module.createSession(context);
-    session.current = owned;
+    let current = true;
+    let owned: DiagnosticSession | undefined;
     active.current = true;
     busyRef.current = true;
-    let current = true;
     let firstCheck = true;
-    void owned
-      .check({
-        onCheck: (check) => {
-          if (current) {
-            if (firstCheck) {
-              firstCheck = false;
-              setBusy('check');
-              setChecks([check]);
-              setError(undefined);
-              setReport(undefined);
-              setAi(undefined);
-              setEvidence([]);
-            } else setChecks((values) => [...values.filter((item) => item.id !== check.id), check]);
-          }
-        },
+    void Promise.resolve()
+      .then(() => {
+        if (!current) return undefined;
+        owned = module.createSession(context);
+        session.current = owned;
+        return owned.check({
+          onCheck: (check) => {
+            if (current) {
+              if (firstCheck) {
+                firstCheck = false;
+                setBusy('check');
+                setChecks([check]);
+                setError(undefined);
+                setReport(undefined);
+                setAi(undefined);
+                setEvidence([]);
+              } else
+                setChecks((values) => [...values.filter((item) => item.id !== check.id), check]);
+            }
+          },
+        });
       })
       .then((result) => {
-        if (current) setReport(result);
+        if (current && result !== undefined) setReport(result);
       })
       .catch((failure: unknown) => {
-        if (current)
+        if (current) {
+          setReport(undefined);
+          setChecks([]);
+          setAi(undefined);
+          setEvidence([]);
           setError(failure instanceof DiagnosticSessionError ? failure.reason : 'unavailable');
+        }
       })
       .finally(() => {
         if (current) {
@@ -64,7 +74,7 @@ export function useDiagnosticSession(context: DiagnosticFeedbackContext) {
       current = false;
       active.current = false;
       session.current = undefined;
-      void owned.dispose();
+      if (owned) void owned.dispose();
     };
   }, [module, context]);
 

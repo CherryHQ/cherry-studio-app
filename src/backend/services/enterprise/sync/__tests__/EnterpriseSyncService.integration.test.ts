@@ -14,11 +14,11 @@ import {
   preferenceTable,
   userProviderTable,
 } from '@/backend/data/db/schemas';
-import { PreferenceService } from '@/backend/data/PreferenceService';
+import { PreferenceService } from '@/backend/data/preference';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import { HttpError } from '@/backend/services/http';
-import type { SkillPackageFiles } from '@/backend/services/skill';
+import type { SkillPackageFiles } from '@/backend/services/skills';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 
 import { EnterpriseSyncService } from '../EnterpriseSyncService';
@@ -37,13 +37,13 @@ const mockSkillStorage = {
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
 jest.mock('../../enterpriseApi', () => ({ createEnterpriseApi: () => mockApi }));
 // Package validation has its own byte-level suites; this suite owns publication and its lifetime.
-jest.mock('@/backend/services/skill', () => ({
+jest.mock('@/backend/services/skills', () => ({
   skillStorage: {
     stage: (files: SkillPackageFiles) => mockSkillStorage.stage(files),
     publish: () => mockSkillStorage.publish(),
     discardStaging: (handle: string) => mockSkillStorage.discardStaging(handle),
   },
-  ...jest.requireActual('@/backend/services/skill/skillArchive'),
+  ...jest.requireActual('@/backend/services/skills/skillArchive'),
   deriveSkillProfile: () => ({ declaredTools: [] }),
   validateSkillPackage: () => ({
     ok: true,

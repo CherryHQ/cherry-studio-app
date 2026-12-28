@@ -39,6 +39,7 @@ const profileOnly = [
   'backups',
   `backup-schema-${id}`,
   `deepseek-import-${id}`,
+  `conversation-import-${id}`,
 ];
 const derived = [
   'mcp-tool-catalog',
@@ -67,6 +68,7 @@ test('clears only owned directories and exact temporary names when the profile c
   const keepDirectories = [
     ...unrelated,
     'deepseek-import-documents',
+    'conversation-import-documents',
     `deepseek-import-${id}-copy`,
     `deepseek-import-${'-'.repeat(36)}`,
     `deepseek-asr-${otherId}.wav`,

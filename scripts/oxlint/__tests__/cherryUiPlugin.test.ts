@@ -173,9 +173,9 @@ const keyboardLayoutAllowed = [
 ];
 
 const unexemptedComposerAndPanelFiles = [
-  'packages/ui/src/components/composer/components/composer-dock.tsx',
-  'packages/ui/src/components/composer/components/composer-editor.tsx',
-  'packages/ui/src/components/docked-panel/docked-panel.tsx',
+  'packages/ui/src/components/composer/components/composer-dock/index.tsx',
+  'packages/ui/src/components/composer/components/composer-editor/index.tsx',
+  'packages/ui/src/components/docked-panel/index.tsx',
 ];
 const unexemptedKeyboardSnippet =
   "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ paddingBottom: dockLift.get() }));";

@@ -73,7 +73,7 @@ async function render() {
   await act(async () => {
     mockStateVersion += 1;
     mockStateListeners.forEach((listener) => listener());
-    const tree = <LocalRuntimeStatus sessionId="session" />;
+    const tree = <LocalRuntimeStatus agentId="agent-1" sessionId="session" />;
     if (renderer) renderer.update(tree);
     else renderer = create(tree);
   });
@@ -186,6 +186,8 @@ test.each([
     } else {
       expect(mockRefresh).not.toHaveBeenCalled();
       expect(mockOpenFeedback).toHaveBeenCalledWith({
+        agentId: 'agent-1',
+        error: { code },
         executionSource: 'local',
         feature: 'chat',
         sessionId: expect.any(String),

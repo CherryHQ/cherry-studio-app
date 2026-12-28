@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { cancelAnimation, ReduceMotion, useSharedValue } from 'react-native-reanimated';
 
-import { duration, easing } from '../../motion';
+import { duration, easing } from '../../motion/tokens';
 import { useLiveReducedTransparency } from '../../transparency-preferences';
 
 export type GlassLensPhase = 'idle' | 'active' | 'settling';

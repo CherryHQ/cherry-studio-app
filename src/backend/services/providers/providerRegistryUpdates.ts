@@ -1,4 +1,4 @@
-import type { ProviderRegistryUpdateEvent } from '@/shared/contracts';
+import type { ProviderRegistryUpdateEvent } from '@/shared/contracts/providers';
 
 type ProviderRegistryUpdateListener = (event: ProviderRegistryUpdateEvent) => void;
 

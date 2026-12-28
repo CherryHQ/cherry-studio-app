@@ -2,8 +2,8 @@ import { StyleSheet, View } from 'react-native';
 import { withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Chip } from '..';
 import { pressMotion } from '../../../motion';
-import { Chip } from '../chip';
 
 let mockReducedMotion = false;
 

@@ -7,7 +7,7 @@ translates messages, and responds to agent tool/user-question sheets.
 ## User Entry
 
 - Default landing screen after onboarding (`testID:chat-background`, `testID:chat-composer`,
-  `testID:chat-composer-send`, `testID:chat-composer-stop`).
+  `testID:chat-composer-send`, `testID:chat-composer-stop`, `testID:chat-message-stopped`).
 - Composer tools menu (`testID:composer-menu`) opens `testID:chat-tools-sheet`, linking to:
   - Camera opens the system camera, then Crop (`testID:chat-camera-crop-sheet`) after a capture.
   - File workspace (`testID:chat-file-workspace`), Plugins (`testID:chat-composer-plugins` -> `testID:chat-plugin-sheet`),
@@ -25,13 +25,21 @@ translates messages, and responds to agent tool/user-question sheets.
 - Code-level streaming/state-machine regression suites:
   - `pnpm test:app -- src/frontend/features/chat/runtime/__tests__/AgentSessionChatClient.test.ts --runInBand`
   - `pnpm test:app -- src/frontend/features/chat/quotes/__tests__/useChatQuoteNavigation.test.tsx --runInBand`
-- Start development Metro with `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`. Follow the
-  [Maestro workflow](../../.maestro/README.md#run) with `.maestro/flows/chat-mock-stream.yaml`
-  on a disposable installation. It clears application data, declines the privacy dialog,
-  sends a prompt and checks the final offline echo and reply toolbar.
-- Intermediate text updates and mid-stream cancellation require separate observations. The
-  [offline provider](../../src/backend/ai/provider/devMockProviderFetch.ts) also supports
-  `[mock:reasoning]`, `[mock:tool]` and `[mock:error]` for separate scenarios.
+- Start development Metro with `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1` (add
+  `EXPO_PUBLIC_DEV_MOCK_STRICT=1` to block local non-`dev-mock` AI calls—Pi chat, title naming,
+  probing, image generation, and remote model listing; remote agent sessions and unrelated network
+  calls are outside this guard). Follow the [Maestro workflow](../../.maestro/README.md#run):
+  - Cold first-run check on a disposable simulator (`--allow-clear-data`):
+    `.maestro/flows/chat-mock-stream.yaml`.
+- Fast 4-target warm batches (in a clean local `Dev Mock Chat` draft with an empty composer, no
+  `clearState`, unique `{{RUN_TOKEN}}` per run) via `pnpm verify:device run --engine agent-device`:
+  - `.maestro/batches/chat-mock-stream-warm.json` (echo round-trip)
+  - `.maestro/batches/chat-mock-stream-cancel.json` (mid-stream stop preserving partial streamed body
+    and asserting the tail chunk never arrives)
+- The [offline provider](../../src/backend/ai/provider/devMockProviderFetch.ts) supports
+  `[mock:delay=<ms>]`, `[mock:slow]`, `[mock:disconnect]`, `[mock:reasoning]`, `[mock:tool]`, and
+  `[mock:error]` for deterministic streaming, cancellation, disconnect, reasoning, tool, and retry
+  verification.
 - Live provider check: `agent-device` session targeting a configured workspace device with a valid
   provider (never claim a live third-party provider works based on the offline mock flow).
 
@@ -48,6 +56,27 @@ translates messages, and responds to agent tool/user-question sheets.
   stays intact. Tap **Send** to send the draft with that image.
 - In Crop, tap **Cancel** or use Android Back. The camera opens once after Crop closes. Take
   another photo to return to Crop, or cancel the camera to return to the original draft.
+
+### Interactive browsing
+
+- In default mode, the opening prompt names the website and purpose. After a successful open,
+  additional tabs at the same origin in that turn need no new approval. A new turn asks again.
+  Automatic approval skips the opening prompt. Both modes keep the task to one origin and four tabs.
+- A simple same-origin search can open results without handing over the page. Signing in and
+  submitting other forms still require user control.
+- Watch `testID:browser-activity` inside the current assistant reply. Scrolling, navigating and
+  switching tabs should update the same live preview. Check that the input stays clear while typing
+  and that browser calls contribute neither tool rows nor counts to the transcript.
+- Tap the preview to open `testID:browser-panel`. The same tab should expand without reloading.
+  The floating bar shows the original task and who has control. Tap the task to move the bar
+  between the bottom and top edges without changing control or resizing the page.
+  The assistant keeps control until you tap `testID:browser-take` or accept a request to sign in.
+  Close the panel during manual control. The preview should hide the page. Reopen the panel and
+  check that the page is still private and editable. Tap `testID:browser-resume` to hand it back.
+- After the turn ends, only the answer and any unrelated work should remain. Reopening the chat
+  must not restore a live page from a saved tool call.
+- Check backgrounding, switching conversations and returning. No automatic handback, duplicate
+  click or cross-session activity should occur. Capture requires a separate in-app decision.
 
 ## Known Pitfalls
 

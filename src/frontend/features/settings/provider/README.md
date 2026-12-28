@@ -36,7 +36,7 @@ for preview, selection and import. Settings import finishes at the provider list
 continues to model selection. Each entry owns its presentation and destination, using `replace`
 so the completed import page does not remain in back history.
 
-Device discovery, pairing, repair, and removal stay in `DeviceConnectionsScreen`; this module
+Device discovery, pairing, repair, and removal stay in `features/deviceConnections`; this module
 only selects a paired source, fetches the providers enabled on that PC, lets the user choose which
 ones to synchronize, and refreshes provider/model queries after the import transaction succeeds.
 Selected providers receive the PC configuration and are enabled, including already installed
@@ -100,7 +100,7 @@ model order and append newly discovered models.
 ## Provider Accounts
 
 `backend.providers.accounts` is the shared account contract. Setup and detail compose
-`components/ProviderAccount/` using its capability declaration; `account/` receives the
+`@/frontend/components/ProviderConfiguration/fields` using its capability declaration; `account/` receives the
 `/oauth/callback` route. UI, callback handling, query keys and credential ownership do not branch on
 provider IDs. The registered adapter determines sign-in, model API-key and balance support.
 Mobile adds only login-based providers that the desktop app already supports.

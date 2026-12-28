@@ -12,7 +12,7 @@ import {
   userModelTable,
   userProviderTable,
 } from '@/backend/data/db/schemas';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { createUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
@@ -22,7 +22,9 @@ export type AdoptCloudDefaultModelDependencies = {
   preference: PreferenceService;
 };
 
-class AdoptionConflictError extends Error {}
+class AdoptionConflictError extends Error {
+  override readonly name = 'AdoptionConflictError';
+}
 
 function hasConfiguredModelId(value: unknown): boolean {
   return typeof value === 'string' && value.trim().length > 0;

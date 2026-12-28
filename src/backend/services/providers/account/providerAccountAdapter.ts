@@ -1,4 +1,4 @@
-import type { ProviderAccountService } from '@/backend/data/services/ProviderAccountService';
+import type { ProviderAccountService } from '@/backend/data/services/providerAccount';
 import type {
   ProviderAccountCapabilities,
   ProviderAccountIdentity,

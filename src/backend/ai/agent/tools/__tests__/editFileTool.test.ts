@@ -1,4 +1,4 @@
-import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { AiContentLabelSchema, type AiContentLabel } from '@/shared/data/types/aiContent';
 import { FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
@@ -12,7 +12,7 @@ import {
   EDIT_FILE_SNIPPET_MAX_CHARACTERS,
   type EditFileFiles,
   type TurnEditScope,
-} from '../editFileTool';
+} from '../file/edit';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const SOURCE_ID = '00000000-0000-7000-8000-000000000001' as FileEntryId;

@@ -7,12 +7,12 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ModelListContext } from '../listModels';
-import { DEFAULT_VERTEX_MODEL_PUBLISHERS } from '../listModels/vertex';
 import {
   AIHubMixModelsResponseSchema,
   CommandCodeModelsResponseSchema,
   TokenDanceModelsResponseSchema,
-} from '../listModelsSchemas';
+} from '../listModels/schemas';
+import { DEFAULT_VERTEX_MODEL_PUBLISHERS } from '../listModels/vertex';
 import { makeProvider } from './fixtures';
 
 // Mock credential callbacks and provider-utils' getFromApi to capture request URLs and headers

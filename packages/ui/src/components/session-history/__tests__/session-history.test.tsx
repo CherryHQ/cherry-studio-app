@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { SessionHistory } from '..';
 import { Typography } from '../../typography';
-import { SessionHistory } from '../session-history';
 
 jest.mock('@cherrystudio/app-icons/icons/clock', () => () => null);
 jest.mock('react-native-safe-area-context', () => ({

@@ -1,13 +1,13 @@
 import { strToU8, zipSync } from 'fflate/browser';
 
-import { createInternalEntryWithPreview } from '@/backend/services/file/filePreviewStorage';
+import { createInternalEntryWithPreview } from '@/backend/services/file/preview';
 import { createHttpClient, HttpError } from '@/backend/services/http';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import { createDownloadFileTool } from '../downloadFileTool';
 
-jest.mock('@/backend/data/services/FileEntryService', () => ({ fileEntryService: {} }));
-jest.mock('@/backend/services/file/filePreviewStorage', () => ({
+jest.mock('@/backend/data/services/fileEntry', () => ({ fileEntryService: {} }));
+jest.mock('@/backend/services/file/preview', () => ({
   createInternalEntryWithPreview: jest.fn(),
 }));
 jest.mock('@/backend/services/http', () => ({

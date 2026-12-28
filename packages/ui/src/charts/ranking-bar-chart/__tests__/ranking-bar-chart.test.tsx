@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { RankingBarChart } from '../index';
+import { RankingBarChart } from '..';
 
 jest.mock('../../../layout/content-stack', () => ({ ContentStack: 'Stack', Inline: 'Inline' }));
 jest.mock('../../../components/typography', () => ({

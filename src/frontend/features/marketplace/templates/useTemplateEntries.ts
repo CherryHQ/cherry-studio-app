@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 
-import type { MarketplaceEntry } from '../components/MarketplaceRow';
+import type { MarketplaceEntry } from '../renderMarketplaceEntry';
 
 export function useTemplateEntries(language: string) {
   const router = useRouter();

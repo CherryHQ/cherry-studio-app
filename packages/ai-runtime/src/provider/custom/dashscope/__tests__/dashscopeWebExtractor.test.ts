@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { appendDashScopeWebExtractor } from '../dashscopeWebExtractor';
+import { appendDashScopeWebExtractor } from '../webExtractor';
 
 describe('appendDashScopeWebExtractor', () => {
   it('appends web_extractor + enable_thinking when web_search is present', () => {

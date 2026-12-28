@@ -6,7 +6,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useI18n } from '@/frontend/i18n';
-import { ProviderSetupError } from '@/shared/contracts';
+import { ProviderSetupError } from '@/shared/contracts/providers';
 
 export type ProviderSetupIntent = 'enable' | 'sync';
 

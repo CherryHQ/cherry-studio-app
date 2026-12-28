@@ -143,7 +143,7 @@ jest.mock('../SidebarProfileButton', () => ({
 
 describe('SidebarFooter', () => {
   let renderer: ReactTestRenderer;
-  const footer = <SidebarFooter covered={false} dockHeight={44} onDockHeightChange={jest.fn()} />;
+  const footer = <SidebarFooter covered={false} onDockHeightChange={jest.fn()} />;
   const atDestination = (
     destination?: string,
     presence: SidebarPresence = 'open',
@@ -203,7 +203,7 @@ describe('SidebarFooter', () => {
       capsule.findByProps({ testID: 'sidebar-settings', accessibilityRole: 'button' });
     expect(capsule.findByType(SidebarProfileButton)).toBeTruthy();
     expect(capsule.findAllByProps({ testID: 'sidebar-new-chat' })).toHaveLength(0);
-    expect(capsule.findByType(Surface).props.shape).toBe('pill');
+    expect(capsule.findAllByType(Surface)).toHaveLength(0);
     expect(settingsBtn().props.accessibilityState.selected).toBe(false);
     act(() => settingsBtn().props.onPress());
     expect(mockOpenSettings).toHaveBeenCalledTimes(1);
@@ -217,6 +217,19 @@ describe('SidebarFooter', () => {
     ).toHaveLength(0);
   });
 
+  it('protects the account group locally over a photo without covering the space to new chat', () => {
+    mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
+    act(() => {
+      renderer = create(<SidebarFooter covered={false} overPhoto onDockHeightChange={jest.fn()} />);
+    });
+    const capsule = renderer.root.findByType(AvatarTrigger.Capsule);
+    const surface = capsule.findByType(Surface);
+    expect(surface.props).toMatchObject({ interactive: true, shape: 'pill', tone: 'chrome' });
+    expect(surface.findByType(SidebarProfileButton)).toBeTruthy();
+    expect(surface.findByProps({ testID: 'sidebar-settings' })).toBeTruthy();
+    expect(surface.findAllByProps({ testID: 'sidebar-new-chat' })).toHaveLength(0);
+  });
+
   it('starts a new local conversation from the separately labeled new-chat pill', () => {
     mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
     act(() => {
@@ -224,7 +237,11 @@ describe('SidebarFooter', () => {
     });
 
     const newChat = renderer.root.findByProps({ testID: 'sidebar-new-chat' });
-    expect(newChat.parent?.props).toMatchObject({ interactive: true, shape: 'pill' });
+    expect(newChat.parent?.props).toMatchObject({
+      interactive: true,
+      shape: 'pill',
+      tone: 'chrome',
+    });
     expect(newChat.findByType(SquarePenIcon)).toBeTruthy();
     expect(newChat.findByType(Text).props.children).toBe('navigation.newChatShort');
     expect(newChat.props.accessibilityLabel).toBe('navigation.newChatShort');
@@ -301,11 +318,7 @@ describe('SidebarFooter', () => {
     });
 
     mockAgents = [];
-    act(() =>
-      renderer.update(
-        <SidebarFooter covered={false} dockHeight={44} onDockHeightChange={jest.fn()} />,
-      ),
-    );
+    act(() => renderer.update(<SidebarFooter covered={false} onDockHeightChange={jest.fn()} />));
     act(() => renderer.root.findByProps({ testID: 'sidebar-new-chat' }).props.onPress());
     expect(mockPrepareAccountNavigation).toHaveBeenCalledTimes(1);
     expect(mockRouterPush).toHaveBeenCalledWith('/agents');
@@ -343,12 +356,7 @@ describe('SidebarFooter', () => {
     mockAgentsState = { hasNextPage: false, isPending: false, isError: true };
     act(() =>
       renderer.update(
-        <SidebarFooter
-          accountMenuCovered={false}
-          covered
-          dockHeight={44}
-          onDockHeightChange={jest.fn()}
-        />,
+        <SidebarFooter accountMenuCovered={false} covered onDockHeightChange={jest.fn()} />,
       ),
     );
     expect(lastProfileProps?.disabled).toBe(false);
@@ -404,11 +412,7 @@ describe('SidebarFooter', () => {
       remoteTarget: { connectionId: undefined, agentId: undefined },
       teamTarget: { bindingId: 'binding-1', agentId: 'deleted-team-agent' },
     };
-    act(() =>
-      renderer.update(
-        <SidebarFooter covered={false} dockHeight={44} onDockHeightChange={jest.fn()} />,
-      ),
-    );
+    act(() => renderer.update(<SidebarFooter covered={false} onDockHeightChange={jest.fn()} />));
     act(() => renderer.root.findByProps({ testID: 'sidebar-new-chat' }).props.onPress());
     expect(mockStartNewConversation).toHaveBeenLastCalledWith({
       agentId: 'team-agent-1',

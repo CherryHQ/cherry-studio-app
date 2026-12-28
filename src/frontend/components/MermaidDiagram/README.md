@@ -10,7 +10,7 @@ behavior. Rendering uses the offline page in
 - `MermaidBlock` presents one fence inside Markdown, with the fence's code block as its fallback.
 - `host` exports only `MermaidRendererHost`, mounted once in the root layout before the navigator.
 - `MermaidSvgView`, `useMermaidRender`, and `readMermaidViewerHandoff` serve the
-  [viewer page](../../features/mermaidDiagram/MermaidDiagramScreen.tsx).
+  [viewer page](../../features/mermaidDiagram/index.tsx).
 
 ## Rendering
 
@@ -25,13 +25,14 @@ If a display loses its web process, it remounts once with the cached SVG. A seco
 the original code block or the viewer's unavailable state, leaving other displays unaffected.
 
 Results are cached by source and theme, up to 48 entries and 8 MiB of SVG, and read synchronously
-on mount. Changing the theme renders the diagram again.
+on mount. Each open view holds its own result so cache eviction cannot restart a diagram that
+is still visible. Changing the theme renders the diagram again.
 
-A failure stays cached like a result, so the diagram is not retried while the entry remains: invalid
-syntax, an oversized source, or a page that cannot load, crashes, or stops answering. Initialization
-has a 10-second deadline starting with the first waiting request, including HTML asset loading and
-the page's ready message. An initialization error or timeout fails the waiting batch and releases
-the page without retrying; a new uncached request can start it again.
+Invalid syntax and failures during drawing stay cached for the same source and theme. Oversized
+sources fail before entering the queue. Initialization has a 10-second deadline starting with the
+first waiting request, including HTML asset loading and the page's ready message. If startup fails,
+the page is released and waiting readers show code. Opening the same diagram again can start a
+fresh page. Concurrent readers share that request and a successful result updates every open view.
 
 Once ready, each diagram has its own 10-second rendering deadline. A crashed or hung page fails its
 current diagram and is replaced to continue with the next one. The replacement has the same bounded

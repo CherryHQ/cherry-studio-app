@@ -1,4 +1,4 @@
-import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/svgDownloadFormat';
+import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/formats/svg';
 import { createHttpClient, type HttpHeaders, isPublicWebUrl } from '@/backend/services/http';
 import { imageMediaTypeFromHeader } from '@/shared/utils/imageFileTypes';
 

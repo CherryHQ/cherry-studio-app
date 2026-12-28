@@ -5,7 +5,15 @@ import * as z from 'zod';
 import { cacheService } from '@/frontend/data/CacheService';
 
 const SubscriptionSheetRequestSchema = z.object({
-  source: z.enum(['settings', 'usage', 'sidebar', 'model_picker', 'provider_detail', 'chat_error']),
+  source: z.enum([
+    'settings',
+    'usage',
+    'sidebar',
+    'model_picker',
+    'provider_detail',
+    'chat_error',
+    'notifications',
+  ]),
   modelId: z.string().optional(),
   modelName: z.string().optional(),
   planId: z.string().optional(),

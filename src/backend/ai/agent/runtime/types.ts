@@ -319,6 +319,11 @@ export type RuntimeTool = {
   /** Settings advertised by a tool that must still match when the execution is restored. */
   executionSettingsKey?: string;
   approval: 'auto' | 'ask' | 'deny';
+  /** Live built-in access for this turn only. Absent access keeps the configured approval. */
+  checkTurnAccess?: (
+    input: RuntimeJsonValue,
+    turnId: string,
+  ) => 'granted' | { block: string } | undefined;
   /** Escalate an auto-approved tool to a user decision for this exact input. */
   requiresApproval?: (input: RuntimeJsonValue) => boolean;
   /** Include backend-bound execution context in the human approval payload. */
@@ -505,6 +510,7 @@ export type RuntimeErrorContext = {
   modelId?: string;
   finishReason?: string;
   responseBody?: string;
+  providerError?: { code?: string; type?: string; param?: string };
 };
 
 export const RUNTIME_EXECUTION_LIMIT_CODE = 'RUNTIME_EXECUTION_LIMIT';

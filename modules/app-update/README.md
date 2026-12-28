@@ -21,7 +21,7 @@ Android:
   returns `'missingPackage'` when the cached file is evicted, `'invalidPackage'` when unreadable,
   and `'incompatiblePackage'` when package ID, build number, or signing certificate does not match.
 
-`scripts/withAppUpdates.js` owns build-time installation permission policy. The private
+`plugins/withAppUpdates/index.js` owns build-time installation permission policy. The private
 FileProvider exposes only the update cache. JavaScript owns download/checksum handling; the
 existing permission owner serializes the install-source settings screen.
 

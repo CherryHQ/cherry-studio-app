@@ -54,7 +54,7 @@ export function useOpenLibraryFile() {
         openFileEntry(file, () => true);
       } catch (error) {
         if (requestTokenRef.current !== token) return;
-        logger.warn('Library file open failed', error as Error, { entryId: entry.id });
+        logger.warn('Library file open failed', error as Error, { fileEntryId: entry.id });
         toast.show({ label: t('filePreview.openFailed'), variant: 'danger' });
       } finally {
         if (inFlightRef.current?.token === token) {

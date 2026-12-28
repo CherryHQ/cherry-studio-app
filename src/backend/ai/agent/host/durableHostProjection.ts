@@ -1,5 +1,9 @@
 import { ZodError, z } from 'zod';
 
+import type {
+  AutoModelExecutionDecision,
+  AutoModelRoutingInput,
+} from '@/backend/ai/agent/autoModel';
 import {
   AgentInferenceSnapshotV1Schema,
   AgentMessagePartSchema,
@@ -10,10 +14,6 @@ import {
   type AgentMessageView,
   type AgentTurnView,
 } from '@/shared/contracts/agent';
-import type {
-  AutoModelExecutionDecision,
-  AutoModelRoutingInput,
-} from '@/shared/contracts/cloudAutoRouter';
 import type { MessageRuntimeSpan, MessageRuntimeTiming } from '@/shared/data/types/message';
 
 import {

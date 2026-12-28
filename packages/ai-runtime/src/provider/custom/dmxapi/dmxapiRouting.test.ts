@@ -1,6 +1,6 @@
 import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 
-import { resolveDmxapiChatFamily, resolveDmxapiChatRoute } from './dmxapiRouting';
+import { resolveDmxapiChatFamily, resolveDmxapiChatRoute } from './routing';
 
 describe('resolveDmxapiChatFamily', () => {
   test.each([

@@ -1,6 +1,6 @@
 import type { SshTarget } from '@/shared/data/types/ssh';
 
-import { createSshTool, previewSshOutput, type SshToolAccess } from '../sshTool';
+import { createSshTool, previewSshOutput, type SshToolAccess } from '../ssh/terminal';
 
 const target: SshTarget = {
   selectionId: 'selection',

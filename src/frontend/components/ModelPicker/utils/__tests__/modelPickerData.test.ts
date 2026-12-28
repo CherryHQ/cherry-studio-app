@@ -220,6 +220,15 @@ describe('model picker data helpers', () => {
     expect(getModelPickerModelItem('openai::hidden-model', { models, providers })).toBeUndefined();
   });
 
+  test('allows an explicit connection check on a disabled provider without enabling it for chat', () => {
+    const id = 'disabled-provider::disabled-provider-model';
+    const query = { models, providers, purpose: 'connectionTest' as const };
+    const groups = buildModelPickerGroups({ ...query, searchText: '' });
+    expect(groups.flatMap((group) => group.items.map((item) => item.modelId))).toContain(id);
+    expect(getModelPickerModelItem(id, query)?.modelId).toBe(id);
+    expect(getModelPickerModelItem(id, { ...query, purpose: 'chat' })).toBeUndefined();
+  });
+
   test('shows only enabled image-generation models for the painting picker', () => {
     const imageModels = [
       ...models,
@@ -240,7 +249,7 @@ describe('model picker data helpers', () => {
       }),
     ];
     const groups = buildModelPickerGroups({
-      modelType: 'image',
+      purpose: 'painting',
       models: imageModels,
       providers,
       searchText: '',
@@ -261,7 +270,7 @@ describe('model picker data helpers', () => {
       outputModalities: [MODALITY.IMAGE],
     });
     const query = {
-      modelType: 'image' as const,
+      purpose: 'painting' as const,
       models: [{ ...model, paintingIssue: 'invalid-service-account' as const }],
       providers: [vertex],
     };

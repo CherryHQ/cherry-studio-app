@@ -23,9 +23,10 @@ Determine:
 1. Query the necessary data
 2. Embed the results as JSON within the HTML file
 
-**If data is pasted or uploaded:**
-1. Parse and clean the data
-2. Embed as JSON in the dashboard
+**If data is pasted, attached, or in the workspace:**
+1. Parse and clean the data (for large local CSV, TSV, JSONL, JSON, XLSX or SQLite files, load `query_data` via `tool_search` to filter and pre-aggregate locally).
+2. Compare `rows.length` against `total` and `matched` (`query_data` defaults to 20 rows and caps at 100) so any Top-N subset is clearly labeled and never presented as complete data.
+3. Embed the verified results as JSON in the dashboard.
 
 **If working from a description without data:**
 1. Create a realistic sample dataset matching the described schema

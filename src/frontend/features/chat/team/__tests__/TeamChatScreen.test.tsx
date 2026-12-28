@@ -4,8 +4,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ConversationSource } from '@/frontend/appShell/conversation';
 import type { TeamAgentModule, TeamDirectoryState } from '@/shared/contracts/teamAgent';
 
+import { TeamChatScreen } from '..';
 import { ConversationInteractionHost } from '../../components/ConversationInteractionDock';
-import { TeamChatScreen } from '../TeamChatScreen';
 
 const mockSources = {
   open: jest.fn<Promise<{ source: ConversationSource; release(): void }>, [unknown, AbortSignal]>(),

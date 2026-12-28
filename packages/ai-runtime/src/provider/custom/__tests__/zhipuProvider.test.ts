@@ -1,7 +1,7 @@
 import { OpenAICompatibleImageModel } from '@ai-sdk/openai-compatible';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createZhipuProvider } from '../zhipuProvider';
+import { createZhipuProvider } from '../zhipu';
 
 describe('createZhipuProvider', () => {
   it('uses OpenAI-compatible chat / embedding / image models', () => {

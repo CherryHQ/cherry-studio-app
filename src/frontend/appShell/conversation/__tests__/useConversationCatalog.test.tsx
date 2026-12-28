@@ -10,8 +10,8 @@ import type {
   ConversationSummary,
 } from '../contracts';
 import { createConversationState } from '../conversationState';
+import { retainLocalCatalogSubscription } from '../localCatalogSubscription';
 import {
-  retainLocalCatalogSubscription,
   useConversationAgents,
   useConversationSessionChildren,
   useConversationSessionPath,

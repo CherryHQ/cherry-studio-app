@@ -1,0 +1,260 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index fb16bb0..ca72b90 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -228,6 +228,7 @@ dependencies {
+     implementation 'androidx.transition:transition-ktx:1.7.0'
+     implementation 'androidx.coordinatorlayout:coordinatorlayout:1.2.0'
+     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+-    implementation 'com.google.android.material:material:1.13.0'
++    // 1.14 guards legacy system-bar APIs on Android 15+ in native sheet dialogs.
++    implementation 'com.google.android.material:material:1.14.0'
+     implementation "androidx.core:core-ktx:1.17.0"
+ }
+diff --git a/android/src/main/java/com/swmansion/rnscreens/Screen.kt b/android/src/main/java/com/swmansion/rnscreens/Screen.kt
+index 2f2133b..5847350 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/Screen.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/Screen.kt
+@@ -79,6 +79,8 @@ class Screen(
+ 
+     // Keeps `startTransitionRecursive` / `endTransitionRecursive` calls paired. Should be used on UI thread only.
+     private var isRemovalTransitionStarted = false
++    private var isEndingRemovalTransition = false
++    private val removalTransitionViews = ArrayList<Pair<ViewGroup, View>>()
+ 
+     // Props for controlling modal presentation
+     var isSheetGrabberVisible: Boolean = false
+@@ -463,24 +465,20 @@ class Screen(
+     }
+ 
+     fun endRemovalTransition() {
+-        if (isRemovalTransitionStarted) {
+-            isRemovalTransitionStarted = false
+-            isBeingRemoved = false
+-            endTransitionRecursive(this)
++        if (!isRemovalTransitionStarted || isEndingRemovalTransition) {
++            return
+         }
+-    }
+-
+-    private fun endTransitionRecursive(parent: ViewGroup) {
+-        parent.children.forEach { childView ->
+-            parent.endViewTransition(childView)
+-
+-            if (childView is ScreenStackHeaderConfig) {
+-                endTransitionRecursive(childView.toolbar)
+-            }
+-
+-            if (childView is ViewGroup) {
+-                endTransitionRecursive(childView)
++        isEndingRemovalTransition = true
++        val viewsToFinish = removalTransitionViews.toList()
++        removalTransitionViews.clear()
++        try {
++            for ((parent, child) in viewsToFinish.asReversed()) {
++                parent.endViewTransition(child)
+             }
++        } finally {
++            isRemovalTransitionStarted = false
++            isBeingRemoved = false
++            isEndingRemovalTransition = false
+         }
+     }
+ 
+@@ -500,7 +498,10 @@ class Screen(
+                     // TODO: find a better way to handle this scenario
+                     it.addView(View(context))
+                 } else {
+-                    child?.let { view -> it.startViewTransition(view) }
++                    child?.let { view ->
++                        it.startViewTransition(view)
++                        removalTransitionViews.add(it to view)
++                    }
+                 }
+ 
+                 if (child is ScreenStackHeaderConfig) {
+diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt b/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt
+index 2372cac..644969a 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt
+@@ -83,6 +83,8 @@ class ScreenStack(
+             return
+         }
+ 
++        // Finish descendants before Android detaches the fragment's root view.
++        view.fragment.screen.endRemovalTransition()
+         super.endViewTransition(view)
+ 
+         disappearingTransitioningChildren.remove(view)
+diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt b/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt
+index 68b8d85..da6a094 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt
+@@ -7,6 +7,7 @@ import android.text.TextUtils
+ import android.util.TypedValue
+ import android.view.Gravity
+ import android.view.View.OnClickListener
++import android.view.ViewParent
+ import android.widget.ImageView
+ import android.widget.TextView
+ import androidx.appcompat.app.ActionBar
+@@ -213,6 +214,17 @@ class ScreenStackHeaderConfig(
+     private val screen: Screen?
+         get() = parent as? Screen
+ 
++    private fun isInRemovalTransition(): Boolean {
++        var ancestor: ViewParent? = parent
++        while (ancestor != null) {
++            if (ancestor is Screen && ancestor.isBeingRemoved) {
++                return true
++            }
++            ancestor = ancestor.parent
++        }
++        return false
++    }
++
+     private val screenStack: ScreenStack?
+         get() = screen?.container as? ScreenStack
+ 
+@@ -238,7 +250,7 @@ class ScreenStackHeaderConfig(
+         }
+         val isTop = stack.topScreen == parent
+ 
+-        if (!isAttachedToWindow || !isTop || isDestroyed) {
++        if (!isAttachedToWindow || !isTop || isDestroyed || isInRemovalTransition()) {
+             return
+         }
+ 
+@@ -405,7 +417,7 @@ class ScreenStackHeaderConfig(
+     }
+ 
+     private fun maybeUpdate() {
+-        if (parent != null && !isDestroyed && screen?.isBeingRemoved == false) {
++        if (parent != null) {
+             onUpdate()
+         }
+     }
+diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
+index 088fb68..22ae8ae 100644
+--- a/ios/RNSScreen.mm
++++ b/ios/RNSScreen.mm
+@@ -2001,7 +2001,13 @@ - (void)notifyTransitionProgress:(double)progress closing:(BOOL)closing goingFor
+ // so if it was asked by parent, it will fallback to parent's option, or use default option if it is the top Screen
+ - (UIViewController *)findChildVCForConfigAndTrait:(RNSWindowTrait)trait includingModals:(BOOL)includingModals
+ {
+-  UIViewController *lastViewController = [[self childViewControllers] lastObject];
++  UIViewController *lastViewController = nil;
++  for (UIViewController *childVC in [self.childViewControllers reverseObjectEnumerator]) {
++    if ([childVC conformsToProtocol:@protocol(RNSViewControllerDelegate)]) {
++      lastViewController = childVC;
++      break;
++    }
++  }
+   if ([self.presentedViewController isKindOfClass:[RNSScreen class]]) {
+     lastViewController = self.presentedViewController;
+ 
+@@ -2208,12 +2214,23 @@ - (void)presentViewController:(UIViewController *)viewControllerToPresent
+ 
+ - (RNSOrientation)evaluateOrientation
+ {
+-  if ([self.childViewControllers.lastObject respondsToSelector:@selector(evaluateOrientation)]) {
+-    id<RNSOrientationProviding> child = static_cast<id<RNSOrientationProviding>>(self.childViewControllers.lastObject);
+-    RNSOrientation childOrientation = [child evaluateOrientation];
++  if ([self.presentedViewController respondsToSelector:@selector(evaluateOrientation)]) {
++    id<RNSOrientationProviding> presented =
++        static_cast<id<RNSOrientationProviding>>(self.presentedViewController);
++    RNSOrientation presentedOrientation = [presented evaluateOrientation];
++    if (presentedOrientation != RNSOrientationInherit) {
++      return presentedOrientation;
++    }
++  }
+ 
+-    if (childOrientation != RNSOrientationInherit) {
+-      return childOrientation;
++  for (UIViewController *childVC in [self.childViewControllers reverseObjectEnumerator]) {
++    if ([childVC respondsToSelector:@selector(evaluateOrientation)]) {
++      id<RNSOrientationProviding> child = static_cast<id<RNSOrientationProviding>>(childVC);
++      RNSOrientation childOrientation = [child evaluateOrientation];
++      if (childOrientation != RNSOrientationInherit) {
++        return childOrientation;
++      }
++      break;
+     }
+   }
+ 
+diff --git a/ios/RNSScreenStackHeaderConfig.mm b/ios/RNSScreenStackHeaderConfig.mm
+index fdbd403..eed152c 100644
+--- a/ios/RNSScreenStackHeaderConfig.mm
++++ b/ios/RNSScreenStackHeaderConfig.mm
+@@ -670,11 +670,13 @@
+ 
+ #if RNS_IPHONE_OS_VERSION_AVAILABLE(27_0) && !TARGET_OS_VISION && !TARGET_OS_TV
+   if (@available(iOS 27.0, *)) {
+-    UIBarMinimization *minimization = [UIBarMinimization new];
+-    minimization.minimizationBehavior = [config resolvedMinimizationBehavior];
+-    minimization.restorationBehavior = config.restorationBehavior;
+-    minimization.safeAreaAdjustment = config.safeAreaAdjustment;
+-    navitem.navigationBarMinimization = minimization;
++    if ([navitem respondsToSelector:@selector(setNavigationBarMinimization:)]) {
++      UIBarMinimization *minimization = [UIBarMinimization new];
++      minimization.minimizationBehavior = [config resolvedMinimizationBehavior];
++      minimization.restorationBehavior = config.restorationBehavior;
++      minimization.safeAreaAdjustment = config.safeAreaAdjustment;
++      navitem.navigationBarMinimization = minimization;
++    }
+   }
+ #endif // Check for iOS >= 27 && !TARGET_OS_VISION && !TARGET_OS_TV
+ 
+diff --git a/ios/UIViewController+RNScreens.mm b/ios/UIViewController+RNScreens.mm
+index 52850a9..b798bdc 100644
+--- a/ios/UIViewController+RNScreens.mm
++++ b/ios/UIViewController+RNScreens.mm
+@@ -52,18 +52,42 @@ - (UIViewController *)reactNativeScreensChildViewControllerForHomeIndicatorAutoH
+ 
+ - (id<RNSOrientationProviding>)findChildRNSOrientationProvidingViewController
+ {
+-  UIViewController *lastViewController = [[self childViewControllers] lastObject];
+-  if ([lastViewController respondsToSelector:@selector(evaluateOrientation)]) {
+-    return static_cast<id<RNSOrientationProviding>>(lastViewController);
++  const BOOL requireWindowPasses[2] = {YES, NO};
++  for (int i = 0; i < 2; i++) {
++    BOOL requireWindow = requireWindowPasses[i];
++    for (UIViewController *child in [self.childViewControllers reverseObjectEnumerator]) {
++      if (requireWindow && child.viewIfLoaded.window == nil) {
++        continue;
++      }
++      if ([child respondsToSelector:@selector(evaluateOrientation)]) {
++        return static_cast<id<RNSOrientationProviding>>(child);
++      }
++      id<RNSOrientationProviding> nested = [child findChildRNSOrientationProvidingViewController];
++      if (nested != nil) {
++        return nested;
++      }
++    }
+   }
+   return nil;
+ }
+ 
+ - (UIViewController *)findChildRNSScreensViewController
+ {
+-  UIViewController *lastViewController = [[self childViewControllers] lastObject];
+-  if ([lastViewController conformsToProtocol:@protocol(RNSViewControllerDelegate)]) {
+-    return lastViewController;
++  const BOOL requireWindowPasses[2] = {YES, NO};
++  for (int i = 0; i < 2; i++) {
++    BOOL requireWindow = requireWindowPasses[i];
++    for (UIViewController *child in [self.childViewControllers reverseObjectEnumerator]) {
++      if (requireWindow && child.viewIfLoaded.window == nil) {
++        continue;
++      }
++      if ([child conformsToProtocol:@protocol(RNSViewControllerDelegate)]) {
++        return child;
++      }
++      UIViewController *nested = [child findChildRNSScreensViewController];
++      if (nested != nil) {
++        return nested;
++      }
++    }
+   }
+   return nil;
+ }

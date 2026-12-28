@@ -68,8 +68,12 @@ function renderStackLayout(
     os,
     reducedMotion = false,
     shellMode = 'compact-dock',
+    returnKey,
+    routeNames = ['index'],
   }: {
     glass: boolean;
+    returnKey?: string;
+    routeNames?: string[];
     isReadingWidthConstrained?: boolean;
     os: 'ios' | 'android';
     reducedMotion?: boolean;
@@ -161,26 +165,52 @@ function renderStackLayout(
       mainHeaderScreenOptions: { headerBackVisible: false, headerShadowVisible: false },
     }));
     jest.doMock('@/frontend/appShell/navigationShell', () => {
-      const { withCrossTabStackOptions } =
-        jest.requireActual<typeof import('../mainTabsRouter')>('../mainTabsRouter');
+      const { useModuleStackOptions } = jest.requireActual<
+        typeof import('../MainTabsNavigator/ModuleStackProvider')
+      >('../MainTabsNavigator/ModuleStackProvider');
       return {
         CHAT_ROOT_ROUTE_NAMES: ['index', 'remote', 'team'],
         NavRouteHeaderScope: ({ children }: PropsWithChildren) => children,
         mainModuleStackRouterOverride: { getStateForAction: jest.fn() },
-        withCrossTabStackOptions,
+        useModuleStackOptions,
       };
     });
     jest.doMock('@/frontend/appShell/navigationShell/state', () => ({
       useOptionalNavigationShellLayout: () => ({ shellMode }),
     }));
-    jest.doMock('@/frontend/features/settings/DeviceConnectionsScreen', () => ({
+    jest.doMock('@/frontend/features/deviceConnections', () => ({
       DesktopPairingProvider: ({ children }: PropsWithChildren) => children,
     }));
 
+    const { NavigatorStateContext } = jest.requireActual<
+      typeof import('expo-router/build/react-navigation/core/useNavigationState')
+    >('expo-router/build/react-navigation/core/useNavigationState');
+    const { renderModuleStack } = jest.requireActual<
+      typeof import('../MainTabsNavigator/ModuleStackProvider')
+    >('../MainTabsNavigator/ModuleStackProvider');
     const Layout = LAYOUT_LOADERS[tab]();
+    const stack = {
+      routes: routeNames.map((name) => ({ name, key: name + '-key' })),
+      crossTabReturnEntries: returnKey ? [{ key: returnKey, ownRoute: false }] : [],
+    };
+    const route = { name: tab, key: 'tab', state: stack };
+    const tabs = {
+      stale: false as const,
+      key: 'tabs',
+      routeKeySeq: 1,
+      routeNames: [tab],
+      index: 0,
+      routes: [route],
+    };
     let renderer!: ReactTestRenderer;
     act(() => {
-      renderer = create(createElement(Layout));
+      renderer = create(
+        createElement(
+          NavigatorStateContext,
+          { value: tabs },
+          renderModuleStack({ route, children: createElement(Layout) }),
+        ),
+      );
     });
     const stackNode = renderer.root.findByType('MockStack' as never) as ReactTestInstance;
     const screens = stackNode.findAllByType(MockScreen).map((node) => ({
@@ -198,36 +228,9 @@ function renderStackLayout(
   return captured!;
 }
 
-function resolveScreenOptions(
-  stack: CapturedStack,
-  screenName: string,
-  { crossTabEntry = false, routeIndex = 0 }: { crossTabEntry?: boolean; routeIndex?: number } = {},
-) {
-  const fn = stack.screenOptions as (ctx: {
-    navigation: {
-      getState: () =>
-        | { crossTabReturnEntries?: { key: string }[]; index?: number; routes?: { key: string }[] }
-        | undefined;
-    };
-    route: { key: string };
-  }) => Record<string, unknown>;
-  const routeKey = `${screenName}-key`;
-  const routes =
-    routeIndex > 0
-      ? [...Array.from({ length: routeIndex }, (_, i) => ({ key: `prev-${i}` })), { key: routeKey }]
-      : routeIndex === -1
-        ? [{ key: 'existing-root' }]
-        : [{ key: routeKey }];
-  const base = fn({
-    navigation: {
-      getState: () => ({
-        ...(crossTabEntry ? { crossTabReturnEntries: [{ key: routeKey }] } : undefined),
-        index: routeIndex === -1 ? 0 : routeIndex,
-        routes,
-      }),
-    },
-    route: { key: routeKey },
-  });
+function resolveScreenOptions(stack: CapturedStack, screenName: string) {
+  const fn = stack.screenOptions as (ctx: { route: { key: string } }) => Record<string, unknown>;
+  const base = fn({ route: { key: screenName + '-key' } });
   const screen = stack.screens.find((item) => item.name === screenName);
   return { ...base, ...screen?.options };
 }
@@ -282,7 +285,8 @@ describe('all 10 main tab stack layouts', () => {
           headerTransparent: transparentIndex,
         });
 
-        const crossTabOptions = resolveScreenOptions(stack, 'index', { crossTabEntry: true });
+        const crossTab = renderStackLayout(tab, { glass, os, returnKey: 'index-key' });
+        const crossTabOptions = resolveScreenOptions(crossTab, 'index');
         expect(crossTabOptions.gestureEnabled).toBe(false);
       }
 
@@ -301,13 +305,10 @@ describe('all 10 main tab stack layouts', () => {
         animation: 'fade',
         gestureEnabled: false,
       });
-      expect(resolveScreenOptions(chatStack, 'remote', { routeIndex: 1 }).animation).toBe(
-        expectedAnimation,
-      );
-      // Uncommitted route snapshots (findIndex === -1) safely fall back to root peer options.
-      expect(
-        resolveScreenOptions(chatStack, 'uncommitted-route', { routeIndex: -1 }),
-      ).toMatchObject({
+      const pushed = renderStackLayout('(chat)', { glass, os, routeNames: ['index', 'remote'] });
+      expect(resolveScreenOptions(pushed, 'remote').animation).toBe(expectedAnimation);
+      // Uncommitted routes safely fall back to root peer options.
+      expect(resolveScreenOptions(chatStack, 'uncommitted-route')).toMatchObject({
         animation: 'fade',
         gestureEnabled: false,
       });

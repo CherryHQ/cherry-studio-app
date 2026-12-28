@@ -1,9 +1,9 @@
-export { Button } from './button';
-export type {
-  ButtonLabelProps,
-  ButtonProps,
-  ButtonShape,
-  ButtonSize,
-  ButtonVariant,
-} from './button';
+export {
+  Button,
+  type ButtonLabelProps,
+  type ButtonProps,
+  type ButtonShape,
+  type ButtonSize,
+  type ButtonVariant,
+} from './control';
 export type { ButtonStatusLabels, ButtonStatusProps, ButtonStatusValue } from './button-status';

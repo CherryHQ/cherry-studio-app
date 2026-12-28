@@ -184,7 +184,7 @@ const appImportScopes = [
   },
   {
     // Entity declarations stay in packages/universal while packages/ai-runtime imports them.
-    files: ['src/shared/data/types/*.ts'],
+    files: ['src/shared/data/types/*/index.ts'],
     paths: retiredImports,
     patterns: tombstonePatterns.filter((pattern) => pattern !== universalDataTombstone),
   },
@@ -206,9 +206,12 @@ const aliasRoots = (roots: readonly string[]) =>
 const frontendPublicSurfaceZones = [
   {
     target: ['src/app', 'src/frontend/!(data)/**/!(*.test).{ts,tsx}'],
-    from: 'src/frontend/data/DataApiProvider.tsx',
+    from: [
+      'src/frontend/data/DataApiProvider/index.tsx',
+      'src/frontend/data/BackendProvider/index.tsx',
+    ],
     message:
-      'Use useApiClient from @/frontend/data for imperative resource work; DataApiProvider is the private injection boundary.',
+      'Import useApiClient and useBackendModule from @/frontend/data. Bootstrap owns provider injection.',
   },
   {
     target: [
@@ -231,7 +234,6 @@ const frontendPublicSurfaceZones = [
       'src/frontend/components/!(AgentEditor)/**/*',
     ],
     from: [
-      'src/frontend/components/AgentEditor/AgentEditor.tsx',
       'src/frontend/components/AgentEditor/components',
       'src/frontend/components/AgentEditor/hooks',
       'src/frontend/components/AgentEditor/utils',
@@ -242,6 +244,7 @@ const frontendPublicSurfaceZones = [
     target: [
       'src/app',
       'src/bootstrap/runtime',
+      'src/bootstrap/components',
       'src/frontend/!(appShell)/**/*',
       'src/frontend/appShell/!(navigationShell)/**/*',
     ],
@@ -254,6 +257,7 @@ const frontendPublicSurfaceZones = [
     target: [
       'src/app',
       'src/bootstrap/runtime',
+      'src/bootstrap/components',
       'src/frontend/!(appShell)/**/*',
       'src/frontend/appShell/!(featureGuide)/**/*',
     ],
@@ -297,7 +301,7 @@ const expoFetchOwners = [
   'src/backend/services/cloud/CloudRuntime.ts',
   'src/backend/services/documentExport/resolveDocumentAssets.ts',
   'src/backend/services/enterprise/teamAgent/createEnterpriseTeamAdapter.ts',
-  'src/backend/services/mcp/McpOAuthRuntime.ts',
+  'src/backend/services/mcp/index.ts',
 ];
 
 type BoundaryPattern = {
@@ -348,12 +352,12 @@ const backendDataLayer: BoundaryPattern = {
 
 // The lifecycle core sits below every backend module: data services resolve
 // `DbService` through `application`, so anything the core imported would become
-// a cycle. `serviceRegistry.ts` is exempted below because registration *is*
+// a cycle. `serviceRegistry/index.ts` is exempted below because registration *is*
 // assembly — it is the one place that names concrete classes.
 const backendCoreLayer: BoundaryPattern = {
   group: aliasRoots(['backend/ai', 'backend/data', 'backend/services']),
   message:
-    'The lifecycle core must not depend on the modules it manages. Register concrete services in serviceRegistry.ts instead.',
+    'The lifecycle core must not depend on the modules it manages. Register concrete services in serviceRegistry/index.ts instead.',
 };
 
 const runtimeContractLayer: BoundaryPattern = {
@@ -705,9 +709,9 @@ export function createOxlintConfig(options?: {
       {
         files: [
           'src/frontend/appShell/conversation/__tests__/ConversationSourceBoundary.test.tsx',
-          'src/frontend/appShell/sidebar/components/SidebarRecents.tsx',
-          'src/frontend/appShell/sidebar/components/SidebarDesktopSource.tsx',
-          'src/frontend/features/chat/remote/RemoteChatScreen.tsx',
+          'src/frontend/appShell/sidebar/components/SidebarRecents/index.tsx',
+          'src/frontend/appShell/sidebar/components/SidebarDesktopSource/index.tsx',
+          'src/frontend/features/chat/remote/conversation/index.tsx',
         ],
         rules: {
           'react/no-unstable-nested-components': [
@@ -717,7 +721,7 @@ export function createOxlintConfig(options?: {
         },
       },
       {
-        files: ['packages/ui/src/components/first-use/mark/logo-draw-animation.tsx'],
+        files: ['packages/ui/src/components/first-use/mark/logo-draw-animation/index.tsx'],
         rules: {
           'react/style-prop-object': ['warn', { allow: ['Path'] }],
         },
@@ -777,7 +781,7 @@ export function createOxlintConfig(options?: {
       {
         files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
         excludeFiles: [
-          'src/backend/services/permissions/DevicePermissions.ts',
+          'src/backend/services/permissions/index.ts',
           '**/__tests__/**',
           '**/*.test.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
         ],
@@ -798,9 +802,17 @@ export function createOxlintConfig(options?: {
         },
       },
       {
+        files: ['src/frontend/**/*.{ts,tsx}', 'src/app/**/*.{ts,tsx}'],
+        excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
+        rules: {
+          'cherry-boundaries/frontend-capability-owners': ['error', { basePath: projectRoot }],
+        },
+      },
+      {
         files: [
           'src/frontend/features/settings/provider/**/*.{ts,tsx}',
-          'src/frontend/features/settings/DeviceConnectionsScreen/**/*.{ts,tsx}',
+          'src/frontend/components/ProviderConfiguration/**/*.{ts,tsx}',
+          'src/frontend/features/deviceConnections/**/*.{ts,tsx}',
           'src/frontend/hooks/useDesktop*.ts',
         ],
         excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
@@ -812,11 +824,28 @@ export function createOxlintConfig(options?: {
         rules: { 'cherry-boundaries/data-service-access': 'error' },
       },
       {
-        files: ['src/**/*.{ts,tsx}'],
+        files: [
+          'src/**/*.{ts,tsx}',
+          'packages/*/src/**/*.{ts,tsx}',
+          'modules/**/*.{ts,tsx}',
+          'scripts/**/*.{ts,tsx}',
+        ],
         excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
         rules: {
           'cherry-boundaries/no-self-index': ['error', { basePath: projectRoot, resolveRoot }],
+          'cherry-boundaries/unique-module-entry': 'error',
         },
+      },
+      {
+        files: ['src/frontend/**/*.tsx', 'src/bootstrap/**/*.tsx', 'packages/ui/src/**/*.tsx'],
+        excludeFiles: [
+          '**/__tests__/**',
+          '**/__mocks__/**',
+          '**/__fixtures__/**',
+          '**/*.test.tsx',
+          '**/*.preview.tsx',
+        ],
+        rules: { 'cherry-boundaries/component-entry': 'error' },
       },
       {
         files: ['src/backend/data/db/schemas/**/*.ts'],
@@ -825,9 +854,9 @@ export function createOxlintConfig(options?: {
       },
       {
         files: [
-          'src/bootstrap/composition/createBackend.ts',
-          'src/bootstrap/composition/createDataServices.ts',
-          'src/backend/data/api/handlers/apiHandlers.ts',
+          'src/bootstrap/composition/workflows/index.ts',
+          'src/bootstrap/composition/dataServices/index.ts',
+          'src/backend/data/api/registry/index.ts',
         ],
         rules: {
           'typescript/no-require-imports': 'off',
@@ -855,7 +884,14 @@ export function createOxlintConfig(options?: {
         ['src/bootstrap/preboot/**/*.{ts,tsx}'],
         [
           layerPattern(
-            ['app', 'backend', 'frontend', 'bootstrap/composition', 'bootstrap/runtime'],
+            [
+              'app',
+              'backend',
+              'frontend',
+              'bootstrap/composition',
+              'bootstrap/runtime',
+              'bootstrap/components',
+            ],
             'Preboot may patch the global runtime before composition, but must not depend on app code or composed frontend/backend modules.',
           ),
         ],
@@ -864,13 +900,13 @@ export function createOxlintConfig(options?: {
         ['src/bootstrap/composition/**/*.{ts,tsx}'],
         [
           layerPattern(
-            ['app', 'frontend', 'bootstrap/preboot', 'bootstrap/runtime'],
+            ['app', 'frontend', 'bootstrap/preboot', 'bootstrap/runtime', 'bootstrap/components'],
             'Bootstrap composition may construct backend/shared modules, but must not depend on app, frontend, preboot, or runtime owners.',
           ),
         ],
       ),
       restrictedImports(
-        ['src/bootstrap/runtime/**/*.{ts,tsx}'],
+        ['src/bootstrap/{runtime,components}/**/*.{ts,tsx}'],
         [
           layerPattern(
             ['app', 'bootstrap/preboot'],
@@ -964,7 +1000,7 @@ export function createOxlintConfig(options?: {
         ['src/backend/core/**/*.{ts,tsx}'],
         [backendLayer, enterpriseIsolation, backendCoreLayer, ...piIsolation],
       ),
-      restrictedImports(['src/backend/core/application/serviceRegistry.ts'], [backendLayer]),
+      restrictedImports(['src/backend/core/application/serviceRegistry/index.ts'], [backendLayer]),
       restrictedImports(
         ['src/frontend/**/*.{ts,tsx}'],
         [frontendLayer, frontendImplementationPackages],
@@ -1025,13 +1061,7 @@ export function createOxlintConfig(options?: {
           'cherry-page/no-use-effect': 'error',
         },
       },
-      restrictedImports(['src/shared/**/*.{ts,tsx}'], [sharedLayer]),
-      restrictedImports(
-        [
-          'src/shared/{backgroundActivity,contracts,core,data,featureGuide,notifications,utils}/**/*.{ts,tsx}',
-        ],
-        [sharedLayer, sharedPlatformIndependence],
-      ),
+      restrictedImports(['src/shared/**/*.{ts,tsx}'], [sharedLayer, sharedPlatformIndependence]),
       restrictedImports(
         ['packages/universal/src/**/*.{ts,tsx}'],
         [

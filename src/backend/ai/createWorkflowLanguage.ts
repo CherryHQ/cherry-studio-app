@@ -1,4 +1,4 @@
-import type { RecordAiInvocationInput } from '@/backend/data/services/AiUsageRecordService';
+import type { RecordAiInvocationInput } from '@/backend/data/services/aiUsageRecord';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { AiUsageSourceSnapshot } from '@/shared/data/types/aiUsageRecord';
 

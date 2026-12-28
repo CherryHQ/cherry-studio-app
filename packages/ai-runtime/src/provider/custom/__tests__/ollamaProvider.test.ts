@@ -10,14 +10,14 @@ vi.mock('ollama-ai-provider-v2', () => ({
   },
 }));
 
-vi.mock('../ollama/ollamaTransport', () => ({
+vi.mock('../ollama/transport', () => ({
   createOllamaTransport: (settings: { baseURL: string; headers?: Record<string, string> }) => {
     TransportCtor(settings);
     return { submit: vi.fn() };
   },
 }));
 
-import { createOllamaWithImageModel } from '../ollama/ollamaProvider';
+import { createOllamaWithImageModel } from '../ollama';
 
 describe('createOllamaWithImageModel', () => {
   afterEach(() => {

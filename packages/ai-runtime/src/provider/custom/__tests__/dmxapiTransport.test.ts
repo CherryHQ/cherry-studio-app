@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createDmxapiTransport } from '../dmxapi/dmxapiTransport';
+import { createDmxapiTransport } from '../dmxapi/transport';
 
 vi.mock('@main/i18n', () => ({ t: (key: string) => key }));
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { useBackendModule } from '@/frontend/data/BackendProvider';
+import { useBackendModule } from '@/frontend/data';
 import type { FileOcrState } from '@/shared/contracts/file';
 
 /**

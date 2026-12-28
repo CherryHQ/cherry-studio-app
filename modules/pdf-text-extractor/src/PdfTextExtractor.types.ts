@@ -66,6 +66,7 @@ export interface ExtractResult {
 export interface PdfTextExtractorModule {
   /** Reserve before dispatch so cancellation cannot overtake a queued extraction. */
   createRequest(): string;
+  processPdf?(job: string, output: string, requestId: string): Promise<void>;
   cancelRequest(requestId: string): void;
   addListener(
     event: 'onProgress',

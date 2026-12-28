@@ -3,13 +3,13 @@ import type { ReactNode } from 'react';
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { SettingsScrollPage } from '@/frontend/components/SettingsScrollPage';
 import { CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 
+import { SettingsScreen } from '..';
 import { getNativeStoreBilling } from '../../../../../modules/store-billing';
-import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { CloudProviderDetail } from '../provider/detail/components/CloudProviderDetail';
-import SettingsScreen from '../SettingsScreen';
-import { CloudUsageScreen } from '../usage/CloudUsageScreen';
+import { CloudUsageScreen } from '../usage';
 
 const mockPush = jest.fn();
 const mockCloud = {
@@ -233,7 +233,7 @@ describe('SettingsScreen', () => {
     expect(mockPush).toHaveBeenLastCalledWith('/settings/profile');
   });
 
-  it('navigates the merged subscription row to details when signed in and subscribed', () => {
+  it('keeps the signed-in overview free of chevrons and opens the subscription details', () => {
     mockAccount = { isEnterprise: false, isSignedIn: true };
     mockSummary = {
       ...mockSummary,
@@ -246,6 +246,7 @@ describe('SettingsScreen', () => {
       renderer = create(<SettingsScreen />);
     });
 
+    expect(renderer!.root.findAllByProps({ showChevron: true })).toHaveLength(0);
     const subRow = renderer!.root.findByProps({ testID: 'settings-cloud-subscription' });
     expect(subRow.props.trailing.props.children).toBe('Cherry Plus · cloud.remainingPercent');
 

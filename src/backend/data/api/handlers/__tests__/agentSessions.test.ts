@@ -1,4 +1,4 @@
-import type { AgentSessionService } from '@/backend/data/services/AgentSessionService';
+import type { AgentSessionService } from '@/backend/data/services/agentSession';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 
 import { type AgentSessionMutations, createAgentSessionHandlers } from '../agentSessions';

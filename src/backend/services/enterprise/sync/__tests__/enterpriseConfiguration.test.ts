@@ -1,4 +1,4 @@
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 
 import { parseAgentSetup, parseConfiguration, type SkipLog } from '../enterpriseConfiguration';

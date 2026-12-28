@@ -44,6 +44,7 @@ export function createAiFailure(error: AiFailureInput) {
     ...(modelId !== undefined ? { modelId } : {}),
     ...(finishReason !== undefined ? { finishReason } : {}),
     ...(responseBody !== undefined ? { responseBody } : {}),
+    ...(error.context?.providerError && { providerError: error.context.providerError }),
     ...(requestUrl !== undefined ? { requestUrl } : {}),
     ...(protocol !== undefined ? { protocol } : {}),
     ...(stage ? { stage } : {}),
@@ -52,15 +53,7 @@ export function createAiFailure(error: AiFailureInput) {
   const name = boundedOptional(error.name, 256);
   const failure = AiFailureSnapshotSchema.parse({
     version: 1,
-    reasonCode: classifyAiFailureReason({
-      code,
-      message,
-      stage,
-      ...(name !== undefined ? { name } : {}),
-      ...(statusCode !== undefined ? { statusCode } : {}),
-      ...(finishReason !== undefined ? { finishReason } : {}),
-      ...(responseBody !== undefined ? { responseBody } : {}),
-    }),
+    reasonCode: classifyAiFailureReason({ code, message, name, context }),
     source: {
       layer: error.origin ?? 'runtime',
       code,

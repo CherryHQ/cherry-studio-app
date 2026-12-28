@@ -224,9 +224,61 @@ test('preserves structured provider failures while logging only diagnostic metad
   expect(records).toContainEqual(
     expect.objectContaining({ 'error.code': 'quota', 'http.status_code': 429 }),
   );
+  expect(projectDiagnosticLog(records[0] as unknown as Record<string, unknown>)).toMatchObject({
+    level: 'warn',
+    module: 'PiTextGeneration',
+    message: 'Text generation failed',
+    facts: {
+      operation: 'pi.text_generation',
+      providerId: 'configured-provider',
+      modelId: 'translator',
+      'error.code': 'quota',
+      'http.status_code': 429,
+      'error.stage': 'stream',
+      'error.category': 'rate_limit',
+    },
+  });
   expect(JSON.stringify(records)).not.toContain('oauth-access');
   expect(JSON.stringify(records)).not.toContain('private response body');
   expect(JSON.stringify(records)).not.toContain(request.text);
+});
+
+test('keeps a quota code when a workflow removes the provider body', async () => {
+  const { dependencies, request, source, message } = setup();
+  source.push({
+    type: 'error',
+    reason: 'error',
+    error: {
+      ...message(''),
+      stopReason: 'error',
+      errorMessage: 'Too many requests',
+      diagnostics: [
+        {
+          type: 'provider_response_failure',
+          timestamp: 1,
+          error: { code: 'RATE_LIMITED', message: 'Too many requests' },
+          details: {
+            status: 429,
+            retryable: false,
+            body: { error: { code: 'insufficient_quota', message: 'private' } },
+          },
+        },
+      ],
+    },
+  });
+  const failure = await generatePiText(dependencies, request).catch((error: unknown) => error);
+  if (!(failure instanceof Error)) throw new Error('Expected text generation to fail');
+  expect(failure).toMatchObject({
+    cause: {
+      code: 'RATE_LIMITED',
+      retryable: false,
+      context: {
+        statusCode: 429,
+        providerError: { code: 'insufficient_quota' },
+      },
+    },
+  });
+  expect(JSON.stringify(failure.cause)).not.toContain('private');
 });
 
 test('preserves length termination so translation cannot save a partial result', async () => {

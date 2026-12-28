@@ -1,14 +1,14 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import type { DbService } from '@/backend/data/db/DbService';
 
-import { agentGlobalSkillService } from '../AgentGlobalSkillService';
-import { agentSessionService } from '../AgentSessionService';
-import { agentToolBindingService } from '../AgentToolBindingService';
+import { agentGlobalSkillService } from '../agentGlobalSkill';
+import { agentSessionService } from '../agentSession';
+import { agentToolBindingService } from '../agentToolBinding';
 import { readDiagnosticDataState } from '../diagnosticDataState';
 import { readDiagnosticPluginState } from '../diagnosticPluginState';
-import { mcpServerService } from '../McpServerService';
+import { mcpServerService } from '../mcpServer';
 import { createQueuedTestDb } from './_queuedDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
@@ -104,6 +104,19 @@ describe('standalone database reads', () => {
     expect(select).not.toHaveBeenCalled();
     await expect(
       readDiagnosticDataState(db, undefined, new AbortController().signal),
+    ).resolves.toEqual({ missingCount: 0 });
+    await expect(
+      readDiagnosticDataState(
+        db,
+        {
+          entry: 'error',
+          feature: 'chat',
+          capturedAt: '2026-12-01T00:00:00.000Z',
+          executionSource: 'team',
+          sessionId: 'remote-team-session',
+        },
+        new AbortController().signal,
+      ),
     ).resolves.toEqual({ missingCount: 0 });
   });
 });

@@ -7,6 +7,21 @@ import {
 } from '../runtimeToolSchema';
 
 describe('toRuntimeInputSchema', () => {
+  test('reuses immutable provider schemas only for the same definition and direction', () => {
+    const definition = z.object({ limit: z.int().default(10) });
+    const input = toRuntimeInputSchema(definition, 'input');
+    const output = toRuntimeInputSchema(definition);
+    expect(toRuntimeInputSchema(definition, 'input')).toBe(input);
+    expect(toRuntimeInputSchema(definition, 'output')).toBe(output);
+    expect(input).not.toHaveProperty('required');
+    expect(output).toHaveProperty('required', ['limit']);
+    expect(Object.isFrozen(output)).toBe(true);
+    expect(Object.isFrozen((output as { properties: object }).properties)).toBe(true);
+    expect(toRuntimeInputSchema(definition.extend({ other: z.string() }))).toHaveProperty(
+      'properties.other',
+    );
+  });
+
   test('drops what only repeats a type and keeps real constraints', () => {
     const schema = z.object({
       at: z.iso.datetime(),

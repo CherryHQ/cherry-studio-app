@@ -13,9 +13,10 @@ history, message rows and parts, viewport following, and scroll restoration.
   and typed native renderer map. The conversation host owns files, citations and actions.
 - `Message/interactive/text` reads answer blocks for copy, quote and export. It uses the
   same session, message, answer slot, block and source as the renderer. The memory cache
-  retains edits and merged revisions for up to 64 blocks across remounts. Eviction or
-  restart discards edits. The original message supplies defaults and stays unchanged.
-  Copy and export never execute tools or include private text drafts.
+  retains edits for up to 64 blocks across remounts. Eviction or restart discards edits.
+  A submit button sends its visible preview as a normal chat message. Each new answer
+  supplies a complete card with its own defaults. Older partial answers can still read
+  the preceding card in memory. Copy and export never execute tools or include text drafts.
 
 - `MessageList` renders a virtualized history from `MessageListItem` values and delegates
   every row to the feature-owned `renderMessage` function.
@@ -377,8 +378,9 @@ and stable render identity.
 
 ## Message Interaction Ownership
 
-In an interactive transcript, a long press on a question or answer opens a vertical message menu.
-The recognizer yields to a committed scroll. Process details, source groups and translations have
+In an interactive transcript, a long press on a question or finished answer opens a vertical menu.
+On a streaming answer it starts native selection directly once text is available.
+The recognizer yields to a committed scroll. Process details, browser previews, source groups and translations have
 their own gesture regions. Question version controls and answer navigation stay outside the trigger.
 A full-screen reader or a read-only surface keeps its own selection and action controls.
 
@@ -406,7 +408,7 @@ device acceptance; mocked gesture callbacks cannot establish their timing or nat
 
 ## Organization
 
-- `MessageList.tsx` supplies typed rows, the shared cache adapter, content providers and identity
+- [`MessageList/index.tsx`](./MessageList/index.tsx) supplies typed rows, the shared cache adapter, content providers and identity
   rules to `TranscriptList`. The application chooses the row key, checks revisions and isolates
   render failures. CherryUI measures the viewport, restores a message ID and offset, coordinates
   keyboard and drag interaction, and keeps live content in view while following.

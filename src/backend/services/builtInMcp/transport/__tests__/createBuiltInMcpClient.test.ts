@@ -1,8 +1,8 @@
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 
 import { trackNativeAbortSignals } from '../../authorization/__tests__/_nativeAbortSignal';
-import { isBuiltInMcpToolAllowed } from '../../pluginRegistry';
 import { FEISHU_REQUESTED_TOOL_SCOPES } from '../../plugins/feishu/feishuTools';
+import { isBuiltInMcpToolAllowed } from '../../registry';
 import { createBuiltInMcpClient as createClient } from '../createBuiltInMcpClient';
 import { validatePluginConnection } from '../validatePluginConnection';
 
@@ -43,7 +43,7 @@ jest.mock('../../plugins/github/githubOauth', () => ({
   }),
 }));
 jest.mock('expo/fetch', () => ({ fetch: (...args: unknown[]) => mockFetch(...args) }));
-jest.mock('@/backend/data/services/PluginAuthorizationService', () => ({
+jest.mock('@/backend/data/services/pluginAuthorization', () => ({
   pluginAuthorizationService: {
     async getAuthorizedGrant(...args: unknown[]) {
       const grant = await mockGetGrant(...args);

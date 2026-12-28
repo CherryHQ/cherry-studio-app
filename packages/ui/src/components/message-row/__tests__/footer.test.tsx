@@ -79,6 +79,19 @@ describe('MessageFooter and MessageFooter.Usage', () => {
     renderer = undefined;
   });
 
+  test('a standalone disclaimer never reserves a second toolbar', () => {
+    const note = (phase: 'pending' | 'settled') => (
+      <MessageFooter id="answer" phase={phase} disclaimer="Check the answer" />
+    );
+    act(() => {
+      renderer = create(note('pending'));
+    });
+    expect(renderer!.toJSON()).toBeNull();
+    act(() => renderer!.update(note('settled')));
+    expect(renderer!.root.findAllByType(View)).toHaveLength(0);
+    expect(renderer!.root.findByType(Text).props.children).toBe('Check the answer');
+  });
+
   function usageButton(): ReactTestInstance {
     return renderer!.root.findByType('Button' as never);
   }
@@ -96,19 +109,31 @@ describe('MessageFooter and MessageFooter.Usage', () => {
   }
 
   function layoutCandidates(widths: Record<string, number>) {
-    const probes = renderer!.root
-      .findAllByType(Text)
-      .filter((node) => typeof node.props.onLayout === 'function');
-    act(() => {
-      for (const probe of probes) {
-        const text = String(probe.props.children);
-        const width = widths[text];
-        if (width !== undefined) {
-          probe.props.onLayout({ nativeEvent: { layout: { width } } });
-        }
-      }
-    });
+    const probe = renderer!.root.findAllByType(Text).find((node) => node.props.onTextLayout)!;
+    const lines = Object.entries(widths).map(([text, width], index) => ({
+      text: index === 0 ? text + '\n' : text,
+      width,
+    }));
+    act(() => probe.props.onTextLayout({ nativeEvent: { lines } }));
   }
+
+  test('keeps one measurement paragraph across recycling and ignores widths for the previous labels', () => {
+    const render = (labels: string[]) => (
+      <MessageFooter.Usage accessibilityLabel="Usage" candidates={labels} onPress={jest.fn()} />
+    );
+    act(() => {
+      renderer = create(render(['Long summary', 'Short']));
+    });
+    layoutSlot(50);
+    layoutCandidates({ 'Long summary': 90, Short: 40 });
+    expect(visibleText()).toBe('Short');
+    const probe = renderer!.root.findAllByType(Text).find((node) => node.props.onTextLayout)!;
+    act(() => renderer!.update(render(['New summary', 'New'])));
+    expect(probe.props.children).toBe('New summary\nNew');
+    expect(visibleText()).toBe('New summary');
+    layoutCandidates({ 'New summary': 100, New: 35 });
+    expect(visibleText()).toBe('New');
+  });
 
   test('locks actions and usage onto one non-wrapping row with a fixed-width actions rail', () => {
     act(() => {

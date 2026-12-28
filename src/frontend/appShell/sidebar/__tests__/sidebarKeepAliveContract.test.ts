@@ -21,7 +21,7 @@ describe('app keep-alive and sidebar render isolation contract', () => {
 
   test('Sidebar keeps the overlay mounted after initial warmup', () => {
     const source = stripComments(
-      readRepoFile('src/frontend/appShell/sidebar/components/Sidebar.tsx'),
+      readRepoFile('src/frontend/appShell/sidebar/components/Sidebar/index.tsx'),
     );
     expect(source).toContain('DeferredOverlaySidebar');
     expect(source).toContain('const [mounted, setMounted] = useState(() => !coverVisible);');
@@ -30,7 +30,7 @@ describe('app keep-alive and sidebar render isolation contract', () => {
 
   test('SidebarRecents, SidebarDesktopSource, and SidebarConversationList memoize rows and headers', () => {
     const recents = stripComments(
-      readRepoFile('src/frontend/appShell/sidebar/components/SidebarRecents.tsx'),
+      readRepoFile('src/frontend/appShell/sidebar/components/SidebarRecents/index.tsx'),
     );
     expect(recents).toContain('export const SidebarRecents = memo(');
     expect(recents).toContain('const RemoteSidebarList = memo(');
@@ -39,13 +39,13 @@ describe('app keep-alive and sidebar render isolation contract', () => {
     expect(recents).toContain('const localListHeader = useMemo(');
 
     const desktopSource = stripComments(
-      readRepoFile('src/frontend/appShell/sidebar/components/SidebarDesktopSource.tsx'),
+      readRepoFile('src/frontend/appShell/sidebar/components/SidebarDesktopSource/index.tsx'),
     );
     expect(desktopSource).toContain('export const SidebarDesktopSource = memo(');
     expect(desktopSource).toContain('const remoteHeader = useMemo(');
 
     const list = stripComments(
-      readRepoFile('src/frontend/appShell/sidebar/components/SidebarConversationList.tsx'),
+      readRepoFile('src/frontend/appShell/sidebar/components/SidebarConversationList/index.tsx'),
     );
     expect(list).toContain('export const SidebarConversationList = memo(');
     expect(list).toContain('const SidebarAgentGroup = memo(');

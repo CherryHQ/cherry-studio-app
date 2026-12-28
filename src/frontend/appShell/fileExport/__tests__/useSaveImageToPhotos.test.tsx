@@ -3,7 +3,7 @@ import { createRef, type Ref, useImperativeHandle } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { PermissionStatuses } from '@/shared/contracts';
+import type { PermissionStatuses } from '@/shared/contracts/permissions';
 
 import { useSaveImagesToPhotos } from '../useSaveImageToPhotos';
 

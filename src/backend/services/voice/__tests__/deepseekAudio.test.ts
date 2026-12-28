@@ -1,6 +1,6 @@
 import type { File } from 'expo-file-system';
 
-import { normalizeDeepseekAudio } from '../deepseekAudio';
+import { normalizeDeepseekAudio, pcmHeader, pcmSamples } from '../pcmWave';
 
 function fixture(sampleRate: number, samples: number[]) {
   const bytes = new Uint8Array(54 + samples.length * 2);
@@ -57,4 +57,14 @@ test('keeps a supported file without reading or copying its PCM data', async () 
   await expect(normalizeDeepseekAudio(file, new AbortController().signal)).resolves.toBeUndefined();
   expect(handle.readBytes).not.toHaveBeenCalled();
   expect(handle.close).toHaveBeenCalledTimes(1);
+});
+
+test('converts and joins compatible windows under a single PCM header', async () => {
+  const signal = new AbortController().signal;
+  const a = await pcmSamples(fixture(16000, [0, 0]).file, signal);
+  const b = await pcmSamples(fixture(48000, [0, 0, 0]).file, signal);
+  const header = new DataView(pcmHeader(a.length + b.length).buffer);
+  expect(header.getUint32(40, true)).toBe(6);
+  expect(header.getUint32(4, true)).toBe(42);
+  expect(header.getUint32(24, true)).toBe(16000);
 });

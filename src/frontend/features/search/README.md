@@ -2,7 +2,7 @@
 
 This page owns presentation and route lifecycle for the transient `/search` route.
 
-`SearchScreen.tsx` renders the request supplied by `frontend/appShell/search`. The App Shell module
+[`index.tsx`](./index.tsx) renders the request supplied by `frontend/appShell/search`. The App Shell module
 owns the cross-page opening action and keeps non-serializable callbacks in memory.
 
 ## When To Use It

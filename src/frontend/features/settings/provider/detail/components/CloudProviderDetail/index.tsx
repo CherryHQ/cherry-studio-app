@@ -1,0 +1,217 @@
+import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
+import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
+import { Button, ContentState, Usage, Section, Glyph, Badge } from '@cherrystudio/ui/components';
+import { Redirect, router, useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
+import { Platform } from 'react-native';
+
+import { getAppLogo } from '@/frontend/appShell/branding';
+import {
+  canShowCloudUpgradeEntries,
+  formatQuotaPercent,
+  openSubscriptionSheet,
+  selectCloudSubscriptionSummary,
+  toCloudModelPreview,
+  useCloudModelBrowser,
+  useReturnedCloudModel,
+} from '@/frontend/appShell/cloud';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
+import { CloudModelLock, getCloudModelLockLabelKey } from '@/frontend/components/CloudModelLock';
+import { SettingsScrollPage } from '@/frontend/components/SettingsScrollPage';
+import { useCloud } from '@/frontend/hooks/useCloud';
+import { useI18n } from '@/frontend/i18n';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
+import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
+import { isEnterpriseProfile } from '@/shared/data/activeProfile';
+
+import { ProviderModelRow } from '../../../models/components/ProviderModelRow';
+
+/** Browses the published CherryAI catalog and shows access for the current account. */
+export function CloudProviderDetail() {
+  const { t, format } = useI18n();
+  const path = destinations.provider.returnTo(CLOUD_PROVIDER_ID);
+  const isEnterprise = isEnterpriseProfile();
+  const {
+    accountState: account,
+    state,
+    offers,
+    press,
+    refresh,
+    signInAgain,
+  } = useCloudModelBrowser(!isEnterprise, undefined, {
+    autoRefresh: false,
+    source: 'provider_detail',
+  });
+  const { cloud } = useCloud({ enabled: false });
+  useFocusEffect(
+    useCallback(() => {
+      if (isEnterprise || account.isEnterprise || account.isRestoringSession) return;
+      const refreshIfStale = () => {
+        void cloud.refresh('if-stale').catch(() => {});
+        void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
+        const amdPhase = cloud.getState().amd?.phase;
+        if (!amdPhase || amdPhase === 'error' || amdPhase === 'unsupported') {
+          void cloud.refreshAmd().catch(() => {});
+        }
+      };
+      refreshIfStale();
+      const subscription = observeAppLifecycle({ onActive: refreshIfStale });
+      return () => subscription.remove();
+    }, [account.isEnterprise, account.isRestoringSession, cloud, isEnterprise]),
+  );
+  useReturnedCloudModel({
+    enabled: true,
+    pathname: path,
+    destination: path,
+    state,
+    account,
+    resume: (id) => () => press(id, path),
+  });
+  const summary = selectCloudSubscriptionSummary(state, {
+    isEnterprise: account.isEnterprise || isEnterprise,
+    includeModels: false,
+  });
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: state.distributionChannel,
+    billingState: state.billing,
+  });
+  if (!summary.isEligible) return <Redirect href="/settings/provider" />;
+  const primaryQuota = summary.primaryQuotaWindow;
+  const failed = state.phase === 'error' || state.guestCatalog === 'error';
+  const isLoading =
+    account.isRestoringSession ||
+    (offers.size === 0 &&
+      (state.phase === 'loading' ||
+        (state.phase === 'signed_out' && state.guestCatalog !== 'ready')));
+
+  return (
+    <SettingsScrollPage
+      gap="section"
+      headerProps={{
+        title: CLOUD_PROVIDER_NAME,
+        rightActions: [
+          {
+            accessibilityLabel: t('settings.provider.models.syncTitle'),
+            disabled: isLoading || state.isRefreshing,
+            icon: RefreshCwIcon,
+            key: 'refresh-plan-models',
+            nativeIcon: require('@/assets/header-toolbar/refresh-cw.png'),
+            onPress: refresh,
+            type: 'icon',
+          },
+        ],
+      }}
+    >
+      {failed && offers.size === 0 ? (
+        <ContentState.Error
+          title={t(
+            state.accountIssue === 'account_disabled'
+              ? 'cloud.accountDisabled'
+              : state.accountIssue === 'reauth_required'
+                ? 'cloud.sessionExpired'
+                : 'settings.provider.models.management.loadFailed',
+          )}
+          primaryAction={{
+            children: t(
+              state.accountIssue === 'reauth_required' ? 'account.login.reSignIn' : 'common.retry',
+            ),
+            disabled: state.isRefreshing,
+            onPress: state.accountIssue === 'reauth_required' ? () => signInAgain(path) : refresh,
+          }}
+        />
+      ) : isLoading ? (
+        <ContentState.Loading title={t('settings.provider.models.loading')} />
+      ) : offers.size === 0 ? (
+        <ContentState.Empty title={t('settings.provider.models.empty')} />
+      ) : (
+        <>
+          {summary.isSubscribed ? (
+            <Section>
+              <Usage.Summary
+                source={getAppLogo()}
+                title={summary.activePlan?.display_name?.trim() || t('cloud.title')}
+                remaining={
+                  primaryQuota
+                    ? {
+                        percent: Math.round(primaryQuota.ratio * 100),
+                        label: t('cloud.remainingPercent', {
+                          percent: formatQuotaPercent(primaryQuota.ratio, format),
+                        }),
+                      }
+                    : undefined
+                }
+              />
+              <Section.Item
+                label={t('cloud.provider.viewUsageAndReset')}
+                onPress={() => router.push('/settings/usage')}
+                testID="cloud-provider-view-usage"
+              />
+            </Section>
+          ) : canShowUpgrade ? (
+            <Section>
+              <Section.Item
+                label={summary.featuredAvailablePlan?.display_name?.trim() || t('cloud.title')}
+                leading={<Usage.Mark source={getAppLogo()} />}
+                showChevron={false}
+                trailing={
+                  <Button
+                    onPress={() => openSubscriptionSheet({ source: 'provider_detail' })}
+                    shape="pill"
+                    size="xs"
+                    testID="cloud-provider-upgrade"
+                    variant="default"
+                  >
+                    {t('cloud.upgrade')}
+                  </Button>
+                }
+              />
+            </Section>
+          ) : null}
+          <Section separators={false} title={t('settings.provider.models.listTitle')}>
+            {Array.from(offers.values(), (offer) => {
+              const hideSubscriptionLock =
+                !canShowUpgrade && offer.reason === 'subscription_required';
+              const lockLabelKey = hideSubscriptionLock
+                ? undefined
+                : getCloudModelLockLabelKey(offer);
+              const lockLabel = lockLabelKey ? t(lockLabelKey) : undefined;
+              return (
+                <ProviderModelRow
+                  accessibilityHint={offer.canViewUsage ? t('cloud.amd.viewUsage') : undefined}
+                  endMark={{
+                    label: lockLabel,
+                    content: offer.reason ? (
+                      <CloudModelLock label={lockLabel} />
+                    ) : (
+                      <Badge.Slot>
+                        {offer.canViewUsage ? (
+                          <Glyph icon={ExternalLinkIcon} size="caption" tone="muted" />
+                        ) : null}
+                      </Badge.Slot>
+                    ),
+                  }}
+                  disabled={
+                    offer.reason === 'unavailable' ||
+                    offer.reason === 'not_entitled' ||
+                    hideSubscriptionLock
+                  }
+                  isCloudFree={offer.model.is_free}
+                  key={offer.model.id}
+                  model={toCloudModelPreview(offer.model)}
+                  onPress={
+                    !hideSubscriptionLock && (offer.reason || offer.canViewUsage)
+                      ? () => press(offer.model.id, path)
+                      : undefined
+                  }
+                  provider={undefined}
+                  variant="management"
+                />
+              );
+            })}
+          </Section>
+        </>
+      )}
+    </SettingsScrollPage>
+  );
+}

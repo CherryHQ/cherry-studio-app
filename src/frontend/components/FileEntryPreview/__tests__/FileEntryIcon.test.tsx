@@ -2,7 +2,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ResolvedFileEntry } from '@/frontend/hooks/file';
 
-import { FileEntryIcon } from '../FileEntryPreview';
+import { FileEntryIcon } from '..';
 
 const mockUseOpenFileEntry = jest.fn(() => ({ openFileEntry: jest.fn() }));
 const mockFilePreview = jest.fn((_props: Record<string, unknown>) => null);

@@ -10,8 +10,8 @@ import type {
   DomesticAppStore,
 } from '@/shared/contracts/appUpdate';
 
+import { createAppUpdateModule } from '..';
 import type { NativeApkInstallResult } from '../../../../../modules/app-update';
-import { createAppUpdateModule } from '../createAppUpdateModule';
 import { runningUpdate } from '../runningUpdate';
 
 const mockLogger = { warn: jest.fn() };

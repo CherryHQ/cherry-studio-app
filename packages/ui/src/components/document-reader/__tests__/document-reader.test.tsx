@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { DocumentReader } from '../document-reader';
+import { DocumentReader } from '..';
 
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({}) }));
 jest.mock('react-native-safe-area-context', () => ({

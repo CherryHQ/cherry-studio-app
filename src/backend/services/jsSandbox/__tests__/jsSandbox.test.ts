@@ -1,10 +1,10 @@
-import type { JsSandboxNativeModule } from '../../../../../modules/js-sandbox';
 import {
   createJsSandbox,
   JS_SANDBOX_MAX_CONCURRENT_RUNS,
   type JsSandboxRun,
   type JsSandboxBridgeInput,
-} from '../jsSandbox';
+} from '..';
+import type { JsSandboxNativeModule } from '../../../../../modules/js-sandbox';
 
 const LIMITS = {
   timeoutMs: 1000,

@@ -205,7 +205,7 @@ The caller decides whether a workspace retains editing and owns its draft.
 
 Use `FoldRegionProvider` with `FoldRegionReporter` for a pane and `WindowFoldRegion` for the entire window. Discard stale snapshots when the current dimensions change. `useWindowClass` accounts for safe areas and text scaling. `resolveNavigationShellMode` selects dock or rail. `MasterDetail` consumes the top inset at both pane boundaries. Route ownership and the selected item stay in the app.
 
-`IosTabDeck` presents already-visited iOS tabs in host-supplied static paint order. Each mounted screen keeps a single permanent `useAnimatedStyle` over its own UI-thread shared values (`opacity`, `translateX`, `scrimOpacity`), initialized cleanly to avoid first-frame flashes and stale transforms. Programmatic `transitionMode` supports peer cross-fade (`140ms` DOM-ordered dissolve, instant under Reduce Motion) and `push`/`pop` horizontal slides (`250ms` `easing.sheet` with underlay parallax/scrim, degrading to `200ms` fade under Reduce Motion), with token-guarded interruption and zero replay after interactive edge-back commits. It tracks the foreground, the revealed layer and their gesture, including right-to-left and live Reduce Motion paths (`pendingValue: 'native'`), while matching route fields (`key`, `state`, `params`, `path`) so recreated Expo Router wrappers still skip inactive renders. The host supplies the history identity, validates pending commits against current navigation state and dispatches the return action.
+`IosTabDeck` presents already-visited iOS tabs in host-supplied static paint order. Each mounted screen keeps a single permanent `useAnimatedStyle` over its own UI-thread shared values (`opacity`, `translateX`, `scrimOpacity`), initialized cleanly to avoid first-frame flashes and stale transforms. Programmatic `transitionMode` supports peer cross-fade (`140ms` DOM-ordered dissolve, instant under Reduce Motion) and `push`/`pop` horizontal slides (`250ms` `easing.sheet` with underlay parallax/scrim, degrading to `200ms` fade under Reduce Motion), with token-guarded interruption and zero replay after interactive edge-back commits. When native Liquid Glass is active, the deck skips both fades and keeps cached screens opaque so glass renders on reattachment. It tracks the foreground, the revealed layer and their gesture, including right-to-left and live Reduce Motion paths (`pendingValue: 'native'`), while matching route fields (`key`, `state`, `params`, `path`) so recreated Expo Router wrappers still skip inactive renders. The host supplies the history identity, validates pending commits against current navigation state and dispatches the return action.
 
 Use `useStackAppearance` for native header, scene surfaces, and unified route transitions (with automatic live Reduce Motion degradation). `routeOptions` holds static header/chrome constants, semantic frozen helpers (`authLock`, `mediaViewerMode`, `headerVisibility`), and search transition/exit-fallback timings. `useNavigationTheme` applies the semantic palette to a native theme. Keep route declarations, history and destinations with the host.
 
@@ -776,7 +776,7 @@ composed content. Callers do not need an Expo UI `Host`. The visually compact `x
 8-point hit slop by default so its effective touch target remains usable.
 
 `TactilePressable` adds Button's press scale and spring recovery to a custom surface. It keeps
-the [product caller](../../src/frontend/components/FileEntryPreview/FileEntryImage.tsx) responsible
+the [product caller](../../src/frontend/components/FileEntryPreview/FileEntryImage/index.tsx) responsible
 for the action, accessibility and content. Inside CherryUI, the outer React Native `Pressable`
 owns `hitSlop`. Keep placement, `active:`,
 and `disabled:` classes on `className`. Put row direction, child alignment, gaps, and the surface
@@ -804,6 +804,13 @@ enabled.
 </TactilePressable>
 ```
 
+`EmojiGrid` renders localized emoji sections in a bounded container. Its host controls the
+query, matching sections and selected value. The category bar follows the first visible section.
+Search flattens the supplied matches into a single grid. The optional `emojiPicker` slot on
+`AvatarPresetPickerSheet` adds a secondary action below the character controls. It opens the
+grid inside the same sheet, with a back action to return to presets. Closing the sheet resets
+the view without changing the caller's selection.
+
 `Picker.Search` places a controlled `SearchField` in the page, a sheet, an embedded slot or a
 toolbar (with an optional trailing action). `SearchField` also supports `variant="glass"` for
 floating optical capsules over scrolling surfaces alongside its default `surface` and `subtle`
@@ -825,7 +832,8 @@ drag only previews, and scrolling cancels the pending action. Live reduced motio
 preview fade. Map the returned index to the corresponding list item in the data owner.
 
 `ActionList.Tiles` groups large `ActionList.Tile` actions above `ActionList.Row` items inside
-`ActionList`. A row without an action exposes its value as static text. Route focus, uploads,
+`ActionList`. Only an actionable row with a value shows a chevron. A row without an action
+exposes its value as static text. Route focus, uploads,
 permissions, attachment selection and cancellation stay in the host.
 
 Use `Section.IdentityItem` for a single-line title with an optional mark, one-line detail,
@@ -850,6 +858,9 @@ intent to the supplied range and emits selection feedback only for a changed val
 `Section` receives the grouped title inset from the root; a standalone header receives placement
 from its immediate parent. `Section.Item` and its semantic row variants use `density="compact"`,
 `"default"`, or `"comfortable"` for intrinsic vertical spacing.
+Pressable rows omit the right chevron by default. Pass `showChevron` when an editable value
+sits beside read-only data or the row leads deeper into a folder. Selectors and disclosure
+controls own their directional indicators.
 `Section` styles only its own row kinds. A component that always renders exactly one of them, such
 as a wrapper choosing between a selectable and a read-only row, sets the static `sectionItem = true`
 (typed by `SectionItemComponent`) and passes `onPressedChange` through, so its separators follow
@@ -1486,8 +1497,9 @@ gesture arbitration. Pan and pinch suppress accidental card actions. Selection a
 of a second press are controlled by the feature.
 
 `BrandAvatar` supplies a hairline frame with a deterministic initial. Use `BrandAvatar.Icon`
-for a resolved light/dark asset, `BrandAvatar.Photo` for a crop, and `BrandAvatar.Mark` for a
-small unframed round control. The `fitProviderIcon` helper in `@cherrystudio/ui/icons` returns
+for a resolved light/dark asset, `BrandAvatar.Photo` for a crop, `BrandAvatar.Mark` for a
+small unframed round control, and `BrandAvatar.App` for a squircle app icon with cached URI
+rendering and initial fallback. The `fitProviderIcon` helper in `@cherrystudio/ui/icons` returns
 the optical inset for a resolved provider mark. Supply raw artwork for a full canvas. Component
 imports stay independent of the generated icon registries.
 
@@ -1510,9 +1522,11 @@ including its selected background.
 
 Use `Drawer.Body` with a header and optional virtual list. It provides one scroll owner and measures
 visible branches in content coordinates. Pass the host header height to `Drawer.Header` and
-`Drawer.Body`. Omit body dock height only when the dock is absent. `Drawer.Footer` aligns its
+`Drawer.Body`. Pass the height reported by `Drawer.Footer` to the body so the scroll viewport
+ends above the controls. Omit the height when the dock is absent. The footer aligns its
 controls to the composer. Use `Drawer.Button` for taps in the pan gesture arena.
-Group the dock avatar and its adjacent actions in one `AvatarTrigger.Capsule`. Use
+Group the dock avatar and its adjacent actions in one `AvatarTrigger.Capsule`. Set `overPhoto`
+from the same photo as the body so the group gets a local contrast surface only over artwork. Use
 `AvatarTrigger variant="dock"` for the menu anchor and `AvatarTrigger.CapsuleButton` for
 each direct action so they keep separate touch targets and accessibility states.
 Pair `Drawer.Button variant="dockAction"` with `Drawer.Glyph` and `Drawer.Caption role="dock"`
@@ -1641,6 +1655,7 @@ Mount `MessageMenu.Provider` around the transcript to share Android's long-press
 the current header and dock bounds. Wrap an actionable row with `MessageMenu`. Its `menu` slot
 mounts on demand and supplies `MessageMenu.Panel` with the available actions, optional usage header
 and fixed management control. Mark body text with `MessageMenu.Text` for in-place native selection.
+Set `selectOnLongPress` with a null menu when text selection is the only available action.
 Keep sheets launched by actions in the owning row so they survive menu dismissal.
 
 Use `MessageBubble` for right-aligned input with optional attachments and notices. The
@@ -1860,6 +1875,13 @@ interactive fields and `reading` for uninterrupted prose. `Section.Facts` and
 `Badge` (`truncate`) offers a short annotation and a truncating row treatment. Use
 `BrandAvatar.Logo` for app artwork or `BrandAvatar.Signature` with version details. `Picker.AudioOptions` keeps preview playback
 independent from selection, including separate disabled states and accessibility labels.
+
+`WebSurface.Activity` fits a live mobile viewport inside a single read-only target in the running
+reply. The site stays visible while a cover protects private or suspended pages. On press, the host
+moves the retained native tab into `WebSurface.Stage`. The stage blocks page input until manual
+control is granted. Tapping the task label moves the floating controls between the bottom and top
+edges. Handback reports the unobscured vertical range of the page. The host owns navigation,
+permissions and tab lifetime, and supplies the page to only one surface at a time.
 
 `WebSurface.Renderer` measures a hidden document. `WebSurface.Fragment` fits a supplied HTML
 fragment into a short strip and takes the host's content security policy.

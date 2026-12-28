@@ -1,8 +1,25 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { Picker } from '../picker';
+import { Picker } from '..';
 
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
+
+it('marks a choice waiting for fresh results as disabled for touch and accessibility', () => {
+  let tree!: ReactTestRenderer;
+  try {
+    act(() => {
+      tree = create(
+        <Picker.Choice disabled icon={null} label="Sample" onPress={jest.fn()} selected={false} />,
+      );
+    });
+    const button = tree.root.findByProps({ accessibilityLabel: 'Sample' });
+    expect(button.props.disabled).toBe(true);
+    expect(button.props.onPress).toBeUndefined();
+    expect(button.props.accessibilityState).toMatchObject({ disabled: true, selected: false });
+  } finally {
+    act(() => tree?.unmount());
+  }
+});
 
 describe('Picker.Result press surface geometry', () => {
   let renderer: ReactTestRenderer | undefined;

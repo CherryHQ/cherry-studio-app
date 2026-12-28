@@ -1,5 +1,5 @@
-import { DataApiService } from '@/backend/data/DataApiService';
-import type { AgentSessionMessageService } from '@/backend/data/services/AgentSessionMessageService';
+import { DataApiService } from '@/backend/data/api';
+import type { AgentSessionMessageService } from '@/backend/data/services/agentSessionMessage';
 import type { ApiImplementation } from '@/shared/data/api/types';
 
 import { createAgentSessionMessageHandlers } from '../agentSessionMessages';

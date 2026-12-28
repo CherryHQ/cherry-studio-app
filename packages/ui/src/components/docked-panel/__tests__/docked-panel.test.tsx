@@ -2,7 +2,7 @@ import { View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { DockedPanel } from '../docked-panel';
+import { DockedPanel } from '..';
 import type { useDockedPanel } from '../use-docked-panel';
 
 const mockUsePanelClip = jest.fn(() => ({ opacity: 1, transform: [] }));

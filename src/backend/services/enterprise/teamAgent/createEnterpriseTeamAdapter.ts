@@ -16,6 +16,7 @@ import {
   type TeamSubmission,
   type TeamSubmitResult,
 } from '@/shared/contracts/teamAgent';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { imageMediaTypeFromHeader } from '@/shared/utils/imageFileTypes';
 import { createScheduledFlush, getStreamingTextIntervalMs } from '@/shared/utils/scheduling';
 
@@ -42,6 +43,8 @@ import {
   prependHistoryPage,
   reduceEmployeeChatEvent,
 } from './employeeTranscript';
+
+const logger = loggerService.withContext('EnterpriseTeamAgent');
 
 function withQuery(basePath: string, query: Record<string, string | number | undefined>) {
   const params = new URLSearchParams();
@@ -703,8 +706,17 @@ export function createEnterpriseTeamAdapter(
                 }
                 if (canRetry) run = await postRun(target, submission, signal);
               }
-            } catch {
+            } catch (recoveryError) {
               assertSubmitting();
+              logger.warn(
+                'Enterprise team agent submission outcome unknown',
+                recoveryError as Error,
+                {
+                  operation: 'team_agent.submit_recovery',
+                  agentId: target.agentId,
+                  sessionId: target.sessionId,
+                },
+              );
               return 'unknown';
             }
           }

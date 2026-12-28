@@ -78,12 +78,24 @@ test('expected stops and late events from an older service cannot interrupt a ne
   mockNativeListeners.get('stopped')?.(oldName);
   expect(interrupted).not.toHaveBeenCalled();
   await background.start(hold, options);
-  mockNativeListeners.get('stopped')?.(oldName);
+  mockNativeListeners.get('stopped')?.({ taskName: oldName, reason: 'start-denied' });
   expect(background.isRunning()).toBe(true);
   expect(interrupted).not.toHaveBeenCalled();
   const delayedOldTask = mockHeadlessFactories.get(oldName)!()();
   await delayedOldTask;
   expect(background.isRunning()).toBe(true);
+});
+
+test('a wake lock refusal clears native protection before notifying the active task', async () => {
+  const stopped = jest.fn();
+  background.on('stopped', (reason) =>
+    stopped(reason, background.isRunning(), background.isProtected()),
+  );
+  await background.start(hold, options);
+  const taskName = mockNativeStart.mock.calls[0]![0].taskName;
+  mockNativeListeners.get('protectionChanged')?.({ taskName, protected: true });
+  mockNativeListeners.get('stopped')?.({ taskName, reason: 'start-denied' });
+  expect(stopped).toHaveBeenCalledWith('start-denied', false, false);
 });
 
 test('a stop arriving before the start promise resolves cannot restore a stale running flag', async () => {

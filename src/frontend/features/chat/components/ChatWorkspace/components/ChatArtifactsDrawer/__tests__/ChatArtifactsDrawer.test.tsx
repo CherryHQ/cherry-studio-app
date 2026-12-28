@@ -8,7 +8,7 @@ import type { RemoteSessionLivePreview } from '@/shared/contracts/remoteAgent';
 import type { AgentSessionResources } from '@/shared/data/api/schemas/agentSessionMessages';
 import type { DesktopDispatchResult } from '@/shared/data/types/desktopDispatchTool';
 
-import { ChatArtifactsDrawer } from '../ChatArtifactsDrawer';
+import { ChatArtifactsDrawer } from '..';
 
 const mockUseQuery = jest.fn();
 const mockGetPersist = jest.fn();
@@ -311,6 +311,7 @@ describe('ChatArtifactsDrawer', () => {
   test('requests the selected session under its message key and hides an empty result', () => {
     render({ dispatches: [], files: [] });
     expect(mockUseQuery).toHaveBeenCalledWith('/agent-sessions/:sessionId/messages/resources', {
+      enabled: true,
       params: { sessionId: 'session-1' },
       queryKey: ['/agent-sessions/session-1/messages', 'resources'],
     });

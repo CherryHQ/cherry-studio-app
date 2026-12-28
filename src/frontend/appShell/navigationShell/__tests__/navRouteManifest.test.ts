@@ -12,7 +12,7 @@ import {
   WIDE_RAIL_DESTINATIONS,
   NAV_DESTINATION_IDS,
 } from '../dockTabs';
-import { MAIN_TAB_ROUTES } from '../navRouteManifest';
+import { MAIN_TAB_ROUTES } from '../manifest';
 
 const repoRoot = path.resolve(__dirname, '../../../../..');
 const shellRouteDir = path.join(repoRoot, 'src/app/(drawer)');

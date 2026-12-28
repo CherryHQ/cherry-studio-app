@@ -74,27 +74,27 @@ const user: CloudState = {
 
 test('all published rows remain visible before and after sign-in', () => {
   for (const state of [guest, user]) {
-    expect([...getCloudModelOffers(state, 'agent').keys()]).toEqual([
+    expect([...getCloudModelOffers(state, 'chat').keys()]).toEqual([
       'paid',
       'guest',
       'member',
       'amd/one',
     ]);
   }
-  const offers = getCloudModelOffers(guest, 'agent');
+  const offers = getCloudModelOffers(guest, 'chat');
   expect(offers.get(open.id)?.reason).toBeUndefined();
   for (const locked of [model, member, amd])
     expect(offers.get(locked.id)?.reason).toBe('signed_out');
 });
 
 test('login, personal subscription and AMD activation are separate admission decisions', () => {
-  const offers = getCloudModelOffers(user, 'agent');
+  const offers = getCloudModelOffers(user, 'chat');
   expect(offers.get(model.id)?.reason).toBe('subscription_required');
   expect(offers.get(member.id)?.reason).toBeUndefined();
   expect(offers.get(amd.id)).toMatchObject({ isAmd: true, reason: 'activation_required' });
   const activated = getCloudModelOffers(
     { ...user, models: [{ ...amd, activation_required: false }] },
-    'agent',
+    'chat',
   );
   expect(activated.get(amd.id)?.reason).toBeUndefined();
   expect(getCloudModelOffers({ ...user, phase: 'error' }).get(model.id)?.reason).toBe(
@@ -113,8 +113,8 @@ test('paid chat-only offers are visible to an entitled account in provider setti
     },
   };
   expect(getCloudModelOffers(state).get(model.id)).toMatchObject({ model, reason: undefined });
-  expect(getCloudModelOffers(state, 'agent').get(model.id)?.reason).toBeUndefined();
-  expect(getCloudModelOffers(state, 'general').has(model.id)).toBe(false);
+  expect(getCloudModelOffers(state, 'chat').get(model.id)?.reason).toBeUndefined();
+  expect(getCloudModelOffers(state, 'miniApp').has(model.id)).toBe(false);
 });
 
 test.each([guest, user])(
@@ -122,7 +122,7 @@ test.each([guest, user])(
   (state) => {
     const translatable = { ...model, id: 'translate', available_features: ['chat', 'translate'] };
     const catalog = { ...state, models: [model, translatable] };
-    expect([...getCloudModelOffers(catalog, 'general').keys()]).toEqual([translatable.id]);
+    expect([...getCloudModelOffers(catalog, 'miniApp').keys()]).toEqual([translatable.id]);
     expect([...getCloudModelOffers(catalog).keys()]).toEqual([model.id, translatable.id]);
   },
 );
@@ -170,7 +170,7 @@ test('attaches ready AMD status only to AMD offers', () => {
   };
   const readyOffers = getCloudModelOffers(
     { ...user, amd: { phase: 'ready', status: readyStatus } },
-    'agent',
+    'chat',
   );
   expect(readyOffers.get(amd.id)?.amdStatus).toEqual(readyStatus);
   expect(readyOffers.get(model.id)?.amdStatus).toBeUndefined();
@@ -181,7 +181,7 @@ test('attaches ready AMD status only to AMD offers', () => {
     { phase: 'error' as const },
     { phase: 'unsupported' as const },
   ]) {
-    const offers = getCloudModelOffers({ ...user, amd: amdState }, 'agent');
+    const offers = getCloudModelOffers({ ...user, amd: amdState }, 'chat');
     expect(offers.get(amd.id)?.amdStatus).toBeUndefined();
   }
 });
@@ -225,7 +225,21 @@ test('includes synthesized Auto offer when policy is enabled and respects use fi
     },
   });
 
-  const agentOffers = getCloudModelOffers({ ...guest, autoPolicy }, 'agent');
+  expect(getCloudModelOffers({ ...guest, autoPolicy }, 'naming').has(CLOUD_AUTO_MODEL_ID)).toBe(
+    true,
+  );
+  if (!autoPolicy.enabled) throw new Error('expected enabled policy');
+  const translationOnly = {
+    ...guest,
+    autoPolicy: {
+      ...autoPolicy,
+      auto_model: { ...autoPolicy.auto_model, available_features: ['translate'] },
+    },
+  };
+  expect(getCloudModelOffers(translationOnly, 'translate').has(CLOUD_AUTO_MODEL_ID)).toBe(true);
+  expect(getCloudModelOffers(translationOnly, 'naming').has(CLOUD_AUTO_MODEL_ID)).toBe(false);
+  expect(getCloudModelOffers(translationOnly, 'miniApp').has(CLOUD_AUTO_MODEL_ID)).toBe(false);
+  const agentOffers = getCloudModelOffers({ ...guest, autoPolicy }, 'chat');
   expect(agentOffers.get(CLOUD_AUTO_MODEL_ID)).toMatchObject({
     isAmd: false,
     canViewUsage: false,
@@ -236,7 +250,7 @@ test('includes synthesized Auto offer when policy is enabled and respects use fi
       description: 'Smart routing',
     },
   });
-  expect(getCloudModelOffers({ ...guest, autoPolicy }, 'general').has(CLOUD_AUTO_MODEL_ID)).toBe(
+  expect(getCloudModelOffers({ ...guest, autoPolicy }, 'miniApp').has(CLOUD_AUTO_MODEL_ID)).toBe(
     false,
   );
   expect(
@@ -245,7 +259,7 @@ test('includes synthesized Auto offer when policy is enabled and respects use fi
         ...guest,
         autoPolicy: { schema_version: 1, enabled: false, refresh_interval_seconds: 300 },
       },
-      'agent',
+      'chat',
     ).has(CLOUD_AUTO_MODEL_ID),
   ).toBe(false);
 });

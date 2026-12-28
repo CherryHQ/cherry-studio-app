@@ -2,6 +2,12 @@ import * as z from 'zod';
 
 import type { RuntimeJsonValue } from '../runtime';
 
+// Cache only the provider copy. Access, approvals and execution closures belong to each turn.
+const portableSchemas = {
+  input: new WeakMap<z.ZodType, RuntimeJsonValue>(),
+  output: new WeakMap<z.ZodType, RuntimeJsonValue>(),
+};
+
 /**
  * `RuntimeTool.inputSchema` is portable JSON Schema handed straight to the
  * model provider, so the zod dialect marker is noise the provider may reject.
@@ -13,13 +19,16 @@ export function toRuntimeInputSchema(
   schema: z.ZodType,
   io: 'input' | 'output' = 'output',
 ): RuntimeJsonValue {
+  const cached = portableSchemas[io].get(schema);
+  if (cached !== undefined) return cached;
   const { $schema: _dialect, ...jsonSchema } = z.toJSONSchema(schema, { io }) as Record<
     string,
     unknown
   >;
-  const compacted = compact(jsonSchema);
+  const compacted = compact(jsonSchema) as RuntimeJsonValue;
   assertPortableToolSchema(compacted);
-  return compacted as RuntimeJsonValue;
+  portableSchemas[io].set(schema, compacted);
+  return compacted;
 }
 
 /** Model-facing validation feedback is bounded and never repeats the received payload. */
@@ -35,16 +44,18 @@ export function toolValidationError(error: z.ZodError): string {
 }
 
 function compact(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(compact);
+  if (Array.isArray(value)) return Object.freeze(value.map(compact));
   if (!value || typeof value !== 'object') return value;
   const node = value as Record<string, unknown>;
-  return Object.fromEntries(
-    Object.entries(node).flatMap(([key, child]) =>
-      (key === 'pattern' && typeof node.format === 'string') ||
-      (key === 'minimum' && child === Number.MIN_SAFE_INTEGER) ||
-      (key === 'maximum' && child === Number.MAX_SAFE_INTEGER)
-        ? []
-        : [[key, compact(child)]],
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(node).flatMap(([key, child]) =>
+        (key === 'pattern' && typeof node.format === 'string') ||
+        (key === 'minimum' && child === Number.MIN_SAFE_INTEGER) ||
+        (key === 'maximum' && child === Number.MAX_SAFE_INTEGER)
+          ? []
+          : [[key, compact(child)]],
+      ),
     ),
   );
 }

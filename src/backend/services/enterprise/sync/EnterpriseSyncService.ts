@@ -18,7 +18,7 @@ import {
   appStateTable,
   ENTERPRISE_SYNC_STATE_KEY,
 } from '@/backend/data/db/schemas';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { PreferenceService } from '@/backend/data/preference';
 import {
   deriveSkillProfile,
   readSkillArchive,
@@ -26,7 +26,7 @@ import {
   type SkillPackageFiles,
   skillStorage,
   validateSkillPackage,
-} from '@/backend/services/skill';
+} from '@/backend/services/skills';
 import { getActiveProfile } from '@/shared/data/activeProfile';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
@@ -158,7 +158,9 @@ export class EnterpriseSyncService extends BaseService {
 
   private syncInBackground(): void {
     void this.sync().catch((error: unknown) => {
-      logger.warn('Enterprise sync failed; keeping the current configuration', error as Error);
+      logger.warn('Enterprise sync failed; keeping the current configuration', error as Error, {
+        operation: 'enterprise.sync',
+      });
     });
   }
 
@@ -198,7 +200,12 @@ export class EnterpriseSyncService extends BaseService {
       if ((await this.readState())?.hash !== hash) await this.commitResources(snapshot, hash);
       if (installSkills) await this.installSkills(api, snapshot, skipped);
     } finally {
-      if (skipped.length) logger.info('Skipped enterprise items Mobile cannot use', { skipped });
+      if (skipped.length) {
+        logger.warn('Skipped enterprise items Mobile cannot use', {
+          operation: 'enterprise.sync',
+          skippedItems: skipped.length,
+        });
+      }
     }
   }
 
@@ -239,7 +246,9 @@ export class EnterpriseSyncService extends BaseService {
         this.pendingInvalidations.delete(id);
       } catch (error) {
         // Retain failed invalidations even if the next response has the same committed hash.
-        logger.warn('Could not invalidate an updated enterprise MCP server', error as Error);
+        logger.warn('Could not invalidate an updated enterprise MCP server', error as Error, {
+          operation: 'enterprise.sync.invalidate_mcp',
+        });
       }
     }
   }

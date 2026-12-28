@@ -1,6 +1,7 @@
-export { AppBootstrapGate } from './runtime/AppBootstrapGate';
+export { AppBootstrapGate } from './components/AppBootstrapGate';
 export {
   AppBootstrapPostReady,
   AppBootstrapProvider,
   useAppBootstrapState,
-} from './runtime/AppBootstrapProvider';
+} from './components/AppBootstrapProvider';
+export { createRecoveryDiagnosticsUploader } from './runtime/recoveryDiagnostics';

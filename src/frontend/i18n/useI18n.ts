@@ -19,7 +19,7 @@ export function useI18n() {
         const language = resolveAppLanguage(null, [values.locale, locale]);
         return loadLocaleCatalog(language)[key];
       }
-      return t(key, values);
+      return values ? t(key, values) : t(key);
     },
     [locale, t],
   );

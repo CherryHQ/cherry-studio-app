@@ -1,0 +1,15 @@
+diff --git a/android/src/main/java/expo/modules/splashscreen/SplashScreenManager.kt b/android/src/main/java/expo/modules/splashscreen/SplashScreenManager.kt
+index bc44b70..ea8c77a 100644
+--- a/android/src/main/java/expo/modules/splashscreen/SplashScreenManager.kt
++++ b/android/src/main/java/expo/modules/splashscreen/SplashScreenManager.kt
+@@ -41,6 +41,10 @@
+       }
+     })
+ 
++    // Android 13 can receive a null window leash before the exit callback runs.
++    // Keep the draw gate above and let the system dismiss the splash on that release.
++    if (Build.VERSION.SDK_INT == Build.VERSION_CODES.TIRAMISU) return
++
+     splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
+       val splashScreenView = splashScreenViewProvider.view
+       splashScreenView

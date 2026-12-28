@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { MediaBoard, type MediaBoardProps } from '..';
 import { findPressTarget } from '../../__tests__/_press-target';
-import { MediaBoard, type MediaBoardProps } from '../media-board';
 
 let mockShouldIgnorePress = false;
 

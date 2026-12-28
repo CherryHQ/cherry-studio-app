@@ -77,6 +77,32 @@ const answeredQuestion = {
 } as const;
 
 describe('MessageParts', () => {
+  test('shows only the live viewport for browser work and only the answer once finished', () => {
+    const receipt = { ...answeredQuestion, toolName: 'browser_open' };
+    const renderer = render(
+      <MessageParts
+        activity={<Text testID="viewport">Website</Text>}
+        message={{ ...makeMessage('pending'), data: { parts: [receipt] } }}
+      />,
+    );
+    expect(renderer.root.findByProps({ testID: 'viewport' })).toBeDefined();
+    expect(renderer.root.findAllByType('Pending')).toHaveLength(0);
+    expect(renderer.root.findAllByType('ProcessGroupPart')).toHaveLength(0);
+    expect(renderer.root.findAllByType('MessagePartRenderer')).toHaveLength(0);
+
+    const answer = { type: 'text', text: 'Done' } as const;
+    act(() =>
+      renderer.update(
+        <MessageParts
+          message={{ ...makeMessage('success'), data: { parts: [receipt, answer] } }}
+        />,
+      ),
+    );
+    expect(renderer.root.findAllByProps({ testID: 'viewport' })).toHaveLength(0);
+    expect(renderer.root.findAllByType('ProcessGroupPart')).toHaveLength(0);
+    expect(renderer.root.findByType('MessagePartRenderer').props.part).toEqual(answer);
+  });
+
   test('shows waiting for an empty pending assistant message', () => {
     const renderer = render(
       <MessageParts message={{ ...makeMessage('pending'), data: { parts: [] } }} />,

@@ -10,10 +10,10 @@ existing deep module over a new registry or pass-through wrapper. Read
 
 1. Put entities and DTO schemas in `src/shared/data` (`@/shared/data`) when both sides need them;
    the data layer is mobile-owned, so add only what mobile code reads.
-2. Define the endpoint under `src/shared/data/api/schemas` and add it to `apiSchemas.ts`.
+2. Define the endpoint under `src/shared/data/api/schemas` and add it to [`schemas/index.ts`](../../src/shared/data/api/schemas/index.ts).
 3. Implement simple persistence directly in `src/backend/data/services`.
 4. Add an endpoint-family handler under `src/backend/data/api/handlers` and register it in
-   `apiHandlers.ts`.
+   [`registry/index.ts`](../../src/backend/data/api/registry/index.ts).
 5. Call it from the owning frontend hook or page through `useQuery`, `useMutation`, or
    `useInfiniteQuery`.
 6. Add its key factory under `src/frontend/data/queryKeys` when frontend invalidation or direct
@@ -35,7 +35,7 @@ owning service's regressions.
    cannot be expressed as an ordinary resource endpoint.
 2. Implement it under `src/backend/services` and keep concrete AI/data/platform dependencies behind
    constructor interfaces.
-3. Compose the production implementation in `src/bootstrap/composition/createBackend.ts`.
+3. Compose the production implementation in `src/bootstrap/composition/workflows/index.ts`.
 4. Call it through `useBackendModule(key)` from the owning frontend page.
 
 Frontend tests inject a workflow fake through `BackendProvider`. Backend tests exercise the same
@@ -58,8 +58,8 @@ workflow interface and observable results.
   Backup restore must invalidate device authorization references so another profile cannot inherit
   their credentials. See [Enterprise Edition](../references/enterprise.md#data-profiles).
 
-Define new Agent message parts in [uiParts.ts](../../src/shared/data/types/uiParts.ts).
-[MessagePartRenderer.tsx](../../src/frontend/components/Message/parts/MessagePartRenderer.tsx)
+Define new Agent message parts in [uiParts.ts](../../src/shared/data/types/uiParts/index.ts).
+[MessagePartRenderer.tsx](../../src/frontend/components/Message/parts/MessagePartRenderer/index.tsx)
 selects the renderer. Adding a JSON part needs no table migration. Agent Session search indexes
 only searchable text parts.
 
@@ -86,8 +86,8 @@ only searchable text parts.
 ## Add AI Or Backend Service Behavior
 
 Choose the [AI entry point](../../src/backend/ai/README.md) first. Declare only the operations
-the workflow needs and inject them in [createBackend](../../src/bootstrap/composition/createBackend.ts).
-For example, [translation](../../src/backend/services/translation/createTranslationModule.ts)
+the workflow needs and inject them in [createBackend](../../src/bootstrap/composition/workflows/index.ts).
+For example, [translation](../../src/backend/services/translation/index.ts)
 selects the model from preferences and receives a text generator. Pi resolves its credentials.
 For a new Provider, follow the [compatibility rules](../references/ai/provider-serving-boundaries.md#compatibility-rules).
 

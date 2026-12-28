@@ -1,7 +1,7 @@
 import { BackupError } from '@/shared/contracts/backup';
 import { StorageError } from '@/shared/contracts/storage';
 
-import { createStorageModule, type StorageLeaseProbe } from '../createStorageModule';
+import { createStorageModule, type StorageLeaseProbe } from '..';
 import type { StorageFileSystem, StorageFsEntry, StorageFsNodeKind } from '../storageFileSystem';
 import { normalizeFileUri } from '../storagePathGuard';
 
@@ -116,7 +116,7 @@ function createHarness(overrides?: {
       hasPendingFileImport: () => false,
       hasActiveDocumentExport: () => false,
       getActiveDownloadDestinations: () => [],
-      hasPendingDeepseekImport: () => false,
+      hasPendingConversationImport: () => false,
       hasPendingSkillStorageWork: () => false,
       isVoiceActive: () => false,
       getActiveDiagnosticTemporaryRootUri: () => undefined,
@@ -293,7 +293,7 @@ describe('createStorageModule', () => {
     fs.addFile('file:///cache/backups/proc1/export.zip', 1_000);
     fs.addFile('file:///cache/DocumentExport/session1/doc.pdf', 2_000);
     fs.addFile('file:///cache/ImagePicker/transfer.bin', 3_000);
-    fs.addFile('file:///cache/deepseek-import-001/archive.zip', 4_000);
+    fs.addFile('file:///cache/conversation-import-001/archive.zip', 4_000);
     fs.addFile('file:///cache/SkillStaging/pkg/SKILL.md', 5_000);
     fs.addFile('file:///cache/deepseek-asr-abc123.wav', 600);
     fs.addFile(`file:///cache/deepseek-speech-${speechTempId}.wav`, 800);
@@ -311,7 +311,7 @@ describe('createStorageModule', () => {
         isBackupActive: () => false,
         hasActiveDocumentExport: () => true,
         getActiveDownloadDestinations: () => ['file:///cache/ImagePicker/transfer.bin'],
-        hasPendingDeepseekImport: () => true,
+        hasPendingConversationImport: () => true,
         hasPendingSkillStorageWork: () => true,
         isVoiceActive: () => true,
         getActiveDiagnosticTemporaryRootUri: () => 'file:///cache/Diagnostics/run-active',
@@ -328,7 +328,7 @@ describe('createStorageModule', () => {
         'agent-working-storage',
         'document-export',
         'download',
-        'deepseek-import',
+        'conversation-import',
         'skill-staging',
         'voice',
         'diagnostics',
@@ -338,7 +338,7 @@ describe('createStorageModule', () => {
     // Active leased items survive
     expect(fs.stat('file:///cache/DocumentExport/session1/doc.pdf')).not.toBeNull();
     expect(fs.stat('file:///cache/ImagePicker/transfer.bin')).not.toBeNull();
-    expect(fs.stat('file:///cache/deepseek-import-001/archive.zip')).not.toBeNull();
+    expect(fs.stat('file:///cache/conversation-import-001/archive.zip')).not.toBeNull();
     expect(fs.stat('file:///cache/SkillStaging/pkg/SKILL.md')).not.toBeNull();
     expect(fs.stat('file:///cache/deepseek-asr-abc123.wav')).not.toBeNull();
     expect(fs.stat(`file:///cache/deepseek-speech-${speechTempId}.wav`)).not.toBeNull();

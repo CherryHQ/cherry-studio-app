@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as z from 'zod';
 
-import { createDmxapiTransport } from '../../dmxapi/dmxapiTransport';
+import { createDmxapiTransport } from '../../dmxapi/transport';
 import type { ImageGenerationSubmitInput } from '../../imageGenerationModel';
 import { captureImageRequest } from './captureRequest';
 

@@ -1,7 +1,7 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { strFromU8 } from 'fflate';
 
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import { extractZipEntries, readZipDirectory } from '@/backend/utils/zipReader';
 import { writeZipFile, type ZipWriteEntry } from '@/backend/utils/zipWriter';
 import { BackupError } from '@/shared/contracts/backup';
@@ -36,14 +36,12 @@ export async function packBackup(
     output,
     [
       { name: 'manifest.json', file: manifestFile, expectedSize: manifestBytes, compression: 1 },
-      ...manifest.entries.map(
-        ({ path, size }): ZipWriteEntry => ({
-          name: path,
-          file: archiveFile(root, path),
-          expectedSize: size,
-          compression: path.startsWith('database/') ? 1 : 'store',
-        }),
-      ),
+      ...manifest.entries.map(({ path, size }): ZipWriteEntry => ({
+        name: path,
+        file: archiveFile(root, path),
+        expectedSize: size,
+        compression: path.startsWith('database/') ? 1 : 'store',
+      })),
     ],
     {
       signal,

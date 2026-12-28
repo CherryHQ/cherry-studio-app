@@ -1,9 +1,9 @@
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import type { DbService } from '@/backend/data/db/DbService';
 import { aiUsageRecordTable } from '@/backend/data/db/schemas';
 
-import type { AiUsageCaptureContext, RecordAiInvocationInput } from '../AiUsageRecordService';
-import { AiUsageRecordService } from '../AiUsageRecordService';
+import type { AiUsageCaptureContext, RecordAiInvocationInput } from '../aiUsageRecord';
+import { AiUsageRecordService } from '../aiUsageRecord';
 
 jest.mock('uuid', () => ({
   v4: jest.fn(() => '00000000-0000-4000-8000-000000000000'),

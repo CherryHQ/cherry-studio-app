@@ -1,7 +1,4 @@
-import {
-  encodeSkillCursor,
-  type SkillListEntry,
-} from '@/backend/data/services/AgentGlobalSkillService';
+import { encodeSkillCursor, type SkillListEntry } from '@/backend/data/services/agentGlobalSkill';
 import type { ListSkillsQueryParams } from '@/shared/data/api/schemas/skills';
 
 import type { RuntimeToolCall } from '../../../runtime';

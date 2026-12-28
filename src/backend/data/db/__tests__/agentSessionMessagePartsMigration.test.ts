@@ -1,8 +1,8 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { applyMigrations, createTestDb } from '@/backend/data/services/__tests__/_testDb';
-import { agentSessionMessageService } from '@/backend/data/services/AgentSessionMessageService';
+import { agentSessionMessageService } from '@/backend/data/services/agentSessionMessage';
 import {
   attachAgentSessionMessagePartsAsync,
   FULL_MESSAGE_PARTS,
@@ -122,7 +122,7 @@ test('upgrades populated 0017 databases with active branches, translations and d
     expect(
       db
         .prepare(
-          "SELECT rowid FROM agent_session_message_fts WHERE agent_session_message_fts MATCH 'question'",
+          "SELECT rowid FROM agent_session_message_fts WHERE searchable_text LIKE '%question%'",
         )
         .all(),
     ).toHaveLength(1);

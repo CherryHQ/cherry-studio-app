@@ -25,12 +25,26 @@ export const MAX_DOCUMENT_IMAGE_TOTAL_BYTES = 20 * 1024 * 1024;
 export const IMAGE_CONTEXT_TOKEN_RESERVE = 4_096;
 export const MIN_TEXT_CONTEXT_TOKEN_RESERVE = 1_024;
 
-export function fileAttachmentMode(file: Pick<FileAttachmentFact, 'mediaType' | 'name'>) {
+export function fileAttachmentMode(
+  file: Pick<FileAttachmentFact, 'mediaType' | 'name'> & { size?: number },
+  target?: FileAttachmentTarget,
+) {
   if (isAiSupportedImageMediaType(file.mediaType)) return 'image';
   if (documentFileTypeFromMediaType(file.mediaType)) return 'document';
   if (isAudioMediaType(file.mediaType)) return 'audio';
-  if (isSupportedTextAttachment(file)) return 'text';
-  return undefined;
+  if (isSupportedTextAttachment(file)) {
+    if (
+      target?.purpose === 'chat' &&
+      target.canReferenceUnsupportedFiles &&
+      file.size !== undefined &&
+      file.size > MAX_TEXT_ATTACHMENT_BYTES
+    )
+      return 'reference';
+    return 'text';
+  }
+  return target?.purpose === 'chat' && target.canReferenceUnsupportedFiles
+    ? 'reference'
+    : undefined;
 }
 
 /** PDF uses native file access; other documents retain the bounded whole-byte parser path. */
@@ -47,7 +61,7 @@ export function validateFileAttachments(
 ): void {
   const images: FileAttachmentFact[] = [];
   for (const file of files) {
-    const mode = fileAttachmentMode(file);
+    const mode = fileAttachmentMode(file, target);
     const issue = { fileEntryId: file.fileEntryId, name: file.name };
     if (!Number.isSafeInteger(file.size) || file.size < 0) {
       throw new FileAttachmentError({ ...issue, code: 'unavailable' });
@@ -55,6 +69,7 @@ export function validateFileAttachments(
     if (!mode || (target.purpose === 'painting' && mode !== 'image')) {
       throw new FileAttachmentError({ ...issue, code: 'unsupported-type' });
     }
+    if (mode === 'reference') continue;
     if (mode === 'image') {
       if (!target.acceptsImages && target.purpose === 'painting') {
         throw new FileAttachmentError({ ...issue, code: 'model-unsupported' });

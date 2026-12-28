@@ -96,11 +96,10 @@ export function reduceEmployeeChatEvent(
       const reply = replies.get(message.id);
       if (!reply) return message;
       const parts = reply.interruptOpenTools
-        ? message.parts.map(
-            (part): Part =>
-              part?.type === 'dynamic-tool' && part.state === 'input-available'
-                ? { ...part, state: 'output-error', errorText: 'interrupted' }
-                : part,
+        ? message.parts.map((part): Part =>
+            part?.type === 'dynamic-tool' && part.state === 'input-available'
+              ? { ...part, state: 'output-error', errorText: 'interrupted' }
+              : part,
           )
         : message.parts;
       return {

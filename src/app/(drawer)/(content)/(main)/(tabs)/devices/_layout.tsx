@@ -1,23 +1,21 @@
 import { useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
+import { DesktopPairingProvider } from '@/frontend/appShell/devicePairing';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
-  withCrossTabStackOptions,
+  useModuleStackOptions,
 } from '@/frontend/appShell/navigationShell';
-import { DesktopPairingProvider } from '@/frontend/features/settings/DeviceConnectionsScreen';
 
 export default function DevicesStackLayout() {
   const appearance = useStackAppearance();
+  const screenOptions = useModuleStackOptions(appearance.form);
 
   return (
     <NavRouteHeaderScope destination="devices">
       <DesktopPairingProvider>
-        <Stack
-          screenOptions={withCrossTabStackOptions(appearance.form)}
-          UNSTABLE_router={mainModuleStackRouterOverride}
-        >
+        <Stack screenOptions={screenOptions} UNSTABLE_router={mainModuleStackRouterOverride}>
           <Stack.Screen name="index" options={appearance.moduleStack} />
         </Stack>
       </DesktopPairingProvider>

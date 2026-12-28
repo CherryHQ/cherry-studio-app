@@ -1,1 +1,1 @@
-export { WebSearchToolScreen as default } from '@/frontend/features/plugin/builtinTool';
+export { WebSearchToolScreen as default } from '@/frontend/features/plugin/toolSettings';

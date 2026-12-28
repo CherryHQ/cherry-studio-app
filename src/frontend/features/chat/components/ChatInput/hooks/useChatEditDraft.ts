@@ -1,9 +1,6 @@
 import { useCallback, useEffectEvent, useLayoutEffect, useRef } from 'react';
 
-import {
-  useComposerActions,
-  useComposerMeta,
-} from '@/frontend/components/Composer/context/ComposerProvider';
+import { useComposerActions, useComposerMeta } from '@/frontend/components/Composer';
 import type { ComposerAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 

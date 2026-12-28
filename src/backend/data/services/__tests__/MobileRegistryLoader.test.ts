@@ -5,7 +5,7 @@ import {
   MobileRegistryLoader,
   REGISTRY_DESKTOP_COMPATIBILITY_VERSION,
   REGISTRY_SCHEMA_VERSION,
-} from '../MobileRegistryLoader';
+} from '../mobileRegistryLoader';
 import { providerRegistryTestFixtures } from '../providerRegistryTestSnapshot';
 
 const { models, providerModels } = providerRegistryTestFixtures;

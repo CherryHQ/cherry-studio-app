@@ -1,11 +1,14 @@
 export type DiagnosticSourceScope = {
   readonly fromMs: number;
   readonly toMs: number;
-  readonly profileId: string;
+  readonly profileId: string | undefined;
+  readonly includeUnattributed?: boolean;
 };
 export type DiagnosticFileSourceKind = 'logs' | 'traces';
 export type DiagnosticWarning =
+  | 'log_records_lost'
   | 'malformed_lines'
+  | 'recovery_mode'
   | 'size_limit_reached'
   | 'source_changed'
   | 'source_unreadable'
@@ -14,6 +17,18 @@ export type DiagnosticWarning =
   | 'trace_records_lost'
   | 'plugin_snapshot_failed'
   | 'plugin_snapshot_truncated';
+export type DiagnosticRuntimeSummary = {
+  readonly networkRouting?: {
+    readonly egressRegion: 'CN' | 'GLOBAL' | 'unknown';
+    readonly catalogEdition: 'cn' | 'global' | 'unknown';
+  };
+  readonly cloud?: {
+    readonly phase: string;
+    readonly accountIssue: string | null;
+    readonly gatewayCooldownActive: boolean;
+    readonly autoPolicyLoaded: boolean;
+  };
+};
 export type SourceIdentity = {
   readonly size: number;
   readonly modifiedAt: number;

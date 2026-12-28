@@ -7,7 +7,7 @@ existing desktop conversation for follow-ups. Returning preserves expansion and 
 
 ## Public interface
 
-- `RemoteTaskListScreen` is exported from `index.ts` for the scheduled-tasks route.
+- `RemoteTaskListScreen` is exported from `index.tsx` for the scheduled-tasks route.
 
 ## Ownership
 

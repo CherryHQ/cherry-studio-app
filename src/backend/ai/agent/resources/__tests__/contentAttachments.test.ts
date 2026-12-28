@@ -1,6 +1,6 @@
-import { parseAnydocDocument } from '@/backend/services/file/anydocParser';
-import { DocumentTextError } from '@/backend/services/file/documentText';
-import type { TextAttachmentLimits } from '@/backend/services/file/prepareFileAttachments';
+import type { TextAttachmentLimits } from '@/backend/services/file/attachments';
+import { DocumentTextError } from '@/backend/services/file/readers/document';
+import { parseAnydocDocument } from '@/backend/services/file/readers/document/anydocParser';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { MAX_PDF_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
 import { isSupportedTextAttachment } from '@/shared/utils/textFileTypes';
@@ -12,7 +12,7 @@ const FIRST_ID = FileEntryIdSchema.parse('00000000-0000-7000-8000-000000000001')
 const SECOND_ID = FileEntryIdSchema.parse('00000000-0000-7000-8000-000000000002');
 const TARGET = { purpose: 'chat' as const, acceptsImages: true };
 
-jest.mock('@/backend/services/file/anydocParser', () => ({
+jest.mock('@/backend/services/file/readers/document/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));
@@ -138,6 +138,8 @@ describe('managed text attachments', () => {
   test.each([
     ['nul-byte', Uint8Array.from([65, 0, 66])],
     ['invalid-utf8', Uint8Array.from([0xc0, 0xaf])],
+    ['invalid-utf8', Uint8Array.from([0xed, 0xa0, 0x80])],
+    ['invalid-utf8', Uint8Array.from([65, 0xf0, 0x9f, 0x8d])],
   ] as const)('rejects %s content', async (failure, bytes) => {
     const file = fact(FIRST_ID, 'spoofed.txt', 'text/plain');
 

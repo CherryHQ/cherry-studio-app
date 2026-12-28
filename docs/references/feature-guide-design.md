@@ -7,7 +7,7 @@ Status: **implemented; typecheck, unit tests, and device verification pending**.
 Cherry Mobile already has two distinct surfaces at the edges of installation and update lifecycles:
 
 - **First-use setup onboarding** ([Onboarding README](../../src/frontend/features/onboarding/README.md)) opens fresh installations into a single-screen hero login with an inline privacy policy checkbox, account sign-in, an optional custom BYOK provider setup entry, a private-deployment toggle, and **Set up later** before entering the main app (device permissions and background run guidance are handled on-demand outside onboarding).
-- **Pre-update release dialog** ([AppUpdateDialog](../../src/frontend/appShell/appUpdate/AppUpdateDialog.tsx)) renders Markdown `ReleaseNotes` before the user downloads or installs an update.
+- **Pre-update release dialog** ([AppUpdateDialog](../../src/frontend/appShell/appUpdate/AppUpdateDialog/index.tsx)) renders Markdown `ReleaseNotes` before the user downloads or installs an update.
 
 Neither surface teaches users where key controls live inside the main interface after onboarding finishes, or highlights newly shipped capabilities after a formal app release update (including silent App Store / Google Play background updates where users never saw `AppUpdateDialog`). OTA updates are intentionally excluded from automatic guide triggering.
 
@@ -20,7 +20,7 @@ This design fills that gap with a **single unified, code-first guide engine** su
 
 ### Explicit Non-Goals
 
-- **No post-update "What's New" summary sheet or modal.** Pre-update release notes already live in [AppUpdateDialog](../../src/frontend/appShell/appUpdate/AppUpdateDialog.tsx). Pointing users directly at the real interactive control is lower friction and stays automatically accurate across themes, font scaling, and UI refactors.
+- **No post-update "What's New" summary sheet or modal.** Pre-update release notes already live in [AppUpdateDialog](../../src/frontend/appShell/appUpdate/AppUpdateDialog/index.tsx). Pointing users directly at the real interactive control is lower friction and stays automatically accurate across themes, font scaling, and UI refactors.
 - **No GIFs, Lottie animations, or static feature-tour screenshots.** Every guide renders live tokens and localized copy anchored to actual UI controls.
 - **No third-party tour UI library** (such as `react-native-copilot`, `react-native-spotlight-tour`, or `rn-tourguide`). Cherry Mobile runs React Native `0.88.1` (New Architecture / Fabric) with `react-native-reanimated` `4.7.1`, `react-native-svg`, `uniwind`, and strict token enforcement in [Design Spec](../../DESIGN.md). Legacy tour packages rely on layout-mutating HOCs, JS-driven animations, or unmaintained Fabric measurement paths, and cannot satisfy `pnpm design:check`.
 - **No remote CMS or dynamic script execution** in the initial design. Guide definitions are typed, compile-time catalogs shipped with the bundle and translated across all locales alongside the feature they describe.
@@ -67,7 +67,7 @@ The primary architectural goal is **strict isolation between business screens, g
 1. **`@cherrystudio/ui` (`packages/ui/src/components/feature-guide/`)**
    - Owns stateless/controlled visual primitives: `SpotlightOverlay` and `GuidePopover`.
    - Zero knowledge of versions, guides, persistence, routes, or `src/**` modules.
-   - Reuses existing CherryUI layout and surface primitives: [anchored-panel-layout.ts](../../packages/ui/src/components/menu/anchored-panel-layout.ts), [MenuSurface](../../packages/ui/src/components/menu/menu-surface.tsx), [Portal](../../packages/ui/src/components/portal/portal.tsx), and [overlay-navigation-controller.ts](../../packages/ui/src/components/portal/overlay-navigation-controller.ts).
+   - Reuses existing CherryUI layout and surface primitives: [anchored-panel-layout.ts](../../packages/ui/src/components/menu/anchored-panel-layout.ts), [MenuSurface](../../packages/ui/src/components/menu/menu-surface/index.tsx), [Portal](../../packages/ui/src/components/portal/index.tsx), and [overlay-navigation-controller.ts](../../packages/ui/src/components/portal/overlay-navigation-controller.ts).
 2. **`src/shared/featureGuide/`**
    - Pure TypeScript domain module: types, persisted state schema/migration, eligibility evaluation, version comparison, and transition reducer.
    - Zero React, React Native, MMKV, or SQLite imports; fully testable in Node/Jest with `fast-check`.
@@ -346,12 +346,12 @@ Because the `<Svg>` mask itself has `pointerEvents="none"`, touch interception i
 
 - **When `allowTargetPress: true`**: No view covers the cutout region; the user taps the actual underlying button, which fires its normal `onPress` handler while a lightweight wrapper or `recordGuideAction` listener advances or completes the guide.
 - **When `allowTargetPress: false`** (default): A transparent cutout `<Pressable>` sits over the cutout and calls `onTargetPress` (advancing to the next step), while tapping any of the 4 outer blockers triggers `onBackdropPress` (no-op or gentle dismiss depending on step config).
-- On Android, if a target sits above an open keyboard, the host coordinates through `KeyboardMenuOverlay` / `OverKeyboardView` patterns established in [menu-overlay.tsx](../../packages/ui/src/components/menu/menu-overlay.tsx) or dismisses safely on keyboard transitions.
+- On Android, if a target sits above an open keyboard, the host coordinates through `KeyboardMenuOverlay` / `OverKeyboardView` patterns established in [menu-overlay.tsx](../../packages/ui/src/components/menu/menu-overlay/index.tsx) or dismisses safely on keyboard transitions.
 
 ### 5.3 `GuidePopover` Layout & Surface
 
 - Reuses [getAnchoredPanelLayout](../../packages/ui/src/components/menu/anchored-panel-layout.ts) for automatic `above` / `below` placement, safe-area inset clamping (`useSafeAreaInsets`), and horizontal bounds on both phones and wide/foldable windows.
-- Renders inside [MenuSurface](../../packages/ui/src/components/menu/menu-surface.tsx) (`bg-popover` + `rounded-4xl` + native Liquid Glass support on iOS 26+ with opaque dark/light fallback). `MenuSurface` already wraps its content in `GestureTouchBarrier`, preventing Android gesture and drawer bleed-through.
+- Renders inside [MenuSurface](../../packages/ui/src/components/menu/menu-surface/index.tsx) (`bg-popover` + `rounded-4xl` + native Liquid Glass support on iOS 26+ with opaque dark/light fallback). `MenuSurface` already wraps its content in `GestureTouchBarrier`, preventing Android gesture and drawer bleed-through.
 - Typography and spacing strictly follow [Design Spec](../../DESIGN.md): `text-base font-semibold text-foreground` for the step title, `text-sm text-muted-foreground` for the 1–2 line description, and CherryUI `Button` primitives for `Next` / `Done` / `Skip`.
 
 ### 5.4 Motion, Haptics & Accessibility

@@ -55,6 +55,7 @@ jest.mock('react-native-reanimated', () => {
       return outStart + (outEnd - outStart) * ratio;
     },
     useAnimatedStyle: (factory: () => object) => factory(),
+    useAnimatedRef: () => React.useRef(null),
     useSharedValue: (initial: unknown) =>
       React.useRef({
         current: initial,

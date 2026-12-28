@@ -457,8 +457,8 @@ index e00cad4..da91528 100644
 +        });
 +    }
 +    const overflow = message.stopReason === "error" &&
-+        (overflowPlan === undefined ? isContextOverflow(message) : overflowPlan !== false);
-+    const keepRecentBytes = overflowPlan ? overflowPlan.keepRecentBytes : undefined;
++        (overflowPlan === undefined ? isContextOverflow(message) : typeof overflowPlan === "object");
++    const keepRecentBytes = typeof overflowPlan === "object" ? overflowPlan.keepRecentBytes : undefined;
 +    const escalate = keepRecentBytes !== undefined && payloadCompactionStage === 1;
 +    const compaction = overflow && (compacted === undefined || escalate)
          ? compactionPolicy(settings, ref, (await runtime.agent(context)).compaction)
@@ -515,8 +515,8 @@ index 7bc6eb0..811c3f8 100644
      }>;
      /** Every terminal provider message, before classification. */
      afterResponse(message: AssistantMessage, api: HookApi, context: Context): void | Promise<void>;
-+    /** Select overflow recovery for this response. False makes the error terminal. */
-+    planOverflowCompaction(message: AssistantMessage, api: HookApi, context: Context): HookResult<false | {
++    /** False makes the error terminal. "no-overflow" skips overflow detection but preserves the retry policy. */
++    planOverflowCompaction(message: AssistantMessage, api: HookApi, context: Context): HookResult<false | "no-overflow" | {
 +        /** A byte budget selects two-stage payload recovery. Omit it for one token-based compaction. */
 +        readonly keepRecentBytes?: number;
 +    }>;

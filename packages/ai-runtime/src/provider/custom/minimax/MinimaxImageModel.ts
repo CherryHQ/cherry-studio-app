@@ -2,7 +2,7 @@ import { APICallError, type ImageModelV3, type ImageModelV3CallOptions } from '@
 import { combineHeaders, type FetchFunction, removeUndefinedEntries } from '@ai-sdk/provider-utils';
 
 import { fileToDataUrl } from '../transportUtils';
-import { generateMinimaxH3Image, isMinimaxH3ImageModel } from './minimaxH3Image';
+import { generateMinimaxH3Image, isMinimaxH3ImageModel } from './h3Image';
 
 export interface MinimaxImageModelConfig {
   provider: string;

@@ -1,6 +1,6 @@
 import { createPresetProviderInput } from '@/backend/data/services/presetProviders';
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
-import { batchUpsertProviders } from '@/backend/data/services/ProviderService';
+import { batchUpsertProviders } from '@/backend/data/services/provider';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 
 import { userProviderTable } from '../../schemas/userProvider';
 import type { DatabaseSeeder } from '../types';

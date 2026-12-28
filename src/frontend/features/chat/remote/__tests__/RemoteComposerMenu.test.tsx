@@ -64,12 +64,7 @@ jest.mock('@/frontend/components/Composer', () => ({
   useComposerDocumentPicker: () => mockUpload,
 }));
 
-jest.mock('../../components/ChatInput/ChatInput', () => ({ ChatInput: () => null }));
-jest.mock('../../components/ChatInput/ChatInputSurface', () => ({
-  ChatInputAccessories: () => null,
-  ChatInputSurface: () => null,
-}));
-jest.mock('../../components/ChatInput/components/FilePickerBottomSheet', () => ({
+jest.mock('../../components/ChatToolsMenu/components/FilePickerBottomSheet', () => ({
   FilePickerBottomSheet: (props: object) =>
     jest.requireActual('react').createElement('FilePickerSheet', props),
 }));

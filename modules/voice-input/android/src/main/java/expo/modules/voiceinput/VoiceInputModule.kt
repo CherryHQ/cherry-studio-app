@@ -90,6 +90,11 @@ class VoiceInputModule : Module() {
       Uri.fromFile(directory).toString() + "/"
     }
 
+    AsyncFunction("decodeMediaChunk") { uri: String, start: Double, duration: Double ->
+      val cache = File(requireNotNull(appContext.reactContext).cacheDir, "FileMedia")
+      AudioFileDecoder.decode(cache, uri, start, duration)
+    }
+
     AsyncFunction("decodeAudioChunk") { uri: String, start: Double, duration: Double ->
       AudioFileDecoder.decode(requireNotNull(appContext.reactContext).cacheDir, uri, start, duration)
     }

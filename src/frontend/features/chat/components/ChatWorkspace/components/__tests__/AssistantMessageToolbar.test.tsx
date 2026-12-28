@@ -1,3 +1,4 @@
+import { MessageMenu } from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { Profiler } from 'react';
 import { Keyboard } from 'react-native';
@@ -195,15 +196,20 @@ describe('AssistantMessageToolbar', () => {
     expect(renderer!.root.findByType('AssistantToolbarManageSheet').props.open).toBe(true);
   });
 
-  test('an in-progress reply only allows in-place text selection', () => {
-    renderToolbar(createMessage('pending', 'Partial answer'), true, undefined, true);
-    act(() => renderer!.root.findByType('MessageMenu' as never).props.onLongPress());
-    const panel = renderer!.root.findByType('MessageMenuPanel' as never);
-    expect(panel.props.selectTextLabel).toBe('chat.messageActions.selectText');
-    expect(panel.props.items).toEqual([]);
-    expect(panel.props.manage).toBeUndefined();
-    expect(mockSpeech).not.toHaveBeenCalled();
-  });
+  test.each([
+    { text: '', selectable: false },
+    { text: 'Partial answer', selectable: true },
+  ])(
+    'a pending reply selects text directly only once it has prose ($selectable)',
+    ({ text, selectable }) => {
+      renderToolbar(createMessage('pending', text), true, undefined, true);
+      const trigger = renderer!.root.findByType(MessageMenu);
+      expect(trigger.props.selectOnLongPress).toBe(selectable);
+      expect(trigger.props.menu).toBeNull();
+      if (selectable) expect(trigger.props.label).toBe('chat.messageActions.selectText');
+      expect(mockSpeech).not.toHaveBeenCalled();
+    },
+  );
 
   test('only local inline results can enter the existing quote action, on request', () => {
     const text = 'Here\n\n~~~openui-lang\nroot = Card("",[Metric("Total", 90)])\n~~~';
@@ -516,7 +522,7 @@ describe('AssistantMessageToolbar', () => {
     );
     const picker = renderer!.root.findByType('ModelPickerDrawer' as never);
     expect(picker.props).toMatchObject({
-      modelType: 'text',
+      purpose: 'textChat',
       selectedModelId: 'qwen::qwen3-max',
       title: 'chat.messageActions.answerWith',
     });

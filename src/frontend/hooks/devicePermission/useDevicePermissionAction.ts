@@ -2,7 +2,7 @@ import { useAlert, useToast } from '@cherrystudio/ui/components';
 
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useI18n } from '@/frontend/i18n';
-import type { PermissionStatuses } from '@/shared/contracts';
+import type { PermissionStatuses } from '@/shared/contracts/permissions';
 
 import {
   getPermissionAction,

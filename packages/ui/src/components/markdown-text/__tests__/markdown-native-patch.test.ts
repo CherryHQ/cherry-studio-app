@@ -281,11 +281,11 @@ describe('Markdown table copy menu labels', () => {
 
   test('passes the product translations into the shared renderer', () => {
     const product = readFileSync(
-      'src/frontend/components/MarkdownText/components/MarkdownText.tsx',
+      'src/frontend/components/MarkdownText/components/MarkdownText/index.tsx',
       'utf8',
     );
     const shared = readFileSync(
-      'packages/ui/src/components/markdown-text/components/markdown-text.tsx',
+      'packages/ui/src/components/markdown-text/components/markdown-text/index.tsx',
       'utf8',
     );
     for (const action of ['copyCell', 'copyRow']) {

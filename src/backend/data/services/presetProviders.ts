@@ -3,11 +3,11 @@ import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 import type { MobileProviderConfig } from '@/backend/data/services/mobileProviderCatalog';
 import type { ApiFeatures, AuthConfig } from '@/shared/data/types/provider';
 
+import type { CreateProviderInput } from './provider';
 import {
   buildRuntimeEndpointConfigs,
   projectLegacyApiFeatures,
 } from './providerRegistryProjection';
-import type { CreateProviderInput } from './ProviderService';
 
 /**
  * Preset providers ranked first in catalog discovery. Unconfigured presets are not

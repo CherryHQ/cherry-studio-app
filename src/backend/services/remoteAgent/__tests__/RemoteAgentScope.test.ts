@@ -6,7 +6,7 @@ import {
 import { fromByteArray } from 'base64-js';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
+import { RemoteAgentCommandJournal } from '@/backend/data/services/remoteAgentCommandJournal';
 import type { DesktopDomainLease, DesktopLeaseState } from '@/backend/services/desktopConnections';
 import type { DesktopNotification } from '@/backend/services/desktopConnections/DesktopSession';
 import {

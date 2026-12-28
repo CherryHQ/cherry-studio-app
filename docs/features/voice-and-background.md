@@ -10,7 +10,7 @@ and Android background generation).
 - iOS progress display: Settings → Notifications → Dynamic Island & Live Activities.
 - With dictation enabled and an empty draft, tap `testID:chat-composer-dictation` in
   `testID:chat-composer`. The editor stays mounted. Look for the recording controls in the
-  separate full-screen [dictation overlay](../../src/frontend/features/chat/voice/DictationVoiceOverlay.tsx).
+  separate full-screen [dictation overlay](../../src/frontend/features/chat/voice/DictationVoiceOverlay/index.tsx).
 - Desktop pairing paste entry (related background/remote workflow): `testID:desktop-pairing-paste`.
 
 ## Verification Driver

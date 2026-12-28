@@ -52,6 +52,11 @@ type VoiceInputModule = {
   endPlayback?(id: string): Promise<void>;
   /** Persistent model storage excluded from OS backup. */
   modelDirectory(): Promise<string>;
+  decodeMediaChunk?(
+    uri: string,
+    startSeconds: number,
+    durationSeconds: number,
+  ): Promise<VoiceAudioChunk>;
   /** Decodes at most 30 seconds to a temporary mono PCM16 WAV without microphone access. */
   decodeAudioChunk?(
     uri: string,

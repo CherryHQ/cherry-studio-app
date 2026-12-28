@@ -90,7 +90,7 @@ jest.mock('expo-file-system', () => {
     Paths: { availableDiskSpace: 2 ** 40 },
   };
 });
-jest.mock('@/backend/services/file/fileHash', () => ({
+jest.mock('@/backend/services/file/hash', () => ({
   hashLocalFile: async (uri: string) => {
     const { File: MockFile } =
       jest.requireMock<typeof import('expo-file-system')>('expo-file-system');

@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ProviderModelPullLoadResult } from '@/frontend/data/providers/useProviderModelPull';
 
-import ProviderModelAddScreen from '../ProviderModelAddScreen';
+import { ProviderModelAddScreen } from '..';
 
 let mockSearchParams: Record<string, string> = {};
 let mockPullResult: ProviderModelPullLoadResult = 'failed';
@@ -183,8 +183,8 @@ jest.mock('../../../hooks/useProviderSetup', () => ({
   useProviderSetup: () => ({ completeSetup: mockCompleteSetup }),
 }));
 
-jest.mock('../../../apiService', () => ({
-  useProviderApiServiceSheetClose: () => ({
+jest.mock('@/frontend/components/ProviderConfiguration/editing', () => ({
+  useProviderEditGuard: () => ({
     allowNavigation: jest.fn(),
     closeWithoutPrompt: jest.fn(),
     requestClose: jest.fn(),

@@ -47,7 +47,7 @@ retires any older pending request, and leaves navigation with UU; the user switc
 manually. Launching UU is not evidence that full-screen remote control connected successfully.
 The protocol cannot verify that the user selected the same physical computer as the Cherry device.
 
-The native visibility plugin `scripts/withUuRemote.js` requires a new installation package. Android
+The native visibility plugin `plugins/withUuRemote/index.js` requires a new installation package. Android
 queries must declare both the `uuremote` scheme and `external` host to match UU's entry; a scheme-only
 query can incorrectly report an installed UU app as missing.
 

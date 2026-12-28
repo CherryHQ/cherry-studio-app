@@ -6,7 +6,12 @@ import {
 
 export type MermaidRenderResult =
   | { status: 'rendered'; svg: string; width: number; height: number }
-  | { status: 'failed' };
+  | { status: 'failed'; retryOnOpen?: true };
+
+/** A startup failure settles the current readers without rejecting the source itself. */
+function needsMermaidRender(result: MermaidRenderResult | undefined): boolean {
+  return !result || (result.status === 'failed' && result.retryOnOpen === true);
+}
 
 /** The mounted renderer page, as seen by the queue. */
 export type MermaidRendererPage = {
@@ -16,12 +21,14 @@ export type MermaidRendererPage = {
 };
 
 const FAILED: MermaidRenderResult = { status: 'failed' };
+const UNAVAILABLE: MermaidRenderResult = { status: 'failed', retryOnOpen: true };
 const PAGE_READY_TIMEOUT_MS = 10_000;
 const RENDER_TIMEOUT_MS = 10_000;
 const PAGE_IDLE_MS = 60_000;
 const CACHE_ENTRIES = 48;
 const CACHE_SVG_LENGTH = 8 * 1024 * 1024;
 
+type Settlement = { key: string; result: MermaidRenderResult };
 type Job = { key: string; request: MermaidPageRequest; resolve(result: MermaidRenderResult): void };
 
 /**
@@ -34,7 +41,7 @@ export class MermaidRenderer {
   private cachedSvgLength = 0;
   private readonly pending = new Map<string, Promise<MermaidRenderResult>>();
   private readonly queue: Job[] = [];
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(settled?: Settlement) => void>();
   private current: { job: Job; timer: ReturnType<typeof setTimeout> } | undefined;
   private page: MermaidRendererPage | undefined;
   private pageReady = false;
@@ -43,9 +50,31 @@ export class MermaidRenderer {
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private nextId = 1;
 
-  /** A cached result, read synchronously so remounted diagrams keep their size. */
+  /** Only reuse a finished render. A startup failure belongs to the readers that waited for it. */
   peek(source: string, dark: boolean): MermaidRenderResult | undefined {
-    return source.length > MERMAID_SOURCE_LIMIT ? FAILED : this.cache.get(cacheKey(source, dark));
+    if (source.length > MERMAID_SOURCE_LIMIT) return FAILED;
+    return this.cache.get(cacheKey(source, dark));
+  }
+
+  /** Evicting a cache entry must not clear a mounted diagram or start another render. */
+  createReader(source: string, dark: boolean) {
+    let result = this.peek(source, dark);
+    return {
+      getSnapshot: () => result,
+      subscribe: (listener: () => void) => {
+        // The page can finish between render and subscription.
+        result = this.peek(source, dark) ?? result;
+        if (!needsMermaidRender(result)) return () => {};
+        const key = cacheKey(source, dark);
+        const unsubscribe = this.subscribe((settled) => {
+          if (settled?.key !== key || !needsMermaidRender(result)) return;
+          result = settled.result;
+          listener();
+        });
+        void this.render(source, dark);
+        return unsubscribe;
+      },
+    };
   }
 
   render(source: string, dark: boolean): Promise<MermaidRenderResult> {
@@ -69,7 +98,7 @@ export class MermaidRenderer {
     return result;
   }
 
-  subscribe = (listener: () => void): (() => void) => {
+  subscribe = (listener: (settled?: Settlement) => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
@@ -143,7 +172,7 @@ export class MermaidRenderer {
     this.page = undefined;
     this.pageReady = false;
     this.active = false;
-    for (const job of this.queue.splice(0)) this.settle(job, FAILED);
+    for (const job of this.queue.splice(0)) this.settle(job, UNAVAILABLE);
     this.failCurrent();
     this.notify();
   }
@@ -170,9 +199,9 @@ export class MermaidRenderer {
 
   private settle(job: Job, result: MermaidRenderResult): void {
     this.pending.delete(job.key);
-    this.store(job.key, result);
+    if (!needsMermaidRender(result)) this.store(job.key, result);
     job.resolve(result);
-    this.notify();
+    this.notify({ key: job.key, result });
   }
 
   private store(key: string, result: MermaidRenderResult): void {
@@ -212,8 +241,8 @@ export class MermaidRenderer {
     }, PAGE_IDLE_MS);
   }
 
-  private notify(): void {
-    for (const listener of this.listeners) listener();
+  private notify(settled?: Settlement): void {
+    for (const listener of this.listeners) listener(settled);
   }
 }
 

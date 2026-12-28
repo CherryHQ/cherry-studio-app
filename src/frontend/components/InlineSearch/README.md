@@ -48,9 +48,9 @@ each platform draws it.
   and skips mounting `Stack.SearchBar` during `useIsPreview`. Narrow native screens mount
   `Stack.SearchBar` via `useNativeSearchAppearance()`; wide windows and inline panes render
   `InlineSearchField`.
-- `SearchRow.tsx` composes CherryUI `Picker.Search` and `SearchField` with localized defaults,
+- [`SearchRow/index.tsx`](./SearchRow/index.tsx) composes CherryUI `Picker.Search` and `SearchField` with localized defaults,
   `maxLength`, `onSubmit`, deduplicated `onClear`, optional `leadingIcon`, and sibling `trailing`.
-- `InlineSearchField.tsx` delegates to `SearchRow`; `InlineSearch.android.tsx` always uses it.
+- [`InlineSearchField/index.tsx`](./InlineSearchField/index.tsx) delegates to `SearchRow`; `InlineSearch.android.tsx` always uses it.
 - `InlineSearch.types.ts` holds the shared controlled props for both `InlineSearch` and `SearchRow`.
 - `useInlineSearch.ts` holds the query state and the filtering, and nothing about placement.
 

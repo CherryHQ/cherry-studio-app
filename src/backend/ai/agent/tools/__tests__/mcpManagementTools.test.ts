@@ -4,7 +4,7 @@ import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { McpServer, RemoteMcpServer } from '@/shared/data/types/mcpServer';
 
 import type { RuntimeToolCall } from '../../runtime';
-import { createMcpManagementTools } from '../mcpManagementTools';
+import { createMcpManagementTools } from '../mcpManagement';
 
 const id = '00000000-0000-4000-8000-000000000001';
 const server: RemoteMcpServer = {

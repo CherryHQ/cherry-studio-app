@@ -2,7 +2,7 @@ import {
   createDeepseekDsmlParser,
   DeepseekDsmlError,
   type DeepseekDsmlPart,
-} from '../deepseek-dsml';
+} from '../deepseekDsml';
 
 // Full single-bar response shape observed in Desktop #19312/#19921.
 const CALL =

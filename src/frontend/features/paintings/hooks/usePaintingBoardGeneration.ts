@@ -9,7 +9,7 @@ import {
   useDeletePaintings,
   useStartPaintingGeneration,
 } from '@/frontend/data/paintings/usePaintings';
-import type { PaintingGenerationStart } from '@/shared/contracts';
+import type { PaintingGenerationStart } from '@/shared/contracts/paintings';
 import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
 import type { FileEntryId } from '@/shared/data/types/file';
 import { isUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';

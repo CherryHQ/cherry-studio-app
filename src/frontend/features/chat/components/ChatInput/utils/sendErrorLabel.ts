@@ -1,7 +1,9 @@
 import type { TextKey } from '@/frontend/i18n';
 import { type AgentErrorView, AgentProtocolError } from '@/shared/contracts/agent';
 
-export class ParallelSshSendError extends Error {}
+export class ParallelSshSendError extends Error {
+  override readonly name = 'ParallelSshSendError';
+}
 
 /**
  * Submission rejections the composer can explain. The protocol `message` is

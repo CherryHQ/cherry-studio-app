@@ -5,11 +5,11 @@ import type {
   InteractionField,
   InteractionForm,
 } from '@/shared/contracts/interaction';
-import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
+import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
 import { readableDesktopTargetName } from '@/shared/utils/desktopTaskPipModel';
 
+import type { PendingToolApproval } from '../ToolApprovalContent';
 import { parseLocalApprovalPresentation } from '../ToolApprovalContent/localApprovalPresentation';
-import type { PendingToolApproval } from '../ToolApprovalContent/ToolApprovalContent';
 
 export type DockPreviewSummary = {
   kind: 'code' | 'summary';
@@ -142,6 +142,13 @@ export function summarizeToolApproval(
 
   const presentation = parseLocalApprovalPresentation(approval);
   switch (presentation.kind) {
+    case 'browser':
+      return {
+        kind: 'summary',
+        text: `${presentation.site} · ${presentation.purpose}`,
+        hasDetails: true,
+        title,
+      };
     case 'desktopDispatch': {
       const connection =
         readableDesktopTargetName(
@@ -174,6 +181,13 @@ export function summarizeToolApproval(
       return {
         kind: 'code',
         text: presentation.url,
+        hasDetails: true,
+        title,
+      };
+    case 'libraryAuthorizeFile':
+      return {
+        kind: 'summary',
+        text: `${presentation.input.name} · ${t('chat.builtinTool.library.authorizeScope')}`,
         hasDetails: true,
         title,
       };
@@ -224,4 +238,19 @@ export function summarizeToolApproval(
     hasDetails: true,
     title,
   };
+}
+
+/** Keep the target visible when the approval is collapsed to one line. */
+export function formatCollapsedToolApprovalTitle(
+  approval: PendingToolApproval,
+  t: Translate,
+): string {
+  const titleKey = getBuiltInToolTitleKey(approval.toolName ?? '');
+  const title = titleKey ? t(titleKey) : approval.displayName;
+  const presentation = parseLocalApprovalPresentation(approval);
+  if (presentation.kind === 'browser') return `${presentation.site} · ${title}`;
+  if (presentation.kind === 'libraryAuthorizeFile') {
+    return `${presentation.input.name} · ${title}`;
+  }
+  return title;
 }

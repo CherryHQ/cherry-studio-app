@@ -1,5 +1,5 @@
 import type { LanguageServingSupport } from '@/backend/ai/provider/systemModelSupport';
-import { application } from '@/backend/core/application/Application';
+import { application } from '@/backend/core/application';
 import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@/backend/core/lifecycle';
 import type { CloudRefreshMode } from '@/shared/contracts/cloud';
 import type { Model } from '@/shared/data/types/model';

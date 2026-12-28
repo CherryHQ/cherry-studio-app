@@ -7,14 +7,14 @@
  * list has no `supported_endpoint_types` and user-added ids never pass through it. Downstream this
  * drives the reasoning-options namespace/dialect and the endpoint-keyed feature gates.
  *
- * This module is a thin dispatch table: each entry points at the provider's own `*Routing.ts`, which
+ * This module is a thin dispatch table: each entry points at the provider's own `routing.ts`, which
  * owns the actual rule. Adding a gateway is one import + one row here — never business logic.
  */
 import type { EndpointType, Model } from '@cherrystudio/universal/data/types/model';
 import type { Provider } from '@cherrystudio/universal/data/types/provider';
 
-import { resolveAihubmixChatRoute } from './custom/aihubmix/aihubmixRouting';
-import { resolveDmxapiChatRoute } from './custom/dmxapi/dmxapiRouting';
+import { resolveAihubmixChatRoute } from './custom/aihubmix/routing';
+import { resolveDmxapiChatRoute } from './custom/dmxapi/routing';
 
 export interface GatewayModelRoute {
   endpointType: EndpointType;

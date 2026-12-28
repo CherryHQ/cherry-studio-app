@@ -3,11 +3,8 @@ import { AppState } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BackendProvider } from '@/frontend/data';
-import {
-  type Backend,
-  HEALTH_PERMISSION_SCOPES,
-  type PermissionStatuses,
-} from '@/shared/contracts';
+import { type Backend } from '@/shared/contracts';
+import { HEALTH_PERMISSION_SCOPES, type PermissionStatuses } from '@/shared/contracts/permissions';
 
 import { usePermissionSystemStatuses } from '../hooks/usePermissionSystemStatuses';
 

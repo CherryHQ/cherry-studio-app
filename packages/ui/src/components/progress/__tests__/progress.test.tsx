@@ -9,7 +9,7 @@ jest.mock('../../../motion-preferences', () => ({
   useAmbientMotion: () => false,
   useLiveReducedMotion: () => true,
 }));
-jest.mock('../../loading/spinner/spinner-control/spinner-control', () => ({
+jest.mock('../../loading/spinner/spinner-control', () => ({
   SpinnerControl: (props: object) => jest.requireActual('react').createElement('Activity', props),
 }));
 const mockReadColor = jest.fn((token: string) => `${token}-test`);

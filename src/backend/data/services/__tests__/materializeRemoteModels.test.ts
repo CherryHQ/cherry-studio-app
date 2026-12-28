@@ -8,15 +8,14 @@ import { materializeRemoteModels } from '@/backend/data/services/materializeRemo
 import {
   mergePresetModel,
   providerRegistryService,
-} from '@/backend/data/services/ProviderRegistryService';
+} from '@/backend/data/services/providerRegistry';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 
-jest.mock('@/backend/data/services/ProviderRegistryService', () => ({
-  enforceDisallowedChatImageInput: jest.requireActual(
-    '@/backend/data/services/ProviderRegistryService',
-  ).enforceDisallowedChatImageInput,
+jest.mock('@/backend/data/services/providerRegistry', () => ({
+  enforceDisallowedChatImageInput: jest.requireActual('@/backend/data/services/providerRegistry')
+    .enforceDisallowedChatImageInput,
   mergePresetModel: jest.fn(),
   providerRegistryService: { lookupModel: jest.fn() },
 }));

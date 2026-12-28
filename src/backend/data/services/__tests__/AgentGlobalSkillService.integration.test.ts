@@ -1,10 +1,10 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
-import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
+import type { PreferenceService } from '@/backend/data/preference';
 
-import { AgentGlobalSkillService, type SkillInstallRecord } from '../AgentGlobalSkillService';
+import { AgentGlobalSkillService, type SkillInstallRecord } from '../agentGlobalSkill';
 import { agentService } from './_testAgentService';
 import { createTestDb, type TestDb } from './_testDb';
 

@@ -71,6 +71,7 @@ export function readProviderFailureSummary(data: AiFailureData) {
   const provider = readProviderErrorDiagnostics(
     readText(context?.responseBody),
     readText(data.message),
+    context?.providerError,
   );
   const sourceCode = diagnosticProviderCode(source.code);
   return {

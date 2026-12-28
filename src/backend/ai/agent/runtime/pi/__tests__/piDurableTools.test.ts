@@ -36,17 +36,17 @@ import { toByteArray } from 'base64-js';
 import { officeInputSchemas } from '@/backend/services/office';
 
 import { buildAgentSystemPrompt } from '../../../host/agentSystemPrompt';
-import { createAskUserQuestionTool } from '../../../tools/askUserQuestionTool';
-import { createAgentRuntimeToolResolver } from '../../../tools/runtimeTools';
+import { createAgentRuntimeToolResolver } from '../../../tools';
+import { createAskUserQuestionTool } from '../../../tools/askUserQuestion';
 import { toRuntimeInputSchema } from '../../../tools/runtimeToolSchema';
-import { getPluginWorkflows, requireLoadedWorkflows } from '../../../tools/workflowTool';
+import { getPluginWorkflows, requireLoadedWorkflows } from '../../../tools/workflow';
 import { RuntimeToolDiscoveryError } from '../../durableTypes';
 import type { RuntimeArtifact, RuntimeTool, RuntimeToolResult } from '../../types';
 import { PiCodemodeArtifactsEntry, PiCodemodeFiles } from '../piCodemodeFiles';
 import { PI_CODEMODE_STORE_CHARACTERS, retainPiCodemodeOutput } from '../piCodemodeOutput';
 import { PiCodemodeMcpResultEntry } from '../piCodemodeResults';
 import { PI_CODEMODE_VM_SOURCE } from '../piCodemodeSandbox';
-import { piToolBlueprint, projectPiTurn } from '../piDurableProjection';
+import { PiToolBlueprintSchema, projectPiTurn } from '../piDurableProjection';
 import { createPiDurableToolExtension, extractPiToolSubject } from '../piDurableTools';
 import {
   PiCodemodeDeadlineDoc,
@@ -548,7 +548,7 @@ describe('durable capability boundary', () => {
     let harness!: Harness;
     const extension = createPiDurableToolExtension({
       name: 'cherry',
-      tools: [piToolBlueprint(questionTool) as unknown as RuntimeTool],
+      tools: [PiToolBlueprintSchema.parse(questionTool) as unknown as RuntimeTool],
       resolve: async () => {
         resolveCalls += 1;
         if (resolveCalls === 1) return { tool: questionTool, turnId: 'turn' };
@@ -2759,7 +2759,7 @@ describe('durable capability boundary', () => {
     const local = capability({ approval: 'auto', executionSettingsKey: 'sensevoice' });
     const extension = createPiDurableToolExtension({
       name: 'cherry',
-      tools: [{ ...piToolBlueprint(local), execute: local.execute }],
+      tools: [{ ...PiToolBlueprintSchema.parse(local), execute: local.execute }],
       resolve: async () => ({
         tool: { ...local, executionSettingsKey: 'deepseek', execute },
         turnId: 'turn',
@@ -4287,19 +4287,70 @@ describe('durable capability boundary', () => {
     }
   });
 
-  test('a trusted adaptation replaces selected instructions and survives reopening without old system text', async () => {
-    const readInstructions = async (harness: Harness, conversation: Conversation) => {
-      const agent = await conversation.agent(BACKGROUND_CONTEXT);
-      const sections = await Promise.all(
-        agent.sections.map((section) =>
-          section.render(
-            { conversationId: conversation.id, agent, env: undefined, shown: {}, read: harness },
-            BACKGROUND_CONTEXT,
-          ),
+  const readInstructions = async (harness: Harness, conversation: Conversation) => {
+    const agent = await conversation.agent(BACKGROUND_CONTEXT);
+    const sections = await Promise.all(
+      agent.sections.map((section) =>
+        section.render(
+          { conversationId: conversation.id, agent, env: undefined, shown: {}, read: harness },
+          BACKGROUND_CONTEXT,
         ),
+      ),
+    );
+    return sections.filter(Boolean).join('\n\n');
+  };
+
+  test('only renders resource guides and script rules when their tools are offered', async () => {
+    const sandbox = createTestSandbox();
+    const extension = capabilityExtension({
+      name: 'cherry',
+      tools: [{ ...scriptCapability(), deferred: true }],
+      codemode: createCodemodeExtension({ sandbox, models: false }),
+      approve: async () => true,
+    });
+    const harness = await open(new MemoryStorage(), extension);
+    try {
+      const conversation = await harness.createConversation(
+        { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+        BACKGROUND_CONTEXT,
       );
-      return sections.filter(Boolean).join('\n\n');
-    };
+      await conversation.commit(async (tx) => {
+        (await tx.doc(ToolInstructions, conversation.id)).sections = [
+          { key: 'always', text: 'General constraints' },
+          { key: 'script', text: 'Additional rules', whenOffered: ['codemode'] },
+        ];
+      }, BACKGROUND_CONTEXT);
+      const agent = await conversation.agent(BACKGROUND_CONTEXT);
+      expect(agent.tools.map(({ name }) => name)).toContain('tool_search');
+      const initial = await readInstructions(harness, conversation);
+      expect(initial).toContain('General constraints');
+      expect(initial).not.toContain('Additional rules');
+      expect(initial).not.toContain('office.script');
+      const search = await toolTask(
+        conversation,
+        'tool_search',
+        { query: 'codemode', limit: 1 },
+        'search',
+      );
+      await harness.waitForTask(search, BACKGROUND_CONTEXT);
+      expect((await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1)).toMatchObject({
+        content: [expect.objectContaining({ text: expect.stringContaining('codemode') })],
+      });
+      const script = agent.deferred.find(({ name }) => name === 'codemode')!;
+      await conversation.commit(
+        (tx) => configure(tx, conversation.id, { modelTools: { add: [script] } }),
+        BACKGROUND_CONTEXT,
+      );
+      const loaded = await readInstructions(harness, conversation);
+      expect(loaded).toContain('Additional rules');
+      expect(loaded).toContain('office.script');
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+      await sandbox.close();
+    }
+  });
+
+  test('a trusted adaptation replaces selected instructions and survives reopening without old system text', async () => {
     const extension = capabilityExtension({
       name: 'cherry',
       approve: async () => true,
@@ -4509,6 +4560,101 @@ describe('durable capability boundary', () => {
     }
   });
 
+  test('reuses only live turn access and rechecks it before opening another browser tab', async () => {
+    const checkTurnAccess = jest.fn();
+    const approve = jest.fn(async () => true).mockResolvedValueOnce(false);
+    const execute = jest.fn(async () => ({ value: 'Opened', artifacts: [] }));
+    const extension = capabilityExtension({
+      name: 'cherry',
+      tools: [
+        capability({
+          ref: { source: 'builtin', capabilityId: 'browser_open' },
+          providerName: 'browser_open',
+          checkTurnAccess,
+          execute,
+        }),
+      ],
+      approve,
+    });
+    const harness = await open(new MemoryStorage(), extension);
+    try {
+      const conversation = await harness.createConversation(
+        { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+        BACKGROUND_CONTEXT,
+      );
+      const call = async (id: string) => {
+        const task = await toolTask(conversation, 'browser_open', { name: id }, id);
+        await harness.waitForTask(task, BACKGROUND_CONTEXT);
+      };
+      await call('denied');
+      expect(execute).not.toHaveBeenCalled();
+      await call('first');
+      expect(approve).toHaveBeenCalledTimes(2);
+      expect(execute).toHaveBeenCalledTimes(1);
+
+      checkTurnAccess.mockReturnValue('granted');
+      await call('same-site');
+      expect(checkTurnAccess).toHaveBeenCalledWith({ name: 'same-site' }, 'turn');
+      expect(execute).toHaveBeenCalledTimes(2);
+
+      checkTurnAccess.mockReturnValueOnce('granted').mockReturnValueOnce(undefined);
+      await call('expired-before-execution');
+      checkTurnAccess.mockReturnValue({ block: 'Another site' });
+      await call('wrong-site');
+      expect(approve).toHaveBeenCalledTimes(2);
+      expect(execute).toHaveBeenCalledTimes(2);
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+    }
+  });
+
+  test('only promotes authorized deferred browser tools from an approved open', async () => {
+    const extension = capabilityExtension({
+      name: 'cherry',
+      tools: [
+        capability({
+          ref: { source: 'builtin', capabilityId: 'browser_open' },
+          providerName: 'browser_open',
+          execute: async () => ({
+            value: { status: 'ok' },
+            artifacts: [],
+            addTools: ['browser_use', 'browser_capture', 'missing', 'browser_use'],
+          }),
+        }),
+        capability({
+          ref: { source: 'builtin', capabilityId: 'browser_use' },
+          providerName: 'browser_use',
+          approval: 'auto',
+          deferred: true,
+        }),
+        capability({
+          ref: { source: 'builtin', capabilityId: 'browser_capture' },
+          providerName: 'browser_capture',
+          approval: 'deny',
+          deferred: true,
+        }),
+      ],
+      approve: async () => true,
+    });
+    const harness = await open(new MemoryStorage(), extension);
+    try {
+      const conversation = await harness.createConversation(
+        { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+        BACKGROUND_CONTEXT,
+      );
+      const settled = await harness.waitForTask(
+        await toolTask(conversation, 'browser_open', { name: 'Example' }, 'open'),
+        BACKGROUND_CONTEXT,
+      );
+      expect(settled.state.outcome).toMatchObject({
+        status: 'completed',
+        result: { kind: 'model', control: { addTools: ['browser_use'] } },
+      });
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+    }
+  });
+
   test('forwards trusted built-in addTools as Pi control without storing it in tool output details', async () => {
     const extension = capabilityExtension({
       name: 'cherry',
@@ -4620,15 +4766,29 @@ describe('durable capability boundary', () => {
     }
   });
 
-  test('input policy escalates an auto tool before execution and discloses bound approval context', async () => {
+  test.each<[string, Partial<RuntimeTool>]>([
+    ['input policy on an auto tool', { approval: 'auto', requiresApproval: () => true }],
+    ['mandatory consent', { autoApprovalEligible: false, checkTurnAccess: () => 'granted' }],
+    [
+      'input policy with live access',
+      { requiresApproval: () => true, checkTurnAccess: () => 'granted' },
+    ],
+    [
+      'third-party tool',
+      {
+        ref: { source: 'mcp', serverId: 'server', rawToolName: 'create_file' },
+        deferred: false,
+        checkTurnAccess: () => 'granted',
+      },
+    ],
+  ])('%s still asks and discloses bound approval context', async (_name, policy) => {
     const execute = jest.fn(async () => ({ value: 'Created', artifacts: [] }));
     const approve = jest.fn(async () => false);
     const extension = capabilityExtension({
       name: 'cherry',
       tools: [
         capability({
-          approval: 'auto',
-          requiresApproval: () => true,
+          ...policy,
           approvalInput: () => ({ target: 'bound-host', command: 'bash -s', stdin: 'script' }),
           execute,
         }),

@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { Composer } from '../components/composer';
 import { surfaceRadius } from '../utils/composer-layout';
 
-jest.mock('../../background-press/background-press-adapter/background-press-adapter', () => ({
+jest.mock('../../background-press/background-press-adapter', () => ({
   BackgroundPressAdapter: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('NativeBackgroundPress', props, children),
 }));

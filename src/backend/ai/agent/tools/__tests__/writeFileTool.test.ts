@@ -1,12 +1,12 @@
 import { type FileEntryProvenance, FileEntrySchema } from '@/shared/data/types/file';
 
 import type { RuntimeJsonValue, RuntimeToolResult } from '../../runtime';
-import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 import {
   createWriteFileTool,
   WRITE_FILE_MAX_CONTENT_BYTES,
   type WriteFileFiles,
-} from '../writeFileTool';
+} from '../file/write';
+import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 describe('writeFileTool', () => {
   test('writes text and reports the stored entry', async () => {

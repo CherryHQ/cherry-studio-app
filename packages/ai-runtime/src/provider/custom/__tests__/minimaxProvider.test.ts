@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { createMinimaxProvider } from '../minimax';
 import { MinimaxImageModel } from '../minimax/MinimaxImageModel';
-import { createMinimaxProvider } from '../minimax/minimaxProvider';
 
 describe('createMinimaxProvider', () => {
   it('uses OpenAI-compatible chat + embedding and the MiniMax image model', () => {

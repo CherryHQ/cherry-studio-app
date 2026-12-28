@@ -6,8 +6,8 @@ import type { DesktopConnectionRow } from '@/backend/data/db/schemas';
 import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import type { DesktopConnectionFailure } from '@/shared/data/api/schemas/desktopConnections';
 
+import type { DiscoveryEvent } from '../../../../../modules/remote-discovery';
 import { DesktopConnectionManager } from '../DesktopConnectionManager';
-import type { DiscoveryEvent } from '../DesktopEndpointResolver';
 import { DesktopSession, RemoteFailureError } from '../DesktopSession';
 import { WebSocketOpeningError } from '../remoteErrors';
 import { openWebSocketStream } from '../remoteSocket';

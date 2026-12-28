@@ -2,8 +2,8 @@ import type { McpExecutableToolDescriptor, McpRuntimeToolSelection } from '@/bac
 import type { AgentToolBinding } from '@/shared/data/types/agentToolBinding';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 
+import { createAgentRuntimeToolResolver } from '..';
 import type { RuntimeTool } from '../../runtime';
-import { createAgentRuntimeToolResolver } from '../runtimeTools';
 
 const AGENT_ID = 'agent-1';
 const SERVER_A = '00000000-0000-4000-8000-000000000001';

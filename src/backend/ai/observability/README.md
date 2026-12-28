@@ -111,7 +111,8 @@ change request budgets, compaction or retry policy.
 including requests rejected locally before sending. Transports that bypass the guard omit this field.
 
 After a generation error, `pi.compaction_decision` records the application's overflow hook result
-in `pi.compaction.decision`: `delegate` uses Pi's fallback, `attachment_too_large` stops recovery,
+in `pi.compaction.decision`. `delegate` uses Pi's fallback, `no_overflow` skips compaction and
+preserves Pi's retry policy, `attachment_too_large` stops recovery,
 `context_length` selects token-based recovery, and `payload_too_large` selects byte-based recovery.
 `pi.compaction.keep_recent_bytes` records the requested recent-history budget for byte-based recovery.
 The plan precedes Pi's policy, history checks and escalation. The compaction observer records actual
@@ -174,7 +175,7 @@ policy, not arbitrary-content redaction.
 Files live under the active data profile's `Runtime/trace/v1` directory: directly below
 `{Paths.document}` for local data, or `{Paths.document}/profiles/<id>` for enterprise data.
 Each rolling `.jsonl` file contains
-span snapshots conforming to `src/shared/data/types/trace.ts`. Started spans are written before
+span snapshots conforming to `src/shared/data/types/trace/index.ts`. Started spans are written before
 completion so a later diagnostic package can identify unfinished work after a crash.
 
 Group records by `(processId, traceId, spanId)` and retain the highest `revision`, not the last file

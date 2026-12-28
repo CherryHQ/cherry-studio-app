@@ -6,16 +6,18 @@
  * the two readable side by side.
  *
  * Failed lookups retain diagnostics and any successful sources, then stop web
- * access for the affected service this turn. Cancellation still propagates to the caller.
+ * access for the affected service this turn—except target-page `web_fetch`
+ * failures, which stay call-scoped while caching the failed URL. Cancellation
+ * still propagates to the caller.
  */
 
-import { isAbortError, toWebSearchFailure } from '@/backend/services/webSearch/utils/errors';
-import type { WebSearchConfigErrorCode } from '@/backend/services/webSearch/WebSearchConfigError';
 import {
   type WebSearchService,
   WebSearchServiceDriftError,
   type WebSearchServiceIdentity,
-} from '@/backend/services/webSearch/WebSearchService';
+} from '@/backend/services/webSearch';
+import { isAbortError, toWebSearchFailure } from '@/backend/services/webSearch/utils/errors';
+import type { WebSearchConfigErrorCode } from '@/backend/services/webSearch/WebSearchConfigError';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type {
   WebSearchCapability,
@@ -33,9 +35,9 @@ const logger = loggerService.withContext('WebLookup');
 /** The narrowest slice of the search service these lookups need. */
 export type WebLookupService = Pick<WebSearchService, 'fetchUrls' | 'searchKeywords'>;
 
-export const WEB_SEARCH_DESCRIPTION = `Search the web for current information, live data, or uncertain facts (skip for math, code reasoning, or stable well-known facts). Use focused queries in the language most likely to have authoritative sources, and batch independent queries in one call.`;
+export const WEB_SEARCH_DESCRIPTION = `Search current or uncertain facts. Skip math, code reasoning and stable facts. Batch focused queries in authoritative sources' language.`;
 
-export const WEB_FETCH_DESCRIPTION = `Fetch readable content from one or more known http(s) URLs when search snippets are insufficient (use web_search first if URLs are unknown). Page content is bounded: truncated: true returns only the beginning; a smaller URL batch may expose more cached text, while repeating an identical batch will not. For direct links to supported images or documents to inspect, use download_file (keep save_to_library false unless explicitly asked to save).`;
+export const WEB_FETCH_DESCRIPTION = `Read known pages beyond snippets. If truncated, only smaller batches may reveal more cached text. For supported images/documents use download_file; save_to_library only on request.`;
 
 /**
  * A failed lookup must be distinguishable from "ran fine, found nothing": both
@@ -58,6 +60,9 @@ export const WEB_LOOKUP_ERROR_NOTE =
 
 const WEB_SERVICE_LOOKUP_ERROR_NOTE =
   'Stop using the failed web service for this turn. Do not retry, reformulate queries, or switch providers. The other web tool uses an independent service and remains available if authorized (for example, web_fetch for a known URL). Otherwise, answer from the content already obtained and explain which sources are missing.';
+
+const WEB_TARGET_PAGE_ERROR_NOTE =
+  'The failed URL(s) could not be read. Do not retry them; you may still call web_fetch for other URLs or answer from content already obtained and explain which sources could not be read.';
 
 /**
  * Permanent failure: no usable web-search provider for the requested capability. Retrying can never
@@ -154,6 +159,56 @@ function hasOnlyUnclassifiedNetworkFailures(failures: WebSearchFailure[]): boole
   );
 }
 
+const TARGET_PAGE_HTTP_STATUSES = new Set([404, 410, 422, 451]);
+const TARGET_PAGE_INVALID_RESPONSE_CODES = new Set([
+  'empty_content',
+  'extraction_empty',
+  'page_empty',
+  'page_content_type',
+  'page_charset',
+  'page_invalid_url',
+  'page_unsupported_url',
+  'page_redirect_limit',
+  'page_redirect_missing',
+  'page_redirect_invalid',
+  'page_invalid_body',
+  'RESPONSE_TOO_LARGE',
+]);
+
+function isTargetPageFetchFailure(
+  failure: WebSearchFailure,
+  allowTargetPageHttpStatuses: boolean,
+): boolean {
+  if (failure.kind === 'http') {
+    return (
+      (allowTargetPageHttpStatuses || failure.code === 'page_http_error') &&
+      failure.status !== undefined &&
+      TARGET_PAGE_HTTP_STATUSES.has(failure.status)
+    );
+  }
+  if (failure.kind === 'provider') {
+    return failure.code === 'page_fetch_failed';
+  }
+  return (
+    failure.kind === 'invalid_response' &&
+    failure.code !== undefined &&
+    TARGET_PAGE_INVALID_RESPONSE_CODES.has(failure.code)
+  );
+}
+
+function isTargetPageOnlyFailure(
+  output: Pick<WebLookupError, 'capability' | 'failures'>,
+  allowTargetPageHttpStatuses: boolean,
+): boolean {
+  return (
+    output.capability === 'fetchUrls' &&
+    output.failures.length > 0 &&
+    output.failures.every((failure) =>
+      isTargetPageFetchFailure(failure, allowTargetPageHttpStatuses),
+    )
+  );
+}
+
 function isGlobalWebFailure(output: Pick<WebLookupError, 'failures' | 'results'>): boolean {
   if (hasProxyFakeIpFailure(output.failures)) return true;
   return output.results.length === 0 && hasOnlyUnclassifiedNetworkFailures(output.failures);
@@ -225,12 +280,16 @@ export function isWebLookupError(output: WebLookupResult): output is WebLookupEr
  */
 export function webLookupToolResult(
   output: WebLookupResult,
-  options?: { serviceScoped?: boolean },
+  options?: { serviceScoped?: boolean; allowTargetPageHttpStatuses?: boolean },
 ): RuntimeToolResult {
   if (isWebLookupError(output)) {
     const globalFailure = isGlobalWebFailure(output);
-    const stopNote =
-      !globalFailure && options?.serviceScoped
+    const targetPageOnly =
+      !globalFailure &&
+      isTargetPageOnlyFailure(output, Boolean(options?.allowTargetPageHttpStatuses));
+    const stopNote = targetPageOnly
+      ? WEB_TARGET_PAGE_ERROR_NOTE
+      : !globalFailure && options?.serviceScoped
         ? WEB_SERVICE_LOOKUP_ERROR_NOTE
         : WEB_LOOKUP_ERROR_NOTE;
     return {
@@ -248,7 +307,7 @@ export function webLookupToolResult(
       },
       artifacts: [],
       failure: {
-        scope: 'tool',
+        scope: targetPageOnly ? 'call' : 'tool',
         ...(globalFailure ? { failureGroup: WEB_FAILURE_GROUP } : {}),
         error: {
           code: 'web_lookup_failed',

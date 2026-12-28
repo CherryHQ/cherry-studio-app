@@ -1,5 +1,5 @@
 import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
-import type { KeepAliveCoordinator } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveCoordinator } from '@/backend/services/keepAlive';
 import type { BackgroundActivityActionResponse } from '@/shared/backgroundActivity/actions';
 
 import type { PersistentDesktopConnection } from '../connectionPorts';

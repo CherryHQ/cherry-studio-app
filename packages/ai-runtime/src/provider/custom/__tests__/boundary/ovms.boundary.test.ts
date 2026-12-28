@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as z from 'zod';
 
 import type { ImageGenerationSubmitInput } from '../../imageGenerationModel';
-import { createOvmsTransport } from '../../ovms/ovmsTransport';
+import { createOvmsTransport } from '../../ovms/transport';
 import { captureImageRequest } from './captureRequest';
 
 /**

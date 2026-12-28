@@ -4,12 +4,12 @@ import {
   MAX_TEXT_ATTACHMENT_CHARACTERS,
 } from '@/shared/utils/fileAttachmentPolicy';
 
-import { parseAnydocDocument } from '../anydocParser';
-import { DocumentTextError } from '../documentText';
-import { ImageTextError } from '../imageText';
-import { prepareFileAttachments } from '../prepareFileAttachments';
+import { prepareFileAttachments } from '../attachments';
+import { DocumentTextError } from '../readers/document';
+import { parseAnydocDocument } from '../readers/document/anydocParser';
+import { ImageTextError } from '../readers/image';
 
-jest.mock('../anydocParser', () => ({
+jest.mock('../readers/document/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));
@@ -37,6 +37,19 @@ function input(files: FileAttachmentFact[]) {
 }
 
 describe('prepareFileAttachments', () => {
+  test('sends a managed reference for a 500 MiB CSV without opening the source', async () => {
+    const request = input([
+      { ...text, name: 'orders.csv', mediaType: 'text/csv', size: 500 * 1024 * 1024 },
+    ]);
+    const result = await prepareFileAttachments({
+      ...request,
+      target: { ...request.target, canReferenceUnsupportedFiles: true },
+    });
+    expect(result.get(FILE_ID)?.report.mode).toBe('reference');
+    expect(request.readBytes).not.toHaveBeenCalled();
+    await expect(prepareFileAttachments(request)).rejects.toThrow(FileAttachmentError);
+  });
+
   test('keeps unrecognized PDF page facts in the report alongside the explicit model notice', async () => {
     const document = { ...text, mediaType: 'application/pdf', name: 'scan.pdf' };
     const body =

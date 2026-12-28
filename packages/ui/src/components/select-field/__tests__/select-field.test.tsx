@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { SelectField } from '../select-field';
+import { SelectField } from '..';
 
 jest.mock('@cherrystudio/app-icons/icons/chevron-down', () => {
   const React = require('react');

@@ -12,6 +12,16 @@ caller-preserving sign-in/setup return flows.
 - Sidebar root: `testID:sidebar`.
 - Header controls: search trigger `tap testID:sidebar-search` (opens `testID:app-search-input` /
   `testID:app-search-close`) and device switcher `testID:sidebar-device-switcher`.
+- On iOS and Android, tap the bell (`testID:sidebar-notifications` or
+  `testID:wide-rail-notifications`) to open `testID:notification-center-list`. Pull down to
+  refresh or use the More menu to refresh or mark all as read. Tap a row to read
+  `testID:notification-detail`. Supported subscription events can open the existing
+  subscription sheet through `testID:notification-subscription`.
+  See the [signed-out empty state](../../.github/images/sidebar/notification-empty.png) and
+  example [unread bell](../../.github/images/sidebar/notification-entry.png),
+  [inbox](../../.github/images/sidebar/notification-list.png),
+  [announcement](../../.github/images/sidebar/notification-detail.png) and
+  [actions](../../.github/images/sidebar/notification-actions.png) with sample messages.
 - Scheduled tasks are available at `testID:sidebar-scheduled-tasks`.
 - The bottom left capsule groups the avatar (`testID:sidebar-account-menu`), subscription or
   usage, and Settings (`testID:sidebar-settings`). The separate New chat button
@@ -67,6 +77,9 @@ caller-preserving sign-in/setup return flows.
 
 - Opening the sidebar displays `testID:sidebar`, shows the cached subscription when available,
   and navigates cleanly to each destination without leaving orphaned overlays.
+- Opening the notification list preserves unread dots. Reading a detail clears only that row's
+  dot on this device. Signing out removes personal events while keeping applicable announcements.
+  An account with no recent events can have an empty inbox when there are no current announcements.
 - If loading more matches fails, existing results stay in place. Retry requests the same page
   for the affected group. Changing the query clears the old retry action.
 - Completing sign-in or provider setup triggered from a nested route returns to the caller route

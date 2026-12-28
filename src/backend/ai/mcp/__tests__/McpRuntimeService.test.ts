@@ -4,8 +4,8 @@ import { AppState } from 'react-native';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
-import { agentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
-import { mcpServerService } from '@/backend/data/services/McpServerService';
+import { agentToolBindingService } from '@/backend/data/services/agentToolBinding';
+import { mcpServerService } from '@/backend/data/services/mcpServer';
 import { McpOAuthRuntime } from '@/backend/services/mcp';
 import type { McpPromptEntry, McpProtocolInfo } from '@/shared/contracts/mcp';
 import { McpLegacyFallbackError } from '@/shared/contracts/mcp';
@@ -24,9 +24,9 @@ jest.mock('@/backend/services/builtInMcp', () => ({
   PluginAuthorizationManager: jest.requireActual(
     '@/backend/services/builtInMcp/authorization/PluginAuthorizationManager',
   ).PluginAuthorizationManager,
-  isBuiltInMcpToolAllowed: jest.requireActual('@/backend/services/builtInMcp/pluginRegistry')
+  isBuiltInMcpToolAllowed: jest.requireActual('@/backend/services/builtInMcp/registry')
     .isBuiltInMcpToolAllowed,
-  getBuiltInMcpToolEffect: jest.requireActual('@/backend/services/builtInMcp/pluginRegistry')
+  getBuiltInMcpToolEffect: jest.requireActual('@/backend/services/builtInMcp/registry')
     .getBuiltInMcpToolEffect,
   createBuiltInMcpClient: (pluginId: string, authorizationId: string, signal: AbortSignal) =>
     mockSdkInitContract({ pluginId, authorizationId, initializationOptions: { signal } }),

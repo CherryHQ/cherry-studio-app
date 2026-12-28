@@ -4,9 +4,9 @@ import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import type { RuntimeJsonValue } from '../../runtime';
-import { createFilePartHandler } from '../fileWriteParts';
+import { createWriteFileTool } from '../file/write';
+import { createFilePartHandler } from '../file/writeParts';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
-import { createWriteFileTool } from '../writeFileTool';
 
 jest.mock('expo-file-system', () => {
   const files = new Map<string, Uint8Array>();
@@ -257,12 +257,13 @@ test('an interruption before acknowledging the new part leaves the previous boun
   await call(first);
   const controller = new AbortController();
   const original = File.prototype.write;
-  const spy = jest
-    .spyOn(File.prototype, 'write')
-    .mockImplementationOnce(async function (this: File, content) {
-      await original.call(this, content);
-      controller.abort(new Error('cancelled'));
-    });
+  const spy = jest.spyOn(File.prototype, 'write').mockImplementationOnce(async function (
+    this: File,
+    content,
+  ) {
+    await original.call(this, content);
+    controller.abort(new Error('cancelled'));
+  });
   try {
     await expect(call(finish, controller.signal)).rejects.toThrow('cancelled');
     expect((await call(status)).value).toMatchObject({ nextPart: 2, tail: first.content });

@@ -1,7 +1,7 @@
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ConversationStatus, resolveConversationStatusActions } from '../ConversationStatus';
+import { ConversationStatus, resolveConversationStatusActions } from '..';
 
 jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
 

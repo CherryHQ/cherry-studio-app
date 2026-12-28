@@ -25,7 +25,8 @@ type CatalogPattern<Key extends string> = Key extends `${string}.${string}`
   : never;
 
 export type Translate = {
-  (key: TextKey, options?: { locale: string } | { defaultValue: string }): string;
+  (key: TextKey): string;
+  (key: TextKey, options: { locale: string } | { defaultValue: string }): string;
   <const Key extends string>(key: Key & CatalogPattern<NoInfer<Key>>): string;
   <Key extends keyof Interpolations>(
     key: Key,

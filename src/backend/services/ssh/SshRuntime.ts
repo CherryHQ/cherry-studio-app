@@ -15,17 +15,14 @@ import {
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
-import type { AgentService } from '@/backend/data/services/AgentService';
+import type { AgentService } from '@/backend/data/services/agent';
 import {
   SshProfileService,
   sshProfileService,
   toSshProfile,
-} from '@/backend/data/services/SshProfileService';
+} from '@/backend/data/services/sshProfile';
 import { createAgentData } from '@/backend/services/agents/agentData';
-import type {
-  KeepAliveLease,
-  KeepAliveSource,
-} from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveLease, KeepAliveSource } from '@/backend/services/keepAlive';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type {

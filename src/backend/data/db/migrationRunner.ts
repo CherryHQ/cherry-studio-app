@@ -1,6 +1,6 @@
 import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
 
-import { CUSTOM_SQL_JOURNAL_KEY, runSqliteTransaction } from './customSql';
+import { checkpointWal, CUSTOM_SQL_JOURNAL_KEY, runSqliteTransaction } from './customSql';
 
 export type DatabaseMigrationProgress = {
   completed: number;
@@ -844,14 +844,6 @@ function splitMigrationStatements(sql: string): string[] {
 
 async function recordAppliedMigration(db: MigrationSqliteClient, when: number): Promise<void> {
   await db.runAsync('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)', '', when);
-}
-
-async function checkpointWal(db: MigrationSqliteClient): Promise<void> {
-  try {
-    await db.execAsync('PRAGMA wal_checkpoint(TRUNCATE)');
-  } catch {
-    // Non-WAL or mock databases do not require WAL checkpoints.
-  }
 }
 
 async function readProgressState<T>(db: MigrationSqliteClient, tag: string): Promise<T | null> {

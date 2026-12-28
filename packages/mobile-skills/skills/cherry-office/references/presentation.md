@@ -10,6 +10,7 @@ A `.pptx` is a ZIP archive of XML files. Choose your approach by task:
 | **Create** a new deck | Use `run_office_script` with a .pptx filename and the supplied `PptxGenJS` constructor. Build a [structured deck](#structured-decks) unless the user asks for a quick throwaway. |
 | **Edit** an existing deck, or build from a template | Inspect the original. Use `edit_presentation` for targeted changes. Otherwise unpack the input bytes, edit the necessary package parts and zip a new copy. |
 | **Read** content | Use `inspect_office_file` for the slide inventory, structure and images, then `read_office_content` for exact text. Read the relevant slide, chart and notes parts in the script for anything missing. |
+| **Compare** deck text | `compare_documents` compares locally extracted slide text only (not layout, charts or visuals) and never replaces `inspect_office_file` (`kind: "check"` / `against_file_entry_id`) or visual QA. Verify `read_pdf_page` OCR output from scanned PDFs against rendered pages. |
 
 ## Creating with pptxgenjs — gotchas
 

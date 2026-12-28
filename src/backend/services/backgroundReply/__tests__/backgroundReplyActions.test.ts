@@ -1,4 +1,4 @@
-import type { BackgroundActivitySessionInput } from '@/backend/services/backgroundActivity/BackgroundActivityManager';
+import type { BackgroundActivitySessionInput } from '@/backend/services/backgroundActivity';
 import type { BackgroundReplyActivityProps } from '@/shared/backgroundActivity/chatReply';
 
 import {

@@ -2,9 +2,9 @@ import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
-import { Surface } from '../surface';
+import { Surface } from '..';
 
-jest.mock('../surface-frame/surface-frame', () => {
+jest.mock('../surface-frame', () => {
   const React = jest.requireActual('react');
 
   return {

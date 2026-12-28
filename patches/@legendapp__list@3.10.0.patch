@@ -1,0 +1,820 @@
+diff --git a/react-native.js b/react-native.js
+index b910e9c1e6..5b67f2ec8c 100644
+--- a/react-native.js
++++ b/react-native.js
+@@ -790,7 +790,7 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a4 = getItemType(data, index)) != null ? _a4 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -799,7 +799,7 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   }
+   if (size === void 0 && useAverageSize && scrollingTo) {
+     const averageSizeForType = (_d = scrollingTo.averageSizeSnapshot) == null ? void 0 : _d[itemType];
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -3679,7 +3679,7 @@ function resetLayoutCachesForDataChange(state) {
+ }
+ 
+ // src/core/prepareColumnStartState.ts
+-function prepareColumnStartState(ctx, startIndex, useAverageSize) {
++function prepareColumnStartState(ctx, startIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes) {
+   var _a4;
+   const state = ctx.state;
+   const numColumns = peek$(ctx, "numColumns");
+@@ -3694,7 +3694,7 @@ function prepareColumnStartState(ctx, startIndex, useAverageSize) {
+     const prevIndex = rowStartIndex - 1;
+     const prevPosition = (_a4 = state.positions[prevIndex]) != null ? _a4 : 0;
+     const prevRowStart = findRowStartIndex(state, numColumns, prevIndex);
+-    const prevRowHeight = calculateRowMaxSize(ctx, prevRowStart, prevIndex, useAverageSize);
++    const prevRowHeight = calculateRowMaxSize(ctx, prevRowStart, prevIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes);
+     currentRowTop = prevPosition + prevRowHeight;
+   }
+   return {
+@@ -3717,7 +3717,7 @@ function findRowStartIndex(state, numColumns, index) {
+   }
+   return rowStart;
+ }
+-function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize) {
++function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes) {
+   const state = ctx.state;
+   if (endIndex < startIndex) {
+     return 0;
+@@ -3732,7 +3732,7 @@ function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize) {
+       continue;
+     }
+     const id = state.idCache[i];
+-    const size = getItemSize(ctx, id, i, data[i], useAverageSize);
++    const size = getItemSize(ctx, id, i, data[i], useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes);
+     if (size > maxSize) {
+       maxSize = size;
+     }
+@@ -3845,10 +3845,10 @@ function updateItemPositions(ctx, dataChanged, {
+   const layoutConfig = overrideItemLayout ? { span: 1 } : void 0;
+   const lastScrollDelta = state.lastScrollDelta;
+   const velocity = scrollVelocity != null ? scrollVelocity : getScrollVelocity(state);
+-  const shouldOptimize = !forceFullUpdate && !dataChanged && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || Platform.OS === "web" && state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
+   const maxVisibleArea = scrollBottomBuffered + 1e3;
+   const useAverageSize = true;
+   const preferCachedSize = !!state.visibleContentAnchor || !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
++  const shouldOptimize = !forceFullUpdate && !dataChanged && preferCachedSize && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || Platform.OS === "web" && state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
+   const notifyTotalSizeWhileCachingSizes = false;
+   let currentRowTop = 0;
+   let column = 1;
+@@ -3870,7 +3870,9 @@ function updateItemPositions(ctx, dataChanged, {
+       const { startIndex: processedStartIndex, currentRowTop: initialRowTop } = prepareColumnStartState(
+         ctx,
+         startIndex,
+-        useAverageSize
++        useAverageSize,
++        preferCachedSize,
++        notifyTotalSizeWhileCachingSizes
+       );
+       startIndex = processedStartIndex;
+       currentRowTop = initialRowTop;
+@@ -5766,6 +5768,7 @@ function applyItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem) {
+     }
+     const size2 = resolvedMeasurementItem.fixedItemSize;
+     if (size2 !== void 0 && size2 === sizesKnown.get(itemKey)) {
++      removeAverageSizeEntry(state, itemKey);
+       updateOtherAxisSizeIfNeeded(ctx, sizeObj, horizontal);
+       return { didMeasureUserScrollAnchorResetItem };
+     }
+@@ -5803,13 +5806,57 @@ function applyItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem) {
+     didMeasureUserScrollAnchorResetItem
+   };
+ }
++function removeAverageSizeEntry(state, itemKey) {
++  const averageEntries = state.averageSizeEntries;
++  const prevEntry = averageEntries == null ? void 0 : averageEntries.get(itemKey);
++  if (!prevEntry) return void 0;
++  averageEntries.delete(itemKey);
++  const prevAverages = state.averageSizes[prevEntry.type];
++  if (prevAverages) {
++    if (prevAverages.num <= 1) {
++      delete state.averageSizes[prevEntry.type];
++    } else {
++      prevAverages.avg = Math.max(0, (prevAverages.avg * prevAverages.num - prevEntry.size) / (prevAverages.num - 1));
++      prevAverages.num--;
++    }
++  }
++  return prevEntry;
++}
++function upsertAverageSizeEntry(state, itemKey, itemType, size) {
++  const averageEntries = state.averageSizeEntries || (state.averageSizeEntries = /* @__PURE__ */ new Map());
++  const prevEntry = averageEntries.get(itemKey);
++  if (prevEntry && prevEntry.type === itemType) {
++    const averages = state.averageSizes[itemType];
++    if (averages && averages.num > 0) {
++      averages.avg = Math.max(0, averages.avg + (size - prevEntry.size) / averages.num);
++    } else {
++      state.averageSizes[itemType] = { avg: size, num: 1 };
++    }
++    averageEntries.set(itemKey, { size, type: itemType });
++    return;
++  }
++  if (prevEntry) {
++    removeAverageSizeEntry(state, itemKey);
++  }
++  let averages = state.averageSizes[itemType];
++  if (!averages) {
++    averages = state.averageSizes[itemType] = { avg: 0, num: 0 };
++  }
++  if (averages.num === 0) {
++    averages.avg = size;
++    averages.num = 1;
++  } else {
++    averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
++    averages.num++;
++  }
++  averageEntries.set(itemKey, { size, type: itemType });
++}
+ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notifyTotalSize = true) {
+   var _a4, _b, _c, _d;
+   const state = ctx.state;
+   const {
+     indexByKey,
+     sizesKnown,
+-    averageSizes,
+     props: { data, horizontal, getItemType, getFixedItemSize }
+   } = state;
+   if (!data) return 0;
+@@ -5844,27 +5891,28 @@ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notif
+     state.fixedItemSizeKeys.add(itemKey);
+   }
+   const prevSizeKnown = sizesKnown.get(itemKey);
+-  if (Platform.OS !== "web" && prevSizeKnown !== void 0 && isNativeLayoutNoise(rawSize - prevSizeKnown)) {
++  const isNoise = Platform.OS !== "web" && prevSizeKnown !== void 0 && isNativeLayoutNoise(rawSize - prevSizeKnown);
++  const resolvedItemType = itemType != null ? itemType : getItemType ? (_d = getItemType(itemData, index)) != null ? _d : "" : "";
++  if (isNoise) {
++    if (fixedItemSize !== void 0) {
++      removeAverageSizeEntry(state, itemKey);
++    } else {
++      const prevEntry = state.averageSizeEntries == null ? void 0 : state.averageSizeEntries.get(itemKey);
++      if (!prevEntry && prevSizeKnown > 0) {
++        upsertAverageSizeEntry(state, itemKey, resolvedItemType, prevSizeKnown);
++      } else if (prevEntry && prevEntry.type !== resolvedItemType) {
++        upsertAverageSizeEntry(state, itemKey, resolvedItemType, prevEntry.size);
++      }
++    }
+     return 0;
+   }
+   const size = Platform.OS === "web" ? Math.round(rawSize) : roundSize(rawSize);
+   if (prevSizeKnown !== size && prevSize !== size) state.positionsAreCurrent = false;
+   sizesKnown.set(itemKey, size);
+   if (fixedItemSize === void 0 && size > 0) {
+-    itemType != null ? itemType : itemType = getItemType ? (_d = getItemType(itemData, index)) != null ? _d : "" : "";
+-    let averages = averageSizes[itemType];
+-    if (!averages) {
+-      averages = averageSizes[itemType] = { avg: 0, num: 0 };
+-    }
+-    if (averages.num === 0) {
+-      averages.avg = size;
+-      averages.num++;
+-    } else if (prevSizeKnown !== void 0 && prevSizeKnown > 0) {
+-      averages.avg += (size - prevSizeKnown) / averages.num;
+-    } else {
+-      averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
+-      averages.num++;
+-    }
++    upsertAverageSizeEntry(state, itemKey, resolvedItemType, size);
++  } else {
++    removeAverageSizeEntry(state, itemKey);
+   }
+   if (!prevSize || Math.abs(prevSize - size) > 0.1) {
+     setSize(ctx, itemKey, size, notifyTotalSize);
+@@ -5911,6 +5959,7 @@ function measureContainersInLayoutEffect(ctx, targetContainerIds = null) {
+       const fixedItemSize = state.props.getFixedItemSize && itemData !== void 0 ? (_c = resolveContainerItemMetadata(state, containerId, index, itemData)) == null ? void 0 : _c.fixedItemSize : void 0;
+       const canSkipMeasurement = !state.needsOtherAxisSize && fixedItemSize !== void 0 && state.sizesKnown.get(itemKey) === fixedItemSize + ctx.scrollAxisGap;
+       if (canSkipMeasurement) {
++        removeAverageSizeEntry(state, itemKey);
+         resolveSkippedAnchorReset(ctx, itemKey);
+         if (measuredGenerations) {
+           revealMeasuredGeneration(ctx, containerId, itemKey, generation);
+@@ -7420,6 +7469,7 @@ function checkResetContainers(ctx, dataProp, { didColumnsChange = false, prepare
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.positionRecalculationStartIndex = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+   }
+@@ -8536,6 +8586,7 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.positionRecalculationStartIndex = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+     state.pendingTotalSize = void 0;
+diff --git a/react-native.mjs b/react-native.mjs
+index e08638d5b5..e52e545390 100644
+--- a/react-native.mjs
++++ b/react-native.mjs
+@@ -769,7 +769,7 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a4 = getItemType(data, index)) != null ? _a4 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -778,7 +778,7 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   }
+   if (size === void 0 && useAverageSize && scrollingTo) {
+     const averageSizeForType = (_d = scrollingTo.averageSizeSnapshot) == null ? void 0 : _d[itemType];
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -3658,7 +3658,7 @@ function resetLayoutCachesForDataChange(state) {
+ }
+ 
+ // src/core/prepareColumnStartState.ts
+-function prepareColumnStartState(ctx, startIndex, useAverageSize) {
++function prepareColumnStartState(ctx, startIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes) {
+   var _a4;
+   const state = ctx.state;
+   const numColumns = peek$(ctx, "numColumns");
+@@ -3673,7 +3673,7 @@ function prepareColumnStartState(ctx, startIndex, useAverageSize) {
+     const prevIndex = rowStartIndex - 1;
+     const prevPosition = (_a4 = state.positions[prevIndex]) != null ? _a4 : 0;
+     const prevRowStart = findRowStartIndex(state, numColumns, prevIndex);
+-    const prevRowHeight = calculateRowMaxSize(ctx, prevRowStart, prevIndex, useAverageSize);
++    const prevRowHeight = calculateRowMaxSize(ctx, prevRowStart, prevIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes);
+     currentRowTop = prevPosition + prevRowHeight;
+   }
+   return {
+@@ -3696,7 +3696,7 @@ function findRowStartIndex(state, numColumns, index) {
+   }
+   return rowStart;
+ }
+-function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize) {
++function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes) {
+   const state = ctx.state;
+   if (endIndex < startIndex) {
+     return 0;
+@@ -3711,7 +3711,7 @@ function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize) {
+       continue;
+     }
+     const id = state.idCache[i];
+-    const size = getItemSize(ctx, id, i, data[i], useAverageSize);
++    const size = getItemSize(ctx, id, i, data[i], useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes);
+     if (size > maxSize) {
+       maxSize = size;
+     }
+@@ -3824,10 +3824,10 @@ function updateItemPositions(ctx, dataChanged, {
+   const layoutConfig = overrideItemLayout ? { span: 1 } : void 0;
+   const lastScrollDelta = state.lastScrollDelta;
+   const velocity = scrollVelocity != null ? scrollVelocity : getScrollVelocity(state);
+-  const shouldOptimize = !forceFullUpdate && !dataChanged && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || Platform.OS === "web" && state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
+   const maxVisibleArea = scrollBottomBuffered + 1e3;
+   const useAverageSize = true;
+   const preferCachedSize = !!state.visibleContentAnchor || !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
++  const shouldOptimize = !forceFullUpdate && !dataChanged && preferCachedSize && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || Platform.OS === "web" && state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
+   const notifyTotalSizeWhileCachingSizes = false;
+   let currentRowTop = 0;
+   let column = 1;
+@@ -3849,7 +3849,9 @@ function updateItemPositions(ctx, dataChanged, {
+       const { startIndex: processedStartIndex, currentRowTop: initialRowTop } = prepareColumnStartState(
+         ctx,
+         startIndex,
+-        useAverageSize
++        useAverageSize,
++        preferCachedSize,
++        notifyTotalSizeWhileCachingSizes
+       );
+       startIndex = processedStartIndex;
+       currentRowTop = initialRowTop;
+@@ -5745,6 +5747,7 @@ function applyItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem) {
+     }
+     const size2 = resolvedMeasurementItem.fixedItemSize;
+     if (size2 !== void 0 && size2 === sizesKnown.get(itemKey)) {
++      removeAverageSizeEntry(state, itemKey);
+       updateOtherAxisSizeIfNeeded(ctx, sizeObj, horizontal);
+       return { didMeasureUserScrollAnchorResetItem };
+     }
+@@ -5782,13 +5785,57 @@ function applyItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem) {
+     didMeasureUserScrollAnchorResetItem
+   };
+ }
++function removeAverageSizeEntry(state, itemKey) {
++  const averageEntries = state.averageSizeEntries;
++  const prevEntry = averageEntries == null ? void 0 : averageEntries.get(itemKey);
++  if (!prevEntry) return void 0;
++  averageEntries.delete(itemKey);
++  const prevAverages = state.averageSizes[prevEntry.type];
++  if (prevAverages) {
++    if (prevAverages.num <= 1) {
++      delete state.averageSizes[prevEntry.type];
++    } else {
++      prevAverages.avg = Math.max(0, (prevAverages.avg * prevAverages.num - prevEntry.size) / (prevAverages.num - 1));
++      prevAverages.num--;
++    }
++  }
++  return prevEntry;
++}
++function upsertAverageSizeEntry(state, itemKey, itemType, size) {
++  const averageEntries = state.averageSizeEntries || (state.averageSizeEntries = /* @__PURE__ */ new Map());
++  const prevEntry = averageEntries.get(itemKey);
++  if (prevEntry && prevEntry.type === itemType) {
++    const averages = state.averageSizes[itemType];
++    if (averages && averages.num > 0) {
++      averages.avg = Math.max(0, averages.avg + (size - prevEntry.size) / averages.num);
++    } else {
++      state.averageSizes[itemType] = { avg: size, num: 1 };
++    }
++    averageEntries.set(itemKey, { size, type: itemType });
++    return;
++  }
++  if (prevEntry) {
++    removeAverageSizeEntry(state, itemKey);
++  }
++  let averages = state.averageSizes[itemType];
++  if (!averages) {
++    averages = state.averageSizes[itemType] = { avg: 0, num: 0 };
++  }
++  if (averages.num === 0) {
++    averages.avg = size;
++    averages.num = 1;
++  } else {
++    averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
++    averages.num++;
++  }
++  averageEntries.set(itemKey, { size, type: itemType });
++}
+ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notifyTotalSize = true) {
+   var _a4, _b, _c, _d;
+   const state = ctx.state;
+   const {
+     indexByKey,
+     sizesKnown,
+-    averageSizes,
+     props: { data, horizontal, getItemType, getFixedItemSize }
+   } = state;
+   if (!data) return 0;
+@@ -5823,27 +5870,28 @@ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notif
+     state.fixedItemSizeKeys.add(itemKey);
+   }
+   const prevSizeKnown = sizesKnown.get(itemKey);
+-  if (Platform.OS !== "web" && prevSizeKnown !== void 0 && isNativeLayoutNoise(rawSize - prevSizeKnown)) {
++  const isNoise = Platform.OS !== "web" && prevSizeKnown !== void 0 && isNativeLayoutNoise(rawSize - prevSizeKnown);
++  const resolvedItemType = itemType != null ? itemType : getItemType ? (_d = getItemType(itemData, index)) != null ? _d : "" : "";
++  if (isNoise) {
++    if (fixedItemSize !== void 0) {
++      removeAverageSizeEntry(state, itemKey);
++    } else {
++      const prevEntry = state.averageSizeEntries == null ? void 0 : state.averageSizeEntries.get(itemKey);
++      if (!prevEntry && prevSizeKnown > 0) {
++        upsertAverageSizeEntry(state, itemKey, resolvedItemType, prevSizeKnown);
++      } else if (prevEntry && prevEntry.type !== resolvedItemType) {
++        upsertAverageSizeEntry(state, itemKey, resolvedItemType, prevEntry.size);
++      }
++    }
+     return 0;
+   }
+   const size = Platform.OS === "web" ? Math.round(rawSize) : roundSize(rawSize);
+   if (prevSizeKnown !== size && prevSize !== size) state.positionsAreCurrent = false;
+   sizesKnown.set(itemKey, size);
+   if (fixedItemSize === void 0 && size > 0) {
+-    itemType != null ? itemType : itemType = getItemType ? (_d = getItemType(itemData, index)) != null ? _d : "" : "";
+-    let averages = averageSizes[itemType];
+-    if (!averages) {
+-      averages = averageSizes[itemType] = { avg: 0, num: 0 };
+-    }
+-    if (averages.num === 0) {
+-      averages.avg = size;
+-      averages.num++;
+-    } else if (prevSizeKnown !== void 0 && prevSizeKnown > 0) {
+-      averages.avg += (size - prevSizeKnown) / averages.num;
+-    } else {
+-      averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
+-      averages.num++;
+-    }
++    upsertAverageSizeEntry(state, itemKey, resolvedItemType, size);
++  } else {
++    removeAverageSizeEntry(state, itemKey);
+   }
+   if (!prevSize || Math.abs(prevSize - size) > 0.1) {
+     setSize(ctx, itemKey, size, notifyTotalSize);
+@@ -5890,6 +5938,7 @@ function measureContainersInLayoutEffect(ctx, targetContainerIds = null) {
+       const fixedItemSize = state.props.getFixedItemSize && itemData !== void 0 ? (_c = resolveContainerItemMetadata(state, containerId, index, itemData)) == null ? void 0 : _c.fixedItemSize : void 0;
+       const canSkipMeasurement = !state.needsOtherAxisSize && fixedItemSize !== void 0 && state.sizesKnown.get(itemKey) === fixedItemSize + ctx.scrollAxisGap;
+       if (canSkipMeasurement) {
++        removeAverageSizeEntry(state, itemKey);
+         resolveSkippedAnchorReset(ctx, itemKey);
+         if (measuredGenerations) {
+           revealMeasuredGeneration(ctx, containerId, itemKey, generation);
+@@ -7399,6 +7448,7 @@ function checkResetContainers(ctx, dataProp, { didColumnsChange = false, prepare
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.positionRecalculationStartIndex = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+   }
+@@ -8515,6 +8565,7 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.positionRecalculationStartIndex = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+     state.pendingTotalSize = void 0;
+diff --git a/react-native.web.js b/react-native.web.js
+index 48d87bfd8d..cf7d71d007 100644
+--- a/react-native.web.js
++++ b/react-native.web.js
+@@ -721,7 +721,7 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a4 = getItemType(data, index)) != null ? _a4 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -730,7 +730,7 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   }
+   if (size === void 0 && useAverageSize && scrollingTo) {
+     const averageSizeForType = (_d = scrollingTo.averageSizeSnapshot) == null ? void 0 : _d[itemType];
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -3807,7 +3807,7 @@ function resetLayoutCachesForDataChange(state) {
+ }
+ 
+ // src/core/prepareColumnStartState.ts
+-function prepareColumnStartState(ctx, startIndex, useAverageSize) {
++function prepareColumnStartState(ctx, startIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes) {
+   var _a4;
+   const state = ctx.state;
+   const numColumns = peek$(ctx, "numColumns");
+@@ -3822,7 +3822,7 @@ function prepareColumnStartState(ctx, startIndex, useAverageSize) {
+     const prevIndex = rowStartIndex - 1;
+     const prevPosition = (_a4 = state.positions[prevIndex]) != null ? _a4 : 0;
+     const prevRowStart = findRowStartIndex(state, numColumns, prevIndex);
+-    const prevRowHeight = calculateRowMaxSize(ctx, prevRowStart, prevIndex, useAverageSize);
++    const prevRowHeight = calculateRowMaxSize(ctx, prevRowStart, prevIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes);
+     currentRowTop = prevPosition + prevRowHeight;
+   }
+   return {
+@@ -3845,7 +3845,7 @@ function findRowStartIndex(state, numColumns, index) {
+   }
+   return rowStart;
+ }
+-function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize) {
++function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes) {
+   const state = ctx.state;
+   if (endIndex < startIndex) {
+     return 0;
+@@ -3860,7 +3860,7 @@ function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize) {
+       continue;
+     }
+     const id = state.idCache[i];
+-    const size = getItemSize(ctx, id, i, data[i], useAverageSize);
++    const size = getItemSize(ctx, id, i, data[i], useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes);
+     if (size > maxSize) {
+       maxSize = size;
+     }
+@@ -3973,10 +3973,10 @@ function updateItemPositions(ctx, dataChanged, {
+   const layoutConfig = overrideItemLayout ? { span: 1 } : void 0;
+   const lastScrollDelta = state.lastScrollDelta;
+   const velocity = scrollVelocity != null ? scrollVelocity : getScrollVelocity(state);
+-  const shouldOptimize = !forceFullUpdate && !dataChanged && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
+   const maxVisibleArea = scrollBottomBuffered + 1e3;
+   const useAverageSize = true;
+   const preferCachedSize = !!state.visibleContentAnchor || !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
++  const shouldOptimize = !forceFullUpdate && !dataChanged && preferCachedSize && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
+   const notifyTotalSizeWhileCachingSizes = false;
+   let currentRowTop = 0;
+   let column = 1;
+@@ -3998,7 +3998,9 @@ function updateItemPositions(ctx, dataChanged, {
+       const { startIndex: processedStartIndex, currentRowTop: initialRowTop } = prepareColumnStartState(
+         ctx,
+         startIndex,
+-        useAverageSize
++        useAverageSize,
++        preferCachedSize,
++        notifyTotalSizeWhileCachingSizes
+       );
+       startIndex = processedStartIndex;
+       currentRowTop = initialRowTop;
+@@ -5880,6 +5882,7 @@ function applyItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem) {
+     }
+     const size2 = resolvedMeasurementItem.fixedItemSize;
+     if (size2 !== void 0 && size2 === sizesKnown.get(itemKey)) {
++      removeAverageSizeEntry(state, itemKey);
+       updateOtherAxisSizeIfNeeded(ctx, sizeObj, horizontal);
+       return { didMeasureUserScrollAnchorResetItem };
+     }
+@@ -5917,13 +5920,57 @@ function applyItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem) {
+     didMeasureUserScrollAnchorResetItem
+   };
+ }
++function removeAverageSizeEntry(state, itemKey) {
++  const averageEntries = state.averageSizeEntries;
++  const prevEntry = averageEntries == null ? void 0 : averageEntries.get(itemKey);
++  if (!prevEntry) return void 0;
++  averageEntries.delete(itemKey);
++  const prevAverages = state.averageSizes[prevEntry.type];
++  if (prevAverages) {
++    if (prevAverages.num <= 1) {
++      delete state.averageSizes[prevEntry.type];
++    } else {
++      prevAverages.avg = Math.max(0, (prevAverages.avg * prevAverages.num - prevEntry.size) / (prevAverages.num - 1));
++      prevAverages.num--;
++    }
++  }
++  return prevEntry;
++}
++function upsertAverageSizeEntry(state, itemKey, itemType, size) {
++  const averageEntries = state.averageSizeEntries || (state.averageSizeEntries = /* @__PURE__ */ new Map());
++  const prevEntry = averageEntries.get(itemKey);
++  if (prevEntry && prevEntry.type === itemType) {
++    const averages = state.averageSizes[itemType];
++    if (averages && averages.num > 0) {
++      averages.avg = Math.max(0, averages.avg + (size - prevEntry.size) / averages.num);
++    } else {
++      state.averageSizes[itemType] = { avg: size, num: 1 };
++    }
++    averageEntries.set(itemKey, { size, type: itemType });
++    return;
++  }
++  if (prevEntry) {
++    removeAverageSizeEntry(state, itemKey);
++  }
++  let averages = state.averageSizes[itemType];
++  if (!averages) {
++    averages = state.averageSizes[itemType] = { avg: 0, num: 0 };
++  }
++  if (averages.num === 0) {
++    averages.avg = size;
++    averages.num = 1;
++  } else {
++    averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
++    averages.num++;
++  }
++  averageEntries.set(itemKey, { size, type: itemType });
++}
+ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notifyTotalSize = true) {
+   var _a4, _b, _c, _d;
+   const state = ctx.state;
+   const {
+     indexByKey,
+     sizesKnown,
+-    averageSizes,
+     props: { data, horizontal, getItemType, getFixedItemSize }
+   } = state;
+   if (!data) return 0;
+@@ -5958,24 +6005,14 @@ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notif
+     state.fixedItemSizeKeys.add(itemKey);
+   }
+   const prevSizeKnown = sizesKnown.get(itemKey);
+-  const size = Math.round(rawSize) ;
++  const resolvedItemType = itemType != null ? itemType : getItemType ? (_d = getItemType(itemData, index)) != null ? _d : "" : "";
++  const size = Math.round(rawSize);
+   if (prevSizeKnown !== size && prevSize !== size) state.positionsAreCurrent = false;
+   sizesKnown.set(itemKey, size);
+   if (fixedItemSize === void 0 && size > 0) {
+-    itemType != null ? itemType : itemType = getItemType ? (_d = getItemType(itemData, index)) != null ? _d : "" : "";
+-    let averages = averageSizes[itemType];
+-    if (!averages) {
+-      averages = averageSizes[itemType] = { avg: 0, num: 0 };
+-    }
+-    if (averages.num === 0) {
+-      averages.avg = size;
+-      averages.num++;
+-    } else if (prevSizeKnown !== void 0 && prevSizeKnown > 0) {
+-      averages.avg += (size - prevSizeKnown) / averages.num;
+-    } else {
+-      averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
+-      averages.num++;
+-    }
++    upsertAverageSizeEntry(state, itemKey, resolvedItemType, size);
++  } else {
++    removeAverageSizeEntry(state, itemKey);
+   }
+   if (!prevSize || Math.abs(prevSize - size) > 0.1) {
+     setSize(ctx, itemKey, size, notifyTotalSize);
+@@ -8282,6 +8319,7 @@ function checkResetContainers(ctx, dataProp, { didColumnsChange = false, prepare
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.positionRecalculationStartIndex = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+   }
+@@ -9264,6 +9302,7 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.positionRecalculationStartIndex = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+     state.pendingTotalSize = void 0;
+diff --git a/react-native.web.mjs b/react-native.web.mjs
+index 638ba0da4d..742632a876 100644
+--- a/react-native.web.mjs
++++ b/react-native.web.mjs
+@@ -700,7 +700,7 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a4 = getItemType(data, index)) != null ? _a4 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -709,7 +709,7 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   }
+   if (size === void 0 && useAverageSize && scrollingTo) {
+     const averageSizeForType = (_d = scrollingTo.averageSizeSnapshot) == null ? void 0 : _d[itemType];
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -3786,7 +3786,7 @@ function resetLayoutCachesForDataChange(state) {
+ }
+ 
+ // src/core/prepareColumnStartState.ts
+-function prepareColumnStartState(ctx, startIndex, useAverageSize) {
++function prepareColumnStartState(ctx, startIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes) {
+   var _a4;
+   const state = ctx.state;
+   const numColumns = peek$(ctx, "numColumns");
+@@ -3801,7 +3801,7 @@ function prepareColumnStartState(ctx, startIndex, useAverageSize) {
+     const prevIndex = rowStartIndex - 1;
+     const prevPosition = (_a4 = state.positions[prevIndex]) != null ? _a4 : 0;
+     const prevRowStart = findRowStartIndex(state, numColumns, prevIndex);
+-    const prevRowHeight = calculateRowMaxSize(ctx, prevRowStart, prevIndex, useAverageSize);
++    const prevRowHeight = calculateRowMaxSize(ctx, prevRowStart, prevIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes);
+     currentRowTop = prevPosition + prevRowHeight;
+   }
+   return {
+@@ -3824,7 +3824,7 @@ function findRowStartIndex(state, numColumns, index) {
+   }
+   return rowStart;
+ }
+-function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize) {
++function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes) {
+   const state = ctx.state;
+   if (endIndex < startIndex) {
+     return 0;
+@@ -3839,7 +3839,7 @@ function calculateRowMaxSize(ctx, startIndex, endIndex, useAverageSize) {
+       continue;
+     }
+     const id = state.idCache[i];
+-    const size = getItemSize(ctx, id, i, data[i], useAverageSize);
++    const size = getItemSize(ctx, id, i, data[i], useAverageSize, preferCachedSize, notifyTotalSizeWhileCachingSizes);
+     if (size > maxSize) {
+       maxSize = size;
+     }
+@@ -3952,10 +3952,10 @@ function updateItemPositions(ctx, dataChanged, {
+   const layoutConfig = overrideItemLayout ? { span: 1 } : void 0;
+   const lastScrollDelta = state.lastScrollDelta;
+   const velocity = scrollVelocity != null ? scrollVelocity : getScrollVelocity(state);
+-  const shouldOptimize = !forceFullUpdate && !dataChanged && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
+   const maxVisibleArea = scrollBottomBuffered + 1e3;
+   const useAverageSize = true;
+   const preferCachedSize = !!state.visibleContentAnchor || !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
++  const shouldOptimize = !forceFullUpdate && !dataChanged && preferCachedSize && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
+   const notifyTotalSizeWhileCachingSizes = false;
+   let currentRowTop = 0;
+   let column = 1;
+@@ -3977,7 +3977,9 @@ function updateItemPositions(ctx, dataChanged, {
+       const { startIndex: processedStartIndex, currentRowTop: initialRowTop } = prepareColumnStartState(
+         ctx,
+         startIndex,
+-        useAverageSize
++        useAverageSize,
++        preferCachedSize,
++        notifyTotalSizeWhileCachingSizes
+       );
+       startIndex = processedStartIndex;
+       currentRowTop = initialRowTop;
+@@ -5859,6 +5861,7 @@ function applyItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem) {
+     }
+     const size2 = resolvedMeasurementItem.fixedItemSize;
+     if (size2 !== void 0 && size2 === sizesKnown.get(itemKey)) {
++      removeAverageSizeEntry(state, itemKey);
+       updateOtherAxisSizeIfNeeded(ctx, sizeObj, horizontal);
+       return { didMeasureUserScrollAnchorResetItem };
+     }
+@@ -5896,13 +5899,57 @@ function applyItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem) {
+     didMeasureUserScrollAnchorResetItem
+   };
+ }
++function removeAverageSizeEntry(state, itemKey) {
++  const averageEntries = state.averageSizeEntries;
++  const prevEntry = averageEntries == null ? void 0 : averageEntries.get(itemKey);
++  if (!prevEntry) return void 0;
++  averageEntries.delete(itemKey);
++  const prevAverages = state.averageSizes[prevEntry.type];
++  if (prevAverages) {
++    if (prevAverages.num <= 1) {
++      delete state.averageSizes[prevEntry.type];
++    } else {
++      prevAverages.avg = Math.max(0, (prevAverages.avg * prevAverages.num - prevEntry.size) / (prevAverages.num - 1));
++      prevAverages.num--;
++    }
++  }
++  return prevEntry;
++}
++function upsertAverageSizeEntry(state, itemKey, itemType, size) {
++  const averageEntries = state.averageSizeEntries || (state.averageSizeEntries = /* @__PURE__ */ new Map());
++  const prevEntry = averageEntries.get(itemKey);
++  if (prevEntry && prevEntry.type === itemType) {
++    const averages = state.averageSizes[itemType];
++    if (averages && averages.num > 0) {
++      averages.avg = Math.max(0, averages.avg + (size - prevEntry.size) / averages.num);
++    } else {
++      state.averageSizes[itemType] = { avg: size, num: 1 };
++    }
++    averageEntries.set(itemKey, { size, type: itemType });
++    return;
++  }
++  if (prevEntry) {
++    removeAverageSizeEntry(state, itemKey);
++  }
++  let averages = state.averageSizes[itemType];
++  if (!averages) {
++    averages = state.averageSizes[itemType] = { avg: 0, num: 0 };
++  }
++  if (averages.num === 0) {
++    averages.avg = size;
++    averages.num = 1;
++  } else {
++    averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
++    averages.num++;
++  }
++  averageEntries.set(itemKey, { size, type: itemType });
++}
+ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notifyTotalSize = true) {
+   var _a4, _b, _c, _d;
+   const state = ctx.state;
+   const {
+     indexByKey,
+     sizesKnown,
+-    averageSizes,
+     props: { data, horizontal, getItemType, getFixedItemSize }
+   } = state;
+   if (!data) return 0;
+@@ -5937,24 +5984,14 @@ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notif
+     state.fixedItemSizeKeys.add(itemKey);
+   }
+   const prevSizeKnown = sizesKnown.get(itemKey);
+-  const size = Math.round(rawSize) ;
++  const resolvedItemType = itemType != null ? itemType : getItemType ? (_d = getItemType(itemData, index)) != null ? _d : "" : "";
++  const size = Math.round(rawSize);
+   if (prevSizeKnown !== size && prevSize !== size) state.positionsAreCurrent = false;
+   sizesKnown.set(itemKey, size);
+   if (fixedItemSize === void 0 && size > 0) {
+-    itemType != null ? itemType : itemType = getItemType ? (_d = getItemType(itemData, index)) != null ? _d : "" : "";
+-    let averages = averageSizes[itemType];
+-    if (!averages) {
+-      averages = averageSizes[itemType] = { avg: 0, num: 0 };
+-    }
+-    if (averages.num === 0) {
+-      averages.avg = size;
+-      averages.num++;
+-    } else if (prevSizeKnown !== void 0 && prevSizeKnown > 0) {
+-      averages.avg += (size - prevSizeKnown) / averages.num;
+-    } else {
+-      averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
+-      averages.num++;
+-    }
++    upsertAverageSizeEntry(state, itemKey, resolvedItemType, size);
++  } else {
++    removeAverageSizeEntry(state, itemKey);
+   }
+   if (!prevSize || Math.abs(prevSize - size) > 0.1) {
+     setSize(ctx, itemKey, size, notifyTotalSize);
+@@ -8261,6 +8298,7 @@ function checkResetContainers(ctx, dataProp, { didColumnsChange = false, prepare
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.positionRecalculationStartIndex = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+   }
+@@ -9243,6 +9281,7 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.positionRecalculationStartIndex = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+     state.pendingTotalSize = void 0;

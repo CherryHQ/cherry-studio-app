@@ -1,18 +1,8 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
-const dependency = 'uniwind@1.6.5';
 const packageDirectory = dirname(require.resolve('uniwind/package.json'));
-
-test('registers the Uniwind asset registry compatibility patch', () => {
-  const patchPath = `patches/${dependency}.patch`;
-  const hash = createHash('sha256').update(readFileSync(patchPath)).digest('hex');
-
-  expect(readFileSync('pnpm-workspace.yaml', 'utf8')).toContain(`${dependency}: ${patchPath}`);
-  expect(readFileSync('pnpm-lock.yaml', 'utf8')).toContain(`  ${dependency}: ${hash}\n`);
-});
 
 test('bundled assets remain resolvable through the native styling entry', () => {
   const asset = { name: 'document-preview', type: 'html' };

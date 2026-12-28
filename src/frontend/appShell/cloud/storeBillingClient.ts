@@ -4,10 +4,13 @@ import type {
   CloudStorePurchase,
   CloudStorePurchaseInput,
 } from '@/shared/contracts/cloud';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { getNativeStoreBilling, type NativeStoreBilling } from '../../../../modules/store-billing';
 import { getNativeWechatPay } from '../../../../modules/wechat-pay';
 import type { CloudBillingMethod } from './billingChannel';
+
+const logger = loggerService.withContext('CloudBilling');
 
 export const LAYER4_IMPLEMENTED_BILLING_METHODS: readonly CloudBillingMethod[] = [
   'alipay_web',
@@ -139,7 +142,12 @@ export function verifyAndFinishStoreTransaction({
       if (result.status !== 'pending') {
         pendingPurchaseIntents.delete(key);
         if (provider === 'app_store') {
-          await native.finishTransaction(purchaseReference).catch(() => {});
+          await native.finishTransaction(purchaseReference).catch((error: unknown) => {
+            logger.warn('Store transaction finish failed', error as Error, {
+              operation: 'cloud.billing.finish',
+              providerId: provider,
+            });
+          });
           if (!isCurrentAccount() || verifications.get(key)?.promise !== verification) return null;
         }
       }

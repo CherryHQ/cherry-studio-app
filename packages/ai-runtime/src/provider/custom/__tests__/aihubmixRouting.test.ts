@@ -1,12 +1,9 @@
 import { ENDPOINT_TYPE } from '@cherrystudio/universal/data/types/model';
 import { describe, expect, it } from 'vitest';
 
-import {
-  resolveAihubmixChatFamily,
-  resolveAihubmixEndpointType,
-} from '../aihubmix/aihubmixRouting';
+import { resolveAihubmixChatFamily, resolveAihubmixEndpointType } from '../aihubmix/routing';
 
-// The family here must stay in lock-step with `createChatModel`'s dispatch in aihubmixProvider.ts —
+// The family here must stay in lock-step with `createChatModel`'s dispatch in aihubmix/index.ts —
 // both derive from `resolveAihubmixChatFamily`, so this table also guards that dispatch.
 describe('resolveAihubmixChatFamily', () => {
   it.each([

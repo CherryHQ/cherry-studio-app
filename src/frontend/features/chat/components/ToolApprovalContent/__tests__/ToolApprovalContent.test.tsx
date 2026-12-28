@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DESKTOP_DISPATCH_MAX_TEXT_LENGTH } from '@/shared/data/types/desktopDispatchTool';
 
-import { ToolApprovalContent } from '../ToolApprovalContent';
+import { ToolApprovalContent } from '..';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({

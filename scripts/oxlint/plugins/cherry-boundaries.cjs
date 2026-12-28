@@ -153,6 +153,161 @@ function httpGuidance(file) {
   return 'Use createHttpClient for finite requests or createFetchBridge for a fetch-based SDK from @/backend/services/http. See src/backend/services/http/README.md for stream owners.';
 }
 
+function frontendCapabilityVisitors(context) {
+  const file = toPosix(path.relative(context.options[0].basePath, context.filename));
+  const providerSettings = 'src/frontend/features/settings/provider/';
+  const providerConfiguration = 'src/frontend/components/ProviderConfiguration/';
+  const picker = file.startsWith('src/frontend/components/ModelPicker/');
+  const miniApps = file.startsWith('src/frontend/features/miniApps/');
+  const names = new Map();
+  const localName = (node) => names.get(node.name) ?? node.name;
+  const report = (node, message) => context.report({ node, message });
+  const reportedSignIns = new Set();
+  const reportSignIn = (node) => {
+    if (reportedSignIns.has(node)) return;
+    reportedSignIns.add(node);
+    report(node, 'Use ProviderAccountSection to start and confirm provider sign-in.');
+  };
+  const reportWrite = (node) =>
+    report(node, 'Use useProviderActions or useModelActions so writes refresh the catalog.');
+  function checkBackendModule(node, key) {
+    if (key === 'providers' && file !== 'src/frontend/appShell/account/useProviderAccount.ts') {
+      for (const method of ['begin', 'signIn']) {
+        memberPathTracker(context, reportSignIn).followValue(node, ['accounts', method]);
+      }
+    }
+    if (file === 'src/frontend/data/providers/useCatalogActions.ts') return;
+    if (key === 'providers') {
+      memberPathTracker(context, reportWrite).followValue(node, ['enable']);
+      memberPathTracker(context, reportWrite).followValue(node, ['importPreset']);
+    } else if (key === 'models') {
+      memberPathTracker(context, reportWrite).followValue(node, ['reconcile']);
+    }
+  }
+  const modules = createModuleLoadVisitors((node, source) => {
+    if (source === 'expo-clipboard' && file !== 'src/frontend/hooks/useClipboard.ts') {
+      report(node, 'Use useClipboard for writes and readClipboard for reads.');
+    }
+    for (const specifier of node.specifiers ?? []) {
+      const name = (specifier.imported ?? specifier.local)?.name;
+      if (specifier.imported) names.set(specifier.local.name, name);
+      if (
+        source === 'react-native' &&
+        name === 'AppState' &&
+        file !== 'src/frontend/utils/appLifecycle.ts'
+      ) {
+        report(
+          specifier,
+          'Use usePageVisibility for pages or observeAppLifecycle for application events.',
+        );
+      }
+      if (
+        name === 'useProviderAccount' &&
+        file !== 'src/frontend/appShell/account/index.ts' &&
+        file !== providerConfiguration + 'components/ProviderAccountSection/index.tsx'
+      ) {
+        report(
+          specifier,
+          'Render ProviderAccountSection so first sign-in keeps its setup intent during credential refresh.',
+        );
+      }
+      if (
+        !picker &&
+        (name === 'MODEL_SELECTIONS' ||
+          name === 'getAvailableCloudSubscriptionModelIds' ||
+          name === 'matchesModelTypeFilter' ||
+          (name === 'cloudUseForModel' &&
+            file !== 'src/frontend/appShell/cloud/cloudModelOffers.ts'))
+      ) {
+        report(
+          specifier,
+          'Pass purpose to ModelPickerDrawer, useSelectedModelItem, useModelPickerData or getSubscriptionModelIds.',
+        );
+      }
+      if (
+        (name === 'prepareSharedFile' || name === 'useSaveImagesToPhotos') &&
+        source.endsWith('/fileExport') &&
+        !file.startsWith('src/frontend/appShell/fileExport/') &&
+        !file.startsWith('src/frontend/appShell/sharing/') &&
+        !file.startsWith('src/frontend/features/sharing/')
+      ) {
+        report(
+          specifier,
+          'Use useFileActions from @/frontend/appShell/sharing to export or save files.',
+        );
+      }
+    }
+  });
+
+  return {
+    ...modules,
+    CallExpression(node) {
+      modules.CallExpression(node);
+      const { callee } = node;
+      const name = callee.type === 'MemberExpression' ? propertyName(callee) : localName(callee);
+      if (name === 'useBackendModule' || name === 'useOptionalBackendModule') {
+        const key = staticString(node.arguments[0]);
+        checkBackendModule(node, key);
+        if (
+          key === 'permissions' &&
+          file !== 'src/frontend/hooks/devicePermission/useDeviceAccess.ts' &&
+          file !== 'src/frontend/hooks/useDevicePermissionStatuses.ts'
+        ) {
+          report(
+            node,
+            'Use useDeviceAccess for actions or useDevicePermissionStatuses for status lists.',
+          );
+        }
+      }
+      if (
+        name === 'useMutation' &&
+        /^\/(providers|models)(\/|$)/.test(staticString(node.arguments[1])) &&
+        !file.startsWith('src/frontend/data/providers/')
+      ) {
+        report(
+          node,
+          'Use the typed catalog hooks in @/frontend/data/providers/useCatalogMutations or useDeleteProvider.',
+        );
+      }
+    },
+    MemberExpression(node) {
+      const name = propertyName(node);
+      if (
+        /^(preview|install)From(Url|Html|File)$/.test(name) &&
+        file !== 'src/frontend/hooks/miniApps/useMiniAppInstaller.ts'
+      ) {
+        report(node, 'Use useMiniAppInstaller to preview and install the same reviewed input.');
+      }
+      if (
+        name === 'provisionProvider' &&
+        file !== providerSettings + 'detail/hooks/useProviderAutoSync.ts'
+      ) {
+        report(node, 'Use useProviderAutoSync for initial provider setup.');
+      }
+      if (
+        (file.startsWith(providerSettings) || file.startsWith(providerConfiguration)) &&
+        (name === 'signIn' || name === 'begin') &&
+        (node.object.name === 'accounts' ||
+          (node.object.type === 'MemberExpression' && propertyName(node.object) === 'accounts'))
+      ) {
+        reportSignIn(node);
+      }
+    },
+    JSXOpeningElement(node) {
+      if (!miniApps || localName(node.name.property ?? node.name) !== 'ModelPickerDrawer') return;
+      const purpose = node.attributes.find(
+        (attribute) => attribute.name?.name === 'purpose',
+      )?.value;
+      if (staticString(purpose?.expression ?? purpose) !== 'miniApp') {
+        report(
+          node,
+          'Use purpose="miniApp" for MiniApp slots so selection matches save and execution.',
+        );
+      }
+    },
+  };
+}
+
 function directHttpVisitors(context) {
   const { basePath, expoFetchOwners, globalFetchOwner } = context.options[0];
   const file = toPosix(path.relative(basePath, context.filename));
@@ -221,7 +376,7 @@ function dataServiceAccess(context) {
         'Pass workflow decisions into data services. Resolve only data dependencies through application.get().',
     });
   return createModuleLoadVisitors((node, source) => {
-    if (!/(?:^|\/)core\/application\/Application(?:\.[cm]?[jt]s)?$/.test(source)) return;
+    if (!/(?:^|\/)core\/application(?:\/index(?:\.[cm]?[jt]s)?)?\/?$/.test(source)) return;
     if (node.importKind === 'type' || node.exportKind === 'type' || node.type === 'TSImportType')
       return;
     if (node.type !== 'ImportDeclaration') return report(node);
@@ -249,21 +404,11 @@ function dataServiceAccess(context) {
   });
 }
 
-// Follow only the two native exports. Speech and media permissions use the same method name.
-function systemPromptVisitors(context) {
+// Follow a known module member through local aliases, destructuring and lazy loaders.
+// A binding can expose several guarded members, so each path has its own visited set.
+function memberPathTracker(context, report, recordField) {
   const { sourceCode } = context;
   const visited = new Set();
-  const fields = new Map();
-  const fieldReads = [];
-  const fieldOwner = (node) =>
-    sourceCode.getAncestors(node).findLast((parent) => parent.type === 'ClassBody');
-  const report = (node) =>
-    context.report({
-      node,
-      message:
-        'Request system permissions through DevicePermissions or Backend.permissions to serialize prompts.',
-    });
-
   function followBinding(target, path) {
     if (path.length === 0) return report(target);
     if (target.type === 'ObjectPattern') {
@@ -275,11 +420,7 @@ function systemPromptVisitors(context) {
       target.type === 'PropertyDefinition' ||
       (target.type === 'MemberExpression' && target.object.type === 'ThisExpression')
     ) {
-      const owner = fieldOwner(target);
-      const name = propertyName(target);
-      if (!owner || !name) return;
-      if (!fields.has(owner)) fields.set(owner, new Map());
-      fields.get(owner).set(name, path);
+      recordField?.(target, path);
     } else if (target.type === 'Identifier') {
       for (let scope = sourceCode.getScope(target); scope; scope = scope.upper) {
         const binding = scope.set.get(target.name);
@@ -329,6 +470,31 @@ function systemPromptVisitors(context) {
       followValue(parent, path.slice(1));
     }
   }
+
+  return { followBinding, followValue };
+}
+
+// Follow only the two native exports. Speech and media permissions use the same method name.
+function systemPromptVisitors(context) {
+  const { sourceCode } = context;
+  const fields = new Map();
+  const fieldReads = [];
+  const fieldOwner = (node) =>
+    sourceCode.getAncestors(node).findLast((parent) => parent.type === 'ClassBody');
+  const report = (node) =>
+    context.report({
+      node,
+      message:
+        'Request system permissions through DevicePermissions or Backend.permissions to serialize prompts.',
+    });
+
+  const { followBinding, followValue } = memberPathTracker(context, report, (target, path) => {
+    const owner = fieldOwner(target);
+    const name = propertyName(target);
+    if (!owner || !name) return;
+    if (!fields.has(owner)) fields.set(owner, new Map());
+    fields.get(owner).set(name, path);
+  });
 
   return {
     ...createModuleLoadVisitors((node, source) => {
@@ -431,8 +597,8 @@ function isLazyLoad(context, node) {
   if (functions.length !== 2) return false;
   const [factory, callback] = functions;
   const owner = callback.parent;
-  const file = path.basename(context.filename, '.ts');
-  if (file === 'apiHandlers') {
+  const file = toPosix(context.filename);
+  if (file.endsWith('/data/api/registry/index.ts')) {
     return (
       factory.id?.name === 'createLazyDataApiRoutes' &&
       owner.type === 'Property' &&
@@ -443,10 +609,11 @@ function isLazyLoad(context, node) {
       owner.parent.parent.parent.key?.name === 'lazyGroups'
     );
   }
-  if (factory.id?.name !== file) return false;
+  const isDataFactory = file.endsWith('/composition/dataServices/index.ts');
+  if (factory.id?.name !== (isDataFactory ? 'createDataServices' : 'createBackend')) return false;
   if (owner.type === 'Property' && owner.kind === 'get') {
     const container = owner.parent.parent;
-    return file === 'createDataServices'
+    return isDataFactory
       ? container.type === 'ReturnStatement'
       : container.type === 'Property' &&
           !container.computed &&
@@ -454,7 +621,7 @@ function isLazyLoad(context, node) {
           container.parent.parent.type === 'ReturnStatement';
   }
   return (
-    file === 'createBackend' &&
+    file.endsWith('/composition/workflows/index.ts') &&
     owner.type === 'CallExpression' &&
     owner.callee.type === 'Identifier' &&
     owner.callee.name === 'deferModule' &&
@@ -547,6 +714,20 @@ module.exports = {
       },
       create: directHttpVisitors,
     },
+    'frontend-capability-owners': {
+      meta: {
+        type: 'problem',
+        schema: [
+          {
+            type: 'object',
+            properties: { basePath: { type: 'string' } },
+            required: ['basePath'],
+            additionalProperties: false,
+          },
+        ],
+      },
+      create: frontendCapabilityVisitors,
+    },
     'no-manual-catalog-refresh': {
       meta: { type: 'problem', schema: [] },
       create(context) {
@@ -601,6 +782,98 @@ module.exports = {
         return { Program: (program) => checkRowTypes(context, program) };
       },
     },
+    'component-entry': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        const { dir, name } = path.parse(context.filename);
+        const owner = path.basename(dir);
+        const ui = toPosix(context.filename).includes('/packages/ui/src/');
+        const entry = name === 'index';
+        const stem = name.replace(/\.(?:ios|android|native|web)$/, '');
+        if (
+          !entry &&
+          stem === owner &&
+          ['ios', 'android', 'native', 'web'].some((platform) =>
+            fs.existsSync(path.join(dir, stem + '.' + platform + '.tsx')),
+          ) &&
+          ['index.ts', 'index.tsx'].some((file) => fs.existsSync(path.join(dir, file)))
+        )
+          return {};
+
+        return {
+          Program(node) {
+            if (entry && ui) {
+              if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(owner)) {
+                context.report({
+                  node,
+                  message: 'Use a kebab-case directory name for a CherryUI component.',
+                });
+              }
+              return;
+            }
+
+            // Compound surfaces and page modules may export peers under different names.
+            const values = [];
+            for (const statement of node.body) {
+              if (
+                statement.type !== 'ExportNamedDeclaration' &&
+                statement.type !== 'ExportDefaultDeclaration'
+              )
+                continue;
+              const decl = statement.declaration;
+              if (decl?.type === 'FunctionDeclaration' || decl?.type === 'ClassDeclaration') {
+                if (decl.id) values.push(decl.id);
+              } else if (decl?.type === 'VariableDeclaration') {
+                for (const { id } of decl.declarations)
+                  if (id.type === 'Identifier') values.push(id);
+              }
+            }
+            const primary = values.length === 1 && /^[A-Z]/.test(values[0].name) ? values[0] : null;
+            if (!entry) {
+              if (ui ? name.startsWith('use-') : !primary && !/^[A-Z]/.test(stem)) return;
+              context.report({
+                node,
+                message:
+                  'Give the component its own ' +
+                  (ui ? stem : (primary?.name ?? stem)) +
+                  '/index.tsx. Keep platform variants beside a single directory entry.',
+              });
+            } else if (
+              primary &&
+              primary.name !== owner &&
+              (/^[A-Z]/.test(owner) || path.basename(path.dirname(dir)) === 'components')
+            ) {
+              context.report({
+                node: primary,
+                message:
+                  'Name this component directory ' + primary.name + ' to match its primary export.',
+              });
+            }
+          },
+        };
+      },
+    },
+    'unique-module-entry': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        // Check both sides so incremental lint also catches a new sibling beside an old entry.
+        const { dir, name, ext } = path.parse(context.filename);
+        const candidates =
+          name === 'index'
+            ? [path.join(dir, ext === '.ts' ? 'index.tsx' : 'index.ts'), dir + '.ts', dir + '.tsx']
+            : ['index.ts', 'index.tsx'].map((entry) => path.join(dir, name, entry));
+        const conflict = candidates.find((file) => fs.existsSync(file));
+        if (!conflict) return {};
+        return {
+          Program(node) {
+            context.report({
+              node,
+              message: `Conflicting module entry ${toPosix(path.relative(dir, conflict))}. Keep one index.ts or index.tsx and remove the shadowing file.`,
+            });
+          },
+        };
+      },
+    },
     'no-self-index': {
       meta: {
         type: 'problem',
@@ -619,13 +892,13 @@ module.exports = {
         return createModuleLoadVisitors((node, specifier) => {
           if (!/^(?:\.{1,2}(?:\/|$)|@\/)/.test(specifier)) return;
           const match = resolve(specifier);
-          if (!match || path.basename(match.resolvedPath) !== 'index.ts') return;
+          if (!match || !/^index\.tsx?$/.test(path.basename(match.resolvedPath))) return;
           const target = resolveRelativeToRoot(match.resolvedPath, basePath, resolveRoot);
           if (target && isInsideOrEqual(relative, path.posix.dirname(target))) {
             context.report({
               node,
               message:
-                'Import the owning file directly inside this module instead of using its own index.ts.',
+                'Import a sibling or shared implementation directly. Do not import the current or parent module entry.',
             });
           }
         });

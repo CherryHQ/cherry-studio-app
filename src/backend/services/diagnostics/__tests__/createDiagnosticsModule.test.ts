@@ -139,8 +139,9 @@ test.each(['', 'https://aiplatform.googleapis.com/v1'])(
         expect.objectContaining({ baseUrl: 'https://us-central1-aiplatform.googleapis.com' }),
       );
       await session.diagnose(f.model.id);
-      expect(f.runAgent.mock.calls.at(-1)?.[0].context.configuration.endpointHost).toBe(
-        'us-central1-aiplatform.googleapis.com',
+      expect(f.runAgent.mock.calls.at(-1)?.[0].context.configuration.endpointScope).toBe('default');
+      expect(f.runAgent.mock.calls.at(-1)?.[0].context.configuration).not.toHaveProperty(
+        'endpointHost',
       );
 
       // Derivation must not mask a stored project/location mismatch as a valid empty default.
@@ -162,20 +163,21 @@ test.each(['', 'https://aiplatform.googleapis.com/v1'])(
   },
 );
 
-test('desktop incidents do not run phone model probes or resolve its credentials', async () => {
-  const f = fixture();
-  const owner = createDiagnosticsModule(f.deps);
-  const report = await owner.module
-    .createSession({ ...f.context, executionSource: 'desktop' })
-    .check({});
-  expect(report.checks).toEqual(
-    expect.arrayContaining([
-      { id: 'model', status: 'skipped', issue: 'remote' },
-      { id: 'endpoint', status: 'skipped', issue: 'configuration' },
-    ]),
-  );
-  await owner.dispose();
-});
+test.each(['desktop', 'team'] as const)(
+  '%s incidents do not run phone model probes or resolve its credentials',
+  async (executionSource) => {
+    const f = fixture();
+    const owner = createDiagnosticsModule(f.deps);
+    const report = await owner.module.createSession({ ...f.context, executionSource }).check({});
+    expect(report.checks).toEqual(
+      expect.arrayContaining([
+        { id: 'model', status: 'skipped', issue: 'remote' },
+        { id: 'endpoint', status: 'skipped', issue: 'configuration' },
+      ]),
+    );
+    await owner.dispose();
+  },
+);
 
 test('a provider configuration change invalidates a previous report before another paid operation', async () => {
   const f = fixture();
@@ -323,8 +325,11 @@ test('plugin facts count enabled servers and disclose only the bounded cached st
   }
 });
 
-test('AI input and its fixed configuration tool never receive stored credentials', async () => {
+test('AI input and its fixed configuration tool never receive stored credentials or custom hostnames', async () => {
   const f = fixture();
+  f.model.modelId = 'claude-haiku-4-5@20251001';
+  f.model.id = createUniqueModelId('provider', f.model.modelId);
+  f.context.modelId = f.model.modelId;
   const owner = createDiagnosticsModule(f.deps);
   const session = owner.module.createSession(f.context);
   await session.check();
@@ -333,11 +338,11 @@ test('AI input and its fixed configuration tool never receive stored credentials
   const configuration = await input.facts.configuration(new AbortController().signal);
   expect(configuration).toMatchObject({
     provider: 'provider',
-    model: 'model',
-    endpointHost: 'provider.example',
+    model: 'claude-haiku-4-5@20251001',
+    endpointScope: 'custom',
   });
-  expect(JSON.stringify({ context: input.context, configuration })).not.toContain(
-    'sk-private-credential',
+  expect(JSON.stringify({ context: input.context, configuration })).not.toMatch(
+    /sk-private-credential|provider\.example/,
   );
   await owner.dispose();
 });

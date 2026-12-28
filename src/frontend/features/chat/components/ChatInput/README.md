@@ -1,7 +1,7 @@
 # Chat Input Behavior
 
 This directory owns the Agent Session composer at the bottom of the chat surface. `ChatInput` is
-exported through `index.ts` and receives the current Agent/Session and the content leaf’s chat controls.
+exported through `index.tsx` and receives the current Agent/Session and the content leaf’s chat controls.
 
 ## Current Contract
 

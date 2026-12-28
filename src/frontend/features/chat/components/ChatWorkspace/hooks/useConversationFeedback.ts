@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 
-import type { ConversationSnapshot } from '@/frontend/appShell/conversation';
+import type { ConversationSnapshot, ConversationSourceRef } from '@/frontend/appShell/conversation';
 import {
   feedbackFailureContext,
   feedbackTimestamp,
@@ -8,26 +8,22 @@ import {
   useFeedbackSource,
 } from '@/frontend/appShell/feedback';
 import type { MessageListItem } from '@/frontend/components/Message';
-import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import {
+  diagnosticIdentifier,
+  diagnosticModelIdentifier,
+} from '@/shared/utils/diagnosticIdentifier';
 
-export function useConversationFeedback({
-  executionSource,
-  messages,
-  sessionId,
-  snapshot,
-}: {
-  executionSource: 'local' | 'desktop' | 'team';
-  messages: readonly MessageListItem[];
+type ConversationFeedbackScope = {
+  executionSource: ConversationSourceRef['kind'];
   sessionId?: string;
   snapshot: ConversationSnapshot;
-}) {
-  const { openFeedback } = useFeedbackActions();
-  // Streaming replaces the list often; reporting reads it only when the user asks.
-  const latestMessages = useRef(messages);
-  useLayoutEffect(() => {
-    latestMessages.current = messages;
-  });
-  const agentId = snapshot.agentId;
+};
+
+export function useConversationFeedbackSource({
+  executionSource,
+  sessionId,
+  snapshot,
+}: ConversationFeedbackScope) {
   useFeedbackSource(() => {
     const running =
       snapshot.freshness.state === 'current'
@@ -42,11 +38,26 @@ export function useConversationFeedback({
     return {
       feature: 'chat',
       executionSource,
-      agentId: diagnosticIdentifier(agentId),
+      agentId: diagnosticIdentifier(snapshot.agentId),
       sessionId: diagnosticIdentifier(sessionId),
       ...(executionSource === 'local' ? { turnId: activeId } : { executionId: activeId }),
     };
   });
+}
+
+export function useConversationFeedback({
+  executionSource,
+  messages,
+  sessionId,
+  snapshot,
+}: ConversationFeedbackScope & { messages: readonly MessageListItem[] }) {
+  const { openFeedback } = useFeedbackActions();
+  // Streaming replaces the list often; reporting reads it only when the user asks.
+  const latestMessages = useRef(messages);
+  useLayoutEffect(() => {
+    latestMessages.current = messages;
+  });
+  const agentId = snapshot.agentId;
 
   return useCallback(
     (messageId: string, destination: 'feedback' | 'diagnosis' = 'feedback') => {
@@ -65,7 +76,7 @@ export function useConversationFeedback({
           messageCreatedAt: feedbackTimestamp(message.createdAt),
           ...failure,
           providerId: diagnosticIdentifier(message.model?.providerId) ?? failure?.providerId,
-          modelId: diagnosticIdentifier(message.model?.modelId) ?? failure?.modelId,
+          modelId: diagnosticModelIdentifier(message.model?.modelId) ?? failure?.modelId,
         },
         { destination },
       );

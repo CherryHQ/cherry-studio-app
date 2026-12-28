@@ -35,7 +35,7 @@ jest.mock('@/frontend/components/Composer', () => ({
   useComposerEvents: jest.fn(),
   useComposerPresentationActions: () => ({ runInputReplacement: (fn: () => void) => fn() }),
 }));
-jest.mock('../../components/ChatInput', () => ({
+jest.mock('../../components/ChatInput/ChatInputSurface', () => ({
   ChatInputAccessories: () => null,
   ChatInputSurface: ({ secondaryAction }: { secondaryAction: ReactNode }) => secondaryAction,
 }));

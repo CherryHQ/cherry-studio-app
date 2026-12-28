@@ -28,8 +28,13 @@ import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-s
 import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
+import { classifyAutoFallbackError } from '@/backend/utils/autoModelError';
+import { normalizeAiError } from '@/backend/utils/normalizeAiError';
+import { createAiFailure } from '@/shared/utils/createAiFailure';
+
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { withPiApiKeyFallback } from '../piApiKeyFallback';
+import { piDurableSetupError } from '../piDurableStream';
 import { piModelTerminalErrorAttributes } from '../piModelDiagnostics';
 import { readPiTerminalError } from '../piModelError';
 import type { PiStreamFn as StreamFn } from '../piModelTypes';
@@ -198,6 +203,54 @@ describe('Pi provider stream errors', () => {
       expect(attributes['error.provider.code']).toBe(providerCode);
     },
   );
+
+  test('recovers a wrapped 503 only for classification, outside the retry and fallback inputs', async () => {
+    const error = new Error('Request rejected', {
+      cause: Object.assign(new Error('private diagnostic'), { statusCode: 503 }),
+    });
+    const normalized = normalizeAiError(error);
+    expect(normalized).toMatchObject({ retryable: false, context: { statusCode: 503 } });
+    const wire = model('openai-completions');
+    const attempt = providerErrorEvent(emptyAssistantMessage(wire), error);
+    const setup = await piDurableSetupError(wire, error, [])[Symbol.asyncIterator]().next();
+    if (setup.done || setup.value.type !== 'error') throw new Error('Expected a setup failure');
+    for (const terminal of [attempt.error, setup.value.error]) {
+      expect(isRetryableAssistantError(terminal)).toBe(false);
+      expect(classifyAutoFallbackError(terminal).category).toBeNull();
+      expect(piModelTerminalErrorAttributes(terminal)).toMatchObject({
+        'error.category': 'provider_unavailable',
+        'http.status_code': 503,
+      });
+      expect(JSON.stringify(terminal)).not.toContain('private diagnostic');
+    }
+  });
+
+  test('preserves a quota code through a generic response without changing the attempt', () => {
+    const error = {
+      code: 'RATE_LIMITED',
+      message: 'Too many requests',
+      statusCode: 429,
+      retryable: false,
+      data: { error: { code: 'insufficient_quota', type: 'rate_limit_error', message: 'private' } },
+      isUpstreamRateLimit: true,
+    };
+    const event = providerErrorEvent(emptyAssistantMessage(model('openai-completions')), error);
+    const terminal = readPiTerminalError(event.error)!;
+    expect(createAiFailure(terminal).failure).toMatchObject({
+      reasonCode: 'quota',
+      source: { code: 'RATE_LIMITED' },
+      context: { statusCode: 429, providerError: { code: 'insufficient_quota' } },
+    });
+    expect(piModelTerminalErrorAttributes(event.error)['error.provider.code']).toBe(
+      'insufficient_quota',
+    );
+    expect(classifyAutoFallbackError(event.error)).toMatchObject({
+      category: 'rate_limited',
+      isGlobalRateLimit: false,
+    });
+    expect(JSON.stringify(event)).not.toContain('private');
+    expect(isRetryableAssistantError(event.error)).toBe(false);
+  });
 
   test.each([
     { message: '网络连接已中断', retryable: true, expected: true },

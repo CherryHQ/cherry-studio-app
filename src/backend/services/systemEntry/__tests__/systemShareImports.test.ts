@@ -1,26 +1,26 @@
-import { readSourceAiContent } from '@/backend/services/file/aiContentMetadata';
-import { createInternalEntryWithPreview } from '@/backend/services/file/filePreviewStorage';
 import {
   discardNormalizedImage,
   normalizeImportedImage,
-} from '@/backend/services/file/importedImageNormalization';
+} from '@/backend/services/file/importFile/normalization';
+import { readSourceAiContent } from '@/backend/services/file/metadata';
+import { createInternalEntryWithPreview } from '@/backend/services/file/preview';
 import type { AiContentLabel } from '@/shared/data/types/aiContent';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import type { NativeSystemEntry } from '../../../../../modules/system-integration';
 import { createSystemShareImporter } from '../systemShareImports';
 
-jest.mock('@/backend/services/file/aiContentMetadata', () => ({
+jest.mock('@/backend/services/file/metadata', () => ({
   readSourceAiContent: jest.fn(),
 }));
-jest.mock('@/backend/services/file/filePreviewStorage', () => ({
+jest.mock('@/backend/services/file/preview', () => ({
   createInternalEntryWithPreview: jest.fn(),
 }));
-jest.mock('@/backend/services/file/importedImageNormalization', () => ({
+jest.mock('@/backend/services/file/importFile/normalization', () => ({
   discardNormalizedImage: jest.fn(),
   normalizeImportedImage: jest.fn(),
 }));
-jest.mock('@/backend/services/file/fileStorage', () => ({
+jest.mock('@/backend/services/file/storage', () => ({
   getInternalFileUri: (entry: { id: string }) => `file:///library/${entry.id}`,
 }));
 

@@ -14,8 +14,8 @@ import {
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { getVoiceInput } from '../../../../modules/voice-input';
-import { normalizeDeepseekAudio } from './deepseekAudio';
 import type { SystemPromptQueue } from './microphoneAccess';
+import { normalizeDeepseekAudio } from './pcmWave';
 import { createRecordedDictationEngine } from './recordedDictation';
 import { transcribeAudioChunks } from './transcribeAudioChunks';
 

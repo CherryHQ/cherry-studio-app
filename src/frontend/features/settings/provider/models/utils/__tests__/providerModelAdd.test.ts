@@ -7,10 +7,6 @@ import { isImageGenerationModel } from '@/shared/utils/modelPurpose';
 import { resolvePaintingGenerationMode } from '@/shared/utils/paintingModelSupport';
 
 import {
-  buildModelEditSettingsPatch,
-  createModelEditSettings,
-} from '../../../detail/model/utils/providerModelEdit';
-import {
   buildProviderModelAddInput,
   changeProviderModelPrimaryType,
   createInitialProviderModelAddFormState,
@@ -20,6 +16,7 @@ import {
   getProviderModelAddEndpointOptions,
   type ProviderModelAddFormState,
 } from '../providerModelAdd';
+import { buildModelEditSettingsPatch, createModelEditSettings } from '../providerModelEdit';
 
 const openaiProvider = provider({
   id: 'openai',

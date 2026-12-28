@@ -1,6 +1,7 @@
 import { createStore, dataSources, evaluateRoot, isElementNode } from '@openuidev/lang-core';
 
 import { cardComponents, cardDefinitions } from '@/shared/data/types/generativeUI';
+import { catalog } from '@/shared/utils/interactive';
 
 import { acceptedEdits, cachedCard, type CardSource } from './inputState';
 import { formatMeasurement, measurementFormatter } from './measurement';
@@ -12,7 +13,7 @@ import {
   readProgram,
 } from './program';
 import type { AnswerLabels } from './text';
-import { catalog, readValidatedStatic, schema } from './validation';
+import { readValidatedStatic, schema } from './validation';
 
 export { observeCardInputs } from './inputState';
 

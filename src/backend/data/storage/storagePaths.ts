@@ -5,13 +5,13 @@ import { getActiveProfile } from '@/shared/data/activeProfile';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { getBackupStorage } from '../../../../modules/backup-storage';
+import { LEGACY_CLEANUP_STORAGE_SUBDIRS } from './manifest';
 import {
   selectBootStorage,
   StorageControlSchema,
   StorageIdSchema,
   type StorageControl,
 } from './storageControl';
-import { LEGACY_CLEANUP_STORAGE_SUBDIRS } from './storageResources';
 
 let boot: ReturnType<typeof selectBootStorage> | undefined;
 let cleanedProcessId: string | undefined;
@@ -92,6 +92,11 @@ export function databaseDirectory(id = getStorageBoot().storageId): string {
   return id === 'legacy'
     ? legacyDatabaseDirectory()
     : new Directory(storageDirectory(id), 'database').uri;
+}
+
+/** Pure read-only lookup for diagnostics; never initializes boot state or writes control files. */
+export function peekDatabaseDirectory(): string | undefined {
+  return boot ? databaseDirectory(boot.storageId) : undefined;
 }
 
 export function stageStorage(id: string): void {

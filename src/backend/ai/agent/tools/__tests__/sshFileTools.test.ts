@@ -1,8 +1,8 @@
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { SshDownloadError, type SshTarget } from '@/shared/data/types/ssh';
 
-import { createSshFileTools } from '../sshFileTools';
-import type { SshToolAccess } from '../sshTool';
+import { createSshFileTools } from '../ssh/files';
+import type { SshToolAccess } from '../ssh/terminal';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const fileId = '11111111-1111-4111-8111-111111111111';

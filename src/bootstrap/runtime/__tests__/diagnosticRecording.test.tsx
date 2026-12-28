@@ -1,4 +1,4 @@
-import { installLogWriter, loggerService } from '@logger';
+import { installLogWriter } from '@logger';
 import { createRef, type Ref, useImperativeHandle } from 'react';
 import { AppState } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -7,6 +7,7 @@ import { createDiagnosticLogWriter } from '@/backend/services/diagnostics/diagno
 import { projectDiagnosticLine } from '@/backend/services/diagnostics/sourceCollector';
 import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
 import { useSaveImagesToPhotos } from '@/frontend/appShell/fileExport/useSaveImageToPhotos';
+import { installAppFailureReporter } from '@/shared/core/logger/appFailureReporting';
 
 const mockAppend = jest.fn<void, [unknown, Uint8Array]>();
 const mockCreateAsset = jest.fn();
@@ -47,7 +48,7 @@ function Probe({ ref }: { ref: Ref<SaveImages> }) {
 
 test('persists and exports distinct photo save failures without invoking crash capture', async () => {
   const captureException = jest.fn();
-  const removeReporter = loggerService.setErrorReporter(captureException);
+  const removeReporter = installAppFailureReporter(captureException);
   installDiagnosticContextReader(() => ({ profileId: 'local' }));
   const uninstallWriter = installLogWriter(createDiagnosticLogWriter());
   const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -104,5 +105,76 @@ test('persists and exports distinct photo save failures without invoking crash c
     removeReporter();
     uninstallWriter();
     installDiagnosticContextReader(() => ({}));
+  }
+});
+
+test('owns Hermes promise rejection tracking, logs rejectionId locally, and forwards unexpected rejections', () => {
+  type RejectionOptions = {
+    allRejections: boolean;
+    onUnhandled(id: number, error: unknown): void;
+    onHandled(id: number): void;
+  };
+  let capturedOptions: RejectionOptions | undefined;
+  const runtime = globalThis as typeof globalThis & {
+    HermesInternal?: { enablePromiseRejectionTracker?(options: RejectionOptions): void };
+  };
+  const previousHermes = runtime.HermesInternal;
+  const previousDev = __DEV__;
+  runtime.HermesInternal = {
+    enablePromiseRejectionTracker(options) {
+      capturedOptions = options;
+    },
+  };
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
+  const written: unknown[] = [];
+  const reported = jest.fn();
+  let removeWriter = () => {};
+  let removeReporter = () => {};
+  try {
+    jest.isolateModules(() => {
+      jest.doMock('react-native/Libraries/promiseRejectionTrackingOptions', () => ({
+        default: { onUnhandled: jest.fn(), onHandled: jest.fn() },
+      }));
+      const { installLogWriter: isolatedInstallWriter } =
+        require('@/shared/core/logger/LoggerService') as typeof import('@/shared/core/logger/LoggerService');
+      const { installAppFailureReporter: isolatedInstallReporter } =
+        require('@/shared/core/logger/appFailureReporting') as typeof import('@/shared/core/logger/appFailureReporting');
+      const { projectDiagnosticLog } =
+        require('@/backend/services/diagnostics/diagnosticMetadata') as typeof import('@/backend/services/diagnostics/diagnosticMetadata');
+      require('../diagnosticRecording');
+      removeWriter = isolatedInstallWriter((record) => written.push(projectDiagnosticLog(record)));
+      removeReporter = isolatedInstallReporter(reported);
+    });
+    expect(capturedOptions).toBeDefined();
+    const bug = new TypeError('unexpected rejection');
+    capturedOptions!.onUnhandled(7, bug);
+    capturedOptions!.onHandled(7);
+    expect(written).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        module: 'CrashTelemetry',
+        message: 'Unhandled promise rejection',
+        facts: expect.objectContaining({ rejectionId: 7, 'error.type': 'TypeError' }),
+      }),
+      expect.objectContaining({
+        level: 'warn',
+        module: 'CrashTelemetry',
+        message: 'Promise rejection handled',
+        facts: { rejectionId: 7 },
+      }),
+    ]);
+    expect(reported).toHaveBeenCalledWith(bug, {
+      module: 'CrashTelemetry',
+      operation: 'unhandled.rejection',
+    });
+  } finally {
+    removeWriter();
+    removeReporter();
+    runtime.HermesInternal = previousHermes;
+    Object.defineProperty(globalThis, '__DEV__', { value: previousDev });
   }
 });

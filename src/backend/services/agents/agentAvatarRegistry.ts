@@ -1,4 +1,4 @@
-import type { UserContentImageStorage } from '@/backend/services/file/userContentImageStorage';
+import type { UserContentImageStorage } from '@/backend/services/file/storage/userImages';
 import {
   AGENT_AVATAR_FILE_PREFIX,
   type ManagedAgentAvatarKind,

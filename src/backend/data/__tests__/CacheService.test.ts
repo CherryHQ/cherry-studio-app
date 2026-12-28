@@ -1,4 +1,4 @@
-import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/CacheService';
+import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/cache';
 
 const mockLoggerError = jest.fn();
 

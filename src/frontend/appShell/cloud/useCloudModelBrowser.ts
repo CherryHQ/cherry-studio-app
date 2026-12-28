@@ -6,7 +6,8 @@ import { Platform } from 'react-native';
 import { accountSignInHref, rememberCloudModelTap, useAccount } from '@/frontend/appShell/account';
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { useI18n } from '@/frontend/i18n';
-import { CLOUD_PROVIDER_NAME, type CloudModelUse } from '@/shared/contracts/cloud';
+import { CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
+import type { ModelSelectionPurpose } from '@/shared/utils/modelPurpose';
 
 import { canShowCloudUpgradeEntries } from './billingChannel';
 import { getCloudModelOffers, getCloudModelTapNotice } from './cloudModelOffers';
@@ -15,7 +16,7 @@ import { useCloudModelActivation } from './useCloudModelActivation';
 
 export function useCloudModelBrowser(
   enabled: boolean,
-  use?: CloudModelUse,
+  purpose?: ModelSelectionPurpose,
   { autoRefresh = true, source }: { autoRefresh?: boolean; source?: SubscriptionSheetSource } = {},
 ) {
   const { cloud, state } = useCloud();
@@ -31,7 +32,7 @@ export function useCloudModelBrowser(
   useEffect(() => {
     if (autoRefresh && canBrowse) void cloud.refresh().catch(() => {});
   }, [autoRefresh, canBrowse, cloud]);
-  const offers = useMemo(() => getCloudModelOffers(state, use), [state, use]);
+  const offers = useMemo(() => getCloudModelOffers(state, purpose), [state, purpose]);
   const hasLockedAmdOffer = useMemo(
     () =>
       Array.from(offers.values()).some(
@@ -63,7 +64,7 @@ export function useCloudModelBrowser(
       const current = account.getState();
       if (current.isRestoringSession || current.isEnterprise) return;
       const currentCloud = cloud.getState();
-      const offer = getCloudModelOffers(currentCloud, use).get(id);
+      const offer = getCloudModelOffers(currentCloud, purpose).get(id);
       if (
         (offer?.reason === 'signed_out' && (!current.isSignedIn || current.needsSignIn)) ||
         offer?.reason === 'reauth_required'
@@ -106,7 +107,7 @@ export function useCloudModelBrowser(
         });
       }
     },
-    [account, alert, activate, cloud, router, source, t, use],
+    [account, alert, activate, cloud, router, source, t, purpose],
   );
   return { state, offers, refresh, press, accountState, signInAgain };
 }

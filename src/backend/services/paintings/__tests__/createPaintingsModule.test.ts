@@ -1,14 +1,14 @@
 import { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { Database } from '@/backend/data/db/DbService';
-import type { PaintingsModule } from '@/shared/contracts';
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
+import type { PaintingsModule } from '@/shared/contracts/paintings';
 import { type FileEntry, type FileEntryId, FileEntrySchema } from '@/shared/data/types/file';
 import type { Model } from '@/shared/data/types/model';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { Painting } from '@/shared/data/types/painting';
 
-import { createPaintingsModule, type PaintingsModuleDependencies } from '../createPaintingsModule';
+import { createPaintingsModule, type PaintingsModuleDependencies } from '..';
 
 const modelId = createUniqueModelId('openai', 'image-1');
 const inputFileId = '00000000-0000-4000-8000-000000000001' as FileEntryId;

@@ -75,7 +75,9 @@ This module owns the model selection surface, model metadata UI, and model setti
   the picker neutral.
 - `useModelSettingSelections` reads model selection preferences and saves partial updates. The
   settings screen persists each selection immediately.
-- Model setting and model type helpers are exported from `index.ts`.
+- Model setting helpers are exported from `index.ts`. Selection callers pass a purpose to
+  `useModelPickerData` and the picker. Only provider-scoped connection tests include a disabled
+  provider, and they still require an enabled, supported chat model.
 - Capability badges are public only through `@/frontend/components/ModelPicker/badges`: the
   `ModelPickerBadge` mark, its value type `ModelPickerBadgeValue`, and the pure badge rules. Provider
   settings use this entry so badge rows do not load the picker sheet. Other `components`, `hooks`,
@@ -86,7 +88,7 @@ This module owns the model selection surface, model metadata UI, and model setti
 - `components/` contains the model selection sheet, metadata, and filtering UI. Inside a
   `PolicyScope` the sheet offers only the policy's allowed models (`useModelChoice`).
 - `hooks/` owns model picker data and preference-backed model selection state.
-- `utils/` contains pure model setting and model type helpers and tests.
+- `utils/` contains pure model setting and catalog helpers and tests.
 
 ## Community Cloud availability
 
@@ -105,6 +107,10 @@ The `usage` filter keeps the trait badges and uses selectable models only.
 
 The picker observes `Backend.cloud` through `useCloud`. Selectable Cloud rows come from local
 storage and must still be available in the current snapshot, including when resolving a saved
-selection. The `cloudUse` input defaults to `agent` (`agent` or `chat`). Non-conversation text
-entry points select `general` (both `chat` and `translate`). Cloud rechecks access before sending
-inference, and the gateway enforces quota.
+selection. Pass the same required `purpose` to `ModelPickerDrawer`, `useModelPickerData`
+and `useSelectedModelItem`. The shared `MODEL_SELECTIONS` in `src/shared/utils/modelPurpose.ts`
+chooses the model family and cloud entitlement together. Use `chat` for the full conversation list,
+`textChat` for text-only conversation modes, the setting kind for a model preference and `miniApp`
+for both MiniApp slots. The latter requires text generation and both cloud chat and translation
+access. The MiniApp validates explicit selections before saving and resolves stored references
+again at execution. Cloud rechecks access before inference and the gateway enforces quota.

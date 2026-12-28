@@ -1,13 +1,13 @@
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 
 import { Emitter } from '@/backend/core/lifecycle';
-import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { KeepAliveSource } from '@/backend/services/keepAlive';
 import {
   BACKGROUND_ACTIVITY_LINGER_MS,
   type BackgroundActivityBaseProps,
 } from '@/shared/backgroundActivity/types';
 
-import { BackgroundActivityManager } from '../BackgroundActivityManager';
+import { BackgroundActivityManager } from '..';
 import type { BackgroundActivityPresenter } from '../presenter';
 
 type TestProps = BackgroundActivityBaseProps & { detail: string };

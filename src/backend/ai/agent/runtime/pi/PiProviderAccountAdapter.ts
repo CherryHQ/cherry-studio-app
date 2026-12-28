@@ -11,7 +11,7 @@ import {
   type OAuthAuth,
 } from '@earendil-works/pi-ai/native-oauth';
 
-import type { ProviderAccountService } from '@/backend/data/services/ProviderAccountService';
+import type { ProviderAccountService } from '@/backend/data/services/providerAccount';
 import { isHttpError } from '@/backend/services/http';
 import type { ProviderAccountAdapter } from '@/backend/services/providers/account/providerAccountAdapter';
 import { createProviderAccountFetch } from '@/backend/services/providers/account/providerAccountFetch';

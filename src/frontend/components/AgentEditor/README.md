@@ -14,6 +14,8 @@ Import it from `@/frontend/components/AgentEditor`.
   mounted while its loading, error and form content changes.
 - Existing records auto-save through `hooks/useAgentAutoSave`. The form keeps the same field,
   avatar, model, Skill, MCP and managed-resource policy behavior in both presentations.
+- Presets, emoji and photos all replace the same avatar. The form clears the superseded draft
+  value and uses one auto-save key for all three, so Retry only replays the newest choice.
 - Existing Agents open their full instructions by pressing the five-line plain-text preview.
   Creation keeps its Edit action. Both use the same draft and instruction sheet.
 - In standard mode the existing Agent editor groups the default workspace folder and SSH

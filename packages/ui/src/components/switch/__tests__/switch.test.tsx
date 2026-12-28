@@ -2,9 +2,9 @@ import { I18nManager, View } from 'react-native';
 import { ReduceMotion, withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Switch } from '..';
 import { haptics } from '../../../haptics';
 import { spring } from '../../../motion';
-import { Switch } from '../switch';
 
 jest.mock('../../../haptics', () => ({
   haptics: { selection: jest.fn() },
@@ -60,7 +60,7 @@ jest.mock('react-native-reanimated', () => {
 // A locked switch explains itself through the info popover, whose motion needs native Reanimated.
 jest.mock('../../info-popover', () => ({ InfoPopover: () => null }));
 
-jest.mock('../switch-control/switch-control', () => {
+jest.mock('../switch-control', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
 
@@ -73,7 +73,7 @@ jest.mock('../switch-control/switch-control', () => {
 const { SwitchControl: FallbackSwitchControl } = jest.requireActual(
   '../switch-control/switch-control.tsx',
 ) as {
-  SwitchControl: (typeof import('../switch-control/switch-control'))['SwitchControl'];
+  SwitchControl: (typeof import('../switch-control'))['SwitchControl'];
 };
 
 describe('Switch', () => {

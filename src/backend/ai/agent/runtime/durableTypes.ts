@@ -282,6 +282,13 @@ export type RuntimeDurableToolBlueprint = Pick<
   | 'deferred'
 >;
 
+export type RuntimePromptSection = {
+  key: string;
+  text: string;
+  /** Only render the guide alongside an offered tool in this group. */
+  whenOffered?: string[];
+};
+
 export type RuntimeConversationConfiguration = {
   /** Direct image requests execute as a single unsafe capability, without a language-model request. */
   kind?: 'language' | 'image';
@@ -290,7 +297,7 @@ export type RuntimeConversationConfiguration = {
   model: RuntimeModel;
   instructions: string;
   /** Host-owned replaceable system sections, seeded once for this configuration. */
-  initialInstructions?: readonly { key: string; text: string }[];
+  initialInstructions?: readonly RuntimePromptSection[];
   options: RuntimeOptions;
   /** Only standard, single-answer turns may delegate tasks. */
   subagents?: boolean;

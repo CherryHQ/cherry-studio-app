@@ -27,7 +27,7 @@ Code lives in `src/backend/core/lifecycle/` (framework), `src/backend/core/appli
 (orchestrator), and `src/backend/core/resources/` (domain-neutral fencing and draining). The
 location is forced, not stylistic: CRUD data services under `src/backend/data/` resolve `DbService`
 through `application`, and the `backendLayer` lint rule forbids `src/backend/**` from importing
-`@/bootstrap`. No barrel re-exports the concrete service registry; `serviceRegistry.ts` is the one
+`@/bootstrap`. No barrel re-exports the concrete service registry; `serviceRegistry/index.ts` is the one
 assembly exception allowed to import concrete constructors.
 
 ## Phases
@@ -146,7 +146,7 @@ export class JobRuntime extends BaseService {
 ```
 
 ```typescript
-// src/backend/core/application/serviceRegistry.ts
+// src/backend/core/application/serviceRegistry/index.ts
 export const services = {
   ResourceScopeCoordinator, CacheService, DbService, PreferenceService,
   BackgroundActivityEnvironment, AndroidBackgroundActivityRuntime, IosBackgroundExecutionSource,

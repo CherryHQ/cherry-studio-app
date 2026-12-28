@@ -1,6 +1,6 @@
 import type { DirectEndpoint, RelayEndpoint } from '@cherrystudio/remote-protocol';
 
-import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
+import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
 import type { RelayAdmissionReason } from '@/shared/contracts/relayAdmission';
 
 import type { DesktopSession } from './DesktopSession';

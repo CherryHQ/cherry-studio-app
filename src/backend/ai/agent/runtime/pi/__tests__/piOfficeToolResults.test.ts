@@ -4,15 +4,15 @@ import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
 import type { CodemodeJsonSchema } from '@earendil-works/pi-codemode';
 import { renderToolSignature } from '@earendil-works/pi-codemode/declarations';
 
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
 import { FileEntryIdSchema, FileEntrySchema, type FileEntry } from '@/shared/data/types/file';
 
 import { runOfficeJob } from '../../../../../services/office/__tests__/_officeJob';
 import { managedFileResolver } from '../../../resources/managedFileResolver';
-import { createFileLibraryTools } from '../../../tools/fileLibraryTools';
-import type { OfficeFiles } from '../../../tools/officeToolResources';
-import { createOfficeTools } from '../../../tools/officeTools';
+import { createFileLibraryTools } from '../../../tools/file/library';
+import { createOfficeTools } from '../../../tools/office';
+import type { OfficeFiles } from '../../../tools/office/resources';
 import { WorkspaceFileAccess } from '../../../tools/workspaceFileAccess';
 import type { RuntimeJsonValue } from '../../types';
 
@@ -256,6 +256,7 @@ test('Code Mode declarations expose the fields that callers previously had to gu
   expect(signature('create_document')).toContain('status: "created"');
   expect(signature('create_document')).toContain('fileEntryId: string');
   expect(signature('create_document')).toContain('status: "error"');
+  expect(signature('create_workbook')).toContain('verification?:');
   expect(signature('inspect_office_file')).toContain('excerpt: string');
   expect(signature('inspect_office_file')).toContain('anchor:');
   expect(signature('read_office_content')).toContain('rows: Array<Array<');
@@ -305,10 +306,12 @@ test('declares the file search result as a paged files object without a status',
         name: entry.filename,
         mediaType: entry.mediaType,
         size: 10,
+        processingScope: 'requires_authorization',
       },
     ],
     nextCursor: null,
   });
+  expect(result.addTools).toEqual(['library_authorize_file']);
   validateToolArguments(
     {
       name: tool.providerName,

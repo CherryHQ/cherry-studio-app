@@ -2,12 +2,12 @@ import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BackendProvider } from '@/frontend/data';
+import { type Backend } from '@/shared/contracts';
 import {
-  type Backend,
   type DevicePermissionScope,
   HEALTH_PERMISSION_SCOPES,
   type PermissionStatuses,
-} from '@/shared/contracts';
+} from '@/shared/contracts/permissions';
 
 import type { PermissionKind } from '../permissionConfig';
 import { useDevicePermissionAction } from '../useDevicePermissionAction';

@@ -14,11 +14,25 @@ let mockShellState = {
 };
 
 const mockOpenSubscription = jest.fn();
+const mockNavigate = jest.fn();
 let mockAccount = { isEnterprise: false, isSignedIn: false };
 let mockSubscribed = false;
 let mockCanUpgrade = true;
 
 jest.mock('@/frontend/appShell/account', () => ({ useAccount: () => ({ state: mockAccount }) }));
+jest.mock('@/frontend/data', () => ({
+  useBackendModule: () => ({
+    getState: () => ({ scope: 'current' }),
+    subscribe: () => () => {},
+  }),
+  useQuery: () => ({ data: 0 }),
+}));
+jest.mock('expo-router', () => ({
+  usePathname: () => '/',
+  useRouter: () => ({ navigate: mockNavigate }),
+}));
+jest.mock('@/frontend/appShell/privacy', () => ({ usePrivacyConsentPending: () => false }));
+jest.mock('@cherrystudio/app-icons/icons/bell', () => () => null);
 jest.mock('@/frontend/hooks/useCloud', () => ({ useCloud: () => ({ state: {} }) }));
 jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
 jest.mock('@test/cherry-ui/tactile-pressable', () => ({
@@ -127,6 +141,18 @@ describe('WideNavRail', () => {
     expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(1, 'chat');
     expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(2, 'agents');
     expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(3, 'settings');
+  });
+
+  it('opens the notification center above the current destination without switching tabs', () => {
+    act(() => {
+      renderer = create(<WideNavRail />);
+    });
+    const button = renderer!.root
+      .findByProps({ testID: 'wide-rail-notifications' })
+      .findByType(TactilePressable);
+    act(() => button.props.onPress());
+    expect(mockNavigate).toHaveBeenCalledWith('/notifications');
+    expect(mockShellState.navigateToDestination).not.toHaveBeenCalled();
   });
 
   it('shows the subscription action above Settings and sends signed-out users to the upgrade flow', () => {

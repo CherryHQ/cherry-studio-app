@@ -384,6 +384,31 @@ describe('DesktopTaskQuickBar', () => {
     expect(avatars[0]!.props.uri).toBe('file:///cache/late-avatar.webp');
   });
 
+  test('does not query or observe desktop tasks while a draft or preview has no active session', () => {
+    mockUseQuery.mockReturnValue({
+      data: {
+        dispatches: [
+          { messageId: 'm', toolCallId: 'c', input: null, output: makeDispatch('task', 'Build') },
+        ],
+      },
+    });
+    const tree = (sessionId?: string) => (
+      <SessionDesktopTasksProvider sessionId={sessionId}>{null}</SessionDesktopTasksProvider>
+    );
+    act(() => {
+      renderer = create(tree());
+    });
+    expect(mockUseQuery).toHaveBeenLastCalledWith(
+      '/agent-sessions/:sessionId/messages/resources',
+      expect.objectContaining({ enabled: false }),
+    );
+    expect(mockLiveListeners.size).toBe(0);
+    act(() => renderer!.update(tree('session-1')));
+    expect(mockLiveListeners.size).toBe(1);
+    act(() => renderer!.update(tree()));
+    expect(mockLiveListeners.size).toBe(0);
+  });
+
   test('shares one session task query via provider and skips quick-bar re-renders on unrelated streaming text updates', () => {
     const quickBarRenders = jest.fn();
     mockPreviews.set('pc:task-stream', {
@@ -429,7 +454,7 @@ describe('DesktopTaskQuickBar', () => {
 
     const renderWithProvider = (messages: readonly MessageListItem[]) => (
       <OpenRemoteSessionSheetContext value={mockOpenSheet}>
-        <SessionDesktopTasksProvider enabled messages={messages} sessionId="session-shared">
+        <SessionDesktopTasksProvider messages={messages} sessionId="session-shared">
           {stableChildren}
         </SessionDesktopTasksProvider>
       </OpenRemoteSessionSheetContext>

@@ -84,6 +84,33 @@ const { useExtraContentPadding: createInsetHarness } = jest.requireActual<{
   'react-native-keyboard-controller/lib/commonjs/components/KeyboardChatScrollView/useExtraContentPadding/index.js',
 );
 
+test('limits failed fling recovery to a new press inside Android ScrollView interception', () => {
+  const view = readFileSync(
+    'node_modules/react-native-keyboard-controller/android/src/main/java/com/reactnativekeyboardcontroller/views/ClippingScrollViewDecoratorView.kt',
+    'utf8',
+  );
+  const dispatch = view
+    .split('override fun dispatchTouchEvent')[1]
+    .split('private fun dispatchScrollTouch')[0];
+  expect(dispatch).toMatch(
+    /event\.actionMasked != MotionEvent\.ACTION_DOWN \|\| scrollView !is ReactScrollView\) \{\s*return dispatchScrollTouch\(scrollView, event\)/,
+  );
+  expect(dispatch).toContain('catch (error: ArrayIndexOutOfBoundsException)');
+  expect(dispatch).toContain(
+    'frames[0].className != "android.widget.OverScroller\\$SplineOverScroller"',
+  );
+  expect(dispatch).toContain('frames[0].methodName != "update"');
+  expect(dispatch).toContain('frames[1].methodName != "computeScrollOffset"');
+  expect(dispatch).toContain('frames[2].className != "android.widget.ScrollView"');
+  expect(dispatch).toContain('frames[3].className != ReactScrollView::class.java.name');
+  expect(dispatch).toMatch(
+    /frames\[3\].methodName != "onInterceptTouchEvent"\s*\) \{\s*throw error/,
+  );
+  expect(dispatch).toMatch(
+    /event\.setLocation\(x, y\)\s*paddingScrollWorkaroundActive = false\s*scrollView\.abortAnimation\(\)/,
+  );
+});
+
 describe('Android chat keyboard final range', () => {
   let options: Options;
   // Reanimated 4.7 UI refs expose the attached view on `value`; scrolls need one.
@@ -306,6 +333,58 @@ describe('Android keyboard with a growing composer', () => {
     },
   );
 
+  test('does not lift a short chat a second time when a reply arrives during dismissal', () => {
+    // The viewport absorbs most of the keyboard. Only 17 points actually scrolled.
+    mockScrollState.layout.value.height = 923;
+    mockScrollState.size.value.height = 515;
+    mockScrollState.offset.value = 0;
+    options.extraContentPadding.value = 173;
+    mountList();
+    mockHandlers.onStart({ height: 252, duration: 285 });
+    mockHandlers.onMove({ height: 252, duration: 285 });
+    mockHandlers.onEnd({ height: 252, duration: 285 });
+    expect(mockScrollState.offset.value).toBe(17);
+    growComposer(223);
+    expect(mockScrollState.offset.value).toBe(67);
+
+    mockHandlers.onStart({ height: 0, duration: 285 });
+    mockScrollState.size.value.height = 696;
+    mockHandlers.onMove({ height: 252, duration: 285 });
+    expect(mockScrollState.offset.value).toBe(67);
+    mockHandlers.onMove({ height: 35, duration: 285 });
+    expect(mockScrollState.offset.value).toBe(31);
+    mockHandlers.onEnd({ height: 0, duration: 285 });
+    expect(mockScrollState.offset.value).toBe(0);
+  });
+
+  test.each([
+    [43, 4],
+    [252, 40],
+  ])(
+    'does not replay an older composer offset after the keyboard reaches %i',
+    (height, expected) => {
+      mockScrollState.layout.value.height = 923;
+      mockScrollState.size.value.height = 696;
+      options.extraContentPadding.value = 223;
+      mountList();
+      mockHandlers.onStart({ height: 252, duration: 285 });
+      mockHandlers.onEnd({ height: 252, duration: 285 });
+      mockScrollState.offset.value = 75;
+      mockHandlers.onStart({ height: 0, duration: 285 });
+
+      // Android defers the composer update by one frame. A keyboard frame can arrive first.
+      let applyInset!: FrameRequestCallback;
+      jest.mocked(requestAnimationFrame).mockImplementationOnce((callback) => {
+        applyInset = callback;
+        return 0;
+      });
+      growComposer(188);
+      mockHandlers.onMove({ height, duration: 285 });
+      applyInset(0);
+      expect(mockScrollState.offset.value).toBe(expected);
+    },
+  );
+
   test('leaves a reader in place', () => {
     mockScrollState.offset.value = 300;
     options.keyboardLiftBehavior = 'never';
@@ -320,16 +399,27 @@ describe('Android keyboard with a growing composer', () => {
   test.each([
     ['src/components/KeyboardChatScrollView', 'index.tsx', 'useChatKeyboard/index.ts'],
     ['lib/module/components/KeyboardChatScrollView', 'index.js', 'useChatKeyboard/index.js'],
-  ])('keeps the end pin in the Metro and ESM entry points: %s', (directory, view, keyboard) => {
-    const read = (file: string) =>
-      readFileSync(
-        `${process.cwd()}/node_modules/react-native-keyboard-controller/${directory}/${file}`,
-        'utf8',
+  ])(
+    'keeps the keyboard and inset guards in the Metro and ESM entry points: %s',
+    (directory, view, keyboard) => {
+      const read = (file: string) =>
+        readFileSync(
+          `${process.cwd()}/node_modules/react-native-keyboard-controller/${directory}/${file}`,
+          'utf8',
+        );
+      expect(read(view)).toContain('keyboardPinnedToEnd: pinnedToEnd');
+      expect(read(keyboard)).toMatch(/const target = pinnedToEnd\.value\s*\?/);
+      expect(read(keyboard)).toContain('extraPaddingOnOpen.value = extraContentPadding.value');
+      const inset = read(keyboard.replace('useChatKeyboard', 'useExtraContentPadding'));
+      expect(inset).toContain('clampOnly && scroll.value <= target');
+      expect(inset).toContain(
+        '!inverted && keyboardLiftBehavior === "persistent" && effectiveDelta < 0',
       );
-    expect(read(view)).toContain('keyboardPinnedToEnd: pinnedToEnd');
-    expect(read(keyboard)).toMatch(/const target = pinnedToEnd\.value\s*\?/);
-    expect(read(keyboard)).toContain('extraPaddingOnOpen.value = extraContentPadding.value');
-  });
+      expect(read(keyboard)).toMatch(
+        /if \(keyboardLiftBehavior === "persistent" && closing\.value\) \{\s*clampScrollIfNeeded\(effective, actualTotalPadding\)/,
+      );
+    },
+  );
 
   test.each([
     'src/components/ScrollViewWithBottomPadding/index.tsx',

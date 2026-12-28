@@ -11,7 +11,7 @@ jest.mock('../AppSearchPanel', () => {
   return { AppSearchPanel: () => null };
 });
 
-jest.mock('../SearchScreen', () => {
+jest.mock('..', () => {
   throw new Error('The sidebar entry must be independent of the search route');
 });
 

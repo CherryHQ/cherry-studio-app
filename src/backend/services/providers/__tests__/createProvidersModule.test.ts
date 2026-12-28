@@ -1,9 +1,9 @@
-import { MobileRegistryLoader } from '@/backend/data/services/MobileRegistryLoader';
+import { MobileRegistryLoader } from '@/backend/data/services/mobileRegistryLoader';
 import type { NetworkRegion } from '@/backend/services/region';
-import { ProviderSetupError } from '@/shared/contracts';
+import { ProviderSetupError } from '@/shared/contracts/providers';
 import type { ApiKeyEntry, Provider } from '@/shared/data/types/provider';
 
-import { createProvidersModule, type ProvidersModuleDependencies } from '../createProvidersModule';
+import { createProvidersModule, type ProvidersModuleDependencies } from '..';
 
 let mockDeviceRegion: string | null = 'CN';
 
@@ -49,9 +49,9 @@ function subject() {
       find: jest.fn(),
       list: jest.fn(),
       get: async () => provider,
-      keys: jest.fn(
-        async (): Promise<ApiKeyEntry[]> => [{ id: 'key', key: 'configured', isEnabled: true }],
-      ),
+      keys: jest.fn(async (): Promise<ApiKeyEntry[]> => [
+        { id: 'key', key: 'configured', isEnabled: true },
+      ]),
       enable: jest.fn(async () => {
         provider = { ...provider, isEnabled: true };
         return provider;

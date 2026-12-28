@@ -43,8 +43,13 @@ export class DataApiError extends Error {
   readonly details?: Record<string, unknown>;
   readonly status: number;
 
-  constructor(code: ErrorCode, message: string, details?: Record<string, unknown>) {
-    super(message);
+  constructor(
+    code: ErrorCode,
+    message: string,
+    details?: Record<string, unknown>,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
     this.name = 'DataApiError';
     this.code = code;
     this.status = errorStatusMap[code];
@@ -67,10 +72,15 @@ export class DataApiErrorFactory {
     const message = context
       ? `Internal error in ${context}: ${originalError.message}`
       : `Internal error: ${originalError.message}`;
-    return new DataApiError(ErrorCode.INTERNAL_SERVER_ERROR, message, {
-      context,
-      originalError: originalError.message,
-    });
+    return new DataApiError(
+      ErrorCode.INTERNAL_SERVER_ERROR,
+      message,
+      {
+        context,
+        originalError: originalError.message,
+      },
+      { cause: originalError },
+    );
   }
 
   static invalidOperation(operation: string, reason?: string): DataApiError {

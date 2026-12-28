@@ -1,11 +1,11 @@
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ProgressiveBlur } from '../progressive-blur';
+import { ProgressiveBlur } from '..';
 
 let mockTheme: 'light' | 'dark' = 'light';
 
-jest.mock('../progressive-blur-frame/progressive-blur-frame', () => {
+jest.mock('../progressive-blur-frame', () => {
   const React = jest.requireActual('react');
 
   return {
@@ -13,7 +13,7 @@ jest.mock('../progressive-blur-frame/progressive-blur-frame', () => {
   };
 });
 
-jest.mock('../progressive-blur-target-frame/progressive-blur-target-frame', () => {
+jest.mock('../progressive-blur-target-frame', () => {
   const React = jest.requireActual('react');
 
   return {
@@ -22,7 +22,7 @@ jest.mock('../progressive-blur-target-frame/progressive-blur-target-frame', () =
   };
 });
 
-jest.mock('../progressive-blur-edge-container-frame/progressive-blur-edge-container-frame', () => {
+jest.mock('../progressive-blur-edge-container-frame', () => {
   const React = jest.requireActual('react');
 
   return {

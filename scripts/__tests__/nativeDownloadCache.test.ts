@@ -16,12 +16,12 @@ import { delimiter, dirname, join } from 'node:path';
 
 const PATCH_SPECS = [
   {
-    spec: 'react-native-anydoc@0.4.1',
-    path: 'patches/react-native-anydoc@0.4.1.patch',
+    spec: 'react-native-anydoc@0.6.0',
+    path: 'patches/react-native-anydoc@0.6.0.patch',
   },
   {
-    spec: 'react-native-quick-crypto@1.1.8',
-    path: 'patches/react-native-quick-crypto@1.1.8.patch',
+    spec: 'react-native-quick-crypto@1.1.11',
+    path: 'patches/react-native-quick-crypto@1.1.11.patch',
   },
   {
     spec: 'react-native-enriched-markdown@1.2.0',
@@ -129,7 +129,7 @@ if (content === 'VALID_ANYDOC_ZIP' || content === 'BAD_PLIST_ZIP') {
           join(anydocDir, 'scripts/install-anydoc-core.js'),
           join(pkgDir, 'scripts/install-anydoc-core.js'),
         );
-        writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ version: '0.4.1' }));
+        writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ version: '0.6.0' }));
         return pkgDir;
       };
 

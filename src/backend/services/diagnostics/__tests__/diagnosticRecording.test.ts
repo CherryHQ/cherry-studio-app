@@ -207,3 +207,141 @@ test('does not buffer an error summary that the aggregator will retry after a fa
   expect(persisted()[0].facts.durationMs).toBe(1);
   expect(persisted()[1].repetition.count).toBe(1);
 });
+
+test('buffers early-boot records until profile selection, preserving timestamps and avoiding sync disk I/O for startup info', () => {
+  let context: Record<string, unknown> = { appVersion: '0.7.0', accountStatus: 'unknown' };
+  installDiagnosticContextReader(() => context);
+  const writer = createDiagnosticLogWriter({ deferUntilProfile: true });
+
+  // Recorded before selectActiveProfile() runs.
+  writer(startup(10));
+  jest.advanceTimersByTime(200);
+  expect(mockAppend).not.toHaveBeenCalled();
+
+  // Once profile is chosen, commitDeferredProfile attributes buffered startup records without forcing sync I/O.
+  context = {
+    appVersion: '0.7.0',
+    profileId: 'local',
+    profileKind: 'local',
+    accountStatus: 'unknown',
+  };
+  writer.commitDeferredProfile?.();
+  expect(mockAppend).not.toHaveBeenCalled();
+
+  jest.advanceTimersByTime(100);
+  expect(mockAppend).toHaveBeenCalledTimes(1);
+  expect(persisted()).toEqual([
+    expect.objectContaining({
+      level: 'info',
+      message: 'Startup stage',
+      facts: expect.objectContaining({ durationMs: 10 }),
+      environment: expect.objectContaining({
+        appVersion: '0.7.0',
+        profileId: 'local',
+        profileKind: 'local',
+      }),
+    }),
+  ]);
+});
+
+test('tracks runtime writeFailures and droppedRecords for diagnostic manifest reporting', () => {
+  const writer = createDiagnosticLogWriter({ deferUntilProfile: true });
+  installDiagnosticContextReader(() => ({ appVersion: '0.7.0' }));
+  // Exceed the 64-record early-boot buffer to trigger a drop.
+  for (let index = 0; index < 66; index += 1) writer(startup(index));
+  expect(writer.getStorageStats().droppedRecords).toBe(2);
+
+  installDiagnosticContextReader(() => ({ appVersion: '0.7.0', profileId: 'local' }));
+  writer.commitDeferredProfile?.();
+  mockAppend.mockImplementationOnce(() => {
+    throw new Error('ENOSPC');
+  });
+  expect(() => writer.flush?.()).toThrow('ENOSPC');
+  expect(writer.getStorageStats().writeFailures).toBe(1);
+});
+
+test('drains deferred pre-profile records immediately on error or explicit flush without profileId', () => {
+  installDiagnosticContextReader(() => ({ appVersion: '0.7.0' }));
+  const writerForError = createDiagnosticLogWriter({ deferUntilProfile: true });
+  writerForError(startup(5));
+  expect(mockAppend).not.toHaveBeenCalled();
+
+  writerForError(
+    createLogRecord('error', 'Startup stage', 'Startup', {}, [{ operation: 'startup.profile' }]),
+  );
+  expect(mockAppend).toHaveBeenCalledTimes(1);
+  expect(persisted().map((record) => record.level)).toEqual(['info', 'error']);
+
+  mockAppend.mockClear();
+  const writerForFlush = createDiagnosticLogWriter({ deferUntilProfile: true });
+  writerForFlush(startup(7));
+  expect(mockAppend).not.toHaveBeenCalled();
+  writerForFlush.flush?.();
+  expect(mockAppend).toHaveBeenCalledTimes(1);
+  expect(persisted()[0].facts.durationMs).toBe(7);
+});
+
+test('isolates a failing buffered record during drain so later records and the triggering fatal error still persist', () => {
+  installDiagnosticContextReader(() => ({ appVersion: '0.7.0' }));
+  const writer = createDiagnosticLogWriter({ deferUntilProfile: true });
+  writer(startup(1));
+  writer(
+    createLogRecord('warn', 'HTTP request failed.', 'HttpTransport', {}, [{ statusCode: 503 }]),
+  );
+  writer(startup(2));
+
+  // Fail only the synchronous flush triggered by the buffered warn during drain.
+  mockAppend.mockImplementationOnce(() => {
+    throw new Error('transient I/O error');
+  });
+  writer(
+    createLogRecord('error', 'Uncaught JavaScript exception', 'CrashTelemetry', {}, [
+      { isFatal: true },
+    ]),
+  );
+
+  expect(writer.getStorageStats().writeFailures).toBe(1);
+  expect(writer.getStorageStats().droppedRecords).toBe(1);
+  const records = persisted();
+  expect(records.some((record) => record.message === 'Uncaught JavaScript exception')).toBe(true);
+  expect(records.some((record) => record.facts.durationMs === 2)).toBe(true);
+});
+
+test('counts pre-append preparation failures, tracks dropped direct errors, and isolates post-append prune errors', () => {
+  const writer = createDiagnosticLogWriter();
+  mockCreate.mockImplementationOnce(() => {
+    throw new Error('EACCES');
+  });
+  expect(() =>
+    writer(createLogRecord('error', 'HTTP request failed.', 'HttpTransport', {}, [])),
+  ).toThrow('EACCES');
+  expect(writer.getStorageStats()).toEqual({
+    scope: 'runtime',
+    writeFailures: 1,
+    droppedRecords: 1,
+  });
+
+  // Post-append retention pruning failure must not fail or double-retry an already-committed write.
+  const oversizeHistory = [
+    {
+      name: 'app-error.2026-10-16.log',
+      size: 20 * 1024 * 1024,
+      modificationTime: Date.now() - 1000,
+      delete: jest.fn(),
+    },
+  ];
+  mockList
+    .mockReturnValueOnce(oversizeHistory as unknown as { name: string }[])
+    .mockImplementationOnce(() => {
+      throw new Error('prune failed');
+    });
+  expect(() =>
+    writer(createLogRecord('error', 'HTTP request failed.', 'HttpTransport', {}, [])),
+  ).not.toThrow();
+  expect(mockAppend).toHaveBeenCalledTimes(1);
+  expect(writer.getStorageStats()).toEqual({
+    scope: 'runtime',
+    writeFailures: 1,
+    droppedRecords: 1,
+  });
+});

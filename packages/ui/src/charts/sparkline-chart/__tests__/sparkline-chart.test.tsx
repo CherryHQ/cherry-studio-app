@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { SparklineChart } from '../index';
+import { SparklineChart } from '..';
 
 jest.mock('react-native-svg', () => ({
   __esModule: true,

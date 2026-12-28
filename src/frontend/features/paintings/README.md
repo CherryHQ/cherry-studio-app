@@ -103,7 +103,7 @@ are not masks.
 
 ## Organization
 
-- `PaintingScreen.tsx` resolves the route into a board; Focus switches the workspace to a darkroom
+- [`index.tsx`](./index.tsx) resolves the route into a board; Focus switches the workspace to a darkroom
   stage (`bg-constant-black` with dark-scoped chrome and controls and a light status bar), while
   the canvas overview, empty boards, image selection, and info sheets follow the app theme. Image
   badges and annotation outlines retain fixed contrast over uncontrolled image content.

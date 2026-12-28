@@ -4,8 +4,8 @@ import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry
 import { generateImage, streamText } from 'ai';
 
 import { createPresetProviderInput } from '@/backend/data/services/presetProviders';
-import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
-import type { ResolvedProviderApiKey } from '@/backend/data/services/ProviderService';
+import type { ResolvedProviderApiKey } from '@/backend/data/services/provider';
+import { providerRegistryService } from '@/backend/data/services/providerRegistry';
 import { ProviderSetupError } from '@/shared/contracts/providers';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import type { AuthConfig, Provider } from '@/shared/data/types/provider';

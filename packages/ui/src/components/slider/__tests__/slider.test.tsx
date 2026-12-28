@@ -3,15 +3,15 @@ import { Platform, Text } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Slider } from '..';
 import { haptics } from '../../../haptics';
 import { drawerMetrics } from '../../../layout/drawer-metrics';
-import { Slider } from '../slider';
 
 jest.mock('../../../haptics', () => ({
   haptics: { selection: jest.fn() },
 }));
 
-jest.mock('../slider-control/slider-control', () => {
+jest.mock('../slider-control', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
 
@@ -83,7 +83,7 @@ jest.mock('react-native-gesture-handler', () => {
 const { SliderControl: FallbackSliderControl } = jest.requireActual(
   '../slider-control/slider-control.tsx',
 ) as {
-  SliderControl: (typeof import('../slider-control/slider-control'))['SliderControl'];
+  SliderControl: (typeof import('../slider-control'))['SliderControl'];
 };
 
 function getSliderParts(renderer: ReactTestRenderer) {

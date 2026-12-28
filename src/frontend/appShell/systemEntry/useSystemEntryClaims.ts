@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
-import type { PendingSystemShare, SystemEntryModule } from '@/shared/contracts';
+import type { PendingSystemShare, SystemEntryModule } from '@/shared/contracts/systemEntry';
 
 type StartupShareCheck = 'checking' | 'clear' | 'excluded';
 

@@ -1,7 +1,7 @@
 import { utils, write } from '@e965/xlsx';
 import { strToU8, Unzip, unzipSync, Zip, ZipDeflate, zipSync } from 'fflate/browser';
 
-import { extractOfficeText } from '../officeText';
+import { extractOfficeText } from '../textExtraction/office';
 
 const WORD_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main';

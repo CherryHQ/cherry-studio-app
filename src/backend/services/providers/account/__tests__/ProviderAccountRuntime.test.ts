@@ -1,4 +1,4 @@
-import { ProviderAccountError } from '@/shared/contracts';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 
 import type { ProviderAccountAdapter } from '../providerAccountAdapter';
 import type { ProviderAccountDefinition } from '../providerAccountDefinition';

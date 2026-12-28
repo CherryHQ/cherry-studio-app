@@ -6,7 +6,7 @@ placement. The virtualized list and message rendering live in `@/frontend/compon
 
 ## Public Interface
 
-- `ChatWorkspace` is exported from `index.ts` for Agent Session screens. It receives the shared
+- `ChatWorkspace` is exported from `index.tsx` for Agent Session screens. It receives the shared
   Conversation snapshot, the reconciled message rows and a history window; each source reconciles
   live rows with history before handing them over. Local chat supplies the exported
   `AssistantMessageUsage` through its `renderUsage` slot; remote chat supplies
@@ -83,15 +83,16 @@ While the workspace is elevated, the transcript is clipped above the measured co
 without resizing its viewport. The shrinking answer and fading scrim reveal the mounted composer
 during closing rather than leaving its area blank until the layer is released.
 
-In an interactive transcript, a long press opens the pressed message's actions beside the
+In an interactive transcript, a long press opens a question's or finished answer's actions beside the
 bubble or the pressed line of a long answer. The menu stays open after release. Only its action
 list scrolls. An answer's model icon, token count and elapsed seconds open the existing usage
 detail. Manage stays at the bottom. The list marks changes of model between answers and keeps
 model identities on multi-answer cards. The full-screen reader keeps its own toolbar.
 
 Questions offer copy, text selection, edit and share according to their content and the source's
-action policy. The question version pager stays in the row during generation. Streaming answers
-allow text selection once prose arrives. Share selection and read-only views keep their own controls.
+action policy. The question version pager stays in the row during generation. Once prose arrives,
+long-pressing a streaming answer selects text at the touch point without opening a menu.
+Share selection and read-only views keep their own controls.
 
 Deleting a turn is an assistant message action. It shows on any row that carries a turn
 id — a synthetic divider or a send that has not been reserved yet has none — and it confirms

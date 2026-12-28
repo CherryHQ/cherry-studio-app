@@ -1,8 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 
-import { downloadFile } from '../downloadFile';
+import { downloadFile } from '..';
 
 jest.mock('expo-file-system/legacy', () => ({
   makeDirectoryAsync: jest.fn(async () => {}),
@@ -11,7 +11,7 @@ jest.mock('expo-file-system/legacy', () => ({
   getInfoAsync: jest.fn(),
   createDownloadResumable: jest.fn(),
 }));
-jest.mock('@/backend/services/file/fileHash', () => ({ hashLocalFile: jest.fn() }));
+jest.mock('@/backend/services/file/hash', () => ({ hashLocalFile: jest.fn() }));
 
 const destination = 'file:///models/model.onnx';
 const digest = 'a'.repeat(64);

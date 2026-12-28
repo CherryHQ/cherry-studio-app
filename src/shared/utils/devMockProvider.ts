@@ -15,3 +15,15 @@ export function isDevMockProviderEnabled(
   const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
   return isDev && env.EXPO_PUBLIC_DEV_MOCK_PROVIDER === '1';
 }
+
+/**
+ * Strictly development-only offline model guard. When active alongside
+ * `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`, blocks local non-`dev-mock` AI invocations (Pi chat, title
+ * naming, model probing, image generation, and remote model listing). Does not intercept remote
+ * agent sessions or unrelated network requests.
+ */
+export function isDevMockStrictModeEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return isDevMockProviderEnabled(env) && env.EXPO_PUBLIC_DEV_MOCK_STRICT === '1';
+}

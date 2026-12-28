@@ -3,7 +3,7 @@ import * as z from 'zod';
 import {
   type AgentGlobalSkillService,
   encodeSkillCursor,
-} from '@/backend/data/services/AgentGlobalSkillService';
+} from '@/backend/data/services/agentGlobalSkill';
 import { SKILL_SEARCH_MAX_LENGTH } from '@/shared/data/api/schemas/skills';
 
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';

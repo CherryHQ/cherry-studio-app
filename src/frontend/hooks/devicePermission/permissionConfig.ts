@@ -7,7 +7,7 @@ import {
   HEALTH_PERMISSION_SCOPES,
   type PermissionStatuses,
   summarizeDevicePermissions,
-} from '@/shared/contracts';
+} from '@/shared/contracts/permissions';
 
 export const permissionKinds = ['location', 'calendar', 'reminders', 'health', 'camera'] as const;
 export type PermissionKind = (typeof permissionKinds)[number];

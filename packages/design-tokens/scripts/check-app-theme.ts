@@ -31,7 +31,7 @@ const colorLiteralAllowlist: Record<string, string> = {
     'outside the render tree: Live Activity UI never passes through uniwind',
   'packages/ui/src/background-activity/background-activity.preview.tsx':
     'outside the render tree: on-device preview of the Live Activity, mirrors its literals',
-  'packages/ui/src/components/loading/image-generation-loader.tsx':
+  'packages/ui/src/components/loading/image-generation-loader/index.tsx':
     'Skia fallback inks for the frame where CSS variables are not yet resolved',
   'packages/ui/src/components/markdown-text/utils/syntax-colors.ts':
     'artwork: syntax-highlight palettes are curated per-theme sets, not theme roles',
@@ -42,7 +42,7 @@ const colorLiteralAllowlist: Record<string, string> = {
     'outside the render tree: Android notification badge colour, mirrors BackgroundExecution.kt',
   'packages/ui/src/components/first-use/mark/logo-palette.ts':
     'artwork: keep the fixed welcome mark colors aligned with the supplied vector',
-  'packages/ui/src/components/avatar/cherry-ip-avatar.tsx':
+  'packages/ui/src/components/avatar/cherry-ip-avatar/index.tsx':
     'artwork: celebratory star accent gold (#FFB62E) from the Cherry IP vector spec',
   'packages/ui/src/components/image-editor/annotations/annotation-palette.ts':
     'artwork: fixed high-contrast 4-color annotation ink palette and mosaic fallback baked into exported user photos',

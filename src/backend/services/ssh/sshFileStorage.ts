@@ -1,13 +1,13 @@
 import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 
-import { fileEntryService } from '@/backend/data/services/FileEntryService';
-import { createInternalEntryWithPreview } from '@/backend/services/file/filePreviewStorage';
+import { fileEntryService } from '@/backend/data/services/fileEntry';
+import { createInternalEntryWithPreview } from '@/backend/services/file/preview';
 import {
   discardInternalEntries,
   getInternalFileUri,
   resolveFileEntry,
-} from '@/backend/services/file/fileStorage';
+} from '@/backend/services/file/storage';
 import type { ResolvedFile, TemporaryFilePreview } from '@/shared/contracts/file';
 import { FileEntryIdSchema, filenameExtension, SafeNameSchema } from '@/shared/data/types/file';
 import { SshError } from '@/shared/data/types/ssh';

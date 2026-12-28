@@ -1,1 +1,1 @@
-export { AiUsageScreen as default } from '@/frontend/features/home/aiUsage';
+export { AiUsageScreen as default } from '@/frontend/features/aiUsage';

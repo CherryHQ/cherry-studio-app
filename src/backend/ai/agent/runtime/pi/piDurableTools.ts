@@ -23,7 +23,7 @@ import { CODEMODE_TOOL_NAME } from '@earendil-works/pi-durable/codemode';
 import { createToolSearchTool } from '@earendil-works/pi-durable/tool-search';
 import { z } from 'zod';
 
-import { normalizeAiError } from '@/backend/ai/normalizeAiError';
+import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 import { raceAbort } from '@/backend/utils/raceAbort';
 
 import {
@@ -136,11 +136,22 @@ const SCRIPT_TIMEOUT_SETTLE_GRACE_MS = 20;
  * from the model rather than as nested Code Mode calls.
  */
 const MODEL_ONLY_BUILTIN_TOOLS = new Set([
+  'browser_open',
+  'browser_use',
   'load_workflow',
   'load_skill',
   'install_skill',
   'adapt_skill',
 ]);
+
+/** Recheck live grants at invocation. Neither the persisted tool nor a prior call owns them. */
+function resolveCallApproval(tool: RuntimeTool, input: RuntimeJsonValue, turnId: string) {
+  const access = tool.ref.source === 'builtin' ? tool.checkTurnAccess?.(input, turnId) : undefined;
+  if (access && access !== 'granted') return access;
+  if (tool.approval === 'ask' && (access !== 'granted' || tool.autoApprovalEligible === false))
+    return 'ask';
+  return tool.requiresApproval?.(input) ? 'ask' : 'auto';
+}
 
 /**
  * Adapt existing capabilities to Pi's task boundary. Side effects are unsafe to replay after intent.
@@ -301,9 +312,9 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
       signal.throwIfAborted();
       // Recheck explicit denial, approval, and group failure at invocation too; siblings can fail meanwhile.
       if (tool.approval === 'deny') throw new Error('This tool is disabled.');
-      const currentRequiresApproval =
-        tool.approval === 'ask' || Boolean(tool.requiresApproval?.(input));
-      if (currentRequiresApproval) {
+      const approval = resolveCallApproval(tool, input, turnId);
+      if (typeof approval === 'object') throw new Error(approval.block);
+      if (approval === 'ask') {
         if (interactions) {
           const received = await api.readSignal(ToolApprovalSignal, api.callId, context);
           signal.throwIfAborted();
@@ -474,17 +485,25 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           );
         }
       }
-      // Built-in vision output decides its own model support; MCP images follow the model's.
+      // Only offer deferred built-ins still allowed by this turn's catalog.
       const promotedTools =
         tool.ref.source === 'builtin' && !stored.failure && addTools?.length
-          ? [...new Set(addTools)]
+          ? [...new Set(addTools)].filter((name) => {
+              const target = catalog.get(name);
+              return (
+                target?.ref.source === 'builtin' &&
+                target.ref.capabilityId === name &&
+                target.approval !== 'deny' &&
+                target.deferred
+              );
+            })
           : undefined;
       return {
         ...stored,
         ...(modelImages && (tool.ref.source === 'builtin' || options.acceptsImages !== false)
           ? { modelImages }
           : {}),
-        ...(promotedTools ? { addTools: promotedTools } : {}),
+        ...(promotedTools?.length ? { addTools: promotedTools } : {}),
       };
     } catch (error) {
       signal.throwIfAborted();
@@ -683,6 +702,9 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
       ...tools,
       ...(codemode?.tools ?? []).map((tool) => ({
         ...tool,
+        ...(scriptCapability?.deferred && tool.name === CODEMODE_TOOL_NAME
+          ? { deferred: true as const }
+          : {}),
         async execute(args: unknown, api: ToolExecutionApi, context: Context) {
           const { tool: current, turnId } = await resolveForExecution(
             scriptCapability!,
@@ -750,13 +772,26 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           return result;
         },
       })),
-      ...(tools.some((tool) => tool.deferred) ? [createToolSearchTool()] : []),
+      ...(tools.some((tool) => tool.deferred) || (codemode && scriptCapability?.deferred)
+        ? [createToolSearchTool()]
+        : []),
     ],
     sections: [
       ...(options.tools.some((tool) => tool.ref.source === 'builtin' && tool.approval !== 'deny')
         ? [toolInstructionsSection]
         : []),
-      ...(codemode ? [...(codemode.sections ?? []), codemodeRulesSection] : []),
+      ...(codemode
+        ? [...(codemode.sections ?? []), codemodeRulesSection].map<typeof codemodeRulesSection>(
+            (part) => ({
+              ...part,
+              render(input, context) {
+                return input.agent.tools.some((tool) => tool.name === CODEMODE_TOOL_NAME)
+                  ? part.render(input, context)
+                  : undefined;
+              },
+            }),
+          )
+        : []),
     ],
     hooks: [
       ...(codemode?.hooks ?? []),
@@ -895,8 +930,12 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           )
             return { block: target.requiredInstructions.refusal };
           const input = RuntimeJsonValueSchema.parse(call.arguments);
-          const requiresApproval =
-            target.approval === 'ask' || Boolean(target.requiresApproval?.(input));
+          const approval = resolveCallApproval(target, input, resolvedTurnId);
+          if (typeof approval === 'object') {
+            await clearPendingItem();
+            return approval;
+          }
+          const requiresApproval = approval === 'ask';
 
           if (interactions) {
             const deadlineDoc =
@@ -1347,8 +1386,10 @@ function resultWithDetails(tool: RuntimeTool, output: RuntimeToolResult): ToolEx
   };
 }
 
+const toolParameterSchema = z.record(z.string(), RuntimeJsonValueSchema);
+
 function toolParameters(tool: RuntimeTool) {
-  const parameters = z.record(z.string(), RuntimeJsonValueSchema).parse(tool.inputSchema);
+  const parameters = toolParameterSchema.parse(tool.inputSchema);
   // Some compatible endpoints require properties even for a parameterless MCP tool.
   return parameters.type === 'object' &&
     parameters.$ref === undefined &&

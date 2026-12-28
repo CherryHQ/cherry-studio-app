@@ -9,12 +9,12 @@
  * It is the only thing the Skill tools can read.
  */
 
-import type { AgentGlobalSkillService } from '@/backend/data/services/AgentGlobalSkillService';
+import type { AgentGlobalSkillService } from '@/backend/data/services/agentGlobalSkill';
 import {
   evaluateSkillLimitations,
   formatSkillInstructions,
   type SkillStorage,
-} from '@/backend/services/skill';
+} from '@/backend/services/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { SkillInvocation, SkillLimitations } from '@/shared/data/types/skill';
 

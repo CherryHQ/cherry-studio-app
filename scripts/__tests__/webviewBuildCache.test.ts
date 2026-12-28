@@ -98,6 +98,40 @@ process.stdout.write(JSON.stringify(res));
   return JSON.parse(result.stdout) as { cacheHit: boolean; bypassed: boolean; cacheDir: string };
 }
 
+it.each(['mermaid', 'file-preview'])(
+  'preserves %s scripts across Android HTML transport',
+  (page) => {
+    // Exercise the actual ESM plugin with an in-memory chunk. No Vite build or dist files needed.
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+    import config from './vite.config.ts';
+    const inline = config.plugins.find(plugin => plugin.name === '${page}-inline-document');
+    const bundle = {
+      'index.html': { type: 'asset', source: '<script type="module" src="./page.js"></script>' },
+      'page.js': { type: 'chunk', code: 'const label = "A\\x009"; const pattern = /\\x009/; const end = "</script>";' },
+    };
+    const emitFile = file => {
+      if (file.fileName === '${page}.html') process.stdout.write(file.source);
+    };
+    await inline.generateBundle.handler.call({ emitFile }, {}, bundle);
+  `,
+      ],
+      {
+        cwd: resolve(__dirname, '../../packages', `${page}-webview`),
+        encoding: 'utf8',
+      },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe(
+      '<script type="module">const label = "A\\x009"; const pattern = /\\x009/; const end = "\\x3C/script>";</script>',
+    );
+  },
+);
+
 describe('webviewBuildCache', () => {
   let root: string;
   let cacheHome: string;

@@ -8,7 +8,7 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
-import type { ProviderAccountService } from '@/backend/data/services/ProviderAccountService';
+import type { ProviderAccountService } from '@/backend/data/services/providerAccount';
 import {
   ProviderAccountError,
   type ProviderAccountIdentity,

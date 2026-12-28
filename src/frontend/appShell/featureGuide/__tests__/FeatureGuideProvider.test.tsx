@@ -246,4 +246,125 @@ describe('FeatureGuideProvider', () => {
 
     expect(renderer!.root.findAllByProps({ testID: 'feature-guide-popover' })).toHaveLength(0);
   });
+
+  it('dismisses an active guide without recording user dismissal when a blocking gate activates', async () => {
+    jest.useFakeTimers();
+    const memory = createMemoryStorage({
+      ...DEFAULT_FEATURE_GUIDE_STATE,
+      lastSeenVersion: '0.7.2',
+    });
+    const tree = (isBlockingGateActive: boolean) => (
+      <Portal.Provider>
+        <OverlayNavigationProvider>
+          <FeatureGuideProvider
+            admission={{
+              currentVersion: '0.8.0',
+              isAdmitted: true,
+              isBlockingGateActive,
+              isInFirstUseFlow: false,
+              isStartupIdle: true,
+            }}
+            catalog={TEST_CATALOG}
+            storage={memory.storage}
+          >
+            <ScopedTarget scope="chat" />
+          </FeatureGuideProvider>
+        </OverlayNavigationProvider>
+      </Portal.Provider>
+    );
+    const popovers = () => renderer!.root.findAllByProps({ testID: 'feature-guide-popover' });
+    act(() => {
+      renderer = create(tree(false));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(32);
+    });
+    expect(popovers().length).toBeGreaterThan(0);
+
+    act(() => renderer!.update(tree(true)));
+    expect(popovers()).toHaveLength(0);
+    expect(memory.readLatest().dismissedGuides).toEqual({});
+    expect(memory.readLatest().pendingGuideIds).toEqual(['release.0_8_0.model']);
+  });
+
+  it('cancels measurement when an external overlay opens mid-measure and replays the spotlight after it closes', async () => {
+    jest.useFakeTimers();
+    const memory = createMemoryStorage({
+      ...DEFAULT_FEATURE_GUIDE_STATE,
+      lastSeenVersion: '0.7.2',
+    });
+    let resolveFirstMeasure:
+      | ((rect: { x: number; y: number; width: number; height: number }) => void)
+      | undefined;
+    const rect = { x: 16, y: 120, width: 100, height: 40 };
+    let measureCount = 0;
+
+    function AsyncTarget() {
+      const { registry } = use(FeatureGuideContext)!;
+      useGuideScope('chat');
+      useEffect(
+        () =>
+          registry.register('chat.agent_header', {
+            measure: () => {
+              measureCount += 1;
+              if (measureCount === 1) {
+                return new Promise((resolve) => {
+                  resolveFirstMeasure = resolve;
+                });
+              }
+              return Promise.resolve(rect);
+            },
+          }),
+        [registry],
+      );
+      return null;
+    }
+
+    const tree = (showBlocker: boolean) => (
+      <Portal.Provider>
+        <OverlayNavigationProvider>
+          <FeatureGuideProvider
+            admission={{
+              currentVersion: '0.8.0',
+              isAdmitted: true,
+              isBlockingGateActive: false,
+              isInFirstUseFlow: false,
+              isStartupIdle: true,
+            }}
+            catalog={TEST_CATALOG}
+            storage={memory.storage}
+          >
+            {showBlocker ? <OverlayBlocker /> : null}
+            <AsyncTarget />
+          </FeatureGuideProvider>
+        </OverlayNavigationProvider>
+      </Portal.Provider>
+    );
+    const popovers = () => renderer!.root.findAllByProps({ testID: 'feature-guide-popover' });
+
+    act(() => {
+      renderer = create(tree(false));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(16);
+    });
+    expect(measureCount).toBe(1);
+    expect(popovers()).toHaveLength(0);
+
+    // An update dialog opens while measurement is still in flight.
+    act(() => renderer!.update(tree(true)));
+    await act(async () => {
+      resolveFirstMeasure?.(rect);
+      jest.advanceTimersByTime(32);
+    });
+    expect(popovers()).toHaveLength(0);
+    expect(memory.readLatest().dismissedGuides).toEqual({});
+
+    // Once the external overlay closes, the deferred spotlight plays cleanly.
+    act(() => renderer!.update(tree(false)));
+    await act(async () => {
+      jest.advanceTimersByTime(32);
+    });
+    expect(popovers().length).toBeGreaterThan(0);
+  });
 });

@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ModelPullResult } from '@/shared/contracts/models';
+import { ModelPullError, type ModelPullResult } from '@/shared/contracts/models';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -81,9 +81,12 @@ describe('onboarding model loading feedback', () => {
   });
 
   test('shows a remote error instead of an empty list without blocking manual entry', () => {
-    mockRemote.error = { statusCode: 401 };
+    mockRemote.error = new ModelPullError({ reasonCode: 'auth' });
     render();
-    expect(data.loadError).toEqual({ reason: 'authentication', action: 'editConnection' });
+    expect(data.loadError).toEqual({
+      titleKey: 'onboarding.model.error.authentication',
+      action: 'editConnection',
+    });
     expect(data.isLoading).toBe(false);
     expect(data.error).toBeUndefined();
     expect(data.provider?.id).toBe('cherryin');
@@ -91,11 +94,11 @@ describe('onboarding model loading feedback', () => {
 
   test('keeps saved models selectable when refreshing the remote list fails', () => {
     mockLocal.data = [model];
-    mockRemote.error = { statusCode: 503 };
+    mockRemote.error = new ModelPullError({ reasonCode: 'provider_unavailable' });
     render();
     expect(data.items).toEqual([model]);
     expect(data.loadError).toBeNull();
-    expect(data.pullError).toEqual({ reason: 'server', action: 'retry' });
+    expect(data.pullError).toEqual({ titleKey: 'onboarding.model.error.server', action: 'retry' });
   });
 
   test('only presents a successful empty result as empty', () => {
@@ -108,7 +111,7 @@ describe('onboarding model loading feedback', () => {
   });
 
   test('shows progress on retry and clears the failure when models arrive', () => {
-    mockRemote.error = { statusCode: 503 };
+    mockRemote.error = new ModelPullError({ reasonCode: 'provider_unavailable' });
     render();
     act(() => data.retry());
     expect(mockRemote.refetch).toHaveBeenCalledTimes(1);
@@ -129,6 +132,6 @@ describe('onboarding model loading feedback', () => {
     mockRemote.data = { status: 'changes', preview: { added: [model], missing: [] } };
     render();
     expect(data.error).toBe(mockLocal.error);
-    expect(data.loadError?.reason).toBe('unknown');
+    expect(data.loadError?.titleKey).toBe('onboarding.model.error.unknown');
   });
 });

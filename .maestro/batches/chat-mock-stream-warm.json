@@ -1,0 +1,41 @@
+[
+  {
+    "command": "wait",
+    "input": { "kind": "absent", "absent": "id=\"chat-composer-stop\"", "timeoutMs": 10000 }
+  },
+  {
+    "command": "wait",
+    "input": { "kind": "selector", "selector": "id=\"chat-composer-input\"", "timeoutMs": 10000 }
+  },
+  {
+    "command": "press",
+    "input": {
+      "target": { "kind": "selector", "selector": "id=\"chat-composer-input\"" },
+      "settle": true
+    }
+  },
+  { "command": "type", "input": { "text": "warm-echo-{{RUN_TOKEN}}" } },
+  {
+    "command": "press",
+    "input": {
+      "target": { "kind": "selector", "selector": "id=\"chat-composer-send\"" },
+      "settle": true
+    }
+  },
+  {
+    "command": "wait",
+    "input": {
+      "kind": "text",
+      "text": "[dev-mock] Echo: warm-echo-{{RUN_TOKEN}}",
+      "timeoutMs": 15000
+    }
+  },
+  {
+    "command": "wait",
+    "input": {
+      "kind": "selector",
+      "selector": "id=\"assistant-message-toolbar\"",
+      "timeoutMs": 10000
+    }
+  }
+]

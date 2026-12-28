@@ -1,1 +1,0 @@
-export { ChatRouteResolver } from './ChatRouteResolver';

@@ -16,7 +16,7 @@ jest.mock('react-native-gesture-handler', () => {
   };
 });
 
-jest.mock('../../surface/surface-frame/surface-frame', () => {
+jest.mock('../../surface/surface-frame', () => {
   const React = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
 

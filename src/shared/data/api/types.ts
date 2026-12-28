@@ -1,5 +1,5 @@
 import type { ApiPath, ResolvedPath, ResponseForPath, SchemaKeyForPath } from './paths';
-import type { ApiSchemas } from './schemas/apiSchemas';
+import type { ApiSchemas } from './schemas';
 
 export type HttpMethod = 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT';
 

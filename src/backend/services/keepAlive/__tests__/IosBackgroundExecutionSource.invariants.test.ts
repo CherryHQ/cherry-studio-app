@@ -5,8 +5,8 @@ import { AppState, type AppStateStatus, Platform } from 'react-native';
 
 import { fastCheckParams } from '@/shared/utils/__tests__/_fastCheck';
 
+import type { KeepAliveLease, KeepAliveTask } from '..';
 import { IosBackgroundExecutionSource } from '../IosBackgroundExecutionSource';
-import type { KeepAliveLease, KeepAliveTask } from '../KeepAliveCoordinator';
 
 const action = fc.oneof(
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('acquire') }) },

@@ -299,10 +299,11 @@ export async function computeNewOrderKey(
       throw error;
     }
 
-    logger.warn('computeNewOrderKey: repairing tied or malformed order keys before retrying move', {
-      error: error instanceof Error ? error.message : String(error),
-      table: getTableName(table),
-    });
+    logger.warn(
+      'computeNewOrderKey: repairing tied or malformed order keys before retrying move',
+      error instanceof Error ? error : new Error(String(error)),
+      { table: getTableName(table) },
+    );
 
     await resetOrder(tx, table, options);
 
@@ -408,7 +409,9 @@ function isValidOrderKey(key: string): boolean {
   }
 }
 
-class DuplicateOrderKeyError extends Error {}
+class DuplicateOrderKeyError extends Error {
+  override readonly name = 'DuplicateOrderKeyError';
+}
 
 function isRepairableOrderKeyError(error: unknown): boolean {
   return (

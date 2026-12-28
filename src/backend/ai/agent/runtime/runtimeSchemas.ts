@@ -23,16 +23,7 @@ export const RuntimeOptionsSchema: z.ZodType<RuntimeOptions> = z.strictObject({
   temperature: z.number().finite().optional(),
 });
 
-export const RuntimeJsonValueSchema: z.ZodType<RuntimeJsonValue> = z.lazy(() =>
-  z.union([
-    z.null(),
-    z.boolean(),
-    z.number(),
-    z.string(),
-    z.array(RuntimeJsonValueSchema),
-    z.record(z.string(), RuntimeJsonValueSchema),
-  ]),
-);
+export const RuntimeJsonValueSchema: z.ZodType<RuntimeJsonValue> = z.json();
 
 export const RuntimeContextCheckpointSchema: z.ZodType<RuntimeContextCheckpoint> = z
   .object({

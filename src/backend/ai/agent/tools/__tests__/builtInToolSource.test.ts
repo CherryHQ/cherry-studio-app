@@ -1,36 +1,49 @@
-import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
-import { fileContent } from '@/backend/services/file/fileContent';
+import { estimateTokenCount } from 'tokenx';
+
+import type { PreferenceService } from '@/backend/data/preference';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
+import { fileContent } from '@/backend/services/file';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
-import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import { WebSearchService } from '@/backend/services/webSearch';
+import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import {
   HEALTH_PERMISSION_SCOPES,
   type DevicePermissionScope,
   type SystemPermissionState,
-} from '@/shared/contracts';
-import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
+} from '@/shared/contracts/permissions';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
+import {
+  BUILT_IN_TOOL_DESCRIPTORS,
+  builtInToolsWithPromptRole,
+} from '@/shared/data/builtInTools/catalog';
 import {
   PreferenceDefaults,
   type PreferenceKeyType,
   type PreferenceSchema,
 } from '@/shared/data/preference';
-import { BUILT_IN_TOOL_DESCRIPTORS } from '@/shared/data/types/builtInTool';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
 
+import { prepareAgentPrompt } from '../../host/agentSystemPrompt';
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import { managedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../../runtime';
-import type { AskUserQuestion } from '../askUserQuestionTool';
+import type { AskUserQuestion } from '../askUserQuestion';
+import type { ConfiguredPaintingModel } from '../painting';
+import { assertPortableToolSchema } from '../runtimeToolSchema';
 import {
   createSystemCapabilitySource,
   type SystemCapabilityServices,
   type SystemCapabilitySourceDependencies,
-} from '../builtInToolSource';
-import type { ConfiguredPaintingModel } from '../painting';
-import { assertPortableToolSchema } from '../runtimeToolSchema';
+} from '../source';
+import { createLoadWorkflowTool, getFileWorkflow, getOpenUIWorkflow } from '../workflow';
+
+jest.mock('@/backend/services/file/media', () => ({
+  canRenderMedia: true,
+  canDecodeMedia: () => true,
+}));
+jest.mock('@/backend/services/file/pdf', () => ({ canProcessPdf: true }));
 
 // Catalog scenarios supply their own permission reader. Native authorization is
 // covered at the DevicePermissions boundary, outside this catalog test.
@@ -155,6 +168,7 @@ describe('createSystemCapabilitySource', () => {
       'edit_file',
       'library_search_files',
       'library_read_file',
+      'library_authorize_file',
       'library_list_folders',
       'library_create_folder',
       'library_move_item',
@@ -164,6 +178,19 @@ describe('createSystemCapabilitySource', () => {
       'library_restore_item',
       'read_file',
       'search_file_content',
+      'scan_text',
+      'read_archive',
+      'extract_archive',
+      'query_data',
+      'diff_files',
+      'compare_documents',
+      'compare_workbooks',
+      'file_history',
+      'restore_version',
+      'process_pdf',
+      'read_pdf_page',
+      'process_image',
+      'process_media',
       'write_file',
       'mini_app_pack',
       'mini_app_read',
@@ -292,6 +319,32 @@ describe('createSystemCapabilitySource', () => {
     });
   });
 
+  test('budgets the file discovery hints without sending processing schemas or examples', async () => {
+    const ids = builtInToolsWithPromptRole('fileWorkflow');
+    const tools = (await resolve({})).filter((tool) => ids.has(tool.providerName));
+    expect(new Set(tools.map((tool) => tool.providerName))).toEqual(ids);
+    expect(tools.every((tool) => tool.deferred)).toBe(true);
+    const file = getFileWorkflow();
+    const loader = createLoadWorkflowTool([getOpenUIWorkflow(), file]);
+    const { instructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [...tools, loader],
+    });
+    for (const tool of tools) {
+      expect(instructions).toContain(tool.providerName);
+      expect(instructions).not.toContain(tool.description);
+      expect(file.resume?.whenOffered).toContain(tool.providerName);
+    }
+    expect(instructions).not.toContain('## File workflows');
+    const names = tools.map((tool) => tool.providerName).join(' ');
+    expect(instructions).toContain(names);
+    // Stable local estimate, independent of the selected provider's tokenizer.
+    expect(estimateTokenCount(names + ' ' + loader.description)).toBeLessThanOrEqual(125);
+    expect(estimateTokenCount(file.instructions.text)).toBeLessThanOrEqual(900);
+    expect(estimateTokenCount(file.resume!.text)).toBeLessThanOrEqual(500);
+  });
+
   test('defers core file and MiniApp tools without file context and exposes core file tools with workspace or attachments', async () => {
     const pureChat = await resolve({});
     const coreFiles = ['read_file', 'search_file_content', 'write_file', 'edit_file'];
@@ -326,6 +379,12 @@ describe('createSystemCapabilitySource', () => {
         deferred: true,
       });
     }
+    expect(pureChat.find((tool) => tool.providerName === 'library_authorize_file')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: false,
+      effect: 'read',
+      deferred: true,
+    });
 
     jest.spyOn(fileLibraryService, 'folder').mockResolvedValue(null);
     const withWorkspace = await resolve({ workspaceFolderId: 'folder-1' });
@@ -342,7 +401,12 @@ describe('createSystemCapabilitySource', () => {
       for (const name of coreFiles) {
         expect(Boolean(tools.find((item) => item.providerName === name)?.deferred)).toBe(false);
       }
-      for (const name of [...libraryReads, 'mini_app_pack', 'mini_app_read']) {
+      for (const name of [
+        ...libraryReads,
+        'library_authorize_file',
+        'mini_app_pack',
+        'mini_app_read',
+      ]) {
         expect(tools.find((item) => item.providerName === name)?.deferred).toBe(true);
       }
     }
@@ -542,6 +606,7 @@ describe('createSystemCapabilitySource', () => {
       'edit_file',
       'library_search_files',
       'library_read_file',
+      'library_authorize_file',
       'library_list_folders',
       'library_create_folder',
       'library_move_item',
@@ -551,6 +616,19 @@ describe('createSystemCapabilitySource', () => {
       'library_restore_item',
       'read_file',
       'search_file_content',
+      'scan_text',
+      'read_archive',
+      'extract_archive',
+      'query_data',
+      'diff_files',
+      'compare_documents',
+      'compare_workbooks',
+      'file_history',
+      'restore_version',
+      'process_pdf',
+      'read_pdf_page',
+      'process_image',
+      'process_media',
       'write_file',
       'mini_app_pack',
       'mini_app_read',
@@ -784,6 +862,7 @@ describe('createSystemCapabilitySource', () => {
       'mcp_list_servers',
       'mcp_create_server',
       'list_installed_skills',
+      'library_authorize_file',
       'library_create_folder',
       'library_move_item',
       'library_rename_item',
@@ -1545,6 +1624,14 @@ describe('createSystemCapabilitySource', () => {
           servers: { list: jest.fn(), getById: jest.fn() },
           mutations: { createServer: jest.fn(), updateServer: jest.fn() },
         },
+        browser: {
+          isAvailable: () => true,
+          checkOpenAccess: jest.fn(),
+          open: jest.fn(),
+          use: jest.fn(),
+          capture: jest.fn(),
+          activity: () => null,
+        },
         ssh: {
           isAvailable: () => true,
           listAgentConnections: async () => [],
@@ -1634,6 +1721,15 @@ describe('createSystemCapabilitySource', () => {
     });
 
     const actualNames = new Set(tools.map((tool) => tool.providerName));
+    expect(tools.find((tool) => tool.providerName === 'browser_open')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: true,
+      checkTurnAccess: expect.any(Function),
+    });
+    expect(tools.find((tool) => tool.providerName === 'browser_capture')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: false,
+    });
     const expectedNames = new Set(BUILT_IN_TOOL_DESCRIPTORS.map((d) => d.capabilityId));
     expect(actualNames).toEqual(expectedNames);
     for (const tool of tools) {

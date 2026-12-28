@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { AreaChart } from '../index';
+import { AreaChart } from '..';
 
 jest.mock('react-native-svg', () => ({
   __esModule: true,

@@ -131,8 +131,8 @@ function scanOfficeXml(data, handlers = {}) {
   }
   new xml.DOMParser({ domHandler: Handler, locator: false }).parseFromString(text, 'application/xml');
 }
-function collectOfficeFindings(bytes, format) {
-  const { names, parts } = readOfficePackage(bytes, true);
+function collectOfficeFindings(bytes, format, pkg) {
+  const { names, parts } = pkg ?? readOfficePackage(bytes, true);
   const findings = [];
   const occurrences = new Map();
   const add = (rule, part, location, message, severity = 'error') => {
@@ -161,6 +161,8 @@ function collectOfficeFindings(bytes, format) {
     const rels = new Map();
     const refs = new Set();
     const isRels = /[.]rels$/i.test(part);
+    let cellRef = '';
+    let checkingFormula = false;
     let owner;
     if (isRels) {
       try { owner = officeRelationshipOwner(part); }
@@ -172,6 +174,11 @@ function collectOfficeFindings(bytes, format) {
       scanOfficeXml(data, {
         start(node, stack) {
           const ns = node.namespaceURI, name = node.localName;
+          if (ns === OFFICE_NS.sheet) {
+            if (name === 'c') cellRef = node.getAttribute('r') || '';
+            else if (name === 'f' && stack.at(-1)?.namespaceURI === OFFICE_NS.sheet && stack.at(-1).localName === 'c')
+              checkingFormula = true;
+          }
           if (ns === OFFICE_NS.compatibility) {
             if (name === 'AlternateContent') alternateParagraphIds.push(new Set());
             else if (['Choice', 'Fallback'].includes(name) &&
@@ -243,11 +250,24 @@ function collectOfficeFindings(bytes, format) {
           }
         },
         text(value, node) {
+          if (checkingFormula && node?.namespaceURI === OFFICE_NS.sheet && node.localName === 'f') {
+            const trimmed = value.trimStart();
+            if (trimmed) {
+              if (trimmed[0] === '=')
+                add('leading-equals-formula', part, cellRef, 'Worksheet formula must not start with "=".');
+              checkingFormula = false;
+            }
+          }
           if (node?.namespaceURI === OFFICE_NS.word && node.localName === 't' && /^\s|\s$/.test(value) &&
               node.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'space') !== 'preserve')
             add('text-space', part, '', 'Word text has edge whitespace without xml:space="preserve".', 'warning');
         },
         end(node, stack) {
+          if (node.namespaceURI === OFFICE_NS.sheet) {
+            if (node.localName === 'f') checkingFormula = false;
+            else if (node.localName === 'c') cellRef = '';
+            return;
+          }
           if (node.namespaceURI !== OFFICE_NS.compatibility) return;
           if (['Choice', 'Fallback'].includes(node.localName) &&
               stack.at(-2)?.namespaceURI === OFFICE_NS.compatibility && stack.at(-2).localName === 'AlternateContent') {
@@ -294,10 +314,10 @@ function collectOfficeFindings(bytes, format) {
     add('missing-comment', ref.part, ref.id || '', 'A comment anchor has no comment definition.');
   return findings;
 }
-function checkOfficePackage(bytes, format, original) {
+function checkOfficePackage(bytes, format, original, pkg) {
   const before = original ? collectOfficeFindings(original, format) : [];
   const beforeKeys = new Set(before.map(item => item.key));
-  const all = collectOfficeFindings(bytes, format);
+  const all = collectOfficeFindings(bytes, format, pkg);
   const findings = original ? all.filter(item => !beforeKeys.has(item.key)) : all;
   return {
     findings,

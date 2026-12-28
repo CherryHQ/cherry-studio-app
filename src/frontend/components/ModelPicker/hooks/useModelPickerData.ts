@@ -1,10 +1,7 @@
 import { useCallback, useMemo } from 'react';
 
-import {
-  CLOUD_AUTO_MODEL_ID,
-  CLOUD_PROVIDER_ID,
-  type CloudModelUse,
-} from '@/shared/contracts/cloud';
+import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import type { ModelSelectionPurpose } from '@/shared/utils/modelPurpose';
 
 import {
   buildModelPickerGroups,
@@ -12,25 +9,22 @@ import {
   type ModelPickerGroup,
   type ModelPickerModelItem,
 } from '../utils/modelPickerData';
-import type { ModelTypeFilter } from '../utils/modelTypeFilter';
 import { useModelAvailability } from './useModelAvailability';
 
 const EMPTY_GROUPS: ModelPickerGroup[] = [];
 const EMPTY_ITEMS: ModelPickerModelItem[] = [];
 
 type UseModelPickerDataOptions = {
-  modelType: ModelTypeFilter;
+  purpose: ModelSelectionPurpose;
   providerId?: string;
   searchText?: string;
-  cloudUse?: CloudModelUse;
   enabled?: boolean;
 };
 
 export function useModelPickerData({
-  modelType,
+  purpose,
   providerId,
   searchText = '',
-  cloudUse = 'agent',
   enabled = true,
 }: UseModelPickerDataOptions) {
   const {
@@ -43,12 +37,12 @@ export function useModelPickerData({
     refetchModels,
     refetchProviders,
     selectableModels,
-  } = useModelAvailability({ enabled, modelType, providerId, cloudUse });
+  } = useModelAvailability({ enabled, purpose, providerId });
   const groups = useMemo(
     () =>
       enabled
         ? buildModelPickerGroups({
-            modelType,
+            purpose,
             models: selectableModels,
             providers,
             searchText,
@@ -81,7 +75,7 @@ export function useModelPickerData({
             return { ...group, items };
           })
         : EMPTY_GROUPS,
-    [enabled, modelType, selectableModels, providers, searchText, cloud.models, cloud.autoPolicy],
+    [enabled, purpose, selectableModels, providers, searchText, cloud.models, cloud.autoPolicy],
   );
   const modelItems = useMemo<ModelPickerModelItem[]>(
     () =>
@@ -93,9 +87,9 @@ export function useModelPickerData({
   const getModelItem = useCallback(
     (modelId: string | null) =>
       enabled
-        ? getModelPickerModelItem(modelId, { modelType, models: selectableModels, providers })
+        ? getModelPickerModelItem(modelId, { purpose, models: selectableModels, providers })
         : undefined,
-    [enabled, modelType, selectableModels, providers],
+    [enabled, purpose, selectableModels, providers],
   );
   const refresh = useCallback(
     () => Promise.all([refetchModels(), refetchProviders()]),

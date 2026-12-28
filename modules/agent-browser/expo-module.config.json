@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "podspecPath": "ios/AgentBrowser.podspec", "modules": ["AgentBrowserModule"] },
+  "android": { "modules": ["expo.modules.agentbrowser.AgentBrowserModule"] }
+}

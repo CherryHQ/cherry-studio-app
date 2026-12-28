@@ -21,15 +21,19 @@ const mockGetCurrentScope = jest.fn(() => ({ clearBreadcrumbs: mockClearBreadcru
 const mockGetIsolationScope = jest.fn(() => ({ clearBreadcrumbs: mockClearBreadcrumbs }));
 const mockRemoveReporter = jest.fn();
 const mockSetReporter = jest.fn(() => mockRemoveReporter);
+const mockReactNativeErrorHandlers = jest.fn();
+const mockDebugMetaIntegration = jest.fn();
 const mockWarn = jest.fn();
 let mockBeforeSend: ((event: unknown, hint: unknown) => unknown) | undefined;
 
 jest.mock('../../../../../modules/crash-reporting', () => ({
   getCrashReporting: () => mockNative,
 }));
+jest.mock('@/shared/core/logger/appFailureReporting', () => ({
+  installAppFailureReporter: mockSetReporter,
+}));
 jest.mock('@logger', () => ({
   loggerService: {
-    setErrorReporter: mockSetReporter,
     withContext: () => ({ warn: mockWarn }),
   },
 }));
@@ -52,7 +56,7 @@ jest.mock('@sentry/react-native', () => {
     getIsolationScope: mockGetIsolationScope,
     addBreadcrumb: jest.fn(),
     captureException: jest.fn(),
-    reactNativeErrorHandlersIntegration: jest.fn(),
+    reactNativeErrorHandlersIntegration: mockReactNativeErrorHandlers,
     nativeLinkedErrorsIntegration: jest.fn(),
     inboundFiltersIntegration: jest.fn(),
     functionToStringIntegration: jest.fn(),
@@ -61,6 +65,7 @@ jest.mock('@sentry/react-native', () => {
     expoContextIntegration: jest.fn(),
     sdkInfoIntegration: jest.fn(),
     createReactNativeRewriteFrames: jest.fn(),
+    debugMetaIntegration: mockDebugMetaIntegration,
   };
 });
 
@@ -127,6 +132,8 @@ describe('Sentry consent lifecycle', () => {
       available: true,
     });
     expect(mockInit).toHaveBeenCalledTimes(1);
+    expect(mockReactNativeErrorHandlers).toHaveBeenCalledWith({ onunhandledrejection: false });
+    expect(mockDebugMetaIntegration).toHaveBeenCalledTimes(1);
     expect(mockSetReporter).toHaveBeenCalledTimes(1);
     expect(mockBeforeSend?.(event, {})).not.toBeNull();
   });

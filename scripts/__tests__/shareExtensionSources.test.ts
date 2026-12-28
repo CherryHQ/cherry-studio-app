@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { IOSConfig } from 'expo/config-plugins';
 
-import withSystemIntegration from '../withSystemIntegration';
+import withSystemIntegration from '../../plugins/withSystemIntegration';
 
 const target = 'CherryShareExtension';
 type Project = ReturnType<typeof IOSConfig.XcodeUtils.getPbxproj>;

@@ -5,7 +5,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { getNavStackRoute, resolveDockTabs } from '../dockTabs';
 import { mainTabsRouterOverride } from '../mainTabsRouter';
-import { MAIN_TAB_ROUTES } from '../navRouteManifest';
+import { MAIN_TAB_ROUTES } from '../manifest';
 import {
   useHasLocalEdgeBack,
   useNavigationShellActions,
@@ -18,6 +18,7 @@ import {
   resolveIosTabEdgeBack,
   resolveIosTabTransitionMode,
 } from './iosTabEdgeBack';
+import { renderModuleStack } from './ModuleStackProvider';
 
 type IosMainTabsCreateProps = {
   routerHistory?: TabNavigationState<ParamListBase>['history'];
@@ -181,7 +182,11 @@ const IosMainTabs = createStandardRouterNavigator(IosMainTabsContent, TabRouter,
  */
 export function MainTabsNavigator() {
   return (
-    <IosMainTabs backBehavior="history" UNSTABLE_router={mainTabsRouterOverride}>
+    <IosMainTabs
+      backBehavior="history"
+      screenLayout={renderModuleStack}
+      UNSTABLE_router={mainTabsRouterOverride}
+    >
       {MAIN_TAB_ROUTES.map((name) => (
         <IosMainTabs.Screen key={name} name={name} />
       ))}

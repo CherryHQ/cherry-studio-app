@@ -2,7 +2,7 @@ import type { JsSandbox } from '@/backend/services/jsSandbox';
 import type { FileEntry } from '@/shared/data/types/file';
 
 import type { ManagedFileFact } from '../../resources/managedFileResolver';
-import type { OfficeFiles } from '../officeToolResources';
+import type { OfficeFiles } from '../office/resources';
 
 /** In-memory Office file port: managed files at `file:///managed/<id>`, outputs in `file:///cache/`. */
 export function fakeOfficeFiles(facts: readonly ManagedFileFact[], entry: FileEntry) {

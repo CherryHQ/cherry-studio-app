@@ -5,7 +5,7 @@ import {
   createTokenhubTransport,
   TokenhubApiError,
   TokenhubTaskFailedError,
-} from '../tokenhub/tokenhub-transport';
+} from '../tokenhub/transport';
 
 const HUNYUAN = {
   id: 'hy-image-v3',

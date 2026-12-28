@@ -1,1 +1,0 @@
-export { MoreScreen } from './MoreScreen';

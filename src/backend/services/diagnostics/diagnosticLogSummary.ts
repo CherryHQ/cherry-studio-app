@@ -8,6 +8,11 @@ import { getActiveProfile } from '@/shared/data/activeProfile';
 import { diagnosticDirectory, LOG_NAME } from './diagnosticFiles';
 import { matchesDiagnosticLogProfile, projectDiagnosticLog } from './diagnosticMetadata';
 
+const MAX_LOG_SUMMARY_RECORDS = 12;
+// Match diagnosticAgent.json limits.toolResultBytes so newest records fit instead of dropping all logs.
+const MAX_LOG_SUMMARY_BYTES = 8192;
+const encoder = new TextEncoder();
+
 /** Bounded metadata tails only; arbitrary log strings never enter the AI context. */
 export async function readDiagnosticLogSummary(
   context: DiagnosticFeedbackContext | undefined,
@@ -24,6 +29,7 @@ export async function readDiagnosticLogSummary(
     .sort((a, b) => (b.modificationTime ?? 0) - (a.modificationTime ?? 0))
     .slice(0, 2);
   const records: DiagnosticLogs = [];
+  let serializedBytes = 2; // "[]"
   const since = Date.now() - 24 * 60 * 60 * 1000;
   for (const file of files) {
     signal.throwIfAborted();
@@ -46,7 +52,9 @@ export async function readDiagnosticLogSummary(
           continue;
         }
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
-        const projected = projectDiagnosticLog(parsed as Record<string, unknown>);
+        const candidate = parsed as Record<string, unknown>;
+        if (candidate.schemaVersion !== 1 || candidate.capture !== 'metadata') continue;
+        const projected = projectDiagnosticLog(candidate);
         if (!projected || !matchesDiagnosticLogProfile(projected.environment, profileId)) continue;
         if (projected.level === 'info') continue;
         const { environment: _environment, ...summary } = projected;
@@ -58,8 +66,15 @@ export async function readDiagnosticLogSummary(
           safe.facts.providerId !== context.providerId
         )
           continue;
+        const entryBytes = encoder.encode(JSON.stringify(safe)).byteLength;
+        const nextBytes = serializedBytes + entryBytes + (records.length > 0 ? 1 : 0);
+        if (nextBytes > MAX_LOG_SUMMARY_BYTES) {
+          if (records.length > 0) return records;
+          continue;
+        }
         records.push(safe);
-        if (records.length === 12) return records;
+        serializedBytes = nextBytes;
+        if (records.length === MAX_LOG_SUMMARY_RECORDS) return records;
       }
     } finally {
       handle.close();

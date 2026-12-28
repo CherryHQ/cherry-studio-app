@@ -1,0 +1,95 @@
+import { Composer, LockedMark, LockedTrigger, Typography } from '@cherrystudio/ui/components';
+import { type PropsWithChildren, type ReactNode, useCallback } from 'react';
+
+import { useModelChoice } from '@/frontend/components/Policy';
+import { useI18n } from '@/frontend/i18n';
+
+import { useComposerPresentationActions } from '../../context/ComposerProvider';
+
+type ComposerModelPillProps = PropsWithChildren<{
+  disabled?: boolean;
+  hideLabel?: boolean;
+  /** Composed model icon; the pill falls back to the label's initial. */
+  icon?: ReactNode;
+  label?: string;
+  onPress: () => void;
+  renderLabel?: (label: string) => ReactNode;
+}>;
+
+/**
+ * The model button. `children` trail the label inside the pill, for whatever
+ * the caller wants said about the model — chat puts its reasoning effort there.
+ */
+export function ComposerModelPill(props: ComposerModelPillProps) {
+  const { isLocked } = useModelChoice();
+  const pill = (
+    <ComposerModelPillButton {...props} disabled={isLocked || props.disabled}>
+      {props.children}
+      {isLocked && props.label ? <LockedMark compact /> : null}
+    </ComposerModelPillButton>
+  );
+  return isLocked && !props.disabled && props.label ? (
+    <LockedTrigger accessibilityLabel={props.label}>{pill}</LockedTrigger>
+  ) : (
+    pill
+  );
+}
+
+/** A model trigger whose availability comes from the owning catalog. */
+export function ComposerModelPillButton({
+  children,
+  disabled,
+  hideLabel,
+  icon,
+  label,
+  onPress,
+  renderLabel,
+  testID = 'composer-model-button',
+}: ComposerModelPillProps & { testID?: string }) {
+  const { t } = useI18n();
+  const { runInputReplacement } = useComposerPresentationActions();
+
+  const handlePress = useCallback(() => {
+    if (!disabled) void runInputReplacement(onPress);
+  }, [disabled, onPress, runInputReplacement]);
+
+  if (!label) {
+    return (
+      <Composer.Pill
+        accessibilityLabel={t('chat.model.select')}
+        disabled={disabled}
+        onPress={handlePress}
+        testID={testID}
+      >
+        <Typography.Compact emphasis="strong" fit="compress" numberOfLines={1}>
+          {t('chat.model.select')}
+        </Typography.Compact>
+      </Composer.Pill>
+    );
+  }
+
+  return (
+    <Composer.Pill
+      accessibilityLabel={label}
+      disabled={disabled}
+      icon={
+        icon ?? (
+          <Typography.Compact emphasis="strong">
+            {label.trim().charAt(0).toUpperCase() || 'M'}
+          </Typography.Compact>
+        )
+      }
+      onPress={handlePress}
+      testID={testID}
+    >
+      {hideLabel ? null : renderLabel ? (
+        renderLabel(label)
+      ) : (
+        <Typography.Compact emphasis="strong" fit="compress" numberOfLines={1}>
+          {label}
+        </Typography.Compact>
+      )}
+      {children}
+    </Composer.Pill>
+  );
+}

@@ -1,10 +1,10 @@
-import { pluginAuthorizationService } from '@/backend/data/services/PluginAuthorizationService';
+import { pluginAuthorizationService } from '@/backend/data/services/pluginAuthorization';
 import { PluginError } from '@/shared/contracts/plugins';
 import type { PluginId } from '@/shared/data/types/plugin';
 
 import type { PluginAuthorizationManager } from '../authorization/PluginAuthorizationManager';
 import type { PluginClient } from '../pluginDefinition';
-import { requirePluginDefinition } from '../pluginRegistry';
+import { requirePluginDefinition } from '../registry';
 
 /** Bind a client to a registered plugin and one durable grant, checked before every request. */
 export async function createBuiltInMcpClient(

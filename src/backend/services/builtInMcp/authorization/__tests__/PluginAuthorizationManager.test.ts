@@ -1,5 +1,5 @@
 import type { PluginDefinition } from '../../pluginDefinition';
-import { createPluginRegistry } from '../../pluginRegistry';
+import { createPluginRegistry } from '../../registry';
 import type { PluginAuthorizationRuntime } from '../pluginAuthorization';
 import { PluginAuthorizationManager } from '../PluginAuthorizationManager';
 import { authorizationStoreFixture } from './_authorizationStoreFixture';

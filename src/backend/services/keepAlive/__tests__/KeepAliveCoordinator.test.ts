@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import { KeepAliveCoordinator, type KeepAliveSource } from '../KeepAliveCoordinator';
+import { KeepAliveCoordinator, type KeepAliveSource } from '..';
 
 type OnInterrupt = (reason: Error) => void | Promise<void>;
 

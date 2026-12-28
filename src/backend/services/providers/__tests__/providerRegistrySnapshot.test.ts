@@ -5,7 +5,7 @@ import {
   type MobileRemoteRegistrySnapshot,
   PARSED_REGISTRY_CACHE_VERSION,
   REGISTRY_DESKTOP_COMPATIBILITY_VERSION,
-} from '@/backend/data/services/MobileRegistryLoader';
+} from '@/backend/data/services/mobileRegistryLoader';
 
 import {
   readActiveProviderRegistrySlot,

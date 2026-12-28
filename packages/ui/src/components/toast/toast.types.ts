@@ -19,3 +19,8 @@ export type ToastController = {
 };
 
 export type ToastProviderProps = PropsWithChildren;
+
+export type ActiveToast = {
+  id: string;
+  options: ToastShowOptions;
+};

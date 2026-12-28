@@ -14,6 +14,7 @@ import type { ReasoningEffortOption } from '@cherrystudio/universal/types/aiSdk'
 
 import type { DiagnosticFeedbackRecord } from '@/shared/contracts/diagnostics';
 import type { RemoteModelOption } from '@/shared/contracts/remoteAgent';
+import type { NotificationItem } from '@/shared/data/api/schemas/notifications';
 import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
 import {
   DEFAULT_FEATURE_GUIDE_STATE,
@@ -109,11 +110,14 @@ export type ChatArtifactsHandleDock = Readonly<{ side: 'left' | 'right'; yRatio:
  * `undefined` — the backing store round-trips every value through JSON.
  */
 export type PersistCacheSchema = {
+  'ui.emoji.recently_used': string[];
   'chat.artifacts_handle_dock': ChatArtifactsHandleDock;
   /** Origin of the last sign-in attempt, retained for cold and duplicate callback delivery. */
   'account.sign_in.return_to': string | null;
   'cloud.model_login_return': string | null;
   'cloud.subscription_login_return': { href: string; request: unknown } | null;
+  /** Last optional update dialog shown on this profile; throttles cold-start re-prompts for 24 h. */
+  'app_update.last_reminder': { releaseId: string; remindedAt: number } | null;
   /** Skill document translations indexed by content hash and target language. */
   'skills.translations': Record<string, string>;
   'diagnostics.feedback_history': DiagnosticFeedbackRecord[];
@@ -137,10 +141,12 @@ export type PersistCacheSchema = {
 };
 
 export const DefaultPersistCache: PersistCacheSchema = {
+  'ui.emoji.recently_used': [],
   'chat.artifacts_handle_dock': null,
   'account.sign_in.return_to': null,
   'cloud.model_login_return': null,
   'cloud.subscription_login_return': null,
+  'app_update.last_reminder': null,
   'skills.translations': {},
   'diagnostics.feedback_history': [],
   'remote_agent.drafts': {},
@@ -159,6 +165,7 @@ export const DefaultPersistCache: PersistCacheSchema = {
  * frontend persist cache.
  */
 export type BackendPersistCacheSchema = {
+  'notifications.feeds': Record<string, { items: NotificationItem[]; cursor?: string }>;
   // Local date (`YYYY-MM-DD`) of the last analytics activity ping, so cold starts
   // and foreground entries report at most once a day. Empty means never reported.
   'analytics.last_activity_date': string;
@@ -166,6 +173,7 @@ export type BackendPersistCacheSchema = {
 };
 
 export const DefaultBackendPersistCache: BackendPersistCacheSchema = {
+  'notifications.feeds': {},
   'analytics.last_activity_date': '',
   'internal.persist_probe': 0,
 };

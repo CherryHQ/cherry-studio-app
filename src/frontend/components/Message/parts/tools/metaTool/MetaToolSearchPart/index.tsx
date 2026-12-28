@@ -1,0 +1,57 @@
+import { Typography, TaskCard } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
+
+import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
+import { useI18n } from '@/frontend/i18n';
+
+import { isRecord, type ToolMessagePart, type ToolPartDetailProps } from '../../toolPartState';
+import { MetaToolFrame } from '../MetaToolFrame';
+import { parseToolSearchNamespaces } from '../metaToolState';
+
+export function MetaToolSearchPart(detailProps: ToolPartDetailProps) {
+  return (
+    <MetaToolFrame {...detailProps} toolName="tool_search">
+      {(resolvedPart) => <MetaToolSearchPartContent part={resolvedPart} />}
+    </MetaToolFrame>
+  );
+}
+
+function MetaToolSearchPartContent({ part }: { part: ToolMessagePart }) {
+  const { t } = useI18n();
+  const input = isRecord(part.input) ? part.input : undefined;
+  const namespaces =
+    part.state === 'output-available' ? parseToolSearchNamespaces(part.output) : [];
+
+  return (
+    <>
+      {part.state === 'output-available' && namespaces.length === 0 ? (
+        <Typography.Description selectable>
+          {t('chat.metaToolSearch.noResults')}
+        </Typography.Description>
+      ) : null}
+      {namespaces.map((group) => (
+        <ContentStack gap="snug" key={group.namespace}>
+          {group.namespace ? (
+            <Typography.Description emphasis="medium" selectable>
+              {group.namespace} ({group.tools.length})
+            </Typography.Description>
+          ) : null}
+          <ContentStack gap="tight">
+            {group.tools.map((tool) => (
+              <TaskCard.Operation
+                key={`${group.namespace}-${tool.name}`}
+                testID="meta-tool-search-result"
+              >
+                {tool.name}
+              </TaskCard.Operation>
+            ))}
+          </ContentStack>
+        </ContentStack>
+      ))}
+      {part.state === 'output-error' ? (
+        <MessageDetailText tone="danger" title={t('chat.tool.error')} value={part.errorText} />
+      ) : null}
+      <MessageDetailValue title={t('chat.tool.arguments')} value={input} />
+    </>
+  );
+}

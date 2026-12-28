@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
-import { FileLibraryScreen } from '../FileLibraryScreen';
+import { FileLibraryScreen } from '..';
 
 const mockUseFocusedBackPress = jest.fn();
 const mockUseLocalEdgeBack = jest.fn();

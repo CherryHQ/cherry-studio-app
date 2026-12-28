@@ -2,17 +2,14 @@ import { ReasoningEffortOptionSchema } from '@cherrystudio/universal/types/aiSdk
 import { v7 as uuidv7 } from 'uuid';
 import { ZodError, z } from 'zod';
 
+import { computeNextAutoModelChoice, readAutoModelMetadata } from '@/backend/ai/agent/autoModel';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type {
   BackgroundReplyLifecycle,
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply';
-import {
-  computeNextAutoModelChoice,
-  readAutoModelMetadata,
-} from '@/backend/services/cloud/autoModelRouter';
-import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
-import type { AgentSkillWorkflow } from '@/backend/services/skill';
+import type { KeepAliveLease } from '@/backend/services/keepAlive';
+import type { AgentSkillWorkflow } from '@/backend/services/skills';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import {
   AgentCancelSubmissionInputSchema,
@@ -65,8 +62,9 @@ import {
   type AgentTurnView,
 } from '@/shared/contracts/agent';
 import { BackupError } from '@/shared/contracts/backup';
+import { reportAppFailure } from '@/shared/core/logger/appFailureReporting';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { isHealthToolRef } from '@/shared/data/types/builtInTool';
+import { isHealthToolRef } from '@/shared/data/builtInTools/catalog';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
 import { fileNameKey, workspacePathSegments } from '@/shared/data/types/fileLibrary';
 import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
@@ -112,12 +110,14 @@ import type {
   ReserveSubmissionResult,
 } from '../sessionStore/AgentSessionStore';
 import { settleInterruptedAssistantParts } from '../sessionStore/messageSettlement';
-import { resolveWriteFilePath, WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
+import { resolveWriteFilePath, WRITE_FILE_TOOL_NAME } from '../tools/file/write';
+import type { ApprovedOperationRead } from '../tools/workspaceFileAccess';
 import type { MobileAgentHostNaming, MobileAgentHostPorts } from './agentHostTypes';
 import { createImageRequestTool } from './agentImageGeneration';
 import {
   answerRetryInstructions,
   buildInitialSkillInstructions,
+  prepareAgentPrompt,
   buildAgentSystemPrompt,
 } from './agentSystemPrompt';
 import {
@@ -293,6 +293,8 @@ export class DurableAgentHost implements AgentProtocol {
     {
       files?: Set<FileEntryId>;
       skills?: TurnPlan['skills']['live'];
+      libraryReads?: Set<string>;
+      operationReads?: Map<FileEntryId, ApprovedOperationRead>;
     }
   >();
   /** Branch alternatives by {@link siblingKey}, refreshed when a sibling set changes. */
@@ -879,7 +881,7 @@ export class DurableAgentHost implements AgentProtocol {
           !this.controller.signal.aborted &&
           isStorageOutOfMemoryError(error)
         )
-          this.storageOutOfMemory = true;
+          this.markStorageOutOfMemory(error);
         throw error;
       }
     };
@@ -1117,6 +1119,9 @@ export class DurableAgentHost implements AgentProtocol {
     } catch (cause) {
       const error = cause instanceof Error ? cause : new Error(String(cause));
       logger.error('Agent operation failed', error, { operation: 'ai.storage_recovery' });
+      if (!this.storageOutOfMemory) {
+        reportAppFailure(error, { module: 'DurableAgentHost', operation: 'ai.storage_recovery' });
+      }
     }
     if (operation && this.autoReopen === operation) this.autoReopen = undefined;
     if (operation?.kind === 'storage-failed') return;
@@ -1324,16 +1329,27 @@ export class DurableAgentHost implements AgentProtocol {
     }));
   }
 
+  private markStorageOutOfMemory(error: unknown) {
+    if (this.storageOutOfMemory) return;
+    this.storageOutOfMemory = true;
+    reportAppFailure(error instanceof Error ? error : new Error(String(error)), {
+      module: 'DurableAgentHost',
+      operation: 'ai.storage_oom',
+    });
+  }
+
   private async recoverStorageFailure(error: { code: string; message: string }, cause?: unknown) {
     if (this.controller.signal.aborted || this.storageOutOfMemory) return;
-    this.storageOutOfMemory = isStorageOutOfMemoryError(cause) || isStorageOutOfMemoryError(error);
+    const failure = new Error(error.message, { cause });
+    if (isStorageOutOfMemoryError(cause) || isStorageOutOfMemoryError(error)) {
+      this.markStorageOutOfMemory(cause instanceof Error ? cause : failure);
+    }
     if (this.storageRecovery === 'scheduled') return;
     const isForegroundStorageFailure =
       !this.storageOutOfMemory &&
       error.code === 'runtime_storage_failed' &&
       Boolean(this.ports.shouldRecoverStorage?.()) &&
       !storageMutationGate.isFrozen;
-    const failure = new Error(error.message, { cause });
     if (this.autoReopen) {
       if (this.autoReopen.kind === 'lease' && !this.autoReopen.cancelled) {
         logger.error('Durable Agent storage failed', failure);
@@ -2184,8 +2200,15 @@ export class DurableAgentHost implements AgentProtocol {
         signal.throwIfAborted();
         plan.usageAttribution.bindMessage({ id: assistant.id, kind: 'agent-session' });
         const key = executionKey(target.lane, requestId);
-        if (!target.reuseActiveConfiguration && plan.skills.live) {
-          this.admittedResources.set(key, { skills: plan.skills.live });
+        if (
+          !target.reuseActiveConfiguration &&
+          (plan.skills.live || plan.approvedLibraryReads || plan.approvedOperationReads)
+        ) {
+          this.admittedResources.set(key, {
+            ...(plan.skills.live ? { skills: plan.skills.live } : {}),
+            ...(plan.approvedLibraryReads ? { libraryReads: plan.approvedLibraryReads } : {}),
+            ...(plan.approvedOperationReads ? { operationReads: plan.approvedOperationReads } : {}),
+          });
         }
         if (!target.reuseActiveConfiguration && !hasPlanToolDiscoveryFailure(plan)) {
           this.prepared.set(key, { sessionId, turnId, plan });
@@ -2406,6 +2429,22 @@ export class DurableAgentHost implements AgentProtocol {
     const subagentsEnabled = Boolean(
       plan.subagents && this.subagents && this.ports.subagentsEnabled?.(),
     );
+    const prompt = prepareAgentPrompt({
+      kind,
+      agentInstructions: plan.agent.instructions,
+      mode: plan.agent.mode,
+      delegated: plan.delegated,
+      readOnly: plan.readOnlyTools,
+      sharedFiles: plan.sharedFiles,
+      appLanguage: this.ports.appLanguage(),
+      tools: plan.tools,
+      pluginGuides: plan.pluginGuides,
+      skills: plan.skills,
+      toolDiscoveryWarnings: plan.toolDiscoveryWarnings,
+      ...(subagentsEnabled && !plan.hasSubagentHistory
+        ? { deferredMetaTools: DURABLE_SUBAGENT_TOOL_NAMES }
+        : {}),
+    });
     return {
       kind,
       ...(plan.agent.mode === 'pure' ? { promptMode: 'raw' as const } : {}),
@@ -2421,24 +2460,13 @@ export class DurableAgentHost implements AgentProtocol {
       ...(plan.webTools && !plan.imageGeneration ? { webTools: plan.webTools } : {}),
       initialInstructions:
         plan.agent.mode === 'standard'
-          ? [...buildInitialSkillInstructions(plan.skills), ...plan.workflowInstructions]
+          ? [
+              ...prompt.initialInstructions,
+              ...buildInitialSkillInstructions(plan.skills),
+              ...plan.workflowInstructions,
+            ]
           : [],
-      instructions: buildAgentSystemPrompt({
-        kind,
-        agentInstructions: plan.agent.instructions,
-        mode: plan.agent.mode,
-        delegated: plan.delegated,
-        readOnly: plan.readOnlyTools,
-        sharedFiles: plan.sharedFiles,
-        appLanguage: this.ports.appLanguage(),
-        tools: plan.tools,
-        pluginGuides: plan.pluginGuides,
-        skills: plan.skills,
-        toolDiscoveryWarnings: plan.toolDiscoveryWarnings,
-        ...(subagentsEnabled && !plan.hasSubagentHistory
-          ? { deferredMetaTools: DURABLE_SUBAGENT_TOOL_NAMES }
-          : {}),
-      }),
+      instructions: prompt.instructions,
     };
   }
 
@@ -3585,6 +3613,8 @@ export class DurableAgentHost implements AgentProtocol {
             delegated,
             readOnlyTools: facts.readOnlyTools === true,
             liveSkills: admitted?.skills,
+            approvedLibraryReads: admitted?.libraryReads,
+            approvedOperationReads: admitted?.operationReads,
           },
           facts.workspaceFolderId,
           {
@@ -3598,6 +3628,21 @@ export class DurableAgentHost implements AgentProtocol {
             plan.resources.grantFile(FileEntryIdSchema.parse(part.ref.fileEntryId));
         for (const fileEntryId of this.admittedResources.get(key)?.files ?? []) {
           plan.resources.grantFile(fileEntryId);
+        }
+        if (plan.approvedLibraryReads || plan.approvedOperationReads) {
+          const current = this.admittedResources.get(key);
+          if (
+            (plan.approvedLibraryReads && current?.libraryReads !== plan.approvedLibraryReads) ||
+            (plan.approvedOperationReads && current?.operationReads !== plan.approvedOperationReads)
+          ) {
+            this.admittedResources.set(key, {
+              ...current,
+              ...(plan.approvedLibraryReads ? { libraryReads: plan.approvedLibraryReads } : {}),
+              ...(plan.approvedOperationReads
+                ? { operationReads: plan.approvedOperationReads }
+                : {}),
+            });
+          }
         }
         const prepared = { sessionId, turnId: identity.turnId, plan };
         signal.throwIfAborted();
@@ -3760,7 +3805,9 @@ export class DurableAgentHost implements AgentProtocol {
         requiresApp:
           isHealthToolRef(approval.toolRef) ||
           (approval.toolRef.source === 'builtin' &&
-            approval.toolRef.capabilityId.startsWith('ssh_')),
+            (approval.toolRef.capabilityId.startsWith('ssh_') ||
+              approval.toolRef.capabilityId.startsWith('browser_') ||
+              approval.toolRef.capabilityId === 'library_authorize_file')),
         respond: (decision) =>
           this.respondApproval({
             sessionId: approval.sessionId,
@@ -4275,6 +4322,7 @@ export class DurableAgentHost implements AgentProtocol {
     recovery?: { signal?: AbortSignal },
   ) {
     const { sessionId, requestId } = turn.identity;
+    this.ports.onTurnFinished?.(sessionId, turn.identity.turnId);
     const key = executionKey(turn.identity, requestId);
     const completedParts = this.completedPartWrites.get(key);
     if (completedParts) completedParts.settling = true;

@@ -48,18 +48,16 @@ export const Signed: Story = {
 export const StackedSegments: Story = {
   args: {
     showValues: false,
-    points: points.map(
-      (point): BarChartPoint => ({
-        ...point,
-        value: point.value === null ? null : point.value / 10,
-        segments: point.value
-          ? [
-              { color: 2, value: 4 },
-              { color: 1, value: point.value / 10 - 4 },
-            ]
-          : undefined,
-      }),
-    ),
+    points: points.map((point): BarChartPoint => ({
+      ...point,
+      value: point.value === null ? null : point.value / 10,
+      segments: point.value
+        ? [
+            { color: 2, value: 4 },
+            { color: 1, value: point.value / 10 - 4 },
+          ]
+        : undefined,
+    })),
   },
 };
 export const Empty: Story = { args: { isEmpty: true, accessibilityLabel: 'No data' } };

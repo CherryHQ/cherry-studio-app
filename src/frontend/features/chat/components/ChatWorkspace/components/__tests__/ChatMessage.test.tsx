@@ -131,7 +131,7 @@ jest.mock('@/frontend/components/Message', () => {
   };
 });
 
-jest.mock('../../translation/MessageTranslation', () => ({
+jest.mock('../../translation/MessageTranslationContent', () => ({
   MessageTranslationContent: () => null,
 }));
 

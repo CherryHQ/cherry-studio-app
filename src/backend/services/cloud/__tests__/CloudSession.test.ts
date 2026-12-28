@@ -37,13 +37,11 @@ function setup(
   distributionChannel: CloudDistributionChannel | null = null,
 ) {
   const source = {
-    getIdentity: jest.fn(
-      (): CloudIdentity => ({
-        key: 'a',
-        profileId: 'account-a',
-        apiOrigin: origin,
-      }),
-    ),
+    getIdentity: jest.fn((): CloudIdentity => ({
+      key: 'a',
+      profileId: 'account-a',
+      apiOrigin: origin,
+    })),
     getTokens: jest.fn(async () => ({ accessToken: 'idp-access', idToken: 'idp-id' })),
     subscribe: () => () => {},
   };

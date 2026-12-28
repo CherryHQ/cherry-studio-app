@@ -2,6 +2,10 @@ import { constants, createContext, runInContext } from 'node:vm';
 
 import type { HostToWorkerMessage, WorkerToHostMessage } from '@earendil-works/pi-codemode/native';
 
+import { querySchema } from '@/backend/services/file/tables/query';
+import { officeInputSchemas } from '@/backend/services/office';
+
+import { getFileWorkflow } from '../../../tools/workflow';
 import type { RuntimeScriptSandbox } from '../../durableTypes';
 import { createPiCodemodeSandbox, PI_CODEMODE_VM_SOURCE } from '../piCodemodeSandbox';
 
@@ -22,6 +26,11 @@ function driver(code: string, store: Record<string, string> = { previous: '7' })
       code,
       tools: [
         { name: 'echo', jsName: 'echo', description: 'Echo' },
+        ...['query_data', 'create_workbook', 'process_image'].map((name) => ({
+          name,
+          jsName: name,
+          description: name,
+        })),
         { name: 'bash', jsName: 'bash', description: 'Shell tool stub' },
         {
           name: 'mcp__calendar__list_events',
@@ -289,3 +298,65 @@ function deferred() {
   });
   return { promise, resolve };
 }
+
+function fileExample(index: number, values: Record<string, string>) {
+  const samples = [...getFileWorkflow().instructions.text.matchAll(/```js\n([\s\S]*?)```/g)];
+  expect(samples).toHaveLength(2);
+  const vm = driver(samples[index]![1]!, values);
+  let seq = 0;
+  return {
+    reply(name: string, value: object) {
+      expect(vm.drain()).toBe('idle');
+      const request = vm.messages.filter((item) => item.type === 'call')[seq];
+      if (!request || request.type !== 'call') throw Error('Expected a workflow tool call');
+      expect(request.name).toBe(name);
+      vm.deliver({
+        type: 'result',
+        id: request.id,
+        seq: ++seq,
+        now: 200,
+        ok: true,
+        payload: JSON.stringify({ value }),
+      });
+      return JSON.parse(request.args!);
+    },
+    finish(expected: object) {
+      expect(vm.drain()).toBe('done');
+      expect(vm.messages.at(-1)).toMatchObject({
+        type: 'done',
+        ok: true,
+        value: JSON.stringify(expected),
+      });
+    },
+  };
+}
+
+test('the shipped refund workflow passes a verified rate and denominator to the workbook tool', () => {
+  const vm = fileExample(0, { orders: JSON.stringify('orders-id') });
+  const { file_entry_id, format, ...query } = vm.reply('query_data', {
+    status: 'read',
+    scanned: 5,
+    matched: 5,
+    total: 1,
+    rows: [{ group: 'tea', count: 5, value: 0.2 }],
+  });
+  expect([file_entry_id, format]).toEqual(['orders-id', 'csv']);
+  expect(querySchema.parse(query)).toMatchObject({
+    aggregate: 'rate',
+    equals: 'yes',
+    descending: true,
+  });
+  const workbook = vm.reply('create_workbook', { status: 'created', fileEntryId: 'report-id' });
+  expect(officeInputSchemas.xlsx.parse(workbook).spec.sheets[0]!.rows[1]).toEqual(['tea', 5, 0.2]);
+  vm.finish({ scanned: 5, groups: 1, fileEntryId: 'report-id' });
+});
+
+test('the shipped image workflow stops on the first failed output and reports the saved count', () => {
+  const vm = fileExample(1, { photos: JSON.stringify(['a', 'b', 'c']) });
+  expect(vm.reply('process_image', { status: 'created', fileEntryId: 'a-copy' })).toMatchObject({
+    file_entry_ids: ['a'],
+    filename: 'photo-1.jpg',
+  });
+  expect(vm.reply('process_image', { status: 'error' })).toMatchObject({ file_entry_ids: ['b'] });
+  vm.finish({ saved: 1, failed: 'b' });
+});
