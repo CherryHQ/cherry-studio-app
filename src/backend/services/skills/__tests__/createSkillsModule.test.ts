@@ -142,10 +142,14 @@ function createFakes() {
 
 const marketplace = {
   popular: async () => [],
+  readCachedPopular: async () => null,
+  refreshPopular: async () => ({ fetchedAt: 1, items: [] }),
   resolveUrl: async () => [],
   search: async () => [],
   searchSkillsSh: async () => [],
   listCherryin: async () => ({ items: [], nextOffset: null }),
+  readCachedCherryinCatalog: async () => null,
+  refreshCherryinCatalog: async () => ({ fetchedAt: 1, items: [] }),
   getCherryin: async (): Promise<never> => {
     throw new Error('unused');
   },
@@ -227,6 +231,7 @@ function cherryinArchive(archive: Uint8Array) {
     detail: async (id) => ({
       id,
       name: { en: id, zh: null },
+      domain: 'Other',
       author: 'CherryIN',
       version: '1',
       tags: ['collection'],
@@ -236,9 +241,12 @@ function cherryinArchive(archive: Uint8Array) {
       downloads: 1,
       hasPackage: true,
       packageSize: null,
+      githubRepoUrl: null,
       sourceUrl: null,
+      icon: null,
     }),
     list: async () => ({ items: [], nextOffset: null }),
+    listAll: async () => [],
     client: { request: async () => ({ data: archive.slice().buffer }) } as unknown as HttpClient,
   });
 }

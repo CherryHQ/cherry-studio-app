@@ -1,10 +1,4 @@
-import {
-  Button,
-  Catalog,
-  ContentState,
-  EmptyIllustration,
-  Spinner,
-} from '@cherrystudio/ui/components';
+import { Catalog, ContentState, EmptyIllustration } from '@cherrystudio/ui/components';
 import { PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -14,13 +8,22 @@ import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearc
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
 import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
+import { toSearchKeywords } from '@/frontend/utils/search';
 
 import { MarketplaceList } from '../components/MarketplaceList';
-import { SKILL_SOURCE_TITLES, SkillDiscoveryState } from '../skills/MarketplaceSkills';
+import { SKILL_SOURCE_TITLES, SkillCatalogState } from '../skills/MarketplaceSkills';
+import { formatSkillCategoryLabel, rankSkillCategories } from '../skills/skillCategories';
 import {
+  filterCherryinSkills,
+  isSkillLink,
   type SkillDiscoverySource,
+  useCherryinSkillCatalog,
+  useCherryinSkillEntries,
   useSettledQuery,
-  useSkillDiscovery,
+  useSkillLinkResolution,
+  useSkillListingEntries,
+  useSkillsShPopularCatalog,
+  useSkillsShSearch,
 } from '../skills/useSkillDiscovery';
 import {
   TEMPLATE_COLLECTION_TITLE_KEYS,
@@ -29,50 +32,131 @@ import {
 } from '../templates/templateCategories';
 import { useTemplateEntries } from '../templates/useTemplateEntries';
 
-/** Everything in one section of the Marketplace: a Skill source's results or an Agent category. */
+/** Everything in one section of the Marketplace: a Skill source/category or an Agent category. */
 export function MarketplaceBrowseScreen() {
   const params = useLocalSearchParams<{
+    category?: string | string[];
     id?: string | string[];
     kind?: string | string[];
     query?: string | string[];
   }>();
   const id = getSingleRouteParam(params.id) ?? '';
   const kind = getSingleRouteParam(params.kind);
+  const category = getSingleRouteParam(params.category) ?? '';
   const initialQuery = getSingleRouteParam(params.query) ?? '';
   if (kind === 'skills' || (!kind && !Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id))) {
     const source: SkillDiscoverySource = id === 'skills-sh' ? 'skills-sh' : 'cherryin';
     return (
       <SkillSourceList
+        category={source === 'cherryin' ? category : ''}
         initialQuery={initialQuery}
-        key={`${source}:${initialQuery}`}
+        key={`${source}:${category}:${initialQuery}`}
         source={source}
       />
     );
   }
-  const category: TemplateCollectionId = Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id)
+  const templateCategory: TemplateCollectionId = Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id)
     ? (id as TemplateCollectionId)
     : 'other';
-  return <TemplateCategoryList category={category} key={category} />;
+  return <TemplateCategoryList category={templateCategory} key={templateCategory} />;
 }
 
 function SkillSourceList({
+  category,
   initialQuery,
   source,
 }: {
+  category: string;
   initialQuery: string;
   source: SkillDiscoverySource;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState(initialQuery);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const search = useSettledQuery(query);
-  const isSettling = query.trim() !== search;
-  const discovery = useSkillDiscovery(source, search);
-  const { query: pages } = discovery;
-  const allowSearchDrag = isSearchFocused || query.trim().length > 0;
+  const trimmed = query.trim();
+  const settled = useSettledQuery(query);
+  const isSettling = trimmed !== settled;
+  const isLink = isSkillLink(trimmed);
+  const allowSearchDrag = isSearchFocused || trimmed.length > 0;
+
+  const linkResolution = useSkillLinkResolution(isLink ? settled : '');
+  const cherryin = useCherryinSkillCatalog(!isLink && source === 'cherryin');
+  const popular = useSkillsShPopularCatalog(!isLink && source === 'skills-sh');
+  const skillsShSearch = useSkillsShSearch(settled, !isLink && source === 'skills-sh');
+  const toCherryinEntry = useCherryinSkillEntries();
+  const toListingEntry = useSkillListingEntries();
+
+  const rankedCategories = useMemo(
+    () => rankSkillCategories(cherryin.items.map((skill) => skill.domain)),
+    [cherryin.items],
+  );
+  const keywords = useMemo(() => toSearchKeywords(trimmed), [trimmed]);
+  const cherryinEntries = useMemo(
+    () =>
+      filterCherryinSkills(cherryin.items, keywords, category, rankedCategories.resolve).map(
+        toCherryinEntry,
+      ),
+    [category, cherryin.items, keywords, rankedCategories.resolve, toCherryinEntry],
+  );
+
+  const title = category ? formatSkillCategoryLabel(category, t) : SKILL_SOURCE_TITLES[source];
+
+  const isSkillsShSearching = source === 'skills-sh' && trimmed.length > 0;
+  const entries = isLink
+    ? isSettling
+      ? []
+      : linkResolution.entries
+    : source === 'cherryin'
+      ? cherryinEntries
+      : isSkillsShSearching
+        ? isSettling
+          ? []
+          : skillsShSearch.items.map(toListingEntry)
+        : popular.items.map(toListingEntry);
+
+  const staleNote =
+    !isLink && source === 'cherryin' && cherryin.error && cherryin.items.length > 0 ? (
+      <Catalog.Retry label={t('common.retry')} onPress={() => void cherryin.refresh()}>
+        {t('marketplace.skills.cached')}
+      </Catalog.Retry>
+    ) : !isLink &&
+      source === 'skills-sh' &&
+      !isSkillsShSearching &&
+      popular.error &&
+      popular.items.length > 0 ? (
+      <Catalog.Retry label={t('common.retry')} onPress={() => void popular.refresh()}>
+        {t('marketplace.skills.cached')}
+      </Catalog.Retry>
+    ) : null;
+
+  const empty = isLink ? (
+    <SkillCatalogState
+      error={linkResolution.error}
+      hasQuery
+      isLoading={isSettling || linkResolution.isLoading}
+      onRetry={() => void linkResolution.refetch()}
+    />
+  ) : source === 'cherryin' ? (
+    <SkillCatalogState
+      error={cherryin.error}
+      hasQuery={trimmed.length > 0 || Boolean(category)}
+      isLoading={cherryin.isLoading}
+      onRetry={() => void cherryin.refresh()}
+    />
+  ) : (
+    <SkillCatalogState
+      error={isSkillsShSearching ? skillsShSearch.error : popular.error}
+      hasQuery={isSkillsShSearching}
+      isLoading={isSkillsShSearching ? isSettling || skillsShSearch.isLoading : popular.isLoading}
+      onRetry={() => void (isSkillsShSearching ? skillsShSearch.refetch() : popular.refresh())}
+    />
+  );
+
+  const canRefresh = !isLink && (source === 'cherryin' || !isSkillsShSearching);
+
   return (
     <>
-      <RouteHeader title={SKILL_SOURCE_TITLES[source]} />
+      <RouteHeader title={title} />
       <InlineSearch
         onBlur={() => setIsSearchFocused(false)}
         onChangeText={setQuery}
@@ -82,30 +166,17 @@ function SkillSourceList({
       <PageContainer flex gutter="none" surface="background">
         <MarketplaceList
           alwaysBounceVertical={allowSearchDrag}
-          empty={<SkillDiscoveryState discovery={discovery} isSettling={isSettling} />}
-          entries={isSettling ? [] : discovery.entries}
-          footer={
-            isSettling ? null : pages.isFetchingNextPage ? (
-              <Catalog.Pagination loading>
-                <Spinner accessibilityLabel={t('skills.loading')} size="sm" />
-              </Catalog.Pagination>
-            ) : pages.isFetchNextPageError ? (
-              <Catalog.Pagination>
-                <Button onPress={() => void pages.fetchNextPage()} size="sm" variant="ghost">
-                  {t('common.retry')}
-                </Button>
-              </Catalog.Pagination>
-            ) : null
+          empty={empty}
+          entries={entries}
+          header={staleNote}
+          onRefresh={
+            canRefresh
+              ? () => void (source === 'cherryin' ? cherryin.refresh() : popular.refresh())
+              : undefined
           }
-          onEndReached={() => {
-            if (
-              !isSettling &&
-              pages.hasNextPage &&
-              !pages.isFetching &&
-              !pages.isFetchNextPageError
-            )
-              void pages.fetchNextPage();
-          }}
+          refreshing={
+            canRefresh && (source === 'cherryin' ? cherryin.isRefreshing : popular.isRefreshing)
+          }
           testID="marketplace-browse"
         />
       </PageContainer>

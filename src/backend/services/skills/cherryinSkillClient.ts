@@ -1,15 +1,27 @@
 import * as z from 'zod';
 
 import { createHttpClient } from '@/backend/services/http';
-import type { CherryinSkillDetail, CherryinSkillQuery } from '@/shared/contracts/skillMarketplace';
+import type {
+  CherryinSkill,
+  CherryinSkillDetail,
+  CherryinSkillQuery,
+} from '@/shared/contracts/skillMarketplace';
 import { SkillsError } from '@/shared/contracts/skills';
 import { CHERRYIN_SKILLS_URL } from '@/shared/utils/cherryinSkills';
 
+const DEFAULT_LIST_LIMIT = 20;
+const CATALOG_PAGE_LIMIT = 100;
+const MAX_CATALOG_PAGES = 50;
+
 const localizedText = z.object({ en: z.string(), zh: z.string().nullable() });
-const skillSchema = z.object({
+export const cherryinSkillSchema = z.object({
   id: z.string().min(1).max(200),
   name: localizedText,
   description: localizedText,
+  domain: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || 'Other'),
   author: z.string(),
   version: z.string(),
   tags: z.array(z.string()),
@@ -17,10 +29,20 @@ const skillSchema = z.object({
   downloads: z.number().int().nonnegative(),
   hasPackage: z.boolean(),
   packageSize: z.number().int().nonnegative().nullable(),
+  githubRepoUrl: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value?.trim() || null),
   sourceUrl: z.string().nullable(),
+  icon: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value?.trim() || null),
 });
 const pageSchema = z.object({
-  items: z.array(skillSchema),
+  items: z.array(cherryinSkillSchema),
   pagination: z.object({
     offset: z.number().int().nonnegative(),
     limit: z.number().int().min(1).max(100),
@@ -35,7 +57,16 @@ export function createCherryinSkillClient() {
 
   async function list(input: CherryinSkillQuery, signal?: AbortSignal) {
     const offset = input.offset ?? 0;
-    if (!Number.isSafeInteger(offset) || offset < 0 || (input.query?.length ?? 0) > 200)
+    const limit = input.limit ?? DEFAULT_LIST_LIMIT;
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 100 ||
+      (input.query?.length ?? 0) > 200 ||
+      (input.domain?.length ?? 0) > 100
+    )
       throw new SkillsError('source-invalid', 'Invalid marketplace query.');
     try {
       const { data } = await client.request<unknown>({
@@ -43,13 +74,14 @@ export function createCherryinSkillClient() {
         path: '/api/skills',
         query: {
           q: input.query?.trim() || undefined,
+          domain: input.domain?.trim() || undefined,
           sort: 'popular',
           offset,
-          limit: 20,
+          limit,
         },
         credentials: 'omit',
         signal,
-        maxResponseBytes: 1024 * 1024,
+        maxResponseBytes: 2 * 1024 * 1024,
       });
       const page = pageSchema.parse(data);
       if (page.pagination.offset !== offset || (page.pagination.hasMore && !page.items.length))
@@ -66,6 +98,22 @@ export function createCherryinSkillClient() {
     }
   }
 
+  async function listAll(
+    options?: { onProgress?: (items: CherryinSkill[]) => void },
+    signal?: AbortSignal,
+  ): Promise<CherryinSkill[]> {
+    const items = new Map<string, CherryinSkill>();
+    let offset = 0;
+    for (let pageCount = 0; pageCount < MAX_CATALOG_PAGES; pageCount += 1) {
+      const page = await list({ offset, limit: CATALOG_PAGE_LIMIT }, signal);
+      for (const item of page.items) items.set(item.id, item);
+      if (page.nextOffset === null) break;
+      options?.onProgress?.([...items.values()]);
+      offset = page.nextOffset;
+    }
+    return [...items.values()];
+  }
+
   async function detail(id: string, signal?: AbortSignal): Promise<CherryinSkillDetail> {
     try {
       const { data } = await client.request<unknown>({
@@ -75,7 +123,7 @@ export function createCherryinSkillClient() {
         signal,
         maxResponseBytes: 2 * 1024 * 1024,
       });
-      const skill = skillSchema.extend({ longDescription: localizedText }).parse(data);
+      const skill = cherryinSkillSchema.extend({ longDescription: localizedText }).parse(data);
       if (skill.id !== id) throw new Error('Unexpected CherryIN skill identity.');
       return skill;
     } catch (error) {
@@ -86,5 +134,5 @@ export function createCherryinSkillClient() {
     }
   }
 
-  return { list, detail, client };
+  return { list, listAll, detail, client };
 }

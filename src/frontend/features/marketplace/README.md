@@ -18,11 +18,13 @@ The page groups the library and discovery sections in one scroll surface.
    more entries, its title opens `/skills/browse` with the full list.
 
 CherryUI `Catalog` shows unframed entries in one column. When usable width after safe-area
-insets exceeds the reading width, two columns use individual cards. The entire entry opens
-the same destination in both presentations.
-`Catalog.Entry` shows a 48-point rounded mark, a one-line name and up to two lines of purpose. Skills use
-the shared tool-case glyph in both the market and My Skills. Templates use their emoji or initial.
-Sections and lists own the row gutter.
+insets exceeds the reading width, two columns use individual cards. The entire entry opens the
+same destination in both presentations.
+`Catalog.Entry` shows a 48-point rounded mark, a one-line name and up to two lines of purpose.
+Skills use the shared `SkillMark` across the market, My Skills, the installed library, and CherryIN
+detail pages (aligned with desktop: explicit CherryIN icon name first, then GitHub owner avatar
+with cached image loading and fallback, then domain or tool-case glyph). Templates use their emoji
+or initial. Sections and lists own the row gutter.
 
 Loading, empty and failure states use `ContentState` in place of a section's rows or a list's
 content. Empty libraries and collections use the shared collection illustration. Searches with no
@@ -30,11 +32,22 @@ matches use the shared search illustration.
 
 ## Skills
 
-`skills/useSkillDiscovery` owns one source's browse or search results. Queries settle for 300 ms
-before a remote request. The tab previews CherryIN and skills.sh as sections over the same query.
-A pasted CherryIN, skills.sh or GitHub link replaces the sections with that package's results. The
-browse page pages CherryIN on scroll and offers Retry when a page fails. Selecting a result opens
-the existing CherryIN detail or candidate inspection workflow.
+`skills/useSkillDiscovery` owns Skill catalog caching, dynamic categorization, and link resolution,
+aligned with desktop:
+
+- A filter bar (`Catalog.FilterBar`) pairs a source picker (`CherryIN` or `skills.sh`) with
+  CherryIN's dynamic category pills, derived from catalog `domain` counts in descending order
+  (domains with fewer than 5 entries fold into `Other`, placed last; unknown upstream domains keep
+  their raw name).
+- CherryIN catalogs and the `skills.sh` popular leaderboard persist in dual-slot atomic JSON
+  snapshots under `Paths.cache/skill-marketplace/` (registered in `CACHE_STORAGE_RESOURCES`).
+  Screens render the saved snapshot immediately and skip network fetches while within the 1-hour
+  TTL. Expired snapshots refresh in the background and retain cached content with a quiet Retry note
+  when a refresh fails; pull-to-refresh forces a fresh fetch. Cold starts without a saved CherryIN
+  snapshot stream early pages into view as they arrive.
+- CherryIN browse and search filter the cached catalog locally without network latency; `skills.sh`
+  uses its cached popular list and debounced remote search. A pasted CherryIN, `skills.sh`, or
+  GitHub link resolves directly to its package.
 
 ## Agents
 

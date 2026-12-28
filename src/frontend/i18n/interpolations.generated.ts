@@ -159,6 +159,7 @@ export type Interpolations = {
   'library.selection.moveResult': 'failed' | 'moved' | 'unchanged';
   'library.selection.moveResultUnavailable': 'failed' | 'moved' | 'unchanged';
   'library.transcription.saved': 'name';
+  'marketplace.skills.sourcePicker': 'name';
   'mcp.apps.toolApproval': 'name';
   'mcp.interaction.title': 'name';
   'mcp.prompts.argumentTitle': 'name';

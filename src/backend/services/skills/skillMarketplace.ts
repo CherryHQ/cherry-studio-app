@@ -1,14 +1,29 @@
+import { loggerService } from '@logger';
 import * as z from 'zod';
 
 import { createHttpClient } from '@/backend/services/http';
-import type { CherryinSkillQuery } from '@/shared/contracts/skillMarketplace';
+import { raceAbort } from '@/backend/utils/raceAbort';
+import type {
+  CherryinSkill,
+  CherryinSkillDetail,
+  CherryinSkillQuery,
+  SkillMarketplaceCatalogSnapshot,
+} from '@/shared/contracts/skillMarketplace';
 import { SkillsError, type SkillListing } from '@/shared/contracts/skills';
 import { cherryinSkillUrl, parseCherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
 import type { CherryinSkillClient } from './cherryinSkillClient';
 import type { createCherryinSkillSource } from './cherryinSkillSource';
+import {
+  readCherryinCatalogSnapshot,
+  readPopularSkillsSnapshot,
+  type StoredSkillMarketplaceSnapshot,
+  writeCherryinCatalogSnapshot,
+  writePopularSkillsSnapshot,
+} from './skillMarketplaceSnapshot';
 import type { createGithubSkillSource, SkillSourceCandidate } from './skillSources';
 
+const logger = loggerService.withContext('SkillMarketplace');
 const segment = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/);
 const listingsSchema = z.object({
   skills: z.array(
@@ -22,8 +37,16 @@ const listingsSchema = z.object({
 });
 const SEARCH_LIMIT = 20;
 const POPULAR_LIMIT = 50;
+const DETAIL_CACHE_TTL_MS = 10 * 60_000;
+const MAX_DETAIL_CACHE_ENTRIES = 64;
 
 export type SkillMarketplace = ReturnType<typeof createSkillMarketplace>;
+
+function toPublicSnapshot<TItem>(
+  snapshot: StoredSkillMarketplaceSnapshot<TItem>,
+): SkillMarketplaceCatalogSnapshot<TItem> {
+  return { fetchedAt: snapshot.fetchedAt, items: snapshot.items };
+}
 
 /** Catalog-only discovery, with acquisition delegated to each package source. */
 export function createSkillMarketplace(
@@ -31,6 +54,29 @@ export function createSkillMarketplace(
   cherryin?: { client: CherryinSkillClient; source: ReturnType<typeof createCherryinSkillSource> },
 ) {
   const skillsSh = createHttpClient({ baseUrl: 'https://skills.sh', timeoutMs: 15_000 });
+
+  let cherryinSnapshotRead: Promise<StoredSkillMarketplaceSnapshot<CherryinSkill> | null> | null =
+    null;
+  let cherryinCatalog: SkillMarketplaceCatalogSnapshot<CherryinSkill> | null = null;
+  let cherryinRefresh: Promise<SkillMarketplaceCatalogSnapshot<CherryinSkill>> | null = null;
+  const cherryinProgressListeners = new Set<(items: CherryinSkill[]) => void>();
+
+  let popularSnapshotRead: Promise<StoredSkillMarketplaceSnapshot<SkillListing> | null> | null =
+    null;
+  let popularCatalog: SkillMarketplaceCatalogSnapshot<SkillListing> | null = null;
+  let popularRefresh: Promise<SkillMarketplaceCatalogSnapshot<SkillListing>> | null = null;
+
+  const detailCache = new Map<string, { detail: CherryinSkillDetail; expiresAt: number }>();
+
+  function getCherryinSnapshot() {
+    cherryinSnapshotRead ??= readCherryinCatalogSnapshot();
+    return cherryinSnapshotRead;
+  }
+
+  function getPopularSnapshot() {
+    popularSnapshotRead ??= readPopularSkillsSnapshot();
+    return popularSnapshotRead;
+  }
 
   async function resolveUrl(raw: string, signal?: AbortSignal): Promise<SkillSourceCandidate[]> {
     let url: URL;
@@ -113,6 +159,10 @@ export function createSkillMarketplace(
     });
   }
 
+  async function fetchPopular(signal?: AbortSignal): Promise<SkillListing[]> {
+    return (await listings({ path: '/api/skills/all-time/0' }, signal)).slice(0, POPULAR_LIMIT);
+  }
+
   return {
     resolveUrl,
     searchSkillsSh: (query: string, signal?: AbortSignal) =>
@@ -140,13 +190,114 @@ export function createSkillMarketplace(
       if (!cherryin) throw new SkillsError('source-unreachable', 'CherryIN is unavailable.');
       return cherryin.client.list(input, signal);
     },
-    getCherryin(id: string, signal?: AbortSignal) {
+    async readCachedCherryinCatalog(): Promise<SkillMarketplaceCatalogSnapshot<CherryinSkill> | null> {
+      if (cherryinCatalog) return cherryinCatalog;
+      const snapshot = await getCherryinSnapshot();
+      if (!snapshot) return null;
+      cherryinCatalog = toPublicSnapshot(snapshot);
+      return cherryinCatalog;
+    },
+    refreshCherryinCatalog(
+      options?: { onProgress?: (items: CherryinSkill[]) => void },
+      signal?: AbortSignal,
+    ): Promise<SkillMarketplaceCatalogSnapshot<CherryinSkill>> {
       if (!cherryin) throw new SkillsError('source-unreachable', 'CherryIN is unavailable.');
-      return cherryin.client.detail(id, signal);
+      signal?.throwIfAborted();
+      const listener = options?.onProgress;
+      if (listener) cherryinProgressListeners.add(listener);
+      if (!cherryinRefresh) {
+        cherryinRefresh = (async () => {
+          const previous = await getCherryinSnapshot();
+          const items = await cherryin.client.listAll({
+            onProgress: (partial) => {
+              for (const notify of cherryinProgressListeners) notify(partial);
+            },
+          });
+          const fallbackSnapshot: SkillMarketplaceCatalogSnapshot<CherryinSkill> = {
+            fetchedAt: Math.max(Date.now(), (previous?.fetchedAt ?? 0) + 1),
+            items,
+          };
+          cherryinCatalog = fallbackSnapshot;
+          if (items.length > 0 || !previous?.items.length) {
+            try {
+              const stored = await writeCherryinCatalogSnapshot(items, previous);
+              cherryinSnapshotRead = Promise.resolve(stored);
+              cherryinCatalog = toPublicSnapshot(stored);
+            } catch (error) {
+              logger.warn('Could not persist CherryIN catalog; keeping refreshed copy in memory', {
+                error,
+              });
+            }
+          }
+          return cherryinCatalog;
+        })().finally(() => {
+          cherryinRefresh = null;
+          cherryinProgressListeners.clear();
+        });
+      }
+      const pending = cherryinRefresh;
+      const raced = signal ? raceAbort(pending, signal) : pending;
+      if (!listener) return raced;
+      return raced.finally(() => {
+        cherryinProgressListeners.delete(listener);
+      });
+    },
+    async getCherryin(id: string, signal?: AbortSignal) {
+      if (!cherryin) throw new SkillsError('source-unreachable', 'CherryIN is unavailable.');
+      const now = Date.now();
+      const cached = detailCache.get(id);
+      if (cached && cached.expiresAt > now) {
+        detailCache.delete(id);
+        detailCache.set(id, cached);
+        return cached.detail;
+      }
+      const detail = await cherryin.client.detail(id, signal);
+      detailCache.delete(id);
+      detailCache.set(id, { detail, expiresAt: Date.now() + DETAIL_CACHE_TTL_MS });
+      while (detailCache.size > MAX_DETAIL_CACHE_ENTRIES) {
+        const oldestKey = detailCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        detailCache.delete(oldestKey);
+      }
+      return detail;
     },
     /** The registry's all-time most installed Skills, most installed first. */
-    async popular(signal?: AbortSignal): Promise<SkillListing[]> {
-      return (await listings({ path: '/api/skills/all-time/0' }, signal)).slice(0, POPULAR_LIMIT);
+    popular: fetchPopular,
+    async readCachedPopular(): Promise<SkillMarketplaceCatalogSnapshot<SkillListing> | null> {
+      if (popularCatalog) return popularCatalog;
+      const snapshot = await getPopularSnapshot();
+      if (!snapshot) return null;
+      popularCatalog = toPublicSnapshot(snapshot);
+      return popularCatalog;
+    },
+    refreshPopular(signal?: AbortSignal): Promise<SkillMarketplaceCatalogSnapshot<SkillListing>> {
+      signal?.throwIfAborted();
+      if (!popularRefresh) {
+        popularRefresh = (async () => {
+          const previous = await getPopularSnapshot();
+          const items = await fetchPopular();
+          const fallbackSnapshot: SkillMarketplaceCatalogSnapshot<SkillListing> = {
+            fetchedAt: Math.max(Date.now(), (previous?.fetchedAt ?? 0) + 1),
+            items,
+          };
+          popularCatalog = fallbackSnapshot;
+          if (items.length > 0 || !previous?.items.length) {
+            try {
+              const stored = await writePopularSkillsSnapshot(items, previous);
+              popularSnapshotRead = Promise.resolve(stored);
+              popularCatalog = toPublicSnapshot(stored);
+            } catch (error) {
+              logger.warn('Could not persist skills.sh popular catalog; keeping copy in memory', {
+                error,
+              });
+            }
+          }
+          return popularCatalog;
+        })().finally(() => {
+          popularRefresh = null;
+        });
+      }
+      return signal ? raceAbort(popularRefresh, signal) : popularRefresh;
     },
   };
 }

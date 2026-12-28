@@ -109,8 +109,11 @@ export type { CatalogLibraryProps, CatalogLibraryItemProps } from './catalog/lib
 export type {
   CatalogBrowseProps,
   CatalogEntryProps,
+  CatalogFilterBarProps,
+  CatalogFilterItem,
   CatalogListProps,
   CatalogMarkProps,
+  CatalogMarkSize,
   CatalogPreviewProps,
 } from './catalog';
 export { Chip } from './chip';
