@@ -72,14 +72,28 @@ metadata probes use fixed BusyBox applets. Other offline runs follow the Agent's
 Network installs require explicit consent even in automatic mode. In an interactive chat the user
 can separately remember offline runs, npm installs or pip installs for this Agent and folder.
 The grant lives in the current conversation lane in memory. Restarting, changing models or
-discarding the lane clears it. Imports and exports always require a new decision.
+discarding the lane clears it. Private and mounted commands have separate grants. Project writes,
+explicit file transfers and guest root each require a new decision.
 
-Ordinary commands have no network. Only their selected
-UTF-8 file revisions appear in the read-only `/workspace` mount. An optional stdout destination
-uses the existing `write_file` owner for authorization, version checks, conflicts and artifacts.
-This is explicit import and publication. It does not synchronize every file in a folder. A failed
-publication leaves a successful local command committed, so the caller must inspect the result
-before retrying. A package job receives the selected registry and no mounted Cherry files.
+On clients advertising `projectMountVersion: 1`, ordinary commands run offline in `/workspace`.
+The selected Cherry folder owns the directory tree and current versions. The runtime takes a fresh
+metadata snapshot for each invocation, including empty folders. Only native code sees the mapping
+from slot to managed blob. Linux reads byte ranges on demand. Use `workspace: "private"` for the
+persistent `/data/project` working directory without a mount. npm and pip work there online with
+no Cherry mount. Legacy explicit UTF-8 imports replace the project view for one command. An
+optional stdout destination still goes through `write_file`.
+
+The default mount is read-only. With `workspace: "write"`, a successful command publishes new
+directories and changed files after unmount. Scratch slots are cleared before use and discarded
+afterwards. The file service copies staged bytes into managed storage and commits folder creation,
+current version checks and new file entries in a single transaction. It reports managed file IDs
+and revisions. A conflict aborts the batch. The normal Linux journal commits independently,
+so inspect the latest state after an interruption or error and never replay automatically.
+Deleting or moving existing Cherry items remains a library operation.
+
+`action: "root"` runs offline in a fresh Linux guest with the same project mount policy. Native
+code discards its private journal tail, bypasses warm reuse and never grants phone administrator
+privileges. Explicitly authorized changes to the Cherry folder can still be published.
 
 Each successful command syncs Linux and the block device before publishing the project's committed
 byte length. Uncommitted tails are discarded on the next open. A host fingerprint change requires

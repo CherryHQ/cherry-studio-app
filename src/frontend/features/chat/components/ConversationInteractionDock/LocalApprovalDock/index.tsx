@@ -82,12 +82,16 @@ export function LocalApprovalDock({
   const isSkillApproval =
     currentApproval.toolName === 'create_skill' || currentApproval.toolName === 'install_skill';
   const isDesktopDispatch = currentApproval.toolName === 'desktop_dispatch_task';
+  const workspaceInput =
+    currentApproval.toolName === 'run_workspace' ? currentApproval.input : undefined;
   const workspaceAction =
-    currentApproval.canRemember &&
-    currentApproval.toolName === 'run_workspace' &&
-    canRememberWorkspaceApproval(currentApproval.input)
-      ? currentApproval.input.action
+    currentApproval.canRemember && canRememberWorkspaceApproval(workspaceInput)
+      ? workspaceInput.action
       : undefined;
+  const operation = workspaceInput && typeof workspaceInput === 'object' ? workspaceInput : null;
+  const root = !!operation && 'action' in operation && operation.action === 'root';
+  const workspace = operation && 'workspace' in operation ? operation.workspace : undefined;
+  const writesProject = workspace === 'write';
   const approveLabel =
     currentApproval.toolName === 'create_skill'
       ? t('skills.create.name')
@@ -124,13 +128,20 @@ export function LocalApprovalDock({
     }
   };
 
-  const scopeHint = workspaceAction
-    ? t(
-        workspaceAction === 'run'
-          ? 'chat.tool.approval.offlineHint'
-          : 'chat.tool.approval.installHint',
-      )
-    : consentText;
+  let scopeHint = consentText;
+  if (root || writesProject) {
+    const accessHint = writesProject
+      ? t('chat.tool.approval.writeProjectHint')
+      : t('chat.tool.approval.readProjectHint');
+    scopeHint = root ? t('chat.tool.approval.guestRootHint') + ' ' + accessHint : accessHint;
+  } else if (workspaceAction) {
+    scopeHint =
+      workspaceAction === 'run'
+        ? workspace === 'private'
+          ? t('chat.tool.approval.offlineHint')
+          : t('chat.tool.approval.readProjectHint')
+        : t('chat.tool.approval.installHint');
+  }
   const hasBody = Boolean(
     scopeHint || desktopDispatchInvalid || preview || isLoading || isError || children,
   );
@@ -142,7 +153,9 @@ export function LocalApprovalDock({
         <ContentStack gap="control">
           <InteractionCard.Action
             disabled={!canDecide || !effectiveCanApprove}
-            label={workspaceAction ? t('chat.tool.approval.once') : approveLabel}
+            label={
+              workspaceAction || root || writesProject ? t('chat.tool.approval.once') : approveLabel
+            }
             loading={response.choice === 'once'}
             onPress={() => void submit('once')}
             testID="tool-approval-approve"
