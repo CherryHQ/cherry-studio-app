@@ -22,19 +22,11 @@ type AppUpdateDialogProps = Parameters<typeof AppUpdateDialog>[0];
 
 let mockAlert = { confirm: jest.fn((_options: AlertConfirmOptions) => {}) };
 const mockToast = { show: jest.fn((_options: ToastShowOptions) => 'update') };
-const mockCheckListeners = new Set<(result: AppUpdateResult) => void>();
 const mockUpdate = {
   channel: 'apk' as AppUpdateModule['channel'],
   isEnabled: true,
   checkRequiredVersion: jest.fn<Promise<string | null>, []>(),
   check: jest.fn<Promise<AppUpdateResult>, [AbortSignal?]>(),
-  getLatestCheck: jest.fn<AppUpdateResult | null, []>(() => null),
-  subscribeCheck: jest.fn((listener: (result: AppUpdateResult) => void) => {
-    mockCheckListeners.add(listener);
-    return () => {
-      mockCheckListeners.delete(listener);
-    };
-  }),
   getDownload: jest.fn((): AppUpdateDownload => ({ status: 'idle' })),
   subscribeDownload: jest.fn(() => () => {}),
   download: jest.fn(async (_release: ApkUpdateRelease) => {}),
@@ -185,7 +177,6 @@ function setAppState(next: AppStateStatus) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockCheckListeners.clear();
   appStateListeners = new Set();
   jest
     .spyOn(AppState, 'addEventListener')
@@ -204,10 +195,10 @@ beforeEach(() => {
   mockUpdate.channel = 'apk';
   mockUpdate.checkRequiredVersion.mockReset().mockResolvedValue(null);
   mockUpdate.check.mockReset().mockResolvedValue({ status: 'available', ...latestRelease });
-  mockUpdate.getLatestCheck.mockReset().mockReturnValue(null);
   mockUpdate.getDownload.mockReturnValue({ status: 'idle' });
   mockUpdate.install.mockResolvedValue('opened');
   cacheService.deletePersist('app_update.last_reminder');
+  cacheService.deletePersist('app_update.notifications');
   queryClient = new QueryClient();
 });
 async function launch() {
@@ -257,21 +248,6 @@ test('a recorded release opens the dialog without another request', async () => 
 
   await act(async () => actions.check());
 
-  expect(mockUpdate.check).not.toHaveBeenCalled();
-  expect(mockDialog.release).toMatchObject({ id: latestRelease.id });
-});
-
-test('a backend check broadcast updates the shared query cache so manual update opens without refetching', async () => {
-  await launch();
-  recordAvailable(oldRelease);
-
-  act(() => {
-    for (const listener of mockCheckListeners) {
-      listener({ status: 'available', ...latestRelease });
-    }
-  });
-
-  await act(async () => actions.check());
   expect(mockUpdate.check).not.toHaveBeenCalled();
   expect(mockDialog.release).toMatchObject({ id: latestRelease.id });
 });
@@ -507,6 +483,14 @@ test('a supported launch defers the optional channel check until startup idle, o
   expect(cacheService.getPersist('app_update.last_reminder')).toMatchObject({
     releaseId: latestRelease.id,
   });
+  expect(cacheService.getPersist('app_update.notifications')).toEqual([
+    expect.objectContaining({
+      id: latestRelease.id,
+      version: latestRelease.latestVersion,
+      read: false,
+      active: true,
+    }),
+  ]);
 
   act(() => mockDialog.actions.close());
   expect(mockDialog.release).toBeNull();

@@ -3,16 +3,14 @@ import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import { Linking, Platform } from 'react-native';
 
-import { Emitter } from '@/backend/core/lifecycle/event';
 import { isHttpError } from '@/backend/services/http';
 import type { NetworkRegion } from '@/backend/services/region';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
-import {
-  type AppUpdateModule,
-  type AppUpdateResult,
-  type DomesticAppStore,
+import type {
+  AppUpdateModule,
+  AppUpdateResult,
+  DomesticAppStore,
 } from '@/shared/contracts/appUpdate';
-import { tryParseReleaseVersion } from '@/shared/utils/releaseVersion';
 
 import { getNativeAppStoreUpdate, getNativeAppUpdate } from '../../../../modules/app-update';
 import {
@@ -42,23 +40,10 @@ function apkCheckCooldown(error: unknown, now: number) {
   };
 }
 
-export type AppUpdateCheckSnapshot = Readonly<{
-  result: AppUpdateResult;
-  checkedAt: number;
-}>;
-
-export type AppUpdateBackendService = AppUpdateModule & {
-  dispose(): Promise<void>;
-  getDomesticStore(): DomesticAppStore | null;
-  getInstalledVersion(): { version: string | null; buildNumber: number | null };
-  getLastCheckSnapshot(): AppUpdateCheckSnapshot | null;
-  getInFlightCheck(): Promise<AppUpdateResult> | null;
-};
-
 export function createAppUpdateModule(dependencies: {
   getRegion(): Promise<NetworkRegion | null>;
   requestInstallPermission: () => Promise<boolean>;
-}): AppUpdateBackendService {
+}): AppUpdateModule & { dispose(): Promise<void> } {
   const channel = resolveAppUpdateChannel(
     Platform.OS,
     runningUpdate.channel,
@@ -66,9 +51,6 @@ export function createAppUpdateModule(dependencies: {
   );
   const download = createApkDownload();
   const lifetime = new AbortController();
-  const checkResults = new Emitter<AppUpdateResult>();
-  let lastCheck: AppUpdateCheckSnapshot | null = null;
-  let inFlightCheck: Promise<AppUpdateResult> | null = null;
   let store: DomesticAppStore | null = null;
   if (channel === 'domestic-stores') {
     try {
@@ -136,142 +118,108 @@ export function createAppUpdateModule(dependencies: {
     );
   }
 
-  async function runCheck(
-    signal?: AbortSignal,
-    options?: { force?: boolean },
-  ): Promise<AppUpdateResult> {
-    signal?.throwIfAborted();
-    if (lifetime.signal.aborted || !channel)
-      return { status: 'unavailable', reason: 'unsupported' };
-    const currentVersion = Application.nativeApplicationVersion?.trim();
-    if (!currentVersion) return { status: 'unavailable', reason: 'unknownVersion' };
-    parseReleaseVersion(currentVersion);
-    if (channel === 'apk') {
-      if (!getNativeAppUpdate()?.isApkInstallationEnabled()) {
-        return { status: 'unavailable', reason: 'nativeUnavailable' };
-      }
-      const region = await dependencies.getRegion();
-      signal?.throwIfAborted();
-      if (lifetime.signal.aborted) return { status: 'unavailable', reason: 'unsupported' };
-      const { result } = await checkApk(
-        currentVersion,
-        region === 'GLOBAL' ? 'github' : 'gitcode',
-        signal,
-        options?.force,
-      );
-      signal?.throwIfAborted();
-      download.clearObsoleteFailure(result.status === 'available' ? result.id : null);
-      return result;
-    }
-    if (!Application.applicationId) return { status: 'unavailable', reason: 'unknownVersion' };
-    if (channel === 'domestic-stores') {
-      if (!store) return { status: 'unavailable', reason: 'nativeUnavailable' };
-      const linked = linkAbortSignals(signal ? [lifetime.signal, signal] : [lifetime.signal]);
-      try {
-        let result: AppUpdateResult;
-        if (store === 'oppo') {
-          const { source, result: release } = await checkApk(
-            currentVersion,
-            'gitcode',
-            linked.signal,
-            options?.force,
-          );
-          result =
-            release.status === 'available'
-              ? {
-                  status: 'available',
-                  channel,
-                  store,
-                  id: `domestic-stores:${store}:${release.id}`,
-                  currentVersion,
-                  latestVersion: release.latestVersion,
-                  notes: release.notes,
-                  notesSource: source,
-                }
-              : release;
-        } else {
-          const currentBuild = Number(Application.nativeBuildVersion);
-          if (!Number.isSafeInteger(currentBuild) || currentBuild <= 0)
-            return { status: 'unavailable', reason: 'unknownVersion' };
-          result = await checkNativeDomesticStoreRelease(
-            store,
-            Application.applicationId,
-            currentVersion,
-            currentBuild,
-            linked.signal,
-          );
-        }
-        linked.signal.throwIfAborted();
-        return result;
-      } finally {
-        linked.dispose();
-      }
-    }
-    if (channel === 'google-play') {
-      const native = getNativeAppUpdate();
-      if (!native) return { status: 'unavailable', reason: 'nativeUnavailable' };
-      const update = await native.checkPlayUpdate();
-      signal?.throwIfAborted();
-      if (!update.available) return { status: 'upToDate', currentVersion };
-      const currentBuild = Number(Application.nativeBuildVersion);
-      if (!Number.isSafeInteger(currentBuild) || currentBuild <= 0) {
-        return { status: 'unavailable', reason: 'unknownVersion' };
-      }
-      if (!Number.isSafeInteger(update.versionCode) || update.versionCode <= currentBuild) {
-        throw new Error('Invalid Google Play update version');
-      }
-      return {
-        status: 'available',
-        channel,
-        id: `google-play:${update.versionCode}`,
-        currentVersion,
-        latestVersion: null,
-        notes: null,
-        storeUrl: `https://play.google.com/store/apps/details?id=${Application.applicationId}`,
-      };
-    }
-    const storeUpdate = getNativeAppStoreUpdate();
-    if (!storeUpdate) return { status: 'unavailable', reason: 'nativeUnavailable' };
-    const country = await storeUpdate.getStorefrontCountry();
-    signal?.throwIfAborted();
-    if (lifetime.signal.aborted) return { status: 'unavailable', reason: 'unsupported' };
-    if (!country) return { status: 'unavailable', reason: 'storefrontUnavailable' };
-    return checkAppStoreRelease(Application.applicationId, currentVersion, country, signal);
-  }
-
   return {
     ...createMinimumVersionPolicy(Application.nativeApplicationVersion, lifetime.signal),
     channel,
     isEnabled: channel !== null,
     async check(signal, options): Promise<AppUpdateResult> {
-      const work = runCheck(signal, options).then((result) => {
-        if (!lifetime.signal.aborted && !signal?.aborted) {
-          lastCheck = { result, checkedAt: Date.now() };
-          checkResults.fire(result);
+      signal?.throwIfAborted();
+      if (lifetime.signal.aborted || !channel)
+        return { status: 'unavailable', reason: 'unsupported' };
+      const currentVersion = Application.nativeApplicationVersion?.trim();
+      if (!currentVersion) return { status: 'unavailable', reason: 'unknownVersion' };
+      parseReleaseVersion(currentVersion);
+      if (channel === 'apk') {
+        if (!getNativeAppUpdate()?.isApkInstallationEnabled()) {
+          return { status: 'unavailable', reason: 'nativeUnavailable' };
         }
+        const region = await dependencies.getRegion();
+        signal?.throwIfAborted();
+        if (lifetime.signal.aborted) return { status: 'unavailable', reason: 'unsupported' };
+        const { result } = await checkApk(
+          currentVersion,
+          region === 'GLOBAL' ? 'github' : 'gitcode',
+          signal,
+          options?.force,
+        );
+        signal?.throwIfAborted();
+        download.clearObsoleteFailure(result.status === 'available' ? result.id : null);
         return result;
-      });
-      inFlightCheck = work;
-      try {
-        return await work;
-      } finally {
-        if (inFlightCheck === work) inFlightCheck = null;
       }
-    },
-    getDomesticStore: () => store,
-    getInstalledVersion() {
-      const rawBuild = Number(Application.nativeBuildVersion);
-      return {
-        version: tryParseReleaseVersion(Application.nativeApplicationVersion),
-        buildNumber: Number.isSafeInteger(rawBuild) && rawBuild > 0 ? rawBuild : null,
-      };
-    },
-    getLatestCheck: () => lastCheck?.result ?? null,
-    getLastCheckSnapshot: () => lastCheck,
-    getInFlightCheck: () => inFlightCheck,
-    subscribeCheck(listener) {
-      const subscription = checkResults.event(listener);
-      return () => subscription.dispose();
+      if (!Application.applicationId) return { status: 'unavailable', reason: 'unknownVersion' };
+      if (channel === 'domestic-stores') {
+        if (!store) return { status: 'unavailable', reason: 'nativeUnavailable' };
+        const linked = linkAbortSignals(signal ? [lifetime.signal, signal] : [lifetime.signal]);
+        try {
+          let result: AppUpdateResult;
+          if (store === 'oppo') {
+            const { source, result: release } = await checkApk(
+              currentVersion,
+              'gitcode',
+              linked.signal,
+              options?.force,
+            );
+            result =
+              release.status === 'available'
+                ? {
+                    status: 'available',
+                    channel,
+                    store,
+                    id: `domestic-stores:${store}:${release.id}`,
+                    currentVersion,
+                    latestVersion: release.latestVersion,
+                    notes: release.notes,
+                    notesSource: source,
+                  }
+                : release;
+          } else {
+            const currentBuild = Number(Application.nativeBuildVersion);
+            if (!Number.isSafeInteger(currentBuild) || currentBuild <= 0)
+              return { status: 'unavailable', reason: 'unknownVersion' };
+            result = await checkNativeDomesticStoreRelease(
+              store,
+              Application.applicationId,
+              currentVersion,
+              currentBuild,
+              linked.signal,
+            );
+          }
+          linked.signal.throwIfAborted();
+          return result;
+        } finally {
+          linked.dispose();
+        }
+      }
+      if (channel === 'google-play') {
+        const native = getNativeAppUpdate();
+        if (!native) return { status: 'unavailable', reason: 'nativeUnavailable' };
+        const update = await native.checkPlayUpdate();
+        signal?.throwIfAborted();
+        if (!update.available) return { status: 'upToDate', currentVersion };
+        const currentBuild = Number(Application.nativeBuildVersion);
+        if (!Number.isSafeInteger(currentBuild) || currentBuild <= 0) {
+          return { status: 'unavailable', reason: 'unknownVersion' };
+        }
+        if (!Number.isSafeInteger(update.versionCode) || update.versionCode <= currentBuild) {
+          throw new Error('Invalid Google Play update version');
+        }
+        return {
+          status: 'available',
+          channel,
+          id: `google-play:${update.versionCode}`,
+          currentVersion,
+          latestVersion: null,
+          notes: null,
+          storeUrl: `https://play.google.com/store/apps/details?id=${Application.applicationId}`,
+        };
+      }
+      const storeUpdate = getNativeAppStoreUpdate();
+      if (!storeUpdate) return { status: 'unavailable', reason: 'nativeUnavailable' };
+      const country = await storeUpdate.getStorefrontCountry();
+      signal?.throwIfAborted();
+      if (lifetime.signal.aborted) return { status: 'unavailable', reason: 'unsupported' };
+      if (!country) return { status: 'unavailable', reason: 'storefrontUnavailable' };
+      return checkAppStoreRelease(Application.applicationId, currentVersion, country, signal);
     },
     async openStore(release) {
       if (lifetime.signal.aborted || release.channel === 'apk' || release.channel !== channel) {
@@ -353,12 +301,10 @@ export function createAppUpdateModule(dependencies: {
     },
     async dispose() {
       lifetime.abort();
-      checkResults.dispose();
       await download.dispose();
       await installation?.catch(() => {});
     },
   };
 }
 
-export { createAppUpdateNotificationSource } from './notificationSource';
 export { runningUpdate } from './runningUpdate';

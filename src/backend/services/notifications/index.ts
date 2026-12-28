@@ -2,24 +2,12 @@ import { randomUUID } from 'expo-crypto';
 
 import { Emitter } from '@/backend/core/lifecycle/event';
 import type { NotificationRecordService } from '@/backend/data/services/notificationRecord';
-import type {
-  NotificationRefreshOptions,
-  NotificationsModule,
-  NotificationSyncState,
-} from '@/shared/contracts/notifications';
-import type { NotificationSource } from '@/shared/data/api/schemas/notifications';
+import type { NotificationsModule, NotificationSyncState } from '@/shared/contracts/notifications';
 import type { PreferenceClient } from '@/shared/data/preference';
 import { isDataCollectionConsented } from '@/shared/utils/privacyConsent';
 
 import { getAnnouncements, type Audience } from './announcementClient';
 import { getAccountNotifications, type NotificationAccount } from './cloudNotificationClient';
-import type { NotificationFeedSource, NotificationFeedSourceSession } from './feedSource';
-
-export type {
-  NotificationFeedSource,
-  NotificationFeedSourceContext,
-  NotificationFeedSourceSession,
-} from './feedSource';
 
 const audienceKeys = {
   enabled: 'app.privacy.data_collection.enabled',
@@ -40,17 +28,14 @@ type Connection = {
   account: NotificationAccount | null;
   controller: AbortController;
   unavailable: boolean;
-  pendingRemote?: Promise<boolean>;
-  pendingForcedSources?: Promise<void>;
   pending?: Promise<void>;
 };
 
-/** Lives with one bootstrap host. External feeds integrate only through NotificationFeedSource. */
+/** Lives with one bootstrap host. No other feature can publish into the inbox. */
 export class NotificationRuntime implements NotificationsModule {
   private readonly changes = new Emitter<void>();
   private state = idle;
   private connection?: Connection;
-  private sessions: NotificationFeedSourceSession[] = [];
   private disconnect?: () => void;
 
   constructor(
@@ -58,7 +43,6 @@ export class NotificationRuntime implements NotificationsModule {
     private readonly cloud: Cloud,
     private readonly preferences: Pick<PreferenceClient, 'getMultipleCached' | 'subscribeChange'>,
     private readonly platform: string,
-    private readonly externalSources: readonly NotificationFeedSource[] = [],
   ) {}
 
   readonly getState = () => this.state;
@@ -71,12 +55,7 @@ export class NotificationRuntime implements NotificationsModule {
     this.disconnect?.();
     const { platform } = this;
     if (platform !== 'ios' && platform !== 'android') return () => {};
-    const externalKeys: Partial<Record<NotificationSource, string>> = {};
-    for (const entry of this.externalSources) {
-      externalKeys[entry.source] = entry.storageKey(platform);
-    }
-
-    const bind = (startRefresh: boolean) => {
+    const bind = () => {
       const { id, enabled, version } = this.preferences.getMultipleCached(audienceKeys);
       const clientId = isDataCollectionConsented(enabled, version) && id ? id : undefined;
       const account = this.cloud.getNotificationAccount();
@@ -93,16 +72,14 @@ export class NotificationRuntime implements NotificationsModule {
         clientId,
       };
       const scope = randomUUID();
-      const connection: Connection = {
+      this.connection = {
         scope,
         account,
         audience,
         controller: new AbortController(),
         unavailable: false,
       };
-      this.connection = connection;
       this.records.select(scope, {
-        ...externalKeys,
         announcement: JSON.stringify([
           'announcement',
           audience.platform,
@@ -112,25 +89,16 @@ export class NotificationRuntime implements NotificationsModule {
         ...(account && { cloud: 'cloud:' + account.scope }),
       });
       this.state = { ...idle, scope };
-      if (startRefresh) {
-        void this.startRefresh(connection, { includeSources: false, force: false });
-      }
+      void this.refresh();
     };
-
     const cleanup = [
-      this.cloud.subscribe(() => bind(true)),
-      ...Object.values(audienceKeys).map((key) =>
-        this.preferences.subscribeChange(key)(() => bind(true)),
-      ),
+      this.cloud.subscribe(bind),
+      ...Object.values(audienceKeys).map((key) => this.preferences.subscribeChange(key)(bind)),
     ];
-
     const disconnect = () => {
       if (this.disconnect !== disconnect) return;
       this.disconnect = undefined;
       for (const remove of cleanup) remove();
-      const activeSessions = this.sessions;
-      this.sessions = [];
-      for (const session of activeSessions) session.dispose();
       this.connection?.controller.abort();
       this.connection = undefined;
       this.records.select('', {});
@@ -138,88 +106,32 @@ export class NotificationRuntime implements NotificationsModule {
       this.changes.fire();
     };
     this.disconnect = disconnect;
-
-    // Bind initial scope first so device-scoped external sources can read and reconcile immediately.
-    bind(false);
-    this.sessions = this.externalSources.map((entry) =>
-      entry.connect({
-        platform,
-        language,
-        read: () =>
-          this.connection ? this.records.itemsFor(this.connection.scope, entry.source) : [],
-        write: (items) => {
-          if (this.connection) this.records.apply(this.connection.scope, entry.source, { items });
-        },
-      }),
-    );
-    if (this.connection) {
-      void this.startRefresh(this.connection, { includeSources: false, force: false });
-    }
+    bind();
     return disconnect;
   }
 
-  readonly refresh = (options?: NotificationRefreshOptions): Promise<void> => {
+  readonly refresh = (): Promise<void> => {
     const connection = this.connection;
     if (!connection) return Promise.resolve();
-    const force = Boolean(options?.force);
-    if (connection.pending && !force) return connection.pending;
-    if (connection.pendingForcedSources && force) return connection.pending ?? Promise.resolve();
-    return this.startRefresh(connection, { includeSources: true, force });
-  };
-
-  private startRefresh(
-    connection: Connection,
-    { includeSources, force }: { includeSources: boolean; force: boolean },
-  ): Promise<void> {
+    if (connection.pending) return connection.pending;
     this.records.refreshTime();
     this.state = { ...this.state, refreshing: true, failed: false };
-    const remote = (connection.pendingRemote ??= Promise.allSettled([
+    connection.pending = Promise.allSettled([
       this.syncAnnouncements(connection),
       this.syncCloud(connection),
-    ])
-      .then((results) => results.some((result) => result.status === 'rejected'))
-      .finally(() => {
-        if (connection.pendingRemote === remote) connection.pendingRemote = undefined;
-      }));
-
-    const sources = includeSources
-      ? this.syncExternalSources(connection, force)
-      : Promise.allSettled(
-          this.sessions.map((session) => session.whenReady?.() ?? Promise.resolve()),
-        );
-
-    const pending = Promise.all([remote, sources]).then(([failed]) => {
-      if (this.connection !== connection || connection.pending !== pending) return;
+    ]).then((results) => {
+      if (this.connection !== connection) return;
       connection.pending = undefined;
       this.state = {
         scope: connection.scope,
         refreshing: false,
-        failed,
+        failed: results.some((result) => result.status === 'rejected'),
       };
       this.changes.fire();
     });
-    connection.pending = pending;
     this.changes.fire();
-    return pending;
-  }
-
-  private syncExternalSources(connection: Connection, force: boolean): Promise<void> {
-    if (this.sessions.length === 0) return Promise.resolve();
-    if (force && connection.pendingForcedSources) return connection.pendingForcedSources;
-    const work = Promise.allSettled(
-      this.sessions.map((session) =>
-        session.refresh({ force, signal: connection.controller.signal }),
-      ),
-    )
-      .then(() => undefined)
-      .finally(() => {
-        if (force && connection.pendingForcedSources === work) {
-          connection.pendingForcedSources = undefined;
-        }
-      });
-    if (force) connection.pendingForcedSources = work;
-    return work;
-  }
+    return connection.pending;
+  };
 
   private async syncAnnouncements({ scope, audience, controller }: Connection) {
     const page = await getAnnouncements(audience, controller.signal);

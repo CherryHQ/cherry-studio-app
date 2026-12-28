@@ -5,7 +5,7 @@ import { useCallback } from 'react';
 import { Platform } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
-import { useAppUpdateAction } from '@/frontend/appShell/appUpdate';
+import { useAppUpdateNotifications } from '@/frontend/appShell/appUpdate';
 import {
   canShowCloudUpgradeEntries,
   openSubscriptionSheet,
@@ -20,9 +20,8 @@ import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { useNotifications } from '../hooks/useNotifications';
-import { getNotificationPresentation } from '../utils/notificationPresentation';
 
-function openNotificationLink(url: string) {
+function openAnnouncementLink(url: string) {
   if (/^(?:https?:\/\/|mailto:)/i.test(url)) void openExternalUrl(url);
 }
 
@@ -63,21 +62,21 @@ function SubscriptionAction({ scope }: { scope: string }) {
   );
 }
 
-function AppUpdateAction({ scope, targetId }: { scope: string; targetId?: string }) {
+function AppUpdateAction({ scope }: { scope: string }) {
   const { t } = useI18n();
   const notifications = useBackendModule('notifications');
-  const { isAvailable, statusLabel, openUpdate } = useAppUpdateAction(targetId);
-  if (!isAvailable) return null;
+  const { isEnabled, openUpdate } = useAppUpdateNotifications();
+  if (!isEnabled) return null;
 
   return (
     <Button
       testID="notification-app-update"
       variant="secondary"
       onPress={() => {
-        if (notifications.getState().scope === scope) openUpdate();
+        if (notifications.getState().scope === scope) void openUpdate();
       }}
     >
-      {statusLabel ?? t('notificationCenter.updateNow')}
+      {t('notificationCenter.updateNow')}
     </Button>
   );
 }
@@ -102,17 +101,24 @@ export function NotificationDetailScreen() {
     }, [item, loading, markRead, router]),
   );
 
-  const presentation = item ? getNotificationPresentation(item, t) : null;
+  const sourceLabel =
+    item?.source === 'announcement'
+      ? t('notificationCenter.official')
+      : item?.source === 'app_update'
+        ? t('notificationCenter.appUpdate')
+        : 'Cherry Cloud';
+  const markdown =
+    item?.source === 'announcement' || (item?.source === 'app_update' && item.markdown);
   const hasBody = Boolean(item?.body.trim());
   return (
     <>
       <RouteHeader title={t('notificationCenter.detail')} />
-      {item && presentation ? (
+      {item ? (
         <ScrollPage gap="section" testID="notification-detail">
           <ContentStack gap="compact">
-            <Typography.SectionTitle selectable>{presentation.title}</Typography.SectionTitle>
+            <Typography.SectionTitle selectable>{item.title}</Typography.SectionTitle>
             <Typography.Description>
-              {presentation.sourceLabel}
+              {sourceLabel}
               {' · '}
               {format.date(item.createdAt, {
                 dateStyle: 'medium',
@@ -121,21 +127,25 @@ export function NotificationDetailScreen() {
             </Typography.Description>
           </ContentStack>
           {hasBody ? (
-            presentation.isMarkdown ? (
+            markdown ? (
               <MarkdownText
                 markdown={item.body.replace(/!\[/g, '[')}
-                onLinkPress={openNotificationLink}
+                onLinkPress={openAnnouncementLink}
               />
             ) : (
               <Typography.Body selectable>{item.body}</Typography.Body>
             )
+          ) : item.source === 'app_update' ? (
+            <Typography.Body>
+              {item.action === 'open_app_update'
+                ? t('notificationCenter.appUpdateSummary')
+                : t('notificationCenter.appUpdateNoNotes')}
+            </Typography.Body>
           ) : (
-            <Typography.Body selectable>{presentation.emptyDetailBody}</Typography.Body>
+            <Typography.Body selectable>{item.body}</Typography.Body>
           )}
           {item.action === 'open_subscription' && <SubscriptionAction scope={scope} />}
-          {item.action === 'open_app_update' && (
-            <AppUpdateAction scope={scope} targetId={item.actionTarget} />
-          )}
+          {item.action === 'open_app_update' && <AppUpdateAction scope={scope} />}
         </ScrollPage>
       ) : (
         <ContentState.Loading />

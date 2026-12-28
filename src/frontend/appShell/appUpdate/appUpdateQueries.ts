@@ -2,11 +2,7 @@ import { queryOptions, skipToken } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 
 import { queryKeys } from '@/frontend/data';
-import {
-  APP_UPDATE_STALE_MS,
-  type AppUpdateModule,
-  type AppUpdateRelease,
-} from '@/shared/contracts/appUpdate';
+import type { AppUpdateModule, AppUpdateRelease } from '@/shared/contracts/appUpdate';
 
 /** About and user-initiated updates share release discovery for the installed channel. */
 export function appUpdateQueryOptions(
@@ -17,8 +13,8 @@ export function appUpdateQueryOptions(
     queryKey: queryKeys.appUpdate.latest(appUpdate.channel),
     queryFn: ({ signal }) => appUpdate.check(signal, { force }),
     enabled: appUpdate.isEnabled,
-    staleTime: force ? 0 : APP_UPDATE_STALE_MS,
-    gcTime: APP_UPDATE_STALE_MS,
+    staleTime: force ? 0 : 6 * 60 * 60 * 1000,
+    gcTime: 6 * 60 * 60 * 1000,
     // The backend owns failure cooldowns; an immediate retry only consumes the same quota.
     retry: false,
   });
@@ -33,8 +29,8 @@ export function appUpdateReleaseNotesQueryOptions(
   return queryOptions({
     queryKey: queryKeys.appUpdate.notes(release, language),
     queryFn: release ? () => appUpdate.releaseNotes(release, language) : skipToken,
-    staleTime: APP_UPDATE_STALE_MS,
-    gcTime: APP_UPDATE_STALE_MS,
+    staleTime: 6 * 60 * 60 * 1000,
+    gcTime: 6 * 60 * 60 * 1000,
   });
 }
 

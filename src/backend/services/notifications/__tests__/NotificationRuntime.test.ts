@@ -1,14 +1,9 @@
 import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/cache';
 import { NotificationRecordService } from '@/backend/data/services/notificationRecord';
 import { HttpError } from '@/backend/services/http';
-import type { NotificationItem } from '@/shared/data/api/schemas/notifications';
 import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
 
-import {
-  type NotificationFeedSource,
-  type NotificationFeedSourceContext,
-  NotificationRuntime,
-} from '..';
+import { NotificationRuntime } from '..';
 import type { NotificationAccount } from '../cloudNotificationClient';
 
 const mockRequest = jest.fn();
@@ -49,17 +44,7 @@ function account(scope: string, list: NotificationAccount['list']) {
 
 async function setup(
   current: NotificationAccount | null,
-  {
-    consent = true,
-    storage = createInMemoryBackendCacheStorage(),
-    platform = 'ios',
-    externalSources = [],
-  }: {
-    consent?: boolean;
-    storage?: ReturnType<typeof createInMemoryBackendCacheStorage>;
-    platform?: string;
-    externalSources?: readonly NotificationFeedSource[];
-  } = {},
+  { consent = true, storage = createInMemoryBackendCacheStorage() } = {},
 ) {
   const cache = new CacheService(storage);
   await cache._doInit();
@@ -84,8 +69,7 @@ async function setup(
       }),
       subscribeChange: () => () => () => {},
     },
-    platform,
-    externalSources,
+    'ios',
   );
   return {
     runtime,
@@ -284,101 +268,4 @@ test('separates accounts, including late reads and writes, and stops requesting 
     expect.objectContaining({ source: 'announcement', read: true }),
   ]);
   await close();
-});
-
-test('keeps external device sources alive across account switches, isolates refresh errors, and avoids re-fetching in-flight announcements on forced refresh', async () => {
-  let activeContext: NotificationFeedSourceContext | null = null;
-  const connectSpy = jest.fn();
-  const refreshSpy = jest.fn(async (_options: { force: boolean; signal: AbortSignal }) => {});
-  const disposeSpy = jest.fn();
-  const externalSource: NotificationFeedSource = {
-    source: 'app_update',
-    storageKey: (platform) => `app_update:${platform}`,
-    connect(context) {
-      connectSpy(context.platform, context.language);
-      activeContext = context;
-      return {
-        refresh: refreshSpy,
-        dispose: disposeSpy,
-      };
-    },
-  };
-
-  const pendingAnnouncements = Promise.withResolvers<unknown>();
-  mockRequest.mockReturnValueOnce(pendingAnnouncements.promise);
-
-  const { runtime, records, change, close } = await setup(null, {
-    platform: 'android',
-    externalSources: [externalSource],
-  });
-
-  runtime.connect('zh-CN');
-  const initialScope = runtime.getState().scope;
-  expect(connectSpy).toHaveBeenCalledTimes(1);
-  expect(connectSpy).toHaveBeenLastCalledWith('android', 'zh-CN');
-  expect(refreshSpy).not.toHaveBeenCalled();
-
-  // Pulling to force-refresh while initial announcements are still in flight reuses the announcement request.
-  const forced = runtime.refresh({ force: true });
-  expect(mockRequest).toHaveBeenCalledTimes(1);
-  expect(refreshSpy).toHaveBeenCalledTimes(1);
-  expect(refreshSpy).toHaveBeenLastCalledWith({ force: true, signal: expect.any(AbortSignal) });
-  pendingAnnouncements.resolve({ data: { items: [], total: 0 } });
-  await forced;
-  expect(runtime.getState().refreshing).toBe(false);
-
-  const item: NotificationItem = {
-    id: 'app_update:apk:1.10.0',
-    source: 'app_update',
-    title: 'v1.10.0',
-    body: '- Faster startup',
-    bodyFormat: 'markdown',
-    createdAt: Date.now(),
-    read: false,
-    action: 'open_app_update',
-    actionTarget: 'apk:1.10.0',
-    version: '1.10.0',
-  };
-  activeContext!.write([item]);
-  expect(records.unreadCount(initialScope)).toBe(1);
-  records.markRead(initialScope, [item.id]);
-
-  // Cloud account transitions keep the device-scoped external session alive and preserve read receipts.
-  const signedInScope = change(account('a', async () => page([], 'c1')));
-  await runtime.refresh();
-  expect(connectSpy).toHaveBeenCalledTimes(1);
-  expect(disposeSpy).not.toHaveBeenCalled();
-  expect(records.list(signedInScope)).toEqual([
-    expect.objectContaining({ id: item.id, read: true, highlighted: false }),
-  ]);
-
-  // External source refresh failures stay isolated and do not mark the inbox failed.
-  refreshSpy.mockRejectedValueOnce(new Error('Source unavailable'));
-  await runtime.refresh({ force: true });
-  expect(runtime.getState().failed).toBe(false);
-
-  // Deactivating via generic expiresAt: 0 clears highlight while keeping history.
-  activeContext!.write([
-    {
-      ...item,
-      read: false,
-      action: undefined,
-      actionTarget: undefined,
-      expiresAt: 0,
-    },
-  ]);
-  expect(records.unreadCount(signedInScope)).toBe(0);
-  expect(records.list(signedInScope)).toEqual([
-    expect.objectContaining({ id: item.id, highlighted: false, action: undefined }),
-  ]);
-
-  // Language switch disposes the old external session and reconnects with the new language.
-  runtime.connect('en-US');
-  await runtime.refresh();
-  expect(disposeSpy).toHaveBeenCalledTimes(1);
-  expect(connectSpy).toHaveBeenCalledTimes(2);
-  expect(connectSpy).toHaveBeenLastCalledWith('android', 'en-US');
-
-  await close();
-  expect(disposeSpy).toHaveBeenCalledTimes(2);
 });

@@ -526,15 +526,11 @@ export function createBackend(
     const {
       NotificationRuntime,
     }: typeof import('@/backend/services/notifications') = require('@/backend/services/notifications');
-    const {
-      createAppUpdateNotificationSource,
-    }: typeof import('@/backend/services/appUpdate') = require('@/backend/services/appUpdate');
     return new NotificationRuntime(
       new NotificationRecordService(services.cache),
       infrastructure.cloud,
       services.preference,
       Platform.OS,
-      [createAppUpdateNotificationSource(() => getAppUpdate())],
     );
   });
   const ssh = createLazyServicePort<Backend['ssh']>(() => infrastructure.ssh, {

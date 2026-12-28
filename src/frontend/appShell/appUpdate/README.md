@@ -48,14 +48,14 @@ cannot replace an open prompt.
 
 ## Entry
 
-About keeps its single row with an optional `NEW` badge. `AppUpdateProvider` synchronizes backend
-check results into the shared query cache so About and Notification Center stay aligned.
-Notification Center renders discovered releases via the `appUpdate`-owned feed source and opens
-the same dialog through `useAppUpdateAction` (`testID:notification-app-update`) while the release
-remains actionable; upgraded or superseded records stay in history without unread highlight or an
-update action. A tap rechecks the current storefront on iOS. On Android, a recorded release or an
-active transfer reopens without a request. Repeated taps share one check, and up-to-date,
-unavailable or failed checks are reported with a toast.
+About keeps its single row with an optional `NEW` badge. `AppUpdateProvider` passively mirrors
+discovered releases from the shared query cache into `app_update.notifications` in frontend persist
+cache so Notification Center (`useAppUpdateNotifications`) and the unread bell dot (via the
+pure-logic `notifications` sub-entry) stay aligned without backend coupling; upgraded or superseded
+entries remain quietly in history with their update action hidden. A tap rechecks the current
+storefront on iOS. On Android, a recorded release or an active transfer reopens without a request.
+Repeated taps share one check, and up-to-date, unavailable or failed checks are reported with a
+toast.
 Domestic store releases use the same dialog and a generic "Go to app store" action. Query-source
 selection and store routing remain in the backend; there is no store chooser or domestic-specific
 cache policy. Store-open failures use the existing translated failure toast.

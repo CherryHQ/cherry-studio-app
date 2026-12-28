@@ -1,5 +1,3 @@
-export const APP_UPDATE_STALE_MS = 6 * 60 * 60 * 1000;
-
 export type DomesticAppStore = 'honor' | 'xiaomi' | 'oppo' | 'vivo';
 export type AppUpdateChannel = 'apk' | 'google-play' | 'app-store' | 'domestic-stores';
 
@@ -23,14 +21,6 @@ export type AppUpdateRelease = {
 );
 
 export type ApkUpdateRelease = Extract<AppUpdateRelease, { channel: 'apk' }>;
-
-export function isMarkdownReleaseNotes(release: AppUpdateRelease): boolean {
-  return (
-    release.channel === 'apk' ||
-    (release.channel === 'domestic-stores' &&
-      (release.notesSource === 'gitcode' || release.notesSource === 'github'))
-  );
-}
 
 export type AppUpdateResult =
   | ({ status: 'available' } & AppUpdateRelease)
@@ -72,9 +62,6 @@ export interface AppUpdateModule {
   cancelDownload(): Promise<void>;
   /** Release notes for the UI language; a failed lookup degrades to no notes. */
   releaseNotes(release: AppUpdateRelease, language: string): Promise<string | null>;
-  /** Latest settled non-aborted check result in this session, shared across screens. */
-  getLatestCheck(): AppUpdateResult | null;
-  subscribeCheck(listener: (result: AppUpdateResult) => void): () => void;
   getDownload(): AppUpdateDownload;
   subscribeDownload(listener: () => void): () => void;
   install(): Promise<'opened' | 'permissionRequired' | 'invalidPackage'>;

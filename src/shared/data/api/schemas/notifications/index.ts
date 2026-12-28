@@ -1,20 +1,14 @@
 import * as z from 'zod';
 
-export const NOTIFICATION_SOURCES = ['announcement', 'cloud', 'app_update'] as const;
-export type NotificationSource = (typeof NOTIFICATION_SOURCES)[number];
-
 export const NotificationItemSchema = z.object({
   id: z.string().min(1),
-  source: z.enum(NOTIFICATION_SOURCES),
+  source: z.enum(['announcement', 'cloud']),
   title: z.string(),
   body: z.string(),
-  bodyFormat: z.enum(['markdown', 'plain']).optional(),
   createdAt: z.number(),
   read: z.boolean(),
   expiresAt: z.number().optional(),
-  action: z.enum(['open_subscription', 'open_app_update']).optional(),
-  actionTarget: z.string().min(1).optional(),
-  version: z.string().min(1).optional(),
+  action: z.literal('open_subscription').optional(),
 });
 
 export type NotificationItem = z.infer<typeof NotificationItemSchema>;

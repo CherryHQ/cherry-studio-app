@@ -16,11 +16,10 @@ import { usePreference } from '@/frontend/data/hooks';
 import { queryKeys } from '@/frontend/data/queryKeys';
 import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
-import {
-  isMarkdownReleaseNotes,
-  type ApkUpdateRelease,
-  type AppUpdateDownload,
-  type AppUpdateRelease,
+import type {
+  ApkUpdateRelease,
+  AppUpdateDownload,
+  AppUpdateRelease,
 } from '@/shared/contracts/appUpdate';
 
 import { appUpdateReleaseNotesQueryOptions, useAppUpdateDownload } from '../appUpdateQueries';
@@ -147,7 +146,10 @@ function AppUpdateDialogContent({
             {t('appUpdate.currentVersion', { version: current.currentVersion })}
           </Typography.Description>
           <ReleaseNotes
-            markdown={isMarkdownReleaseNotes(current)}
+            markdown={
+              current.channel === 'apk' ||
+              (current.channel === 'domestic-stores' && current.notesSource !== 'store')
+            }
             fontSizeStep={normalizeFontSizeStep(fontSizeStep)}
             loading={notes.isPending}
             notes={notes.data ?? null}

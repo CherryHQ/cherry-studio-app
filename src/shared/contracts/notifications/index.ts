@@ -5,13 +5,9 @@ export type NotificationSyncState = Readonly<{
   failed: boolean;
 }>;
 
-export type NotificationRefreshOptions = Readonly<{
-  force?: boolean;
-}>;
-
 export interface NotificationsModule {
   getState(): NotificationSyncState;
   subscribe(listener: () => void): () => void;
   connect(language: string): () => void;
-  refresh(options?: NotificationRefreshOptions): Promise<void>;
+  refresh(): Promise<void>;
 }

@@ -1,5 +1,5 @@
 import { createHttpClient } from '@/backend/services/http';
-import { isMarkdownReleaseNotes, type AppUpdateRelease } from '@/shared/contracts/appUpdate';
+import type { AppUpdateRelease } from '@/shared/contracts/appUpdate';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 const logger = loggerService.withContext('AppUpdateReleaseNotes');
@@ -40,7 +40,14 @@ export async function readReleaseNotes(
   release: AppUpdateRelease,
   language: string,
 ): Promise<string | null> {
-  if (!isMarkdownReleaseNotes(release)) return release.notes;
+  if (
+    release.channel !== 'apk' &&
+    !(
+      release.channel === 'domestic-stores' &&
+      (release.notesSource === 'gitcode' || release.notesSource === 'github')
+    )
+  )
+    return release.notes;
   const wantsChinese = /^zh\b/i.test(language);
   const hasChinese =
     release.channel === 'domestic-stores'
