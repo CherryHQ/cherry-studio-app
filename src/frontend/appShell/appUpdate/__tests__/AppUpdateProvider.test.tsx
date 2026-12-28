@@ -22,11 +22,19 @@ type AppUpdateDialogProps = Parameters<typeof AppUpdateDialog>[0];
 
 let mockAlert = { confirm: jest.fn((_options: AlertConfirmOptions) => {}) };
 const mockToast = { show: jest.fn((_options: ToastShowOptions) => 'update') };
+const mockCheckListeners = new Set<(result: AppUpdateResult) => void>();
 const mockUpdate = {
   channel: 'apk' as AppUpdateModule['channel'],
   isEnabled: true,
   checkRequiredVersion: jest.fn<Promise<string | null>, []>(),
   check: jest.fn<Promise<AppUpdateResult>, [AbortSignal?]>(),
+  getLatestCheck: jest.fn<AppUpdateResult | null, []>(() => null),
+  subscribeCheck: jest.fn((listener: (result: AppUpdateResult) => void) => {
+    mockCheckListeners.add(listener);
+    return () => {
+      mockCheckListeners.delete(listener);
+    };
+  }),
   getDownload: jest.fn((): AppUpdateDownload => ({ status: 'idle' })),
   subscribeDownload: jest.fn(() => () => {}),
   download: jest.fn(async (_release: ApkUpdateRelease) => {}),
@@ -177,6 +185,7 @@ function setAppState(next: AppStateStatus) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCheckListeners.clear();
   appStateListeners = new Set();
   jest
     .spyOn(AppState, 'addEventListener')
@@ -195,6 +204,7 @@ beforeEach(() => {
   mockUpdate.channel = 'apk';
   mockUpdate.checkRequiredVersion.mockReset().mockResolvedValue(null);
   mockUpdate.check.mockReset().mockResolvedValue({ status: 'available', ...latestRelease });
+  mockUpdate.getLatestCheck.mockReset().mockReturnValue(null);
   mockUpdate.getDownload.mockReturnValue({ status: 'idle' });
   mockUpdate.install.mockResolvedValue('opened');
   cacheService.deletePersist('app_update.last_reminder');
@@ -251,18 +261,18 @@ test('a recorded release opens the dialog without another request', async () => 
   expect(mockDialog.release).toMatchObject({ id: latestRelease.id });
 });
 
-test('a notification update action reuses a matching cached release and rechecks when a newer release id is requested', async () => {
+test('a backend check broadcast updates the shared query cache so manual update opens without refetching', async () => {
   await launch();
   recordAvailable(oldRelease);
 
-  await act(async () => actions.check({ releaseId: oldRelease.id }));
-  expect(mockUpdate.check).not.toHaveBeenCalled();
-  expect(mockDialog.release).toMatchObject({ id: oldRelease.id });
+  act(() => {
+    for (const listener of mockCheckListeners) {
+      listener({ status: 'available', ...latestRelease });
+    }
+  });
 
-  act(() => mockDialog.actions.close());
-  await act(async () => actions.check({ releaseId: latestRelease.id }));
-  expect(mockUpdate.check).toHaveBeenCalledTimes(1);
-  expect(mockUpdate.check).toHaveBeenCalledWith(expect.any(AbortSignal), { force: true });
+  await act(async () => actions.check());
+  expect(mockUpdate.check).not.toHaveBeenCalled();
   expect(mockDialog.release).toMatchObject({ id: latestRelease.id });
 });
 

@@ -774,11 +774,13 @@ test('skips the alternate if the primary returns another 429 before the alternat
   expect(mockCheckApk.mock.calls[3]?.[0]).toBe(githubApi);
 });
 
-test('exposes installed version, in-flight check state, and broadcasts settled non-aborted check results', async () => {
+test('exposes installed version, in-flight check handle, and broadcasts settled non-aborted check results', async () => {
   const updates = create();
   expect(updates.getInstalledVersion()).toEqual({ version: '1.9.0', buildNumber: 19 });
-  expect(updates.getLastCheck()).toBeNull();
-  expect(updates.isChecking()).toBe(false);
+  expect(updates.getDomesticStore()).toBeNull();
+  expect(updates.getLatestCheck()).toBeNull();
+  expect(updates.getLastCheckSnapshot()).toBeNull();
+  expect(updates.getInFlightCheck()).toBeNull();
 
   const received: unknown[] = [];
   const unsubscribe = updates.subscribeCheck((result) => received.push(result));
@@ -786,12 +788,13 @@ test('exposes installed version, in-flight check state, and broadcasts settled n
   const pending = Promise.withResolvers<{ data: typeof gitcodeMetadata }>();
   mockCheckApk.mockReturnValueOnce(pending.promise);
   const request = updates.check();
-  expect(updates.isChecking()).toBe(true);
+  expect(updates.getInFlightCheck()).not.toBeNull();
   pending.resolve({ data: gitcodeMetadata });
   const result = await request;
 
-  expect(updates.isChecking()).toBe(false);
-  expect(updates.getLastCheck()?.result).toEqual(result);
+  expect(updates.getInFlightCheck()).toBeNull();
+  expect(updates.getLatestCheck()).toEqual(result);
+  expect(updates.getLastCheckSnapshot()?.result).toEqual(result);
   expect(received).toEqual([result]);
 
   // Failed and aborted checks neither overwrite lastCheck nor notify listeners.
@@ -801,7 +804,7 @@ test('exposes installed version, in-flight check state, and broadcasts settled n
     controller.signal.throwIfAborted();
   });
   await expect(updates.check(controller.signal)).rejects.toThrow();
-  expect(updates.isChecking()).toBe(false);
+  expect(updates.getInFlightCheck()).toBeNull();
   expect(received).toHaveLength(1);
 
   unsubscribe();

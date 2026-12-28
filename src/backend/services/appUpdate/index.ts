@@ -49,10 +49,10 @@ export type AppUpdateCheckSnapshot = Readonly<{
 
 export type AppUpdateBackendService = AppUpdateModule & {
   dispose(): Promise<void>;
+  getDomesticStore(): DomesticAppStore | null;
   getInstalledVersion(): { version: string | null; buildNumber: number | null };
-  getLastCheck(): AppUpdateCheckSnapshot | null;
-  isChecking(): boolean;
-  subscribeCheck(listener: (result: AppUpdateResult) => void): () => void;
+  getLastCheckSnapshot(): AppUpdateCheckSnapshot | null;
+  getInFlightCheck(): Promise<AppUpdateResult> | null;
 };
 
 export function createAppUpdateModule(dependencies: {
@@ -68,7 +68,7 @@ export function createAppUpdateModule(dependencies: {
   const lifetime = new AbortController();
   const checkResults = new Emitter<AppUpdateResult>();
   let lastCheck: AppUpdateCheckSnapshot | null = null;
-  let pendingChecks = 0;
+  let inFlightCheck: Promise<AppUpdateResult> | null = null;
   let store: DomesticAppStore | null = null;
   if (channel === 'domestic-stores') {
     try {
@@ -244,18 +244,21 @@ export function createAppUpdateModule(dependencies: {
     channel,
     isEnabled: channel !== null,
     async check(signal, options): Promise<AppUpdateResult> {
-      pendingChecks++;
-      try {
-        const result = await runCheck(signal, options);
+      const work = runCheck(signal, options).then((result) => {
         if (!lifetime.signal.aborted && !signal?.aborted) {
           lastCheck = { result, checkedAt: Date.now() };
           checkResults.fire(result);
         }
         return result;
+      });
+      inFlightCheck = work;
+      try {
+        return await work;
       } finally {
-        pendingChecks--;
+        if (inFlightCheck === work) inFlightCheck = null;
       }
     },
+    getDomesticStore: () => store,
     getInstalledVersion() {
       const rawBuild = Number(Application.nativeBuildVersion);
       return {
@@ -263,8 +266,9 @@ export function createAppUpdateModule(dependencies: {
         buildNumber: Number.isSafeInteger(rawBuild) && rawBuild > 0 ? rawBuild : null,
       };
     },
-    getLastCheck: () => lastCheck,
-    isChecking: () => pendingChecks > 0,
+    getLatestCheck: () => lastCheck?.result ?? null,
+    getLastCheckSnapshot: () => lastCheck,
+    getInFlightCheck: () => inFlightCheck,
     subscribeCheck(listener) {
       const subscription = checkResults.event(listener);
       return () => subscription.dispose();
@@ -356,4 +360,5 @@ export function createAppUpdateModule(dependencies: {
   };
 }
 
+export { createAppUpdateNotificationSource } from './notificationSource';
 export { runningUpdate } from './runningUpdate';

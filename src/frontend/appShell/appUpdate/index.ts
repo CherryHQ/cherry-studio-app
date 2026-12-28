@@ -1,3 +1,3 @@
 export { AppUpdateProvider, useAppUpdateActions } from './AppUpdateProvider';
-export { useAppUpdateDownload } from './appUpdateQueries';
+export { useAppUpdateAction } from './useAppUpdateAction';
 export { useAppUpdateEntry } from './useAppUpdateEntry';

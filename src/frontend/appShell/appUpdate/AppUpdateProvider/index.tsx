@@ -17,7 +17,11 @@ import { queryKeys, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useI18n } from '@/frontend/i18n';
 import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
-import type { ApkUpdateRelease, AppUpdateRelease } from '@/shared/contracts/appUpdate';
+import type {
+  ApkUpdateRelease,
+  AppUpdateRelease,
+  AppUpdateResult,
+} from '@/shared/contracts/appUpdate';
 
 import { AppUpdateDialog } from '../AppUpdateDialog';
 import { AppUpdateObserver } from '../AppUpdateObserver';
@@ -34,13 +38,9 @@ const UNAVAILABLE_KEYS = {
   storefrontUnavailable: 'appUpdate.failed',
 } as const;
 
-type AppUpdateCheckOptions = {
-  releaseId?: string;
-};
-
 type AppUpdateActions = {
   /** A manual check: opens the dialog for a known or newly found update, otherwise reports why not. */
-  check(options?: AppUpdateCheckOptions): Promise<void>;
+  check(): Promise<void>;
 };
 const AppUpdateActionsContext = createContext<AppUpdateActions | null>(null);
 
@@ -52,11 +52,22 @@ function StartupUpdateObserver({
   onRequiredVersionChange: (version: string | null) => void;
 }) {
   const appUpdate = useBackendModule('appUpdate');
+  const queryClient = useQueryClient();
   const privacyPending = usePrivacyConsentPending();
   const coverVisible = useStartupCoverVisible();
   const isStartupIdle = useAfterStartupIdle(OPTIONAL_STARTUP_CHECK_IDLE_MS);
   const [optionalSettled, setOptionalSettled] = useState(false);
   const [backgroundedBeforeIdle, setBackgroundedBeforeIdle] = useState(false);
+  useEffect(() => {
+    if (coverVisible || privacyPending) return;
+    const sync = (result: AppUpdateResult) => {
+      if (!appUpdate.channel) return;
+      queryClient.setQueryData(queryKeys.appUpdate.latest(appUpdate.channel), result);
+    };
+    const existing = appUpdate.getLatestCheck();
+    if (existing) sync(existing);
+    return appUpdate.subscribeCheck(sync);
+  }, [appUpdate, coverVisible, privacyPending, queryClient]);
   const { data: requiredVersion = null, status } = useQuery({
     queryKey: queryKeys.appUpdate.requiredVersion,
     queryFn: () => appUpdate.checkRequiredVersion(),
@@ -225,7 +236,7 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
   }, [appUpdate, queryClient, alert, toast, t, requiredVersion]);
 
   const actions = useMemo<AppUpdateActions>(() => {
-    const check = async (checkOptions?: AppUpdateCheckOptions) => {
+    const check = async () => {
       const transfer = appUpdate.getDownload();
       if (transfer.status !== 'idle') {
         openOptional(transfer.release);
@@ -233,11 +244,7 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
       }
       const options = appUpdateQueryOptions(appUpdate);
       const recorded = queryClient.getQueryData(options.queryKey);
-      if (
-        recorded?.status === 'available' &&
-        recorded.channel !== 'app-store' &&
-        (!checkOptions?.releaseId || recorded.id === checkOptions.releaseId)
-      ) {
+      if (recorded?.status === 'available' && recorded.channel !== 'app-store') {
         openOptional(recorded);
         return;
       }
@@ -256,9 +263,9 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
     };
 
     return {
-      check: (checkOptions?: AppUpdateCheckOptions) => {
+      check: () => {
         // Share the complete action, including its feedback, across repeated taps and rerenders.
-        pendingCheck.current ??= check(checkOptions).finally(() => {
+        pendingCheck.current ??= check().finally(() => {
           pendingCheck.current = null;
         });
         return pendingCheck.current;

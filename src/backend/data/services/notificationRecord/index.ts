@@ -1,9 +1,11 @@
 import * as z from 'zod';
 
 import {
+  NOTIFICATION_SOURCES,
   NotificationItemSchema,
   type NotificationItem,
   type NotificationListItem,
+  type NotificationSource,
 } from '@/shared/data/api/schemas/notifications';
 import { deepEqual } from '@/shared/utils/deepEqual';
 
@@ -15,8 +17,7 @@ const FeedSchema = z.object({
   cursor: z.string().min(1).optional(),
 });
 type Feed = z.infer<typeof FeedSchema>;
-type Source = NotificationItem['source'];
-const SOURCES = ['announcement', 'cloud', 'app_update'] as const;
+type Source = NotificationSource;
 const CLOUD_HISTORY_MS = 30 * 24 * 60 * 60 * 1000;
 
 function retained(item: NotificationItem, now: number) {
@@ -24,7 +25,6 @@ function retained(item: NotificationItem, now: number) {
 }
 
 function highlighted(item: NotificationItem, now: number) {
-  if (item.source === 'app_update' && !item.appUpdate?.active) return false;
   return !item.read && (item.expiresAt === undefined || item.expiresAt > now);
 }
 
@@ -43,7 +43,7 @@ export class NotificationRecordService {
     this.keys = keys;
     this.feeds = {};
     const saved = this.cache.getPersist('notifications.feeds');
-    for (const source of SOURCES) {
+    for (const source of NOTIFICATION_SOURCES) {
       const key = keys[source];
       if (!key) continue;
       const parsed = FeedSchema.safeParse(saved?.[key]);
@@ -127,7 +127,7 @@ export class NotificationRecordService {
     if (!scope || scope !== this.scope) return;
     const requested = new Set(ids);
     const updates: Partial<Record<Source, Feed>> = {};
-    for (const source of SOURCES) {
+    for (const source of NOTIFICATION_SOURCES) {
       const feed = this.feeds[source];
       if (!feed) continue;
       updates[source] = {
@@ -144,7 +144,7 @@ export class NotificationRecordService {
     const next = { ...this.cache.getPersist('notifications.feeds') };
     let changed = false;
     let visibleChanged = false;
-    for (const source of SOURCES) {
+    for (const source of NOTIFICATION_SOURCES) {
       const key = this.keys[source];
       const feed = updates[source];
       if (!key || !feed) continue;

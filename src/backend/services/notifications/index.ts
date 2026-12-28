@@ -1,27 +1,26 @@
-import { loggerService } from '@logger';
 import { randomUUID } from 'expo-crypto';
 
 import { Emitter } from '@/backend/core/lifecycle/event';
 import type { NotificationRecordService } from '@/backend/data/services/notificationRecord';
-import type { AppUpdateModule, AppUpdateResult } from '@/shared/contracts/appUpdate';
 import type {
   NotificationRefreshOptions,
   NotificationsModule,
   NotificationSyncState,
 } from '@/shared/contracts/notifications';
+import type { NotificationSource } from '@/shared/data/api/schemas/notifications';
 import type { PreferenceClient } from '@/shared/data/preference';
 import { isDataCollectionConsented } from '@/shared/utils/privacyConsent';
 
 import { getAnnouncements, type Audience } from './announcementClient';
-import {
-  applyAppUpdateResult,
-  type InstalledAppBuild,
-  reconcileInstalledAppUpdates,
-} from './appUpdateNotification';
 import { getAccountNotifications, type NotificationAccount } from './cloudNotificationClient';
+import type { NotificationFeedSource, NotificationFeedSourceSession } from './feedSource';
 
-const logger = loggerService.withContext('NotificationRuntime');
-const APP_UPDATE_STALE_MS = 6 * 60 * 60 * 1000;
+export type {
+  NotificationFeedSource,
+  NotificationFeedSourceContext,
+  NotificationFeedSourceSession,
+} from './feedSource';
+
 const audienceKeys = {
   enabled: 'app.privacy.data_collection.enabled',
   version: 'app.privacy.policy_version',
@@ -35,34 +34,23 @@ type Cloud = {
   refresh(mode: 'background'): Promise<void>;
 };
 
-export type AppUpdateNotificationSource = Pick<
-  AppUpdateModule,
-  'channel' | 'isEnabled' | 'check' | 'releaseNotes'
-> & {
-  getInstalledVersion(): { version: string | null; buildNumber: number | null };
-  getLastCheck(): { result: AppUpdateResult; checkedAt: number } | null;
-  isChecking(): boolean;
-  subscribeCheck(listener: (result: AppUpdateResult) => void): () => void;
-};
-
 type Connection = {
   scope: string;
-  language: string;
   audience: Audience;
   account: NotificationAccount | null;
   controller: AbortController;
   unavailable: boolean;
-  appUpdateGeneration: number;
-  pendingAppUpdate?: Promise<void>;
+  pendingRemote?: Promise<boolean>;
+  pendingForcedSources?: Promise<void>;
   pending?: Promise<void>;
-  pendingForcedAppUpdate?: boolean;
 };
 
-/** Lives with one bootstrap host. No other feature can publish into the inbox. */
+/** Lives with one bootstrap host. External feeds integrate only through NotificationFeedSource. */
 export class NotificationRuntime implements NotificationsModule {
   private readonly changes = new Emitter<void>();
   private state = idle;
   private connection?: Connection;
+  private sessions: NotificationFeedSourceSession[] = [];
   private disconnect?: () => void;
 
   constructor(
@@ -70,12 +58,8 @@ export class NotificationRuntime implements NotificationsModule {
     private readonly cloud: Cloud,
     private readonly preferences: Pick<PreferenceClient, 'getMultipleCached' | 'subscribeChange'>,
     private readonly platform: string,
-    private readonly getAppUpdate?: () => AppUpdateNotificationSource,
+    private readonly externalSources: readonly NotificationFeedSource[] = [],
   ) {}
-
-  private installedBuild(appUpdate: AppUpdateNotificationSource): InstalledAppBuild {
-    return { channel: appUpdate.channel, ...appUpdate.getInstalledVersion() };
-  }
 
   readonly getState = () => this.state;
   readonly subscribe = (listener: () => void) => {
@@ -87,8 +71,12 @@ export class NotificationRuntime implements NotificationsModule {
     this.disconnect?.();
     const { platform } = this;
     if (platform !== 'ios' && platform !== 'android') return () => {};
-    const appUpdate = this.getAppUpdate?.();
-    const bind = () => {
+    const externalKeys: Partial<Record<NotificationSource, string>> = {};
+    for (const entry of this.externalSources) {
+      externalKeys[entry.source] = entry.storageKey(platform);
+    }
+
+    const bind = (startRefresh: boolean) => {
       const { id, enabled, version } = this.preferences.getMultipleCached(audienceKeys);
       const clientId = isDataCollectionConsented(enabled, version) && id ? id : undefined;
       const account = this.cloud.getNotificationAccount();
@@ -107,15 +95,14 @@ export class NotificationRuntime implements NotificationsModule {
       const scope = randomUUID();
       const connection: Connection = {
         scope,
-        language,
         account,
         audience,
         controller: new AbortController(),
         unavailable: false,
-        appUpdateGeneration: 0,
       };
       this.connection = connection;
       this.records.select(scope, {
+        ...externalKeys,
         announcement: JSON.stringify([
           'announcement',
           audience.platform,
@@ -123,39 +110,27 @@ export class NotificationRuntime implements NotificationsModule {
           clientId,
         ]),
         ...(account && { cloud: 'cloud:' + account.scope }),
-        app_update: `app_update:${audience.platform}`,
       });
-      if (appUpdate) {
-        const existing = this.records.itemsFor(scope, 'app_update');
-        if (existing.length > 0) {
-          const reconciled = reconcileInstalledAppUpdates(existing, this.installedBuild(appUpdate));
-          this.records.apply(scope, 'app_update', { items: reconciled });
-        }
-        const lastCheck = appUpdate.getLastCheck();
-        if (lastCheck) {
-          void this.queueAppUpdateResult(connection, appUpdate, lastCheck.result);
-        }
-      }
       this.state = { ...idle, scope };
-      void this.refreshInternal('none');
+      if (startRefresh) {
+        void this.startRefresh(connection, { includeSources: false, force: false });
+      }
     };
+
     const cleanup = [
-      this.cloud.subscribe(bind),
-      ...Object.values(audienceKeys).map((key) => this.preferences.subscribeChange(key)(bind)),
-      ...(appUpdate
-        ? [
-            appUpdate.subscribeCheck((result) => {
-              if (this.connection) {
-                void this.queueAppUpdateResult(this.connection, appUpdate, result);
-              }
-            }),
-          ]
-        : []),
+      this.cloud.subscribe(() => bind(true)),
+      ...Object.values(audienceKeys).map((key) =>
+        this.preferences.subscribeChange(key)(() => bind(true)),
+      ),
     ];
+
     const disconnect = () => {
       if (this.disconnect !== disconnect) return;
       this.disconnect = undefined;
       for (const remove of cleanup) remove();
+      const activeSessions = this.sessions;
+      this.sessions = [];
+      for (const session of activeSessions) session.dispose();
       this.connection?.controller.abort();
       this.connection = undefined;
       this.records.select('', {});
@@ -163,47 +138,87 @@ export class NotificationRuntime implements NotificationsModule {
       this.changes.fire();
     };
     this.disconnect = disconnect;
-    bind();
+
+    // Bind initial scope first so device-scoped external sources can read and reconcile immediately.
+    bind(false);
+    this.sessions = this.externalSources.map((entry) =>
+      entry.connect({
+        platform,
+        language,
+        read: () =>
+          this.connection ? this.records.itemsFor(this.connection.scope, entry.source) : [],
+        write: (items) => {
+          if (this.connection) this.records.apply(this.connection.scope, entry.source, { items });
+        },
+      }),
+    );
+    if (this.connection) {
+      void this.startRefresh(this.connection, { includeSources: false, force: false });
+    }
     return disconnect;
   }
 
-  readonly refresh = (options?: NotificationRefreshOptions): Promise<void> =>
-    this.refreshInternal(options?.forceAppUpdate ? 'force' : 'stale');
-
-  private refreshInternal(appUpdateMode: 'none' | 'stale' | 'force'): Promise<void> {
+  readonly refresh = (options?: NotificationRefreshOptions): Promise<void> => {
     const connection = this.connection;
     if (!connection) return Promise.resolve();
-    if (connection.pending) {
-      if (appUpdateMode !== 'force' || connection.pendingForcedAppUpdate) {
-        return connection.pending;
-      }
-      return connection.pending.then(() =>
-        this.connection === connection ? this.refreshInternal('force') : undefined,
-      );
-    }
+    const force = Boolean(options?.force);
+    if (connection.pending && !force) return connection.pending;
+    if (connection.pendingForcedSources && force) return connection.pending ?? Promise.resolve();
+    return this.startRefresh(connection, { includeSources: true, force });
+  };
+
+  private startRefresh(
+    connection: Connection,
+    { includeSources, force }: { includeSources: boolean; force: boolean },
+  ): Promise<void> {
     this.records.refreshTime();
     this.state = { ...this.state, refreshing: true, failed: false };
-    connection.pendingForcedAppUpdate = appUpdateMode === 'force';
-    const appUpdateTask =
-      appUpdateMode === 'none'
-        ? (connection.pendingAppUpdate ?? Promise.resolve())
-        : this.syncAppUpdate(connection, appUpdateMode === 'force');
-    connection.pending = Promise.all([
-      Promise.allSettled([this.syncAnnouncements(connection), this.syncCloud(connection)]),
-      appUpdateTask,
-    ]).then(([results]) => {
-      if (this.connection !== connection) return;
+    const remote = (connection.pendingRemote ??= Promise.allSettled([
+      this.syncAnnouncements(connection),
+      this.syncCloud(connection),
+    ])
+      .then((results) => results.some((result) => result.status === 'rejected'))
+      .finally(() => {
+        if (connection.pendingRemote === remote) connection.pendingRemote = undefined;
+      }));
+
+    const sources = includeSources
+      ? this.syncExternalSources(connection, force)
+      : Promise.allSettled(
+          this.sessions.map((session) => session.whenReady?.() ?? Promise.resolve()),
+        );
+
+    const pending = Promise.all([remote, sources]).then(([failed]) => {
+      if (this.connection !== connection || connection.pending !== pending) return;
       connection.pending = undefined;
-      connection.pendingForcedAppUpdate = false;
       this.state = {
         scope: connection.scope,
         refreshing: false,
-        failed: results.some((result) => result.status === 'rejected'),
+        failed,
       };
       this.changes.fire();
     });
+    connection.pending = pending;
     this.changes.fire();
-    return connection.pending;
+    return pending;
+  }
+
+  private syncExternalSources(connection: Connection, force: boolean): Promise<void> {
+    if (this.sessions.length === 0) return Promise.resolve();
+    if (force && connection.pendingForcedSources) return connection.pendingForcedSources;
+    const work = Promise.allSettled(
+      this.sessions.map((session) =>
+        session.refresh({ force, signal: connection.controller.signal }),
+      ),
+    )
+      .then(() => undefined)
+      .finally(() => {
+        if (force && connection.pendingForcedSources === work) {
+          connection.pendingForcedSources = undefined;
+        }
+      });
+    if (force) connection.pendingForcedSources = work;
+    return work;
   }
 
   private async syncAnnouncements({ scope, audience, controller }: Connection) {
@@ -233,69 +248,6 @@ export class NotificationRuntime implements NotificationsModule {
         this.records.apply(scope, 'cloud', { items: result.feed.items, cursor }, result.append);
       }
     }
-  }
-
-  private async syncAppUpdate(connection: Connection, force: boolean) {
-    const appUpdate = this.getAppUpdate?.();
-    if (!appUpdate?.isEnabled) return;
-    if (!force) {
-      if (appUpdate.isChecking()) return;
-      const lastCheck = appUpdate.getLastCheck();
-      if (lastCheck && Date.now() - lastCheck.checkedAt < APP_UPDATE_STALE_MS) return;
-    }
-    const beforeGeneration = connection.appUpdateGeneration;
-    try {
-      const result = await appUpdate.check(connection.controller.signal, { force });
-      if (this.connection !== connection || connection.controller.signal.aborted) return;
-      if (connection.appUpdateGeneration === beforeGeneration) {
-        await this.queueAppUpdateResult(connection, appUpdate, result);
-      } else {
-        await connection.pendingAppUpdate;
-      }
-    } catch (error) {
-      if (connection.controller.signal.aborted) return;
-      logger.warn('App update notification sync failed', { error });
-    }
-  }
-
-  private queueAppUpdateResult(
-    connection: Connection,
-    appUpdate: AppUpdateNotificationSource,
-    result: AppUpdateResult,
-  ): Promise<void> {
-    const generation = ++connection.appUpdateGeneration;
-    const work = (async () => {
-      let notes: string | null = null;
-      if (result.status === 'available') {
-        try {
-          notes = await appUpdate.releaseNotes(result, connection.language);
-        } catch {
-          notes = result.notes;
-        }
-        if (
-          this.connection !== connection ||
-          connection.controller.signal.aborted ||
-          connection.appUpdateGeneration !== generation
-        ) {
-          return;
-        }
-      }
-      const existing = this.records.itemsFor(connection.scope, 'app_update');
-      const next = applyAppUpdateResult(
-        existing,
-        result,
-        notes,
-        this.installedBuild(appUpdate),
-        Date.now(),
-      );
-      this.records.apply(connection.scope, 'app_update', { items: next });
-    })().catch((error) => {
-      if (!connection.controller.signal.aborted) {
-        logger.warn('Failed to apply app update notification', { error });
-      }
-    });
-    connection.pendingAppUpdate = work;
-    return work;
   }
 
   dispose() {

@@ -72,7 +72,7 @@ export function NotificationCenterScreen() {
         title={t('notificationCenter.loadFailed')}
         primaryAction={{
           children: t('common.retry'),
-          onPress: () => void refresh({ forceAppUpdate: true }),
+          onPress: () => void refresh({ force: true }),
         }}
       />
     </DirectoryList.Feedback>
@@ -100,7 +100,7 @@ export function NotificationCenterScreen() {
                 id: 'notification-center-refresh',
                 label: t('notificationCenter.refresh'),
                 disabled: loading || refreshing,
-                onPress: () => void refresh({ forceAppUpdate: true }),
+                onPress: () => void refresh({ force: true }),
               },
             ],
           },
@@ -114,7 +114,7 @@ export function NotificationCenterScreen() {
           keyExtractor={(item) => item.id}
           extraData={scope}
           refreshing={refreshing && sections.length > 0}
-          onRefresh={() => void refresh({ forceAppUpdate: true })}
+          onRefresh={() => void refresh({ force: true })}
           renderSectionHeader={({ section }) => (
             <Section.ListHeader first={section.key === sections[0]?.key}>
               <Section.Header accessibilityRole="header" title={section.title} />

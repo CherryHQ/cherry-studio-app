@@ -6,7 +6,7 @@ export type NotificationSyncState = Readonly<{
 }>;
 
 export type NotificationRefreshOptions = Readonly<{
-  forceAppUpdate?: boolean;
+  force?: boolean;
 }>;
 
 export interface NotificationsModule {

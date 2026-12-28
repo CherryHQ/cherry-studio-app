@@ -57,6 +57,7 @@ export async function getAnnouncements(audience: Audience, signal: AbortSignal) 
         source: 'announcement',
         title: item.title,
         body: item.content,
+        bodyFormat: 'markdown',
         createdAt,
         read: false,
       });

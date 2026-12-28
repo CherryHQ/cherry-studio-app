@@ -5,7 +5,7 @@ import { useCallback } from 'react';
 import { Platform } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
-import { useAppUpdateActions, useAppUpdateDownload } from '@/frontend/appShell/appUpdate';
+import { useAppUpdateAction } from '@/frontend/appShell/appUpdate';
 import {
   canShowCloudUpgradeEntries,
   openSubscriptionSheet,
@@ -18,14 +18,9 @@ import { useCloud } from '@/frontend/hooks/useCloud';
 import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import type { AppUpdateChannel } from '@/shared/contracts/appUpdate';
 
 import { useNotifications } from '../hooks/useNotifications';
-import {
-  getNotificationSourceLabel,
-  getNotificationTitle,
-  isMarkdownNotificationBody,
-} from '../utils/notificationPresentation';
+import { getNotificationPresentation } from '../utils/notificationPresentation';
 
 function openNotificationLink(url: string) {
   if (/^(?:https?:\/\/|mailto:)/i.test(url)) void openExternalUrl(url);
@@ -68,39 +63,21 @@ function SubscriptionAction({ scope }: { scope: string }) {
   );
 }
 
-function AppUpdateAction({
-  channel,
-  releaseId,
-  scope,
-}: {
-  channel: AppUpdateChannel;
-  releaseId: string;
-  scope: string;
-}) {
+function AppUpdateAction({ scope, targetId }: { scope: string; targetId?: string }) {
   const { t } = useI18n();
   const notifications = useBackendModule('notifications');
-  const appUpdate = useBackendModule('appUpdate');
-  const { check } = useAppUpdateActions();
-  const download = useAppUpdateDownload(appUpdate);
-  if (!appUpdate.isEnabled || appUpdate.channel !== channel) return null;
-
-  const sameRelease = download.status !== 'idle' && download.release.id === releaseId;
-  const label =
-    sameRelease && download.status === 'ready'
-      ? t('appUpdate.install')
-      : sameRelease && (download.status === 'downloading' || download.status === 'verifying')
-        ? t(download.status === 'verifying' ? 'appUpdate.verifying' : 'appUpdate.downloading')
-        : t('notificationCenter.updateNow');
+  const { isAvailable, statusLabel, openUpdate } = useAppUpdateAction(targetId);
+  if (!isAvailable) return null;
 
   return (
     <Button
       testID="notification-app-update"
       variant="secondary"
       onPress={() => {
-        if (notifications.getState().scope === scope) void check({ releaseId });
+        if (notifications.getState().scope === scope) openUpdate();
       }}
     >
-      {label}
+      {statusLabel ?? t('notificationCenter.updateNow')}
     </Button>
   );
 }
@@ -125,19 +102,17 @@ export function NotificationDetailScreen() {
     }, [item, loading, markRead, router]),
   );
 
+  const presentation = item ? getNotificationPresentation(item, t) : null;
   const hasBody = Boolean(item?.body.trim());
-  const markdown = item ? isMarkdownNotificationBody(item) : false;
   return (
     <>
       <RouteHeader title={t('notificationCenter.detail')} />
-      {item ? (
+      {item && presentation ? (
         <ScrollPage gap="section" testID="notification-detail">
           <ContentStack gap="compact">
-            <Typography.SectionTitle selectable>
-              {getNotificationTitle(item, t)}
-            </Typography.SectionTitle>
+            <Typography.SectionTitle selectable>{presentation.title}</Typography.SectionTitle>
             <Typography.Description>
-              {getNotificationSourceLabel(item, t)}
+              {presentation.sourceLabel}
               {' · '}
               {format.date(item.createdAt, {
                 dateStyle: 'medium',
@@ -146,7 +121,7 @@ export function NotificationDetailScreen() {
             </Typography.Description>
           </ContentStack>
           {hasBody ? (
-            markdown ? (
+            presentation.isMarkdown ? (
               <MarkdownText
                 markdown={item.body.replace(/!\[/g, '[')}
                 onLinkPress={openNotificationLink}
@@ -154,25 +129,13 @@ export function NotificationDetailScreen() {
             ) : (
               <Typography.Body selectable>{item.body}</Typography.Body>
             )
-          ) : item.source === 'app_update' ? (
-            <Typography.Body>
-              {item.appUpdate?.active
-                ? t('notificationCenter.appUpdateSummary')
-                : t('notificationCenter.appUpdateNoNotes')}
-            </Typography.Body>
           ) : (
-            <Typography.Body selectable>{item.body}</Typography.Body>
+            <Typography.Body selectable>{presentation.emptyDetailBody}</Typography.Body>
           )}
           {item.action === 'open_subscription' && <SubscriptionAction scope={scope} />}
-          {item.source === 'app_update' &&
-            item.action === 'open_app_update' &&
-            item.appUpdate?.active && (
-              <AppUpdateAction
-                channel={item.appUpdate.channel}
-                releaseId={item.appUpdate.releaseId}
-                scope={scope}
-              />
-            )}
+          {item.action === 'open_app_update' && (
+            <AppUpdateAction scope={scope} targetId={item.actionTarget} />
+          )}
         </ScrollPage>
       ) : (
         <ContentState.Loading />
