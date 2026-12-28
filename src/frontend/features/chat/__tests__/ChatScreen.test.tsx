@@ -327,7 +327,9 @@ jest.mock('../hooks/useSessionDesktopTasks', () => ({
   SessionDesktopTasksProvider: ({ children }: { children?: React.ReactNode }) => children,
 }));
 
-jest.mock('../components/BrowserActivityBar', () => ({ BrowserActivityBar: () => null }));
+jest.mock('../components/BrowserPreviewProvider', () => ({
+  BrowserPreviewProvider: ({ children }: React.PropsWithChildren) => children,
+}));
 jest.mock('../components/DesktopTaskQuickBar', () => ({ DesktopTaskQuickBar: () => null }));
 
 jest.mock('../components/LocalRuntimeStatus', () => ({ LocalRuntimeStatus: () => null }));

@@ -1,3 +1,5 @@
+import * as z from 'zod';
+
 import {
   type DesktopDispatchApprovalInput,
   DesktopDispatchApprovalInputSchema,
@@ -5,6 +7,11 @@ import {
 import { type CreateSkillInput, CreateSkillInputSchema } from '@/shared/data/types/skill';
 
 import type { PendingToolApproval } from './types';
+
+const browserApproval = z.object({
+  site: z.string().min(1),
+  input: z.object({ purpose: z.string().trim().min(1) }),
+});
 
 export type LibraryAuthorizeFileApprovalInput = {
   readonly name: string;
@@ -15,6 +22,7 @@ export type LibraryAuthorizeFileApprovalInput = {
 };
 
 export type LocalApprovalPresentation =
+  | { kind: 'browser'; site: string; purpose: string }
   | { kind: 'desktopDispatch'; input: DesktopDispatchApprovalInput }
   | { kind: 'invalidDesktopDispatch' }
   | { kind: 'createSkill'; input: CreateSkillInput }
@@ -29,6 +37,12 @@ export type LocalApprovalPresentation =
 export function parseLocalApprovalPresentation(
   approval: Pick<PendingToolApproval, 'toolName' | 'input'>,
 ): LocalApprovalPresentation {
+  if (approval.toolName === 'browser_open' || approval.toolName === 'browser_capture') {
+    const parsed = browserApproval.safeParse(approval.input);
+    if (parsed.success)
+      return { kind: 'browser', site: parsed.data.site, purpose: parsed.data.input.purpose };
+  }
+
   if (approval.toolName === 'desktop_dispatch_task') {
     const parsed = DesktopDispatchApprovalInputSchema.safeParse(approval.input);
     return parsed.success

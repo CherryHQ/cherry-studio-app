@@ -1862,9 +1862,11 @@ interactive fields and `reading` for uninterrupted prose. `Section.Facts` and
 `BrandAvatar.Logo` for app artwork or `BrandAvatar.Signature` with version details. `Picker.AudioOptions` keeps preview playback
 independent from selection, including separate disabled states and accessibility labels.
 
-`WebSurface.Activity` opens a live task without stealing focus. `WebSurface.Stage` keeps the same
-page mounted, blocking user input until manual control is granted. The host owns navigation,
-permission and lifecycle. The blue activity outline is passive and stops on handover.
+`WebSurface.Activity` fits a live mobile viewport inside a single read-only target in the running
+reply. The site stays visible while a cover protects private or suspended pages. On press, the host
+moves the retained native tab into `WebSurface.Stage`. The stage places its action below the page
+and blocks input until manual control is granted. The host owns navigation, permissions and tab
+lifetime, and supplies the page to only one surface at a time.
 
 `WebSurface.Renderer` measures a hidden document. `WebSurface.Fragment` fits a supplied HTML
 fragment into a short strip and takes the host's content security policy.

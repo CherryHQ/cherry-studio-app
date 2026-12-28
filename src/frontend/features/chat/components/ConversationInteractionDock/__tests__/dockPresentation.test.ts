@@ -149,6 +149,28 @@ describe('dockPresentation', () => {
     ).toBe(false);
   });
 
+  it.each(['browser_open', 'browser_capture'])(
+    'leads with the site for %s approval',
+    (toolName) => {
+      const request = {
+        approvalId: 'open',
+        displayName: 'Browser',
+        toolName,
+        input: {
+          site: 'https://example.org',
+          input: { purpose: 'Read the catalog', url: 'https://example.org/detail?item=1' },
+        },
+      };
+      expect(summarizeToolApproval(request, identityT)).toMatchObject({
+        text: 'https://example.org · Read the catalog',
+        hasDetails: true,
+      });
+      expect(formatCollapsedToolApprovalTitle(request, identityT)).toMatch(
+        /^https:\/\/example\.org · /,
+      );
+    },
+  );
+
   it('summarizes local and dispatch tool approvals cleanly', () => {
     const commandApproval: PendingToolApproval = {
       approvalId: 'a1',

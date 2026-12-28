@@ -32,6 +32,7 @@ function browserProfile() {
 type Scope = { sessionId: string; turnId: string; signal: AbortSignal };
 type Task = {
   state: BrowserActivity;
+  hasSharedPage: boolean;
   epoch: number;
   revision?: string;
   handbackViewport?: BrowserViewport;
@@ -85,10 +86,6 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
   private update(task: Task, patch: Partial<BrowserActivity>) {
     task.state = { ...task.state, ...patch };
     this.notify();
-  }
-
-  private recordStep(task: Task, step: BrowserStep) {
-    this.update(task, { step, history: [...task.state.history.slice(-19), step] });
   }
 
   private interrupt(task: Task, control: BrowserActivity['control']) {
@@ -218,7 +215,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     try {
       const check = await this.ready(scope, task);
       check();
-      this.recordStep(task, step);
+      this.update(task, { step });
       return await raceAbort(execute(task, check), task.lifetime.signal);
     } finally {
       task.busy = false;
@@ -226,17 +223,48 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     }
   }
 
-  async open(scope: Scope, address: string) {
-    if (this.clearing) throw new Error('Clearing browser data.');
-    this.validate(scope);
+  private resolveOpen(
+    sessionId: string,
+    turnId: string,
+    address: string,
+  ): { url: URL; task: Task | undefined } | { block: string } {
+    if (this.clearing) return { block: 'Clearing browser data.' };
+    if (this.stopped.get(sessionId) === turnId)
+      return { block: 'Browser stopped by user. Do not reopen.' };
     const url = browserUrl(address);
+    if (!url) return { block: 'Use a public HTTPS website without embedded credentials.' };
+    const task = this.tasks.get(sessionId);
+    if (task) {
+      if (task.state.turnId !== turnId) return { block: 'Another turn owns the browser.' };
+      if (task.state.site !== url.origin) return { block: 'Keep the approved site for this turn.' };
+      if (task.state.tabIds.length >= 4)
+        return { block: 'Four tabs are already open. Switch to an existing tab.' };
+      if (task.busy || task.state.control !== 'agent')
+        return { block: 'Wait for the current browser operation or user handback.' };
+    }
+    return { url, task };
+  }
+
+  checkOpenAccess(sessionId: string, turnId: string, address: string) {
+    const result = this.resolveOpen(sessionId, turnId, address);
+    if ('block' in result) return result;
+    // A native tab can exist before the initial read succeeds, including during sign-in.
+    return result.task?.hasSharedPage ? ('granted' as const) : undefined;
+  }
+
+  async open(scope: Scope, address: string) {
+    this.validate(scope);
     const { sessionId, turnId } = scope;
-    let task = this.tasks.get(sessionId);
+    const result = this.resolveOpen(sessionId, turnId, address);
+    if ('block' in result) throw new Error(result.block);
+    const { url } = result;
+    let task = result.task;
     if (!task) {
       const driver = getBrowserDriver();
       if (!driver) throw new Error('Browser not installed.');
       task = {
         driver,
+        hasSharedPage: false,
         lifetime: new AbortController(),
         epoch: 0,
         busy: false,
@@ -247,14 +275,10 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
           site: url.origin,
           tabId: '',
           tabIds: [],
-          history: [],
         },
       };
       this.tasks.set(sessionId, task);
     }
-    if (task.state.site !== url.origin) throw new Error('Keep the approved site for this turn.');
-    if (task.state.tabIds.length >= 4)
-      throw new Error('Four tabs are already open. Switch to an existing tab.');
     return this.run(scope, 'open', async (current, check) => {
       const first = !current.state.tabIds.length;
       const id = randomUUID();
@@ -295,11 +319,11 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     // A sign-in can have multiple steps. Every additional read requires another explicit
     // handback. Never reuse the previous page or infer that authentication succeeded.
     for (;;) {
-      if (login) this.recordStep(task, 'login');
+      if (login) this.update(task, { step: 'login' });
       this.interrupt(task, 'waiting');
       const afterHandback = await this.ready(scope, task);
       afterHandback();
-      this.recordStep(task, 'read');
+      this.update(task, { step: 'read' });
       const page = await this.inspect(
         task,
         { action: 'read' },
@@ -312,7 +336,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
         continue;
       }
       if (page.kind !== 'page') throw new Error('No shareable page after handback.');
-      this.recordStep(task, 'answering');
+      this.update(task, { step: 'answering' });
       return { ...page, handover: login ? ('login' as const) : ('completed' as const) };
     }
   }
@@ -336,7 +360,10 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
       check();
       if (raw !== '{"loading":true}') {
         const result = pageResult.parse(JSON.parse(raw));
-        if (result.kind === 'page' && result.revision === revision) task.revision = revision;
+        if (result.kind === 'page' && result.revision === revision) {
+          task.hasSharedPage = true;
+          task.revision = revision;
+        }
         return { ...result, tab: tabIds.indexOf(tabId) + 1, tabs: tabIds.length };
       }
       if (Date.now() >= deadline || command.action !== 'read')

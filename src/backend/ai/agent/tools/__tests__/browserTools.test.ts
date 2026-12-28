@@ -1,26 +1,62 @@
+import { selectTurnTools } from '../../host/turnToolPolicy';
 import { createBrowserTools } from '../browser';
 
 const browser = {
   isAvailable: () => true,
+  checkOpenAccess: jest.fn(),
   open: jest.fn(),
   use: jest.fn(),
   capture: jest.fn(),
   activity: () => null,
 };
 const call = { turnId: 'turn', toolCallId: 'call', signal: new AbortController().signal };
+
 test('keeps screenshots opt-in and restricts the tool to image models', async () => {
   expect(createBrowserTools(browser, 'chat', false).map((t) => t.providerName)).toEqual([
     'browser_open',
     'browser_use',
   ]);
-  const [open, use, capture] = createBrowserTools(browser, 'chat', true);
+  const page = {
+    turnId: 'turn',
+    control: 'agent',
+    step: 'read',
+    site: 'https://example.org',
+    tabId: 'tab',
+    tabIds: ['tab'],
+  } as const;
+  const [open, use, capture] = createBrowserTools(
+    { ...browser, activity: () => page },
+    'chat',
+    true,
+  );
   expect([open.approval, use.approval, capture.approval]).toEqual(['ask', 'auto', 'ask']);
-  expect([open, capture].every((t) => t.autoApprovalEligible === false)).toBe(true);
+  const catalog = { tools: [open, use, capture], pluginGuides: [], mcpNamespaces: [] };
+  const automatic = selectTurnTools(catalog, 'auto', {});
+  expect(automatic.tools.map((tool) => tool.approval)).toEqual(['auto', 'auto', 'ask']);
+  expect(capture.autoApprovalEligible).toBe(false);
+  expect(selectTurnTools(catalog, 'auto', { delegated: true }).tools).toEqual([]);
+  const input = { purpose: 'Check layout' };
+  expect(capture.checkTurnAccess?.(input, 'other')).toHaveProperty('block');
+  expect(capture.checkTurnAccess?.(input, 'turn')).toBeUndefined();
+  expect(capture.approvalInput?.(input)).toEqual({ site: page.site, input });
   browser.capture.mockResolvedValueOnce('pixels');
-  const result = await capture.execute({ ...call, input: { purpose: 'Check layout' } });
+  const result = await capture.execute({ ...call, input });
   expect(result.modelImages).toEqual([{ data: 'pixels', mediaType: 'image/jpeg' }]);
-  expect(result.value).toEqual({ status: 'captured', site: '' });
+  expect(result.value).toEqual({ status: 'captured', site: page.site });
 });
+
+test('checks the live turn and shows the normalized site alongside the full request', () => {
+  const [open] = createBrowserTools(browser, 'chat', false);
+  const input = { url: 'https://EXAMPLE.org:443/products/1', purpose: 'Inspect' };
+  expect(open.approvalInput?.(input)).toEqual({ site: 'https://example.org', input });
+  browser.checkOpenAccess.mockReturnValueOnce('granted');
+  expect(open.checkTurnAccess?.(input, 'current')).toBe('granted');
+  expect(browser.checkOpenAccess).toHaveBeenCalledWith('chat', 'current', input.url);
+  expect(
+    open.checkTurnAccess?.({ ...input, site: 'https://example.org' }, 'current'),
+  ).toHaveProperty('block');
+});
+
 test('opening a page offers the next authorized command without leaking page data into instructions', async () => {
   const [open, use, capture] = createBrowserTools(browser, 'chat', true);
   expect([open.deferred, use.deferred, capture.deferred]).toEqual([false, true, true]);

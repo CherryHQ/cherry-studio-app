@@ -1226,7 +1226,7 @@ describe('turn preparation', () => {
   test('tool availability is independent of the spelling or language of a request', async () => {
     const harness = createHarness();
     const catalog = [
-      { ...tool('browser_open', 'ask'), deferred: false, autoApprovalEligible: false },
+      { ...tool('browser_open', 'ask'), deferred: false, autoApprovalEligible: true },
       { ...tool('browser_use', 'auto'), deferred: true },
       { ...tool('browser_capture', 'deny'), deferred: true },
       tool('read_file', 'auto'),
@@ -1239,7 +1239,11 @@ describe('turn preparation', () => {
         new AbortController().signal,
       );
       expect(plan.tools).toEqual(
-        expect.arrayContaining([...catalog.slice(0, 3), { ...catalog[3], deferred: true }]),
+        expect.arrayContaining([
+          { ...catalog[0], approval: 'auto' },
+          ...catalog.slice(1, 3),
+          { ...catalog[3], deferred: true },
+        ]),
       );
     }
   });

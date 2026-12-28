@@ -8,6 +8,7 @@ export type BrowserStep =
   | 'read'
   | 'click'
   | 'fill'
+  | 'search'
   | 'scroll'
   | 'back'
   | 'switch'
@@ -21,7 +22,6 @@ export type BrowserActivity = Readonly<{
   site: string;
   tabId: string;
   tabIds: readonly string[];
-  history: readonly BrowserStep[];
 }>;
 
 /** The UI can take over a running page, but cannot run a model command or read its contents. */
