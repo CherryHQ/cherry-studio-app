@@ -36,7 +36,6 @@ import {
   type ViewInstance,
   type ViewStyle,
 } from 'react-native';
-import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
   createAnimatedComponent,
   type SharedValue,
@@ -48,11 +47,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
 import { haptics } from '../../haptics';
-import { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
+import { KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
 import { cn } from '../../utils';
 import { focusMenuTarget } from '../menu/menu-focus';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
+import { KeyboardSheetLayout, KeyboardSheetSpacer } from './keyboard-sheet-layout';
 import { InsideBottomSheetContext, SheetPresentationContext } from './sheet-presentation-context';
 
 const CLOSED_INDEX = 0;
@@ -620,7 +620,7 @@ export function BottomSheet(props: BottomSheetProps) {
           {footer}
         </View>
       ) : null}
-      {avoidKeyboard ? <KeyboardSpacer bottomInset={spacerBottomInset} /> : null}
+      {avoidKeyboard ? <KeyboardSheetSpacer bottomInset={spacerBottomInset} /> : null}
     </>
   );
 
@@ -761,33 +761,6 @@ function ResizableSheetFooter({
       {children}
     </Animated.View>
   );
-}
-
-/** The card grows by the lift until it reaches the top inset; past that its body shrinks. */
-function KeyboardSheetLayout({
-  availableCardHeight,
-  bottomInset,
-  cardHeight,
-  children,
-  style,
-}: Omit<SheetLayoutProps, 'avoidKeyboard'>) {
-  const { height, progress } = useReanimatedKeyboardAnimation();
-  const animatedStyle = useAnimatedStyle(() => ({
-    height: Math.min(
-      cardHeight + computeKeyboardLift(height.value, progress.value, bottomInset),
-      availableCardHeight,
-    ),
-  }));
-  return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
-}
-
-/** Fills the card behind the keyboard so the footer rides on top of it. */
-function KeyboardSpacer({ bottomInset }: { bottomInset: number }) {
-  const { height, progress } = useReanimatedKeyboardAnimation();
-  const animatedStyle = useAnimatedStyle(() => ({
-    height: computeKeyboardLift(height.value, progress.value, bottomInset),
-  }));
-  return <Animated.View style={animatedStyle} />;
 }
 
 const WIDE_SIZE_MAX_HEIGHTS: Partial<Record<BottomSheetSize, number>> = {

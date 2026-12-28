@@ -8,6 +8,7 @@ import { parse } from 'yaml';
 import {
   buildExecutionCommands,
   collectChangedFiles,
+  EXPLICIT_CONTRACT_SOURCE_PATHS,
   EXPLICIT_NON_IMPORT_TEST_PATHS,
   formatGithubOutputs,
   formatGithubStepSummary,
@@ -57,12 +58,17 @@ describe('changedChecks path guardrail', () => {
     ).toEqual([]);
   });
 
-  it('references only existing explicit test files', () => {
+  it('references only existing explicit test and contract source files', () => {
     expect(EXPLICIT_NON_IMPORT_TEST_PATHS.length).toBeGreaterThan(0);
-    const missing = EXPLICIT_NON_IMPORT_TEST_PATHS.filter(
+    expect(EXPLICIT_CONTRACT_SOURCE_PATHS.length).toBeGreaterThan(0);
+    const missingTests = EXPLICIT_NON_IMPORT_TEST_PATHS.filter(
       (relPath) => !existsSync(path.join(REPO_ROOT, relPath)),
     );
-    expect(missing).toEqual([]);
+    const missingSources = EXPLICIT_CONTRACT_SOURCE_PATHS.filter(
+      (relPath) => !existsSync(path.join(REPO_ROOT, relPath)),
+    );
+    expect(missingTests).toEqual([]);
+    expect(missingSources).toEqual([]);
   });
 });
 
@@ -1160,6 +1166,24 @@ describe('ordinary PR contract checks', () => {
         'packages/ui/src/components/composer/__tests__/composer-dock.test.tsx',
         'packages/ui/src/components/composer/__tests__/composer-editor.test.tsx',
         'packages/ui/src/components/composer/__tests__/composer-expansion.test.tsx',
+        'packages/ui/src/components/composer/__tests__/composer-glass.ios.test.tsx',
+        'packages/ui/src/components/composer/__tests__/composer.test.tsx',
+        'packages/ui/src/layout/__tests__/keyboard-spacer.test.tsx',
+        'scripts/__tests__/reactCompilerHotPaths.test.ts',
+        'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
+        'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
+      ],
+    ],
+    [
+      'packages/ui/src/components/composer/components/composer/index.tsx',
+      [
+        'packages/ui/src/components/composer/__tests__/composer-dock.test.tsx',
+        'packages/ui/src/components/composer/__tests__/composer-editor.test.tsx',
+        'packages/ui/src/components/composer/__tests__/composer-expansion.test.tsx',
+        'packages/ui/src/components/composer/__tests__/composer-glass.ios.test.tsx',
+        'packages/ui/src/components/composer/__tests__/composer.test.tsx',
+        'packages/ui/src/layout/__tests__/keyboard-spacer.test.tsx',
+        'scripts/__tests__/reactCompilerHotPaths.test.ts',
         'src/frontend/components/Message/list/__tests__/MessageList.test.tsx',
         'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
       ],
@@ -1167,6 +1191,50 @@ describe('ordinary PR contract checks', () => {
     [
       'packages/ui/src/components/docked-panel/index.tsx',
       ['packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx'],
+    ],
+    [
+      'packages/ui/src/components/docked-panel/use-panel-clip.ts',
+      ['packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx'],
+    ],
+    [
+      'packages/ui/src/components/drawer/frame/index.tsx',
+      [
+        'packages/ui/src/components/drawer/__tests__/frame.test.tsx',
+        'packages/ui/src/components/drawer/__tests__/panel.test.tsx',
+        'src/frontend/appShell/sidebar/components/__tests__/SidebarFooter.test.tsx',
+      ],
+    ],
+    [
+      'src/frontend/appShell/sidebar/components/SidebarFooter/index.tsx',
+      [
+        'packages/ui/src/components/drawer/__tests__/frame.test.tsx',
+        'packages/ui/src/components/drawer/__tests__/panel.test.tsx',
+        'scripts/__tests__/reactCompilerHotPaths.test.ts',
+        'src/frontend/appShell/sidebar/components/__tests__/SidebarFooter.test.tsx',
+      ],
+    ],
+    [
+      'src/frontend/features/drawings/index.tsx',
+      [
+        'scripts/__tests__/reactCompilerHotPaths.test.ts',
+        'src/frontend/features/drawings/components/__tests__/PaintingBoardList.test.tsx',
+      ],
+    ],
+    [
+      'src/frontend/appShell/navigationShell/FloatingNavDock/index.tsx',
+      [
+        'scripts/__tests__/reactCompilerHotPaths.test.ts',
+        'src/frontend/appShell/navigationShell/__tests__/FloatingNavDock.test.tsx',
+        'src/frontend/appShell/navigationShell/__tests__/NavigationShellLayoutIsolation.test.tsx',
+      ],
+    ],
+    [
+      'src/frontend/data/providers/catalogChanges.ts',
+      ['src/frontend/data/providers/__tests__/catalogChanges.test.ts'],
+    ],
+    [
+      'src/frontend/data/DataApiProvider/index.tsx',
+      ['src/frontend/data/__tests__/fileQueryInvalidation.test.tsx'],
     ],
     [
       'modules/liquid-material/android/src/main/java/expo/modules/liquidmaterial/LiquidGlassSurfaceView.kt',
@@ -1182,7 +1250,10 @@ describe('ordinary PR contract checks', () => {
     ],
     [
       'src/frontend/appShell/sidebar/components/SidebarRecents/index.tsx',
-      ['src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts'],
+      [
+        'scripts/__tests__/reactCompilerHotPaths.test.ts',
+        'src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts',
+      ],
     ],
     [
       'src/frontend/appShell/sidebar/components/SidebarDesktopSource/index.tsx',
@@ -1190,6 +1261,62 @@ describe('ordinary PR contract checks', () => {
     ],
   ])('selects performance contracts on ordinary PRs for %s', (file, expectedTests) => {
     expect(plan(file).tests.app.explicitTests).toEqual(expectedTests);
+  });
+
+  it('auto-includes changed or added app Jest and ai-runtime Vitest suites under --contracts-only', () => {
+    const appSuite = 'src/frontend/features/unregistered/__tests__/NewRegression.test.tsx';
+    const aiSuite = 'packages/ai-runtime/src/provider/__tests__/endpoint.test.ts';
+    const harness = 'src/frontend/components/Composer/components/__tests__/_sharedValueMock.ts';
+    const deletedSuite = 'src/frontend/features/removed/__tests__/Old.test.tsx';
+
+    const selection = planChangedChecks(
+      [
+        { path: appSuite, exists: true },
+        { path: aiSuite, exists: true },
+        { path: harness, exists: true },
+        { path: deletedSuite, exists: false },
+      ],
+      { contractsOnly: true },
+    );
+
+    expect(selection.outputs.run_test).toBe(true);
+    expect(selection.tests.app.explicitTests).toEqual([appSuite]);
+    expect(selection.tests.aiRuntime.explicitTests).toEqual([aiSuite]);
+    expect(buildExecutionCommands(selection).test.map(({ args }) => args)).toEqual([
+      [
+        '--filter',
+        '@cherrystudio/ai-runtime',
+        'exec',
+        'vitest',
+        'run',
+        'src/provider/__tests__/endpoint.test.ts',
+      ],
+      ['exec', 'jest', '--runTestsByPath', appSuite],
+    ]);
+  });
+
+  it('runs drawerNativePatch and ai-runtime patch contracts under --contracts-only', () => {
+    const drawerPatch = plan('patches/react-native-drawer-layout@4.2.1.patch');
+    expect(drawerPatch.tests.app.explicitTests).toContain(
+      'src/frontend/appShell/sidebar/__tests__/drawerNativePatch.test.ts',
+    );
+
+    const openaiPatch = plan('patches/@ai-sdk__openai@3.0.137.patch');
+    expect(openaiPatch.tests.aiRuntime.explicitTests).toEqual([
+      'packages/ai-runtime/src/provider/__tests__/openaiImageUrlPatch.test.ts',
+    ]);
+    expect(buildExecutionCommands(openaiPatch).test).toContainEqual({
+      label: 'Explicit @cherrystudio/ai-runtime Vitest (1 suite(s))',
+      command: 'pnpm',
+      args: [
+        '--filter',
+        '@cherrystudio/ai-runtime',
+        'exec',
+        'vitest',
+        'run',
+        'src/provider/__tests__/openaiImageUrlPatch.test.ts',
+      ],
+    });
   });
 
   it.each([

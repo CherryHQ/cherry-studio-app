@@ -188,6 +188,17 @@ function frontendCapabilityVisitors(context) {
     if (source === 'expo-clipboard' && file !== 'src/frontend/hooks/useClipboard.ts') {
       report(node, 'Use useClipboard for writes and readClipboard for reads.');
     }
+    if (
+      source.startsWith('react-native-keyboard-controller/') ||
+      (source === 'react-native-keyboard-controller' &&
+        node.type !== 'ImportDeclaration' &&
+        node.importKind !== 'type')
+    ) {
+      report(
+        node,
+        'Use CherryUI keyboard layout primitives (KeyboardForm, KeyboardSpacer, ConversationFrame) instead of importing keyboard animation or layout APIs directly; only KeyboardController and KeyboardEvents are permitted in app code.',
+      );
+    }
     for (const specifier of node.specifiers ?? []) {
       const name = (specifier.imported ?? specifier.local)?.name;
       if (specifier.imported) names.set(specifier.local.name, name);
@@ -222,6 +233,27 @@ function frontendCapabilityVisitors(context) {
         report(
           specifier,
           'Pass purpose to ModelPickerDrawer, useSelectedModelItem, useModelPickerData or getSubscriptionModelIds.',
+        );
+      }
+      if (
+        (file.startsWith('src/app/') || file.startsWith('src/frontend/features/')) &&
+        (name === 'useComposerPresentationState' || name === 'useOptionalComposerPresentationState')
+      ) {
+        report(
+          specifier,
+          'Keep composer editing-state subscriptions inside shared composer components (src/frontend/components/Composer); read a stable signal or isolate updates in a leaf component.',
+        );
+      }
+      if (
+        source === 'react-native-keyboard-controller' &&
+        node.importKind !== 'type' &&
+        specifier.importKind !== 'type' &&
+        (specifier.type !== 'ImportSpecifier' ||
+          (name !== 'KeyboardController' && name !== 'KeyboardEvents'))
+      ) {
+        report(
+          specifier,
+          'Use CherryUI keyboard layout primitives (KeyboardForm, KeyboardSpacer, ConversationFrame) instead of importing keyboard animation or layout APIs directly; only KeyboardController and KeyboardEvents are permitted in app code.',
         );
       }
       if (
@@ -272,6 +304,15 @@ function frontendCapabilityVisitors(context) {
     },
     MemberExpression(node) {
       const name = propertyName(node);
+      if (
+        (file.startsWith('src/app/') || file.startsWith('src/frontend/features/')) &&
+        (name === 'useComposerPresentationState' || name === 'useOptionalComposerPresentationState')
+      ) {
+        report(
+          node,
+          'Keep composer editing-state subscriptions inside shared composer components (src/frontend/components/Composer); read a stable signal or isolate updates in a leaf component.',
+        );
+      }
       if (
         /^(preview|install)From(Url|Html|File)$/.test(name) &&
         file !== 'src/frontend/hooks/miniApps/useMiniAppInstaller.ts'

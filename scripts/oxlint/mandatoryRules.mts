@@ -11,6 +11,9 @@ export const GLOBAL_MANDATORY_RULES = {
 export const PRODUCTION_MANDATORY_RULES = {
   rules: [
     ...GLOBAL_MANDATORY_RULES.rules,
+    'react/jsx-no-constructed-context-values',
+    'react/no-unstable-nested-components',
+    'react/static-components',
     ...['no-restricted-imports', 'no-restricted-globals', 'no-restricted-properties'].flatMap(
       (rule) => [rule, `eslint/${rule}`, `@typescript-eslint/${rule}`, `typescript/${rule}`],
     ),

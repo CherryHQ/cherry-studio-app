@@ -1604,5 +1604,102 @@ describe('resolved architecture boundaries', () => {
         lintSingleFile('src/frontend/components/BrokenSyntax.tsx', 'export const x = ;'),
       ).toThrow(/fatal\/parse/i);
     });
+
+    it('blocks composer editing-state subscriptions in app routes and feature pages', () => {
+      const files = {
+        'src/frontend/features/drawings/probe.tsx':
+          "import { useComposerPresentationState } from '@/frontend/components/Composer'; export const x = useComposerPresentationState;",
+        'src/app/probe.tsx':
+          "import { useOptionalComposerPresentationState as useOpt } from '@/frontend/components/Composer'; export const x = useOpt;",
+        'src/frontend/features/chat/probe.tsx':
+          "import * as C from '@/frontend/components/Composer'; export const x = C.useComposerPresentationState;",
+        'src/frontend/components/Composer/components/Probe/index.tsx':
+          "import { useComposerPresentationState } from '../../context/ComposerProvider'; export const x = useComposerPresentationState;",
+      };
+      const results = runOxlintBatch(files);
+      for (const blocked of [
+        'src/frontend/features/drawings/probe.tsx',
+        'src/app/probe.tsx',
+        'src/frontend/features/chat/probe.tsx',
+      ]) {
+        expect(results.get(blocked)).toContainEqual(
+          expect.objectContaining({
+            ruleId: 'cherry-boundaries/frontend-capability-owners',
+            severity: 'error',
+            message: expect.stringContaining('composer editing-state'),
+          }),
+        );
+      }
+      expect(
+        results
+          .get('src/frontend/components/Composer/components/Probe/index.tsx')
+          ?.filter(({ ruleId }) => ruleId === 'cherry-boundaries/frontend-capability-owners'),
+      ).toEqual([]);
+    });
+
+    it('restricts react-native-keyboard-controller in app code to KeyboardController and KeyboardEvents', () => {
+      const files = {
+        'src/frontend/features/chat/badHook.tsx':
+          "import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'; export const x = useReanimatedKeyboardAnimation;",
+        'src/frontend/features/chat/badView.tsx':
+          "import { KeyboardAvoidingView } from 'react-native-keyboard-controller'; export const x = KeyboardAvoidingView;",
+        'src/frontend/features/chat/badNs.tsx':
+          "import * as KB from 'react-native-keyboard-controller'; export const x = KB;",
+        'src/frontend/features/chat/badSubpath.tsx':
+          "import { KeyboardController } from 'react-native-keyboard-controller/lib/commonjs'; export const x = KeyboardController;",
+        'src/frontend/features/chat/good.tsx':
+          "import { KeyboardController, KeyboardEvents } from 'react-native-keyboard-controller'; export const x = [KeyboardController, KeyboardEvents];",
+      };
+      const results = runOxlintBatch(files);
+      for (const blocked of [
+        'src/frontend/features/chat/badHook.tsx',
+        'src/frontend/features/chat/badView.tsx',
+        'src/frontend/features/chat/badNs.tsx',
+        'src/frontend/features/chat/badSubpath.tsx',
+      ]) {
+        expect(results.get(blocked)).toContainEqual(
+          expect.objectContaining({
+            ruleId: 'cherry-boundaries/frontend-capability-owners',
+            severity: 'error',
+            message: expect.stringContaining('CherryUI keyboard layout primitives'),
+          }),
+        );
+      }
+      expect(
+        results
+          .get('src/frontend/features/chat/good.tsx')
+          ?.filter(({ ruleId }) => ruleId === 'cherry-boundaries/frontend-capability-owners'),
+      ).toEqual([]);
+    });
+
+    it('enforces React render-stability rules as non-suppressible errors in production', () => {
+      const files = {
+        'src/frontend/components/ContextProbe/index.tsx':
+          "import { createContext } from 'react'; const Ctx = createContext({ a: 1 }); export function ContextProbe() { return <Ctx.Provider value={{ a: 1 }} />; }",
+        'src/frontend/components/NestedProbe/index.tsx':
+          'export function NestedProbe({ List }: { List: any }) { return <List ListHeaderComponent={() => <div />} renderItem={() => <div />} />; }',
+        'src/frontend/components/DisableProbe/index.tsx':
+          "import { createContext } from 'react'; const Ctx = createContext({ a: 1 }); export function DisableProbe() {\n// oxlint-disable-next-line react/jsx-no-constructed-context-values\nreturn <Ctx.Provider value={{ a: 1 }} />;\n}",
+      };
+      const results = runOxlintBatch(files);
+      expect(results.get('src/frontend/components/ContextProbe/index.tsx')).toContainEqual(
+        expect.objectContaining({
+          ruleId: 'react/jsx-no-constructed-context-values',
+          severity: 'error',
+        }),
+      );
+      const nestedErrors =
+        results
+          .get('src/frontend/components/NestedProbe/index.tsx')
+          ?.filter(({ ruleId }) => ruleId === 'react/no-unstable-nested-components') ?? [];
+      expect(nestedErrors).toHaveLength(1);
+      expect(nestedErrors[0]).toMatchObject({ severity: 'error' });
+      expect(results.get('src/frontend/components/DisableProbe/index.tsx')).toContainEqual(
+        expect.objectContaining({
+          ruleId: 'cherry/no-disable-mandatory-rules',
+          severity: 'error',
+        }),
+      );
+    });
   });
 });

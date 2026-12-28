@@ -29,11 +29,11 @@ The app shell retains its dedicated `@cherrystudio/ui/shell` entry point.
 Use `Surface` for shaped chrome, `ScrollShadow` for scroll indicators, and `ProgressiveBlur` for
 edge-anchored blur. `Surface` keeps native clipping and fallback radii aligned across `rounded`
 (`rounded-2xl`), `card` (`rounded-3xl`), and `pill` or `circle` (`rounded-full`).
-`supportsLiquidGlass()` checks both system and effect API availability.
-`isLiquidGlassAvailable()` exposes the system check alone. `useGlassCapabilities()` combines those
-hardware/OS checks with `useLiveReducedTransparency()` (the live iOS Reduce Transparency preference;
-`false` on platforms without that OS API) and exposes `canUseGlassMaterial`. Android GPU
-support also qualifies for that flag. Only native iOS glass needs an opaque ancestor on mount.
+`supportsLiquidGlass()` checks both system and effect API availability. `useGlassCapabilities()`
+combines those hardware/OS checks with `useLiveReducedTransparency()` (the live iOS Reduce
+Transparency preference; `false` on platforms without that OS API) and exposes
+`canUseGlassMaterial`. Android GPU support also qualifies for that flag. Only native iOS glass needs
+an opaque ancestor on mount.
 
 `EdgeScrim` fades from `color` toward `transparentColor` in the specified direction. It defaults to
 a top-to-bottom background fade. Pass `colors` for explicit stops, with optional `locations`.

@@ -5,69 +5,36 @@ overlay finishes its initial mount, interactions (keyboard open/close, drawer dr
 list scroll) must never trigger full-tree React re-renders, unapproved per-frame Fabric Yoga
 relayouts, or redundant GPU shader re-evaluations.
 
-## 1. Frame Budget & Animation Rules
+## 1. Frame Budget & Animation Invariants
 
-- **GPU-only hot paths**: Keyboard open/close, drawer slide, scroll-linked chrome, and overlay
-  transitions may animate only `transform` and `opacity` inside `useAnimatedStyle`.
-- **Zero layout properties on keyboard/drawer signals**: Never return dynamic `height`, `width`,
-  `minHeight`, `maxHeight`, `top`, `bottom`, `left`, `right`, `margin*`, `padding*`, `gap`,
-  `display`, `position`, `flex`, `flexGrow`, or `flexShrink` from a `useAnimatedStyle` that reads
-  `keyboardHeight`, `keyboardProgress`, `dockLift`, `bottomClearance`, `bottomY`, `maxY`,
-  `drawerProgress`, `liveDockHeight`, or `sheetOffset` (including member reads or derived aliases).
-- **Dynamic conditional branches are disallowed**: Do not toggle different static layout literals
-  across conditional branches inside `useAnimatedStyle` (for example,
-  `bottomY.get() > 0 ? { display: 'flex' } : { display: 'none' }`).
-- **Split static layout from motion**: Put static or settled padding/size in its own
-  `useAnimatedStyle` (or static style), and apply `transform`/`opacity` in a separate animated
-  view. For centered content inside a `LiquidBackdropHostView`, shrink-wrap the translated child so
-  its motion does not invalidate full-screen bounds and wake top header blur layers.
-- **Keep visibility toggles off `display`**: Hide/show animated controls using GPU `opacity` plus a
-  threshold `useAnimatedReaction` updating `pointerEvents` and accessibility props only when the
-  boolean actually flips.
-- **Mount expensive clip hooks conditionally**: Overlay popovers and sheets that measure or clip
-  against viewport bounds (such as `usePanelClip`) must live in a child component mounted only while
-  visible so closed overlays execute zero worklets during keyboard or scroll frames.
-- **Pin `Composer.Editor` field height & keep one animated style mounted**: Keep a single
-  `fieldFrameStyle` mounted across resting and expanded states, explicitly clearing `height: undefined`
-  when expanded and `bottom: undefined` when resting so Reanimated never retains stale native layout
-  props. Pin resting `height` to the measured draft height and hold target width (`left`/`right`)
-  through open/close while gliding the field horizontally via GPU `translateX`. On Android, hold
-  snapped `morphFrame` height across both open and close (zero per-frame Yoga relayouts and zero
-  `LiquidGlassSurfaceView` resizing) while driving smooth GPU `translateY`/`scale`/`opacity` reveal
-  and collapse on the surface, content, and counter-shifted toolbar.
-- **Keep `ComposerExpansion` layout steady during keyboard flight**: Only commit
-  `ComposerExpansionSpacer` height at settled keyboard endpoints (or once at keyboard dismissal
-  departure while staying expanded); hold the spacer constant mid-flight and pin the sheet top edge
-  plus toolbar on the GPU via `keyboardFlightDelta` and opaque overlay crossfades. Keep
-  presentation-gated `useAnimatedStyle` worklets driven by UI-thread `isPresentedSignal` (and keep
-  `ComposerExpansionSpacer` mounted at height `0`) so collapse completion never races React unmount
-  against GPU `sheetOffset`.
-- **Documented layout exception**: `packages/ui/src/components/drawer/use-branch-canvas.ts`
-  reflows branch row width only when `branchedRowCount > 0` and scroll crosses depth boundaries.
-  It remains an explicit exception until replaced with a pure-transform alternative and must stay
-  within the 120Hz drawer scroll budget.
+Oxlint enforces GPU-only `useAnimatedStyle` and bans keyboard/drawer layout animations outside
+[motionExemptions.ts](../../scripts/oxlint/motionExemptions.ts). Keep these structural invariants:
 
-## 2. Page & Component Keep-Alive Contract
+- **Single authority for coupled geometry**: Geometry and insets that settle together at interaction
+  endpoints (for example, `Composer.Editor`'s `fieldFrameStyle`, resting height, and Android snapped
+  `morphFrame`, or `ComposerExpansion`'s `isPresentedSignal` and `ComposerExpansionSpacer`) must be
+  driven by one UI-thread signal rather than split across UI-thread styles and JS `style` props.
+- **Split static layout from GPU motion**: Place static/settled layout in its own animated style (or
+  static style) and `transform`/`opacity` on a separate animated view. Shrink-wrap centered content
+  inside `LiquidBackdropHostView` so translation does not wake full-screen header blur layers.
+- **Mount clip hooks only while open**: Viewport-measuring overlay hooks (such as `usePanelClip`)
+  must mount inside an open-only child so closed overlays run zero worklets.
+- **Keep visibility toggles off `display`**: Toggle visibility with GPU `opacity` plus a threshold
+  `useAnimatedReaction` updating `pointerEvents` and accessibility props only on boolean flips.
+- **Tracked layout exception**: `packages/ui/src/components/drawer/use-branch-canvas.ts` remains
+  exempted until replaced by a pure-transform alternative within the 120Hz budget.
 
-- **Visited root tabs preserve JS state and detach native Android Fragments**: `MainTabsNavigator`
-  must set `detachInactiveScreens={Platform.OS === 'android'}` alongside lazy mounting so Android
-  detaches inactive tab Fragments from `ViewRootImpl` instead of keeping them attached as
-  `View.INVISIBLE` (which inflates `dispatchWindowInsetsAnimationProgress` and focus scans), while
-  Expo Router keeps visited React trees and state alive.
-- **Overlay sidebar warms up once and stays mounted**: `Sidebar` uses `DeferredOverlaySidebar` to
-  mount after startup cover dismissal and keeps the tree alive across open/close transitions.
-- **No clipping teardown on overlay drawer**: The `react-native-drawer-layout` patch must keep
-  `removeClippedSubviews={false}` and `collapsable={false}` on the native content wrapper so
-  horizontal drawer slides never flatten/unflatten views or drop textures.
-- **Fine-grained subscriptions and memoized rows**:
-  - Subscribe to drawer presence (`useSidebarPresence`), selection, and chat focus at leaf
-    boundaries rather than wrapping whole lists or navigators.
-  - Wrap catalog containers and rows (`SidebarRecents`, `SidebarDesktopSource`,
-    `SidebarConversationList`, `SidebarAgentGroup`) in `React.memo`.
-  - Memoize header/footer/disclosure JSX elements passed into memoized list components (including
-    `remoteHeader` in `SidebarDesktopSource` and `RemoteSidebarList` in `SidebarRecents`) so parent
-    state flips or unrelated connection updates do not allocate fresh element references and cascade
-    re-renders through every `<Svg>` avatar row.
+## 2. Page & Component Keep-Alive Invariants
+
+- **Visited root tabs**: `MainTabsNavigator` keeps `detachInactiveScreens={Platform.OS === 'android'}`
+  so Android detaches inactive Fragments while Expo Router preserves JS state.
+- **Overlay sidebar**: `Sidebar` mounts once via `DeferredOverlaySidebar` and keeps
+  `removeClippedSubviews={false}` and `collapsable={false}` in the `react-native-drawer-layout`
+  patch.
+- **Leaf subscriptions & stable identities**: Keep high-frequency subscriptions (drawer presence,
+  selection, composer editing state, route state) at leaf/observer boundaries, keep list rows
+  memoized, and preserve component identity across same-entity transitions (such as draft-to-session
+  handoff).
 
 ## 3. Android `LiquidMaterial` GPU Contract
 
@@ -110,20 +77,15 @@ relayouts, or redundant GPU shader re-evaluations.
   and to `ScrollViewComponent` on iOS, eliminating redundant per-frame Android Fabric scroll prop
   commits during keyboard animation.
 
-## 4. Automated Enforcement (CI & Mandatory Oxlint)
+## 4. Automated Enforcement (Mandatory Oxlint & CI Gates)
 
-All 5 performance contract suites below are registered in `APP_CONTRACT_RULES` inside
-`scripts/changedChecks.ts` so ordinary PR CI (`--contracts-only`) always executes them when their
-owning JS/TS or Kotlin sources change.
-
-| Guardrail | Mechanism | Scope / Protection |
-| --- | --- | --- |
-| Dynamic layout properties in `useAnimatedStyle` (including `display`, `position`, `flex`, `flexGrow`, `flexShrink`, and dynamic conditional branches) | `cherry-motion/no-layout-animated-style` | `error`, cannot be suppressed (`cherry-motion/` prefix in `PRODUCTION_MANDATORY_RULES`) |
-| Layout properties paired with keyboard/drawer/dock signals (direct, member access, or derived local alias) in `useAnimatedStyle` | `cherry-motion/no-keyboard-layout-animated-style` | `error`, cannot be suppressed; only 4 explicit sheet/clip primitives exempted |
-| `ComposerClearance` padding isolation, shrink-wrapped motion & `-0` normalization; `ComposerEditor` single animated style & Android snap; `ComposerExpansion` settled `extraHeight` | `composer-dock.test.tsx`, `composer-editor.test.tsx`, `composer-expansion.test.tsx` | Jest unit tests wired in `APP_CONTRACT_RULES` |
-| `DockedPanel` GPU handle opacity, reaction-synced touch/a11y & conditional `usePanelClip` | `packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx` | Jest unit test wired in `APP_CONTRACT_RULES` |
-| Android `LiquidMaterial` single-node rendering, resample/scroll throttling, frosted dispersion off, per-method lifecycle cleanup, `lastDrawMode`, `0.5x` scale, zero-alloc host cache, scroll intersection culling | `packages/ui/src/components/surface/surface-frame/__tests__/androidLiquidMaterialContract.test.ts` | Jest contract test wired in `APP_CONTRACT_RULES` |
-| Tab/drawer keep-alive (JSX prop check, comment-stripped) & local/remote sidebar memoization | `src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts`, `drawerNativePatch.test.ts` | Jest contract tests wired in `APP_CONTRACT_RULES` |
+| Guardrail | Mechanism |
+| --- | --- |
+| Layout & keyboard-signal `useAnimatedStyle` (including destructured `useReanimatedKeyboardAnimation`) + stale exemption guard | `cherry-motion/no-layout-animated-style`, `cherry-motion/no-keyboard-layout-animated-style` (non-suppressible), [cherryUiPlugin.test.ts](../../scripts/oxlint/__tests__/cherryUiPlugin.test.ts) |
+| React render stability (constructed Context values, unstable nested components, inline static components) | `react/jsx-no-constructed-context-values`, `react/no-unstable-nested-components`, `react/static-components` (`error`, non-suppressible in production) |
+| Route/feature composer editing-state isolation, app `react-native-keyboard-controller` allowlist & `expo-glass-effect` probe isolation | `cherry-boundaries/frontend-capability-owners`, `no-restricted-imports` (non-suppressible) |
+| React Compiler hot-path bailout ratchet | [reactCompilerHotPaths.test.ts](../../scripts/__tests__/reactCompilerHotPaths.test.ts) |
+| Ordinary PR contract suites + auto-running changed Jest/Vitest tests + contract path drift guard | [changedChecks.ts](../../scripts/changedChecks.ts), [organization/index.ts](../../scripts/checks/organization/index.ts) |
 
 ## 5. Real-Device Verification Thresholds (120Hz)
 
