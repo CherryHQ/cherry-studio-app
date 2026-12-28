@@ -93,6 +93,7 @@ export function createRuntimePluginsModule(options: {
     },
   };
   const projects: ProjectRunner = {
+    supported: () => module.availability().status === 'supported',
     async available(signal) {
       if (!runtime || stopped) return false;
       return !!(await module.selected(signal));

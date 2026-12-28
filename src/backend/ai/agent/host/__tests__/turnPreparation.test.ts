@@ -1288,6 +1288,20 @@ describe('turn preparation', () => {
     expect(plan.tools.map((tool) => tool.approval)).toEqual(['ask', 'deny', 'auto']);
   });
 
+  test('only hints at selecting a local project on supported, interactive turns without a folder', async () => {
+    const h = createHarness();
+    const supported = jest.fn(() => true);
+    h.dependencies.systemCapabilities.supportsWorkspace = supported;
+    const prepare = (scope = {}) =>
+      prepareTurn(h.dependencies, textInput(), new AbortController().signal, undefined, scope);
+    expect((await prepare()).canSelectWorkspace).toBe(true);
+    expect((await prepare({ workspaceFolderId: 'folder' })).canSelectWorkspace).toBeUndefined();
+    expect((await prepare({ readOnlyTools: true })).canSelectWorkspace).toBeUndefined();
+    expect(supported).toHaveBeenCalledTimes(1);
+    supported.mockReturnValue(false);
+    expect((await prepare()).canSelectWorkspace).toBeUndefined();
+  });
+
   test('tool availability is independent of the spelling or language of a request', async () => {
     const harness = createHarness();
     const catalog = [

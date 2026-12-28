@@ -2435,6 +2435,7 @@ export class DurableAgentHost implements AgentProtocol {
       mode: plan.agent.mode,
       delegated: plan.delegated,
       readOnly: plan.readOnlyTools,
+      canSelectWorkspace: plan.canSelectWorkspace,
       sharedFiles: plan.sharedFiles,
       appLanguage: this.ports.appLanguage(),
       tools: plan.tools,

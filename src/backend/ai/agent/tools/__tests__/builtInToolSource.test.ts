@@ -1604,7 +1604,12 @@ describe('createSystemCapabilitySource', () => {
     const tool = (await resolve(scenario, { projects })).find(
       (item) => item.providerName === 'run_workspace',
     );
-    expect(tool).toMatchObject({ approval: 'ask', autoApprovalEligible: false, effect: 'write' });
+    expect(tool).toMatchObject({
+      deferred: true,
+      approval: 'ask',
+      autoApprovalEligible: false,
+      effect: 'write',
+    });
     expect(tool?.requiresApproval?.({})).toBe(true);
   });
 

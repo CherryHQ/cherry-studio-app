@@ -55,6 +55,7 @@ export function createWorkspaceTool(
   return {
     ref: { source: 'builtin', capabilityId: 'run_workspace' },
     providerName: 'run_workspace',
+    deferred: true,
     executionSettingsKey: access.folderId ?? undefined,
     displayName: 'Run in workspace',
     description:

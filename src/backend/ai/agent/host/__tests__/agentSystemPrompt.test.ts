@@ -424,6 +424,41 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('<agent_instructions>\nKeep the answer brief.\n</agent_instructions>');
   });
 
+  test('only hints at folder selection before binding, then discloses Linux instructions with the tool', () => {
+    const chat = { agentInstructions: '', appLanguage: 'en-US', tools: [] } as const;
+    expect(buildAgentSystemPrompt(chat)).not.toContain('local Linux');
+    const plain = buildAgentSystemPrompt({ ...chat, canSelectWorkspace: true });
+    expect(plain).toContain('select a folder');
+    expect(plain).not.toContain('run_workspace');
+    for (const restricted of [
+      { delegated: true },
+      { readOnly: true },
+      { mode: 'minimal' as const },
+    ]) {
+      expect(
+        buildAgentSystemPrompt({ ...chat, canSelectWorkspace: true, ...restricted }),
+      ).not.toContain('local Linux');
+    }
+    const linux = tool('run_workspace');
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      ...chat,
+      tools: [{ ...linux, deferred: true }],
+    });
+    expect(instructions).toContain('Available on demand: run_workspace');
+    expect(instructions).toContain('local Linux');
+    expect(instructions).not.toContain('/data/project');
+    expect(initialInstructions).toContainEqual(
+      expect.objectContaining({
+        whenOffered: ['run_workspace'],
+        text: expect.stringContaining('/data/project'),
+      }),
+    );
+    expect(buildAgentSystemPrompt({ ...chat, tools: [linux] })).toContain('/data/project');
+    expect(
+      buildAgentSystemPrompt({ ...chat, tools: [{ ...linux, approval: 'deny' }] }),
+    ).not.toContain('local Linux');
+  });
+
   test('names deferred built-in and runtime meta-tools for tool_search without denied or MCP names', () => {
     const prompt = buildAgentSystemPrompt({
       agentInstructions: '',

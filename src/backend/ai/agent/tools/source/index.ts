@@ -107,6 +107,7 @@ export type BuiltInToolScope = {
 export type { TurnFileScope, TurnToolResources } from '../../resources/managedFileResolver';
 
 export type SystemCapabilitySource = {
+  supportsWorkspace?(): boolean;
   /** The minimal-mode catalog never discovers or instantiates other tool families. */
   getWebTools?(input: {
     model: RuntimeModel;
@@ -181,6 +182,7 @@ export function createSystemCapabilitySource(
   overrides: Partial<SystemCapabilitySourceDependencies> = {},
 ): SystemCapabilitySource {
   return {
+    supportsWorkspace: () => services.projects?.supported?.() ?? false,
     async getWebTools({ model, resources }) {
       const deps = resolveWebDependencies(services, overrides);
       if (!(await deps.supportsToolCalling(model))) return [];

@@ -39,6 +39,8 @@ export const ProjectJob = z.discriminatedUnion('kind', [
 export type ProjectJob = z.infer<typeof ProjectJob>;
 export type ProjectResult = { exitCode: number | null; stdout: string; stderr: string };
 export interface ProjectRunner {
+  /** Device support only. Does not read a project or start Linux. */
+  supported?(): boolean;
   available(signal: AbortSignal): Promise<boolean>;
   execute(folderId: string, job: ProjectJob, signal: AbortSignal): Promise<ProjectResult>;
 }
