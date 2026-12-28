@@ -1,15 +1,11 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 
 import { mermaidRenderer } from '../utils/mermaidRenderer';
 
 /** The diagram's cached result, requesting a render when there is none yet. */
 export function useMermaidRender(source: string, dark: boolean) {
-  const result = useSyncExternalStore(mermaidRenderer.subscribe, () =>
-    mermaidRenderer.peek(source, dark),
-  );
-  useEffect(() => {
-    if (!result) void mermaidRenderer.render(source, dark);
-  }, [dark, result, source]);
+  const reader = useMemo(() => mermaidRenderer.createReader(source, dark), [dark, source]);
+  const result = useSyncExternalStore(reader.subscribe, reader.getSnapshot);
 
   // Losing a display does not invalidate the SVG shared with other previews and the viewer.
   const [display, setDisplay] = useState({ result, attempt: 0 });
