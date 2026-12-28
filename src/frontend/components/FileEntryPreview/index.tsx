@@ -247,11 +247,12 @@ function useFileEntryPreviewError(entryId: FileEntryId) {
   return { handleError, t };
 }
 
-export { FileEntryImage } from './FileEntryImage';
+export { FileEntryImage, useImagePreview } from './FileEntryImage';
 export { useOpenFileEntry } from './hooks/useOpenFileEntry';
 export { useResolvedFile } from './hooks/useResolvedFile';
 export {
   canPreviewDocument,
+  fileEntryExtensionLabel,
   fileEntryPreviewKind,
   isMiniAppFileEntry,
   resolveFilePresentation,

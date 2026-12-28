@@ -1,6 +1,11 @@
-import { fitImage, screenPointToCanvasPoint } from '../image-coordinates';
+import { attachmentAspectRatio, fitImage, screenPointToCanvasPoint } from '../image-coordinates';
 
 describe('image viewport coordinates', () => {
+  it('keeps landscape previews proportional and limits tall attachment frames', () => {
+    expect(attachmentAspectRatio(1600, 900)).toBe(16 / 9);
+    expect(attachmentAspectRatio(100, 200)).toBe(0.8);
+  });
+
   it('fits the original image inside a different output frame without including letterbox space', () => {
     const target = fitImage(400, 600, 3 / 4);
     const image = fitImage(target.width, target.height, 2);

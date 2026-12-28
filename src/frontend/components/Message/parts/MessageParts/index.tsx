@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/i18n';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
+import { getMessagePartKey, messageProcessItems, messagePartVisibility } from '../../body';
 import type { MessageListItem } from '../../types';
 import { GeneratedFileStrip } from '../GeneratedFileStrip';
 import { GoogleSearchSuggestions } from '../GoogleSearchSuggestions';
@@ -27,14 +28,6 @@ type MessagePartsProps = {
 };
 
 export type MessagePartRenderMode = 'markdown' | 'plainText';
-
-function getMessagePartKey(
-  message: MessageListItem,
-  part: NonNullable<MessageListItem['data']['parts']>[number],
-  index: number,
-) {
-  return message.data.partKeys?.[index] ?? `${message.id}-${part.type}-${index}`;
-}
 
 export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsProps) {
   const { t } = useI18n();
@@ -60,29 +53,11 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
     [parts, message.data.citationSources, isStreamingMarkdown],
   );
 
-  const { boundaries, body, dispatches, files, process } = useMemo(
-    () => partitionMessageParts(parts),
-    [parts],
-  );
-  const processItems = process.map(({ index, part }) => ({
-    index,
-    key: getMessagePartKey(message, part, index),
-    part,
-  }));
-  const hasContent =
-    boundaries.length > 0 || body.length > 0 || dispatches.length > 0 || process.length > 0;
-  // Initial connection feedback ends when the reply has visible content, including process.
-  const isWaitingForResponse = message.role === 'assistant' && isStreaming && !hasContent;
-  const isStoppedWithoutAnswer =
-    message.role === 'assistant' &&
-    message.status === 'paused' &&
-    body.length === 0 &&
-    dispatches.length === 0 &&
-    files.length === 0;
-  const showSources =
-    isSettled &&
-    (parts.some((part) => part.type === 'source-url') ||
-      message.data.citationSources?.some((source) => source.url));
+  const partition = useMemo(() => partitionMessageParts(parts), [parts]);
+  const { boundaries, body, dispatches, files, process } = partition;
+  const processItems = messageProcessItems(message, process);
+  const { hasContent, isWaitingForResponse, isStoppedWithoutAnswer, showSources } =
+    messagePartVisibility(message, parts, partition);
   const searchSuggestions = isSettled
     ? parts.flatMap((part, index) =>
         part.type === 'data-search-suggestions' ? [{ index, part }] : [],
@@ -229,11 +204,16 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
 /** Names local attachment work, such as scan recognition, that delays the first token. */
 function PendingInputReply({ fileEntryIds }: { fileEntryIds: readonly string[] }) {
   const { t } = useI18n();
-  const recognizing = useFileOcrActive(fileEntryIds);
+  const reason = usePendingInputReason(fileEntryIds);
   return (
     <MessagePart.Pending
       accessibilityLabel={t('chat.message.waitingForResponse')}
-      reason={recognizing ? t('chat.message.recognizingText') : undefined}
+      reason={reason}
     />
   );
+}
+
+export function usePendingInputReason(fileEntryIds: readonly string[]) {
+  const { t } = useI18n();
+  return useFileOcrActive(fileEntryIds) ? t('chat.message.recognizingText') : undefined;
 }

@@ -41,6 +41,7 @@
           "@cherrystudio/mcp-app-webview",
           "@cherrystudio/mermaid-webview",
           "@cherrystudio/mobile-skills",
+          "@cherrystudio/nsh-transcript",
           "@cherrystudio/pdf-text-extractor",
           "@cherrystudio/ssh",
           "@cherrystudio/store-billing",

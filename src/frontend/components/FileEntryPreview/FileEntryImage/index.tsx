@@ -13,16 +13,9 @@ export function FileEntryImage({
   initialAspectRatio,
   uri,
 }: ResolvedFile & { initialAspectRatio?: number }) {
-  const file = useBackendModule('file');
   const { openFileEntry } = useOpenFileEntry();
   const { t } = useI18n();
-  const preview = useQuery({
-    networkMode: 'always',
-    queryFn: async () => ({ entry, uri, previewUri: await file.generatePreviewUri(entry) }),
-    queryKey: queryKeys.files.previewUri(entry),
-    retry: false,
-    staleTime: Infinity,
-  });
+  const preview = useImagePreview({ entry, uri });
 
   return (
     <TactilePressable
@@ -38,4 +31,15 @@ export function FileEntryImage({
       />
     </TactilePressable>
   );
+}
+
+export function useImagePreview({ entry, uri }: ResolvedFile) {
+  const file = useBackendModule('file');
+  return useQuery({
+    networkMode: 'always',
+    queryFn: async () => ({ entry, uri, previewUri: await file.generatePreviewUri(entry) }),
+    queryKey: queryKeys.files.previewUri(entry),
+    retry: false,
+    staleTime: Infinity,
+  });
 }

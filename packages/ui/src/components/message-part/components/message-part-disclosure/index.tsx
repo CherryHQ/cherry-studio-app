@@ -1,5 +1,5 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { useState } from 'react';
+import { createContext, type ReactNode, use, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import { BottomSheet } from '../../../bottom-sheet';
@@ -191,6 +191,12 @@ export function MessagePartToolGroup({
   );
 }
 
+/** A different transcript surface can bind the same trigger without mounting a native row.
+ * The detail sheet and its lazy children always belong to the host. */
+export const MessagePartToolTrigger = createContext<
+  ((props: MessagePartSummaryProps) => ReactNode) | null
+>(null);
+
 export function MessagePartTool({
   children,
   detailTitle,
@@ -205,44 +211,57 @@ export function MessagePartTool({
 }: MessagePartToolProps) {
   const [isOpen, setIsOpen] = useState(false);
 
+  const renderTrigger = use(MessagePartToolTrigger);
+  const trigger = {
+    icon,
+    onPress: () => setIsOpen(true),
+    state,
+    statusText,
+    statusTone,
+    testID,
+    title,
+    titleAnimation,
+  };
+  const detail = isOpen ? (
+    <MessagePartDetail
+      onClose={() => setIsOpen(false)}
+      sizes={detailVariant === 'source-list' ? SOURCE_LIST_DETAIL_SIZES : TOOL_DETAIL_SIZES}
+      testID={`${testID}-detail`}
+      title={detailTitle ?? title}
+      variant={detailVariant}
+    >
+      {children}
+    </MessagePartDetail>
+  ) : null;
+  if (renderTrigger)
+    return (
+      <>
+        {renderTrigger(trigger)}
+        {detail && <MessagePartToolTrigger value={null}>{detail}</MessagePartToolTrigger>}
+      </>
+    );
   return (
     <View className="gap-1.5">
-      <MessagePartSummary
-        icon={icon}
-        onPress={() => setIsOpen(true)}
-        state={state}
-        statusText={statusText}
-        statusTone={statusTone}
-        testID={testID}
-        title={title}
-        titleAnimation={titleAnimation}
-      />
-      {isOpen ? (
-        <MessagePartDetail
-          onClose={() => setIsOpen(false)}
-          sizes={detailVariant === 'source-list' ? SOURCE_LIST_DETAIL_SIZES : TOOL_DETAIL_SIZES}
-          testID={`${testID}-detail`}
-          title={detailTitle ?? title}
-          variant={detailVariant}
-        >
-          {children}
-        </MessagePartDetail>
-      ) : null}
+      <MessagePartSummary {...trigger} />
+      {detail}
     </View>
   );
 }
 
-export function MessagePartSummary({
-  icon: Icon,
-  imageSource,
-  onPress,
-  state,
-  statusText,
-  statusTone = 'default',
-  testID = 'message-part-summary',
-  title,
-  titleAnimation = 'shimmer',
-}: MessagePartSummaryProps) {
+export function MessagePartSummary(props: MessagePartSummaryProps) {
+  const renderTrigger = use(MessagePartToolTrigger);
+  if (renderTrigger) return renderTrigger(props);
+  const {
+    icon: Icon,
+    imageSource,
+    onPress,
+    state,
+    statusText,
+    statusTone = 'default',
+    testID = 'message-part-summary',
+    title,
+    titleAnimation = 'shimmer',
+  } = props;
   const colorClassName = toneClassName[statusTone];
   const isRunning = state === 'running';
 

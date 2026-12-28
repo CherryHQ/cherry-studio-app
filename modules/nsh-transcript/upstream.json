@@ -1,0 +1,13 @@
+{
+  "tag": "v0.10.1",
+  "sha256": {
+    "nsh-embed-android.zip": "0ca6a19943dd2a2bbde5deb31962554875a0c6e41e157e8a350dc4931d68b888",
+    "nsh-embed-ios.zip": "58bf9d2789c7b3a522e8135797bb01423ebfb1a9a34c2cf389678264b72cb272",
+    "nsh-linux-arm64.tar.gz": "5930aa77a4ad1d809f06dabf4dafd65f474e6ac0e751d51923c14e68a4e3acbf",
+    "nsh-linux-x86_64.tar.gz": "2db39dbf996459f477d34d7ab95e730ec4af1902965fd0b6cb9ea34bc1a18ed6",
+    "nsh-macos-arm64.tar.gz": "cc5d47a2b914517ccf87d1077562daf8c4f1849ae2bd5a885290642f1aa50678",
+    "nsh-macos-x86_64.tar.gz": "c30785be36c32b79ab788fd0aa60a2b316a4bb188a43daf3311490b36f7835e3",
+    "nsh-windows-arm64.zip": "925eee18999207fdc5fec95db7b54af9003e67ba26c4bd89baf33cb0905fac76",
+    "nsh-windows-x86_64.zip": "85f8fd4be215834b92863a0fe882bab6fd4a35873017730331e6d3f253d0b896"
+  }
+}

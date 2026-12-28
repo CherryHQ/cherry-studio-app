@@ -33,6 +33,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   }
 
   const suffix = profile === 'development' ? '.dev' : profile === 'preview' ? '.preview' : '';
+  const includeNshTranscript = profile !== 'preview';
   const bundleIdentifier = `${config.ios!.bundleIdentifier}${suffix}`;
   const groupIdentifier = `group.${bundleIdentifier}`;
   const widgetBundleIdentifier = `${bundleIdentifier}.ExpoWidgetsTarget`;
@@ -108,7 +109,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       './plugins/withCloudSigning',
       ...(profile !== 'development' ? ['./plugins/withAndroidBaselineProfile'] : []),
       './modules/crash-reporting/app.plugin.js',
-      './plugins/withReportingAutolinking',
+      ...(includeNshTranscript ? ['./modules/nsh-transcript/app.plugin.js'] : []),
+      [
+        './plugins/withReportingAutolinking',
+        { exclude: includeNshTranscript ? [] : ['@cherrystudio/nsh-transcript'] },
+      ] as [string, { exclude: string[] }],
     ]
       .filter((plugin) => {
         const name = Array.isArray(plugin) ? plugin[0] : plugin;
@@ -159,6 +164,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...extra,
       ...(cloudDistributionChannel && { cloudDistributionChannel }),
       configServiceOrigin: process.env.CONFIG_SERVICE_ORIGIN,
+      includeNshTranscript,
       // Packaged builds gate on the native `production-apk` channel; only development reads the flag.
       // Native APK installation capability is separately embedded by withAppUpdates.
       isApkUpdatesEnabled: profile === 'development' && apkUpdatesSetting === 'true',

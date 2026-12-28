@@ -1,0 +1,7 @@
+{
+  "name": "Cherry Transcript",
+  "id": "com.cherryai.transcript",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": { "host": ["transcript"] }
+}

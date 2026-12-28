@@ -15,7 +15,7 @@ type SourceGroupProps = {
   additionalSources?: readonly CitationSource[];
 };
 
-export function SourceGroup({
+export function useSourceGroup({
   citationNumberBySourceId,
   parts,
   additionalSources,
@@ -39,10 +39,25 @@ export function SourceGroup({
   );
   const label = t('chat.sources.count', { count: sources.length });
 
-  if (sources.length === 0) {
-    return null;
-  }
+  const detail = isOpen ? (
+    <MessagePart.Detail
+      onClose={() => setIsOpen(false)}
+      title={t('chat.webSearch.detailTitle', { count: sources.length })}
+      variant="source-list"
+    >
+      <ContentStack gap="item">
+        {sources.map((source) => (
+          <WebSourceCard key={source.url} source={source} />
+        ))}
+      </ContentStack>
+    </MessagePart.Detail>
+  ) : null;
+  return { sources, label, open: () => setIsOpen(true), detail };
+}
 
+export function SourceGroup(props: SourceGroupProps) {
+  const { sources, label, open, detail } = useSourceGroup(props);
+  if (!sources.length) return null;
   return (
     <>
       <Citation.Summary
@@ -50,21 +65,9 @@ export function SourceGroup({
           <WebSourceFavicon key={source.url} source={source} />
         ))}
         label={label}
-        onPress={() => setIsOpen(true)}
+        onPress={open}
       />
-      {isOpen ? (
-        <MessagePart.Detail
-          onClose={() => setIsOpen(false)}
-          title={t('chat.webSearch.detailTitle', { count: sources.length })}
-          variant="source-list"
-        >
-          <ContentStack gap="item">
-            {sources.map((source) => (
-              <WebSourceCard key={source.url} source={source} />
-            ))}
-          </ContentStack>
-        </MessagePart.Detail>
-      ) : null}
+      {detail}
     </>
   );
 }

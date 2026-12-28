@@ -30,6 +30,7 @@ jest.mock('@tanstack/react-query', () => ({
   useQuery: () => ({ data: undefined }),
   useQueryClient: () => mockQueryClient,
 }));
+jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [false] }));
 jest.mock('@/frontend/data', () => ({
   useApiClient: () => mockShareApi,
   useBackendModule: () => ({ getTarget: () => null }),
@@ -122,6 +123,7 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
 
 jest.mock('@cherrystudio/ui/components', () => ({
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+  NshTranscriptScope: ({ children }: { children: React.ReactNode }) => children,
 
   InteractionCard: {
     ComposerSlot: ({ children }: { children?: React.ReactNode }) => children,

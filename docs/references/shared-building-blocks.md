@@ -13,6 +13,7 @@ it already exists. For a user action that crosses layers, start with
 
 | Need | Owner |
 | --- | --- |
+| Static Cherry IP avatar for embedded messages and exports | `renderCherryIpAvatarSvg` in `src/shared/utils/renderCherryIpAvatarSvg.ts` uses the shared avatar rig and palette. `escapeHtml` in `src/shared/utils/escapeHtml.ts` escapes text and attributes for this SVG and HTML exports. |
 | Pure within-array reordering | `reorderLocally` in `src/shared/utils/reorder.ts`; the frontend `data/utils/reorder.ts` entry re-exports it alongside query-cache ordering helpers |
 | Parse JSON with an explicit success or error result | `safeParseJson` in `src/shared/utils/safeParseJson.ts`; callers own schema validation and domain errors |
 | Installed-package updates | `appUpdate` in `src/backend/services/appUpdate`; app-shell `appUpdate` owns the update dialog, cold-start offer and entry state |
@@ -124,6 +125,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Running work while a page is visible | [usePageVisibility](../../src/frontend/hooks/usePageVisibility.ts) exposes `isVisible` when the route is focused and the app is active. Use `isFocused` for route focus alone. |
 | Reacting to app foreground and background events outside a page | [observeAppLifecycle](../../src/frontend/utils/appLifecycle.ts) returns a subscription with `remove`. The same module exposes `getAppState()` for a snapshot and `waitForAppActive(signal)` for a cancellable wait. |
 | Local whole-conversation Markdown data export | `useExportConversation` in `appShell/sharing`, over `ConversationCatalog.readTranscript`; `frontend/utils/chatExportCitations` adapts saved parts to shared citation semantics in `frontend/utils/messageCitations` |
+| Chat process and tool display across both lists | `Message/body` owns part identity and grouping inputs. `useMessageProcess`, `useToolGroupPresentation` and `ToolPartSummary` in `src/frontend/components/Message` share live state, localized labels and detail actions. |
 | Readable assistant answer body and confirmed citations | `selectAssistantBodyTextParts` from `Message/body` uses the renderer's generated-image de-duplication and body partition. `stripMessageCitations` in `frontend/utils/messageCitations` removes confirmed marks from the speech projection using the whole message's sources. |
 | Small ordered preview stacks | CherryUI `CardStack`; caller-owned content, index and translated controls |
 | Bounded local text reading | `readFileText` in `src/frontend/utils/readFileText.ts`, shared by file viewing and authored HTML conversion |

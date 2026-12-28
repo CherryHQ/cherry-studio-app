@@ -32,6 +32,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Editable identity, animated Cherry IP avatar, glass mirror frame, floating name pill, preset picker, brand mark or status ring | `IdentityAvatar`, `CherryIpAvatar`, `AvatarMirror`, `AvatarNamePill`, `AvatarPresetPickerSheet`, `BrandAvatar`, `AvatarRing` |
 | Animated multi-stage Agent creation wizard hero, entry, working, and result views | `AgentCreation` |
 | Conversation history, answer branches and selection | `TranscriptList`, `AnswerCarousel`, `TranscriptSelection` |
+| [Opt-in NSH reader](../../modules/nsh-transcript/README.md) for chat history | `isNshTranscriptAvailable`, `NshTranscriptScope`, `useNshTranscriptSession`, `NshTranscript` |
 | Message content and live task status | `MessageBubble`, `MessagePart`, `MarkdownText`, `TaskCard` |
 | Draft, attachments, queued sends and failed runs | `Composer`, `AttachmentTray`, `InputQueue`, `ComposerNotice` |
 | Dictation, voice feedback and playback | `RecordingControl`, `VoiceVisualizer`, `PlaybackBar` |

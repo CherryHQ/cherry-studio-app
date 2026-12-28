@@ -1,7 +1,7 @@
 import { Button, MessagePart } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { router } from 'expo-router';
-import { type ComponentProps, createContext, use, useState } from 'react';
+import { type ComponentProps, type ReactNode, createContext, use, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { canShowCloudUpgradeEntries } from '@/frontend/appShell/cloud/billingChannel';
@@ -33,12 +33,14 @@ export function AiFailureMessage({
   title: fallbackTitle,
   message: fallbackMessage,
   detailTestID = 'error-part-detail',
+  renderTrigger,
   onReport,
 }: {
   data: AiFailureData;
   title?: string;
   message?: string;
   detailTestID?: string;
+  renderTrigger?: (props: ComponentProps<typeof MessagePart.Error>) => ReactNode;
   onReport?: (destination?: 'feedback' | 'diagnosis') => void;
 }) {
   const { t } = useI18n();
@@ -105,7 +107,9 @@ export function AiFailureMessage({
 
   return (
     <>
-      {cloudFailure ? (
+      {renderTrigger ? (
+        renderTrigger(errorProps)
+      ) : cloudFailure ? (
         <CloudAiFailureMessage
           action={cloudFailure}
           code={code}

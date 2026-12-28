@@ -9,8 +9,10 @@ import { builtInToolIconNames } from './definitions';
 
 export function getBuiltInToolDisplay(toolName: string): BuiltInToolDisplay | undefined {
   if (!isBuiltInToolTitleName(toolName)) return undefined;
+  const iconName = builtInToolIconNames[toolName];
   return {
-    ...getBuiltInToolIcon(builtInToolIconNames[toolName]),
+    ...getBuiltInToolIcon(iconName),
+    iconName,
     titleKey: BUILT_IN_TOOL_TITLE_KEYS[toolName],
   };
 }

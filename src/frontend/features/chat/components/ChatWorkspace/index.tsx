@@ -1,7 +1,7 @@
 import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { Composer, BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
-import { type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { SharedValue } from 'react-native-reanimated';
 
 import {
@@ -35,6 +35,7 @@ import { type PendingChatSend } from '../../runtime';
 import { useChatShareSelectionActions } from '../../share/chatShareSelection';
 import { useEndReadingWithConversation } from '../../voice/useMessageSpeech';
 import type { ChatTurnNavigator } from './chatTurns';
+import type { MessageUsageRenderer } from './components/AssistantMessageUsage';
 import { type ChatDraftModelSetup, ChatDraftState } from './components/ChatDraftState';
 import { ChatForkOriginDivider } from './components/ChatForkOriginDivider';
 import { ChatMessageRow } from './components/ChatMessageRow';
@@ -90,7 +91,7 @@ type ChatWorkspaceProps = {
   /** Translation is enabled only when its source can identify a stable message origin. */
   isTranslationEnabled?: boolean;
   surface?: 'default' | 'sheet';
-  renderUsage?: (message: MessageListItem) => ReactNode;
+  renderUsage?: MessageUsageRenderer;
 };
 
 function ConversationHapticsObserver({
@@ -450,6 +451,8 @@ export function ChatWorkspace({
                 >
                   <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
                     <ChatTranscript
+                      assistantPresentation={assistantPresentation}
+                      renderUsage={renderUsage}
                       artifactsMessages={artifactsMessages}
                       artifactsSessionId={
                         executionSource === 'local' &&
@@ -507,5 +510,6 @@ export { ChatDraftState } from './components/ChatDraftState';
 export { ChatEmptyState } from './components/ChatEmptyState';
 export {
   AssistantMessageUsage,
+  type MessageUsageRenderer,
   RemoteAssistantMessageUsage,
 } from './components/AssistantMessageUsage';

@@ -3,7 +3,7 @@ const services = require('../../src/frontend/appShell/observability/reportingSer
 
 // Exclude automatic native senders before app startup, using Expo's autolinking options.
 // Only rewrite the managed template call (or our own previous output); reject custom calls.
-module.exports = (config) => {
+module.exports = (config, { exclude = [] } = {}) => {
   const reporting = config.extra?.reporting;
   const isProduction =
     reporting?.environment === 'production' && process.env.EXPO_PUBLIC_STORYBOOK_ENABLED !== 'true';
@@ -14,6 +14,8 @@ module.exports = (config) => {
         !(isProduction && service.enabled && reporting?.services?.[name] === true),
     )
     .map(([, service]) => service.nativePackage);
+  // The managed Podfile and Gradle calls each accept a single exclusion list.
+  excluded.push(...exclude);
 
   config = withPodfile(config, (mod) => {
     const call =

@@ -55,12 +55,15 @@ import {
   useComposerDraftSelector,
 } from '@/frontend/components/Composer';
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
-import type { MessageListItem } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 
 import { ChatScreenFrame } from '../../components/ChatScreenFrame';
-import { ChatWorkspace, RemoteAssistantMessageUsage } from '../../components/ChatWorkspace';
+import {
+  ChatWorkspace,
+  type MessageUsageRenderer,
+  RemoteAssistantMessageUsage,
+} from '../../components/ChatWorkspace';
 import { ConversationInteractionHost } from '../../components/ConversationInteractionDock';
 import { type PendingChatSend } from '../../runtime';
 import { createPendingChatMessages } from '../../runtime/agentMessageProjection';
@@ -76,8 +79,8 @@ import { prepareRemoteChatSelection, remoteChatShareTarget } from '../remoteChat
 import { RemoteComposer } from '../RemoteComposer';
 import { useRemoteChatTurns } from '../useRemoteChatTurns';
 
-const renderRemoteUsage = (message: MessageListItem) => (
-  <RemoteAssistantMessageUsage message={message} />
+const renderRemoteUsage: MessageUsageRenderer = (message, renderTrigger) => (
+  <RemoteAssistantMessageUsage message={message} renderTrigger={renderTrigger} />
 );
 const ignorePending = () => {};
 

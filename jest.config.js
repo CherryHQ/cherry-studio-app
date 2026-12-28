@@ -30,6 +30,8 @@ module.exports = {
     '/ios/',
     '/android/',
     '/packages/ai-runtime/',
+    // Renderer units run inside nsh/test with its own compiler and headless engine.
+    '/modules/nsh-transcript/renderer/',
     // Underscore-prefixed files inside __tests__ are shared harnesses, not suites.
     '/__tests__/_',
   ],

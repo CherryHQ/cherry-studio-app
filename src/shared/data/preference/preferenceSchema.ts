@@ -189,6 +189,7 @@ export interface PreferenceSchema {
 
   'ui.chat.assistant_toolbar_actions': AssistantMessageToolbarConfig;
   'ui.chat.background': ChatBackground | null;
+  'ui.chat.nsh_transcript_enabled': boolean;
   'ui.font_size_step': FontSizeStep;
   'ui.haptics.enabled': boolean;
   'ui.navigation.pinned_tabs': NavigationDockPinId[];
@@ -259,6 +260,7 @@ export const PreferenceDefaults = {
 
   'ui.chat.assistant_toolbar_actions': DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
   'ui.chat.background': null,
+  'ui.chat.nsh_transcript_enabled': false,
   'ui.font_size_step': 0,
   'ui.haptics.enabled': true,
   'ui.navigation.pinned_tabs': ['agents'],
@@ -336,6 +338,7 @@ export const PREFERENCE_LIFECYCLE = {
 
   'ui.chat.assistant_toolbar_actions': { inherit: 'copy', restore: 'portable' },
   'ui.chat.background': { inherit: 'never', restore: 'keepDeviceValue' },
+  'ui.chat.nsh_transcript_enabled': { inherit: 'never', restore: 'keepDeviceValue' },
   'ui.font_size_step': { inherit: 'copy', restore: 'portable' },
   'ui.haptics.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
   'ui.navigation.pinned_tabs': { inherit: 'copy', restore: 'portable' },

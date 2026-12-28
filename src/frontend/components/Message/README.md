@@ -86,7 +86,9 @@ notice in its place instead of taking the conversation down, and renders again w
 
 Part renderers, animation providers, and platform controls remain private implementation details.
 Callers use `@/frontend/components/Message` for rendering and `@/frontend/components/Message/body`
-for the pure answer-body selector.
+for body selection, part visibility and tool labels. Both the standard list and the embedded NSH
+reader use those rules. The `Message/interactive` entry supplies the shared OpenUI parser and card
+state. Its `text` entry projects read-only answers without loading the interactive controls.
 
 A tool that returns managed artifacts already has them in the message: the Host persists each one
 as its own file part, right after the tool result that produced it. A per-tool renderer therefore

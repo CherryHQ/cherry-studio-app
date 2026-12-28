@@ -562,6 +562,17 @@ export type {
 } from './answer-carousel';
 export { Transcript } from './transcript';
 export { TranscriptList } from './transcript-list';
+export {
+  NshTranscript,
+  NshTranscriptScope,
+  useNshTranscriptSession,
+  isNshTranscriptAvailable,
+  type NshTranscriptHandle,
+  type NshTranscriptRow,
+  type NshRowBinding,
+  type NshPartBinding,
+  type NshTranscriptPart,
+} from './transcript-list/nsh-transcript';
 export type {
   TranscriptItem,
   TranscriptListHandle,

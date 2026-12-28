@@ -23,7 +23,7 @@ import { CardActions } from './cardActions';
 import type { CardRenderer, CardRenderers } from './renderers';
 
 // OpenUI keeps bindings even when a conditional or page removes the control.
-function useFormField<TValue>(label: string, value: TValue) {
+export function useFormField<TValue>(label: string, value: TValue) {
   const field = useStateField(label, value);
   const { mount } = use(CardActions);
   const ready = field.value !== undefined;
@@ -58,46 +58,79 @@ function useValidation(label: string, value: string | number | undefined, constr
   };
 }
 
-const textField: CardRenderer<'TextField'> = function TextField({
-  props: { label, value, rules, multiline },
-}) {
+export function useCardText({
+  label,
+  value,
+  rules,
+  multiline,
+}: Parameters<CardRenderer<'TextField'>>[0]['props']) {
   const field = useFormField(label, value);
   const streaming = useIsStreaming();
   const validation = useValidation(label, field.value, rules);
-  if (field.value === undefined) return null;
+  return {
+    multiline,
+    editable: !streaming,
+    accessibilityLabel: label,
+    value: field.value,
+    invalid: validation.invalid,
+    maxLength: rules?.maxLength ?? 512,
+    onChangeText: (text: string) => {
+      validation.accept(text);
+      field.setValue(text);
+    },
+  };
+}
+
+const textField: CardRenderer<'TextField'> = function TextField({ props }) {
+  const control = useCardText(props);
+  if (control.value === undefined) return null;
   return (
     <ContentStack gap="compact">
-      <Typography.Body>{label}</Typography.Body>
-      <Input
-        multiline={multiline}
-        editable={!streaming}
-        accessibilityLabel={label}
-        value={field.value}
-        invalid={validation.invalid}
-        maxLength={rules?.maxLength ?? 512}
-        onChangeText={(text) => {
-          validation.accept(text);
-          field.setValue(text);
-        }}
-      />
+      <Typography.Body>{props.label}</Typography.Body>
+      <Input {...control} />
     </ContentStack>
   );
 };
 
+export function useCardNumber({
+  label,
+  value,
+  min,
+  max,
+}: Parameters<CardRenderer<'Input'>>[0]['props']) {
+  const field = useFormField(label, value);
+  const streaming = useIsStreaming();
+  const [draft, setDraft] = useState<string>();
+  const validation = useValidation(label, draft === undefined ? field.value : undefined, {
+    required: true,
+    numeric: true,
+    min,
+    max,
+  });
+  const valid = (n: number) => Number.isInteger(n) && n >= min && n <= max;
+  const parse = (text: string) => (/^(0|[1-9]\d{0,6})$/.test(text) ? Number(text) : NaN);
+
+  return {
+    value: field.value,
+    text: draft ?? String(field.value),
+    editable: !streaming,
+    invalid: validation.invalid,
+    slide: (next: number) => {
+      if (valid(next)) field.setValue(next);
+    },
+    edit: (text: string) => {
+      const next = parse(text);
+      const accepted = validation.accept(Number.isInteger(next) ? next : undefined);
+      setDraft(accepted ? undefined : text);
+      if (accepted) field.setValue(next);
+    },
+  };
+}
 function numberControl(name: 'Input' | 'Slider'): CardRenderer<typeof name> {
-  return function NumberControl({ props: { label, value, min, max } }) {
-    const field = useFormField(label, value);
-    const streaming = useIsStreaming();
-    const [draft, setDraft] = useState<string>();
-    const validation = useValidation(label, draft === undefined ? field.value : undefined, {
-      required: true,
-      numeric: true,
-      min,
-      max,
-    });
+  return function NumberControl({ props }) {
+    const { label, min, max } = props;
+    const field = useCardNumber(props);
     if (field.value === undefined) return null;
-    const valid = (n: number) => Number.isInteger(n) && n >= min && n <= max;
-    const parse = (text: string) => (/^(0|[1-9]\d{0,6})$/.test(text) ? Number(text) : NaN);
     return (
       <ContentStack gap="compact">
         <Inline justify="between" align="baseline" gap="compact">
@@ -117,23 +150,16 @@ function numberControl(name: 'Input' | 'Slider'): CardRenderer<typeof name> {
             value={field.value}
             minimumValueLabel={String(min)}
             maximumValueLabel={String(max)}
-            onValueChange={(next) => {
-              if (valid(next)) field.setValue(next);
-            }}
+            onValueChange={field.slide}
           />
         ) : (
           <Input
-            editable={!streaming}
+            editable={field.editable}
             accessibilityLabel={label}
             keyboardType="number-pad"
-            value={draft ?? String(field.value)}
-            invalid={validation.invalid}
-            onChangeText={(text) => {
-              const next = parse(text);
-              const accepted = validation.accept(Number.isInteger(next) ? next : undefined);
-              setDraft(accepted ? undefined : text);
-              if (accepted) field.setValue(next);
-            }}
+            value={field.text}
+            invalid={field.invalid}
+            onChangeText={field.edit}
           />
         )}
       </ContentStack>
@@ -190,6 +216,10 @@ const tabs: CardRenderer<'Tabs'> = function Views({ props: { label, value, optio
     />
   );
 };
+
+export function toggleChoice(selected: number[], index: number) {
+  return selected.includes(index) ? selected.filter((i) => i !== index) : [...selected, index];
+}
 
 function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<typeof name> {
   return function Choice({ props: { label, value, options } }) {
@@ -249,9 +279,7 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<t
                   selected={checked}
                   onPress={() => {
                     if (name === 'CheckboxGroup') {
-                      field.setValue(
-                        checked ? selected.filter((i) => i !== index) : [...selected, index],
-                      );
+                      field.setValue(toggleChoice(selected, index));
                     } else {
                       if (name === 'Select') preserveReadingPosition();
                       field.setValue(index);

@@ -5,7 +5,7 @@ import { useLayoutWidth } from '../../../layout/use-layout-width';
 import { Image } from '../../image';
 import { Typography } from '../../typography';
 import type { ImageAnnotation } from '../annotated-image';
-import { fitImage } from '../image-coordinates';
+import { attachmentAspectRatio, fitImage } from '../image-coordinates';
 
 const MARKER_SIZE = 24;
 
@@ -39,7 +39,7 @@ export function AttachmentImage({
 }: AttachmentImageProps) {
   const [loaded, setLoaded] = useState<{ uri?: string; ratio: number }>();
   const ratio = loaded?.uri === uri ? loaded?.ratio : undefined;
-  const aspectRatio = ratio ? Math.max(ratio, 0.8) : initialAspectRatio;
+  const aspectRatio = ratio ?? initialAspectRatio;
   const { width, onLayout } = useLayoutWidth();
   const height = width / aspectRatio;
   const image = inspection && ratio && width ? fitImage(width, height, ratio) : undefined;
@@ -64,7 +64,7 @@ export function AttachmentImage({
           onError={() => setFailedUri(uri)}
           onLoad={({ source }) => {
             if (source.width > 0 && source.height > 0)
-              setLoaded({ uri, ratio: source.width / source.height });
+              setLoaded({ uri, ratio: attachmentAspectRatio(source.width, source.height) });
           }}
         />
       )}

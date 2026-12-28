@@ -122,8 +122,3 @@ export function fileVisualPreset(
   if (file.kind === 'document') return fileVisualPresets.document;
   return fileVisualPresets.fallback;
 }
-
-export function fileDisplayStem(filename: string): string {
-  const extensionIndex = filename.lastIndexOf('.');
-  return extensionIndex > 0 ? filename.slice(0, extensionIndex) : filename;
-}

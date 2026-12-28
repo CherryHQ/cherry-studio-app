@@ -66,27 +66,35 @@ export function ChatShareSelectionRow({
   );
 }
 
-function ActiveMessageSelection({
-  message,
-  children,
-}: PropsWithChildren<{ message: MessageListItem }>) {
+export function useChatMessageSelection(message: MessageListItem) {
   const { t } = useI18n();
   const { isSharing, isSelectingAll } = useChatShareSelectionState();
   const { toggleMessage } = useChatShareSelectionActions();
   const selected = useIsChatMessageSelected(message.id);
   const row = useChatMessageRow(message.id);
-  const previousSelected = useIsChatMessageSelected(
-    row.showsTimestamp ? undefined : row.previousMessageId,
-  );
-  const nextSelected = useIsChatMessageSelected(
-    row.nextShowsTimestamp ? undefined : row.nextMessageId,
-  );
   const unavailable =
     row.completeness === 'partial' ||
     row.messageState === 'pending' ||
     row.messageState === 'streaming' ||
     message.status === 'pending';
   const disabled = isSharing || isSelectingAll || (unavailable && !selected);
+  const label = t('chat.share.selectMessage', {
+    role: t(message.role === 'user' ? 'chat.share.user' : 'chat.share.assistant'),
+  });
+  return { row, selected, disabled, label, toggleMessage };
+}
+
+function ActiveMessageSelection({
+  message,
+  children,
+}: PropsWithChildren<{ message: MessageListItem }>) {
+  const { row, selected, disabled, label, toggleMessage } = useChatMessageSelection(message);
+  const previousSelected = useIsChatMessageSelected(
+    row.showsTimestamp ? undefined : row.previousMessageId,
+  );
+  const nextSelected = useIsChatMessageSelected(
+    row.nextShowsTimestamp ? undefined : row.nextMessageId,
+  );
   return (
     <TranscriptSelection.Row
       id={message.id}
@@ -97,9 +105,7 @@ function ActiveMessageSelection({
       nextSelected={nextSelected}
       hasPrevious={Boolean(row.previousMessageId)}
       measureDirectly={row.showsTimestamp}
-      label={t('chat.share.selectMessage', {
-        role: t(message.role === 'user' ? 'chat.share.user' : 'chat.share.assistant'),
-      })}
+      label={label}
       onToggle={toggleMessage}
       testID={`chat-share-select-${message.id}`}
     >

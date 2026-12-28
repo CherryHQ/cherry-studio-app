@@ -1,3 +1,4 @@
+import type { NshRowBinding } from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { Profiler } from 'react';
 import { Keyboard } from 'react-native';
@@ -25,6 +26,7 @@ import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import * as speechAssistantModule from '../../utils/speechAssistantMessageText';
 import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
+import { ChatNshMessage } from '../ChatNshMessage';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
 jest.mock('@cherrystudio/ui/motion', () => ({
@@ -122,6 +124,8 @@ jest.mock('@cherrystudio/ui/components', () => {
 
 const mockQuote = jest.fn();
 jest.mock('@/frontend/components/Message', () => ({
+  messageKeyExtractor: jest.requireActual('@/frontend/components/Message/list/messageListLayout')
+    .messageKeyExtractor,
   useMessageSelectionAction: () => ({ label: 'Quote', onPress: mockQuote }),
 }));
 const mockTranslation = { t: (key: string) => key, i18n: { language: 'en-US' } };
@@ -510,6 +514,38 @@ describe('AssistantMessageToolbar', () => {
     expect(renderer?.root.findAllByType('ModelPickerDrawer' as never)).toHaveLength(0);
   });
 
+  test('NSH binds the current reply and the same configured actions without rendering React Native controls', async () => {
+    const bind = jest.fn<ReturnType<NshRowBinding>, Parameters<NshRowBinding>>(() => jest.fn());
+    mockToolbarConfig = {
+      pinned: ['share', 'translate', 'edit'],
+      overflow: ['fork', 'answerWith', 'readAloud', 'copy', 'retry', 'delete'],
+    };
+    renderToolbar(createMessage('pending', 'Par'), true, undefined, bind);
+    expect(bind.mock.calls.at(-1)?.[1]).toMatchObject({ text: 'Par', pending: true });
+    expect(bind.mock.calls.at(-1)?.[1].buttons).toBeUndefined();
+    const message = { ...createMessage('success', 'Answer'), turnId: 'turn-1' };
+    renderToolbar(message, true, undefined, bind);
+    const [key, row, actions] = bind.mock.calls.at(-1)!;
+    expect(key).toBe(message.id);
+    expect(row.text).toBe('Answer');
+    expect(row.buttons?.map(({ id }) => id)).toEqual(['share', 'edit']);
+    expect(row.more?.items.map(({ id }) => id)).toEqual([
+      'fork',
+      'answerWith',
+      'readAloud',
+      'copy',
+      'retry',
+      'delete',
+      'manage',
+    ]);
+    expect(renderer!.root.findAllByType('Button')).toHaveLength(0);
+    expect(renderer!.root.findAllByType('ActionMenu')).toHaveLength(0);
+    act(() => actions!.find(({ id }) => id === 'share')!.onPress());
+    expect(mockShare).toHaveBeenCalledWith(message.id, undefined);
+    await act(async () => actions!.find(({ id }) => id === 'copy')!.onPress());
+    expect(mockSetStringAsync).toHaveBeenCalledWith('Answer');
+  });
+
   test('renders custom pinned order and all moved actions in overflow order', async () => {
     mockToolbarConfig = {
       pinned: ['share', 'translate', 'edit'],
@@ -712,6 +748,7 @@ describe('AssistantMessageToolbar', () => {
     message: MessageListItem,
     retryable = true,
     allowedModelIds?: UniqueModelId[],
+    bind?: NshRowBinding,
   ) {
     act(() => {
       const messages: ConversationMessage[] = [
@@ -786,7 +823,11 @@ describe('AssistantMessageToolbar', () => {
           messages={messages}
         >
           <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
-            <AssistantMessageToolbar message={message} />
+            {bind ? (
+              <ChatNshMessage bindPart={jest.fn()} bind={bind} message={message} />
+            ) : (
+              <AssistantMessageToolbar message={message} />
+            )}
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       );

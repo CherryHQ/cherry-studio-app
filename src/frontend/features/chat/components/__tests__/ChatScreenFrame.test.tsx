@@ -12,7 +12,9 @@ const mockHeaderCalls: { hidden?: boolean }[] = [];
 let mockExpansionState = { isExpanded: false, isPresented: false };
 let mockHeaderHeight = 100;
 
+jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [false] }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  NshTranscriptScope: ({ children }: { children: ReactNode }) => children,
   Composer: {
     Expansion: ({ children, topInset }: { children?: ReactNode; topInset?: number }) => {
       mockExpansionProps.push({ topInset });

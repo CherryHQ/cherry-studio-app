@@ -7,6 +7,7 @@ import {
   MessagePartReasoning,
   MessagePartSummary,
   MessagePartTool,
+  MessagePartToolTrigger,
   MessagePartToolGroup,
 } from '../message-part-disclosure';
 import { MessagePartError } from '../message-part-feedback';
@@ -49,6 +50,7 @@ export const MessagePart = Object.assign(MessagePartRoot, {
   TextBody: MessagePartTextBody,
   TextSection: MessagePartTextSection,
   Tool: MessagePartTool,
+  ToolTrigger: MessagePartToolTrigger,
   ToolGroup: MessagePartToolGroup,
   Translation: MessagePartTranslation,
   Unknown: MessagePartUnknown,

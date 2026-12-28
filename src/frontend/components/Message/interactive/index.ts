@@ -1,4 +1,4 @@
-export { readValidatedStatic } from './validation';
+export { evaluateCard, readValidatedStatic } from './validation';
 export {
   canShareValues,
   isTextDraft,
