@@ -144,6 +144,15 @@ const MODEL_ONLY_BUILTIN_TOOLS = new Set([
   'adapt_skill',
 ]);
 
+/** Recheck live grants at invocation. Neither the persisted tool nor a prior call owns them. */
+function resolveCallApproval(tool: RuntimeTool, input: RuntimeJsonValue, turnId: string) {
+  const access = tool.ref.source === 'builtin' ? tool.checkTurnAccess?.(input, turnId) : undefined;
+  if (access && access !== 'granted') return access;
+  if (tool.approval === 'ask' && (access !== 'granted' || tool.autoApprovalEligible === false))
+    return 'ask';
+  return tool.requiresApproval?.(input) ? 'ask' : 'auto';
+}
+
 /**
  * Adapt existing capabilities to Pi's task boundary. Side effects are unsafe to replay after intent.
  */
@@ -303,9 +312,9 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
       signal.throwIfAborted();
       // Recheck explicit denial, approval, and group failure at invocation too; siblings can fail meanwhile.
       if (tool.approval === 'deny') throw new Error('This tool is disabled.');
-      const currentRequiresApproval =
-        tool.approval === 'ask' || Boolean(tool.requiresApproval?.(input));
-      if (currentRequiresApproval) {
+      const approval = resolveCallApproval(tool, input, turnId);
+      if (typeof approval === 'object') throw new Error(approval.block);
+      if (approval === 'ask') {
         if (interactions) {
           const received = await api.readSignal(ToolApprovalSignal, api.callId, context);
           signal.throwIfAborted();
@@ -921,8 +930,12 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           )
             return { block: target.requiredInstructions.refusal };
           const input = RuntimeJsonValueSchema.parse(call.arguments);
-          const requiresApproval =
-            target.approval === 'ask' || Boolean(target.requiresApproval?.(input));
+          const approval = resolveCallApproval(target, input, resolvedTurnId);
+          if (typeof approval === 'object') {
+            await clearPendingItem();
+            return approval;
+          }
+          const requiresApproval = approval === 'ask';
 
           if (interactions) {
             const deadlineDoc =

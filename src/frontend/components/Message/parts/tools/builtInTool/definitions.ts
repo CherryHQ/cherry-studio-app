@@ -119,7 +119,6 @@ export const builtInToolIconNames = {
 } as const satisfies Record<BuiltInToolTitleName, BuiltInToolIconName>;
 
 export type BuiltInToolRendererKind =
-  | 'browser'
   | 'agentMutation'
   | 'editFile'
   | 'generateImage'
@@ -134,6 +133,7 @@ export type BuiltInToolRendererKind =
   | 'writeFile';
 
 export type BuiltInToolPlacementRule =
+  | 'invisible'
   | 'process'
   | 'body'
   | 'bodyOnOutput'
@@ -162,9 +162,9 @@ const BUILT_IN_TOOL_SPECIAL_PRESENTATIONS: Partial<
   run_js: { renderer: 'runJs' },
   codemode: { renderer: 'runJs' },
   run_office_script: { renderer: 'runJs' },
-  browser_open: { renderer: 'browser' },
-  browser_use: { renderer: 'browser' },
-  browser_capture: { renderer: 'browser' },
+  browser_open: { placement: 'invisible' },
+  browser_use: { placement: 'invisible' },
+  browser_capture: { placement: 'invisible' },
   ssh_execute: { renderer: 'sshExecute' },
   generate_image: { renderer: 'generateImage', placement: 'bodyWhileGenerating' },
   ask_user_question: { renderer: 'userQuestion', placement: 'body' },

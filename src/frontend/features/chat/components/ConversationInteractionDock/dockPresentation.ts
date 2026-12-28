@@ -142,6 +142,13 @@ export function summarizeToolApproval(
 
   const presentation = parseLocalApprovalPresentation(approval);
   switch (presentation.kind) {
+    case 'browser':
+      return {
+        kind: 'summary',
+        text: `${presentation.site} · ${presentation.purpose}`,
+        hasDetails: true,
+        title,
+      };
     case 'desktopDispatch': {
       const connection =
         readableDesktopTargetName(
@@ -233,7 +240,7 @@ export function summarizeToolApproval(
   };
 }
 
-/** Formats the collapsed dock strip title, putting the filename first so it stays visible in a 1-line pill. */
+/** Keep the target visible when the approval is collapsed to one line. */
 export function formatCollapsedToolApprovalTitle(
   approval: PendingToolApproval,
   t: Translate,
@@ -241,6 +248,7 @@ export function formatCollapsedToolApprovalTitle(
   const titleKey = getBuiltInToolTitleKey(approval.toolName ?? '');
   const title = titleKey ? t(titleKey) : approval.displayName;
   const presentation = parseLocalApprovalPresentation(approval);
+  if (presentation.kind === 'browser') return `${presentation.site} · ${title}`;
   if (presentation.kind === 'libraryAuthorizeFile') {
     return `${presentation.input.name} · ${title}`;
   }

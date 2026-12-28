@@ -4560,6 +4560,54 @@ describe('durable capability boundary', () => {
     }
   });
 
+  test('reuses only live turn access and rechecks it before opening another browser tab', async () => {
+    const checkTurnAccess = jest.fn();
+    const approve = jest.fn(async () => true).mockResolvedValueOnce(false);
+    const execute = jest.fn(async () => ({ value: 'Opened', artifacts: [] }));
+    const extension = capabilityExtension({
+      name: 'cherry',
+      tools: [
+        capability({
+          ref: { source: 'builtin', capabilityId: 'browser_open' },
+          providerName: 'browser_open',
+          checkTurnAccess,
+          execute,
+        }),
+      ],
+      approve,
+    });
+    const harness = await open(new MemoryStorage(), extension);
+    try {
+      const conversation = await harness.createConversation(
+        { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+        BACKGROUND_CONTEXT,
+      );
+      const call = async (id: string) => {
+        const task = await toolTask(conversation, 'browser_open', { name: id }, id);
+        await harness.waitForTask(task, BACKGROUND_CONTEXT);
+      };
+      await call('denied');
+      expect(execute).not.toHaveBeenCalled();
+      await call('first');
+      expect(approve).toHaveBeenCalledTimes(2);
+      expect(execute).toHaveBeenCalledTimes(1);
+
+      checkTurnAccess.mockReturnValue('granted');
+      await call('same-site');
+      expect(checkTurnAccess).toHaveBeenCalledWith({ name: 'same-site' }, 'turn');
+      expect(execute).toHaveBeenCalledTimes(2);
+
+      checkTurnAccess.mockReturnValueOnce('granted').mockReturnValueOnce(undefined);
+      await call('expired-before-execution');
+      checkTurnAccess.mockReturnValue({ block: 'Another site' });
+      await call('wrong-site');
+      expect(approve).toHaveBeenCalledTimes(2);
+      expect(execute).toHaveBeenCalledTimes(2);
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+    }
+  });
+
   test('only promotes authorized deferred browser tools from an approved open', async () => {
     const extension = capabilityExtension({
       name: 'cherry',
@@ -4718,15 +4766,29 @@ describe('durable capability boundary', () => {
     }
   });
 
-  test('input policy escalates an auto tool before execution and discloses bound approval context', async () => {
+  test.each<[string, Partial<RuntimeTool>]>([
+    ['input policy on an auto tool', { approval: 'auto', requiresApproval: () => true }],
+    ['mandatory consent', { autoApprovalEligible: false, checkTurnAccess: () => 'granted' }],
+    [
+      'input policy with live access',
+      { requiresApproval: () => true, checkTurnAccess: () => 'granted' },
+    ],
+    [
+      'third-party tool',
+      {
+        ref: { source: 'mcp', serverId: 'server', rawToolName: 'create_file' },
+        deferred: false,
+        checkTurnAccess: () => 'granted',
+      },
+    ],
+  ])('%s still asks and discloses bound approval context', async (_name, policy) => {
     const execute = jest.fn(async () => ({ value: 'Created', artifacts: [] }));
     const approve = jest.fn(async () => false);
     const extension = capabilityExtension({
       name: 'cherry',
       tools: [
         capability({
-          approval: 'auto',
-          requiresApproval: () => true,
+          ...policy,
           approvalInput: () => ({ target: 'bound-host', command: 'bash -s', stdin: 'script' }),
           execute,
         }),

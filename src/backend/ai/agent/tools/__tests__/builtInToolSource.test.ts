@@ -1626,6 +1626,7 @@ describe('createSystemCapabilitySource', () => {
         },
         browser: {
           isAvailable: () => true,
+          checkOpenAccess: jest.fn(),
           open: jest.fn(),
           use: jest.fn(),
           capture: jest.fn(),
@@ -1720,6 +1721,15 @@ describe('createSystemCapabilitySource', () => {
     });
 
     const actualNames = new Set(tools.map((tool) => tool.providerName));
+    expect(tools.find((tool) => tool.providerName === 'browser_open')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: true,
+      checkTurnAccess: expect.any(Function),
+    });
+    expect(tools.find((tool) => tool.providerName === 'browser_capture')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: false,
+    });
     const expectedNames = new Set(BUILT_IN_TOOL_DESCRIPTORS.map((d) => d.capabilityId));
     expect(actualNames).toEqual(expectedNames);
     for (const tool of tools) {

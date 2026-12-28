@@ -27,6 +27,7 @@ import { MessageQuoteHighlight } from '../../../../quotes/MessageQuoteHighlight'
 import { MessageQuotePreview } from '../../../../quotes/MessageQuotePreview';
 import { ChatShareSelectionRow } from '../../../../share/ChatShareControls';
 import { useIsChatShareSelecting } from '../../../../share/chatShareSelection';
+import { useBrowserPreview } from '../../../BrowserPreviewProvider';
 import { useAssistantMessageActions } from '../../context/AssistantMessageActionsProvider';
 import type { ChatSubscriptionPrompt } from '../../context/ChatMessageRowContext';
 import { MessageTranslationContent } from '../../translation/MessageTranslationContent';
@@ -123,6 +124,7 @@ function AssistantChatMessage({
 }) {
   const { selectBranch } = useAssistantMessageActions();
   const isSelecting = useIsChatShareSelecting();
+  const activity = useBrowserPreview(message);
   const isGrouped = Boolean(message.branch && selectBranch && !isSelecting);
   const header = <AssistantMessageHeader message={message} presentation={presentation} />;
   const extras = (
@@ -148,10 +150,14 @@ function AssistantChatMessage({
       {header}
       {isGrouped ? (
         <ContentStack gap="control" size="fullWidth" pointerEvents={isSelecting ? 'none' : 'auto'}>
-          <MessageAnswerGroup message={message}>{extras}</MessageAnswerGroup>
+          <MessageAnswerGroup message={message} activity={activity}>
+            {extras}
+          </MessageAnswerGroup>
         </ContentStack>
       ) : (
-        <AssistantMessage message={message}>{extras}</AssistantMessage>
+        <AssistantMessage message={message} activity={activity}>
+          {extras}
+        </AssistantMessage>
       )}
     </ContentStack>
   );

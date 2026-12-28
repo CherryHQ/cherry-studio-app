@@ -1,3 +1,4 @@
+import { URL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
 import { AppState } from 'react-native';
@@ -48,6 +49,26 @@ function fixture() {
   };
 }
 
+function pageContext(nodes: unknown[] = []) {
+  return {
+    URL,
+    window: {},
+    location: { origin: site, href: site, assign: jest.fn() },
+    document: {
+      body: {},
+      title: 'Catalog',
+      querySelectorAll: (selector: string) => (selector.startsWith('a[href]') ? nodes : []),
+      getElementById: jest.fn(),
+      createTreeWalker: () => ({ nextNode: () => null }),
+      createRange: () => ({}),
+    },
+    NodeFilter: { SHOW_TEXT: 4 },
+    innerWidth: 320,
+    innerHeight: 600,
+    getComputedStyle: () => ({ visibility: 'visible' }),
+  };
+}
+
 test.each([
   'http://example.org',
   'https://localhost',
@@ -56,8 +77,54 @@ test.each([
   'file:///tmp/x',
 ])('rejects %s before mounting', async (address) => {
   const { runtime, driver } = fixture();
+  expect(runtime.checkOpenAccess('session', 'turn', address)).toHaveProperty('block');
   await expect(runtime.open(scope, address)).rejects.toThrow();
   expect(driver.open).not.toHaveBeenCalled();
+});
+
+test('only a live, shared page grants same-origin opens to its own turn', async () => {
+  const { runtime, driver, open, control } = fixture();
+  driver.evaluate.mockImplementation(async (_id: string, script: string) =>
+    JSON.stringify(runInNewContext(script, pageContext())),
+  );
+  const access = (url = site) => runtime.checkOpenAccess('session', 'turn', url);
+  expect(access()).toBeUndefined();
+  await open();
+  expect(access('https://EXAMPLE.org:443/other?q=1')).toBe('granted');
+  expect(access('https://login.example.org')).toHaveProperty('block');
+  expect(access('https://example.org:8443')).toHaveProperty('block');
+  expect(access('https://example.org@other.org')).toHaveProperty('block');
+  expect(runtime.checkOpenAccess('other', 'turn', site)).toBeUndefined();
+  expect(runtime.checkOpenAccess('session', 'other', site)).toHaveProperty('block');
+  await control('take');
+  expect(access()).toHaveProperty('block');
+  await control('resume');
+  expect(access()).toBe('granted');
+  await open();
+  await open();
+  await open();
+  expect(access()).toHaveProperty('block');
+  runtime.finish('session', 'turn');
+  expect(access()).toBeUndefined();
+});
+
+test('the opening purpose stays with the task across tabs and manual control', async () => {
+  const { runtime, control } = fixture();
+  await runtime.open(scope, site, 'Compare products');
+  await runtime.open(scope, site + '/details', 'Read details');
+  await control('take');
+  expect(runtime.activity(scope.sessionId)?.purpose).toBe('Compare products');
+});
+
+test('an incomplete, failed or mismatched read never grants another open', async () => {
+  const { runtime, driver, open } = fixture();
+  driver.evaluate.mockRejectedValueOnce(new Error('No document'));
+  const pending = open();
+  expect(runtime.checkOpenAccess('session', 'turn', site)).toHaveProperty('block');
+  await expect(pending).rejects.toThrow('No document');
+  expect(runtime.checkOpenAccess('session', 'turn', site)).toBeUndefined();
+  await runtime.use(scope, { action: 'read' });
+  expect(runtime.checkOpenAccess('session', 'turn', site)).toBeUndefined();
 });
 
 test('a new chat and a new runtime reuse the app store without inheriting a live tab or grant', async () => {
@@ -148,6 +215,7 @@ test('a stopped turn cannot reopen the page, and stale settlement cannot close a
   const { runtime, driver, open, control } = fixture();
   await open();
   await control('stop');
+  expect(runtime.checkOpenAccess('session', 'turn', site)).toHaveProperty('block');
   await expect(open()).rejects.toThrow('stopped');
   await runtime.open({ ...scope, turnId: 'another' }, site);
   runtime.finish('session', 'turn');
@@ -278,6 +346,100 @@ test('a still-private page cannot send content or loop back to another handover'
   await control('resume');
   await expect(pending).rejects.toThrow('No shareable page');
   expect(driver.evaluate).toHaveBeenCalledTimes(3);
+});
+
+function searchPage(method = 'get', action = `${site}/find`, extraFields: unknown[] = []) {
+  const form = { action, method, elements: [] as unknown[], submit: jest.fn() };
+  const input = {
+    form,
+    tagName: 'INPUT',
+    type: 'search',
+    name: 'q',
+    get value() {
+      throw new Error('The page must not supply the search text.');
+    },
+    matches: (selector: string) => selector.includes('input[type=search]'),
+    closest: () => null,
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({
+      height: 20,
+      width: 30,
+      top: 5,
+      bottom: 25,
+      left: 5,
+      right: 35,
+    }),
+  };
+  form.elements.push(input, { type: 'submit', hasAttribute: () => false }, ...extraFields);
+  const context = pageContext([input]);
+  const result = runInNewContext(pageScript(site, { action: 'read' }, 'initial'), context);
+  const search = () =>
+    runInNewContext(
+      pageScript(site, { action: 'search', revision: 'initial', ref: 0, text: 'a & b' }, 'next'),
+      context,
+    );
+  return { result, form, assign: context.location.assign, search };
+}
+
+test('opens same-origin search results with only the requested text', () => {
+  const { result, form, assign, search } = searchPage('get', `${site}/find?old=value#fragment`);
+  expect(result.elements).toMatchObject([{ role: 'search', ref: 0 }]);
+  expect(search()).toEqual({ kind: 'changed' });
+  expect(assign).toHaveBeenCalledWith(`${site}/find?q=a+%26+b`);
+  expect(form.submit).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['post', `${site}/find`, []],
+  ['get', 'https://other.org/find', []],
+  ['get', 'https://user@example.org/find', []],
+  ['get', `${site}/find`, [{ type: 'hidden', name: 'private' }]],
+  ['get', `${site}/find`, [{ type: 'submit', hasAttribute: () => true }]],
+] as const)('hands off unsupported searches (%s %s %j)', (method, action, fields) => {
+  const { result, form, assign, search } = searchPage(method, action, [...fields]);
+  expect(result.elements).toMatchObject([{ role: 'searchbox' }]);
+  expect(search()).toEqual({ kind: 'manual' });
+  expect(form.submit).not.toHaveBeenCalled();
+  expect(assign).not.toHaveBeenCalled();
+});
+
+test('a changed search destination invalidates an otherwise identical element', () => {
+  const { form, assign, search } = searchPage();
+  form.action = `${site}/other`;
+  expect(search()).toEqual({ kind: 'stale' });
+  expect(assign).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['button', 'tab', 'tabpanel', 'changed'],
+  ['button', 'tab', 'dialog', 'manual'],
+  ['button', 'button', 'tabpanel', 'manual'],
+  ['submit', 'tab', 'tabpanel', 'manual'],
+])('only activates a tab tied to a panel (%s %s %s)', (type, role, panelRole, kind) => {
+  const button = {
+    tagName: 'BUTTON',
+    type,
+    click: jest.fn(),
+    matches: () => false,
+    closest: (selector: string) => selector === '[role=tablist]',
+    hasAttribute: (key: string) => key === 'type',
+    getAttribute: (key: string) =>
+      key === 'role' ? role : key === 'aria-controls' ? 'panel' : null,
+    getBoundingClientRect: () => ({
+      height: 20,
+      width: 30,
+      top: 5,
+      bottom: 25,
+      left: 5,
+      right: 35,
+    }),
+  };
+  const context = pageContext([button]);
+  context.document.getElementById.mockReturnValue({ getAttribute: () => panelRole });
+  runInNewContext(pageScript(site, { action: 'read' }, 'initial'), context);
+  const click = pageScript(site, { action: 'click', revision: 'initial', ref: 0 }, 'next');
+  expect(runInNewContext(click, context)).toEqual({ kind });
+  expect(button.click).toHaveBeenCalledTimes(kind === 'changed' ? 1 : 0);
 });
 
 test.each([

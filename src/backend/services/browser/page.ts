@@ -4,14 +4,19 @@ import { isPublicWebUrl } from '@/backend/services/http';
 import type { BrowserViewport } from '@/shared/contracts/browser';
 
 export function browserUrl(address: string) {
-  const url = new URL(address);
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return undefined;
+  }
   if (
     url.protocol !== 'https:' ||
     !isPublicWebUrl(url) ||
     url.port ||
     url.pathname.startsWith('//')
   ) {
-    throw new Error('Use a public HTTPS website without embedded credentials.');
+    return undefined;
   }
   return url;
 }
@@ -24,7 +29,7 @@ export const browserAction = z.discriminatedUnion('action', [
     ref: z.number().int().nonnegative(),
   }),
   z.strictObject({
-    action: z.literal('fill'),
+    action: z.enum(['fill', 'search']),
     revision: z.string(),
     ref: z.number().int().nonnegative(),
     text: z.string().max(500),
@@ -95,18 +100,45 @@ export function pageScript(
       if(visible(el))nodes.push(el);
       if(nodes.length===64)break;
     }
+    const searchField=el=>el.tagName==='INPUT' && !el.readOnly &&
+      ['text','search'].includes(el.type) && el.matches('input[type=search],input[role=searchbox]');
+    // Build a navigation from the query alone. Never submit a form or copy its values.
+    const searchTarget=el=>{
+      if(!searchField(el) || !el.name || el.disabled) return;
+      const form=el.form;
+      if(!form || form.method!=='get' || (form.target && form.target!=='_self') ||
+        typeof form.elements?.[Symbol.iterator]!=='function') return;
+      for(const field of form.elements){
+        if(field===el) continue;
+        if(field.type!=='submit' || field.name || field.hasAttribute('formaction') ||
+          field.hasAttribute('formmethod') || field.hasAttribute('formtarget')) return;
+      }
+      let url;
+      try { url=new URL(form.action); } catch { return; }
+      if(url.protocol!=='https:' || url.origin!==origin || url.username || url.password || url.pathname.startsWith('//')) return;
+      url.search='';
+      url.hash='';
+      url.searchParams.set(el.name,'');
+      return url.href;
+    };
+    const targets=nodes.map(el=>{
+      if(el.tagName==='INPUT') return searchTarget(el);
+      if(el.tagName==='BUTTON') return el.getAttribute('aria-controls');
+      return el.href;
+    });
     const elements=nodes.map((el,ref)=>{
       const link=el.tagName==='A' && el.protocol==='https:' && !el.search && !el.hash && !el.username && !el.password;
-      return {ref,label:label(el),role:(el.getAttribute('role')||el.type||el.localName).slice(0,30),
+      const role=searchField(el)?(targets[ref]?'search':'searchbox'):el.getAttribute('role')||el.type||el.localName;
+      return {ref,label:label(el),role:role.slice(0,30),
         ...(link && el.href.length<=2048?{href:el.href}:{})};
     });
     const key='__cherryBrowserPage';
     const prev=window[key];
     delete window[key];
     if(command.action==='read'||command.action==='scroll'){
-      window[key]={revision,nodes,elements,url:location.href,targets:nodes.map(el=>el.href)};
+      window[key]={revision,nodes,elements,url:location.href,targets};
       // Keep the original node indexes for later actions. The sensitive-field check above
-      // always covers the whole page, even the part beneath the floating controls.
+      // covers the entire viewport even when the user shares only part of it.
       const upper=(viewport?.top ?? 0)*innerHeight;
       const lower=(viewport?.bottom ?? 1)*innerHeight;
       const inBand=box=>box.bottom>upper && box.top<lower && box.left<innerWidth && box.right>0;
@@ -164,14 +196,24 @@ export function pageScript(
     else {
       const i=command.ref, el=nodes[i];
       if(!el || !prev || prev.revision!==command.revision || prev.url!==location.href ||
-        el!==prev.nodes[i] || el.href!==prev.targets[i] || JSON.stringify(prev.elements[i])!==JSON.stringify(elements[i])) return {kind:'stale'};
-      if(el.disabled||el.closest('[inert],[aria-disabled=true]'))return {kind:'manual'};
-      if(command.action==='fill' && el.matches('input[type=search],input[role=searchbox]') && !el.readOnly && ['text','search'].includes(el.type)){
+        el!==prev.nodes[i] || targets[i]!==prev.targets[i] || JSON.stringify(prev.elements[i])!==JSON.stringify(elements[i])) return {kind:'stale'};
+      if(el.disabled||el.matches(':disabled')||el.closest('[inert],[aria-disabled=true]'))return {kind:'manual'};
+      if(command.action==='search' && searchField(el) && targets[i]){
+        const url=new URL(targets[i]);
+        url.searchParams.set(el.name,command.text);
+        location.assign(url.href);
+      } else if(command.action==='fill' && searchField(el)){
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,command.text);
         el.dispatchEvent(new Event('input',{bubbles:true}));
       } else if(command.action==='click'){
         if(el.tagName==='A' && el.protocol==='https:' && !el.username && !el.password && el.origin===origin && !el.hasAttribute('download'))location.assign(el.href);
-        else if(el.matches('summary,button[type=button][aria-expanded]'))el.click();
+        else if(el.tagName==='SUMMARY') el.click();
+        else if(el.tagName==='BUTTON' && (el.type==='button' || (!el.form && !el.hasAttribute('type')))){
+          const tab=!el.form && el.getAttribute('role')==='tab' && el.closest('[role=tablist]') &&
+            targets[i] && document.getElementById(targets[i])?.getAttribute('role')==='tabpanel';
+          if(!tab && !el.hasAttribute('aria-expanded')) return {kind:'manual'};
+          el.click();
+        }
         else return {kind:'manual'};
       } else return {kind:'manual'};
     }

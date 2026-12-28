@@ -8,6 +8,8 @@ import { PendingImagePart } from '../../parts/PendingImagePart';
 import type { MessageListItem } from '../../types';
 
 type AssistantMessageProps = {
+  /** A live activity belongs to the running answer, outside its persisted message parts. */
+  activity?: ReactNode;
   /**
    * 正文之后的组合槽位，留给功能方自己的配件（工具栏之类）。这里无条件渲染，包括
    * 正文还没到的 pending 占位期——配件拿得到 message，什么时候现身由它自己决定。
@@ -20,9 +22,8 @@ type AssistantMessageProps = {
 // JSX 身份必然变、外层 memo 必然被打穿，正文得由这一层按 message 引用挡住。
 const AssistantMessageBody = memo(function AssistantMessageBody({
   message,
-}: {
-  message: MessageListItem;
-}) {
+  activity,
+}: Pick<AssistantMessageProps, 'message' | 'activity'>) {
   const parts = message.data.parts ?? [];
   const isPending = message.status === 'pending';
   const isPendingEmptyMessage =
@@ -38,16 +39,17 @@ const AssistantMessageBody = memo(function AssistantMessageBody({
     );
   }
 
-  return <MessageParts message={message} />;
+  return <MessageParts message={message} activity={activity} />;
 });
 
 export const AssistantMessage = memo(function AssistantMessage({
   children,
+  activity,
   message,
 }: AssistantMessageProps) {
   return (
     <ContentStack gap="compact" size="fullWidth">
-      <AssistantMessageBody message={message} />
+      <AssistantMessageBody message={message} activity={activity} />
       {children}
     </ContentStack>
   );
