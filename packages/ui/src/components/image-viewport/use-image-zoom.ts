@@ -18,6 +18,7 @@ import { gestureMotion } from '../../motion/tokens';
 import { useCommittedCallback } from '../../utils/use-committed-callback';
 import type { fitImageViewport } from './image-coordinates';
 
+const RESET_THRESHOLD = 1.01;
 const MAX_SCALE = 4;
 const PINCH_MIN_OVERSCALE = 0.85;
 const PINCH_MAX_OVERSCALE = 1.15;
@@ -56,16 +57,37 @@ function clampPan(offset: number, limit?: number) {
 
 type PanPosition = { x: number; y: number; scale: number; maxX?: number; maxY?: number };
 
+function visibleOffset(
+  offset: number,
+  position: PanPosition,
+  axis: 'maxX' | 'maxY',
+  zoom: number,
+  viewport?: ImageViewport,
+) {
+  'worklet';
+  const limit = position[axis];
+  if (limit === undefined || !viewport || position.scale === 1 || zoom === position.scale) {
+    return clampPan(offset, limit);
+  }
+  // The destination can fit even while the picture is still too small for this offset.
+  const current =
+    axis === 'maxX'
+      ? panLimit(viewport.frame.width, zoom, viewport.imageWidth)
+      : panLimit(viewport.height, zoom, viewport.imageHeight);
+  return clampPan(offset, Math.min(current, limit));
+}
+
 function useVisibleOffset(
   offset: SharedValue<number>,
   position: SharedValue<PanPosition> | undefined,
   axis: 'maxX' | 'maxY',
+  zoom: SharedValue<number> | undefined,
+  viewport?: DerivedValue<ImageViewport>,
 ) {
-  // Keep the original animation clock. A tighter edge clips both the picture and hit testing.
   const animated = position && offset;
   const visible = useDerivedValue(() => {
-    if (!animated || !position) return 0;
-    return clampPan(animated.get(), position.get()[axis]);
+    if (!animated || !position || !zoom) return 0;
+    return visibleOffset(animated.get(), position.get(), axis, zoom.get(), viewport?.get());
   });
   return position ? visible : offset;
 }
@@ -143,9 +165,13 @@ export function useImageZoom({
           // A gesture may have interrupted a rebound outside the resting zoom range.
           const zoom = savedPan.get().scale;
           pinchActive.set(false);
-          scale.set(Math.max(1, Math.min(MAX_SCALE, zoom)));
+          scale.set(zoom <= RESET_THRESHOLD ? 1 : Math.min(MAX_SCALE, zoom));
+          if (zoom <= RESET_THRESHOLD && wasZoomed.get()) {
+            wasZoomed.set(false);
+            scheduleOnRN(notifyZoomChange, false);
+          }
         }
-        panMode.set(mode === 'zoom' || mode === 'rebase' ? 'rebase' : 'idle');
+        panMode.set(scale.get() > 1 && (mode === 'zoom' || mode === 'rebase') ? 'rebase' : 'idle');
         translateX.set(0);
         translateY.set(0);
         savedPan.set({ x: 0, y: 0, scale: scale.get() });
@@ -168,13 +194,13 @@ export function useImageZoom({
       }
       const x = clampPan(saved.x, maxX);
       const y = clampPan(saved.y, maxY);
-      if (x !== saved.x || y !== saved.y) {
+      if (x !== saved.x || y !== saved.y || scale.get() !== saved.scale) {
         savedPan.set({
           x,
           y,
           scale: saved.scale,
-          maxX: x !== saved.x ? maxX : saved.maxX,
-          maxY: y !== saved.y ? maxY : saved.maxY,
+          maxX: Math.min(saved.maxX ?? Infinity, maxX),
+          maxY: Math.min(saved.maxY ?? Infinity, maxY),
         });
       }
     },
@@ -197,13 +223,14 @@ export function useImageZoom({
     cancelAnimation(scale);
     cancelAnimation(translateX);
     cancelAnimation(translateY);
-    const { maxX, maxY } = savedPan.get();
-    const x = clampPan(translateX.get(), maxX);
-    const y = clampPan(translateY.get(), maxY);
+    const saved = savedPan.get();
+    const fit = viewport?.get();
+    const x = visibleOffset(translateX.get(), saved, 'maxX', scale.get(), fit);
+    const y = visibleOffset(translateY.get(), saved, 'maxY', scale.get(), fit);
     if (x !== translateX.get()) translateX.set(x);
     if (y !== translateY.get()) translateY.set(y);
     savedPan.set({ x, y, scale: scale.get() });
-  }, [savedPan, scale, translateX, translateY]);
+  }, [savedPan, scale, translateX, translateY, viewport]);
 
   const resetZoom = useCallback(() => {
     'worklet';
@@ -281,7 +308,7 @@ export function useImageZoom({
     // No new drag followed the pinch. Its spring still owns the destination.
     if (mode === 'rebase') return;
     const zoom = scale.get();
-    if (zoom <= 1.01) {
+    if (zoom <= RESET_THRESHOLD) {
       resetZoom();
       return;
     }
@@ -351,8 +378,8 @@ export function useImageZoom({
           if (!pinchActive.get()) return;
           pinchActive.set(false);
           const currentScale = scale.get();
-          panMode.set(viewport && currentScale <= 1.01 ? 'idle' : 'rebase');
-          if (currentScale <= 1.01) {
+          panMode.set(viewport && currentScale <= RESET_THRESHOLD ? 'idle' : 'rebase');
+          if (currentScale <= RESET_THRESHOLD) {
             resetZoom();
             return;
           }
@@ -436,8 +463,20 @@ export function useImageZoom({
   );
 
   // Register the projected offsets after the resize reaction so styles see the new edges.
-  const visibleX = useVisibleOffset(translateX, viewport && savedPan, 'maxX');
-  const visibleY = useVisibleOffset(translateY, viewport && savedPan, 'maxY');
+  const visibleX = useVisibleOffset(
+    translateX,
+    viewport && savedPan,
+    'maxX',
+    viewportZoom,
+    viewport,
+  );
+  const visibleY = useVisibleOffset(
+    translateY,
+    viewport && savedPan,
+    'maxY',
+    viewportZoom,
+    viewport,
+  );
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: visibleX.get() },

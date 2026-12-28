@@ -23,9 +23,11 @@ function mockResize() {
 }
 let mockProgress = 1;
 
-function mockAnimation(target: number) {
+function mockAnimation(target: number, complete?: (finished: boolean) => void) {
   return (start: number) =>
-    mockProgress === 1 ? target : () => start + (target - start) * mockProgress;
+    mockProgress === 1
+      ? target
+      : Object.assign(() => start + (target - start) * mockProgress, { complete });
 }
 
 function mockCreateGestureBuilder(target: 'pinch' | 'tap') {
@@ -69,23 +71,30 @@ jest.mock('react-native-worklets', () => ({
 }));
 
 jest.mock('react-native-reanimated', () => {
-  const { useState } = jest.requireActual('react');
+  const { useLayoutEffect, useRef, useState } = jest.requireActual<typeof import('react')>('react');
   return {
     Easing: { bezier: jest.fn(), linear: jest.fn() },
     ReduceMotion: { System: 'system' },
-    cancelAnimation: (cell: { get(): number; set(value: number): void }) => {
+    cancelAnimation: (cell: {
+      value: { complete?: (finished: boolean) => void };
+      get(): number;
+      set(value: number): void;
+    }) => {
       mockCancelAnimation(cell);
+      cell.value.complete?.(false);
       cell.set(cell.get());
     },
     useAnimatedStyle: (fn: () => unknown) => fn,
     useDerivedValue: (get: () => unknown) => ({ get }),
     useAnimatedReaction: (read: () => unknown, react: (next: unknown, old: unknown) => void) => {
-      let previous = read();
-      mockReactions.push(() => {
+      const previous = useRef<unknown>(null);
+      const run = () => {
         const next = read();
-        react(next, previous);
-        previous = next;
-      });
+        react(next, previous.current);
+        previous.current = next;
+      };
+      mockReactions.push(run);
+      useLayoutEffect(run);
     },
     useSharedValue: (initial: unknown) => {
       const [cell] = useState(() => {
@@ -105,8 +114,9 @@ jest.mock('react-native-reanimated', () => {
     withSpring: (target: number) => mockAnimation(target),
     withTiming: jest.fn(
       (target: number, _config: unknown, callback?: (finished: boolean) => void) => {
-        if (callback) timingCallbacks.push(callback);
-        return mockAnimation(target);
+        const complete = callback && jest.fn(callback);
+        if (complete) timingCallbacks.push(complete);
+        return mockAnimation(target, complete);
       },
     ),
   };
@@ -333,7 +343,8 @@ describe('useImageZoom', () => {
     const started = jest.mocked(withTiming).mock.calls.length;
     resize(270);
     resize(250);
-    expect(latestZoom.translateY.get()).toBe(105);
+    // At 1.75x the live limit is 93.75, before the 2.5x destination at 187.5.
+    expect(latestZoom.translateY.get()).toBe(93.75);
     expect(withTiming).toHaveBeenCalledTimes(started);
     mockProgress = 1;
     expect(latestZoom.translateY.get()).toBe(187.5);
@@ -341,6 +352,56 @@ describe('useImageZoom', () => {
     latestZoom.beginPan();
     latestZoom.panBy(0, -3);
     expect(latestZoom.translateY.get()).toBe(184.5);
+  });
+
+  it.each(['pan', 'pinch'] as const)(
+    'hands a resized double tap to a %s at the current scale',
+    (gesture) => {
+      const resize = fitViewport(300, 400);
+      mockProgress = 0.25;
+      mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+      expect(latestZoom.translateY.get()).toBe(75);
+      resize(100);
+      expect(latestZoom.translateY.get()).toBe(18.75);
+      if (gesture === 'pan') {
+        latestZoom.beginPan();
+        latestZoom.panBy(0, -3);
+      } else {
+        mockPinchHandlers.onStart?.({ focalX: 150, focalY: 200 });
+        mockPinchHandlers.onUpdate?.({ focalX: 150, focalY: 197, numberOfPointers: 2, scale: 1 });
+      }
+      mockProgress = 1;
+      expect(latestZoom.scale.get()).toBe(1.375);
+      expect(latestZoom.translateY.get()).toBe(15.75);
+    },
+  );
+
+  it('tracks a side edge even when the double-tap destination still fits', () => {
+    const resize = fitViewport(300, 400);
+    mockProgress = 2 / 3;
+    mockDoubleTapHandlers.onEnd?.({ x: 130, y: 200 });
+    expect(latestZoom.translateX.get()).toBe(20);
+    resize(200);
+    // At 2x the drawing is exactly as wide as its frame.
+    expect(latestZoom.translateX.get()).toBe(0);
+    mockProgress = 1;
+    expect(latestZoom.translateX.get()).toBe(30);
+  });
+
+  it('allows the next swipe after an interrupted reset collapses near 1x', () => {
+    const resize = fitViewport(300, 400);
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+    mockProgress = 1 - 0.005 / 1.5;
+    mockDoubleTapHandlers.onEnd?.({ x: 150, y: 0 });
+    latestZoom.beginPan();
+    expect(latestZoom.scale.get()).toBeCloseTo(1.005);
+    resize(0);
+    resize(400);
+    latestZoom.settlePan();
+    expect(latestZoom.scale.get()).toBe(1);
+    latestZoom.beginPan();
+    latestZoom.panBy(80, 0);
+    expect(latestZoom.settlePan()).toBe('swipe');
   });
 
   it('keeps the pinch destination if the last finger lifts without dragging', () => {
@@ -572,14 +633,14 @@ describe('useImageZoom', () => {
     expect(onZoomChange).toHaveBeenCalledTimes(1);
     expect(onZoomChange).toHaveBeenLastCalledWith(true);
 
-    // Double-tap again to start resetting back to 1, then cancel it before completion.
+    // A new pinch cancels the reset while the picture is still zoomed.
+    mockProgress = 0.5;
     mockDoubleTapHandlers.onEnd?.({ x: 150, y: 200 });
     expect(timingCallbacks).toHaveLength(1);
-    timingCallbacks[0]?.(false);
-    expect(onZoomChange).toHaveBeenCalledTimes(1);
-
-    // Re-zoom via pinch or mid-flight state and reset to completion.
     mockPinchHandlers.onStart?.({ focalX: 150, focalY: 200 });
+    expect(timingCallbacks[0]).toHaveBeenCalledWith(false);
+    expect(onZoomChange).toHaveBeenCalledTimes(1);
+    mockProgress = 1;
     mockPinchHandlers.onUpdate?.({ focalX: 150, focalY: 200, numberOfPointers: 2, scale: 2 });
     mockPinchHandlers.onFinalize?.();
     expect(onZoomChange).toHaveBeenCalledTimes(1);
