@@ -3,7 +3,7 @@ import type { RemoteModelSelection } from '@/shared/contracts/remoteAgent';
 /** Prefix desktop uses for local CLI native models in `agent.models.list` and `agent.agents.list`. */
 export const REMOTE_LOCAL_NATIVE_PROVIDER_PREFIX = 'local-agent:';
 
-const CLAUDE_CLI_SHORT_ALIAS = /^(?:sonnet|opus|haiku)(?:[.\-\s\[]|$)/i;
+const CLAUDE_CLI_SHORT_ALIAS = /^(?:sonnet|opus|haiku)(?:[.\s[-]|$)/i;
 
 export function isRemoteLocalNativeProviderId(providerId: string): boolean {
   return providerId.startsWith(REMOTE_LOCAL_NATIVE_PROVIDER_PREFIX);
