@@ -379,6 +379,8 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       [
         'packages/ui/src/components/media-workspace/index.tsx',
         'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
+        'packages/ui/src/layout/keyboard-movement/index.tsx',
+        'src/app/_layout.tsx',
         'packages/ui/src/components/image-viewport/viewport-inset.ts',
         'packages/ui/src/components/composer/utils/composer-dock-layout.ts',
       ].includes(file),

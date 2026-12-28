@@ -1136,6 +1136,8 @@ describe('ordinary PR contract checks', () => {
     for (const file of [
       'packages/ui/src/components/media-workspace/index.tsx',
       'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
+      'packages/ui/src/layout/keyboard-movement/index.tsx',
+      'src/app/_layout.tsx',
       'packages/ui/src/components/composer/utils/composer-dock-layout.ts',
       suite,
     ]) {
