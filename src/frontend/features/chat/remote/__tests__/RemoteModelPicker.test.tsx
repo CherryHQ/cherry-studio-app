@@ -37,12 +37,27 @@ jest.mock('@/frontend/components/Composer', () => ({
 }));
 jest.mock('../../components/ChatInput/ChatInputSurface', () => ({
   ChatInputAccessories: () => null,
-  ChatInputSurface: ({ secondaryAction }: { secondaryAction: ReactNode }) => secondaryAction,
+  ChatInputSurface: ({
+    secondaryAction,
+    trailingAction,
+  }: {
+    secondaryAction: ReactNode;
+    trailingAction?: ReactNode;
+  }) => (
+    <>
+      {secondaryAction}
+      {trailingAction}
+    </>
+  ),
 }));
 jest.mock('../RemoteComposerMenu', () => ({ RemoteComposerMenu: () => null }));
+jest.mock('@/frontend/appShell/navigation', () => ({
+  useFocusedBackPress: () => undefined,
+}));
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
 jest.mock('@/frontend/data/hooks', () => ({ useAutoLoadNextPage: () => undefined }));
 jest.mock('@/frontend/appShell/conversation/remote', () => ({
+  ...jest.requireActual('@/frontend/appShell/conversation/remote/remoteControls'),
   useRemoteModels: jest.fn(),
   useRemoteDraftAttachmentRecovery: () => undefined,
   useRemoteDraftPromotion: () => undefined,
@@ -67,6 +82,34 @@ jest.mock('@cherrystudio/ui/components', () => ({
     .useSearchablePickerSheet,
 
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+  EffortPicker: Object.assign(
+    ({
+      children,
+      enabled,
+      onChange,
+      options,
+      value,
+    }: {
+      children: ReactNode;
+      enabled?: boolean;
+      onChange: (value: string) => void;
+      options: readonly { label: string; value: string }[];
+      value: string;
+    }) => {
+      const React = jest.requireActual('react');
+      return React.createElement(
+        'EffortPickerMock',
+        { enabled, onChange, options, value },
+        children,
+      );
+    },
+    {
+      Trigger: ({ testID }: { testID?: string }) => {
+        const React = jest.requireActual('react');
+        return React.createElement('EffortTriggerMock', { testID });
+      },
+    },
+  ),
   Composer: { ExpansionMeasure: ({ children }: { children: ReactNode }) => children },
   useToast: () => ({ toast: { show: jest.fn() } }),
   BottomSheet: ({
@@ -716,4 +759,105 @@ test('RemoteComposer allows sending while an execution is cancellable when deskt
   await act(async () => busySurfaceProps.onStop());
   expect(cancelAction.execute).toHaveBeenCalledTimes(2);
   expect(busySend.execute).not.toHaveBeenCalled();
+});
+
+test('RemoteModelPicker forwards providerIconHint and supported capability badges', () => {
+  const gatewayModel = {
+    providerId: 'custom-provider',
+    providerName: 'OpenAI',
+    modelId: 'gpt-5.4',
+    name: 'GPT-5.4',
+    source: 'cherry' as const,
+    capabilities: ['image-recognition', 'reasoning'] as const,
+    providerIconHint: 'openai',
+  };
+  jest.mocked(useRemoteModels).mockReturnValue({
+    data: { pages: [{ items: [gatewayModel] }] },
+    isSuccess: true,
+    isEnabled: true,
+    hasNextPage: false,
+    fetchNextPage,
+  } as unknown as ReturnType<typeof useRemoteModels>);
+
+  render();
+  const { listItems } = list();
+  const header = listItems.find((item) => item.type === 'groupHeader')!;
+  expect(header.provider.presetProviderId).toBe('openai');
+  expect(header.provider.logoKey).toBe('openai');
+  const row = listItems.find((item) => item.type === 'model')!;
+  expect(row.badges).toEqual(['vision']);
+});
+
+test('RemoteComposer supports existing-session model switching and effort control when desktop advertises controls', async () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  const setSessionModel = {
+    availability: { state: 'enabled' as const },
+    execute: jest.fn().mockResolvedValue({ state: 'applied' }),
+  };
+  const setSessionEffort = {
+    availability: { state: 'enabled' as const },
+    execute: jest.fn().mockResolvedValue({ state: 'applied' }),
+  };
+
+  act(() => {
+    screen = create(
+      <RemoteComposer
+        agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
+        controls={{
+          modelSelection: 'selectable',
+          model: { providerId: 'a', modelId: 'chat', name: 'Chat' },
+          effort: {
+            controlId: 'thought-level',
+            modelId: 'chat',
+            currentValue: 'medium',
+            application: 'session',
+            options: [
+              { value: 'low', name: 'Low' },
+              { value: 'medium', name: 'Medium' },
+              { value: 'high', name: 'High' },
+            ],
+          },
+        }}
+        draftError={false}
+        draftKey="session:s1"
+        draftState={undefined}
+        hasSession
+        onSelectWorkspace={jest.fn()}
+        selectedModel={undefined}
+        setModel={jest.fn()}
+        setSessionEffort={setSessionEffort}
+        setSessionModel={setSessionModel}
+        supportsAttachments={false}
+        workspaceProgress={undefined}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+      />,
+    );
+  });
+
+  // Model pill is rendered and opens RemoteModelPicker to call setSessionModel
+  expect(screen.root.findByType(ComposerModelPillButton).props.label).toBe('Chat');
+  act(() => screen.root.findByType(ComposerModelPillButton).props.onPress());
+  const picker = list();
+  const secondRow = picker.listItems.find(
+    (item) => item.type === 'model' && item.avatar?.model.providerId === 'b',
+  )!;
+  await act(async () => {
+    picker.onPressRow(secondRow.key);
+  });
+  expect(setSessionModel.execute).toHaveBeenCalledWith({ providerId: 'b', modelId: 'chat' });
+
+  // Effort trigger is rendered and slider change invokes setSessionEffort
+  expect(
+    screen.root.findAllByProps({ testID: 'remote-composer-effort-gauge' }).length,
+  ).toBeGreaterThan(0);
+  const effortOverlay = screen.root.findByType('EffortPickerMock' as never);
+  expect(effortOverlay.props.value).toBe('medium');
+  await act(async () => {
+    effortOverlay.props.onChange('high');
+  });
+  expect(setSessionEffort.execute).toHaveBeenCalledWith({
+    controlId: 'thought-level',
+    value: 'high',
+    modelId: 'chat',
+  });
 });
