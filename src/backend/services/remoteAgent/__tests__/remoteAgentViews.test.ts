@@ -3,6 +3,7 @@ import { agentMethods, type AgentProjection } from '@cherrystudio/remote-protoco
 import {
   wireAgentDetailSchema,
   wireAttentionItemSchema,
+  wireFollowupItemSchema,
 } from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
 
 import {
@@ -10,6 +11,7 @@ import {
   projectAgentDetail,
   projectAgentPage,
   projectAttentionItem,
+  projectFollowupItem,
   projectMessage,
   projectModelOption,
   projectSession,
@@ -328,6 +330,14 @@ it('projects optional agent, model, and session control metadata matching Deskto
       lastActivityAt: '2026-12-28T02:00:00.000Z',
       deletedAt: '2026-12-28T03:00:00.000Z',
       pendingInteractionCount: 2,
+      followups: {
+        revision: '7',
+        count: 2,
+        paused: false,
+        persistence: 'durable',
+        canPause: true,
+        canSteer: true,
+      },
     },
   }).session;
   expect(projectSession(managedSession)).toMatchObject({
@@ -338,6 +348,41 @@ it('projects optional agent, model, and session control metadata matching Deskto
     lastActivityAt: '2026-12-28T02:00:00.000Z',
     deletedAt: '2026-12-28T03:00:00.000Z',
     pendingInteractionCount: 2,
+    followups: {
+      revision: '7',
+      count: 2,
+      paused: false,
+      persistence: 'durable',
+      canPause: true,
+      canSteer: true,
+    },
+  });
+
+  const followupItem = wireFollowupItemSchema.parse({
+    followupId: 'fu-1',
+    revision: '3',
+    text: 'Check tests too',
+    state: 'queued',
+    attachments: [
+      {
+        attachmentId: 'att-1',
+        filename: 'spec.md',
+        mediaType: 'text/markdown',
+      },
+    ],
+  });
+  expect(projectFollowupItem(followupItem)).toEqual({
+    followupId: 'fu-1',
+    revision: '3',
+    text: 'Check tests too',
+    state: 'queued',
+    attachments: [
+      {
+        attachmentId: 'att-1',
+        filename: 'spec.md',
+        mediaType: 'text/markdown',
+      },
+    ],
   });
 
   const attentionItem = wireAttentionItemSchema.parse({

@@ -2393,6 +2393,7 @@
   "remoteAgent.expand": "Ανάπτυξη πλήρους περιεχομένου και λεπτομερειών",
   "remoteAgent.finalizing": "Ο PC αποθηκεύει το αποτέλεσμα…",
   "remoteAgent.followAgentModel": "Χρήση προεπιλεγμένου μοντέλου του πράκτορα",
+  "remoteAgent.followups.actionFailed": "Αδυναμία ενημέρωσης ουράς. Δοκιμάστε ξανά.",
   "remoteAgent.form.action.accept": "Αποδοχή",
   "remoteAgent.form.action.allow": "Να επιτραπεί",
   "remoteAgent.form.action.allowAlways": "Να επιτρέπεται πάντα",

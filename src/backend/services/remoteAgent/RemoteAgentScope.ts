@@ -29,6 +29,7 @@ import {
   extendedAgentMethods,
   isAgentControlExtensionMethod,
   isAttentionExtensionMethod,
+  isFollowupExtensionMethod,
   isOptInAgentExtensionMethod,
   isSessionManagementExtensionMethod,
 } from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
@@ -45,6 +46,8 @@ import type {
   RemoteAgentControlsPatch,
   RemoteAgentSource,
   RemoteAttentionKind,
+  RemoteFollowupEditInput,
+  RemoteFollowupEnqueueInput,
   RemoteHistoryIndexItem,
   RemoteModelSelection,
   RemoteSessionListOptions,
@@ -68,6 +71,7 @@ import {
   projectAgentDetail,
   projectAgentPage,
   projectAttentionItem,
+  projectFollowupItem,
   projectMessage,
   projectModelOption,
   projectSession,
@@ -192,6 +196,9 @@ function withStoredSession(session: AgentSession, stored: AgentSession | undefin
     ...('deletedAt' in stored && stored.deletedAt !== undefined
       ? { deletedAt: stored.deletedAt }
       : {}),
+    ...('followups' in stored && stored.followups !== undefined
+      ? { followups: stored.followups }
+      : {}),
     ...('controls' in stored && stored.controls !== undefined ? { controls: stored.controls } : {}),
   };
 }
@@ -231,6 +238,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
   private agentControlsSupported?: boolean;
   private sessionManagementSupported?: boolean;
   private attentionSupported?: boolean;
+  private followupsSupported?: boolean;
   private preparing = 0;
   private readonly downloadAttachment = createAttachmentDownloader();
   private uploadAbort?: { id: string; controller: AbortController };
@@ -638,6 +646,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       agentControls: _previousControls,
       sessionManagement: _previousSessionManagement,
       attention: _previousAttention,
+      followups: _previousFollowups,
       ...rest
     } = this.state;
     this.state = { ...rest, ...this.lease.getSnapshot() };
@@ -645,6 +654,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     this.agentControlsSupported = undefined;
     this.sessionManagementSupported = undefined;
     this.attentionSupported = undefined;
+    this.followupsSupported = undefined;
     for (const [sessionId, observation] of this.observations) {
       this.stopObservation(observation);
       this.withdrawTargets(sessionId, observation);
@@ -703,6 +713,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       this.messageViews,
     );
     if (observation.snapshot.session.controls) this.setAgentControlsSupported(true);
+    if (observation.snapshot.session.followups) this.setFollowupsSupported(true);
     if (
       observation.snapshot.session.pinned !== undefined ||
       observation.snapshot.session.completedAt !== undefined
@@ -778,6 +789,12 @@ export class RemoteAgentScope implements RemoteAgentSource {
     this.state = { ...this.state, attention: supported };
     for (const listener of this.stateListeners) listener();
   }
+  private setFollowupsSupported(supported: boolean) {
+    if (this.followupsSupported === supported && this.state.followups === supported) return;
+    this.followupsSupported = supported;
+    this.state = { ...this.state, followups: supported };
+    for (const listener of this.stateListeners) listener();
+  }
   private syncCapabilities(session: DesktopSession) {
     this.avatarsSupported = session.agentAvatarsVersion === 1;
     const preupload = session.agentAttachmentSelections === true;
@@ -851,6 +868,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
           if (isAgentControlExtensionMethod(method)) this.setAgentControlsSupported(false);
           if (isSessionManagementExtensionMethod(method)) this.setSessionManagementSupported(false);
           if (isAttentionExtensionMethod(method)) this.setAttentionSupported(false);
+          if (isFollowupExtensionMethod(method)) this.setFollowupsSupported(false);
           if (
             !isOptInAgentExtensionMethod(method) &&
             method !== 'agent.avatars.read' &&
@@ -893,7 +911,17 @@ export class RemoteAgentScope implements RemoteAgentSource {
     return projectSession(session);
   }
   private async executeDirectCommand<
-    M extends Extract<DesktopAgentMethod, 'agent.sessions.delete' | 'agent.sessions.restore'>,
+    M extends Extract<
+      DesktopAgentMethod,
+      | 'agent.sessions.delete'
+      | 'agent.sessions.restore'
+      | 'agent.followups.enqueue'
+      | 'agent.followups.steer'
+      | 'agent.followups.edit'
+      | 'agent.followups.reorder'
+      | 'agent.followups.withdraw'
+      | 'agent.followups.setPaused'
+    >,
   >(method: M, params: Omit<DesktopParams<M>, 'commandId'>) {
     const receipt = await this.request(method, {
       ...params,
@@ -1124,6 +1152,92 @@ export class RemoteAgentScope implements RemoteAgentSource {
     });
     return this.applyUpdatedSession(sessionId, session, 'session-management');
   }
+  async listFollowups(sessionId: string, cursor: string | undefined, signal: AbortSignal) {
+    if (this.followupsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const page = await this.request('agent.followups.list', { sessionId, cursor }, signal);
+    this.setFollowupsSupported(true);
+    return {
+      items: page.items.map(projectFollowupItem),
+      next: page.nextCursor ?? undefined,
+      queueRevision: page.queueRevision,
+      paused: page.paused,
+      persistence: page.persistence,
+      canPause: page.canPause,
+      canSteer: page.canSteer,
+    };
+  }
+  async enqueueFollowup(input: RemoteFollowupEnqueueInput) {
+    if (this.followupsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const prepared =
+      input.attachments?.length && this.state.preupload && this.attachmentDrafts
+        ? await this.attachmentDrafts.prepare(
+            `session:${input.sessionId}`,
+            { sessionId: input.sessionId },
+            input.attachments,
+          )
+        : undefined;
+    await this.executeDirectCommand('agent.followups.enqueue', {
+      sessionId: input.sessionId,
+      text: input.text,
+      ...(prepared ? { attachments: prepared.uploaded, selectionId: prepared.selectionId } : {}),
+      ...(input.mode ? { mode: input.mode } : {}),
+      ...(input.expectedExecutionId ? { expectedExecutionId: input.expectedExecutionId } : {}),
+    });
+    if (prepared) this.attachmentDrafts?.submitted(prepared.selectionId);
+    this.setFollowupsSupported(true);
+  }
+  async steerFollowup(input: {
+    sessionId: string;
+    followupId: string;
+    expectedRevision: string;
+    expectedExecutionId: string;
+  }) {
+    if (this.followupsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    await this.executeDirectCommand('agent.followups.steer', input);
+    this.setFollowupsSupported(true);
+  }
+  async editFollowup(input: RemoteFollowupEditInput) {
+    if (this.followupsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    await this.executeDirectCommand('agent.followups.edit', {
+      sessionId: input.sessionId,
+      followupId: input.followupId,
+      expectedRevision: input.expectedRevision,
+      text: input.text,
+      ...(input.retainAttachmentIds ? { retainAttachmentIds: [...input.retainAttachmentIds] } : {}),
+    });
+    this.setFollowupsSupported(true);
+  }
+  async reorderFollowups(input: {
+    sessionId: string;
+    expectedOrder: readonly string[];
+    order: readonly string[];
+  }) {
+    if (this.followupsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    await this.executeDirectCommand('agent.followups.reorder', {
+      sessionId: input.sessionId,
+      expectedOrder: [...input.expectedOrder],
+      order: [...input.order],
+    });
+    this.setFollowupsSupported(true);
+  }
+  async withdrawFollowup(input: {
+    sessionId: string;
+    followupId: string;
+    expectedRevision?: string;
+  }) {
+    if (this.followupsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    await this.executeDirectCommand('agent.followups.withdraw', input);
+    this.setFollowupsSupported(true);
+  }
+  async setFollowupsPaused(input: {
+    sessionId: string;
+    paused: boolean;
+    expectedQueueRevision?: string;
+  }) {
+    if (this.followupsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    await this.executeDirectCommand('agent.followups.setPaused', input);
+    this.setFollowupsSupported(true);
+  }
   private cacheEntry(sessionId: string) {
     return this.readCache.entry(
       this.lease.connectionId,
@@ -1168,6 +1282,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       if (projected.controls) this.setAgentControlsSupported(true);
       if (projected.pinned !== undefined || projected.completedAt !== undefined)
         this.setSessionManagementSupported(true);
+      if (projected.followups) this.setFollowupsSupported(true);
       return projected;
     });
   }

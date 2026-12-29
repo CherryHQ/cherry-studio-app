@@ -45,6 +45,7 @@ import type {
   OperationId,
   RemoteConversationSession,
   RemoteConversationSnapshot,
+  RemoteFollowupActions,
   Submission,
 } from './remoteContracts';
 import {
@@ -412,6 +413,85 @@ export function createRemoteConversationSession(
   }>();
   const prepareControlsAction = createControlActionProjector<void>();
   const setWorkspaceAction = createControlActionProjector<RemoteWorkspaceSelection>();
+  function createVoidActionProjector<Input>() {
+    let cached: {
+      availability: Availability;
+      action: ConversationAction<Input, void>;
+    } | null = null;
+    return (
+      key: string,
+      supported: boolean,
+      run: (input: Input) => Promise<void>,
+    ): ConversationAction<Input, void> | undefined => {
+      if (!supported) {
+        cached = null;
+        return undefined;
+      }
+      const sourceAvailability = remoteAvailability(source.getState(), disposed);
+      const availability: Availability =
+        sourceAvailability.state === 'disabled'
+          ? sourceAvailability
+          : pending.has(key)
+            ? { state: 'disabled', reason: 'busy' }
+            : sourceAvailability;
+      if (cached && deepEqual(cached.availability, availability)) return cached.action;
+      const action: ConversationAction<Input, void> = {
+        availability,
+        execute: async (input) => {
+          try {
+            assertCurrent();
+            if (pending.has(key)) {
+              return { state: 'rejected', failure: { code: 'conflict', retry: 'read-again' } };
+            }
+            pending.add(key);
+            publish();
+            await run(input);
+            return { state: 'applied', value: undefined };
+          } catch (error) {
+            return {
+              state: 'rejected',
+              failure:
+                error instanceof ConversationReadError
+                  ? error.failure
+                  : remoteConversationFailure(error),
+            };
+          } finally {
+            pending.delete(key);
+            if (!disposed) publish();
+          }
+        },
+      };
+      cached = { availability, action };
+      return action;
+    };
+  }
+  const enqueueFollowupAction = createVoidActionProjector<
+    ConversationInput & { mode?: 'queue' | 'steer'; expectedExecutionId?: string }
+  >();
+  const steerFollowupAction = createVoidActionProjector<{
+    followupId: string;
+    expectedRevision: string;
+    expectedExecutionId: string;
+  }>();
+  const editFollowupAction = createVoidActionProjector<{
+    followupId: string;
+    expectedRevision: string;
+    text: string;
+    retainAttachmentIds?: readonly string[];
+  }>();
+  const reorderFollowupsAction = createVoidActionProjector<{
+    expectedOrder: readonly string[];
+    order: readonly string[];
+  }>();
+  const withdrawFollowupAction = createVoidActionProjector<{
+    followupId: string;
+    expectedRevision?: string;
+  }>();
+  const setFollowupsPausedAction = createVoidActionProjector<{
+    paused: boolean;
+    expectedQueueRevision?: string;
+  }>();
+  let cachedFollowupActions: RemoteFollowupActions | undefined;
   const canCancelExecution = (execution: RemoteSessionSnapshot['executions'][number]) =>
     execution.state === 'running' ||
     execution.state === 'awaiting-approval' ||
@@ -622,6 +702,69 @@ export function createRemoteConversationSession(
       (workspace) => source.setSessionWorkspace!(ref.sessionId, workspace),
       hasActiveExecution || isSendQueued(),
     );
+    const supportsFollowups =
+      sourceState.followups !== false &&
+      (sourceState.followups === true || Boolean(session.followups)) &&
+      Boolean(
+        source.enqueueFollowup &&
+        source.steerFollowup &&
+        source.editFollowup &&
+        source.reorderFollowups &&
+        source.withdrawFollowup &&
+        source.setFollowupsPaused,
+      );
+    const enqueueFollowup = enqueueFollowupAction(
+      'followup:enqueue',
+      supportsFollowups,
+      ({ mode, expectedExecutionId, ...input }) => {
+        const prepared = remoteInput(input);
+        return source.enqueueFollowup!({
+          sessionId: ref.sessionId,
+          text: prepared.text,
+          ...(prepared.attachments ? { attachments: prepared.attachments } : {}),
+          ...(mode ? { mode } : {}),
+          ...(expectedExecutionId ? { expectedExecutionId } : {}),
+        });
+      },
+    );
+    const steerFollowup = steerFollowupAction('followup:steer', supportsFollowups, (input) =>
+      source.steerFollowup!({ sessionId: ref.sessionId, ...input }),
+    );
+    const editFollowup = editFollowupAction('followup:edit', supportsFollowups, (input) =>
+      source.editFollowup!({ sessionId: ref.sessionId, ...input }),
+    );
+    const reorderFollowups = reorderFollowupsAction(
+      'followup:reorder',
+      supportsFollowups,
+      (input) => source.reorderFollowups!({ sessionId: ref.sessionId, ...input }),
+    );
+    const withdrawFollowup = withdrawFollowupAction(
+      'followup:withdraw',
+      supportsFollowups,
+      (input) => source.withdrawFollowup!({ sessionId: ref.sessionId, ...input }),
+    );
+    const setFollowupsPaused = setFollowupsPausedAction(
+      'followup:setPaused',
+      supportsFollowups,
+      (input) => source.setFollowupsPaused!({ sessionId: ref.sessionId, ...input }),
+    );
+    const nextFollowups: RemoteFollowupActions | undefined =
+      enqueueFollowup &&
+      steerFollowup &&
+      editFollowup &&
+      reorderFollowups &&
+      withdrawFollowup &&
+      setFollowupsPaused
+        ? {
+            enqueue: enqueueFollowup,
+            steer: steerFollowup,
+            edit: editFollowup,
+            reorder: reorderFollowups,
+            withdraw: withdrawFollowup,
+            setPaused: setFollowupsPaused,
+          }
+        : undefined;
+    if (!deepEqual(cachedFollowupActions, nextFollowups)) cachedFollowupActions = nextFollowups;
     return {
       title: session.title,
       agentId: session.agentId,
@@ -629,6 +772,7 @@ export function createRemoteConversationSession(
       workspaceKind: session.workspaceKind,
       agentControls: supportsControls,
       ...(session.controls ? { controls: session.controls } : {}),
+      ...(session.followups ? { followups: session.followups } : {}),
       freshness: projectedFreshness,
       historyVersion: refs.issue<HistoryVersion>(
         'history',
@@ -675,6 +819,7 @@ export function createRemoteConversationSession(
         ...(setConfigOption ? { setConfigOption } : {}),
         ...(prepareControls ? { prepareControls } : {}),
         ...(setWorkspace ? { setWorkspace } : {}),
+        ...(cachedFollowupActions ? { followups: cachedFollowupActions } : {}),
       },
       attachmentPreparation: projectedPreparation,
       upload: projectedUpload,

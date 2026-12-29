@@ -11,6 +11,11 @@ import type {
   RemoteAgentType,
   RemoteModelDefaultKind,
 } from './controls';
+import type {
+  RemoteFollowupEditInput,
+  RemoteFollowupEnqueueInput,
+  RemoteFollowupListPage,
+} from './followups';
 import type { RemoteTaskQueries } from './tasks';
 import type {
   RemoteAgentAvatar,
@@ -124,6 +129,34 @@ export interface RemoteAgentSource {
     input: { catalogEpoch?: string; sinceRevision?: string; agentId?: string },
     signal: AbortSignal,
   ): Promise<RemoteCatalogSyncResult>;
+  listFollowups?(
+    sessionId: string,
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ): Promise<RemoteFollowupListPage>;
+  enqueueFollowup?(input: RemoteFollowupEnqueueInput): Promise<void>;
+  steerFollowup?(input: {
+    sessionId: string;
+    followupId: string;
+    expectedRevision: string;
+    expectedExecutionId: string;
+  }): Promise<void>;
+  editFollowup?(input: RemoteFollowupEditInput): Promise<void>;
+  reorderFollowups?(input: {
+    sessionId: string;
+    expectedOrder: readonly string[];
+    order: readonly string[];
+  }): Promise<void>;
+  withdrawFollowup?(input: {
+    sessionId: string;
+    followupId: string;
+    expectedRevision?: string;
+  }): Promise<void>;
+  setFollowupsPaused?(input: {
+    sessionId: string;
+    paused: boolean;
+    expectedQueueRevision?: string;
+  }): Promise<void>;
   peekSession(sessionId: string): RemoteSessionReadPreview | undefined;
   subscribeReads(sessionId: string, listener: () => void): () => void;
   readSession(sessionId: string, signal: AbortSignal): Promise<RemoteSessionView>;

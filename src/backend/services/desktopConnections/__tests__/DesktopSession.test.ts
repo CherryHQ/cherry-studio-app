@@ -174,6 +174,9 @@ describe('DesktopSession', () => {
       'agent.catalog.sync': () => {
         throw Object.assign(new Error('Method not found'), { code: -32601 });
       },
+      'agent.followups.list': () => {
+        throw Object.assign(new Error('Method not found'), { code: -32601 });
+      },
       'agent.agents.list': () => ({ items: [], nextCursor: null }),
     });
     const session = await DesktopSession.connect(options({ desktop: channel }));
@@ -192,6 +195,11 @@ describe('DesktopSession', () => {
         reason: 'UPGRADE_REQUIRED',
       });
       await expect(session.request('agent.catalog.sync', {})).rejects.toMatchObject({
+        reason: 'UPGRADE_REQUIRED',
+      });
+      await expect(
+        session.request('agent.followups.list', { sessionId: 's1' }),
+      ).rejects.toMatchObject({
         reason: 'UPGRADE_REQUIRED',
       });
       await expect(session.request('agent.agents.list', {})).resolves.toMatchObject({ items: [] });
