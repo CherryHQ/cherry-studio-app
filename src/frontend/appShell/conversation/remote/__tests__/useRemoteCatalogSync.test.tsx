@@ -1,0 +1,256 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { PropsWithChildren } from 'react';
+import { AppState } from 'react-native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { ConversationReadError } from '../../conversationState';
+import type { RemoteConversationSource } from '../remoteContracts';
+import { useRemoteCatalogSync } from '../useRemoteCatalogSync';
+
+let mockSource: RemoteConversationSource;
+let mockAvailability: { state: 'enabled' } | { state: 'disabled'; reason: 'offline' } = {
+  state: 'enabled',
+};
+
+jest.mock('../useRemoteConversationSource', () => ({
+  useRemoteConversationSource: () => mockSource,
+}));
+
+jest.mock('../../ConversationSourceBoundary', () => ({
+  useConversationSourceState: () => ({ availability: mockAvailability }),
+}));
+
+function makeSyncSource(overrides: Partial<RemoteConversationSource['catalog']> = {}) {
+  const syncCatalog = jest.fn();
+  const listAttention = jest.fn();
+  const reconcileAttentionStatuses = jest.fn();
+  const notifyCatalogChanged = jest.fn();
+  const source = {
+    ref: { kind: 'desktop' as const, connectionId: 'pc-1' },
+    scope: 'scope-1',
+    draftScope: 'draft-1',
+    catalog: {
+      cacheScope: 'cache-1',
+      supportsAttention: () => true,
+      syncCatalog,
+      listAttention,
+      reconcileAttentionStatuses,
+      notifyCatalogChanged,
+      ...overrides,
+    },
+  } as unknown as RemoteConversationSource;
+  return {
+    source,
+    syncCatalog,
+    listAttention,
+    reconcileAttentionStatuses,
+    notifyCatalogChanged,
+  };
+}
+
+describe('useRemoteCatalogSync', () => {
+  const initialAppState = AppState.currentState;
+  let renderer: ReactTestRenderer;
+  let queryClient: QueryClient;
+
+  function Wrapper({ children }: PropsWithChildren) {
+    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  }
+
+  function SyncHarness({ enabled }: { enabled: boolean }) {
+    useRemoteCatalogSync(enabled);
+    return null;
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    AppState.currentState = 'active';
+    mockAvailability = { state: 'enabled' };
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  });
+
+  afterEach(() => {
+    if (renderer) act(() => renderer.unmount());
+    queryClient.clear();
+    AppState.currentState = initialAppState;
+    jest.useRealTimers();
+    jest.clearAllMocks();
+  });
+
+  it('schedules sequential polls without aborting slow in-flight requests and pauses in background', async () => {
+    const firstPoll = Promise.withResolvers<{
+      catalogEpoch: string;
+      catalogRevision: string;
+      attentionRevision: string;
+      changed: boolean;
+      domains: ('agents' | 'sessions' | 'attention')[];
+      pendingInteractionCount: number;
+      activeExecutionCount: number;
+    }>();
+    const harness = makeSyncSource();
+    harness.syncCatalog.mockReturnValueOnce(firstPoll.promise).mockResolvedValue({
+      catalogEpoch: 'e1',
+      catalogRevision: '2',
+      attentionRevision: '2',
+      changed: true,
+      domains: ['sessions'],
+      pendingInteractionCount: 0,
+      activeExecutionCount: 0,
+    });
+    mockSource = harness.source;
+
+    act(() => {
+      renderer = create(
+        <Wrapper>
+          <SyncHarness enabled />
+        </Wrapper>,
+      );
+    });
+
+    expect(harness.syncCatalog).toHaveBeenCalledTimes(1);
+    const firstSignal = harness.syncCatalog.mock.calls[0]![1] as AbortSignal;
+
+    // Even after 20s (> 8s interval), an in-flight slow request must NOT be aborted or overlapped.
+    await act(async () => {
+      jest.advanceTimersByTime(20_000);
+    });
+    expect(harness.syncCatalog).toHaveBeenCalledTimes(1);
+    expect(firstSignal.aborted).toBe(false);
+
+    // Resolving the first poll schedules the next poll 8s later.
+    await act(async () => {
+      firstPoll.resolve({
+        catalogEpoch: 'e1',
+        catalogRevision: '1',
+        attentionRevision: '1',
+        changed: false,
+        domains: [],
+        pendingInteractionCount: 0,
+        activeExecutionCount: 0,
+      });
+      await Promise.resolve();
+    });
+    expect(harness.reconcileAttentionStatuses).toHaveBeenCalledWith([]);
+
+    await act(async () => {
+      jest.advanceTimersByTime(8_000);
+      await Promise.resolve();
+    });
+    expect(harness.syncCatalog).toHaveBeenCalledTimes(2);
+    expect(harness.notifyCatalogChanged).toHaveBeenCalledWith(['sessions']);
+
+    // Going to background pauses polling; returning to active triggers an immediate sync.
+    const onAppStateChange = jest.mocked(AppState.addEventListener).mock.lastCall![1];
+    act(() => {
+      AppState.currentState = 'background';
+      onAppStateChange('background');
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(harness.syncCatalog).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      AppState.currentState = 'active';
+      onAppStateChange('active');
+      await Promise.resolve();
+    });
+    expect(harness.syncCatalog).toHaveBeenCalledTimes(3);
+  });
+
+  it('paginates attention items when attention activity appears and disables cleanly on upgrade-required', async () => {
+    const harness = makeSyncSource();
+    harness.syncCatalog
+      .mockResolvedValueOnce({
+        catalogEpoch: 'e1',
+        catalogRevision: '1',
+        attentionRevision: '10',
+        changed: false,
+        domains: [],
+        pendingInteractionCount: 1,
+        activeExecutionCount: 1,
+      })
+      .mockRejectedValueOnce(
+        new ConversationReadError({ code: 'upgrade-required', retry: 'none' }),
+      );
+
+    harness.listAttention
+      .mockResolvedValueOnce({
+        items: [
+          {
+            kind: 'execution',
+            sessionId: 's1',
+            agentId: 'a1',
+            sessionTitle: 'S1',
+            updatedAt: '2026-12-28T00:00:00.000Z',
+            executionId: 'e1',
+            status: 'running',
+          },
+        ],
+        next: 'cursor-2',
+        catalogEpoch: 'e1',
+        catalogRevision: '1',
+        attentionRevision: '10',
+      })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            kind: 'interaction',
+            sessionId: 's2',
+            agentId: 'a1',
+            sessionTitle: 'S2',
+            updatedAt: '2026-12-28T00:00:00.000Z',
+            requestedAt: '2026-12-28T00:00:00.000Z',
+            interaction: {
+              id: 'i1',
+              revision: '1',
+              executionId: 'e2',
+              toolCallId: 't1',
+              status: 'pending',
+              summary: 'Approve',
+              kind: 'decision',
+              inputDigest: '0'.repeat(64),
+            },
+          },
+        ],
+        catalogEpoch: 'e1',
+        catalogRevision: '1',
+        attentionRevision: '10',
+      });
+    mockSource = harness.source;
+
+    act(() => {
+      renderer = create(
+        <Wrapper>
+          <SyncHarness enabled />
+        </Wrapper>,
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(harness.listAttention).toHaveBeenCalledTimes(2);
+    expect(harness.reconcileAttentionStatuses).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ sessionId: 's1' }),
+        expect.objectContaining({ sessionId: 's2' }),
+      ]),
+    );
+
+    // Second poll fails with upgrade-required -> disables further polling permanently for this scope.
+    await act(async () => {
+      jest.advanceTimersByTime(8_000);
+      await Promise.resolve();
+    });
+    expect(harness.syncCatalog).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(harness.syncCatalog).toHaveBeenCalledTimes(2);
+  });
+});

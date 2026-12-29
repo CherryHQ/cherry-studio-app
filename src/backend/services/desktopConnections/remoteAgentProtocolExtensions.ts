@@ -2,6 +2,7 @@ import {
   agentAvatarSchema,
   agentMethods,
   commandReceiptSchema,
+  interactionSummarySchema,
   modelSelectionSchema,
   modelSummarySchema,
   sessionSchema,
@@ -20,6 +21,10 @@ import {
 
 const opaqueId = z.string().min(1).max(256);
 const unicodeText = z.string();
+const decimal = z
+  .string()
+  .regex(/^(0|[1-9][0-9]*)$/)
+  .max(40);
 const timestamp = z.iso.datetime({ offset: false });
 const sessionTarget = { sessionId: opaqueId };
 const sessionCommand = { commandId: opaqueId, ...sessionTarget };
@@ -117,6 +122,39 @@ export const sessionCreateEffortSchema = z.strictObject({
   value: unicodeText.min(1).max(128),
   modelId: unicodeText.min(1).max(2048).optional(),
 });
+
+const attentionKindSchema = z.enum(['interaction', 'execution']);
+const catalogDomainSchema = z.enum(['agents', 'sessions', 'attention']);
+
+const attentionSummarySchema = z.looseObject({
+  pendingInteractionCount: z.number().int().nonnegative(),
+  activeExecutionCount: z.number().int().nonnegative(),
+});
+
+const attentionBase = {
+  sessionId: opaqueId,
+  agentId: opaqueId,
+  sessionTitle: unicodeText.max(4096),
+  updatedAt: timestamp,
+};
+
+export const wireAttentionItemSchema = z.discriminatedUnion('kind', [
+  z.looseObject({
+    ...attentionBase,
+    kind: z.literal('interaction'),
+    requestedAt: timestamp,
+    interaction: interactionSummarySchema,
+  }),
+  z.looseObject({
+    ...attentionBase,
+    kind: z.literal('execution'),
+    executionId: opaqueId,
+    status: z.enum(['running', 'awaiting-approval', 'finalizing']),
+    pendingInteractionCount: z.number().int().nonnegative().optional(),
+  }),
+]);
+
+export type WireAttentionItem = z.output<typeof wireAttentionItemSchema>;
 
 /**
  * Temporary client-side wire schemas mirroring Desktop PRs #30708–#30712 until
@@ -230,6 +268,37 @@ export const remoteAgentExtensionMethods = {
     }),
     z.looseObject({ session: sessionSchema }),
   ),
+  'agent.attention.list': method(
+    z.strictObject({
+      agentId: opaqueId.optional(),
+      kinds: z.array(attentionKindSchema).min(1).max(2).optional(),
+      ...pageParams,
+    }),
+    pageOf(wireAttentionItemSchema).extend({
+      catalogEpoch: opaqueId,
+      catalogRevision: decimal,
+      attentionRevision: decimal,
+      summary: attentionSummarySchema.optional(),
+    }),
+  ),
+  'agent.catalog.sync': method(
+    z.strictObject({
+      catalogEpoch: opaqueId.optional(),
+      sinceRevision: decimal.optional(),
+      agentId: opaqueId.optional(),
+    }),
+    z.looseObject({
+      catalogEpoch: opaqueId,
+      catalogRevision: decimal,
+      attentionRevision: decimal,
+      changed: z.boolean(),
+      domains: z.array(catalogDomainSchema).max(16),
+      pendingInteractionCount: z.number().int().nonnegative(),
+      activeExecutionCount: z.number().int().nonnegative(),
+      changedSessionIds: z.array(opaqueId).max(256).optional(),
+      truncated: z.boolean().optional(),
+    }),
+  ),
 };
 
 export const extendedAgentMethods = {
@@ -237,7 +306,11 @@ export const extendedAgentMethods = {
   ...remoteAgentExtensionMethods,
 };
 
-export const REMOTE_EXTENSION_CAPABILITIES = ['agentControls', 'sessionManagement'] as const;
+export const REMOTE_EXTENSION_CAPABILITIES = [
+  'agentControls',
+  'sessionManagement',
+  'attention',
+] as const;
 export type RemoteExtensionCapability = (typeof REMOTE_EXTENSION_CAPABILITIES)[number];
 
 /**
@@ -258,6 +331,8 @@ export const REMOTE_EXTENSION_METHOD_CAPABILITY: Readonly<
   'agent.sessions.delete': 'sessionManagement',
   'agent.sessions.restore': 'sessionManagement',
   'agent.sessions.setWorkspace': 'sessionManagement',
+  'agent.attention.list': 'attention',
+  'agent.catalog.sync': 'attention',
 };
 
 const STANDALONE_OPT_IN_METHODS = new Set<string>(['agent.tasks.list', 'agent.tasks.runs.list']);

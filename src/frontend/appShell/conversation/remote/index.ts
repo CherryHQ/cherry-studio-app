@@ -24,6 +24,7 @@ export {
 export { useConversationDraft } from './useConversationDraft';
 export { useRemoteModels } from './useRemoteModelCatalog';
 export { useRemoteAgentDetail } from './useRemoteAgentDetail';
+export { useRemoteCatalogSync } from './useRemoteCatalogSync';
 export {
   buildDraftEffortSelection,
   buildFallbackRemoteAgentDetail,

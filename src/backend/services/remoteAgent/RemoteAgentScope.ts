@@ -45,6 +45,7 @@ import type { JsonValue } from '@/shared/contracts/agent';
 import type {
   RemoteAgentControlsPatch,
   RemoteAgentSource,
+  RemoteAttentionKind,
   RemoteHistoryIndexItem,
   RemoteModelSelection,
   RemoteSessionListOptions,
@@ -68,6 +69,7 @@ import {
   createMessageViewCache,
   projectAgentDetail,
   projectAgentPage,
+  projectAttentionItem,
   projectMessage,
   projectModelOption,
   projectSession,
@@ -786,6 +788,9 @@ export class RemoteAgentScope implements RemoteAgentSource {
     ) {
       this.setExtensionCapability('sessionManagement', true);
     }
+    if (session.pendingInteractionCount !== undefined) {
+      this.setExtensionCapability('attention', true);
+    }
   }
   private syncCapabilities(session: DesktopSession) {
     this.avatarsSupported = session.agentAvatarsVersion === 1;
@@ -1095,6 +1100,53 @@ export class RemoteAgentScope implements RemoteAgentSource {
       }
       throw error;
     }
+  }
+  async listAttention(
+    input: { agentId?: string; kinds?: readonly RemoteAttentionKind[]; cursor?: string },
+    signal: AbortSignal,
+  ) {
+    const page = await this.request(
+      'agent.attention.list',
+      {
+        ...(input.agentId ? { agentId: input.agentId } : {}),
+        ...(input.kinds?.length ? { kinds: [...input.kinds] } : {}),
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+      },
+      signal,
+    );
+    return {
+      items: page.items.map(projectAttentionItem),
+      next: page.nextCursor ?? undefined,
+      catalogEpoch: page.catalogEpoch,
+      catalogRevision: page.catalogRevision,
+      attentionRevision: page.attentionRevision,
+      ...(page.summary ? { summary: page.summary } : {}),
+    };
+  }
+  async syncCatalog(
+    input: { catalogEpoch?: string; sinceRevision?: string; agentId?: string },
+    signal: AbortSignal,
+  ) {
+    const result = await this.request(
+      'agent.catalog.sync',
+      {
+        ...(input.catalogEpoch ? { catalogEpoch: input.catalogEpoch } : {}),
+        ...(input.sinceRevision ? { sinceRevision: input.sinceRevision } : {}),
+        ...(input.agentId ? { agentId: input.agentId } : {}),
+      },
+      signal,
+    );
+    return {
+      catalogEpoch: result.catalogEpoch,
+      catalogRevision: result.catalogRevision,
+      attentionRevision: result.attentionRevision,
+      changed: result.changed,
+      domains: result.domains,
+      pendingInteractionCount: result.pendingInteractionCount,
+      activeExecutionCount: result.activeExecutionCount,
+      ...(result.changedSessionIds ? { changedSessionIds: result.changedSessionIds } : {}),
+      ...(result.truncated ? { truncated: true } : {}),
+    };
   }
   async updateSession(patch: RemoteSessionUpdatePatch) {
     const { session } = await this.request('agent.sessions.update', patch);

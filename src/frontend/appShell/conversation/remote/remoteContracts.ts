@@ -5,6 +5,10 @@ import type {
   RemoteAgentSource,
   RemoteAttachment,
   RemoteAttachmentDraftView,
+  RemoteAttentionKind,
+  RemoteAttentionPage,
+  RemoteCatalogDomain,
+  RemoteCatalogSyncResult,
   RemoteEffortSelection,
   RemoteModelOption,
   RemoteModelSelection,
@@ -204,6 +208,23 @@ export interface ConversationDraft {
 export interface RemoteConversationCatalog extends ConversationCatalog {
   /** Whether the connected desktop may support agent/session controls (degrades on `-32601`). */
   supportsAgentControls?(): boolean;
+  /** Whether the connected desktop may support cross-session attention & catalog sync (`#30710`). */
+  supportsAttention?(): boolean;
+  /** Lists pending interactions and active executions across desktop sessions. */
+  listAttention?(
+    input: { agent?: AgentRef; kinds?: readonly RemoteAttentionKind[] },
+    cursor: CatalogCursor | undefined,
+    signal: AbortSignal,
+  ): Promise<Omit<RemoteAttentionPage, 'next'> & { next?: CatalogCursor }>;
+  /** Reconciles sidebar live session statuses from a complete collected attention item snapshot. */
+  reconcileAttentionStatuses?(items: readonly RemoteAttentionPage['items'][number][]): void;
+  /** O(1) incremental sync check for desktop catalog revisions and live attention counts. */
+  syncCatalog?(
+    input: { catalogEpoch?: string; sinceRevision?: string; agent?: AgentRef },
+    signal: AbortSignal,
+  ): Promise<RemoteCatalogSyncResult>;
+  /** Propagates `agent.catalog.sync` changed domains into subscribed catalog queries. */
+  notifyCatalogChanged?(domains: readonly RemoteCatalogDomain[]): void;
   /** Whether the connected desktop is confirmed to support session lifecycle/organization RPCs (`#30709`). */
   supportsSessionManagement?(): boolean;
   /** Restores a soft-deleted remote Session from Desktop's Recycle Bin. */

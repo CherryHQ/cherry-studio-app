@@ -1,11 +1,15 @@
 import { agentMethods, type AgentProjection } from '@cherrystudio/remote-protocol/agent';
 
-import { wireAgentDetailSchema } from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
+import {
+  wireAgentDetailSchema,
+  wireAttentionItemSchema,
+} from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
 
 import {
   createMessageViewCache,
   projectAgentDetail,
   projectAgentPage,
+  projectAttentionItem,
   projectMessage,
   projectModelOption,
   projectSession,
@@ -325,6 +329,7 @@ it('projects optional agent, model, and session control metadata matching Deskto
       linkedSource: 'scheduled',
       lastActivityAt: '2026-12-28T02:00:00.000Z',
       deletedAt: '2026-12-28T03:00:00.000Z',
+      pendingInteractionCount: 2,
     },
   }).session;
   expect(projectSession(managedSession)).toMatchObject({
@@ -334,6 +339,36 @@ it('projects optional agent, model, and session control metadata matching Deskto
     linkedSource: 'scheduled',
     lastActivityAt: '2026-12-28T02:00:00.000Z',
     deletedAt: '2026-12-28T03:00:00.000Z',
+    pendingInteractionCount: 2,
+  });
+
+  const attentionItem = wireAttentionItemSchema.parse({
+    kind: 'interaction',
+    sessionId: 's-managed',
+    agentId: 'a1',
+    sessionTitle: 'Pinned chat',
+    updatedAt: '2026-12-28T02:00:00.000Z',
+    requestedAt: '2026-12-28T02:00:00.000Z',
+    interaction: {
+      interactionId: 'int-1',
+      revision: '1',
+      executionId: 'exec-1',
+      toolCallId: 'tc-1',
+      status: 'pending',
+      summary: 'Allow bash command',
+      kind: 'decision',
+      toolName: 'bash',
+      inputDigest: 'a'.repeat(64),
+    },
+  });
+  expect(projectAttentionItem(attentionItem)).toMatchObject({
+    kind: 'interaction',
+    sessionId: 's-managed',
+    interaction: {
+      id: 'int-1',
+      toolName: 'bash',
+      summary: 'Allow bash command',
+    },
   });
 });
 
