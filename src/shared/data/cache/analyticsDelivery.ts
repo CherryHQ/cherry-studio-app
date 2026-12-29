@@ -24,7 +24,8 @@ export const PendingUsageSchema = z.object({
 export const AnalyticsDeliveryStateSchema = z.object({
   clientId: z.string(),
   policyVersion: z.string(),
-  revision: z.string(),
+  // Null until the first read of the committed consent and identity timestamps.
+  revision: z.string().nullable(),
   storageId: z.string(),
   since: z.int().nonnegative(),
   activation: z.union([z.enum(['unverified', 'eligible', 'closed']), z.int().positive()]),

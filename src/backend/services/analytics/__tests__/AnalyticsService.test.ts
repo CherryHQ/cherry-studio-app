@@ -216,8 +216,9 @@ function createStalledClient() {
 }
 
 it('reports through the platform channel once consent is in place', async () => {
-  const { client } = await startService();
+  const { client, preference } = await startService();
 
+  expect(preference.set).not.toHaveBeenCalled();
   expect(analyticsClientMock).toHaveBeenCalledTimes(1);
   expect(analyticsClientMock.mock.calls[0][0]).toMatchObject({
     channel: 'cherry-studio-ios',
@@ -299,6 +300,61 @@ it('does not count an existing user again after upgrading or restarting', async 
   await reply();
   expect(restarted.client.sendImmediate).not.toHaveBeenCalled();
   expect(history).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the original observation window if the first identity write fails across restart', async () => {
+  const preference = createPreference({ 'app.user.id': '' });
+  preference.set.mockRejectedValue(new Error('Storage unavailable'));
+  const { service, client } = await startService({ preference });
+  const at = Date.now();
+  await reply(at);
+  await record('first');
+  expect(client.sendImmediate).not.toHaveBeenCalled();
+  await service._doStop();
+
+  const restarted = await startService({ preference: createPreference({ 'app.user.id': '' }) });
+  const id = preference.set.mock.calls[0]![1];
+  expect(restarted.preference.set).toHaveBeenCalledWith('app.user.id', id);
+  expect(restarted.client.sendImmediate.mock.calls).toEqual(
+    expect.arrayContaining([
+      ['activated', {}, new Date(at)],
+      ['token_usage', usage, expect.any(Date)],
+    ]),
+  );
+  expect(restarted.client.sendImmediate).toHaveBeenCalledTimes(2);
+});
+
+it('retries failed identity setup on a committed reply without waiting for a restart', async () => {
+  const preference = createPreference({ 'app.user.id': 'invalid' });
+  preference.set.mockRejectedValueOnce(new Error('Try again'));
+  const { client } = await startService({ preference });
+  expect(analyticsClientMock).not.toHaveBeenCalled();
+  await reply();
+  expect(preference.values['app.user.id']).toBe(analyticsClientMock.mock.calls[0][0].clientId);
+  expect(client.sendImmediate.mock.calls).toEqual([['activated', {}, expect.any(Date)]]);
+});
+
+it('does not skip calls committed before a delayed first baseline or include earlier receipts', async () => {
+  const beforeConsent = invocation('old');
+  const baseline = jest.spyOn(analyticsHistory, 'baseline').mockRejectedValue(new Error('Busy'));
+  const { client, service } = await startService();
+  const at = Date.now();
+  await reply(at);
+  const first = invocation('first');
+  await aiUsageRecordService.recordInvocations([first, beforeConsent]);
+  await settle();
+  expect(client.sendImmediate).not.toHaveBeenCalled();
+  baseline.mockRestore();
+  await record('next', 20);
+  const calls = client.sendImmediate.mock.calls;
+  expect(calls).toContainEqual(['activated', {}, new Date(at)]);
+  expect(calls.filter(([event]) => event === 'token_usage')).toEqual([
+    ['token_usage', usage, new Date(first.completedAt)],
+    ['token_usage', { ...usage, input_tokens: 20 }, expect.any(Date)],
+  ]);
+  expect(calls).toHaveLength(3);
+  await service._doStop();
+  expect((await startService()).client.sendImmediate).not.toHaveBeenCalled();
 });
 
 it('isolates a broken history read and retries from the saved reply without blocking usage', async () => {
@@ -505,6 +561,88 @@ it('a throwing analytics cache cannot roll back the final answer or the local le
   expect(client.sendImmediate).toHaveBeenCalledTimes(2);
 });
 
+it('leaves an unreadable checkpoint intact and resumes the original queue when storage recovers', async () => {
+  const { service, client } = await startService();
+  client.sendImmediate.mockRejectedValue(new Error('Offline'));
+  await reply();
+  await record('pending');
+  await service._doStop();
+  const read = storage.getString;
+  const saved = read('analytics.delivery');
+  const unavailable = jest.spyOn(storage, 'getString').mockImplementation((key) => {
+    if (key === 'analytics.delivery') throw new Error('Read failed');
+    return read(key);
+  });
+  const restarted = await startService();
+  expect(read('analytics.delivery')).toBe(saved);
+  expect(restarted.client.sendImmediate).not.toHaveBeenCalled();
+  unavailable.mockRestore();
+  restarted.changeAppState('active');
+  await settle();
+  expect(restarted.client.sendImmediate.mock.calls).toEqual(
+    expect.arrayContaining(client.sendImmediate.mock.calls),
+  );
+  expect(restarted.client.sendImmediate).toHaveBeenCalledTimes(2);
+});
+
+it('persists an acknowledged activation on the next wake after a failed disk write', async () => {
+  const { service, client, changeAppState } = await startService();
+  const sending = Promise.withResolvers<{ success: boolean; count: number }>();
+  client.sendImmediate.mockReturnValueOnce(sending.promise);
+  const at = Date.now();
+  await reply(at);
+  const disk = jest.spyOn(storage, 'set').mockImplementation(() => {
+    throw new Error('Disk full');
+  });
+  sending.resolve({ success: true, count: 1 });
+  await settle();
+  expect(JSON.parse(storage.getString('analytics.delivery')!).activation).toBe(at);
+  disk.mockRestore();
+  changeAppState('active');
+  await settle();
+  expect(JSON.parse(storage.getString('analytics.delivery')!).activation).toBe('closed');
+  expect(client.sendImmediate).toHaveBeenCalledTimes(1);
+  await service._doStop();
+  expect((await startService()).client.sendImmediate).not.toHaveBeenCalled();
+});
+
+it('retries a failed usage acknowledgement write on shutdown without sending again', async () => {
+  const { service, client } = await startService();
+  const sending = Promise.withResolvers<{ success: boolean; count: number }>();
+  client.sendImmediate.mockReturnValueOnce(sending.promise);
+  await record('acknowledged');
+  const disk = jest.spyOn(storage, 'set').mockImplementation(() => {
+    throw new Error('Disk full');
+  });
+  sending.resolve({ success: true, count: 1 });
+  await settle();
+  expect(JSON.parse(storage.getString('analytics.delivery')!).pending).toHaveLength(1);
+  disk.mockRestore();
+  await service._doStop();
+  expect((await startService()).client.sendImmediate).not.toHaveBeenCalled();
+});
+
+it('records acknowledgements received during SDK shutdown without starting the next send', async () => {
+  const { service, client } = await startService();
+  const sending = Promise.withResolvers<{ success: boolean; count: number }>();
+  client.sendImmediate.mockReturnValueOnce(sending.promise).mockReturnValueOnce(sending.promise);
+  await record('sending');
+  await reply();
+  await record('next', 20);
+  client.destroy.mockImplementationOnce(async () => {
+    sending.resolve({ success: true, count: 1 });
+    await settle();
+    return createClient().destroy();
+  });
+  await service._doStop();
+  expect(client.destroy).toHaveBeenCalledWith({ flush: true, timeoutMs: 3000 });
+  expect(client.sendImmediate).toHaveBeenCalledTimes(2);
+  const restarted = await startService();
+  expect(restarted.client.sendImmediate.mock.calls).toEqual([
+    ['token_usage', { ...usage, input_tokens: 20 }, expect.any(Date)],
+  ]);
+});
+
 it('sends late background usage during a launch flush and restores an interrupted upload', async () => {
   const { client, service, changeAppState } = await startService();
   const launch = Promise.withResolvers<null>();
@@ -528,7 +666,7 @@ it('sends late background usage during a launch flush and restores an interrupte
   expect(restarted.client.sendImmediate).toHaveBeenCalledTimes(1);
 });
 
-it('keeps unacknowledged usage and drains concurrent commits once', async () => {
+it('consumes one overlapping wake even after failure and drains concurrent commits once', async () => {
   const { client, changeAppState } = await startService();
   const sending = Promise.withResolvers<{ success: boolean; count: number }>();
   client.sendImmediate
@@ -542,8 +680,6 @@ it('keeps unacknowledged usage and drains concurrent commits once', async () => 
   sending.reject(new Error('Offline'));
   await settle();
   const first = client.sendImmediate.mock.calls[0]!;
-  changeAppState('active');
-  await settle();
   expect(client.sendImmediate.mock.calls).toEqual([first, first]);
   changeAppState('active');
   changeAppState('active');

@@ -15,15 +15,17 @@ const completedAt = sql`json_extract(CASE WHEN json_valid(message.stats) THEN me
 export const analyticsHistory = {
   async baseline(db: Reader) {
     const [row] = await db.withRead((sqlite) =>
-      readSqliteRows<{ revision: string; lastUsageId: string | null }>(
+      readSqliteRows<{ revision: string; consentAt: number; lastUsageId: string | null }>(
         sqlite,
         sql`
         SELECT (SELECT id FROM ai_usage_record ORDER BY rowid DESC LIMIT 1) AS lastUsageId,
-          COALESCE((SELECT group_concat(key || '=' || updated_at) FROM (
+          COALESCE(max(CASE WHEN key != 'app.user.id' THEN updated_at END), 0) AS consentAt,
+          COALESCE(group_concat(key || '=' || updated_at), '') AS revision
+          FROM (
             SELECT key, updated_at FROM preference WHERE scope = ${DEFAULT_PREFERENCE_SCOPE}
               AND key IN ('app.user.id','app.privacy.data_collection.enabled','app.privacy.policy_version')
             ORDER BY key
-          )), '') AS revision
+          )
       `,
       ),
     );
