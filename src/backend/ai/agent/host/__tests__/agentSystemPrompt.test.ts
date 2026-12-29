@@ -441,6 +441,11 @@ describe('buildAgentSystemPrompt', () => {
     }
     const linux = {
       ...tool('run_workspace'),
+      executionContext: {
+        location: 'local',
+        scope: 'shared',
+        workingDirectory: '/data/project',
+      } as const,
       description: 'Commands start in /data/project. No Cherry folder is mounted.',
     };
     const { instructions, initialInstructions } = prepareAgentPrompt({
@@ -449,6 +454,7 @@ describe('buildAgentSystemPrompt', () => {
     });
     expect(instructions).toContain('Available on demand: run_workspace');
     expect(instructions).toContain('local Linux');
+    expect(instructions).toContain('No Cherry folder is mounted');
     expect(instructions).not.toContain('/data/project');
     expect(initialInstructions).toContainEqual(
       expect.objectContaining({
@@ -456,19 +462,22 @@ describe('buildAgentSystemPrompt', () => {
         text: expect.stringContaining('/data/project'),
       }),
     );
-    const unlinked = buildAgentSystemPrompt({ ...chat, tools: [linux] });
+    const unlinked = buildAgentSystemPrompt({ ...chat, tools: [linux, tool('list_workspace')] });
     expect(unlinked).toContain('/data/project');
     expect(unlinked).not.toContain('this linked project');
+    expect(unlinked).toContain('No Cherry folder is mounted');
     const mounted = prepareAgentPrompt({
       ...chat,
       tools: [
         {
           ...linux,
+          executionContext: { location: 'local', scope: 'project', workingDirectory: '/workspace' },
           deferred: true,
           description: 'Commands start in /workspace. Use published.files for newly saved files.',
         },
       ],
     });
+    expect(mounted.instructions).toContain('Default to `run_workspace` for this linked project');
     expect(mounted.instructions).not.toContain('workspace=write');
     expect(mounted.instructions).toContain('named package alone needs no file listing');
     const guidance = mounted.initialInstructions.find(
@@ -500,6 +509,11 @@ describe('buildAgentSystemPrompt', () => {
     const chat = { agentInstructions: '', appLanguage: 'en-US' } as const;
     const local = {
       ...tool('run_workspace'),
+      executionContext: {
+        location: 'local',
+        scope: 'project',
+        workingDirectory: '/workspace',
+      } as const,
       description: 'Commands start in /workspace. Use published.files.',
     };
     const folder = tool('list_workspace');
@@ -518,7 +532,10 @@ describe('buildAgentSystemPrompt', () => {
       false,
     );
 
-    const remote = tool('ssh_execute');
+    const remote = {
+      ...tool('ssh_execute'),
+      executionContext: { location: 'remote', scope: 'server' } as const,
+    };
     const both = buildAgentSystemPrompt({ ...chat, tools: [folder, local, remote] });
     expect(both).toContain('Default to `run_workspace`');
     expect(both).toContain('`ssh_execute` only for remote');
@@ -538,6 +555,33 @@ describe('buildAgentSystemPrompt', () => {
     expect(unavailable).toContain('Local Linux execution is unavailable');
     expect(unavailable).not.toContain('run_workspace');
     expect(unavailable).not.toContain('select a folder');
+  });
+
+  test.each([true, false])('routes by execution context when deferred is %s', (deferred) => {
+    const project = {
+      location: 'local',
+      scope: 'project',
+      workingDirectory: '/workspace',
+    } as const;
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      canSelectWorkspace: true,
+      tools: [
+        { ...mcpTool(), executionContext: project },
+        { ...tool('local_command', 'on_phone'), deferred, executionContext: project },
+        {
+          ...tool('remote_command', 'on_server'),
+          deferred,
+          executionContext: { location: 'remote', scope: 'server' },
+        },
+      ],
+    });
+    expect(prompt).toContain('Default to `on_phone` for this linked project');
+    expect(prompt).toContain('`on_server` only for remote');
+    expect(prompt).not.toContain('select a folder');
+    expect(prompt).not.toContain('run_workspace');
+    expect(prompt).not.toContain('ssh_execute');
   });
 
   test('names deferred built-in and runtime meta-tools for tool_search without denied or MCP names', () => {

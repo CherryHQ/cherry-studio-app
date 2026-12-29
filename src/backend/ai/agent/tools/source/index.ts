@@ -247,7 +247,6 @@ export function createSystemCapabilitySource(
         approvedLibraryReads,
       );
       const folder = workspaceFolderId ? await fileAccess.library.folder(workspaceFolderId) : null;
-      const workspaceName = folder?.deletedAt === null ? folder.name : undefined;
       const transcriptionEngine = await deps.voice?.getReadyTranscriptionEngine().catch(() => null);
       const catalog = await collectRegisteredBuiltInTools({
         services,
@@ -259,7 +258,7 @@ export function createSystemCapabilitySource(
         agentId,
         askUser,
         fileAccess,
-        workspaceName,
+        workspaceFolder: folder?.deletedAt === null ? folder : null,
         acceptsImages,
         transcriptionEngine: transcriptionEngine ?? null,
         readContent:

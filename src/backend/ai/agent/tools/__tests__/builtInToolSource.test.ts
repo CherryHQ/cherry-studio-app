@@ -1622,6 +1622,7 @@ describe('createSystemCapabilitySource', () => {
       (item) => item.providerName === 'run_workspace',
     );
     expect(tool).toMatchObject({
+      executionContext: { location: 'local', scope: 'isolated', workingDirectory: '/data/project' },
       deferred: true,
       approval: 'ask',
       autoApprovalEligible: true,
@@ -1659,7 +1660,12 @@ describe('createSystemCapabilitySource', () => {
       const options = { platform, projects, ssh, sessionId: 'conversation' };
       const tools = await resolve({ workspaceFolderId: 'folder-1' }, options);
       const local = tools.find((item) => item.providerName === 'run_workspace');
-      expect(local).toMatchObject({ deferred: false, approval: 'ask', autoApprovalEligible: true });
+      expect(local).toMatchObject({
+        executionContext: { location: 'local', scope: 'project', workingDirectory: '/workspace' },
+        deferred: false,
+        approval: 'ask',
+        autoApprovalEligible: true,
+      });
       expect(local?.description).toContain('start in /workspace');
       expect(local?.approvalInput?.({ action: 'run', args: ['ls'] })).toMatchObject({
         projectMounted: true,
@@ -1669,13 +1675,20 @@ describe('createSystemCapabilitySource', () => {
       ]);
       const unlinked = await resolve({}, options);
       expect(unlinked.find((item) => item.providerName === 'run_workspace')).toMatchObject({
+        executionContext: { location: 'local', scope: 'shared', workingDirectory: '/data/project' },
         deferred: true,
         description: expect.stringContaining('/data/project'),
       });
-      lookup.mockResolvedValue({ ...folder, deletedAt: 2 });
-      expect(capabilityIds(await resolve({ workspaceFolderId: folder.id }, options))).not.toContain(
-        'run_workspace',
+      lookup.mockResolvedValue({ ...folder, name: '' });
+      expect(capabilityIds(await resolve({ workspaceFolderId: folder.id }, options))).toEqual(
+        expect.arrayContaining(['run_workspace', 'list_workspace']),
       );
+      for (const invalid of [null, { ...folder, deletedAt: 2 }]) {
+        lookup.mockResolvedValue(invalid);
+        const ids = capabilityIds(await resolve({ workspaceFolderId: folder.id }, options));
+        expect(ids).not.toContain('run_workspace');
+        expect(ids).not.toContain('list_workspace');
+      }
       expect(projects.execute).not.toHaveBeenCalled();
       expect(ssh.listAgentConnections).not.toHaveBeenCalled();
       expect(ssh.executeForAgent).not.toHaveBeenCalled();

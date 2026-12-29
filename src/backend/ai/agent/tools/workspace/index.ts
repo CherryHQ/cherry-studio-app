@@ -40,6 +40,11 @@ export function createWorkspaceTool(
   return {
     ref: { source: 'builtin', capabilityId: 'run_workspace' },
     providerName: 'run_workspace',
+    executionContext: {
+      location: 'local',
+      scope: mounted ? 'project' : shared ? 'shared' : 'isolated',
+      workingDirectory: cwd,
+    },
     deferred: !mounted,
     // An approval from a read-only or explicitly imported mount cannot authorize this contract.
     executionSettingsKey: JSON.stringify([

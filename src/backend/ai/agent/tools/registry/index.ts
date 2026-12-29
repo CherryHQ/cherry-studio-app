@@ -10,6 +10,7 @@ import {
   WEB_SEARCH_TOOL_NAME,
 } from '@/shared/data/builtInTools/names';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
+import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import { managedFileResolver, type TurnToolResources } from '../../resources/managedFileResolver';
 import type { RuntimeTool } from '../../runtime';
@@ -72,7 +73,7 @@ export type BuiltInToolFactoryContext = {
   readonly agentId: string | undefined;
   readonly askUser: AskUserQuestion;
   readonly fileAccess: WorkspaceFileAccess;
-  readonly workspaceName: string | undefined;
+  readonly workspaceFolder: FileFolder | null;
   readonly acceptsImages: boolean;
   readonly transcriptionEngine: VoiceEngineId | null;
   readonly readContent: ReturnType<typeof createReadFileContentReader>;
@@ -127,10 +128,10 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'workspaceRuntime',
     capabilities: ['run_workspace'],
     delegated: false,
-    async create({ fileAccess, services, workspaceName, agentId, resources }) {
+    async create({ fileAccess, services, workspaceFolder, agentId, resources }) {
       const projects = services.projects;
       if (!projects) return [];
-      if (fileAccess.folderId ? !workspaceName : !projects.sharedLinux?.()) return [];
+      if (fileAccess.folderId ? !workspaceFolder : !projects.sharedLinux?.()) return [];
       try {
         if (!(await projects.available(new AbortController().signal))) return [];
       } catch {
@@ -138,7 +139,13 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         return [];
       }
       return [
-        createWorkspaceTool(projects, fileAccess, agentId, workspaceName, resources.inputFiles),
+        createWorkspaceTool(
+          projects,
+          fileAccess,
+          agentId,
+          workspaceFolder?.name,
+          resources.inputFiles,
+        ),
       ];
     },
   },
@@ -269,7 +276,7 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         ctx.fileAccess,
         managedFileResolver,
         ctx.documentParserMode,
-        ctx.workspaceName,
+        ctx.workspaceFolder,
         ctx.acceptsImages,
         ctx.readContent,
       ),

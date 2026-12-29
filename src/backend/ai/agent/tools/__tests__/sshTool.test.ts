@@ -60,7 +60,8 @@ beforeEach(() => {
 
 test('direct remote execution keeps connection details out of the initial model request', async () => {
   const tool = createSshTool(ssh, 'conversation', target);
-  const declaration = JSON.stringify([tool.description, tool.inputSchema]);
+  expect(tool.executionContext).toEqual({ location: 'remote', scope: 'server' });
+  const declaration = JSON.stringify([tool.description, tool.inputSchema, tool.executionContext]);
   for (const value of [
     target.profile.name,
     target.profile.host,
@@ -69,9 +70,9 @@ test('direct remote execution keeps connection details out of the initial model 
   ]) {
     expect(declaration).not.toContain(value);
   }
-  expect(createSshListConnectionsTool(ssh, 'conversation').description).toContain(
-    'only for remote',
-  );
+  const inventory = createSshListConnectionsTool(ssh, 'conversation');
+  expect(inventory.executionContext).toBeUndefined();
+  expect(inventory.description).toContain('only for remote');
   await tool.execute(call({ command: 'pwd' }));
   expect(ssh.executeForAgent).toHaveBeenCalledWith(
     'conversation',

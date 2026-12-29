@@ -132,13 +132,7 @@ ${JSON.stringify(manifest)}`);
   }
   if (mode === 'standard') {
     if (kind === 'language' && !delegated) {
-      if (
-        !readOnly &&
-        canSelectWorkspace &&
-        !tools.some(
-          (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === 'run_workspace',
-        )
-      ) {
+      if (!readOnly && canSelectWorkspace && !findExecutionTool(tools, 'local')) {
         sections.push(
           'For local Linux, Node.js/npm or Python/pip execution, ask the user to select a folder in this chat’s file workspace first. Toolchains are optional under Plugins. Do not assume they are installed.',
         );
@@ -194,6 +188,15 @@ The user asked to finish this answer. Reuse successful results from the original
 
 The user requested a fresh answer. An earlier attempt is hidden and may already have changed external state. Before any write, delete, send or other external action, inspect the current state. Do not repeat completed actions. If you cannot establish the outcome, explain the uncertainty and avoid repeating the action.`,
 };
+
+function findExecutionTool(tools: readonly RuntimeTool[], location: 'local' | 'remote') {
+  return tools.find(
+    (tool) =>
+      tool.ref.source === 'builtin' &&
+      tool.approval !== 'deny' &&
+      tool.executionContext?.location === location,
+  );
+}
 
 /** Compose standard-mode guidance for the turn's capabilities. */
 function buildCapabilitySections(
@@ -257,27 +260,34 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       });
     else if (!cue) sections.push(text);
   }
-  const workspace = findBuiltIn('run_workspace');
+  const local = findExecutionTool(tools, 'local');
+  const remote = findExecutionTool(tools, 'remote');
   const folder = findBuiltIn(LIST_WORKSPACE_TOOL_NAME);
-  if (workspace) {
-    const execution =
-      folder && !workspace.deferred
-        ? 'Default to `run_workspace` for this linked project. Run commands, tests and dependency checks directly on the phone.'
-        : `Use run_workspace for local Linux. ${workspace.description}`;
+  if (local) {
+    const context = local.executionContext;
+    const project = context?.scope === 'project';
+    const route = project
+      ? `Default to \`${local.providerName}\` for this linked project. Run commands, tests and dependency checks on the phone in ${context.workingDirectory}.`
+      : `Use \`${local.providerName}\` for local Linux tasks including Node.js/npm and Python/pip. No Cherry folder is mounted.`;
+    const details =
+      'For dependency checks, directly require or import the package. Skip preliminary directory or version probes unless requested or needed to diagnose a failure. Do not repeat successful checks. Node.js/npm and Python/pip are optional under Plugins. The npm and pip actions may run package scripts. Never send user data to a service without authorization or replay an interrupted command automatically.';
+    const fullDetails = `${local.description} ${details}`;
+    sections.push(route);
     guide(
       'workspace:guidance',
-      [workspace],
-      `${execution} For dependency checks, directly require or import the package. Skip preliminary directory or version probes unless requested or needed to diagnose a failure. Do not repeat successful checks. Node.js/npm and Python/pip are optional under Plugins. The npm and pip actions may run package scripts. Never send user data to a service without authorization or replay an interrupted command automatically.`,
-      'For local Linux tasks including downloads, Node.js/npm and Python/pip, use `run_workspace`. Load it via `tool_search` only if not already offered. Installing or verifying a named package alone needs no file listing.',
+      [local],
+      project ? details : fullDetails,
+      'Load it via `tool_search` only if not already offered. Installing or verifying a named package alone needs no file listing.',
+      fullDetails,
     );
   } else if (folder && !delegated) {
     sections.push(
       'Local Linux execution is unavailable this turn. Use the available file tools for the linked folder.',
     );
   }
-  if (findBuiltIn('ssh_execute')) {
+  if (remote) {
     sections.push(
-      'Use `ssh_execute` only for remote steps on the selected server. Keep linked project work local. Never switch environments after a failure without permission. Clarify ambiguous targets before acting.',
+      `Use \`${remote.providerName}\` only for remote steps on the selected server. Keep linked project work local. Never switch environments after a failure without permission. Clarify ambiguous targets before acting.`,
     );
   } else if (findBuiltIn('ssh_list_connections')) {
     sections.push(

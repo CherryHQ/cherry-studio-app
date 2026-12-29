@@ -351,6 +351,10 @@ export type RuntimeTool = {
   autoApprovalEligible?: boolean;
   /** Refuse before approval until a trusted instruction section with this key is in context. */
   requiredInstructions?: { key: string; refusal: string };
+  /** Turn-local guidance for command tools. Does not grant access or control discovery. */
+  executionContext?:
+    | { location: 'local'; scope: 'project' | 'shared' | 'isolated'; workingDirectory: string }
+    | { location: 'remote'; scope: 'server' };
   /** Low-frequency tools are found through tool_search instead of sent with every request. */
   deferred?: boolean;
   /** Normalize and validate question arguments before parking; owned by the capability. */
