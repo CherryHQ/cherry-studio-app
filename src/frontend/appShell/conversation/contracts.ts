@@ -304,6 +304,7 @@ export type ConversationSummary = {
   linkedSource?: 'scheduled' | 'channel';
   lastActivityAt?: string;
   deletedAt?: string;
+  pendingInteractionCount?: number;
 };
 export type ConversationListStatus =
   | 'running'

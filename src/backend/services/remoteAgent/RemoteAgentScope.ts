@@ -28,6 +28,7 @@ import type {
 import {
   extendedAgentMethods,
   isAgentControlExtensionMethod,
+  isAttentionExtensionMethod,
   isOptInAgentExtensionMethod,
   isSessionManagementExtensionMethod,
 } from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
@@ -43,6 +44,7 @@ import type { JsonValue } from '@/shared/contracts/agent';
 import type {
   RemoteAgentControlsPatch,
   RemoteAgentSource,
+  RemoteAttentionKind,
   RemoteHistoryIndexItem,
   RemoteModelSelection,
   RemoteSessionListOptions,
@@ -65,6 +67,7 @@ import {
   createMessageViewCache,
   projectAgentDetail,
   projectAgentPage,
+  projectAttentionItem,
   projectMessage,
   projectModelOption,
   projectSession,
@@ -227,6 +230,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
   private avatarsSupported?: boolean;
   private agentControlsSupported?: boolean;
   private sessionManagementSupported?: boolean;
+  private attentionSupported?: boolean;
   private preparing = 0;
   private readonly downloadAttachment = createAttachmentDownloader();
   private uploadAbort?: { id: string; controller: AbortController };
@@ -633,12 +637,14 @@ export class RemoteAgentScope implements RemoteAgentSource {
       reason: _previousReason,
       agentControls: _previousControls,
       sessionManagement: _previousSessionManagement,
+      attention: _previousAttention,
       ...rest
     } = this.state;
     this.state = { ...rest, ...this.lease.getSnapshot() };
     this.avatarsSupported = undefined;
     this.agentControlsSupported = undefined;
     this.sessionManagementSupported = undefined;
+    this.attentionSupported = undefined;
     for (const [sessionId, observation] of this.observations) {
       this.stopObservation(observation);
       this.withdrawTargets(sessionId, observation);
@@ -766,6 +772,12 @@ export class RemoteAgentScope implements RemoteAgentSource {
     this.state = { ...this.state, sessionManagement: supported };
     for (const listener of this.stateListeners) listener();
   }
+  private setAttentionSupported(supported: boolean) {
+    if (this.attentionSupported === supported && this.state.attention === supported) return;
+    this.attentionSupported = supported;
+    this.state = { ...this.state, attention: supported };
+    for (const listener of this.stateListeners) listener();
+  }
   private syncCapabilities(session: DesktopSession) {
     this.avatarsSupported = session.agentAvatarsVersion === 1;
     const preupload = session.agentAttachmentSelections === true;
@@ -838,6 +850,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
         if (error.reason === 'UPGRADE_REQUIRED') {
           if (isAgentControlExtensionMethod(method)) this.setAgentControlsSupported(false);
           if (isSessionManagementExtensionMethod(method)) this.setSessionManagementSupported(false);
+          if (isAttentionExtensionMethod(method)) this.setAttentionSupported(false);
           if (
             !isOptInAgentExtensionMethod(method) &&
             method !== 'agent.avatars.read' &&
@@ -1032,7 +1045,60 @@ export class RemoteAgentScope implements RemoteAgentSource {
       items.some((item) => item.pinned !== undefined || item.completedAt !== undefined)
     )
       this.setSessionManagementSupported(true);
+    if (items.some((item) => item.pendingInteractionCount !== undefined))
+      this.setAttentionSupported(true);
     return { items, next: page.nextCursor ?? undefined };
+  }
+  async listAttention(
+    input: { agentId?: string; kinds?: readonly RemoteAttentionKind[]; cursor?: string },
+    signal: AbortSignal,
+  ) {
+    if (this.attentionSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const page = await this.request(
+      'agent.attention.list',
+      {
+        ...(input.agentId ? { agentId: input.agentId } : {}),
+        ...(input.kinds?.length ? { kinds: [...input.kinds] } : {}),
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+      },
+      signal,
+    );
+    this.setAttentionSupported(true);
+    return {
+      items: page.items.map(projectAttentionItem),
+      next: page.nextCursor ?? undefined,
+      catalogEpoch: page.catalogEpoch,
+      catalogRevision: page.catalogRevision,
+      attentionRevision: page.attentionRevision,
+      ...(page.summary ? { summary: page.summary } : {}),
+    };
+  }
+  async syncCatalog(
+    input: { catalogEpoch?: string; sinceRevision?: string; agentId?: string },
+    signal: AbortSignal,
+  ) {
+    if (this.attentionSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const result = await this.request(
+      'agent.catalog.sync',
+      {
+        ...(input.catalogEpoch ? { catalogEpoch: input.catalogEpoch } : {}),
+        ...(input.sinceRevision ? { sinceRevision: input.sinceRevision } : {}),
+        ...(input.agentId ? { agentId: input.agentId } : {}),
+      },
+      signal,
+    );
+    this.setAttentionSupported(true);
+    return {
+      catalogEpoch: result.catalogEpoch,
+      catalogRevision: result.catalogRevision,
+      attentionRevision: result.attentionRevision,
+      changed: result.changed,
+      domains: result.domains,
+      pendingInteractionCount: result.pendingInteractionCount,
+      activeExecutionCount: result.activeExecutionCount,
+      ...(result.changedSessionIds ? { changedSessionIds: result.changedSessionIds } : {}),
+      ...(result.truncated ? { truncated: true } : {}),
+    };
   }
   async updateSession(patch: RemoteSessionUpdatePatch) {
     if (this.sessionManagementSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');

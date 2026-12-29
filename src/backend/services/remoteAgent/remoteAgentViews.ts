@@ -8,7 +8,10 @@ import type {
 } from '@cherrystudio/remote-protocol/agent';
 import * as z from 'zod';
 
-import type { WireAgentDetail } from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
+import type {
+  WireAgentDetail,
+  WireAttentionItem,
+} from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
 import {
   REMOTE_AGENT_AVATAR_DIGEST_PATTERN,
   REMOTE_AGENT_AVATAR_MEDIA_TYPES,
@@ -20,6 +23,7 @@ import {
   REMOTE_REASONING_EFFORT_OPTIONS,
   REMOTE_SERVICE_TIERS,
   type RemoteAgentDetail,
+  type RemoteAttentionItem,
   type RemoteModelOption,
   type RemoteModelSummary,
   type RemoteMessagePart,
@@ -400,7 +404,46 @@ const sessionMetadataExtrasSchema = z.looseObject({
   linkedSource: z.enum(['scheduled', 'channel']).optional(),
   lastActivityAt: z.string().optional(),
   deletedAt: z.string().optional(),
+  pendingInteractionCount: z.number().int().nonnegative().optional(),
 });
+
+export function projectAttentionItem(raw: WireAttentionItem): RemoteAttentionItem {
+  if (raw.kind === 'interaction') {
+    return {
+      kind: 'interaction',
+      sessionId: raw.sessionId,
+      agentId: raw.agentId,
+      sessionTitle: raw.sessionTitle,
+      updatedAt: raw.updatedAt,
+      requestedAt: raw.requestedAt,
+      interaction: {
+        id: raw.interaction.interactionId,
+        revision: raw.interaction.revision,
+        executionId: raw.interaction.executionId,
+        toolCallId: raw.interaction.toolCallId,
+        status: raw.interaction.status,
+        summary: raw.interaction.summary,
+        ...(raw.interaction.kind ? { kind: raw.interaction.kind } : {}),
+        ...(raw.interaction.toolName ? { toolName: raw.interaction.toolName } : {}),
+        ...(raw.interaction.hasForm !== undefined ? { hasForm: raw.interaction.hasForm } : {}),
+        inputDigest: raw.interaction.inputDigest,
+        ...(raw.interaction.expiresAt ? { expiresAt: raw.interaction.expiresAt } : {}),
+      },
+    };
+  }
+  return {
+    kind: 'execution',
+    sessionId: raw.sessionId,
+    agentId: raw.agentId,
+    sessionTitle: raw.sessionTitle,
+    updatedAt: raw.updatedAt,
+    executionId: raw.executionId,
+    status: raw.status,
+    ...(raw.pendingInteractionCount !== undefined
+      ? { pendingInteractionCount: raw.pendingInteractionCount }
+      : {}),
+  };
+}
 
 export const projectSession = (session: AgentSession): RemoteSessionView => {
   const rawControls = (session as Record<string, unknown>).controls;
@@ -427,6 +470,9 @@ export const projectSession = (session: AgentSession): RemoteSessionView => {
       ? { lastActivityAt: metadata.data.lastActivityAt }
       : {}),
     ...(metadata.success && metadata.data.deletedAt ? { deletedAt: metadata.data.deletedAt } : {}),
+    ...(metadata.success && metadata.data.pendingInteractionCount !== undefined
+      ? { pendingInteractionCount: metadata.data.pendingInteractionCount }
+      : {}),
     ...(controls?.success ? { controls: controls.data } : {}),
   };
 };

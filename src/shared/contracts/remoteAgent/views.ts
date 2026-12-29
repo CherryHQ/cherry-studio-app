@@ -114,6 +114,7 @@ export type RemoteSourceState = Readonly<{
   sessionModelSelection?: boolean;
   agentControls?: boolean;
   sessionManagement?: boolean;
+  attention?: boolean;
   attachmentDrafts?: readonly RemoteAttachmentDraftView[];
   upload?: { id: string; sent: number; total: number; sessionId?: string; draftId?: string };
 }>;
@@ -144,6 +145,7 @@ export type RemoteSessionView = {
   linkedSource?: RemoteSessionLinkedSource;
   lastActivityAt?: string;
   deletedAt?: string;
+  pendingInteractionCount?: number;
   controls?: RemoteSessionControls;
 };
 export type RemoteResource = string;

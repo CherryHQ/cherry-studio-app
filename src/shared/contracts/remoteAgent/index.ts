@@ -36,6 +36,15 @@ export type {
   RemoteSessionLocalState,
   RemoteSessionModelSelectionState,
 } from './controls';
+export type {
+  RemoteAttentionInteractionSummary,
+  RemoteAttentionItem,
+  RemoteAttentionKind,
+  RemoteAttentionPage,
+  RemoteAttentionSummary,
+  RemoteCatalogDomain,
+  RemoteCatalogSyncResult,
+} from './attention';
 export type { RemoteCommand, RemoteDispatchReceipt, RemoteStartOperation } from './views';
 export type { RemoteAgentModule, RemoteAgentSource, RemoteHistoryIndexItem } from './module';
 export type {
