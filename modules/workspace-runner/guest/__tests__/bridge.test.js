@@ -6,14 +6,13 @@ import { linuxNetwork } from '../network.js';
 
 function fixture(syncCode) {
   const steps = [];
+  const flush = jest.fn(async () => {
+    steps.push('flush');
+  });
   const vm = {
     async exec(program) {
       steps.push(program);
       return { exitCode: program === 'sync' ? syncCode : 0 };
-    },
-    async sync() {
-      steps.push('flush');
-      return true;
     },
     async stop() {
       steps.push('stop');
@@ -34,7 +33,7 @@ function fixture(syncCode) {
         await this.store.open('linux');
         vm.store = this.store;
         vm.ahead = new Map([[42, new Uint8Array(4096)]]);
-        return { persistent: true, stats: {}, ahead: vm.ahead, write() {} };
+        return { persistent: true, stats: {}, ahead: vm.ahead, write() {}, flush };
       }
     },
     createKernel: async ({ net, memoryMiB, memoryFallbackMiB, zram }) => {
@@ -58,6 +57,7 @@ function fixture(syncCode) {
   return {
     sdk,
     handles,
+    flush,
     vm,
     steps,
     run: () =>
@@ -82,6 +82,17 @@ test('Linux must finish syncing files before the host flush and journal publicat
   const failed = fixture(1);
   await assert.rejects(failed.run(), /sync failed/);
   assert.deepEqual(failed.steps, ['sh', 'sync', 'stop']);
+});
+
+test('a failed disk flush discards the session without publishing or replaying the command', async () => {
+  const { scope, request, result, steps, flush } = hostFixture();
+  flush.mockRejectedValueOnce(new Error('write failed'));
+  scope.workspaceStart(request);
+  const outcome = await result();
+  expect(outcome.error).toBe('operation');
+  expect(outcome.message).toContain('disk checkpoint');
+  expect(steps).toEqual(['boot', 'node', 'sync', 'stop']);
+  assert.throws(() => scope.workspaceResume(request), /No idle/);
 });
 
 test('internet and LAN downloads dial the same addresses returned by the phone resolver', async () => {
@@ -120,7 +131,7 @@ test('internet and LAN downloads dial the same addresses returned by the phone r
 });
 
 function hostFixture(io = {}) {
-  const { sdk, handles, vm, steps } = fixture(0);
+  const { sdk, handles, vm, steps, flush } = fixture(0);
   const footer = new TextEncoder().encode(
     JSON.stringify({ format: 1, identity: 'linux', gen: 1, entries: [] }),
   );
@@ -169,7 +180,7 @@ function hostFixture(io = {}) {
       await new Promise((resolve) => setImmediate(resolve));
     }
   }
-  return { sdk, vm, scope, steps, request, result };
+  return { sdk, vm, scope, steps, request, result, flush };
 }
 
 test.each([0, 1])(

@@ -166,12 +166,12 @@ export async function withWorkspace(sdk, options, task, session) {
       result.exitCode === 0 &&
       machine.baseline !== null &&
       (await guestProcesses(vm, options.signal)) === machine.baseline;
-    // The SDK can acknowledge a pending block flush before Linux writes the last file pages.
-    // Wait for the guest's own barrier before requesting the host disk barrier.
+    // Linux must write its file pages before CowDisk drains pending saves. vm.sync()
+    // requests a second guest sync and can time out waiting for a new block flush.
     options.report?.('checkpoint');
     const sync = await vm.exec('sync', [], { user: 'root', signal: options.signal });
-    if (sync.exitCode !== 0 || !(await vm.sync({ timeout: 90000 })))
-      throw new Error('Workspace sync failed');
+    if (sync.exitCode !== 0) throw new Error('Workspace sync failed');
+    await disk.flush();
     options.signal.throwIfAborted();
     if (reusable && disk.persistent && !disk.stats.saveErrors) {
       const saved = checkpoint();
