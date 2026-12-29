@@ -7,6 +7,8 @@ import { Sortable, useSortableScrollController } from '../../sortable';
 
 export type DisclosureFieldsProps = {
   children: ReactNode;
+  /** Scrolls fields that are not sortable once they are taller than this. */
+  maxHeight?: number;
   /** Used only for the first frame, until the actual content can be measured. */
   sortable?: {
     rowCount: number;
@@ -18,7 +20,7 @@ export type DisclosureFieldsProps = {
 
 const MAX_DRAWER_SCROLL_HEIGHT = 420;
 
-export function DisclosureFields({ children, sortable }: DisclosureFieldsProps) {
+export function DisclosureFields({ children, maxHeight, sortable }: DisclosureFieldsProps) {
   const scroll = useSortableScrollController<ScrollViewInstance>();
   const [scrollContentHeight, setScrollContentHeight] = useState<number | null>(null);
   const updateScrollContentHeight = useCallback((height: number) => {
@@ -50,6 +52,25 @@ export function DisclosureFields({ children, sortable }: DisclosureFieldsProps) 
       {children}
     </ContentStack>
   );
+
+  if (!sortable && maxHeight !== undefined) {
+    return (
+      <ScrollInteractionBoundary>
+        {(scrollHandlers) => (
+          <ScrollView
+            {...scrollHandlers}
+            alwaysBounceVertical={false}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+            style={{ flexGrow: 0, maxHeight }}
+          >
+            {sections}
+          </ScrollView>
+        )}
+      </ScrollInteractionBoundary>
+    );
+  }
 
   return sortable ? (
     <View style={{ height: boundedScrollHeight }}>

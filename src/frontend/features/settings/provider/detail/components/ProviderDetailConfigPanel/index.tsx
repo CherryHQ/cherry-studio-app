@@ -1,7 +1,7 @@
 import { Button, Section, RecoveryNotice, DisclosurePanel } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { type ReactNode, useState } from 'react';
-import { Keyboard } from 'react-native';
+import { Keyboard, useWindowDimensions } from 'react-native';
 
 import {
   FirstApiKeyField,
@@ -18,7 +18,14 @@ import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
 import { isProviderConfigurationReady } from '../../utils/providerDetailAutoSync';
 
+const HEADER_HEIGHT = 180;
+// The list ends with about 130pt of clearance, so a shorter one can scroll to blank.
+const MODEL_LIST_MIN_HEIGHT = 280;
+const FIELDS_MIN_HEIGHT = 240;
+
 export type ProviderDetailConfigPanelProps = {
+  /** Saved models sit below the panel and must stay reachable while it is open. */
+  hasModels: boolean;
   inlineError?: string | null;
   isConfigured: boolean;
   isOpen: boolean;
@@ -30,6 +37,7 @@ export type ProviderDetailConfigPanelProps = {
 };
 
 export function ProviderDetailConfigPanel({
+  hasModels,
   inlineError,
   isConfigured,
   isOpen,
@@ -58,6 +66,7 @@ export function ProviderDetailConfigPanel({
         <RecoveryNotice variant="error" message={inlineError} testID="provider-detail-auth-error" />
       ) : null}
       <ConfigDrawer
+        hasModels={hasModels}
         isConfigured={isConfigured}
         isOpen={isOpen}
         isVirtualPreset={isVirtualPreset}
@@ -72,6 +81,7 @@ export function ProviderDetailConfigPanel({
 }
 
 function ConfigDrawer({
+  hasModels,
   isConfigured,
   isOpen,
   isVirtualPreset,
@@ -85,6 +95,7 @@ function ConfigDrawer({
   value: ProviderConfigurationValue;
 }) {
   const { t } = useI18n();
+  const { height: windowHeight } = useWindowDimensions();
   const { account, actions, address, apiKeys, oidc, vertexAuth } = value;
 
   const commitSetup = useCommittedCallback((next: ProviderConfigurationValue) => {
@@ -166,6 +177,11 @@ function ConfigDrawer({
   const showQuickKey = !isConfigured && apiKeys?.length === 0;
   const needsSortable = !showQuickKey && apiKeys !== null;
 
+  const oidcMaxHeight = Math.max(
+    FIELDS_MIN_HEIGHT,
+    windowHeight - HEADER_HEIGHT - (hasModels ? MODEL_LIST_MIN_HEIGHT : 0),
+  );
+
   const handleContinue = async () => {
     await saveSetup(async () => Boolean(await onEnsurePresetImported()), value);
   };
@@ -173,6 +189,7 @@ function ConfigDrawer({
   const fields = (accountSection: ReactNode) => (
     <>
       <DisclosurePanel.Fields
+        maxHeight={oidc ? oidcMaxHeight : undefined}
         sortable={
           needsSortable
             ? {

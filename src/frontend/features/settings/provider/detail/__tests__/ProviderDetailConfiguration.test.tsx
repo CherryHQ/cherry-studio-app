@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
-import { View } from 'react-native';
+import { Dimensions, ScrollView, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BackendProvider, queryKeys } from '@/frontend/data';
@@ -291,6 +291,7 @@ describe('Provider detail credential and tool surfaces', () => {
   ) {
     return (
       <ProviderDetailConfigPanel
+        hasModels={false}
         isConfigured={false}
         isOpen={false}
         isVirtualPreset={false}
@@ -602,6 +603,25 @@ describe('Provider detail credential and tool surfaces', () => {
     expect(findControl('SectionItem', 'provider-account-login').props.disabled).toBe(false);
     act(() => renderer.update(wrap(renderPanel({ value: oidcValue(true) }))));
     expect(findControl('SectionItem', 'provider-oidc-issuer').props.disabled).toBe(true);
+  });
+
+  test('OIDC settings scroll within the screen and leave room for saved models', async () => {
+    const value = configValue({
+      apiKeys: null,
+      oidc: { config: { issuer: '', clientId: '' }, save: jest.fn() },
+    });
+    const maxHeight = () =>
+      StyleSheet.flatten(renderer.root.findByType(ScrollView).props.style).maxHeight as number;
+    queryClient.setQueryData(queryKeys.providers.account(provider.id), signedOut);
+    mount(renderPanel({ hasModels: false, value }));
+    await act(async () => undefined);
+    const login = findControl('SectionItem', 'provider-account-login');
+    const alone = maxHeight();
+    expect(alone).toBeLessThan(Dimensions.get('window').height);
+
+    act(() => renderer.update(wrap(renderPanel({ hasModels: true, value }))));
+    expect(maxHeight()).toBeLessThan(alone);
+    expect(findControl('SectionItem', 'provider-account-login')).toBe(login);
   });
 
   test('commits Vertex setup only after the service account is complete', async () => {

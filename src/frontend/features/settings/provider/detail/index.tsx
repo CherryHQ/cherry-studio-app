@@ -353,6 +353,7 @@ function ProviderDetailSettings({
       )}
       {management.isSelecting || (isSyncMode && !isConfigured) ? null : (
         <ProviderDetailConfigPanel
+          hasModels={managedModels.length > 0}
           inlineError={configInlineError}
           isConfigured={isConfigured}
           isOpen={!isSyncMode && isConfigPanelOpen}
