@@ -18,6 +18,7 @@ function setup(writable = true) {
     return true;
   };
   const handles = {
+    sourceSize: jest.fn((slot) => data.get('source:' + slot).length),
     read: jest.fn((key, start, length) => data.get(key).slice(start, start + length).buffer),
     resize,
     stage(slot, offset, buffer) {
@@ -34,16 +35,61 @@ function setup(writable = true) {
 test('a nested listing reads no content and a binary range uses only the selected handle', () => {
   const { fs, handles, changes } = setup(false);
   expect(fs.readdir('/素材')[0].name).toBe('图.bin');
-  expect(fs.getattr('/unread').size).toBe(99999999);
+  expect(handles.sourceSize).not.toHaveBeenCalled();
+  expect(fs.getattr(path).size).toBe(4);
   expect(handles.read).not.toHaveBeenCalled();
   const reader = fs.open(path, { read: true });
   expect(reader.read(1, 2)).toEqual(Uint8Array.of(255, 128));
   expect(reader.read(9, 1)).toHaveLength(0);
   expect(handles.read).toHaveBeenCalledTimes(1);
   expect(handles.read).toHaveBeenCalledWith('source:1', 1, 2);
+  expect(handles.sourceSize.mock.calls).toEqual([[1]]);
   expect(() => fs.open(path, { write: true })).toThrow('EROFS');
   expect(() => fs.mkdir('/dir')).toThrow('EROFS');
   expect(changes()).toEqual([]);
+});
+
+test.each([0, 99999])('the actual source length wins over a stale %i byte snapshot', (size) => {
+  const { handles, mount } = setup();
+  mount.entries[1].size = size;
+  const { fs, changes } = mountDirectory(mount, handles, signal);
+  const f = fs.open(path, { read: true, write: true, append: true });
+  expect(f.read(0, 100)).toEqual(Uint8Array.of(0, 255, 128, 3));
+  expect(fs.getattr(path).size).toBe(4);
+  f.write(0, Uint8Array.of(4));
+  expect(f.read(0, 100)).toEqual(Uint8Array.of(0, 255, 128, 3, 4));
+  expect(changes()).toEqual([{ path: path.slice(1), slot: 1, size: 5 }]);
+  expect(handles.sourceSize).toHaveBeenCalledTimes(1);
+});
+
+test('a new command reopens the current version, including a genuine empty file', () => {
+  const { fs, mount, handles, data } = setup();
+  expect(fs.getattr(path).size).toBe(4);
+  data.set('source:1', new Uint8Array());
+  const fresh = mountDirectory(mount, handles, signal);
+  expect(fresh.fs.getattr(path).size).toBe(0);
+  expect(fresh.fs.open(path, { read: true }).read(0, 5)).toHaveLength(0);
+  expect(handles.read).not.toHaveBeenCalled();
+  expect(fresh.changes()).toEqual([]);
+});
+
+test('a missing source cannot masquerade as an empty file or publish a sibling', async () => {
+  const { mount, handles } = setup();
+  handles.sourceSize.mockReturnValue(-1);
+  const vm = {
+    async mount(_, fs) {
+      fs.create('/sibling', 0o644);
+      expect(() => fs.getattr(path)).toThrow('EIO');
+      return { unmount: jest.fn() };
+    },
+    exec: async () => ({ exitCode: 0, stderr: '', stdout: '' }),
+  };
+  const job = { kind: 'run', argv: ['sh'], files: [], mount };
+  expect(await executeProject(vm, job, signal, handles)).toMatchObject({
+    exitCode: null,
+    changes: [],
+    stderr: expect.stringContaining('No changes were saved'),
+  });
 });
 
 test('partial edits preserve bytes, skip unchanged rewrites and never mutate a source', () => {
@@ -84,6 +130,28 @@ test('a failed native write cannot publish partial data even if the command catc
   expect(handles.read).not.toHaveBeenCalled();
   expect(() => writer.write(0, Uint8Array.of(1))).toThrow('EIO');
   expect(() => changes()).toThrow('EIO');
+});
+
+test('a process holding the mount prevents publication and explains the failure without replay', async () => {
+  const { mount, handles } = setup();
+  const vm = {
+    async mount(_, fs) {
+      fs.create('/sibling', 0o644);
+      return {
+        unmount: async () => {
+          throw Object.assign(new Error(), { code: 'EBUSY' });
+        },
+      };
+    },
+    exec: jest.fn(async () => ({ exitCode: 0, stderr: '', stdout: '' })),
+  };
+  const job = { kind: 'run', argv: ['sh'], files: [], mount };
+  expect(await executeProject(vm, job, signal, handles)).toMatchObject({
+    exitCode: null,
+    changes: [],
+    stderr: expect.stringContaining('foreground'),
+  });
+  expect(vm.exec).toHaveBeenCalledTimes(1);
 });
 
 test.each([0, 1])('publish only after unmount and successful exit (%i)', async (exitCode) => {

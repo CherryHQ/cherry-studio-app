@@ -100,15 +100,19 @@ async function boot(sdk, options) {
 }
 
 // A command can exit successfully while a detached child still owns its credentials.
-// Alpine also starts a console shell. Compare user processes against that clean boot.
+// Ignore the probe and its per-exec kwtty parent. A mount can wake new kernel workers,
+// whose /proc/PID/exe symlinks exist too. Count only userspace against the clean boot.
 async function guestProcesses(vm, signal) {
   const result = await vm.exec(
     '/bin/busybox',
     [
       'sh',
       '-ec',
-      'test -r /proc/self/status; test -L /proc/$$/exe; for dir in /proc/[0-9]*; do ' +
-        'if [ "$dir" != "/proc/$$" ] && [ -L "$dir/exe" ]; then echo "$dir"; fi; done',
+      'test -r /proc/self/status; for dir in /proc/[0-9]*; do ' +
+        'case "$dir" in /proc/$$|/proc/$PPID) continue;; esac; ' +
+        'while read -r key value; do ' +
+        'if [ "$key" = Kthread: ]; then [ "$value" = 1 ] && continue 2; break; fi; ' +
+        'done < "$dir/status"; echo "$dir"; done',
     ],
     { user: 'root', signal, maxBuffer: 131072 },
   );

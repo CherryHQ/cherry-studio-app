@@ -52,15 +52,25 @@ export function mountDirectory({ entries, writable }, handles, signal) {
   nodes.set('/', directory(-1));
   entries.forEach(({ path, size, revision }, slot) => {
     const node =
-      size === undefined
-        ? directory(slot)
-        : { type: 'file', mode: 0o644, slot, size, mtimeMs: revision };
+      size === undefined ? directory(slot) : { type: 'file', mode: 0o644, slot, mtimeMs: revision };
     put('/' + path, node);
     original.set('/' + path, node);
   });
 
+  // A library revision identifies the source. Only its open handle knows the byte range
+  // the guest can actually read. Cache that length for this mount, separately from edits.
+  function sourceSize(node) {
+    return (node.sourceSize ??= io(() => {
+      const size = handles.sourceSize(node.slot);
+      return Number.isSafeInteger(size) && size >= 0 && size;
+    }));
+  }
+  function sizeOf(node) {
+    return node.size ?? sourceSize(node);
+  }
   function attr(node) {
-    const { type, slot, mode, size, mtimeMs } = node;
+    const { type, slot, mode, mtimeMs } = node;
+    const size = type === 'file' ? sizeOf(node) : 0;
     return { type, ino: slot + 2, size, mode, mtimeMs, version: 0 };
   }
   // A failed native operation poisons publication even if a program ignores EIO and exits zero.
@@ -68,11 +78,12 @@ export function mountDirectory({ entries, writable }, handles, signal) {
     signal.throwIfAborted();
     try {
       const value = fn();
-      if (!value) fail('EIO');
+      if (value == null || value === false) fail('EIO');
       return value;
-    } catch (error) {
+    } catch {
       failed = true;
-      throw error;
+      signal.throwIfAborted();
+      fail('EIO');
     }
   }
   function read(name, offset, length) {
@@ -93,7 +104,7 @@ export function mountDirectory({ entries, writable }, handles, signal) {
     io(() => handles.resize(node.slot, size));
     if (!node.dirty && node.slot < entries.length) {
       // First partial edit: copy the retained prefix in bounded ranges. O_TRUNC reads nothing.
-      const keep = Math.min(node.size, size);
+      const keep = size && Math.min(sourceSize(node), size);
       for (let offset = 0; offset < keep; offset += CHUNK)
         stage(node, offset, read('source:' + node.slot, offset, Math.min(CHUNK, keep - offset)));
     }
@@ -122,16 +133,16 @@ export function mountDirectory({ entries, writable }, handles, signal) {
         return read(
           (node.dirty ? 'staged:' : 'source:') + node.slot,
           offset,
-          Math.max(0, Math.min(length, node.size - offset)),
+          Math.max(0, Math.min(length, sizeOf(node) - offset)),
         );
       },
       write(offset, bytes) {
         requireWrite();
         if (!flags.write) fail('EBADF');
-        if (flags.append) offset = node.size;
+        if (flags.append) offset = sizeOf(node);
         checkRange(offset, bytes.length);
         if (!bytes.length) return 0;
-        if (!node.dirty) resize(node, node.size);
+        if (!node.dirty) resize(node, sizeOf(node));
         stage(node, offset, bytes);
         node.size = Math.max(node.size, offset + bytes.length);
         node.mtimeMs = Date.now();
@@ -194,7 +205,7 @@ export function mountDirectory({ entries, writable }, handles, signal) {
 
   function unchanged(path, node) {
     const base = original.get(path);
-    if (!base || entries[base.slot].size !== node.size) return false;
+    if (!base || sourceSize(base) !== node.size) return false;
     for (let offset = 0; offset < node.size; offset += CHUNK) {
       const length = Math.min(CHUNK, node.size - offset);
       const a = read('source:' + base.slot, offset, length);

@@ -288,6 +288,14 @@ final class WorkspaceSession {
       guard length > 0, let bytes = JSObjectGetArrayBufferBytesPtr(context, array, nil) else { return false }
       return pwrite(target.fileDescriptor, bytes, length, position) == length
     }
+    let sourceSize: @convention(block) (Int) -> Double = { [weak self] slot in
+      guard let self, !Thread.current.isCancelled,
+            let context = JSContext.current()?.jsGlobalContextRef, context == self.attached?.jsGlobalContextRef,
+            let length = try? self.projectFile("source:" + String(slot)).seekToEnd() else { return -1 }
+      // Workspace reads use pread, independent of this file position.
+      return Double(length)
+    }
+    js.setObject(sourceSize, forKeyedSubscript: "workspaceSourceSize" as NSString)
     js.setObject(resize, forKeyedSubscript: "workspaceResize" as NSString)
     js.setObject(stage, forKeyedSubscript: "workspaceStage" as NSString)
     js.setObject(read, forKeyedSubscript: "workspaceRead" as NSString)

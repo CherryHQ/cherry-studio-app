@@ -124,6 +124,10 @@ public final class WorkspaceFiles implements AutoCloseable {
     return handle;
   }
 
+  public long sourceSize(int slot) throws Exception {
+    return projectFile("source:" + slot).length();
+  }
+
   public boolean resize(int slot, double size) throws Exception {
     require(size >= 0 && size == (long) size);
     projectFile("staged:" + slot).setLength((long) size);
