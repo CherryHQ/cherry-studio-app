@@ -355,4 +355,88 @@ describe('createRemoteConversationSession control actions', () => {
     expect(catalogEvents).toEqual(['sessions', 'sessions', 'sessions', 'sessions', 'sessions']);
     source.dispose();
   });
+
+  it('projects cross-session attention items into live sidebar preview status and notifies catalog sync domains', async () => {
+    const listAttention = jest.fn(async () => ({
+      items: [
+        {
+          kind: 'interaction' as const,
+          sessionId: 's-approval',
+          agentId: 'a1',
+          sessionTitle: 'Approval Session',
+          updatedAt: '2026-12-28T00:00:00.000Z',
+          requestedAt: '2026-12-28T00:00:00.000Z',
+          interaction: {
+            id: 'i1',
+            revision: '1',
+            executionId: 'e1',
+            toolCallId: 'tc1',
+            status: 'pending' as const,
+            summary: 'Run command',
+            kind: 'decision' as const,
+            inputDigest: 'a'.repeat(64),
+          },
+        },
+        {
+          kind: 'execution' as const,
+          sessionId: 's-running',
+          agentId: 'a1',
+          sessionTitle: 'Running Session',
+          updatedAt: '2026-12-28T00:00:00.000Z',
+          executionId: 'e2',
+          status: 'running' as const,
+        },
+      ],
+      catalogEpoch: 'ep-1',
+      catalogRevision: '10',
+      attentionRevision: '4',
+      summary: { pendingInteractionCount: 1, activeExecutionCount: 1 },
+    }));
+    const syncCatalog = jest.fn(async () => ({
+      catalogEpoch: 'ep-1',
+      catalogRevision: '11',
+      attentionRevision: '5',
+      changed: true,
+      domains: ['agents', 'sessions', 'attention'] as const,
+      pendingInteractionCount: 1,
+      activeExecutionCount: 1,
+    }));
+
+    const remote = {
+      scope: 'scope-2',
+      draftScope: 'draft-2',
+      tasks: {} as RemoteAgentSource['tasks'],
+      getState: () => ({ status: 'ready' as const, attention: true }),
+      subscribeState: () => () => {},
+      subscribeOperations: () => () => {},
+      getCommands: () => [],
+      getStarts: () => [],
+      getDispatch: () => undefined,
+      dispose: jest.fn(),
+      listAttention,
+      syncCatalog,
+    } as unknown as RemoteAgentSource;
+
+    const source = createRemoteConversationSource('d1', remote);
+    const approvalPreview = source.catalog.previewSession!({
+      source: { kind: 'desktop', connectionId: 'd1' },
+      sessionId: 's-approval',
+    });
+    const runningPreview = source.catalog.previewSession!({
+      source: { kind: 'desktop', connectionId: 'd1' },
+      sessionId: 's-running',
+    });
+
+    expect(approvalPreview.status?.getSnapshot()).toBeUndefined();
+    await source.catalog.listAttention!({}, undefined, new AbortController().signal);
+    expect(approvalPreview.status?.getSnapshot()).toBe('awaiting-approval');
+    expect(runningPreview.status?.getSnapshot()).toBe('running');
+
+    const notified: string[] = [];
+    source.catalog.subscribe?.((kind) => notified.push(kind));
+    const synced = await source.catalog.syncCatalog!({}, new AbortController().signal);
+    source.catalog.notifyCatalogChanged?.(synced.domains);
+    expect(notified).toEqual(['agents', 'sessions']);
+    source.dispose();
+  });
 });

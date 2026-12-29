@@ -1,5 +1,10 @@
 import type { InteractionResponse } from '../interaction';
 import type {
+  RemoteAttentionKind,
+  RemoteAttentionPage,
+  RemoteCatalogSyncResult,
+} from './attention';
+import type {
   RemoteAgentControlsPatch,
   RemoteAgentDetail,
   RemoteAgentPermissionMode,
@@ -111,6 +116,14 @@ export interface RemoteAgentSource {
     sessionId: string,
     workspace: RemoteWorkspaceSelection,
   ): Promise<RemoteSessionView>;
+  listAttention?(
+    input: { agentId?: string; kinds?: readonly RemoteAttentionKind[]; cursor?: string },
+    signal: AbortSignal,
+  ): Promise<RemoteAttentionPage>;
+  syncCatalog?(
+    input: { catalogEpoch?: string; sinceRevision?: string; agentId?: string },
+    signal: AbortSignal,
+  ): Promise<RemoteCatalogSyncResult>;
   peekSession(sessionId: string): RemoteSessionReadPreview | undefined;
   subscribeReads(sessionId: string, listener: () => void): () => void;
   readSession(sessionId: string, signal: AbortSignal): Promise<RemoteSessionView>;
