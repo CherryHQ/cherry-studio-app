@@ -45,7 +45,7 @@ export function Trend({ title, showTotal, picker, legend, children }: TrendProps
   );
 }
 
-type PlotProps = Omit<BarChartProps, 'height'> & {
+type PlotProps = Omit<Extract<BarChartProps, { mode?: 'single' }>, 'height'> & {
   summary?: { value: string; unit: string };
   separated?: boolean;
 };

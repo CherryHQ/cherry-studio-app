@@ -249,6 +249,50 @@ const publicUiImports = new Map(
   ]),
 );
 
+// Generated answers accept semantic component data. Geometry, glyphs and native controls
+// belong inside CherryUI, including the attachment and citation slots supplied by chat.
+const cardAdapters =
+  /^src\/frontend\/features\/chat\/components\/(?:GenerativeUI|ChatWorkspace\/context\/(?:CardMedia|ChatMessageBlocks))\//;
+const cardComponents = new Set([
+  'Analytics',
+  'CardContent',
+  'ContentList',
+  'Drawing',
+  'InteractionCard',
+]);
+
+function checkCardAdapter(program: Program, file: string, source: string, violations: string[]) {
+  new Visitor({
+    ImportDeclaration(node) {
+      if (node.source.value !== '@cherrystudio/ui/components' || node.importKind === 'type') return;
+      for (const specifier of node.specifiers) {
+        if (
+          specifier.type === 'ImportSpecifier' &&
+          (specifier.importKind === 'type' ||
+            (specifier.imported.type === 'Identifier' &&
+              cardComponents.has(specifier.imported.name)))
+        )
+          continue;
+        violations.push(
+          `${file}:${lineOf(source, specifier.start)} compose card UI inside CherryUI`,
+        );
+      }
+    },
+    JSXAttribute(node) {
+      if (
+        node.name.type === 'JSXIdentifier' &&
+        /^(?:align|className|color|emphasis|fit|gap|inset|justify|size|style|wrap)$/.test(
+          node.name.name,
+        )
+      ) {
+        violations.push(
+          `${file}:${lineOf(source, node.start)} move ${node.name.name} into the CherryUI card component`,
+        );
+      }
+    },
+  }).visit(program);
+}
+
 async function checkAppImports(targets?: string[]) {
   const violations: string[] = [];
   const usedExemptions = new Set<string>();
@@ -259,7 +303,20 @@ async function checkAppImports(targets?: string[]) {
 
     const source = await readFile(file, 'utf8');
     const program = parseStrict(file, source);
+    const isCard = cardAdapters.test(relativePath);
+    if (isCard) checkCardAdapter(program, relativePath, source, violations);
     for (const { line, specifier } of getModuleReferences(program, source)) {
+      if (
+        isCard &&
+        (isPackageImport(specifier, 'react-native') ||
+          isPackageImport(specifier, '@cherrystudio/app-icons') ||
+          (isPackageImport(specifier, '@cherrystudio/ui') &&
+            specifier !== '@cherrystudio/ui/components'))
+      ) {
+        violations.push(
+          `${relativePath}:${line} imports ${specifier}; use CherryUI card components`,
+        );
+      }
       const exemptionReason = platformImportExemptions[relativePath]?.[specifier];
       if (exemptionReason) {
         usedExemptions.add(`${relativePath}:${specifier}`);

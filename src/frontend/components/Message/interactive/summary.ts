@@ -1,10 +1,15 @@
 import { createStore, dataSources, evaluateRoot, isElementNode } from '@openuidev/lang-core';
 
 import { cardComponents, cardDefinitions } from '@/shared/data/types/generativeUI';
-import { catalog } from '@/shared/utils/interactive';
+import { catalog, listElements, readBars, readTable } from '@/shared/utils/interactive';
 
 import { acceptedEdits, cachedCard, type CardSource } from './inputState';
-import { formatMeasurement, measurementFormatter } from './measurement';
+import {
+  formatMeasurement,
+  formatMetricChange,
+  formatTableCell,
+  measurementFormatter,
+} from './measurement';
 import {
   canShareValues,
   type Field,
@@ -92,6 +97,25 @@ export function summarizeCard(card: CardSource, labels: AnswerLabels) {
       switch (projection) {
         case 'text':
           return [text(p.text)];
+        case 'alert':
+          return [join(p.title, p.text)];
+        case 'list': {
+          // A local preview only shortens the on-screen list. Project each
+          // shareable row in reading order, including those behind the toggle.
+          return listElements(p.children).flatMap((item, index) => {
+            const line = join(...lines(item));
+            if (!line) return [];
+            const prefix =
+              p.marker === 'number' ? String(index + 1) + '. ' : p.marker === 'bullet' ? '• ' : '';
+            return [prefix + line];
+          });
+        }
+        case 'listItem': {
+          const parsed = cardComponents.ListItem.props.safeParse(p);
+          if (!parsed.success) return [];
+          const { title, options, children } = parsed.data;
+          return [join(title, options?.description, measure(options?.value), ...lines(children))];
+        }
         case 'field':
           return selected ? [join(p.label, selected)] : [];
         case 'page': {
@@ -118,21 +142,49 @@ export function summarizeCard(card: CardSource, labels: AnswerLabels) {
           }
           return [join(label, selected), ...rows];
         }
+        case 'bars': {
+          const bars = readBars(p);
+          if (!bars) return [];
+          const format = measurementFormatter(labels.format, bars.options, labels.missing);
+          return [
+            bars.title,
+            ...bars.points.map(({ label, values }) =>
+              join(
+                label,
+                ...values.map((amount, i) =>
+                  [bars.names[i], format(amount)].filter(Boolean).join(' '),
+                ),
+              ),
+            ),
+          ];
+        }
         case 'series': {
           const values = p.values;
           if (!Array.isArray(p.labels) || !Array.isArray(values)) return [];
           return [text(p.title), ...p.labels.map((label, i) => join(label, measure(values[i])))];
         }
         case 'table': {
-          const parsed = cardComponents.Table.props.safeParse(p);
-          if (!parsed.success) return [];
-          const { headers, rows } = parsed.data;
+          const table = readTable(p);
+          if (!table) return [];
+          // Buttons and local browsing state are not part of the source data.
+          const { headers, rows } = table;
           return rows.map((row) =>
-            row.map((cell, i) => headers[i] + ' ' + measure(cell)).join(' · '),
+            row
+              .map((cell, i) => headers[i] + ' ' + formatTableCell(cell, labels.format))
+              .join(' · '),
           );
         }
-        case 'metric':
-          return [join(p.label, measure(p.value), p.detail)];
+        case 'metric': {
+          const change = cardComponents.Metric.props.shape.change.safeParse(p.change);
+          return [
+            join(
+              p.label,
+              measure(p.value),
+              p.detail,
+              change.success && change.data ? formatMetricChange(change.data, labels.format) : '',
+            ),
+          ];
+        }
         case 'progress':
           return [
             join(

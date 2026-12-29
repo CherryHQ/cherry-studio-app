@@ -698,6 +698,9 @@ test('interactive guidance stays within the native catalog and makes follow-ups 
     cardExamples.comparisonTrend,
     cardExamples.budget,
     cardExamples.comparison,
+    cardExamples.shortlist,
+    cardExamples.sales,
+    cardExamples.inventory,
     cardExamples.preferences,
   ]) {
     expect(generativeUIPrompt).toContain(['```openui-lang', source, '```'].join('\n'));

@@ -2,6 +2,7 @@ import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ContentState } from '..';
+import { NoticeLine } from '../notice-line';
 
 jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: { Light: 'light', Medium: 'medium' },
@@ -62,6 +63,19 @@ describe('ContentState', () => {
 
     return renderer;
   }
+
+  test('a titled success notice is selectable without announcing an urgent alert', () => {
+    const tree = render(<NoticeLine title="Ready" text="All files saved" tone="success" />);
+    const message = tree.root.find((node) => node.type === Text && node.props.selectable);
+    expect(message.props.accessibilityRole).toBeUndefined();
+    expect(message.findByProps({ children: 'Ready' })).toBeDefined();
+    expect(message.find((node) => node.children.includes('All files saved'))).toBeDefined();
+
+    act(() => tree.update(<NoticeLine text="Storage full" tone="danger" />));
+    const alert = tree.root.findByType(Text);
+    expect(alert.props.accessibilityRole).toBe('alert');
+    expect(alert.props.children).toBe('Storage full');
+  });
 
   test('renders loading with the shared spinner and busy semantics', () => {
     const tree = render(<ContentState.Loading testID="state" title="Loading assistants" />);

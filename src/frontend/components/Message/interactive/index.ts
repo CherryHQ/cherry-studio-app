@@ -9,4 +9,9 @@ export {
   readProgram,
 } from './program';
 export { type CardSource, type CardRevision, inputState, cachedCard } from './inputState';
-export { formatMeasurement, measurementFormatter } from './measurement';
+export {
+  formatMeasurement,
+  formatMetricChange,
+  formatTableCell,
+  measurementFormatter,
+} from './measurement';

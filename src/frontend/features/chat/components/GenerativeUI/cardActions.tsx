@@ -1,5 +1,4 @@
-import { Button, Typography } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { CardContent } from '@cherrystudio/ui/components';
 import {
   type ActionEvent,
   type ActionPlan,
@@ -19,6 +18,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { z } from 'zod';
 
 import {
   canShareValues,
@@ -27,7 +27,7 @@ import {
 } from '@/frontend/components/Message/interactive';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useI18n } from '@/frontend/i18n';
-import type { PhotoMarker } from '@/shared/data/types/generativeUI';
+import type { cardComponents, PhotoMarker } from '@/shared/data/types/generativeUI';
 
 import { ChatContinuationContext } from '../../context/ChatContinuationContext';
 
@@ -174,36 +174,36 @@ export function SelectionAction({
   const status = result?.text === text ? result.status : undefined;
   const disabled = !enabled || missing || result?.status === 'sending' || status === 'sent';
   return (
-    <ContentStack gap="tight">
-      {status === 'failed' ? (
-        <Typography.Description>{t('chat.input.sendFailed')}</Typography.Description>
-      ) : null}
-      <Button
-        variant="secondary"
-        disabled={disabled}
-        loading={status === 'sending'}
-        onPress={() => {
-          if (!disabled) submit?.(text);
-        }}
-      >
-        {status === 'sent'
+    <CardContent.Action
+      error={status === 'failed' ? t('chat.input.sendFailed') : undefined}
+      disabled={disabled}
+      loading={status === 'sending'}
+      onPress={() => {
+        if (!disabled) submit?.(text);
+      }}
+      label={
+        status === 'sent'
           ? t('chat.interactive.submitted')
           : status === 'failed'
             ? t('common.retry')
-            : plainLabel(label)}
-      </Button>
-    </ContentStack>
+            : plainLabel(label)
+      }
+    />
   );
 }
+
+type ButtonDisplay = Pick<
+  z.infer<typeof cardComponents.Button.props>,
+  'label' | 'variant' | 'icon'
+>;
 
 function ActionButton({
   label,
   plan,
   variant,
-}: {
-  label: string;
+  icon,
+}: ButtonDisplay & {
   plan?: ActionPlan;
-  variant?: 'primary' | 'secondary';
 }) {
   const { t } = useI18n();
   const form = useFormValidation();
@@ -268,31 +268,24 @@ function ActionButton({
     }
   }
   return (
-    <>
-      {detail ? <Typography.Description>{detail}</Typography.Description> : null}
-      {failed ? (
-        <Typography.Description>{t('chat.input.sendFailed')}</Typography.Description>
-      ) : null}
-      <Button
-        variant={variant === 'primary' ? 'default' : 'secondary'}
-        disabled={disabled}
-        loading={running || (text === result?.text && result?.status === 'sending')}
-        onPress={press}
-      >
-        {sent ? t('chat.interactive.submitted') : failed ? t('common.retry') : caption}
-      </Button>
-    </>
+    <CardContent.Action
+      detail={detail}
+      error={failed ? t('chat.input.sendFailed') : undefined}
+      variant={variant}
+      icon={icon}
+      disabled={disabled}
+      loading={running || (text === result?.text && result?.status === 'sending')}
+      onPress={press}
+      label={sent ? t('chat.interactive.submitted') : failed ? t('common.retry') : caption}
+    />
   );
 }
 
-export function CardButton({
-  props,
-}: {
-  props: { label: string; action?: unknown; variant?: 'primary' | 'secondary' };
-}) {
+export function CardButton({ props }: { props: ButtonDisplay & { action?: unknown } }) {
   // The action schema describes the wire value. Renderer evaluates it to a plan.
-  if (props.action === undefined) return <ActionButton label={props.label} />;
-  const plan = props.action as ActionPlan | null;
+  const { action, ...display } = props;
+  if (action === undefined) return <ActionButton {...display} />;
+  const plan = action as ActionPlan | null;
   if (!Array.isArray(plan?.steps)) return null;
-  return <ActionButton label={props.label} plan={plan} variant={props.variant} />;
+  return <ActionButton {...display} plan={plan} />;
 }

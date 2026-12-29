@@ -1,4 +1,4 @@
-import { Analytics } from '@cherrystudio/ui/components';
+import { Analytics, Button, BarChart, RankingBarChart } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { fn } from 'storybook/test';
@@ -6,6 +6,79 @@ import { fn } from 'storybook/test';
 const meta = { title: 'Components/Analytics' } satisfies Meta;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+const orders = [
+  { key: 'apr', label: 'Apr', values: [10, 8] },
+  { key: 'may', label: 'May', values: [16, 11] },
+  { key: 'jun', label: 'Jun', values: [12, 15] },
+];
+
+export const CategoryComparison: Story = {
+  render: () => (
+    <ContentStack gap="section">
+      <BarChart
+        accessibilityLabel="Sales change"
+        mode="grouped"
+        series={['Store', 'Online']}
+        points={orders.map((point) => ({ ...point, values: point.values.map((v) => v - 10) }))}
+      />
+      <BarChart
+        accessibilityLabel="Orders"
+        mode="stacked"
+        series={['Store', 'Online']}
+        points={orders}
+      />
+      <RankingBarChart
+        accessibilityLabel="Net difference"
+        signed
+        items={[
+          { key: 'store', label: 'Store', value: 6 },
+          { key: 'outlet', label: 'Outlet', value: 0 },
+          { key: 'web', label: 'Online', value: -2 },
+        ]}
+      />
+    </ContentStack>
+  ),
+};
+
+export const ComparisonTable: Story = {
+  render: () => (
+    <Analytics.Table
+      headers={['Model', 'Price', 'Battery', 'Availability']}
+      sort={{
+        ascending: 'Sort ascending',
+        descending: 'Sort descending',
+        reset: 'Restore original order',
+      }}
+      filter={{ column: 3, label: 'Filter', allLabel: 'Show all' }}
+      rows={[
+        { model: 'Air', price: 999, hours: 15, available: true },
+        { model: 'Pro', price: 1499, hours: 18, available: false },
+        { model: 'Mini', price: 799, hours: 10, available: true },
+      ].map(({ model, price, hours, available }) => {
+        const status = available ? 'In stock' : 'Sold out';
+        return {
+          key: model,
+          cells: [
+            { text: model, numeric: false },
+            { text: '$' + price, numeric: true, sortValue: price },
+            { text: hours + ' h', numeric: true, sortValue: hours },
+            {
+              text: status,
+              numeric: false,
+              badge: { tone: available ? 'positive' : 'warning' },
+            },
+          ],
+          action: available ? (
+            <Button variant="link" onPress={fn()}>
+              {'Compare ' + model}
+            </Button>
+          ) : undefined,
+        };
+      })}
+    />
+  ),
+};
 
 const points = [
   { key: 'one', label: 'Mon', value: 12 },

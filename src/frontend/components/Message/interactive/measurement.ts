@@ -1,5 +1,5 @@
 import type { LocaleFormat } from '@/frontend/i18n';
-import type { Measurement } from '@/shared/data/types/generativeUI';
+import type { Measurement, MetricChange, TableCell } from '@/shared/data/types/generativeUI';
 
 type Units = Omit<Extract<Measurement, object>, 'amount'>;
 
@@ -29,4 +29,17 @@ export function formatMeasurement(value: Measurement, format: LocaleFormat) {
   return typeof value === 'object'
     ? measurementFormatter(format, value)(value.amount)
     : String(value);
+}
+
+export function formatTableCell(cell: TableCell, format: LocaleFormat) {
+  return typeof cell === 'object' && 'badge' in cell
+    ? String(cell.badge)
+    : formatMeasurement(cell, format);
+}
+
+const directions = { up: '↑', down: '↓', flat: '→' };
+
+export function formatMetricChange({ delta, trend }: MetricChange, format: LocaleFormat) {
+  const text = formatMeasurement(delta, format);
+  return trend ? directions[trend] + ' ' + text : text;
 }

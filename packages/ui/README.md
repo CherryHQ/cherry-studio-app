@@ -94,6 +94,13 @@ Use `size="remaining"` for a shrinking text column beside fixed actions, `size="
 a vertically constrained scrolling region and `size="fill"` for unconstrained flex space.
 Leave gutters and card insets on the outer container.
 
+Use `ContentList` for short lists inside the current scroll view. Each child becomes one row.
+Choose `marker="number"`, `"bullet"` or the default `"none"`. Pass
+`preview={{ count, expandLabel, collapseLabel }}` for local expansion. Collapsing unmounts the
+extra rows. Keep any edits that should survive in their owner outside those rows.
+`ContentList.Item` takes a title, optional description, leading visual and formatted value.
+Place a badge or action in its children. Trailing content wraps below the title on narrow screens.
+
 | `gap` | `detail` | `tight` | `snug` | `compact` | `control` | `item` | `group` | `panel` | `section` | `page` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Points | 2 | 4 | 6 | 8 | 10 | 12 | 16 | 20 | 24 | 32 |
@@ -1021,8 +1028,9 @@ import { Badge, Chip } from '@cherrystudio/ui/components';
 ```
 
 `Chip.Selectable` toggles when the whole chip is pressed and remains controlled by the caller.
-Read-only status tags use `<Badge label="..." />` (with optional `tone="positive"` / `"warning"`,
-`accessible`, or `truncate`) or `<Badge.Status label="..." />`.
+Read-only status tags use `<Badge label="..." />` with a `neutral`, `info`, `success`, `warning`
+or `error` tone. Existing `positive` badges share the success treatment. Set `accessible` for a
+standalone label and `truncate` for tight spaces. Use `Badge.Status` for a positive status with a dot.
 
 `ContentState` is the platform-neutral Loading, Empty, and Error family for content surfaces. Its
 explicit variants avoid boolean state combinations while sharing the content hierarchy, optional
@@ -1475,8 +1483,9 @@ Animations stop offscreen when unmounted, in the background, and when Reduce Mot
 Use `Spinner color="foreground" size="sm"` in place of a toolbar icon.
 
 `EmptyIllustration` selects a decorative scene sized for a page, section or panel. The feature owns
-the translated explanation and actions. Use `NoticeLine` for a selectable advisory, `RecoveryNotice`
-for a retry within a row or banner and its `error` variant for a failed field group. Supply a
+the translated explanation and actions. Use `NoticeLine` for a selectable advisory with an optional
+`title` and an `info`, `success`, `warning` or `danger` tone. Use `RecoveryNotice` for a retry
+within a row or banner and its `error` variant for a failed field group. Supply a
 controlled retry state and keep the command, failure interpretation and navigation in product code.
 
 `ZoomableImage` preserves the whole hit area while subtracting a host-supplied bottom balance
@@ -1771,6 +1780,9 @@ consistent left Y-axis when shown, and clean empty/edge states.
 - `ChartFrame`: lightweight conclusion-first header wrapper (`title`, `value`, `subtitle`, `legend`).
 - `BarChart`: single, signed zero-baseline, and stacked `segments` vertical bars capped at `24pt`
   width with peak emphasis and direct value labels (omits redundant Y-axis when values are shown).
+  For two or three named series, pass `series` and one `{ key, label, values }` per category.
+  Use `mode="grouped"` for signed comparisons on one scale or `mode="stacked"` for
+  nonnegative parts. A missing part leaves a gap for the entire stack.
 - `LineChart`: one to three series on a shared scale with solid/dashed/dotted strokes, gap breaking
   at `null`, and global key-point value labels across all series.
 - `AreaChart`: single-series area chart with a 20%→0% vertical gradient fade to zero, gap breaking,
@@ -1778,11 +1790,19 @@ consistent left Y-axis when shown, and clean empty/edge states.
 - `DonutChart`: 144pt donut with center total, clockwise proportional arcs, chromatic categorical
   palette, legend reflow, and read-only `ValueRow` fallback for zero/negative/missing values.
 - `RankingBarChart`: read-only horizontal bars scaled to the largest positive value, with exact
-  right-aligned tabular amounts.
+  right-aligned tabular amounts. Pass `signed` to draw gains and losses from one zero line.
+  The caller supplies the order.
 - `SparklineChart`: inline trend line beside start and end values, centered flat for constant
   series, stacking below values at large font sizes.
 
 Progress rings used by loading/import screens remain in `components/ring-chart` as `RingChart`.
+
+Use `CardContent` inside `InteractionCard.Inline` for generated answers. Supply validated values,
+localized labels and callbacks. The package owns the row and page layout, control labels, search,
+disclosure, chart summaries, icons, status styling and media presentation. Keep protocol state,
+permissions, attachment resolution and submission in the caller. For instance, pass chart samples
+and formatters to `CardContent.Chart`. Its detail rows stay readable when a live edit makes a stack
+invalid.
 
 `InteractionCard.Inline` inherits its background and gutters from the message by default. Pass
 `surface="panel"` for an explicitly requested separate background and inset. Its busy state
@@ -1795,6 +1815,13 @@ shapes and resolves bound values. For an existing image, `AttachmentImage` accep
 read-only markers in normalized image coordinates. The host resolves the attachment and opens
 the full image viewer.
 
+Use `Analytics.Metric` for a standalone result. Pass `change={{ label: '↑ 20%', tone: 'error' }}`
+when a rise is unfavorable. Keep the direction readable in the label.
+Use `Analytics.Table` for short comparisons. Supply `text` for every cell, optionally paired with
+`badge` to display that text as a status. Use `sortValue` for raw numbers and `null` for a missing amount.
+Pass localized `sort` labels to cycle columns through ascending, descending and source order.
+Use `filter` for one category column. A row's optional `action` stays with its cells when the
+table sorts, filters or switches to a stacked layout.
 Use `Analytics.Trend` with `Analytics.Plot` for synchronized views of the same period.
 The host supplies the selected index, display units and labels for assistive technology.
 `Analytics.Ranking` promotes the first three items while `Analytics.Samples` compares

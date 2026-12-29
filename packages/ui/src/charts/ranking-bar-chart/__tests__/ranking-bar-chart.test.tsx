@@ -36,6 +36,35 @@ test('renders read-only ranking bars scaled to the maximum positive value', () =
   act(() => tree!.unmount());
 });
 
+test('signed amounts share a proportional origin and keep zero and missing labels', () => {
+  let tree: ReactTestRenderer;
+  act(() => {
+    tree = create(
+      <RankingBarChart
+        accessibilityLabel="Net"
+        signed
+        items={[
+          { key: 'a', label: 'A', value: 3 },
+          { key: 'b', label: 'B', value: 0 },
+          { key: 'c', label: 'C', value: -1 },
+          { key: 'd', label: 'D', value: null },
+        ]}
+      />,
+    );
+  });
+  const bars = tree!.root.findAll(
+    (node) => typeof node.type === 'string' && typeof node.props.style?.width === 'string',
+  );
+  expect(bars.map((bar) => bar.props.style)).toEqual([
+    { left: '25%', width: '75%' },
+    { left: '0%', width: '25%' },
+  ]);
+  expect(tree!.root.findByProps({ accessibilityRole: 'image' }).props.accessibilityLabel).toBe(
+    'Net, A 3, B 0, C -1, D —',
+  );
+  act(() => tree!.unmount());
+});
+
 test('renders empty state when there are no items', () => {
   let tree: ReactTestRenderer;
   act(() => {

@@ -373,6 +373,35 @@ export function readProgram(source: string, streaming = false) {
           fields.set(input.key, input);
           used.add(input.key);
         };
+        if (name === 'Table') {
+          const [headers, rows, options, rowActions] = args;
+          if (headers.k === 'Arr') check(headers.els.length >= 2 && headers.els.length <= 4);
+          if (rows.k === 'Arr') {
+            check(rows.els.length && rows.els.length <= 8);
+            if (headers.k === 'Arr') {
+              for (const row of rows.els)
+                if (row.k === 'Arr') check(row.els.length === headers.els.length);
+            }
+          }
+          let reached = Math.max(data(headers), data(rows), options ? data(options) : depth);
+          if (!rowActions) return reached;
+          // A row action is positional. Only a fixed-length source can keep the
+          // original association across edits, sorting and filtering.
+          const source = resolve(rows, depth + 1).node;
+          check(
+            source.k === 'Arr' &&
+              source.els.length > 0 &&
+              source.els.length <= 8 &&
+              rowActions.k === 'Arr' &&
+              rowActions.els.length === source.els.length,
+          );
+          for (const slot of rowActions.els) {
+            const button = resolve(slot, depth + 1).node;
+            check(slot.k === 'Null' || (button.k === 'Comp' && button.name === 'Button'));
+            reached = Math.max(reached, visit(slot, depth + 1, kind, iterator));
+          }
+          return reached;
+        }
         if (childrenIndex >= 0) {
           if (name === cardRoot) {
             check(depth === 0);
@@ -382,6 +411,23 @@ export function readProgram(source: string, streaming = false) {
               args[0].k === 'Str' && args[0].v === '' ? '' : label(args[0], resolve, depth + 1);
           }
           const children = args[childrenIndex];
+          if (name === 'ListItem') {
+            // The title and details may depend on @Each or on a live measurement.
+            // Only the optional trailing views can contain controls or actions.
+            const reached = Math.max(data(args[0]), args[1] ? data(args[1]) : depth);
+            if (!children) return reached;
+          }
+          if (name === 'List') {
+            const { marker, preview } = cardComponents.List.props.shape;
+            if (args[1]) marker.parse(label(args[1], resolve, depth + 1));
+            if (args[2]) preview.parse(number(args[2], resolve, depth + 1));
+          }
+          if (name === 'Row') {
+            const { justify, align, gap } = cardComponents.Row.props.shape;
+            if (args[1]) justify.parse(label(args[1], resolve, depth + 1));
+            if (args[2]) align.parse(label(args[2], resolve, depth + 1));
+            if (args[3]) gap.parse(label(args[3], resolve, depth + 1));
+          }
           if (name === 'Grid' && args[1])
             cardComponents.Grid.props.shape.layout.parse(label(args[1], resolve, depth + 1));
           if (name === 'Disclosure') label(args[0], resolve, depth + 1);
@@ -437,10 +483,40 @@ export function readProgram(source: string, streaming = false) {
           }
           if (args[2])
             cardComponents.Button.props.shape.variant.parse(label(args[2], resolve, depth + 1));
+          if (args[3])
+            cardComponents.Button.props.shape.icon.parse(label(args[3], resolve, depth + 1));
           return maxDepth;
         }
         const { shape } = props;
-        if ('labels' in shape && 'values' in shape) {
+        if (name === 'Icon' && args[0].k === 'Str')
+          cardComponents.Icon.props.shape.name.parse(args[0].v);
+        if ('tone' in shape && args[1]?.k === 'Str') shape.tone.parse(args[1].v);
+        if (name === 'BarChart') {
+          const [, labels, values, options] = args;
+          if (labels.k === 'Arr' && values.k === 'Arr') {
+            check(labels.els.length >= 2 && labels.els.length <= 8);
+            const entries = options?.k === 'Obj' ? new Map(options.entries) : undefined;
+            const mode = entries?.get('mode');
+            const names = entries?.get('names');
+            const multi =
+              mode?.k === 'Str' ? mode.v === 'grouped' || mode.v === 'stacked' : undefined;
+            if (multi || values.els.some((row) => row.k === 'Arr')) {
+              check(options && multi !== false && (!entries || names));
+              check(values.els.length >= 2 && values.els.length <= 3);
+              if (names?.k === 'Arr') check(names.els.length === values.els.length);
+              for (const row of values.els) {
+                if (row.k === 'Arr') check(row.els.length === labels.els.length);
+                else check(row.k !== 'Num' && row.k !== 'Null');
+              }
+            } else if (
+              !options ||
+              multi === false ||
+              values.els.every((sample) => sample.k === 'Num' || sample.k === 'Null')
+            ) {
+              check(labels.els.length === values.els.length);
+            }
+          }
+        } else if ('labels' in shape && 'values' in shape) {
           const [labels, values] = args.slice(-2);
           if (labels.k === 'Arr' && values.k === 'Arr')
             check(
@@ -448,17 +524,6 @@ export function readProgram(source: string, streaming = false) {
                 labels.els.length <= (name === 'MetricGroup' ? 4 : 8) &&
                 labels.els.length === values.els.length,
             );
-        }
-        if (name === 'Table') {
-          const [headers, rows] = args;
-          if (headers.k === 'Arr') check(headers.els.length >= 2 && headers.els.length <= 3);
-          if (rows.k === 'Arr') {
-            check(rows.els.length && rows.els.length <= 8);
-            if (headers.k === 'Arr') {
-              for (const row of rows.els)
-                if (row.k === 'Arr') check(row.els.length === headers.els.length);
-            }
-          }
         }
         if (name === 'Steps' && args[0].k === 'Arr') {
           check(args[0].els.length && args[0].els.length <= 8);

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
 import { ContentStack, Inline } from '../../../layout/content-stack';
+import { Badge, type BadgeProps } from '../../chip/badge';
 import { Typography } from '../../typography';
 
 export function Figure({ children }: { children: string }) {
@@ -71,6 +72,37 @@ export function Column({
     </View>
   );
 }
+
+/** A standalone result. The caller decides whether the change is favorable. */
+export function Metric({
+  label,
+  value,
+  change,
+}: {
+  label: string;
+  value: string | number;
+  change?: { label: string; tone?: BadgeProps['tone'] };
+}) {
+  const amount = (
+    <Typography.SectionTitle format="numeric" fit={change ? 'compress' : undefined}>
+      {value}
+    </Typography.SectionTitle>
+  );
+  return (
+    <ContentStack gap="tight">
+      <Typography.Description>{label}</Typography.Description>
+      {change ? (
+        <Inline wrap gap="compact">
+          {amount}
+          <Badge accessible label={change.label} tone={change.tone} />
+        </Inline>
+      ) : (
+        amount
+      )}
+    </ContentStack>
+  );
+}
+
 export function Value({ label, value }: { label: string; value: string }) {
   return (
     <View className="min-w-32 flex-1 gap-1">

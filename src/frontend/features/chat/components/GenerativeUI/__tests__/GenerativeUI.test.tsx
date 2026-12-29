@@ -1,3 +1,4 @@
+import { Analytics, ContentList } from '@cherrystudio/ui/components';
 import { Renderer } from '@openuidev/react-lang';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -19,41 +20,82 @@ function MockCard({
   return <>{children}</>;
 }
 
-jest.mock('@cherrystudio/ui/components', () => ({
+const mockPreserveReadingPosition = jest.fn();
+jest.mock('@test/cherry-ui/message-list-disclosure', () => ({
+  useMessageListDisclosureToggle: () => mockPreserveReadingPosition,
+}));
+jest.mock('@test/cherry-ui/content-stack', () => ({ ContentStack: 'Stack', Inline: 'Inline' }));
+jest.mock('@test/cherry-ui/accordion', () => ({
   Accordion: Object.assign(({ children }: React.PropsWithChildren) => <>{children}</>, {
     Item: 'Item',
     Trigger: 'Trigger',
     Content: 'Content',
   }),
-  DateRangePicker: 'DateRangePicker',
-  Drawing: 'Drawing',
-  Analytics: { Columns: 'Columns', Value: 'Value', Table: 'Table' },
-  CapacityMeter: { Arc: 'Arc' },
-  ProgressBar: 'ProgressBar',
-  RingChart: 'RingChart',
-  ValueRow: 'ValueRow',
-  Tabs: 'Tabs',
-  PageControls: 'PageControls',
-  Stepper: 'Stepper',
-  Button: 'Button',
+}));
+jest.mock('@test/cherry-ui/analytics-details', () => ({ Columns: 'Columns', Value: 'Value' }));
+jest.mock('@test/cherry-ui/badge', () => ({
+  Badge: ({ label, tone }: { label: string; tone?: string }) => {
+    const { createElement } = jest.requireActual<typeof import('react')>('react');
+    return createElement('Label', { tone }, label);
+  },
+}));
+jest.mock('@test/cherry-ui/button', () => ({ Button: 'Button' }));
+jest.mock('@test/cherry-ui/card-fields', () => ({ NumberedOptionRow: 'Option' }));
+jest.mock('@test/cherry-ui/charts', () => ({
   AreaChart: 'AreaChart',
   BarChart: 'BarChart',
+  RankingBarChart: 'RankingBarChart',
   DonutChart: 'DonutChart',
   LineChart: 'LineChart',
   SparklineChart: 'SparklineChart',
-  Input: 'Input',
-  Slider: 'Slider',
-  Switch: 'Switch',
+}));
+jest.mock('@test/cherry-ui/chip', () => ({ Chip: { Selectable: 'FilterChoice' } }));
+jest.mock('@test/cherry-ui/date-range-picker', () => ({ DateRangePicker: 'DateRangePicker' }));
+jest.mock('@test/cherry-ui/glyph', () => ({ Glyph: 'Glyph' }));
+jest.mock('@test/cherry-ui/image', () => ({ Image: 'Image' }));
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
+jest.mock('@test/cherry-ui/input', () => ({ Input: 'Input' }));
+jest.mock('@test/cherry-ui/notice-line', () => ({ NoticeLine: 'NoticeLine' }));
+jest.mock('@test/cherry-ui/page-controls', () => ({ PageControls: 'PageControls' }));
+jest.mock('@test/cherry-ui/progress-bar', () => ({ ProgressBar: 'ProgressBar' }));
+jest.mock('@test/cherry-ui/section', () => ({ Section: { Separator: 'Separator' } }));
+jest.mock('@test/cherry-ui/select-field', () => ({
+  SelectField: Object.assign(({ children }: React.PropsWithChildren) => <>{children}</>, {
+    Label: 'Label',
+    Value: 'Value',
+    ValueText: 'ValueText',
+  }),
+}));
+jest.mock('@test/cherry-ui/slider', () => ({ Slider: 'Slider' }));
+jest.mock('@test/cherry-ui/stepper', () => ({ Stepper: 'Stepper' }));
+jest.mock('@test/cherry-ui/switch', () => ({ Switch: 'Switch' }));
+jest.mock('@test/cherry-ui/tabs', () => ({ Tabs: 'Tabs' }));
+jest.mock('@test/cherry-ui/typography', () => ({
   Typography: {
     Body: 'Body',
     Caption: 'Caption',
     Compact: 'Compact',
     Heading: 'Heading',
     Description: 'Description',
-    SectionTitle: 'Result',
+  },
+}));
+jest.mock('@test/cherry-ui/value-row', () => ({ ValueRow: 'ValueRow' }));
+jest.mock('uniwind', () => ({
+  ...jest.requireActual('uniwind'),
+  useResolveClassNames: () => ({ fontSize: 14 }),
+}));
+jest.mock('@cherrystudio/ui/components', () => ({
+  ...jest.requireActual('@test/cherry-ui/card-content'),
+  ...jest.requireActual('@test/cherry-ui/content-list'),
+  Drawing: 'Drawing',
+  Analytics: {
+    Table: jest.requireActual('@test/cherry-ui/analytics-table').Table,
+    Metric: ({ value, change }: { value: string | number; change?: object }) => {
+      const { createElement } = jest.requireActual<typeof import('react')>('react');
+      return createElement('Result', { change }, value);
+    },
   },
   InteractionCard: {
-    Option: 'Option',
     Inline: ({
       children,
       navigation,
@@ -67,22 +109,6 @@ jest.mock('@cherrystudio/ui/components', () => ({
       </MockCard>
     ),
   },
-  SelectField: Object.assign(({ children }: React.PropsWithChildren) => <>{children}</>, {
-    Label: 'Label',
-    Value: 'Value',
-    ValueText: 'ValueText',
-  }),
-  Badge: ({ label }: { label: string }) => {
-    const { createElement } = jest.requireActual<typeof import('react')>('react');
-    return createElement('Label', null, label);
-  },
-}));
-const mockPreserveReadingPosition = jest.fn();
-jest.mock('@cherrystudio/ui/layout', () => ({
-  ContentStack: 'Stack',
-  AdaptiveGrid: 'Grid',
-  Inline: 'Inline',
-  useMessageListDisclosureToggle: () => mockPreserveReadingPosition,
 }));
 jest.mock('@logger', () => ({ loggerService: { withContext: () => ({ error: jest.fn() }) } }));
 
@@ -253,10 +279,24 @@ test.each([
   'root = Card("Bad", [x])\nx = Stack([x,x,x])',
   'root = Card("Bad",[Text(@OpenUrl("x"))])',
   'root = Card("Bad",[Table(["A","B"],[[1]])])',
-  'root = Card("Bad",[Table(["A","B","C","D"],[[1,2,3,4]])])',
+  'root = Card("Bad",[Table(["A","B","C","D","E"],[[1,2,3,4,5]])])',
+  'root = Card("Bad",[Table(["A","B"],[[1,2],[3,4]],{},[Button("Only")])])',
+  'root = Card("Bad",[Table(["A","B"],[[1,2]],{},[Text("Action")])])',
+  'root = Card("Bad",[Table(["A","B"],[[1,{badge:@ToAssistant("Hidden")}]])])',
+  'root = Card("Bad",[Button("Act",@ShareAnswer(),"link","custom-path")])',
+  'root = Card("Bad",[BarChart("Cost",["A","B"],[[1,2],[3]],{mode:"grouped",names:["X","Y"]})])',
+  'root = Card("Bad",[BarChart("Cost",["A","B"],[[1,2],[3,4]],{mode:"grouped",names:["X"]})])',
+  'root = Card("Bad",[BarChart("Cost",["A","B"],[1,2],{mode:"stacked",names:["X","Y"]})])',
   'root = Card("Bad",[MetricGroup(["A","B"],[1])])',
   'root = Card("Bad",[Breakdown("Costs",["A","B"],[1])])',
   'root = Card("Bad",[Steps([])])',
+  'root = Card("Bad",[Icon("https://example.org/icon")])',
+  'root = Card("Bad",[Divider("bold")])',
+  'root = Card("Bad",[Badge("Status","green")])',
+  'root = Card("Bad",[Row([Text("A")],"stretch")])',
+  'root = Card("Bad",[List([Text("A")],"number",0)])',
+  'root = Card("Bad",[ListItem("A",{description:@ToAssistant("Hidden")})])',
+  'root = Card("Bad",[ListItem("A",{},[unknown])])',
   'root = Card("Bad",[Tabs("Mode",$i,["A","B"])])\n$i = 2',
   'root = Card("Bad",[Stepper("Days",$days,1,7)])\n$days = 0',
   'root = Card("Bad",[Details("Info", @ToAssistant("Hidden"))])',
@@ -291,7 +331,7 @@ test('the comparison example switches metrics locally and restores the selected 
   expect(prices()).toEqual(['5', '9']);
   expect(
     root
-      .findByType('Table')
+      .findByType(Analytics.Table)
       .props.rows.flatMap((row: { cells: { text: string }[] }) =>
         row.cells.map((cell) => cell.text),
       ),
@@ -370,7 +410,7 @@ test('an explicit action stays disabled outside a writable conversation', async 
   expect(send).not.toHaveBeenCalled();
 });
 
-test('a negative derived bar leaves inputs usable through recycling and recovers in place', () => {
+test('a derived bar crosses zero and keeps its sign through recycling', () => {
   const source = `root = Card("Budget", [days,plot])
 $days = 5
 days = Slider("Days", $days, 0, 20)
@@ -381,14 +421,12 @@ plot = BarChart("Period", ["Remaining","Limit"], [10 - $days,8])`;
   });
   const slider = () => renderer.root.findByType('Slider').props;
   act(() => slider().onValueChange(11));
-  expect(renderer.root.findAllByType('BarChart')).toHaveLength(0);
-  expect(
-    renderer.root.findAllByType('Description').map((item) => item.children.join('')),
-  ).toContain('Remaining · -1');
+  expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(-1);
   expect(slider().value).toBe(11);
   act(() => renderer.update(<></>));
   act(() => renderer.update(card));
   expect(slider().value).toBe(11);
+  expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(-1);
   act(() => slider().onValueChange(7));
   expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(3);
 });
@@ -672,6 +710,139 @@ async function interactive(source: string) {
     },
   };
 }
+
+test('a table keeps badges and explicit actions on the original row through sorting and filtering', async () => {
+  const { root, press, button } = await interactive(cardExamples.inventory);
+  const statuses = () => root.findAllByType('Label').map((node) => node.props.children);
+  expect(statuses()).toEqual(['Available', 'Sold out']);
+  await press('Price ↕');
+  expect(statuses()).toEqual(['Available', 'Sold out']);
+  await press('Price ↑');
+  expect(statuses()).toEqual(['Sold out', 'Available']);
+  const soldOut = () =>
+    root.findAllByType('FilterChoice').find((node) => node.props.children === 'Sold out')!;
+  act(() => soldOut().props.onSelectedChange(true));
+  expect(statuses()).toEqual(['Sold out']);
+  expect(button('Compare Mini')).toBeUndefined();
+  act(() => soldOut().props.onSelectedChange(false));
+  await press('Price ↓');
+  expect(statuses()).toEqual(['Available', 'Sold out']);
+  expect(button('Compare Mini').variant).toBe('link');
+  expect(button('Compare Mini').icon).toBeDefined();
+  expect(send).not.toHaveBeenCalled();
+  await press('Compare Mini');
+  expect(send).toHaveBeenCalledWith('Compare Mini');
+});
+
+test('a four-column table keeps its cells and actions when switching to the narrow layout', async () => {
+  const { root, press } = await interactive(`root = Card("",[items])
+items = Table(["Plan","Cost","Seats","Status"],[["Lite",0,1,{badge:"Free",tone:"info"}]],{},[Button("Pick Lite")])`);
+  const table = root.findByType(Analytics.Table);
+  const layout = table.find(
+    (node) => typeof node.type === 'string' && typeof node.props.onLayout === 'function',
+  );
+  act(() => layout.props.onLayout({ nativeEvent: { layout: { width: 210 } } }));
+  expect(root.findByType('Label').props.children).toBe('Free');
+  expect(table.findByProps({ label: 'Cost', value: '0' })).toBeDefined();
+  await press('Pick Lite');
+  expect(send).toHaveBeenCalledWith('Pick Lite');
+});
+
+test('named series share categories and missing observations rank last', () => {
+  const root = mount(cardExamples.sales);
+  expect(root.findByType('BarChart').props).toMatchObject({
+    mode: 'grouped',
+    series: ['Store', 'Online'],
+    points: [{ values: [10, 8] }, { values: [16, 11] }, { values: [12, 15] }],
+  });
+  act(() =>
+    renderer.update(
+      block('root = Card("",[BarChart("Net",["A","B","C","D"],[-2,null,4,0],{mode:"ranking"})])'),
+    ),
+  );
+  expect(renderer.root.findByType('RankingBarChart').props.items).toMatchObject([
+    { label: 'C', value: 4 },
+    { label: 'D', value: 0 },
+    { label: 'A', value: -2 },
+    { label: 'B', value: null },
+  ]);
+});
+
+test('a stack that becomes negative keeps its details and recovers on the next edit', () => {
+  const root = mount(`root = Card("",[plot,control])
+$days = 1
+plot = BarChart("Orders",["Mon","Tue"],[[4 - $days,2],[0,3]],{mode:"stacked",names:["Shop","Web"]})
+control = Slider("Days",$days,1,6)`);
+  expect(root.findByType('BarChart').props.mode).toBe('stacked');
+  act(() => root.findByType('Slider').props.onValueChange(6));
+  expect(root.findAllByType('BarChart')).toHaveLength(0);
+  expect(root.findAllByType('ValueRow')[0].props.value).toBe('Shop -2 · Web 0');
+  act(() => root.findByType('Slider').props.onValueChange(4));
+  expect(root.findByType('BarChart').props.points[0].values).toEqual([0, 0]);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('the prompt shortlist expands in place and keeps status, price and notice text', async () => {
+  const { root, press, button } = await interactive(cardExamples.shortlist);
+  const items = () => root.findAllByType(ContentList.Item).map((row) => row.props.title);
+  expect(items()).toEqual(['Train', 'Bus']);
+  expect(root.findAllByType(ContentList.Item)[0].props.value).toBe('$4');
+  expect(root.findByType('Glyph').props.accessible).toBe(false);
+  expect(root.findByType('Label').props).toMatchObject({ children: 'Fastest', tone: 'success' });
+  expect(root.findByType('Separator').props.inset).toBe('none');
+  expect(root.findByType('NoticeLine').props).toMatchObject({
+    title: 'Peak hours',
+    text: 'Allow extra time for transfers.',
+    tone: 'warning',
+  });
+  expect(button('chat.interaction.expand').accessibilityState.expanded).toBe(false);
+  await press('chat.interaction.expand');
+  expect(items()).toEqual(['Train', 'Bus', 'Walk']);
+  expect(button('chat.interaction.collapse').accessibilityState.expanded).toBe(true);
+  await press('chat.interaction.collapse');
+  expect(items()).toEqual(['Train', 'Bus']);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('collapsing a list removes hidden inputs from an explicit row action', async () => {
+  const { root, press } = await interactive(`root = Card("Trip", [routes])
+$seats = 2
+routes = List([ListItem("Train",{},[Button("Choose train")]), seats],"none",1)
+seats = Stepper("Seats",$seats,1,4)`);
+  expect(root.findAllByType('Stepper')).toHaveLength(0);
+  await press('chat.interaction.expand');
+  expect(root.findByType('Stepper').props.value).toBe(2);
+  await press('chat.interaction.collapse');
+  expect(send).not.toHaveBeenCalled();
+  await press('Choose train');
+  expect(send).toHaveBeenCalledWith('Choose train');
+});
+
+test('repeating a row keeps zero values and omits the toggle when all rows fit', async () => {
+  const { root } = await interactive(`root = Card("",[items])
+rows = [{name:"First",minutes:0},{name:"Next",minutes:5}]
+items = List(@Each(rows,"entry",ListItem(entry.name,{value:{amount:entry.minutes,unit:"min"}})),"bullet",2)`);
+  expect(root.findAllByType(ContentList.Item).map((row) => row.props.value)).toEqual([
+    '0\u00a0min',
+    '5\u00a0min',
+  ]);
+  expect(root.findAllByType('Button')).toHaveLength(0);
+});
+
+test('row layout and the meaning of a rising cost remain independent of its direction', () => {
+  const root = mount(`root = Card("",[header,amount,control])
+$cost = 110
+header = Row([Icon("trend-up","warning"),Text("Costs")],"between","center","compact")
+amount = Metric("Cost",$cost,{delta:$cost - 100,trend:"up",tone:"error"})
+control = Slider("Estimate",$cost,101,200)`);
+  expect(root.findAllByType('Inline').map((row) => row.props)).toContainEqual(
+    expect.objectContaining({ justify: 'between', align: 'center', gap: 'compact', wrap: true }),
+  );
+  expect(root.findByType('Glyph').props.tone).toBe('warning');
+  expect(root.findByType('Result').props.change).toEqual({ label: '↑ 10', tone: 'error' });
+  act(() => root.findByType('Slider').props.onValueChange(120));
+  expect(root.findByType('Result').props.change).toEqual({ label: '↑ 20', tone: 'error' });
+});
 
 test('official steps switch between conditional questions, reset and submit one explicit intent', async () => {
   const source = `root = Card("Trip", [question,next,reset,done])

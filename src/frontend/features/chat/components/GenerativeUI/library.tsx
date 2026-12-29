@@ -1,17 +1,4 @@
-import {
-  Accordion,
-  Badge,
-  Button,
-  InteractionCard,
-  PageControls,
-  Typography,
-} from '@cherrystudio/ui/components';
-import {
-  AdaptiveGrid,
-  ContentStack,
-  Inline,
-  useMessageListDisclosureToggle,
-} from '@cherrystudio/ui/layout';
+import { CardContent, InteractionCard } from '@cherrystudio/ui/components';
 import { isElementNode } from '@openuidev/lang-core';
 import {
   createLibrary,
@@ -22,13 +9,13 @@ import {
 } from '@openuidev/react-lang';
 import { use } from 'react';
 
-import { formatMeasurement } from '@/frontend/components/Message/interactive';
 import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
 import { cardLibraryDefinition } from '@/shared/utils/interactive';
 
 import { CardActions, CardButton } from './cardActions';
 import { charts } from './charts';
+import { content } from './content';
 import { controls } from './controls';
 import { illustrations } from './illustrations';
 import { presentation } from './presentation';
@@ -40,89 +27,45 @@ const value = cardComponents.Text.props.shape.text;
 
 const renderers = {
   ...controls,
+  ...content,
   ...presentation,
   ...illustrations,
   Button: CardButton,
   ...charts,
   Text: ({ props }) =>
-    props.text == null ? null : <Typography.Body>{value.parse(props.text)}</Typography.Body>,
-  Badge: ({ props }) =>
-    props.text == null ? null : (
-      <Inline>
-        <Badge accessible label={String(value.parse(props.text))} />
-      </Inline>
-    ),
-  Metric: function Result({ props }) {
-    const { format } = useI18n();
-    const result = cardComponents.Metric.props.safeParse(props);
-    if (!result.success) return null;
-    const { label, value } = result.data;
-    return (
-      <ContentStack gap="tight">
-        <Typography.Description>{label}</Typography.Description>
-        <Typography.SectionTitle format="numeric">
-          {typeof value === 'object' ? formatMeasurement(value, format) : value}
-        </Typography.SectionTitle>
-      </ContentStack>
-    );
-  },
+    props.text == null ? null : <CardContent.Text>{value.parse(props.text)}</CardContent.Text>,
   Stack: ({ props, renderNode }) => (
-    <ContentStack gap="item">{renderNode(props.children)}</ContentStack>
+    <CardContent.Stack>{renderNode(props.children)}</CardContent.Stack>
   ),
   Grid: ({ props, renderNode }) => (
-    <AdaptiveGrid layout={props.layout}>{renderNode(props.children)}</AdaptiveGrid>
+    <CardContent.Grid layout={props.layout}>{renderNode(props.children)}</CardContent.Grid>
   ),
   Pages: function Pages({ props, renderNode }) {
     const { t } = useI18n();
-    const preserve = useMessageListDisclosureToggle();
     const page = useStateField(props.label, props.value);
     const { keys, children } = props;
     if (!keys?.length || !children || page.value === undefined) return null;
     const index = Math.max(0, keys.indexOf(page.value));
-    const go = (i: number) => {
-      preserve();
-      page.setValue(keys[i]);
-    };
     return (
-      <ContentStack gap="compact">
-        <Inline justify="between" wrap gap="compact">
-          <Typography.Body emphasis="strong" accessibilityRole="header" fit="compress">
-            {keys[index]}
-          </Typography.Body>
-          {keys.length > 1 ? (
-            <PageControls
-              pageLabel={props.label + ', ' + keys[index]}
-              countLabel={String(index + 1) + ' / ' + keys.length}
-              previousLabel={t('chat.interactive.previous')}
-              nextLabel={t('chat.interactive.next')}
-              onPrevious={index > 0 ? () => go(index - 1) : undefined}
-              onNext={index + 1 < keys.length ? () => go(index + 1) : undefined}
-            />
-          ) : null}
-        </Inline>
-        <ContentStack key={keys[index]} gap="compact">
-          {renderNode(children[index])}
-        </ContentStack>
-      </ContentStack>
+      <CardContent.Pages
+        label={props.label}
+        titles={keys}
+        index={index}
+        previousLabel={t('chat.interactive.previous')}
+        nextLabel={t('chat.interactive.next')}
+        onChange={(i) => page.setValue(keys[i])}
+      >
+        {renderNode(children[index])}
+      </CardContent.Pages>
     );
   },
-  Disclosure: function Disclosure({ props, renderNode }) {
-    const preserve = useMessageListDisclosureToggle();
-    return (
-      <Accordion type="single" variant="inline" onValueChange={preserve}>
-        <Accordion.Item value="details">
-          <Accordion.Trigger>{props.title}</Accordion.Trigger>
-          <Accordion.Content>
-            <ContentStack gap="compact">{renderNode(props.children)}</ContentStack>
-          </Accordion.Content>
-        </Accordion.Item>
-      </Accordion>
-    );
-  },
-  Row: ({ props, renderNode }) => (
-    <Inline wrap gap="item" align="start">
+  Disclosure: ({ props, renderNode }) => (
+    <CardContent.Disclosure title={props.title}>
       {renderNode(props.children)}
-    </Inline>
+    </CardContent.Disclosure>
+  ),
+  Row: ({ props: { children, ...flow }, renderNode }) => (
+    <CardContent.Row flow={flow}>{renderNode(children)}</CardContent.Row>
   ),
   Card: function Answer({ props, renderNode }) {
     const { t } = useI18n();
@@ -148,24 +91,24 @@ const renderers = {
         busy={busy}
         footer={
           query.errors.length ? (
-            <Button variant="secondary" loading={query.isRetrying} onPress={query.retry}>
-              {t('common.retry')}
-            </Button>
+            <CardContent.Action
+              label={t('common.retry')}
+              loading={query.isRetrying}
+              onPress={query.retry}
+            />
           ) : !streaming && query.refresh && !hasDedicatedRefresh ? (
-            <Button
-              variant="secondary"
+            <CardContent.Action
+              label={t('chat.interactive.refresh')}
               disabled={query.isLoading}
               loading={query.isLoading}
               onPress={query.refresh}
-            >
-              {t('chat.interactive.refresh')}
-            </Button>
+            />
           ) : null
         }
       >
-        <ContentStack gap="group">
+        <CardContent.Group>
           {renderNode(hasTabs ? props.children.slice(1) : props.children)}
-        </ContentStack>
+        </CardContent.Group>
       </InteractionCard.Inline>
     );
   },
