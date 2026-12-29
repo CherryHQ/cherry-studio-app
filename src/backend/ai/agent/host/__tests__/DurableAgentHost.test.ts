@@ -1,6 +1,7 @@
 import { v4 as uuidv4, v7 as uuid } from 'uuid';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
@@ -26,7 +27,6 @@ import { installLogWriter } from '@/shared/core/logger/LoggerService';
 import type { FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
-import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
 
 import { createTraceRecorder } from '../../../observability/__tests__/_traceRecorder';
 import {
@@ -10529,77 +10529,28 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
-  test.each(['delegated', 'blank', 'reasoning', 'failed', 'cancelled', 'interrupted'] as const)(
-    'does not report a %s answer as a completed user reply',
-    async (kind) => {
-      const onReplyCompleted = jest.fn();
-      const state = fixture({ onReplyCompleted });
-      const turn = await state.reserve('running');
-      await state.host.initialize();
-      try {
-        state.emit({
-          ...turn,
-          status:
-            kind === 'failed' || kind === 'cancelled' || kind === 'interrupted'
-              ? kind
-              : 'completed',
-          metadata: { ...turn.metadata, delegated: kind === 'delegated' },
-          parts:
-            kind === 'blank'
-              ? [{ id: 'blank', type: 'text', state: 'done', text: '  ' }]
-              : kind === 'reasoning'
-                ? turn.parts.filter((part) => part.type === 'reasoning')
-                : turn.parts,
-        });
-        await state.host.quiesce();
-        expect(onReplyCompleted).not.toHaveBeenCalled();
-      } finally {
-        await state.host.close();
-      }
-    },
-  );
-
-  test('recovers a text reply without usage or an observer and isolates reporting failures', async () => {
-    const onReplyCompleted = jest.fn(() => {
-      throw new Error('Analytics unavailable');
-    });
-    const state = fixture({ onReplyCompleted });
+  test('a failing post-commit observer cannot undo a recovered text reply', async () => {
+    const state = fixture();
     const turn = await state.reserve('completed');
-    state.raw
-      .prepare(
-        "INSERT INTO app_state (key,value,created_at,updated_at) VALUES ('analytics.session',?,1,1)",
-      )
-      .run(
-        JSON.stringify({
-          clientId: 'mobile',
-          consentId: 'consent',
-          policyVersion: LATEST_PRIVACY_POLICY_VERSION,
-          activation: 'eligible',
-        }),
-      );
+    const observer = jest.fn(() => {
+      throw new Error('Observer unavailable');
+    });
+    const unsubscribe = subscribeDataApiChanges(observer);
     try {
       await state.host.initialize();
-      expect(onReplyCompleted.mock.calls).toEqual([[]]);
-      // The wake-up threw. The database must still contain the original completion time.
-      expect(
-        state.raw
-          .prepare(
-            "SELECT json_extract(value,'$.activation') AS at FROM app_state WHERE key='analytics.session'",
-          )
-          .get()?.at,
-      ).toBe(turn.updatedAt);
+      expect(observer).toHaveBeenCalledWith(expect.arrayContaining(['/agent-sessions']));
       expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
         'success',
       );
     } finally {
+      unsubscribe();
       await state.host.close();
     }
   });
 
   test('a failed terminal write leaves a recoverable pending row and blocks premature completion', async () => {
     const { traces, records } = createTraceRecorder();
-    const onReplyCompleted = jest.fn();
-    const state = fixture({ traces, onReplyCompleted });
+    const state = fixture({ traces });
     const running = await state.reserve('running');
     await state.host.initialize();
     const events: AgentEvent[] = [];
@@ -10609,7 +10560,6 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       .mockRejectedValueOnce(Object.assign(new Error('disk full'), { code: 'SQLITE_FULL' }));
     state.emit({ ...running, status: 'completed' });
     await state.host.quiesce();
-    expect(onReplyCompleted).toHaveBeenCalledTimes(1);
     expect(events.filter((event) => event.type === 'message.finalized')).toHaveLength(1);
     expect((await state.store.listMessages(state.sessionId)).at(-1)?.status).toBe('success');
     expect(state.copies.has(state.sessionId)).toBe(true);

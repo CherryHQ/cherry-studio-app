@@ -251,7 +251,6 @@ export type RuntimeExecutionPorts = {
     artifacts: readonly RuntimeArtifact[],
     signal: AbortSignal,
   ): Promise<void>;
-  currentAnalyticsConsentId?(): string | undefined;
   /** Retire the receipt only after an explicit acknowledgement or confirmed owner deletion. */
   recordUsage(owner: RuntimeUsageOwner, report: RuntimeUsageReport): Promise<boolean>;
 };

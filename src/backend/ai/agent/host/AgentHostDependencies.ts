@@ -29,7 +29,10 @@ import {
 import type { PreferenceService } from '@/backend/data/preference';
 import { agentGlobalSkillService } from '@/backend/data/services/agentGlobalSkill';
 import { agentToolBindingService } from '@/backend/data/services/agentToolBinding';
-import { aiUsageRecordService } from '@/backend/data/services/aiUsageRecord';
+import {
+  aiUsageRecordService,
+  type RecordAiInvocationInput,
+} from '@/backend/data/services/aiUsageRecord';
 import { desktopConnectionService } from '@/backend/data/services/desktopConnection';
 import { fileEntryService } from '@/backend/data/services/fileEntry';
 import { fileLibraryService } from '@/backend/data/services/fileLibrary';
@@ -37,7 +40,6 @@ import { mcpServerService } from '@/backend/data/services/mcpServer';
 import { agentAvatarImages } from '@/backend/services/agents/agentAvatarStorage';
 import { agentService } from '@/backend/services/agents/agentData';
 import { createAgentAvatars } from '@/backend/services/agents/createAgentAvatars';
-import type { AnalyticsService } from '@/backend/services/analytics';
 import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import type { BrowserRuntime } from '@/backend/services/browser';
 import { fileContent } from '@/backend/services/file';
@@ -92,7 +94,6 @@ const logger = loggerService.withContext('AgentHostDependencies');
   'TraceStorageService',
   'AgentRuntime',
   'TrashRuntime',
-  'AnalyticsService',
   'KeepAliveCoordinator',
   'BackgroundActivityEnvironment',
   'SshRuntime',
@@ -196,8 +197,6 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   };
   readonly onTurnFinished = (sessionId: string, turnId: string) =>
     this.browser?.finish(sessionId, turnId);
-  readonly currentAnalyticsConsentId = () => this.analytics.currentConsentId;
-  readonly onReplyCompleted = () => this.analytics.trackReplyCompleted();
   readonly durableStorage = {
     open: () => AgentSqlDatabase.open(),
     size: () => agentDatabaseSize(),
@@ -214,30 +213,21 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     report,
     attribution,
   ) => {
-    return aiUsageRecordService.recordInvocations(
-      [
-        {
-          completedAt: report.completedAt,
-          metrics: report.metrics,
-          context: {
-            ...report.context,
-            source: {
-              type: 'agent',
-              id: attribution.agentId,
-              name: attribution.agentName,
-              icon: null,
-            },
-            messageRef: attribution.assistantMessageId
-              ? { kind: 'agent-session', id: attribution.assistantMessageId }
-              : null,
-          },
-          modality: 'language',
-          requestId: report.requestId,
-          usage: report.usage,
-        },
-      ],
-      report.analyticsConsentId ?? null,
-    );
+    const input: RecordAiInvocationInput = {
+      completedAt: report.completedAt,
+      metrics: report.metrics,
+      context: {
+        ...report.context,
+        source: { type: 'agent', id: attribution.agentId, name: attribution.agentName, icon: null },
+        messageRef: attribution.assistantMessageId
+          ? { kind: 'agent-session', id: attribution.assistantMessageId }
+          : null,
+      },
+      modality: 'language',
+      requestId: report.requestId,
+      usage: report.usage,
+    };
+    return aiUsageRecordService.recordInvocations([input]);
   };
   constructor(
     private readonly store: AgentSessionStore,
@@ -248,7 +238,6 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     readonly traces: TraceRecorder,
     private readonly textGenerator: RuntimeTextGenerator,
     private readonly trash: FileLibraryTrashAccess,
-    private readonly analytics: Pick<AnalyticsService, 'trackReplyCompleted' | 'currentConsentId'>,
     private readonly keepAlive: KeepAliveSource = { acquire: () => ({ release() {} }) },
     private readonly backgroundEnvironment: Pick<BackgroundActivityEnvironment, 'translate'> = {
       translate: (key) => key,

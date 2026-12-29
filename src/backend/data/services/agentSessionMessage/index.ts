@@ -3,7 +3,6 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { application } from '@/backend/core/application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
-import type { Database } from '@/backend/data/db/DbService';
 import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
 import {
   agentSessionMessagePartTable,
@@ -57,7 +56,6 @@ import {
 import {
   attachAgentSessionMessagePartsAsync,
   FULL_MESSAGE_PARTS,
-  hasNonBlankPartText,
   readAgentSessionToolOutputAsync,
   validMessagePartPayload,
 } from '../utils/agentSessionMessageParts';
@@ -123,27 +121,6 @@ export class AgentSessionMessageService {
   // transcript read paths execute bound SQL inside DbService.withRead() instead.
   private get dbService() {
     return application.get('DbService');
-  }
-
-  /** Local settlement writes runtime timing. Imported transcripts have no such completion. */
-  async hasCompletedTextReply(tx: Database): Promise<boolean> {
-    const query = sql`
-        SELECT 1 FROM agent_session_message AS message
-        JOIN agent_session AS session ON session.id = message.session_id
-        WHERE session.owner_session_id IS NULL
-          AND message.role = 'assistant' AND message.status = 'success'
-          AND json_extract(CASE WHEN json_valid(message.stats) THEN message.stats END,
-                           '$.runtimeTiming.completedAt') IS NOT NULL
-          AND EXISTS (
-            SELECT 1 FROM agent_session_message_part AS part
-            WHERE part.message_id = message.id AND part.session_id = message.session_id
-              AND part.type = 'text' AND json_type(${validMessagePartPayload}, '$.text') = 'text'
-              AND ${hasNonBlankPartText}
-          )
-        LIMIT 1
-      `;
-    const rows = await tx.all(query);
-    return rows.length > 0;
   }
 
   /** Merge one completed language without replacing message parts or other languages. */

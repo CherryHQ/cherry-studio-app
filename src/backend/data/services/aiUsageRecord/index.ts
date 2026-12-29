@@ -33,7 +33,6 @@ import {
   aiUsageRecordTable,
   type InsertAiUsageRecordRow,
 } from '@/backend/data/db/schemas/aiUsageRecord';
-import { enqueueUsageTx } from '@/backend/data/services/analyticsOutbox';
 import type {
   AiUsageRecordAnalyticsQuery,
   AiUsageRecordAnalyticsQueryParams,
@@ -1311,10 +1310,7 @@ export class AiUsageRecordService {
   }
 
   /** A durable producer may retire its receipt only after commit, including a duplicate replay. */
-  async recordInvocations(
-    inputs: readonly RecordAiInvocationInput[],
-    consentId?: string | null,
-  ): Promise<boolean> {
+  async recordInvocations(inputs: readonly RecordAiInvocationInput[]): Promise<boolean> {
     if (inputs.length === 0) return true;
     try {
       const rows = inputs.map(invocationToRow);
@@ -1354,7 +1350,6 @@ export class AiUsageRecordService {
           const sessionId = await rebuildMessageUsageProjectionTx(tx, ref);
           if (sessionId) messagePaths.add(`/agent-sessions/${sessionId}/messages`);
         }
-        await enqueueUsageTx(tx, insertedRows, consentId);
         return { insertedRows, messagePaths: [...messagePaths] };
       });
       if (insertedRows.length > 0) {

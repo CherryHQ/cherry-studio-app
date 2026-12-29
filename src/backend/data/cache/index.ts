@@ -234,7 +234,10 @@ export class CacheService extends BaseService {
   }
 
   resetForRestore(): void {
-    for (const key of this.storage.getAllKeys()) this.storage.delete(key);
+    // The receiving device keeps its analytics identity and unacknowledged reports.
+    for (const key of this.storage.getAllKeys()) {
+      if (key !== 'analytics.delivery') this.storage.delete(key);
+    }
     this.memory.clear();
     this.persist.clear();
     this.failedPersistKeys.clear();

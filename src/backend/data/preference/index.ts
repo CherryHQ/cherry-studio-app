@@ -4,7 +4,6 @@ import { eq } from 'drizzle-orm';
 import { BaseService, DependsOn, Injectable } from '@/backend/core/lifecycle';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { DEFAULT_PREFERENCE_SCOPE, preferenceTable } from '@/backend/data/db/schemas';
-import { revokeAnalyticsTx } from '@/backend/data/services/analyticsOutbox';
 import { SPEECH_PLAYBACK_RATE_PREFERENCE } from '@/shared/contracts/voice';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { editionCapabilities } from '@/shared/data/managedPolicy';
@@ -21,14 +20,6 @@ import {
   type PreferenceKeyType,
   type PreferenceUpdateOptions,
 } from '@/shared/data/preference';
-
-function resetsAnalytics(key: PreferenceKeyType) {
-  return (
-    key === 'app.privacy.data_collection.enabled' ||
-    key === 'app.privacy.policy_version' ||
-    key === 'app.user.id'
-  );
-}
 
 type PreferenceListener = () => void;
 type PreferenceValue = PreferenceSchema[PreferenceKeyType];
@@ -225,7 +216,6 @@ export class PreferenceService extends BaseService implements PreferenceClient {
         target: [preferenceTable.scope, preferenceTable.key],
         set: { value: storedValue },
       });
-    if (resetsAnalytics(key) && this.readCached(key) !== storedValue) await revokeAnalyticsTx(tx);
     const updates = { [key]: storedValue } as PreferenceUpdateMap;
     return () => {
       const inFlight = this.inFlightOptimistic.get(key);
@@ -279,7 +269,7 @@ export class PreferenceService extends BaseService implements PreferenceClient {
 
     // Live audio follows the committed rate, including in batches with optimistic UI keys.
     const isOptimistic = (key: PreferenceKeyType) =>
-      options.optimistic && key !== SPEECH_PLAYBACK_RATE_PREFERENCE && !resetsAnalytics(key);
+      options.optimistic && key !== SPEECH_PLAYBACK_RATE_PREFERENCE;
     const optimisticKeys = keys.filter(isOptimistic);
 
     for (const key of optimisticKeys) {
@@ -340,8 +330,6 @@ export class PreferenceService extends BaseService implements PreferenceClient {
 
   private async persistUpdates(updates: PreferenceUpdateMap, keys: PreferenceKeyType[]) {
     await this.dbService.withWriteTx(async (tx) => {
-      // A crash after changing consent or identity must never revive the previous queue.
-      if (keys.some(resetsAnalytics)) await revokeAnalyticsTx(tx);
       for (const key of keys) {
         const value = updates[key] as PreferenceValue;
 

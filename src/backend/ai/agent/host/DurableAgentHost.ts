@@ -823,7 +823,6 @@ export class DurableAgentHost implements AgentProtocol {
           }
         }
       },
-      currentAnalyticsConsentId: this.ports.currentAnalyticsConsentId,
       recordUsage: async (identity, report) => {
         try {
           if (!initialized) this.controller.signal.throwIfAborted();
@@ -4263,13 +4262,7 @@ export class DurableAgentHost implements AgentProtocol {
                 autoRouting.identityKey,
               )
             : undefined;
-        // A delegated child can finish before its parent has a usable answer.
-        const completedReply =
-          status === 'completed' &&
-          liveTurn.metadata.delegated !== true &&
-          assistant.parts.some((part) => part.type === 'text' && part.text.trim().length > 0);
         await this.store.finalizeAssistantMessage({
-          ...(completedReply ? { completedReply: true } : {}),
           assistantMessageId: assistant.id,
           turnId: liveTurn.identity.turnId,
           ...(autoModelChoice !== undefined ? { autoModelChoice } : {}),
@@ -4296,14 +4289,6 @@ export class DurableAgentHost implements AgentProtocol {
           },
         });
         markCommitted();
-        // This is just a wake-up. The pending activation already committed with the answer.
-        if (completedReply) {
-          try {
-            this.ports.onReplyCompleted?.();
-          } catch (error) {
-            logger.warn('Could not report the committed reply', error as Error);
-          }
-        }
         signal?.throwIfAborted();
         try {
           this.ports.durableStorage?.notifyTranscript(turn.identity.sessionId);

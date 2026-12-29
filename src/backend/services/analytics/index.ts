@@ -14,8 +14,8 @@ import {
   Phase,
   ServicePhase,
 } from '@/backend/core/lifecycle';
+import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { aiUsageRecordService } from '@/backend/data/services/aiUsageRecord';
-import { openAnalyticsTx, revokeAnalyticsTx } from '@/backend/data/services/analyticsOutbox';
 import { isDataCollectionConsented } from '@/shared/utils/privacyConsent';
 
 import { localDateKey } from './analyticsActivity';
@@ -61,9 +61,6 @@ export class AnalyticsService extends BaseService implements Activatable {
   private client: AnalyticsClient | null = null;
   private delivery: AnalyticsDelivery | null = null;
 
-  get currentConsentId(): string | undefined {
-    return this.desiredEnabled ? this.delivery?.consentId : undefined;
-  }
   private hasTrackedAppLaunch = false;
   private desiredEnabled = false;
   /**
@@ -81,6 +78,11 @@ export class AnalyticsService extends BaseService implements Activatable {
         void this.delivery?.usage();
       }),
     );
+    this.registerDisposable(
+      subscribeDataApiChanges((paths) => {
+        if (paths.includes('/agent-sessions')) void this.delivery?.activation();
+      }),
+    );
     const preference = application.get('PreferenceService');
     const refresh = () => {
       void this.refreshDesiredEnabled().catch((error) =>
@@ -94,14 +96,16 @@ export class AnalyticsService extends BaseService implements Activatable {
   }
 
   protected override async onReady(): Promise<void> {
-    await this.refreshDesiredEnabled();
+    try {
+      await this.refreshDesiredEnabled();
+    } catch (error) {
+      logger.warn('Could not start mobile analytics', error as Error);
+    }
   }
 
   async onActivate(): Promise<void> {
     const version = appVersion();
     const clientId = await resolveClientId(application.get('PreferenceService'));
-    this.initializationSignal?.throwIfAborted();
-    const consentId = await this.openOutbox(clientId);
     this.initializationSignal?.throwIfAborted();
     if (!this.desiredEnabled) return;
 
@@ -119,9 +123,7 @@ export class AnalyticsService extends BaseService implements Activatable {
       },
       onError: (error) => logger.warn('Analytics request failed', error),
     });
-    this.delivery = consentId
-      ? new AnalyticsDelivery(this.client, consentId, application.get('DbService'))
-      : null;
+    this.observeDelivery(clientId);
 
     if (!this.hasTrackedAppLaunch) {
       this.client.trackAppLaunch({ os: Platform.OS, version });
@@ -131,8 +133,6 @@ export class AnalyticsService extends BaseService implements Activatable {
     // Deliberately not awaited: the lifecycle queues teardown and identity
     // changes behind this hook against a 5s ceiling, while the request behind it
     // can retry for the better part of a minute.
-    void this.delivery?.activation();
-    void this.delivery?.usage();
     void this.reportDailyActivity();
   }
 
@@ -154,18 +154,17 @@ export class AnalyticsService extends BaseService implements Activatable {
     }
   }
 
-  private async openOutbox(clientId: string) {
-    try {
-      return await application.get('DbService').withWriteTx((tx) => openAnalyticsTx(tx, clientId));
-    } catch (error) {
-      logger.warn('Could not initialize pending analytics', error as Error);
-      return undefined;
-    }
-  }
-
-  /** The successful reply and any pending activation are already committed together. */
-  trackReplyCompleted(): void {
-    void this.delivery?.activation();
+  private observeDelivery(clientId: string) {
+    this.delivery?.stop();
+    if (!this.client || !this.desiredEnabled) return;
+    this.delivery = new AnalyticsDelivery(
+      this.client,
+      clientId,
+      application.get('CacheService'),
+      application.get('DbService'),
+    );
+    void this.delivery.activation();
+    void this.delivery.usage();
   }
 
   /**
@@ -180,18 +179,8 @@ export class AnalyticsService extends BaseService implements Activatable {
       // Finish the mobile batch before pairing. The SDK snapshots each event's client ID.
       await this.client?.flush().catch(() => undefined);
       await preference.set('app.user.id', candidate);
-      this.delivery?.stop();
-      this.delivery = null;
       this.client?.setClientId(candidate);
-      if (this.client && this.desiredEnabled) {
-        const consentId = await this.openOutbox(candidate);
-        if (consentId && this.desiredEnabled)
-          this.delivery = new AnalyticsDelivery(
-            this.client,
-            consentId,
-            application.get('DbService'),
-          );
-      }
+      this.observeDelivery(candidate);
       logger.info('Adopted the paired desktop analytics identity');
     });
   }
@@ -209,26 +198,22 @@ export class AnalyticsService extends BaseService implements Activatable {
     return this.run(async () => {
       // A quick opt-in must not cancel a queued revocation or reuse its old client.
       if (!enabled) {
-        await this.deactivate();
-        await application.get('DbService').withWriteTx(revokeAnalyticsTx);
+        try {
+          AnalyticsDelivery.revoke(application.get('CacheService'));
+        } finally {
+          await this.deactivate();
+        }
       } else if (this.desiredEnabled) await this.activate();
     });
   }
 
   private readonly handleAppStateChange = (status: AppStateStatus) => {
-    if (!this.desiredEnabled) return;
-    if (status === 'background') {
-      // Timers stop outside the foreground, so the client's own interval cannot
-      // be relied on to ship what is queued.
-      void this.client?.flush().catch(() => undefined);
-      void this.delivery?.usage();
-      return;
-    }
-    if (status === 'active') {
-      void this.delivery?.activation();
-      void this.delivery?.usage();
-      void this.reportDailyActivity();
-    }
+    if (!this.desiredEnabled || (status !== 'background' && status !== 'active')) return;
+    void this.delivery?.activation();
+    void this.delivery?.usage();
+    // The SDK timer may be suspended as soon as the app leaves the foreground.
+    if (status === 'background') void this.client?.flush().catch(() => undefined);
+    else void this.reportDailyActivity();
   };
 
   /** Serialized: the date is only recorded once the request lands. */
@@ -241,10 +226,10 @@ export class AnalyticsService extends BaseService implements Activatable {
   private async sendDailyActivity(): Promise<void> {
     const client = this.client;
     if (!client) return;
-    const cache = application.get('CacheService');
-    const today = localDateKey(new Date());
-    if (cache.getPersist('analytics.last_activity_date') === today) return;
     try {
+      const cache = application.get('CacheService');
+      const today = localDateKey(new Date());
+      if (cache.getPersist('analytics.last_activity_date') === today) return;
       await client.trackAppUpdate();
       cache.setPersist('analytics.last_activity_date', today);
     } catch (error) {

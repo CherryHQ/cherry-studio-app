@@ -68,7 +68,6 @@ export type MobileAgentHostPorts = {
     discard(): void;
     notifyTranscript(sessionId: string): void;
   };
-  currentAnalyticsConsentId?(): string | undefined;
   /** True only after commit, including replay of a previously recorded request. */
   recordDurableUsage?(
     owner: RuntimeUsageOwner,
@@ -94,8 +93,6 @@ export type MobileAgentHostPorts = {
   webTools?(): Promise<RuntimeWebTools>;
   cloud?: CloudAutoPolicyPort;
   onTurnFinished?(sessionId: string, turnId: string): void;
-  /** User-initiated text reply committed to the transcript. No message data leaves the Host. */
-  onReplyCompleted?(): void;
   onSessionDeleted?(sessionId: string): Promise<void> | void;
   traces?: TraceRecorder;
 };

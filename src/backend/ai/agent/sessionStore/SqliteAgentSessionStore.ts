@@ -35,7 +35,6 @@ import {
   monotonicUpdateTimestamp,
   userModelTable,
 } from '@/backend/data/db/schemas';
-import { enqueueActivationTx } from '@/backend/data/services/analyticsOutbox';
 import { agentRowPolicy } from '@/backend/data/services/managedResources';
 import {
   messagePathIdsSql,
@@ -1906,9 +1905,6 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       }
       if (input.turnId !== undefined && existing.turnId !== input.turnId)
         throw new Error('Cannot finalize a replaced execution.');
-      if (input.completedReply && input.status === 'success') {
-        await enqueueActivationTx(tx, input.runtimeStats.runtimeTiming.completedAt);
-      }
       const data = { ...existing.data };
       if (input.status === 'success' && data.translations) {
         const text = messageTranslationText(input.parts);

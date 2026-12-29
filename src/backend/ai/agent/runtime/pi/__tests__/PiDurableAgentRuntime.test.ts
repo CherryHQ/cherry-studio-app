@@ -6630,15 +6630,12 @@ describe('Persistent Agent facade', () => {
       const state = fixture();
       const delivered: (string | null)[] = [];
       let unreadable = true;
-      state.ports.currentAnalyticsConsentId = () => (unreadable ? 'original' : 'new');
-      const deliveredConsents: (string | undefined)[] = [];
-      state.ports.recordUsage = async (owner, report) => {
+      state.ports.recordUsage = async (owner) => {
         if (owner.requestId === 'unreadable' && unreadable) {
           if (failure === 'retry') return false;
           throw failure;
         }
         delivered.push(owner.requestId);
-        deliveredConsents.push(report.analyticsConsentId);
         return true;
       };
       let runtime = state.create();
@@ -6659,7 +6656,6 @@ describe('Persistent Agent facade', () => {
         await runtime.drainUsage();
         await runtime.drainUsage();
         expect(delivered).toEqual(['healthy', 'unreadable']);
-        expect(deliveredConsents).toEqual(['original', 'original']);
         expect(await runtime.hasPendingUsage()).toBe(false);
       } finally {
         await runtime.close();
