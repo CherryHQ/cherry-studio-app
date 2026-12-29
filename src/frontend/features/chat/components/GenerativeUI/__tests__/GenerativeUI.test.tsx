@@ -1055,6 +1055,35 @@ unsafe = Button("Bad", @OpenUrl("file:///private"))`);
   expect(host.share).toHaveBeenCalledTimes(1);
 });
 
+test('a legacy data edit may update prices but cannot reassign inherited row buttons', async () => {
+  const previous = () => ({
+    scope: 'inventory-base',
+    source: `root = Card("",[items])
+rows = [["Mini",9],["Pro",19]]
+items = Table(["Model","Cost"],rows,{},[Button("Compare Mini"),null])`,
+  });
+  const edit = (source: string) =>
+    withContinuation(
+      <GenerativeUI
+        scope="inventory-edit"
+        host={{ ...host, previous }}
+        source={source}
+        fallback={<>Original</>}
+      />,
+    );
+  act(() => {
+    renderer = create(edit('rows = [["Pro",19],["Mini",9]]'));
+  });
+  expect(renderer.toJSON()).toBe('Original');
+  act(() => renderer.update(edit('rows = [["Mini",12],["Pro",19]]')));
+  expect(renderer.root.findByProps({ accessibilityLabel: 'Cost, 12' })).toBeDefined();
+  const button = renderer.root.findByType('Button');
+  expect(button.props.children).toBe('Compare Mini');
+  expect(send).not.toHaveBeenCalled();
+  await act(async () => button.props.onPress());
+  expect(send).toHaveBeenCalledWith('Compare Mini');
+});
+
 test('an edit merges only after completion, restores choices, and reopens without the earlier page', async () => {
   const base =
     'root = Card("Budget", [days,total])\n$days = 3\ndays = Slider("Days", $days, 1, 9)\ntotal = Metric("Cost", $days * 10)\n';

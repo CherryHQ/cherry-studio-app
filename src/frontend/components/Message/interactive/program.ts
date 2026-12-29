@@ -262,6 +262,7 @@ export function readProgram(source: string, streaming = false) {
     check(root?.k === 'Comp' && root.name === cardRoot);
     type CachedValidation = { cost: number; maxDepth: number };
     const fields = new Map<string, Field>();
+    const tableActionRows: (string | null)[][] = [];
     const used = new Set(['root']);
     const active = new Set(['root']);
     const validatedData = new Map<string, CachedValidation>();
@@ -395,12 +396,15 @@ export function readProgram(source: string, streaming = false) {
               rowActions.k === 'Arr' &&
               rowActions.els.length === source.node.els.length,
           );
-          const identities = new Set<string>();
+          const identities: (string | null)[] = [];
           for (const [index, slot] of rowActions.els.entries()) {
             const button = resolve(slot, depth + 1).node;
             check(slot.k === 'Null' || (button.k === 'Comp' && button.name === 'Button'));
             reached = Math.max(reached, visit(slot, depth + 1, kind, iterator));
-            if (slot.k === 'Null') continue;
+            if (slot.k === 'Null') {
+              identities.push(null);
+              continue;
+            }
             // Only the record identifier is fixed. Prices, statuses and other
             // cells may still depend on form fields or query results.
             const row = resolve(source.node.els[index], source.depth + 1);
@@ -408,9 +412,10 @@ export function readProgram(source: string, streaming = false) {
             const id = resolve(row.node.els[0], row.depth + 1).node;
             check(id.k === 'Str' || id.k === 'Num');
             const key = String(id.v).trim();
-            check(key && !identities.has(key));
-            identities.add(key);
+            check(key && !identities.includes(key));
+            identities.push(key);
           }
+          if (identities.some(Boolean)) tableActionRows.push(identities);
           return reached;
         }
         if (childrenIndex >= 0) {
@@ -693,6 +698,7 @@ export function readProgram(source: string, streaming = false) {
       ids: used,
       title: cardTitle,
       fields: [...fields.values()],
+      tableActionRows,
       response,
     };
   } catch {

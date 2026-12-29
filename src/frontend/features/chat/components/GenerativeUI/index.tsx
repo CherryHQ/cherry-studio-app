@@ -89,6 +89,14 @@ function applyLegacyEdit(
     const merged = mergeStatements(content, source);
     const next = readProgram(merged);
     if (!next) return { program: null, waitingForBase: false };
+    // A legacy reply can replace a rows declaration while retaining the old
+    // buttons. Only a standalone card can reassign those positions to new records.
+    if (
+      original.tableActionRows.length &&
+      next.tableActionRows.length &&
+      JSON.stringify(next.tableActionRows) !== JSON.stringify(original.tableActionRows)
+    )
+      return { program: null, waitingForBase: false };
     const inherited: Record<string, unknown> = {};
     for (const { key, label, options, inspection } of next.fields) {
       if (changes.some((change) => change.id === key)) continue;
