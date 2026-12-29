@@ -2,6 +2,7 @@ import type { LanguageServingSupport } from '@/backend/ai/provider/systemModelSu
 import { application } from '@/backend/core/application';
 import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@/backend/core/lifecycle';
 import type { CloudRefreshMode } from '@/shared/contracts/cloud';
+import { isOpenAiOidcProvider } from '@/shared/data/providerOAuth';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -19,7 +20,7 @@ import { supportsPiLanguageModel } from './piLanguageBinding';
 import { PiModelProbeRuntime } from './PiModelProbeRuntime';
 import { createPiModelResolver } from './piModelResolver';
 import type { PiRuntimeDependencies } from './piModelTypes';
-import { listPiOAuthModels } from './piOAuthModels';
+import { listBearerModels, listPiOAuthModels } from './piOAuthModels';
 import { PiProviderAccountAdapter } from './PiProviderAccountAdapter';
 
 /**
@@ -46,6 +47,8 @@ export class PiRuntimeService
   private get dependencies(): PiRuntimeDependencies {
     return (this.modelDependencies ??= createPiModelResolver({
       resolveAuth: (provider, signal) => this.providerAccounts.resolveAuth(provider, signal),
+      getAccessToken: (provider, signal) =>
+        application.get('ProviderAccountRuntime').getAccessToken(provider, signal),
     }));
   }
 
@@ -70,6 +73,12 @@ export class PiRuntimeService
   }
 
   async listAuthenticatedModels(provider: Provider, signal: AbortSignal) {
+    if (isOpenAiOidcProvider(provider)) {
+      const token = await application
+        .get('ProviderAccountRuntime')
+        .getAccessToken(provider, signal);
+      return listBearerModels(provider, token ?? '', signal);
+    }
     const auth = await this.providerAccounts.resolveAuth(provider, signal);
     return auth ? listPiOAuthModels(provider, auth, signal) : undefined;
   }

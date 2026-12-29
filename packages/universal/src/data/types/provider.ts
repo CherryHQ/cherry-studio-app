@@ -110,6 +110,8 @@ export type ProviderSettings = {
   isAuthed?: boolean;
   keepAliveTime?: number;
   notes?: string;
+  /** The identity provider an `openai-oidc` provider signs in to. */
+  oidc?: { issuer: string; clientId: string; scope?: string };
   rateLimit?: number;
   serviceTier?: string | null;
   streamOptions?: {

@@ -46,6 +46,26 @@ export async function resolveOAuthPiModel(auth: ResolvedPiOAuth, modelId: string
   return model;
 }
 
+/** Lists the provider's own models with a credential from an account sign-in. */
+export function listBearerModels(
+  provider: Provider,
+  token: string,
+  signal: AbortSignal,
+): Promise<ModelListResult> {
+  return listModels(
+    provider,
+    {
+      getRotatedApiKey: () => token,
+      getAuthConfig: async () => undefined,
+      getVertexAccessToken: async () => {
+        throw new ProviderAccountError('unsupported');
+      },
+    },
+    signal,
+    { throwOnError: true },
+  );
+}
+
 export async function listPiOAuthModels(
   provider: Provider,
   auth: ResolvedPiOAuth,
@@ -54,18 +74,7 @@ export async function listPiOAuthModels(
   if (auth.id === 'openrouter') {
     // OpenRouter OAuth mints an ordinary API key. Keep discovery on the existing provider path.
     requireOAuthEndpoint(provider, 'openrouter');
-    return listModels(
-      provider,
-      {
-        getRotatedApiKey: () => auth.auth.apiKey ?? '',
-        getAuthConfig: async () => undefined,
-        getVertexAccessToken: async () => {
-          throw new ProviderAccountError('unsupported');
-        },
-      },
-      signal,
-      { throwOnError: true },
-    );
+    return listBearerModels(provider, auth.auth.apiKey ?? '', signal);
   }
   const entries = Object.values(await catalog(auth.id));
   signal.throwIfAborted();

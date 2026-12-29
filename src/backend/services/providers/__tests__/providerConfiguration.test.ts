@@ -20,6 +20,21 @@ it('requires a registered OAuth login and accepts it without database API keys',
   }
 });
 
+it('requires an OIDC sign-in and the address of the user gateway', () => {
+  const oidcProvider = {
+    id: 'openai-oidc',
+    authType: 'api-key',
+    authMethods: ['oauth'],
+    defaultChatEndpoint: 'openai-chat-completions',
+    endpointConfigs: { 'openai-chat-completions': { baseUrl: 'https://gateway.home.test' } },
+  } as Provider;
+  expect(getProviderConfigurationIssue(oidcProvider, [])).toBe('missing-oauth');
+  expect(getProviderConfigurationIssue(oidcProvider, [], null, true)).toBeNull();
+  expect(
+    getProviderConfigurationIssue({ ...oidcProvider, endpointConfigs: {} }, [], null, true),
+  ).toBe('invalid-endpoint');
+});
+
 const provider = {
   authType: 'api-key',
   defaultChatEndpoint: 'openai-chat-completions',

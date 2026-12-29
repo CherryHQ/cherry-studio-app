@@ -290,3 +290,92 @@ it('supports profile-only accounts without model keys or balance and renews thei
   expect(definition.getProfile).toHaveBeenLastCalledWith('rotated-access', expect.any(AbortSignal));
   expect(definition.getBalance).not.toHaveBeenCalled();
 });
+
+describe('a session that authenticates model requests', () => {
+  const connect = jest.fn();
+  const isCurrent = jest.fn();
+  const session = {
+    id: 'fixture',
+    session: true,
+    redirectUrl: definition.application.redirectUrl,
+    connect,
+    isCurrent,
+  } satisfies ProviderAccountDefinition;
+  const identity = { id: providerId, presetProviderId: 'fixture' };
+
+  beforeEach(async () => {
+    connect.mockResolvedValue({
+      oauth,
+      application: definition.application,
+      issuer: 'https://auth.home.test',
+    });
+    isCurrent.mockReturnValue(true);
+    runtime.configure(store, [session]);
+    await runtime.begin(providerId);
+    await runtime.receiveRedirect(callback);
+  });
+
+  const expire = () => {
+    account = { ...account!, tokens: { ...account!.tokens, expiresAt: Date.now() } };
+  };
+
+  it('returns the stored token while it is valid', async () => {
+    await expect(runtime.getAccessToken(identity)).resolves.toBe('access');
+    expect(oauth.refresh).not.toHaveBeenCalled();
+    expect(account).toMatchObject({ issuer: 'https://auth.home.test', authorized: true });
+  });
+
+  it('renews an expired token once for concurrent requests and keeps the rotated grant', async () => {
+    expire();
+    await expect(
+      Promise.all([runtime.getAccessToken(identity), runtime.getAccessToken(identity)]),
+    ).resolves.toEqual(['rotated-access', 'rotated-access']);
+    expect(oauth.refresh).toHaveBeenCalledTimes(1);
+    expect(account?.tokens.refreshToken).toBe('rotated-refresh');
+  });
+
+  it('stores a rotated grant even when the request that needed it is cancelled', async () => {
+    expire();
+    const controller = new AbortController();
+    oauth.refresh.mockImplementationOnce(async () => {
+      controller.abort();
+      return { accessToken: 'rotated-access', refreshToken: 'rotated-refresh' };
+    });
+    await expect(runtime.getAccessToken(identity, controller.signal)).rejects.toThrow();
+    expect(account?.tokens.refreshToken).toBe('rotated-refresh');
+  });
+
+  it('signs out when the grant is rejected but not when the issuer is unreachable', async () => {
+    expire();
+    oauth.refresh.mockRejectedValueOnce(new ProviderAccountError('network'));
+    await expect(runtime.getAccessToken(identity)).rejects.toMatchObject({ reason: 'network' });
+    await expect(runtime.getStatus(providerId)).resolves.toMatchObject({ signedIn: true });
+    oauth.refresh.mockRejectedValueOnce(new ProviderAccountError('authorization'));
+    await expect(runtime.getAccessToken(identity)).rejects.toMatchObject({
+      reason: 'authorization',
+    });
+    await expect(runtime.getStatus(providerId)).resolves.toMatchObject({ signedIn: false });
+  });
+
+  it('never sends a token issued under other settings', async () => {
+    isCurrent.mockReturnValue(false);
+    await expect(runtime.getAccessToken(identity)).rejects.toMatchObject({
+      reason: 'authorization',
+    });
+    expect(account).toBeNull();
+  });
+
+  it('abandons a sign-in whose settings changed while the browser was open', async () => {
+    await runtime.begin(providerId);
+    isCurrent.mockReturnValue(false);
+    await expect(runtime.receiveRedirect(`${callback}2`)).rejects.toMatchObject({
+      reason: 'callback',
+    });
+    expect(oauth.exchange).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves providers that authenticate another way to their own credentials', async () => {
+    runtime.configure(store, [definition]);
+    await expect(runtime.getAccessToken(identity)).resolves.toBeUndefined();
+  });
+});

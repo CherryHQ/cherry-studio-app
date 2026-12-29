@@ -74,7 +74,8 @@ function endpoint(value: string) {
   };
 }
 
-/** Shared public-client authorization-code flow. All endpoints come from trusted adapter code. */
+/** Shared public-client authorization-code flow. Endpoints come from adapter code or a verified
+ * discovery document, and must use HTTPS. */
 export function createProviderOauthClient(config: {
   authorizationUrl: string;
   tokenUrl: string;

@@ -563,6 +563,47 @@ describe('Provider detail credential and tool surfaces', () => {
     },
   );
 
+  test('OIDC blocks sign-in until it is configured and locks the identity provider afterwards', async () => {
+    const save = jest.fn().mockResolvedValue(true);
+    const oidcValue = (signedIn: boolean, signInHint?: string) =>
+      configValue({
+        apiKeys: null,
+        address: { kind: 'primary', baseUrl: '', endpoint: 'openai-chat-completions' },
+        account: {
+          capabilities: { apiKeys: false, balance: false, session: true, signIn: true },
+          onBusyChange: jest.fn(),
+          signedIn,
+          signInHint,
+        },
+        oidc: { config: { issuer: '', clientId: 'cherry-studio' }, save },
+      });
+    queryClient.setQueryData(queryKeys.providers.account(provider.id), signedOut);
+    mount(renderPanel({ value: oidcValue(false, 'incomplete') }));
+    await act(async () => undefined);
+    expect(findControl('SectionItem', 'provider-account-login').props).toMatchObject({
+      description: 'incomplete',
+      disabled: true,
+    });
+    expect(findControl('SectionItem', 'provider-base-url')).toBeDefined();
+
+    act(() => findControl('SectionItem', 'provider-oidc-issuer').props.onPress());
+    const type = (text: string) =>
+      act(() => findControl('Input', 'provider-oidc-sheet-input').props.onChangeText(text));
+    type('http://auth.home.test');
+    expect(findControl('Button', 'provider-oidc-sheet-submit').props.disabled).toBe(true);
+    type(' https://auth.home.test ');
+    await act(async () => findControl('Button', 'provider-oidc-sheet-submit').props.onPress());
+    expect(save).toHaveBeenCalledWith({
+      issuer: 'https://auth.home.test',
+      clientId: 'cherry-studio',
+    });
+
+    act(() => renderer.update(wrap(renderPanel({ value: oidcValue(false) }))));
+    expect(findControl('SectionItem', 'provider-account-login').props.disabled).toBe(false);
+    act(() => renderer.update(wrap(renderPanel({ value: oidcValue(true) }))));
+    expect(findControl('SectionItem', 'provider-oidc-issuer').props.disabled).toBe(true);
+  });
+
   test('commits Vertex setup only after the service account is complete', async () => {
     const vertexProvider: Provider = {
       ...provider,

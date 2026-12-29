@@ -86,6 +86,16 @@ const mobileProviderExtensions: Record<string, Partial<MobileProviderConfig>> = 
     },
     name: 'Requesty',
   },
+  'openai-oidc': {
+    authMethods: ['oauth'],
+    defaultChatEndpoint: 'openai-chat-completions',
+    description: 'OpenAI-compatible gateway that accepts OpenID Connect access tokens',
+    // The user supplies the gateway's address.
+    endpointConfigs: { 'openai-chat-completions': { adapterFamily: 'openai-compatible' } },
+    id: 'openai-oidc',
+    metadata: { website: {} },
+    name: 'OpenAI (OIDC)',
+  },
   'new-api': {
     endpointConfigs: {
       'anthropic-messages': {

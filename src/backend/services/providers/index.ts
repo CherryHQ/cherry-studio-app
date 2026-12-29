@@ -5,7 +5,10 @@ import {
 } from '@/backend/data/services/presetProviders';
 import { previewProvider } from '@/backend/data/services/provider';
 import type { NetworkRegion } from '@/backend/services/region';
-import { type ProviderAccountsModule } from '@/shared/contracts/providerAccounts';
+import {
+  accountAuthenticatesModels,
+  type ProviderAccountsModule,
+} from '@/shared/contracts/providerAccounts';
 import {
   ProviderSetupError,
   type ProviderRegistryUpdateEvent,
@@ -74,10 +77,9 @@ export function createProvidersModule({
       providers.keys(providerId),
       providers.auth(providerId),
     ]);
-    const signedIn =
-      accounts.getCapabilities(provider).flow === 'interactive'
-        ? (await accounts.getStatus(providerId)).signedIn
-        : false;
+    const signedIn = accountAuthenticatesModels(accounts.getCapabilities(provider))
+      ? (await accounts.getStatus(providerId)).signedIn
+      : false;
     const issue = getProviderConfigurationIssue(provider, keys, auth, signedIn);
     return { provider, issue, hasModels: !issue && (await hasAvailableModels(provider)) };
   };

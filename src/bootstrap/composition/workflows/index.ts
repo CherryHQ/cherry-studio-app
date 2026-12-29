@@ -33,6 +33,7 @@ import type { AccountModule } from '@/shared/contracts/account';
 import type { BackgroundExecutionModule } from '@/shared/contracts/backgroundExecution';
 import type { CloudModule } from '@/shared/contracts/cloud';
 import type { DiagnosticsModule } from '@/shared/contracts/diagnostics';
+import { accountAuthenticatesModels } from '@/shared/contracts/providerAccounts';
 import type { TeamAgentModule } from '@/shared/contracts/teamAgent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
@@ -180,7 +181,7 @@ export function createBackend(
         },
       },
       isOAuthSignedIn: async (provider) =>
-        infrastructure.providerAccounts.getCapabilities(provider).flow === 'interactive' &&
+        accountAuthenticatesModels(infrastructure.providerAccounts.getCapabilities(provider)) &&
         (await infrastructure.providerAccounts.getStatus(provider.id)).signedIn,
       checkChatModel: (model, options) =>
         checkChatModel(getLanguageServing(), model, {
@@ -262,7 +263,7 @@ export function createBackend(
           getLocales().map((locale) => locale.languageTag),
         ),
       oauthSignedIn: async (provider) =>
-        infrastructure.providerAccounts.getCapabilities(provider).flow === 'interactive' &&
+        accountAuthenticatesModels(infrastructure.providerAccounts.getCapabilities(provider)) &&
         (await infrastructure.providerAccounts.getStatus(provider.id)).signedIn,
       listServers: (query) => services.mcpServer.list(query),
       getCachedConnectionStates: (servers) =>

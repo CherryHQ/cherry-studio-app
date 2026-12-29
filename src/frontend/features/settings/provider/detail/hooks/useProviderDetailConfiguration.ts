@@ -3,6 +3,8 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { useSavedProviderConfiguration } from '@/frontend/components/ProviderConfiguration';
 import {
+  canStartOidcSignIn,
+  getOidcConfig,
   normalizeApiKeyEntries,
   getEffectiveAuthConfig,
   shouldShowApiKeys,
@@ -113,6 +115,7 @@ export function useProviderDetailConfiguration({
             kind: 'primary',
           }
         : { kind: 'none' };
+    const oidcConfig = getOidcConfig(virtualPreset);
 
     return {
       account: capabilities.signIn
@@ -121,6 +124,10 @@ export function useProviderDetailConfiguration({
             // Login starts before import and can outlive the first saved credentials.
             onBusyChange: saved.onAccountBusyChange,
             signedIn: false,
+            signInHint:
+              oidcConfig && !canStartOidcSignIn(oidcConfig, address)
+                ? t('settings.provider.oidc.incomplete')
+                : undefined,
           }
         : undefined,
       actions: {
@@ -152,6 +159,12 @@ export function useProviderDetailConfiguration({
       presetProviderId: virtualPreset.presetProviderId,
       provider: virtualPreset,
       providerId: virtualPreset.id,
+      oidc: oidcConfig
+        ? {
+            config: oidcConfig,
+            save: (oidc) => importAndPatch(() => ({ providerSettings: { oidc } })),
+          }
+        : undefined,
       vertexAuth: vertexConfig
         ? {
             config: vertexConfig,
@@ -165,6 +178,7 @@ export function useProviderDetailConfiguration({
     isVirtualPreset,
     providersModule.accounts,
     saved.onAccountBusyChange,
+    t,
     virtualPreset,
   ]);
 

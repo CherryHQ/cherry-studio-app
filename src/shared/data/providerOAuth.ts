@@ -9,6 +9,18 @@ const PI_OAUTH_PROVIDERS = {
   openrouter: 'openrouter',
 } as const;
 
+/** Signs in to an identity provider the user names, then sends its access token to their gateway. */
+export const OPENAI_OIDC_PROVIDER_ID = 'openai-oidc';
+
+export function isOpenAiOidcProvider(provider: ProviderAccountIdentity): boolean {
+  return (provider.presetProviderId ?? provider.id) === OPENAI_OIDC_PROVIDER_ID;
+}
+
+/** Whether an account sign-in, rather than an API key, can authenticate this provider's models. */
+export function supportsAccountModels(provider: ProviderAccountIdentity): boolean {
+  return isOpenAiOidcProvider(provider) || Boolean(getPiOAuthProviderId(provider));
+}
+
 export type PiOAuthProviderId = (typeof PI_OAUTH_PROVIDERS)[keyof typeof PI_OAUTH_PROVIDERS];
 
 export function getPiOAuthProviderId(

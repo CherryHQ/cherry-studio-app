@@ -327,6 +327,8 @@ export type Interpolations = {
   'settings.provider.models.pricing.tier': 'index';
   'settings.provider.models.pullApplySelected': 'count';
   'settings.provider.models.syncRemoveMessage': 'count';
+  'settings.provider.oidc.help': 'redirectUrl';
+  'settings.provider.oidc.scopeHelp': 'scope';
   'settings.provider.section.disabled': 'count';
   'settings.provider.section.enabled': 'count';
   'settings.provider.setup.enabled': 'name';

@@ -15,6 +15,7 @@ import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 import type { ProviderAccountAdapter } from '@/backend/services/providers/account/providerAccountAdapter';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
 import type { PaintingModelListItem } from '@/shared/data/api/schemas/models';
+import { isOpenAiOidcProvider } from '@/shared/data/providerOAuth';
 import type { Model } from '@/shared/data/types/model';
 import type { AuthConfig, Provider } from '@/shared/data/types/provider';
 import { isImageGenerationModel, isTextGenerationModel } from '@/shared/utils/modelPurpose';
@@ -104,6 +105,8 @@ export function createSystemModelSupport(language: LanguageServingSupport): Syst
 }
 
 function isImageGenerationSupported(provider: Provider, model: Model): boolean {
+  // The image path selects API keys only, and this provider has none.
+  if (isOpenAiOidcProvider(provider)) return false;
   if (isVertexProvider(provider)) {
     return Boolean(
       resolveVertexImageModel(model.apiModelId ?? model.modelId) &&

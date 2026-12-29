@@ -6,7 +6,7 @@ import {
 
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { ProviderConfigurationIssue } from '@/shared/contracts/providers';
-import { getPiOAuthProviderId } from '@/shared/data/providerOAuth';
+import { supportsAccountModels } from '@/shared/data/providerOAuth';
 import type { ApiKeyEntry, AuthConfig, Provider } from '@/shared/data/types/provider';
 import { VertexAuthFieldsSchema } from '@/shared/utils/vertexAuth';
 
@@ -22,7 +22,7 @@ export function getProviderConfigurationIssue(
   connection?: { baseUrl: string },
 ): ProviderConfigurationIssue | null {
   if (provider.id === CLOUD_PROVIDER_ID) return null;
-  const supportsOAuth = Boolean(getPiOAuthProviderId(provider));
+  const supportsOAuth = supportsAccountModels(provider);
   if (
     supportsOAuth &&
     !oauthSignedIn &&

@@ -787,6 +787,35 @@ describe('Pi model resolver', () => {
     expect(mockResolveApiKey).not.toHaveBeenCalled();
   });
 
+  test('OIDC sends the session token to the configured gateway instead of any saved credential', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+    const provider = makeProvider(endpoint, 'https://gateway.home.test', 'openai-compatible');
+    provider.presetProviderId = 'openai-oidc';
+    provider.authMethods = ['oauth'];
+    provider.settings.extraHeaders = { authorization: 'Bearer stale', 'X-Custom': 'custom' };
+    mockGetProviderById.mockResolvedValue(provider);
+    mockGetModelById.mockResolvedValue(makeModel(endpoint));
+    const resolveAuth = async () => undefined;
+    const getAccessToken = jest.fn(async () => 'session-token');
+
+    const resolved = await resolve(createPiModelResolver({ resolveAuth, getAccessToken }), {});
+
+    expect(resolved.model).toMatchObject({
+      api: 'openai-completions',
+      baseUrl: 'https://gateway.home.test/v1',
+      headers: { 'X-Custom': 'custom' },
+    });
+    expect(resolved.model.headers).not.toHaveProperty('authorization');
+    expect(mockBindPiStream.mock.calls[0][1]).toMatchObject({ apiKey: 'session-token' });
+    expect(resolved.redactionValues).toContain('session-token');
+    expect(mockResolveApiKey).not.toHaveBeenCalled();
+
+    getAccessToken.mockRejectedValueOnce(new ProviderAccountError('authorization'));
+    await expect(
+      resolve(createPiModelResolver({ resolveAuth, getAccessToken }), {}),
+    ).rejects.toMatchObject({ reason: 'authorization' });
+  });
+
   test('OAuth finite completions carry the mode without requestParameters and preserve compatibility metadata', async () => {
     const oauthModel = Object.values(KIMI_CODING_MODELS)[0];
     jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce({

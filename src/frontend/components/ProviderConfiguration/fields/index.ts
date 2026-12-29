@@ -2,6 +2,7 @@ export { ProviderAddressSection } from '../components/ProviderAddressSection';
 export { FirstApiKeyField } from '../components/FirstApiKeyField';
 export { ProviderAccountSection } from '../components/ProviderAccountSection';
 export { ProviderApiKeysSection } from '../components/ProviderApiKeysSection';
+export { ProviderOidcSection } from '../components/ProviderOidcSection';
 export { ProviderVertexAuthSection } from '../components/ProviderVertexAuthSection';
 export { ProviderConnectionTestSection } from '../components/ProviderConnectionTestSection';
 export { ProviderIdentitySection } from '../components/ProviderIdentitySection';
