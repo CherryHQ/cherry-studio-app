@@ -2441,6 +2441,7 @@
   "remoteAgent.expand": "Показать полный текст и подробности",
   "remoteAgent.finalizing": "PC сохраняет результат…",
   "remoteAgent.followAgentModel": "Использовать модель агента по умолчанию",
+  "remoteAgent.followups.actionFailed": "Не удалось обновить очередь. Попробуйте снова.",
   "remoteAgent.form.action.accept": "Принять",
   "remoteAgent.form.action.allow": "Разрешить",
   "remoteAgent.form.action.allowAlways": "Всегда разрешать",

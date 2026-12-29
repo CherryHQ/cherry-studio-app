@@ -10,6 +10,8 @@ import type {
   RemoteCatalogDomain,
   RemoteCatalogSyncResult,
   RemoteEffortSelection,
+  RemoteFollowupListPage,
+  RemoteFollowupSummary,
   RemoteModelOption,
   RemoteModelSelection,
   RemoteSessionControls,
@@ -95,11 +97,35 @@ export type UndeliveredMessage = {
 export type RemoteConversationExecution = ConversationExecution & {
   terminal?: { message: ConversationMessage; durable: boolean; historyReady: boolean };
 };
+export type RemoteFollowupActions = {
+  enqueue: ConversationAction<
+    ConversationInput & { mode?: 'queue' | 'steer'; expectedExecutionId?: string },
+    void
+  >;
+  steer: ConversationAction<
+    { followupId: string; expectedRevision: string; expectedExecutionId: string },
+    void
+  >;
+  edit: ConversationAction<
+    {
+      followupId: string;
+      expectedRevision: string;
+      text: string;
+      retainAttachmentIds?: readonly string[];
+    },
+    void
+  >;
+  reorder: ConversationAction<{ expectedOrder: readonly string[]; order: readonly string[] }, void>;
+  withdraw: ConversationAction<{ followupId: string; expectedRevision?: string }, void>;
+  setPaused: ConversationAction<{ paused: boolean; expectedQueueRevision?: string }, void>;
+};
+
 export type RemoteConversationSnapshot = Omit<ConversationSnapshot, 'executions'> & {
   historyVersion: HistoryVersion;
   /** Whether the connected desktop supports remote agent/session control RPCs. */
   agentControls?: boolean;
   controls?: RemoteSessionControls;
+  followups?: RemoteFollowupSummary;
   executions: readonly RemoteConversationExecution[];
   actions: {
     inputPolicy: InputPolicy;
@@ -112,6 +138,7 @@ export type RemoteConversationSnapshot = Omit<ConversationSnapshot, 'executions'
     >;
     prepareControls?: ConversationAction<void, void>;
     setWorkspace?: ConversationAction<RemoteWorkspaceSelection, void>;
+    followups?: RemoteFollowupActions;
   };
   attachmentPreparation?: AttachmentPreparation;
   upload?: { sent: number; total: number; cancel(): void };
@@ -227,6 +254,12 @@ export interface RemoteConversationCatalog extends ConversationCatalog {
   supportsSessionManagement?(): boolean;
   /** Restores a soft-deleted remote Session from Desktop's Recycle Bin. */
   restoreSession?(ref: ConversationRef): Promise<void>;
+  /** Lists queued follow-ups for an active remote Session (`#30711`). */
+  listFollowups?(
+    sessionId: string,
+    cursor: CatalogCursor | undefined,
+    signal: AbortSignal,
+  ): Promise<Omit<RemoteFollowupListPage, 'next'> & { next?: CatalogCursor }>;
   /** Full read-only Agent profile and Agent-level control catalog (permission mode, default model, etc.). */
   getAgentDetail?(
     agent: AgentRef,

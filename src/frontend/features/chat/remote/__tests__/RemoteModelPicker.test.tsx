@@ -51,6 +51,7 @@ jest.mock('../../components/ChatInput/ChatInputSurface', () => ({
   ),
 }));
 jest.mock('../RemoteComposerMenu', () => ({ RemoteComposerMenu: () => null }));
+jest.mock('../RemoteInputQueue', () => ({ RemoteInputQueue: () => null }));
 jest.mock('@/frontend/appShell/navigation', () => ({
   useFocusedBackPress: () => undefined,
 }));
@@ -860,4 +861,75 @@ test('RemoteComposer supports existing-session model switching and effort contro
     value: 'high',
     modelId: 'chat',
   });
+});
+
+test('RemoteComposer enqueues follow-ups while running when desktop supports followups', async () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  mockText.set('Queued follow-up');
+  const busySend: Props['send'] = {
+    availability: { state: 'disabled', reason: 'busy' },
+    execute: jest.fn(),
+  };
+  const cancelAction: Props['cancel'] = { availability: { state: 'enabled' }, execute: jest.fn() };
+  const enqueue = {
+    availability: { state: 'enabled' as const },
+    execute: jest.fn().mockResolvedValue({ state: 'applied' }),
+  };
+  const noopAction = {
+    availability: { state: 'enabled' as const },
+    execute: jest.fn().mockResolvedValue({ state: 'applied' }),
+  };
+
+  act(() => {
+    screen = create(
+      <RemoteComposer
+        activeExecutionId="exec-42"
+        agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
+        cancel={cancelAction}
+        draftError={false}
+        draftKey="session:s1"
+        draftState={undefined}
+        followupActions={{
+          enqueue,
+          steer: noopAction,
+          edit: noopAction,
+          reorder: noopAction,
+          withdraw: noopAction,
+          setPaused: noopAction,
+        }}
+        followupsSummary={{
+          revision: '1',
+          count: 0,
+          paused: false,
+          persistence: 'durable',
+          canPause: true,
+          canSteer: true,
+        }}
+        hasSession
+        onSelectWorkspace={jest.fn()}
+        selectedModel={undefined}
+        send={busySend}
+        sessionId="s1"
+        setModel={jest.fn()}
+        supportsAttachments={false}
+        workspaceProgress={undefined}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+      />,
+    );
+  });
+
+  const surfaceProps = screen.root.findByType(ComposerSurface).props;
+  expect(surfaceProps.streaming).toBe(true);
+  expect(surfaceProps.canSend).toBe(true);
+  expect(surfaceProps.allowFollowUp).toBe(true);
+
+  await act(async () => {
+    await surfaceProps.onSend({ text: 'Queued follow-up', attachments: [] });
+  });
+  expect(enqueue.execute).toHaveBeenCalledWith({
+    parts: [{ type: 'text', text: 'Queued follow-up' }],
+    mode: 'queue',
+    expectedExecutionId: 'exec-42',
+  });
+  expect(busySend.execute).not.toHaveBeenCalled();
 });

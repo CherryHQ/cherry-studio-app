@@ -12,6 +12,7 @@ export type {
   RemoteConversationSession,
   RemoteConversationSnapshot,
   RemoteConversationSource,
+  RemoteFollowupActions,
   Submission,
   UndeliveredMessage,
 } from './remoteContracts';
@@ -25,6 +26,7 @@ export { useConversationDraft } from './useConversationDraft';
 export { useRemoteModels } from './useRemoteModelCatalog';
 export { useRemoteAgentDetail } from './useRemoteAgentDetail';
 export { useRemoteAttentionList, useRemoteCatalogSync } from './useRemoteAttention';
+export { useRemoteFollowups } from './useRemoteFollowups';
 export {
   buildDraftEffortSelection,
   buildFallbackRemoteAgentDetail,

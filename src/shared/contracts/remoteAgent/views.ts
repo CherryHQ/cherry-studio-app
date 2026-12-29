@@ -13,6 +13,7 @@ import type {
   RemoteServiceTierCatalog,
   RemoteSessionControls,
 } from './controls';
+import type { RemoteFollowupSummary } from './followups';
 
 export const REMOTE_AGENT_AVATAR_MEDIA_TYPES = ['image/webp', 'image/png'] as const;
 export const REMOTE_AGENT_AVATAR_DIGEST_PATTERN = /^[a-f0-9]{64}$/;
@@ -115,6 +116,7 @@ export type RemoteSourceState = Readonly<{
   agentControls?: boolean;
   sessionManagement?: boolean;
   attention?: boolean;
+  followups?: boolean;
   attachmentDrafts?: readonly RemoteAttachmentDraftView[];
   upload?: { id: string; sent: number; total: number; sessionId?: string; draftId?: string };
 }>;
@@ -146,6 +148,7 @@ export type RemoteSessionView = {
   lastActivityAt?: string;
   deletedAt?: string;
   pendingInteractionCount?: number;
+  followups?: RemoteFollowupSummary;
   controls?: RemoteSessionControls;
 };
 export type RemoteResource = string;

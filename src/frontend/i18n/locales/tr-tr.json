@@ -2393,6 +2393,7 @@
   "remoteAgent.expand": "Tam içeriği ve ayrıntıları aç",
   "remoteAgent.finalizing": "PC sonucu kaydediyor…",
   "remoteAgent.followAgentModel": "Ajanın varsayılan modelini kullan",
+  "remoteAgent.followups.actionFailed": "Kuyruk güncellenemedi. Tekrar deneyin.",
   "remoteAgent.form.action.accept": "Kabul et",
   "remoteAgent.form.action.allow": "İzin ver",
   "remoteAgent.form.action.allowAlways": "Her zaman izin ver",

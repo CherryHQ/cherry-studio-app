@@ -324,6 +324,27 @@ export function createRemoteConversationSource(
           }
         }
       },
+      listFollowups: (sessionId, cursor, signal) =>
+        read(signal, async () => {
+          if (!remote.listFollowups) {
+            throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+          }
+          const kind = `followups:${sessionId}`;
+          const page = await remote.listFollowups(
+            sessionId,
+            cursor ? catalogRefs.resolve(cursor, kind).id : undefined,
+            signal,
+          );
+          return {
+            items: page.items,
+            queueRevision: page.queueRevision,
+            paused: page.paused,
+            persistence: page.persistence,
+            canPause: page.canPause,
+            canSteer: page.canSteer,
+            ...(page.next ? { next: catalogRefs.issue<CatalogCursor>(kind, page.next) } : {}),
+          };
+        }),
       supportsSessionManagement: () =>
         remote.getState().sessionManagement !== false && Boolean(remote.updateSession),
       restoreSession: async (sessionRef) => {

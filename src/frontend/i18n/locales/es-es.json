@@ -2417,6 +2417,7 @@
   "remoteAgent.expand": "Ver contenido completo y detalles",
   "remoteAgent.finalizing": "El PC está guardando el resultado…",
   "remoteAgent.followAgentModel": "Usar el modelo predeterminado del agente",
+  "remoteAgent.followups.actionFailed": "No se pudo actualizar la cola. Inténtalo de nuevo.",
   "remoteAgent.form.action.accept": "Aceptar",
   "remoteAgent.form.action.allow": "Permitir",
   "remoteAgent.form.action.allowAlways": "Permitir siempre",

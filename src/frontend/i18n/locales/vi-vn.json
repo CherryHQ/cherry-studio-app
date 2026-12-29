@@ -2369,6 +2369,7 @@
   "remoteAgent.expand": "Mở nội dung đầy đủ và chi tiết",
   "remoteAgent.finalizing": "PC đang lưu kết quả…",
   "remoteAgent.followAgentModel": "Dùng mô hình mặc định của tác nhân",
+  "remoteAgent.followups.actionFailed": "Không thể cập nhật hàng đợi. Vui lòng thử lại.",
   "remoteAgent.form.action.accept": "Chấp nhận",
   "remoteAgent.form.action.allow": "Cho phép",
   "remoteAgent.form.action.allowAlways": "Luôn cho phép",
