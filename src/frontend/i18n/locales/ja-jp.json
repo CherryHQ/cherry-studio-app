@@ -669,6 +669,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "プロバイダーがパラメータ {{parameter}} を拒否しました（HTTP {{status}}）。モデルのパラメータまたはプロバイダーの設定を確認してください。",
   "chat.errorPart.message.requestRejected": "原因が特定できません。詳しくはエラーの詳細を確認してください。",
   "chat.errorPart.message.retryLater": "しばらくしてからもう一度お試しください。",
+  "chat.errorPart.message.signIn": "プロバイダ設定でアカウントにログインして、再試行してください。",
   "chat.errorPart.message.streamInterrupted": "回答全体を受信する前に接続が途切れました。",
   "chat.errorPart.message.streamingRequired": "このモデルの通信方式にはストリーミングが必要です。このモデルのストリーミングをオンにしてください。",
   "chat.errorPart.message.webLookupFailed": "Web検索またはページの読み込みを完了できませんでした。",

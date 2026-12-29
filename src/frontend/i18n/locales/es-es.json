@@ -675,6 +675,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "El proveedor rechazó el parámetro {{parameter}} (HTTP {{status}}). Revisa los parámetros del modelo o la configuración del proveedor.",
   "chat.errorPart.message.requestRejected": "Se desconoce el motivo. Consulta los detalles del error para obtener más información.",
   "chat.errorPart.message.retryLater": "Vuelve a intentarlo más tarde.",
+  "chat.errorPart.message.signIn": "Inicie sesión en su cuenta en la configuración del proveedor y vuelva a intentarlo.",
   "chat.errorPart.message.streamInterrupted": "La conexión se interrumpió antes de recibir la respuesta completa.",
   "chat.errorPart.message.streamingRequired": "El transporte de este modelo requiere transmisión en tiempo real. Actívala para este modelo.",
   "chat.errorPart.message.webLookupFailed": "No se pudo completar una búsqueda web o la lectura de una página.",

@@ -39,6 +39,28 @@ describe('resolveAiFailurePresentation', () => {
     ).toBe('chat.errorPart.reason.quota');
   });
 
+  test.each([
+    [
+      'a signed-out account',
+      { source: { name: 'ProviderAccountError' }, context: { providerId: 'openrouter' } },
+      'signIn',
+    ],
+    ['a gateway that rejects the OIDC token', { context: { providerId: 'openai-oidc' } }, 'signIn'],
+    ['an API key provider', { context: { providerId: 'openai' } }, 'auth'],
+  ])('names the credential to fix for %s', (_case, data, message) => {
+    expect(
+      resolveAiFailurePresentation({
+        data: { ...data, reasonCode: 'auth' },
+        sourceLayer: 'provider',
+        code: 'authentication_error',
+        t,
+      }),
+    ).toEqual({
+      title: 'chat.errorPart.reason.auth',
+      message: `chat.errorPart.message.${message}`,
+    });
+  });
+
   test('gives attachment errors highest precedence over title and fallback message', () => {
     expect(
       resolveAiFailurePresentation({

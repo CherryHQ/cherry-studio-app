@@ -675,6 +675,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "Furnizorul a respins parametrul {{parameter}} (HTTP {{status}}). Verificați parametrii modelului sau setările furnizorului.",
   "chat.errorPart.message.requestRejected": "Motivul este necunoscut. Consultați detaliile erorii pentru mai multe informații.",
   "chat.errorPart.message.retryLater": "Încearcă din nou mai târziu.",
+  "chat.errorPart.message.signIn": "Conectați-vă la contul dvs. în setările furnizorului, apoi încercați din nou.",
   "chat.errorPart.message.streamInterrupted": "Conexiunea s-a întrerupt înainte de primirea răspunsului complet.",
   "chat.errorPart.message.streamingRequired": "Protocolul de transport al acestui model necesită răspunsuri în flux. Activați răspunsul în flux pentru acest model.",
   "chat.errorPart.message.webLookupFailed": "O căutare web sau o preluare de pagină nu a putut fi finalizată.",

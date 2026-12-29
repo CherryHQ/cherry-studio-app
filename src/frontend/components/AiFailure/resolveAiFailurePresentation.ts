@@ -1,6 +1,7 @@
 import type { Translate, TextKey } from '@/frontend/i18n';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import { OPENAI_OIDC_PROVIDER_ID } from '@/shared/data/providerOAuth';
 import { isAiProviderRequestRejected, isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
 import {
@@ -108,6 +109,22 @@ export function resolveAiFailureTitle({
   return reasonKey ? t(reasonKey) : (fallbackTitle ?? t('chat.errorPart.title'));
 }
 
+/** An account sign-in failed, so there is no API key to check. */
+function isAccountAuthFailure({ context, reasonCode, source }: AiFailureData): boolean {
+  if (reasonCode !== 'auth') return false;
+  const isAccountError =
+    source !== null &&
+    typeof source === 'object' &&
+    'name' in source &&
+    source.name === 'ProviderAccountError';
+  const isOidcProvider =
+    context !== null &&
+    typeof context === 'object' &&
+    'providerId' in context &&
+    context.providerId === OPENAI_OIDC_PROVIDER_ID;
+  return isAccountError || isOidcProvider;
+}
+
 function resolveParameterMessage(
   data: AiFailureData,
   hasFailureMessageKey: boolean,
@@ -164,9 +181,11 @@ export function resolveAiFailureMessage({
         : undefined,
   })
     ? 'chat.errorPart.message.attachmentTooLarge'
-    : isAiFailureReason(data.reasonCode)
-      ? AI_FAILURE_MESSAGE_KEYS[data.reasonCode]
-      : undefined;
+    : isAccountAuthFailure(data)
+      ? 'chat.errorPart.message.signIn'
+      : isAiFailureReason(data.reasonCode)
+        ? AI_FAILURE_MESSAGE_KEYS[data.reasonCode]
+        : undefined;
 
   const parameterMessage = resolveParameterMessage(data, Boolean(failureMessageKey), t);
   if (parameterMessage) return parameterMessage;

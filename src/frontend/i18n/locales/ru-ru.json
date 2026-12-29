@@ -678,6 +678,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "Провайдер отклонил параметр {{parameter}} (HTTP {{status}}). Проверьте параметры модели или настройки провайдера.",
   "chat.errorPart.message.requestRejected": "Причина неизвестна. Дополнительная информация доступна в подробностях ошибки.",
   "chat.errorPart.message.retryLater": "Повторите попытку позже.",
+  "chat.errorPart.message.signIn": "Войдите в свой аккаунт в настройках провайдера, затем повторите попытку.",
   "chat.errorPart.message.streamInterrupted": "Соединение прервалось до получения полного ответа.",
   "chat.errorPart.message.streamingRequired": "Транспорт этой модели требует потоковой передачи. Включите потоковую передачу для этой модели.",
   "chat.errorPart.message.webLookupFailed": "Не удалось выполнить веб-поиск или загрузить страницу.",

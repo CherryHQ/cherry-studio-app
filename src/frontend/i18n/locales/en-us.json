@@ -672,6 +672,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "The provider rejected parameter {{parameter}} (HTTP {{status}}). Check the model parameters or provider settings.",
   "chat.errorPart.message.requestRejected": "The reason is unknown. See the error details for more information.",
   "chat.errorPart.message.retryLater": "Please try again later.",
+  "chat.errorPart.message.signIn": "Sign in to your account in provider settings, then try again.",
   "chat.errorPart.message.streamInterrupted": "The connection closed before the full reply arrived.",
   "chat.errorPart.message.streamingRequired": "This model’s transport requires streaming. Turn on streaming for this model.",
   "chat.errorPart.message.webLookupFailed": "A web search or page lookup could not be completed.",

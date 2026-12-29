@@ -669,6 +669,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "服务商拒绝了参数 {{parameter}}（HTTP {{status}}）。请检查模型参数或服务商设置。",
   "chat.errorPart.message.requestRejected": "暂时无法确定原因。更多信息请查看错误详情。",
   "chat.errorPart.message.retryLater": "请稍后重试。",
+  "chat.errorPart.message.signIn": "请在服务商设置中登录账号，然后重试。",
   "chat.errorPart.message.streamInterrupted": "连接在收到完整回复前中断。",
   "chat.errorPart.message.streamingRequired": "此模型的传输方式要求使用流式输出。请为此模型开启流式输出。",
   "chat.errorPart.message.webLookupFailed": "有搜索或网页读取请求未能完成。",

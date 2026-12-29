@@ -672,6 +672,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "Ο πάροχος απέρριψε την παράμετρο {{parameter}} (HTTP {{status}}). Ελέγξτε τις παραμέτρους του μοντέλου ή τις ρυθμίσεις του παρόχου.",
   "chat.errorPart.message.requestRejected": "Η αιτία είναι άγνωστη. Δείτε τις λεπτομέρειες του σφάλματος για περισσότερες πληροφορίες.",
   "chat.errorPart.message.retryLater": "Δοκιμάστε ξανά αργότερα.",
+  "chat.errorPart.message.signIn": "Συνδεθείτε στον λογαριασμό σας στις ρυθμίσεις παρόχου και δοκιμάστε ξανά.",
   "chat.errorPart.message.streamInterrupted": "Η σύνδεση διακόπηκε πριν ληφθεί ολόκληρη η απάντηση.",
   "chat.errorPart.message.streamingRequired": "Ο τρόπος μεταφοράς δεδομένων αυτού του μοντέλου απαιτεί ροή. Ενεργοποιήστε τη ροή για αυτό το μοντέλο.",
   "chat.errorPart.message.webLookupFailed": "Δεν ήταν δυνατή η ολοκλήρωση μιας αναζήτησης ιστού ή ανάκτησης σελίδας.",

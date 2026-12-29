@@ -675,6 +675,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "Le fournisseur a refusé le paramètre {{parameter}} (HTTP {{status}}). Vérifiez les paramètres du modèle ou la configuration du fournisseur.",
   "chat.errorPart.message.requestRejected": "La raison est inconnue. Consultez les détails de l’erreur pour en savoir plus.",
   "chat.errorPart.message.retryLater": "Veuillez réessayer plus tard.",
+  "chat.errorPart.message.signIn": "Connectez-vous à votre compte dans les paramètres du fournisseur, puis réessayez.",
   "chat.errorPart.message.streamInterrupted": "La connexion a été interrompue avant la réception de la réponse complète.",
   "chat.errorPart.message.streamingRequired": "Le transport de ce modèle nécessite une diffusion en continu. Activez-la pour ce modèle.",
   "chat.errorPart.message.webLookupFailed": "Une recherche web ou la lecture d'une page n'a pas pu aboutir.",

@@ -675,6 +675,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "O fornecedor rejeitou o parâmetro {{parameter}} (HTTP {{status}}). Verifique os parâmetros do modelo ou as definições do fornecedor.",
   "chat.errorPart.message.requestRejected": "O motivo é desconhecido. Consulte os detalhes do erro para obter mais informações.",
   "chat.errorPart.message.retryLater": "Tente novamente mais tarde.",
+  "chat.errorPart.message.signIn": "Inicie sessão na sua conta nas definições do fornecedor e tente novamente.",
   "chat.errorPart.message.streamInterrupted": "A ligação foi interrompida antes de receber a resposta completa.",
   "chat.errorPart.message.streamingRequired": "O transporte deste modelo requer transmissão em fluxo. Ative-a para este modelo.",
   "chat.errorPart.message.webLookupFailed": "Não foi possível concluir uma pesquisa web ou leitura de página.",

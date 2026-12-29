@@ -669,6 +669,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "Nhà cung cấp đã từ chối tham số {{parameter}} (HTTP {{status}}). Hãy kiểm tra các tham số của mô hình hoặc cài đặt của nhà cung cấp.",
   "chat.errorPart.message.requestRejected": "Chưa xác định được nguyên nhân. Hãy xem chi tiết lỗi để biết thêm thông tin.",
   "chat.errorPart.message.retryLater": "Vui lòng thử lại sau.",
+  "chat.errorPart.message.signIn": "Hãy đăng nhập vào tài khoản của bạn trong cài đặt của nhà cung cấp rồi thử lại.",
   "chat.errorPart.message.streamInterrupted": "Kết nối bị ngắt trước khi nhận được toàn bộ câu trả lời.",
   "chat.errorPart.message.streamingRequired": "Phương thức truyền của mô hình này yêu cầu truyền theo luồng. Hãy bật chế độ truyền theo luồng cho mô hình này.",
   "chat.errorPart.message.webLookupFailed": "Một yêu cầu tìm kiếm web hoặc đọc trang đã không thể hoàn tất.",

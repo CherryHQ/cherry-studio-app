@@ -672,6 +672,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "Der Anbieter hat den Parameter {{parameter}} abgelehnt (HTTP {{status}}). Prüfe die Modellparameter oder die Anbietereinstellungen.",
   "chat.errorPart.message.requestRejected": "Der Grund ist unbekannt. Weitere Informationen findest du in den Fehlerdetails.",
   "chat.errorPart.message.retryLater": "Bitte versuche es später erneut.",
+  "chat.errorPart.message.signIn": "Melden Sie sich in den Anbietereinstellungen bei Ihrem Konto an und versuchen Sie es erneut.",
   "chat.errorPart.message.streamInterrupted": "Die Verbindung wurde unterbrochen, bevor die vollständige Antwort eintraf.",
   "chat.errorPart.message.streamingRequired": "Die Übertragung für dieses Modell erfordert Streaming. Aktiviere Streaming für dieses Modell.",
   "chat.errorPart.message.webLookupFailed": "Eine Websuche oder ein Seitenabruf konnte nicht abgeschlossen werden.",

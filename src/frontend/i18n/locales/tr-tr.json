@@ -672,6 +672,7 @@
   "chat.errorPart.message.rejectedParameterStatus": "Sağlayıcı {{parameter}} parametresini reddetti (HTTP {{status}}). Model parametrelerini veya sağlayıcı ayarlarını kontrol edin.",
   "chat.errorPart.message.requestRejected": "Nedeni bilinmiyor. Daha fazla bilgi için hata ayrıntılarına bakın.",
   "chat.errorPart.message.retryLater": "Lütfen daha sonra tekrar deneyin.",
+  "chat.errorPart.message.signIn": "Sağlayıcı ayarlarında hesabınıza giriş yapıp tekrar deneyin.",
   "chat.errorPart.message.streamInterrupted": "Yanıtın tamamı alınmadan bağlantı kesildi.",
   "chat.errorPart.message.streamingRequired": "Bu modelin aktarım yöntemi akış gerektirir. Bu model için akışı açın.",
   "chat.errorPart.message.webLookupFailed": "Bir web araması veya sayfa okuma isteği tamamlanamadı.",
