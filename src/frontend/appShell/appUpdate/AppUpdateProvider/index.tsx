@@ -1,5 +1,6 @@
 import { useAlert, useToast } from '@cherrystudio/ui/shell';
 import { isCancelledError, useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Application from 'expo-application';
 import {
   createContext,
   type PropsWithChildren,
@@ -21,7 +22,8 @@ import type { ApkUpdateRelease, AppUpdateRelease } from '@/shared/contracts/appU
 
 import { AppUpdateDialog } from '../AppUpdateDialog';
 import { AppUpdateObserver } from '../AppUpdateObserver';
-import { appUpdateQueryOptions } from '../appUpdateQueries';
+import { appUpdateQueryOptions, appUpdateReleaseNotesQueryOptions } from '../appUpdateQueries';
+import { reconcileAppUpdateNotifications } from '../notifications';
 import { RequiredUpdateContext } from '../requiredUpdate';
 
 const OPTIONAL_STARTUP_CHECK_IDLE_MS = 300;
@@ -39,6 +41,35 @@ type AppUpdateActions = {
   check(): Promise<void>;
 };
 const AppUpdateActionsContext = createContext<AppUpdateActions | null>(null);
+
+function AppUpdateNotificationSync() {
+  const appUpdate = useBackendModule('appUpdate');
+  const { locale } = useI18n();
+  const { data: result } = useQuery({
+    ...appUpdateQueryOptions(appUpdate),
+    enabled: false,
+  });
+  const release = result?.status === 'available' ? result : null;
+  const { data: localizedNotes } = useQuery({
+    ...appUpdateReleaseNotesQueryOptions(appUpdate, release, locale),
+    enabled: release !== null,
+  });
+
+  useEffect(() => {
+    const existing = cacheService.getPersist('app_update.notifications');
+    const next = reconcileAppUpdateNotifications(existing, {
+      result,
+      notes: localizedNotes,
+      installedVersion: Application.nativeApplicationVersion?.trim() || null,
+      installedBuild: Application.nativeBuildVersion?.trim() || null,
+      isEnabled: appUpdate.isEnabled,
+      now: Date.now(),
+    });
+    cacheService.setPersist('app_update.notifications', next);
+  }, [appUpdate.isEnabled, localizedNotes, result]);
+
+  return null;
+}
 
 function StartupUpdateObserver({
   onOpenOptional,
@@ -75,7 +106,7 @@ function StartupUpdateObserver({
   }, [coverVisible, isStartupIdle, optionalSettled, privacyPending]);
   const handleSettled = useCallback(() => setOptionalSettled(true), []);
 
-  if (
+  const showObserver = !(
     optionalSettled ||
     !isStartupIdle ||
     coverVisible ||
@@ -83,16 +114,19 @@ function StartupUpdateObserver({
     status === 'error' ||
     requiredVersion !== null ||
     !appUpdate.isEnabled
-  ) {
-    return null;
-  }
+  );
   return (
-    <AppUpdateObserver
-      backgroundedBeforeIdle={backgroundedBeforeIdle}
-      canCheck={status === 'success'}
-      onOpen={onOpenOptional}
-      onSettled={handleSettled}
-    />
+    <>
+      {!coverVisible && !privacyPending ? <AppUpdateNotificationSync /> : null}
+      {showObserver ? (
+        <AppUpdateObserver
+          backgroundedBeforeIdle={backgroundedBeforeIdle}
+          canCheck={status === 'success'}
+          onOpen={onOpenOptional}
+          onSettled={handleSettled}
+        />
+      ) : null}
+    </>
   );
 }
 

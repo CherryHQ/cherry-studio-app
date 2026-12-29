@@ -5,6 +5,7 @@ import { useCallback } from 'react';
 import { Platform } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
+import { useAppUpdateNotifications } from '@/frontend/appShell/appUpdate';
 import {
   canShowCloudUpgradeEntries,
   openSubscriptionSheet,
@@ -61,6 +62,25 @@ function SubscriptionAction({ scope }: { scope: string }) {
   );
 }
 
+function AppUpdateAction({ scope }: { scope: string }) {
+  const { t } = useI18n();
+  const notifications = useBackendModule('notifications');
+  const { isEnabled, openUpdate } = useAppUpdateNotifications();
+  if (!isEnabled) return null;
+
+  return (
+    <Button
+      testID="notification-app-update"
+      variant="secondary"
+      onPress={() => {
+        if (notifications.getState().scope === scope) void openUpdate();
+      }}
+    >
+      {t('notificationCenter.updateNow')}
+    </Button>
+  );
+}
+
 export function NotificationDetailScreen() {
   const { t, format } = useI18n();
   const params = useLocalSearchParams<{ id?: string; scope?: string }>();
@@ -81,7 +101,15 @@ export function NotificationDetailScreen() {
     }, [item, loading, markRead, router]),
   );
 
-  const official = item?.source === 'announcement';
+  const sourceLabel =
+    item?.source === 'announcement'
+      ? t('notificationCenter.official')
+      : item?.source === 'app_update'
+        ? t('notificationCenter.appUpdate')
+        : 'Cherry Cloud';
+  const markdown =
+    item?.source === 'announcement' || (item?.source === 'app_update' && item.markdown);
+  const hasBody = Boolean(item?.body.trim());
   return (
     <>
       <RouteHeader title={t('notificationCenter.detail')} />
@@ -90,7 +118,7 @@ export function NotificationDetailScreen() {
           <ContentStack gap="compact">
             <Typography.SectionTitle selectable>{item.title}</Typography.SectionTitle>
             <Typography.Description>
-              {official ? t('notificationCenter.official') : 'Cherry Cloud'}
+              {sourceLabel}
               {' · '}
               {format.date(item.createdAt, {
                 dateStyle: 'medium',
@@ -98,15 +126,26 @@ export function NotificationDetailScreen() {
               })}
             </Typography.Description>
           </ContentStack>
-          {official ? (
-            <MarkdownText
-              markdown={item.body.replace(/!\[/g, '[')}
-              onLinkPress={openAnnouncementLink}
-            />
+          {hasBody ? (
+            markdown ? (
+              <MarkdownText
+                markdown={item.body.replace(/!\[/g, '[')}
+                onLinkPress={openAnnouncementLink}
+              />
+            ) : (
+              <Typography.Body selectable>{item.body}</Typography.Body>
+            )
+          ) : item.source === 'app_update' ? (
+            <Typography.Body>
+              {item.action === 'open_app_update'
+                ? t('notificationCenter.appUpdateSummary')
+                : t('notificationCenter.appUpdateNoNotes')}
+            </Typography.Body>
           ) : (
             <Typography.Body selectable>{item.body}</Typography.Body>
           )}
           {item.action === 'open_subscription' && <SubscriptionAction scope={scope} />}
+          {item.action === 'open_app_update' && <AppUpdateAction scope={scope} />}
         </ScrollPage>
       ) : (
         <ContentState.Loading />

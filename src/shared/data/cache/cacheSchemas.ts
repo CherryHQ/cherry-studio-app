@@ -104,6 +104,17 @@ export type BackendCacheSchema = {
 
 export type ChatArtifactsHandleDock = Readonly<{ side: 'left' | 'right'; yRatio: number }> | null;
 
+export type AppUpdateNotificationRecord = Readonly<{
+  id: string;
+  version: string | null;
+  notes: string | null;
+  markdown: boolean;
+  discoveredAt: number;
+  discoveredOnBuild: string | null;
+  read: boolean;
+  active: boolean;
+}>;
+
 /**
  * Persist cache schema (fixed keys only, no TTL). Values MUST be
  * JSON-serializable (no Date/Map/Set/undefined) and defaults must not be
@@ -118,6 +129,8 @@ export type PersistCacheSchema = {
   'cloud.subscription_login_return': { href: string; request: unknown } | null;
   /** Last optional update dialog shown on this profile; throttles cold-start re-prompts for 24 h. */
   'app_update.last_reminder': { releaseId: string; remindedAt: number } | null;
+  /** Compact history of discovered app updates displayed in Notification Center. */
+  'app_update.notifications': AppUpdateNotificationRecord[];
   /** Skill document translations indexed by content hash and target language. */
   'skills.translations': Record<string, string>;
   'diagnostics.feedback_history': DiagnosticFeedbackRecord[];
@@ -147,6 +160,7 @@ export const DefaultPersistCache: PersistCacheSchema = {
   'cloud.model_login_return': null,
   'cloud.subscription_login_return': null,
   'app_update.last_reminder': null,
+  'app_update.notifications': [],
   'skills.translations': {},
   'diagnostics.feedback_history': [],
   'remote_agent.drafts': {},

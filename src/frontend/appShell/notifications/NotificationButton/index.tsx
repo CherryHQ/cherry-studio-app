@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'expo-router';
 import { memo, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
+import { useAppUpdateUnreadCount } from '@/frontend/appShell/appUpdate/notifications';
 import { useBackendModule, useQuery } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 
@@ -24,10 +25,12 @@ export const NotificationButton = memo(function NotificationButton({
     query: { scope },
     enabled: !!scope,
   });
+  const updateUnread = useAppUpdateUnreadCount();
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return null;
+  const total = (count ?? 0) + updateUnread;
   const title = t('notificationCenter.title');
-  const label = count
-    ? t('notificationCenter.unreadLabel', { total: format.number(count) })
+  const label = total
+    ? t('notificationCenter.unreadLabel', { total: format.number(total) })
     : title;
   const active = path === '/notifications' || path.startsWith('/notifications/');
 
@@ -64,7 +67,7 @@ export const NotificationButton = memo(function NotificationButton({
           </Drawer.Button>
         </Surface>
       )}
-      {count ? <ActivityDot placement="corner" tone="destructive" /> : null}
+      {total ? <ActivityDot placement="corner" tone="destructive" /> : null}
     </ContentStack>
   );
 });
