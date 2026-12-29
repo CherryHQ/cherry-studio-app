@@ -112,7 +112,9 @@ async function guestProcesses(vm, signal) {
         'case "$dir" in /proc/$$|/proc/$PPID) continue;; esac; ' +
         'while read -r key value; do ' +
         'if [ "$key" = Kthread: ]; then [ "$value" = 1 ] && continue 2; break; fi; ' +
-        'done < "$dir/status"; echo "$dir"; done',
+        // A worker can disappear between the glob and the status read. Keep unknown
+        // live processes in the comparison, but a vanished PID cannot hold a writer.
+        'done 2>/dev/null < "$dir/status"; if [ -d "$dir" ]; then echo "$dir"; fi; done',
     ],
     { user: 'root', signal, maxBuffer: 131072 },
   );
