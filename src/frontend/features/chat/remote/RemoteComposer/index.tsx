@@ -51,6 +51,7 @@ import { toAgentInputParts } from '../../components/ChatInput/utils/agentInputPa
 import { ConversationActionError, conversationFailureKey } from '../../runtime/conversationFailure';
 import { RemoteComposerMenu, RemoteWorkspaceSheet } from '../RemoteComposerMenu';
 import { getRemoteEffortLabel } from '../remoteControlsPresentation';
+import { RemoteInputQueue } from '../RemoteInputQueue';
 import { resolveRemoteModelAvatarProps } from '../remoteModelDisplay';
 import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
@@ -75,6 +76,10 @@ export const RemoteComposer = memo(function RemoteComposer({
   setSessionEffort,
   setSessionConfigOption,
   setSessionWorkspace,
+  followupsSummary,
+  followupActions,
+  activeExecutionId,
+  sessionId,
   isSessionEmpty = false,
   hasSession,
   workspaceId: sessionWorkspaceId,
@@ -106,6 +111,10 @@ export const RemoteComposer = memo(function RemoteComposer({
   setSessionEffort?: RemoteConversationSnapshot['actions']['setEffort'];
   setSessionConfigOption?: RemoteConversationSnapshot['actions']['setConfigOption'];
   setSessionWorkspace?: RemoteConversationSnapshot['actions']['setWorkspace'];
+  followupsSummary?: RemoteConversationSnapshot['followups'];
+  followupActions?: RemoteConversationSnapshot['actions']['followups'];
+  activeExecutionId?: string;
+  sessionId?: string;
   isSessionEmpty?: boolean;
   hasSession: boolean;
   workspaceId?: RemoteConversationSnapshot['workspaceId'];
@@ -282,7 +291,13 @@ export const RemoteComposer = memo(function RemoteComposer({
       ),
     );
   const canStop = Boolean(cancel);
-  const allowFollowUp = existing && action?.availability.state === 'enabled';
+  const canEnqueueFollowup =
+    existing &&
+    canStop &&
+    action?.availability.state !== 'enabled' &&
+    followupActions?.enqueue.availability.state === 'enabled';
+  const allowFollowUp =
+    existing && (action?.availability.state === 'enabled' || canEnqueueFollowup);
   const handleStop = async () => {
     const result = await cancel?.execute(undefined);
     if (result?.state === 'rejected' || result?.state === 'interrupted')
@@ -291,6 +306,13 @@ export const RemoteComposer = memo(function RemoteComposer({
   return (
     <>
       <Composer.ExpansionMeasure>
+        <RemoteInputQueue
+          actions={followupActions}
+          activeExecutionId={activeExecutionId}
+          onTakeBack={(text) => setDraft((current) => [text, current].filter(Boolean).join('\n'))}
+          sessionId={sessionId}
+          summary={followupsSummary}
+        />
         <UndeliveredMessageRow
           agentAvatarUri={agentAvatarUri}
           message={undelivered}
@@ -330,7 +352,7 @@ export const RemoteComposer = memo(function RemoteComposer({
               : undefined
           }
           canSend={
-            action?.availability.state === 'enabled' &&
+            (action?.availability.state === 'enabled' || canEnqueueFollowup) &&
             !upload &&
             uploadsReady &&
             hasContent &&
@@ -339,12 +361,24 @@ export const RemoteComposer = memo(function RemoteComposer({
           streaming={canStop}
           dismissKeyboardOnSend
           onSend={async (input) => {
-            if (!action || action.availability.state !== 'enabled') throw new Error('UNAVAILABLE');
-            const result = await action.execute({ parts: toAgentInputParts(input) });
-            // A recorded rejection is held by the undelivered row; only unadmitted input returns here.
-            if (result.state === 'rejected' && !result.operationId)
-              throw new ConversationActionError(result.failure);
-            // Pending work is recovered by the journal; never create a second send here.
+            if (action?.availability.state === 'enabled') {
+              const result = await action.execute({ parts: toAgentInputParts(input) });
+              // A recorded rejection is held by the undelivered row; only unadmitted input returns here.
+              if (result.state === 'rejected' && !result.operationId)
+                throw new ConversationActionError(result.failure);
+              // Pending work is recovered by the journal; never create a second send here.
+              return;
+            }
+            if (canEnqueueFollowup && followupActions) {
+              const result = await followupActions.enqueue.execute({
+                parts: toAgentInputParts(input),
+                mode: 'queue',
+                ...(activeExecutionId ? { expectedExecutionId: activeExecutionId } : {}),
+              });
+              if (result.state === 'rejected') throw new ConversationActionError(result.failure);
+              return;
+            }
+            throw new Error('UNAVAILABLE');
           }}
           onStop={handleStop}
           testID="chat-composer"

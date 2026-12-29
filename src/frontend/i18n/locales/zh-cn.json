@@ -2370,6 +2370,7 @@
   "remoteAgent.expand": "展开完整内容与详情",
   "remoteAgent.finalizing": "PC 正在保存结果…",
   "remoteAgent.followAgentModel": "跟随智能体默认模型",
+  "remoteAgent.followups.actionFailed": "更新追问队列失败，请重试。",
   "remoteAgent.form.action.accept": "接受",
   "remoteAgent.form.action.allow": "允许",
   "remoteAgent.form.action.allowAlways": "始终允许",

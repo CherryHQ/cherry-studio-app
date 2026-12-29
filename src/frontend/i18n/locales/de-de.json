@@ -2394,6 +2394,7 @@
   "remoteAgent.expand": "Vollständigen Inhalt und Details öffnen",
   "remoteAgent.finalizing": "PC speichert das Ergebnis…",
   "remoteAgent.followAgentModel": "Standardmodell des Agenten verwenden",
+  "remoteAgent.followups.actionFailed": "Warteschlange konnte nicht aktualisiert werden. Bitte erneut versuchen.",
   "remoteAgent.form.action.accept": "Annehmen",
   "remoteAgent.form.action.allow": "Zulassen",
   "remoteAgent.form.action.allowAlways": "Immer zulassen",

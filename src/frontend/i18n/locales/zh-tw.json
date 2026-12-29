@@ -2370,6 +2370,7 @@
   "remoteAgent.expand": "展開完整內容與詳情",
   "remoteAgent.finalizing": "PC 正在儲存結果…",
   "remoteAgent.followAgentModel": "使用智慧體的預設模型",
+  "remoteAgent.followups.actionFailed": "無法更新追問佇列，請重試。",
   "remoteAgent.form.action.accept": "接受",
   "remoteAgent.form.action.allow": "允許",
   "remoteAgent.form.action.allowAlways": "一律允許",

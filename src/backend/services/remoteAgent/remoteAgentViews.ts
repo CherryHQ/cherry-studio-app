@@ -8,9 +8,11 @@ import type {
 } from '@cherrystudio/remote-protocol/agent';
 import * as z from 'zod';
 
-import type {
-  WireAgentDetail,
-  WireAttentionItem,
+import {
+  wireFollowupSummarySchema,
+  type WireAgentDetail,
+  type WireAttentionItem,
+  type WireFollowupItem,
 } from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
 import {
   REMOTE_AGENT_AVATAR_DIGEST_PATTERN,
@@ -24,6 +26,7 @@ import {
   REMOTE_SERVICE_TIERS,
   type RemoteAgentDetail,
   type RemoteAttentionItem,
+  type RemoteFollowupItem,
   type RemoteModelOption,
   type RemoteModelSummary,
   type RemoteMessagePart,
@@ -407,7 +410,24 @@ const sessionMetadataExtrasSchema = z.looseObject({
   lastActivityAt: z.string().optional(),
   deletedAt: z.string().optional(),
   pendingInteractionCount: z.number().int().nonnegative().optional(),
+  followups: wireFollowupSummarySchema.optional(),
 });
+
+export function projectFollowupItem(raw: WireFollowupItem): RemoteFollowupItem {
+  return {
+    followupId: raw.followupId,
+    revision: raw.revision,
+    text: raw.text,
+    state: raw.state,
+    attachments: raw.attachments.map((attachment) => ({
+      attachmentId: attachment.attachmentId,
+      filename: attachment.filename,
+      mediaType: attachment.mediaType,
+      ...(attachment.byteLength ? { byteLength: attachment.byteLength } : {}),
+      ...(attachment.sha256 ? { sha256: attachment.sha256 } : {}),
+    })),
+  };
+}
 
 export function projectAttentionItem(raw: WireAttentionItem): RemoteAttentionItem {
   if (raw.kind === 'interaction') {
@@ -474,6 +494,18 @@ export const projectSession = (session: AgentSession): RemoteSessionView => {
     ...(metadata.success && metadata.data.deletedAt ? { deletedAt: metadata.data.deletedAt } : {}),
     ...(metadata.success && metadata.data.pendingInteractionCount !== undefined
       ? { pendingInteractionCount: metadata.data.pendingInteractionCount }
+      : {}),
+    ...(metadata.success && metadata.data.followups
+      ? {
+          followups: {
+            revision: metadata.data.followups.revision,
+            count: metadata.data.followups.count,
+            paused: metadata.data.followups.paused,
+            persistence: metadata.data.followups.persistence,
+            canPause: metadata.data.followups.canPause,
+            canSteer: metadata.data.followups.canSteer,
+          },
+        }
       : {}),
     ...(controls?.success ? { controls: controls.data } : {}),
   };

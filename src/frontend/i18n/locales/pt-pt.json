@@ -2418,6 +2418,7 @@
   "remoteAgent.expand": "Ver conteúdo completo e detalhes",
   "remoteAgent.finalizing": "O PC está a guardar o resultado…",
   "remoteAgent.followAgentModel": "Usar o modelo predefinido do agente",
+  "remoteAgent.followups.actionFailed": "Não foi possível atualizar a fila. Tente novamente.",
   "remoteAgent.form.action.accept": "Aceitar",
   "remoteAgent.form.action.allow": "Permitir",
   "remoteAgent.form.action.allowAlways": "Permitir sempre",

@@ -6,6 +6,7 @@ import {
   modelSelectionSchema,
   modelSummarySchema,
   sessionSchema,
+  uploadReferencesSchema,
   workspaceSelectionSchema,
 } from '@cherrystudio/remote-protocol/agent';
 import * as z from 'zod';
@@ -25,6 +26,7 @@ const decimal = z
   .string()
   .regex(/^(0|[1-9][0-9]*)$/)
   .max(40);
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const timestamp = z.iso.datetime({ offset: false });
 const sessionTarget = { sessionId: opaqueId };
 const sessionCommand = { commandId: opaqueId, ...sessionTarget };
@@ -155,6 +157,42 @@ export const wireAttentionItemSchema = z.discriminatedUnion('kind', [
 ]);
 
 export type WireAttentionItem = z.output<typeof wireAttentionItemSchema>;
+
+const followupPersistenceSchema = z.enum(['durable', 'memory']);
+const followupStateSchema = z.enum(['queued', 'editing', 'sending']);
+
+export const wireFollowupSummarySchema = z.looseObject({
+  revision: decimal,
+  count: z.number().int().nonnegative(),
+  paused: z.boolean(),
+  persistence: followupPersistenceSchema,
+  canPause: z.boolean(),
+  canSteer: z.boolean(),
+});
+
+const wireFollowupAttachmentSchema = z.looseObject({
+  attachmentId: opaqueId,
+  filename: unicodeText.max(1024),
+  mediaType: z.string().min(1).max(128),
+  byteLength: decimal.optional(),
+  sha256: digest.optional(),
+});
+
+export const wireFollowupItemSchema = z.looseObject({
+  followupId: opaqueId,
+  revision: decimal,
+  text: unicodeText.max(32_768),
+  attachments: z.array(wireFollowupAttachmentSchema).max(64),
+  state: followupStateSchema,
+});
+
+export type WireFollowupItem = z.output<typeof wireFollowupItemSchema>;
+
+const followupOrderSchema = z
+  .array(opaqueId)
+  .min(1)
+  .max(100)
+  .refine((ids) => new Set(ids).size === ids.length);
 
 /**
  * Temporary client-side wire schemas mirroring Desktop PRs #30708–#30712 until
@@ -299,6 +337,85 @@ export const remoteAgentExtensionMethods = {
       truncated: z.boolean().optional(),
     }),
   ),
+  'agent.followups.list': method(
+    z.strictObject({ ...sessionTarget, ...pageParams }),
+    pageOf(wireFollowupItemSchema).extend({
+      queueRevision: decimal,
+      paused: z.boolean(),
+      persistence: followupPersistenceSchema,
+      canPause: z.boolean(),
+      canSteer: z.boolean(),
+    }),
+  ),
+  'agent.followups.enqueue': commandMethod(
+    z
+      .strictObject({
+        ...sessionCommand,
+        text: unicodeText.max(32_768),
+        attachments: uploadReferencesSchema.optional(),
+        selectionId: opaqueId.optional(),
+        mode: z.enum(['queue', 'steer']).optional(),
+        expectedExecutionId: opaqueId.optional(),
+      })
+      .refine((input) => Boolean(input.text.trim()) || Boolean(input.attachments?.length)),
+  ),
+  'agent.followups.steer': commandMethod(
+    z.strictObject({
+      ...sessionCommand,
+      followupId: opaqueId,
+      expectedRevision: decimal,
+      expectedExecutionId: opaqueId,
+    }),
+  ),
+  'agent.followups.edit': commandMethod(
+    z
+      .strictObject({
+        ...sessionCommand,
+        followupId: opaqueId,
+        expectedRevision: decimal,
+        text: unicodeText.max(32_768),
+        retainAttachmentIds: z
+          .array(opaqueId)
+          .max(64)
+          .refine((ids) => new Set(ids).size === ids.length)
+          .optional(),
+        addAttachments: uploadReferencesSchema.optional(),
+      })
+      .refine(
+        (input) =>
+          Boolean(input.text.trim()) ||
+          Boolean(input.retainAttachmentIds?.length) ||
+          Boolean(input.addAttachments?.length),
+      ),
+  ),
+  'agent.followups.reorder': commandMethod(
+    z
+      .strictObject({
+        ...sessionCommand,
+        expectedOrder: followupOrderSchema,
+        order: followupOrderSchema,
+      })
+      .refine(
+        (input) =>
+          input.expectedOrder.length === input.order.length &&
+          input.order.every((id) => input.expectedOrder.includes(id)),
+        { message: 'order must be a permutation of expectedOrder' },
+      ),
+  ),
+  'agent.followups.withdraw': commandMethod(
+    z.strictObject({
+      ...sessionCommand,
+      followupId: opaqueId,
+      expectedRevision: decimal.optional(),
+    }),
+  ),
+  'agent.followups.setPaused': commandMethod(
+    z.strictObject({
+      ...sessionCommand,
+      paused: z.boolean(),
+      expectedQueueRevision: decimal.optional(),
+    }),
+  ),
 };
 
 export const extendedAgentMethods = {
@@ -310,6 +427,7 @@ export const REMOTE_EXTENSION_CAPABILITIES = [
   'agentControls',
   'sessionManagement',
   'attention',
+  'followups',
 ] as const;
 export type RemoteExtensionCapability = (typeof REMOTE_EXTENSION_CAPABILITIES)[number];
 
@@ -333,6 +451,13 @@ export const REMOTE_EXTENSION_METHOD_CAPABILITY: Readonly<
   'agent.sessions.setWorkspace': 'sessionManagement',
   'agent.attention.list': 'attention',
   'agent.catalog.sync': 'attention',
+  'agent.followups.list': 'followups',
+  'agent.followups.enqueue': 'followups',
+  'agent.followups.steer': 'followups',
+  'agent.followups.edit': 'followups',
+  'agent.followups.reorder': 'followups',
+  'agent.followups.withdraw': 'followups',
+  'agent.followups.setPaused': 'followups',
 };
 
 const STANDALONE_OPT_IN_METHODS = new Set<string>(['agent.tasks.list', 'agent.tasks.runs.list']);

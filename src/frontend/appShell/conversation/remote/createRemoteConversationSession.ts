@@ -45,6 +45,7 @@ import type {
   OperationId,
   RemoteConversationSession,
   RemoteConversationSnapshot,
+  RemoteFollowupActions,
   Submission,
 } from './remoteContracts';
 import {
@@ -430,6 +431,33 @@ export function createRemoteConversationSession(
     RemoteWorkspaceSelection,
     RemoteSessionView
   >({ onSuccess: applyUpdatedSession });
+  const enqueueFollowupAction = createSessionActionProjector<
+    ConversationInput & { mode?: 'queue' | 'steer'; expectedExecutionId?: string }
+  >();
+  const steerFollowupAction = createSessionActionProjector<{
+    followupId: string;
+    expectedRevision: string;
+    expectedExecutionId: string;
+  }>();
+  const editFollowupAction = createSessionActionProjector<{
+    followupId: string;
+    expectedRevision: string;
+    text: string;
+    retainAttachmentIds?: readonly string[];
+  }>();
+  const reorderFollowupsAction = createSessionActionProjector<{
+    expectedOrder: readonly string[];
+    order: readonly string[];
+  }>();
+  const withdrawFollowupAction = createSessionActionProjector<{
+    followupId: string;
+    expectedRevision?: string;
+  }>();
+  const setFollowupsPausedAction = createSessionActionProjector<{
+    paused: boolean;
+    expectedQueueRevision?: string;
+  }>();
+  let cachedFollowupActions: RemoteFollowupActions | undefined;
   const canCancelExecution = (execution: RemoteSessionSnapshot['executions'][number]) =>
     execution.state === 'running' ||
     execution.state === 'awaiting-approval' ||
@@ -640,6 +668,73 @@ export function createRemoteConversationSession(
       (workspace) => source.setSessionWorkspace!(ref.sessionId, workspace),
       hasActiveExecution || isSendQueued(),
     );
+    const supportsFollowups =
+      sourceState.followups !== false &&
+      (sourceState.followups === true || Boolean(session.followups)) &&
+      Boolean(
+        source.enqueueFollowup &&
+        source.steerFollowup &&
+        source.editFollowup &&
+        source.reorderFollowups &&
+        source.withdrawFollowup &&
+        source.setFollowupsPaused,
+      );
+    const enqueueFollowup = enqueueFollowupAction(
+      'followup:enqueue',
+      supportsFollowups,
+      false,
+      ({ mode, expectedExecutionId, ...input }) => {
+        const prepared = remoteInput(input);
+        return source.enqueueFollowup!({
+          sessionId: ref.sessionId,
+          text: prepared.text,
+          ...(prepared.attachments ? { attachments: prepared.attachments } : {}),
+          ...(mode ? { mode } : {}),
+          ...(expectedExecutionId ? { expectedExecutionId } : {}),
+        });
+      },
+    );
+    const steerFollowup = steerFollowupAction('followup:steer', supportsFollowups, false, (input) =>
+      source.steerFollowup!({ sessionId: ref.sessionId, ...input }),
+    );
+    const editFollowup = editFollowupAction('followup:edit', supportsFollowups, false, (input) =>
+      source.editFollowup!({ sessionId: ref.sessionId, ...input }),
+    );
+    const reorderFollowups = reorderFollowupsAction(
+      'followup:reorder',
+      supportsFollowups,
+      false,
+      (input) => source.reorderFollowups!({ sessionId: ref.sessionId, ...input }),
+    );
+    const withdrawFollowup = withdrawFollowupAction(
+      'followup:withdraw',
+      supportsFollowups,
+      false,
+      (input) => source.withdrawFollowup!({ sessionId: ref.sessionId, ...input }),
+    );
+    const setFollowupsPaused = setFollowupsPausedAction(
+      'followup:setPaused',
+      supportsFollowups,
+      false,
+      (input) => source.setFollowupsPaused!({ sessionId: ref.sessionId, ...input }),
+    );
+    const nextFollowups: RemoteFollowupActions | undefined =
+      enqueueFollowup &&
+      steerFollowup &&
+      editFollowup &&
+      reorderFollowups &&
+      withdrawFollowup &&
+      setFollowupsPaused
+        ? {
+            enqueue: enqueueFollowup,
+            steer: steerFollowup,
+            edit: editFollowup,
+            reorder: reorderFollowups,
+            withdraw: withdrawFollowup,
+            setPaused: setFollowupsPaused,
+          }
+        : undefined;
+    if (!deepEqual(cachedFollowupActions, nextFollowups)) cachedFollowupActions = nextFollowups;
     return {
       title: session.title,
       agentId: session.agentId,
@@ -647,6 +742,7 @@ export function createRemoteConversationSession(
       workspaceKind: session.workspaceKind,
       agentControls: supportsControls,
       ...(session.controls ? { controls: session.controls } : {}),
+      ...(session.followups ? { followups: session.followups } : {}),
       freshness: projectedFreshness,
       historyVersion: refs.issue<HistoryVersion>(
         'history',
@@ -693,6 +789,7 @@ export function createRemoteConversationSession(
         ...(setConfigOption ? { setConfigOption } : {}),
         ...(prepareControls ? { prepareControls } : {}),
         ...(setWorkspace ? { setWorkspace } : {}),
+        ...(cachedFollowupActions ? { followups: cachedFollowupActions } : {}),
       },
       attachmentPreparation: projectedPreparation,
       upload: projectedUpload,

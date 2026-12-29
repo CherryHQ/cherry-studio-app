@@ -2394,6 +2394,7 @@
   "remoteAgent.expand": "Expand full content and details",
   "remoteAgent.finalizing": "PC is saving the result…",
   "remoteAgent.followAgentModel": "Follow Agent default",
+  "remoteAgent.followups.actionFailed": "Couldn’t update follow-up queue. Try again.",
   "remoteAgent.form.action.accept": "Accept",
   "remoteAgent.form.action.allow": "Allow",
   "remoteAgent.form.action.allowAlways": "Always allow",

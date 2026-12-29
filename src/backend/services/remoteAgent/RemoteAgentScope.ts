@@ -46,6 +46,8 @@ import type {
   RemoteAgentControlsPatch,
   RemoteAgentSource,
   RemoteAttentionKind,
+  RemoteFollowupEditInput,
+  RemoteFollowupEnqueueInput,
   RemoteHistoryIndexItem,
   RemoteModelSelection,
   RemoteSessionListOptions,
@@ -70,6 +72,7 @@ import {
   projectAgentDetail,
   projectAgentPage,
   projectAttentionItem,
+  projectFollowupItem,
   projectMessage,
   projectModelOption,
   projectSession,
@@ -193,6 +196,9 @@ function withStoredSession(session: AgentSession, stored: AgentSession | undefin
       : {}),
     ...('deletedAt' in stored && stored.deletedAt !== undefined
       ? { deletedAt: stored.deletedAt }
+      : {}),
+    ...('followups' in stored && stored.followups !== undefined
+      ? { followups: stored.followups }
       : {}),
     ...('controls' in stored && stored.controls !== undefined ? { controls: stored.controls } : {}),
   };
@@ -791,6 +797,9 @@ export class RemoteAgentScope implements RemoteAgentSource {
     if (session.pendingInteractionCount !== undefined) {
       this.setExtensionCapability('attention', true);
     }
+    if (session.followups) {
+      this.setExtensionCapability('followups', true);
+    }
   }
   private syncCapabilities(session: DesktopSession) {
     this.avatarsSupported = session.agentAvatarsVersion === 1;
@@ -919,7 +928,17 @@ export class RemoteAgentScope implements RemoteAgentSource {
     return projected;
   }
   private async executeDirectCommand<
-    M extends Extract<DesktopAgentMethod, 'agent.sessions.delete' | 'agent.sessions.restore'>,
+    M extends Extract<
+      DesktopAgentMethod,
+      | 'agent.sessions.delete'
+      | 'agent.sessions.restore'
+      | 'agent.followups.enqueue'
+      | 'agent.followups.steer'
+      | 'agent.followups.edit'
+      | 'agent.followups.reorder'
+      | 'agent.followups.withdraw'
+      | 'agent.followups.setPaused'
+    >,
   >(method: M, params: Omit<DesktopParams<M>, 'commandId'>): Promise<CommandReceipt> {
     const commandId = randomUUID();
     let receipt: CommandReceipt = await this.request(method, {
@@ -1165,6 +1184,89 @@ export class RemoteAgentScope implements RemoteAgentSource {
       workspace,
     });
     return this.applyUpdatedSession(sessionId, session);
+  }
+  async listFollowups(sessionId: string, cursor: string | undefined, signal: AbortSignal) {
+    const page = await this.request('agent.followups.list', { sessionId, cursor }, signal);
+    return {
+      items: page.items.map(projectFollowupItem),
+      next: page.nextCursor ?? undefined,
+      queueRevision: page.queueRevision,
+      paused: page.paused,
+      persistence: page.persistence,
+      canPause: page.canPause,
+      canSteer: page.canSteer,
+    };
+  }
+  async enqueueFollowup(input: RemoteFollowupEnqueueInput) {
+    let prepared: Awaited<ReturnType<RemoteAttachmentDrafts['prepare']>> | undefined;
+    if (input.attachments?.length) {
+      if (this.extensionCapabilities.followups === false) {
+        throw new RemoteAgentError('UPGRADE_REQUIRED');
+      }
+      if (!this.state.preupload || !this.attachmentDrafts) {
+        throw new RemoteAgentError(
+          'ATTACHMENTS_UNSUPPORTED',
+          false,
+          'Desktop does not support attachment uploads for queued follow-ups',
+          'agent.followups.enqueue',
+        );
+      }
+      prepared = await this.attachmentDrafts.prepare(
+        `session:${input.sessionId}`,
+        { sessionId: input.sessionId },
+        input.attachments,
+      );
+    }
+    await this.executeDirectCommand('agent.followups.enqueue', {
+      sessionId: input.sessionId,
+      text: input.text,
+      ...(prepared ? { attachments: prepared.uploaded, selectionId: prepared.selectionId } : {}),
+      ...(input.mode ? { mode: input.mode } : {}),
+      ...(input.expectedExecutionId ? { expectedExecutionId: input.expectedExecutionId } : {}),
+    });
+    if (prepared) this.attachmentDrafts?.submitted(prepared.selectionId);
+  }
+  async steerFollowup(input: {
+    sessionId: string;
+    followupId: string;
+    expectedRevision: string;
+    expectedExecutionId: string;
+  }) {
+    await this.executeDirectCommand('agent.followups.steer', input);
+  }
+  async editFollowup(input: RemoteFollowupEditInput) {
+    await this.executeDirectCommand('agent.followups.edit', {
+      sessionId: input.sessionId,
+      followupId: input.followupId,
+      expectedRevision: input.expectedRevision,
+      text: input.text,
+      ...(input.retainAttachmentIds ? { retainAttachmentIds: [...input.retainAttachmentIds] } : {}),
+    });
+  }
+  async reorderFollowups(input: {
+    sessionId: string;
+    expectedOrder: readonly string[];
+    order: readonly string[];
+  }) {
+    await this.executeDirectCommand('agent.followups.reorder', {
+      sessionId: input.sessionId,
+      expectedOrder: [...input.expectedOrder],
+      order: [...input.order],
+    });
+  }
+  async withdrawFollowup(input: {
+    sessionId: string;
+    followupId: string;
+    expectedRevision?: string;
+  }) {
+    await this.executeDirectCommand('agent.followups.withdraw', input);
+  }
+  async setFollowupsPaused(input: {
+    sessionId: string;
+    paused: boolean;
+    expectedQueueRevision?: string;
+  }) {
+    await this.executeDirectCommand('agent.followups.setPaused', input);
   }
   private cacheEntry(sessionId: string) {
     return this.readCache.entry(

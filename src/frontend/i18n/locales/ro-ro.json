@@ -2418,6 +2418,7 @@
   "remoteAgent.expand": "Afișați conținutul complet și detaliile",
   "remoteAgent.finalizing": "PC salvează rezultatul…",
   "remoteAgent.followAgentModel": "Folosește modelul implicit al agentului",
+  "remoteAgent.followups.actionFailed": "Nu s-a putut actualiza coada. Încearcă din nou.",
   "remoteAgent.form.action.accept": "Acceptă",
   "remoteAgent.form.action.allow": "Permite",
   "remoteAgent.form.action.allowAlways": "Permite întotdeauna",

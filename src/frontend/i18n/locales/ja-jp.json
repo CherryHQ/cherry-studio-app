@@ -2370,6 +2370,7 @@
   "remoteAgent.expand": "全文と詳細を表示",
   "remoteAgent.finalizing": "PC が結果を保存中…",
   "remoteAgent.followAgentModel": "エージェントの既定モデルを使用",
+  "remoteAgent.followups.actionFailed": "フォローアップキューを更新できませんでした。もう一度お試しください。",
   "remoteAgent.form.action.accept": "承諾",
   "remoteAgent.form.action.allow": "許可",
   "remoteAgent.form.action.allowAlways": "常に許可",

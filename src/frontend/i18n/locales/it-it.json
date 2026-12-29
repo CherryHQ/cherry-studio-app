@@ -2418,6 +2418,7 @@
   "remoteAgent.expand": "Espandi contenuto completo e dettagli",
   "remoteAgent.finalizing": "Il PC sta salvando il risultato…",
   "remoteAgent.followAgentModel": "Usa le impostazioni predefinite dell’agente",
+  "remoteAgent.followups.actionFailed": "Impossibile aggiornare la coda. Riprova.",
   "remoteAgent.form.action.accept": "Accetta",
   "remoteAgent.form.action.allow": "Consenti",
   "remoteAgent.form.action.allowAlways": "Consenti sempre",
