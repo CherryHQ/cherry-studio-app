@@ -167,7 +167,8 @@ function SidebarContent({
   const routeRef = useRef<SidebarRoute | null>(null);
   const settingsOrigin = useRef<SettingsOrigin | null>(null);
   const { source, remoteTarget, viewMode } = useChatSource();
-  const searchRequest = useSessionSearchRequest();
+  const remoteConnectionId = source === 'remote' ? remoteTarget.connectionId : undefined;
+  const searchRequest = useSessionSearchRequest(remoteConnectionId);
   const canDock = useCanDockSidebar();
   const { column, setContent } = useSidebarColumn();
   const navigateToDestination = useOptionalNavigationShellActions()?.navigateToDestination;
@@ -265,7 +266,7 @@ function SidebarContent({
         router.dismissTo(href);
       } else {
         returnToChat();
-        if (source === 'team') router.replace(href);
+        if (source === 'team' && result.kind !== 'remote-session') router.replace(href);
         else router.navigate(href);
       }
     },
@@ -355,7 +356,7 @@ function SidebarContent({
       prepareAccountNavigation,
       prepareExternalNavigation: waitForClose,
       returnToChat,
-      openSearch: source !== 'remote' ? openSearch : undefined,
+      openSearch: source !== 'remote' || Boolean(remoteConnectionId) ? openSearch : undefined,
       openScheduledTasks,
       openSettings,
       openSettingsSubpage,
@@ -369,6 +370,7 @@ function SidebarContent({
       openSettings,
       openSettingsSubpage,
       prepareAccountNavigation,
+      remoteConnectionId,
       returnToChat,
       source,
       waitForClose,
@@ -411,6 +413,7 @@ function SidebarContent({
                 SearchPanel={SearchPanel}
                 onClose={closeSearch}
                 onSelect={openSearchResult}
+                remoteConnectionId={remoteConnectionId}
                 request={searchRequest}
               />
             ) : null
@@ -515,13 +518,19 @@ function SidebarRouteObserver({
 
 function SidebarSearchPanel({
   SearchPanel,
+  remoteConnectionId,
   ...props
 }: Omit<AppSearchPanelProps<SessionSearchResult>, 'isSelected'> & {
   SearchPanel: ComponentType<AppSearchPanelProps<SessionSearchResult>>;
+  remoteConnectionId?: string;
 }) {
-  const { sessionId } = useConversationTarget({ kind: 'local' });
+  const { sessionId } = useConversationTarget(
+    remoteConnectionId ? { kind: 'desktop', connectionId: remoteConnectionId } : { kind: 'local' },
+  );
   const isSelected = useCallback(
-    (result: SessionSearchResult) => result.kind === 'session' && result.item.id === sessionId,
+    (result: SessionSearchResult) =>
+      (result.kind === 'session' && result.item.id === sessionId) ||
+      (result.kind === 'remote-session' && result.item.ref.sessionId === sessionId),
     [sessionId],
   );
   return <SearchPanel {...props} isSelected={isSelected} />;

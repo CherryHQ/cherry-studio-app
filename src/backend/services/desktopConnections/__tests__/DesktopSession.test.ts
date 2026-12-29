@@ -168,6 +168,9 @@ describe('DesktopSession', () => {
       'agent.sessions.setModel': () => {
         throw Object.assign(new Error('Method not found'), { code: -32601 });
       },
+      'agent.sessions.update': () => {
+        throw Object.assign(new Error('Method not found'), { code: -32601 });
+      },
       'agent.agents.list': () => ({ items: [], nextCursor: null }),
     });
     const session = await DesktopSession.connect(options({ desktop: channel }));
@@ -177,6 +180,11 @@ describe('DesktopSession', () => {
       });
       await expect(
         session.request('agent.sessions.setModel', { sessionId: 's1', model: null }),
+      ).rejects.toMatchObject({
+        reason: 'UPGRADE_REQUIRED',
+      });
+      await expect(
+        session.request('agent.sessions.update', { sessionId: 's1', pinned: true }),
       ).rejects.toMatchObject({
         reason: 'UPGRADE_REQUIRED',
       });

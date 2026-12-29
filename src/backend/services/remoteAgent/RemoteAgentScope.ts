@@ -29,6 +29,7 @@ import {
   extendedAgentMethods,
   isAgentControlExtensionMethod,
   isOptInAgentExtensionMethod,
+  isSessionManagementExtensionMethod,
 } from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
 import {
   DesktopUnreachableError,
@@ -44,11 +45,14 @@ import type {
   RemoteAgentSource,
   RemoteHistoryIndexItem,
   RemoteModelSelection,
+  RemoteSessionListOptions,
   RemoteSessionLivePreview,
   RemoteSessionSnapshot,
+  RemoteSessionUpdatePatch,
   RemoteSourceState,
   RemoteResourceValue,
   RemoteTaskQueries,
+  RemoteWorkspaceSelection,
 } from '@/shared/contracts/remoteAgent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { formatConversationTurnPreview } from '@/shared/utils/conversationTurnPreview';
@@ -168,8 +172,23 @@ function withStoredSession(session: AgentSession, stored: AgentSession | undefin
   return {
     ...session,
     title: stored.title,
+    workspaceId: stored.workspaceId,
+    ...(stored.workspaceKind ? { workspaceKind: stored.workspaceKind } : {}),
     updatedAt: stored.updatedAt,
     idleRevision: stored.idleRevision,
+    ...('pinned' in stored && stored.pinned !== undefined ? { pinned: stored.pinned } : {}),
+    ...('completedAt' in stored && stored.completedAt !== undefined
+      ? { completedAt: stored.completedAt }
+      : {}),
+    ...('linkedSource' in stored && stored.linkedSource !== undefined
+      ? { linkedSource: stored.linkedSource }
+      : {}),
+    ...('lastActivityAt' in stored && stored.lastActivityAt !== undefined
+      ? { lastActivityAt: stored.lastActivityAt }
+      : {}),
+    ...('deletedAt' in stored && stored.deletedAt !== undefined
+      ? { deletedAt: stored.deletedAt }
+      : {}),
     ...('controls' in stored && stored.controls !== undefined ? { controls: stored.controls } : {}),
   };
 }
@@ -207,6 +226,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
   private stopped = false;
   private avatarsSupported?: boolean;
   private agentControlsSupported?: boolean;
+  private sessionManagementSupported?: boolean;
   private preparing = 0;
   private readonly downloadAttachment = createAttachmentDownloader();
   private uploadAbort?: { id: string; controller: AbortController };
@@ -609,10 +629,16 @@ export class RemoteAgentScope implements RemoteAgentSource {
     if (this.stopped || this.lease.signal.aborted) throw new RemoteAgentError('CLOSED');
   }
   private onConnectionChanged() {
-    const { reason: _previousReason, agentControls: _previousControls, ...rest } = this.state;
+    const {
+      reason: _previousReason,
+      agentControls: _previousControls,
+      sessionManagement: _previousSessionManagement,
+      ...rest
+    } = this.state;
     this.state = { ...rest, ...this.lease.getSnapshot() };
     this.avatarsSupported = undefined;
     this.agentControlsSupported = undefined;
+    this.sessionManagementSupported = undefined;
     for (const [sessionId, observation] of this.observations) {
       this.stopObservation(observation);
       this.withdrawTargets(sessionId, observation);
@@ -672,6 +698,11 @@ export class RemoteAgentScope implements RemoteAgentSource {
     );
     if (observation.snapshot.session.controls) this.setAgentControlsSupported(true);
     if (
+      observation.snapshot.session.pinned !== undefined ||
+      observation.snapshot.session.completedAt !== undefined
+    )
+      this.setSessionManagementSupported(true);
+    if (
       current &&
       observation.awaitingAdmittedSend &&
       matchesAdmittedSend(
@@ -726,6 +757,13 @@ export class RemoteAgentScope implements RemoteAgentSource {
     if (this.agentControlsSupported === supported && this.state.agentControls === supported) return;
     this.agentControlsSupported = supported;
     this.state = { ...this.state, agentControls: supported };
+    for (const listener of this.stateListeners) listener();
+  }
+  private setSessionManagementSupported(supported: boolean) {
+    if (this.sessionManagementSupported === supported && this.state.sessionManagement === supported)
+      return;
+    this.sessionManagementSupported = supported;
+    this.state = { ...this.state, sessionManagement: supported };
     for (const listener of this.stateListeners) listener();
   }
   private syncCapabilities(session: DesktopSession) {
@@ -799,6 +837,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
           this.readCache.remove(this.cacheEntry(params.sessionId));
         if (error.reason === 'UPGRADE_REQUIRED') {
           if (isAgentControlExtensionMethod(method)) this.setAgentControlsSupported(false);
+          if (isSessionManagementExtensionMethod(method)) this.setSessionManagementSupported(false);
           if (
             !isOptInAgentExtensionMethod(method) &&
             method !== 'agent.avatars.read' &&
@@ -827,13 +866,36 @@ export class RemoteAgentScope implements RemoteAgentSource {
     const page = await this.request('agent.agents.list', { cursor }, signal);
     return projectAgentPage(page, this.avatarsSupported === true);
   }
-  private applyUpdatedSession(sessionId: string, session: AgentSession) {
-    this.setAgentControlsSupported(true);
+  private applyUpdatedSession(
+    sessionId: string,
+    session: AgentSession,
+    kind: 'controls' | 'session-management' = 'controls',
+  ) {
+    if (kind === 'controls') this.setAgentControlsSupported(true);
+    else this.setSessionManagementSupported(true);
     const entry = this.cacheEntry(sessionId);
     this.readCache.put(entry, entry.generation, 'session', session);
     const observation = this.observations.get(sessionId);
     if (observation) observation.stored = session;
     return projectSession(session);
+  }
+  private async executeDirectCommand<
+    M extends Extract<DesktopAgentMethod, 'agent.sessions.delete' | 'agent.sessions.restore'>,
+  >(method: M, params: Omit<DesktopParams<M>, 'commandId'>) {
+    const receipt = await this.request(method, {
+      ...params,
+      commandId: randomUUID(),
+    } as DesktopParams<M>);
+    if (receipt.status === 'rejected' || receipt.status === 'interrupted') {
+      throw new RemoteAgentError(
+        receipt.error?.reason ??
+          (receipt.status === 'interrupted' ? 'COMMAND_INTERRUPTED' : 'CONFLICT'),
+        false,
+        receipt.error?.message,
+        method,
+      );
+    }
+    return receipt;
   }
   async getAgent(agentId: string, sessionId: string | undefined, signal: AbortSignal) {
     if (this.agentControlsSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
@@ -948,9 +1010,53 @@ export class RemoteAgentScope implements RemoteAgentSource {
       next: page.nextCursor ?? undefined,
     };
   }
-  async listSessions(agentId: string | undefined, cursor: string | undefined, signal: AbortSignal) {
-    const page = await this.request('agent.sessions.list', { agentId, cursor }, signal);
-    return { items: page.items.map(projectSession), next: page.nextCursor ?? undefined };
+  async listSessions(
+    agentId: string | undefined,
+    cursor: string | undefined,
+    signal: AbortSignal,
+    options?: RemoteSessionListOptions,
+  ) {
+    const page = await this.request(
+      'agent.sessions.list',
+      {
+        agentId,
+        cursor,
+        ...(options?.search ? { search: options.search } : {}),
+        ...(options?.inTrash ? { inTrash: true } : {}),
+      },
+      signal,
+    );
+    const items = page.items.map(projectSession);
+    if (
+      options?.inTrash ||
+      items.some((item) => item.pinned !== undefined || item.completedAt !== undefined)
+    )
+      this.setSessionManagementSupported(true);
+    return { items, next: page.nextCursor ?? undefined };
+  }
+  async updateSession(patch: RemoteSessionUpdatePatch) {
+    if (this.sessionManagementSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const { session } = await this.request('agent.sessions.update', patch);
+    return this.applyUpdatedSession(patch.sessionId, session, 'session-management');
+  }
+  async deleteSession(sessionId: string) {
+    if (this.sessionManagementSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    await this.executeDirectCommand('agent.sessions.delete', { sessionId });
+    this.setSessionManagementSupported(true);
+    this.readCache.remove(this.cacheEntry(sessionId));
+  }
+  async restoreSession(sessionId: string) {
+    if (this.sessionManagementSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    await this.executeDirectCommand('agent.sessions.restore', { sessionId });
+    this.setSessionManagementSupported(true);
+  }
+  async setSessionWorkspace(sessionId: string, workspace: RemoteWorkspaceSelection) {
+    if (this.sessionManagementSupported === false) throw new RemoteAgentError('UPGRADE_REQUIRED');
+    const { session } = await this.request('agent.sessions.setWorkspace', {
+      sessionId,
+      workspace,
+    });
+    return this.applyUpdatedSession(sessionId, session, 'session-management');
   }
   private cacheEntry(sessionId: string) {
     return this.readCache.entry(
@@ -994,6 +1100,8 @@ export class RemoteAgentScope implements RemoteAgentSource {
       this.readCache.put(entry, generation, 'session', result.session);
       const projected = projectSession(result.session);
       if (projected.controls) this.setAgentControlsSupported(true);
+      if (projected.pinned !== undefined || projected.completedAt !== undefined)
+        this.setSessionManagementSupported(true);
       return projected;
     });
   }
