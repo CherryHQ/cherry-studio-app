@@ -52,7 +52,12 @@ function setup(restore?: (hash: string) => Promise<void>) {
   const execute = jest.fn<
     ReturnType<RuntimePluginEngine['execute']>,
     Parameters<RuntimePluginEngine['execute']>
-  >(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
+  >(async (_, job) => ({
+    exitCode: 0,
+    stdout: 'ok',
+    stderr: '',
+    ...(job.kind === 'run' && job.mount ? { changes: [] } : {}),
+  }));
   const create = (fingerprint = 'engine-1', sharedLinux = true) =>
     createRuntimePlugins({
       directory,
@@ -71,10 +76,15 @@ function setup(restore?: (hash: string) => Promise<void>) {
   return { ...disk, getRegion, prepare, probe, execute, create, runtime: create() };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest
+    .mocked(openWorkspaceFiles)
+    .mockResolvedValue({ entries: [], sources: [], publish: jest.fn() });
+});
 
 describe('Cherry project mount', () => {
-  const job = { kind: 'run' as const, argv: ['process'], files: [], workspace: 'write' as const };
+  const job = { kind: 'run' as const, argv: ['process'] };
   const result = {
     stdout: 'saved',
     stderr: '',
@@ -110,7 +120,7 @@ describe('Cherry project mount', () => {
     expect(operation).toMatchObject({
       kind: 'run',
       argv: job.argv,
-      mount: { entries: tree.entries, sources: tree.sources, writable: true },
+      mount: { entries: tree.entries, sources: tree.sources },
     });
     const exchange = directory + '/projects/' + operation.project + '/exchange';
     expect(tree.publish).toHaveBeenCalledWith(
@@ -140,17 +150,14 @@ describe('Cherry project mount', () => {
     ).toHaveLength(2);
   });
 
-  test('never imports reported changes from failed, cancelled or read-only commands', async () => {
+  test('never publishes reported changes from failed or cancelled commands', async () => {
     const { runtime, execute } = setup();
-    execute.mockResolvedValueOnce({ ...result, exitCode: 1 }).mockResolvedValueOnce(result);
+    execute.mockResolvedValueOnce({ ...result, exitCode: 1 });
     await expect(runtime.execute('orders', job, signal)).resolves.toEqual({
       stdout: 'saved',
       stderr: '',
       exitCode: 1,
     });
-    await expect(
-      runtime.execute('orders', { ...job, workspace: 'read' }, signal),
-    ).rejects.toMatchObject({ code: 'invalid' });
     const abort = new AbortController();
     execute.mockImplementationOnce(async () => {
       abort.abort();
@@ -189,7 +196,9 @@ describe('Cherry project mount', () => {
   test('rejects mixed mounts and obsolete privilege flags before opening Linux', async () => {
     const { runtime, execute } = setup();
     for (const input of [
-      { ...job, workspace: undefined, root: true },
+      { ...job, root: true },
+      { ...job, workspace: 'read' },
+      { ...job, workspace: 'write' },
       { ...job, files: [{ name: 'a', text: 'x' }] },
       { kind: 'install' as const, manager: 'npm' as const, packages: ['x'], root: true },
     ]) {
@@ -212,7 +221,7 @@ test('the bundled Linux base is selected without downloads, then initialized onc
     reusedBytes: 30,
   });
   expect(prepare).not.toHaveBeenCalled();
-  const job = { kind: 'run' as const, argv: ['uname', '-m'], files: [] };
+  const job = { kind: 'run' as const, argv: ['uname', '-m'] };
   await Promise.all([
     runtime.execute('orders', job, signal),
     runtime.execute('other', job, signal),
@@ -268,7 +277,7 @@ test('a bundled runtime downloads only tool archives and restores a selected too
   await runtime.install(selection, signal);
   expect(requests.map((url) => url.split('/').at(-1)).sort()).toEqual(['node.apk', 'shared.apk']);
   expect(contents.has(objectUri(base.kernel.sha256))).toBe(false);
-  const job = { kind: 'run' as const, argv: ['node', '-v'], files: [] };
+  const job = { kind: 'run' as const, argv: ['node', '-v'] };
   await runtime.execute('orders', job, signal);
   await runtime.dispose();
   getRegion.mockClear();
@@ -498,7 +507,7 @@ test('offline use still works after deleting setup archives', async () => {
   });
   await runtime.install(selection, signal);
   await expect(
-    runtime.execute('orders', { kind: 'run', argv: ['node', '-v'], files: [] }, signal),
+    runtime.execute('orders', { kind: 'run', argv: ['node', '-v'] }, signal),
   ).resolves.toMatchObject({ exitCode: 0 });
   expect(requests).toHaveLength(2);
 });
@@ -506,7 +515,7 @@ test('offline use still works after deleting setup archives', async () => {
 test('an OS change rechecks the original disk offline without moving an existing project', async () => {
   const { runtime, create, probe, requests, prepare, execute } = setup();
   const original = await runtime.install(selection, signal);
-  const job = { kind: 'run' as const, argv: ['pwd'], files: [] };
+  const job = { kind: 'run' as const, argv: ['pwd'] };
   await runtime.execute('orders', job, signal);
   await runtime.dispose();
   const updated = create('engine-2');
@@ -671,7 +680,6 @@ test('a failing progress subscriber cannot break a shared download or publicatio
 const command = {
   kind: 'run' as const,
   argv: ['cat', '/workspace/orders.csv'],
-  files: [{ name: 'orders.csv', text: '123' }],
 };
 
 test('an existing project gains installed tools offline without swapping out its committed base', async () => {
@@ -753,17 +761,13 @@ test('older binaries retain per-folder bindings after a change of default and re
 
 test('switching chats and folders reuses one disk and opens only the requested Cherry mount', async () => {
   const { runtime, create, execute, contents } = setup();
-  const download = { kind: 'run' as const, argv: ['wget', 'https://example.org/tool'], files: [] };
+  const download = { kind: 'run' as const, argv: ['wget', 'https://example.org/tool'] };
   const read = {
     kind: 'run' as const,
     argv: ['ls', '/workspace'],
-    files: [],
-    workspace: 'read' as const,
   };
   await runtime.execute(null, download, signal);
   const folder = jest.mocked(openWorkspaceFiles);
-  folder.mockResolvedValue({ entries: [], sources: [], publish: jest.fn() });
-  execute.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '', changes: [] });
   await runtime.execute('folder A', read, signal);
   await runtime.dispose();
   const reopened = create();
@@ -773,8 +777,7 @@ test('switching chats and folders reuses one disk and opens only the requested C
   const disks = execute.mock.calls.map(([, op]) => op.project);
   expect(new Set(disks).size).toBe(1);
   expect(contents.get(directory + '/environment.json')?.text).toBe(JSON.stringify(disks[0]));
-  await expect(reopened.execute(null, read, signal)).rejects.toMatchObject({ code: 'invalid' });
-  await expect(reopened.execute(null, command, signal)).rejects.toMatchObject({ code: 'invalid' });
+  expect(execute.mock.calls.map(([, op]) => 'mount' in op)).toEqual([false, true, true, false]);
   expect(execute).toHaveBeenCalledTimes(4);
 });
 
@@ -792,7 +795,7 @@ test.each([true, false])(
     jest.mocked(FileSystem.readDirectoryAsync).mockResolvedValue(selected ? [a, expected] : [a]);
     await legacy.dispose();
     const modern = create();
-    await modern.execute(selected ? 'B' : null, { kind: 'run', argv: ['id'], files: [] }, signal);
+    await modern.execute(selected ? 'B' : null, { kind: 'run', argv: ['id'] }, signal);
     await create().execute('A', command, signal);
     expect(execute.mock.calls.slice(-2).map(([, op]) => op.project)).toEqual([expected, expected]);
     for (const key of [a, expected])

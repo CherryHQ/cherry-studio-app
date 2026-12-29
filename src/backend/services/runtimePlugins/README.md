@@ -70,23 +70,21 @@ plugins from verified local archives without replacing that image. The tools rec
 only after installation, checks and sync. The original device catalog keeps its old disk key
 only when the complete disk recipe still matches the reviewed digest.
 
-The Agent can discover `run_workspace` before a folder is selected. Commands run as Linux root
-under ordinary tool approval. The disk is mutable, so a command name alone no longer proves an
-executable is trusted. Package installs keep their existing consent. Conversation grants are
-scoped by Agent, linked folder and operation. They do not travel with the disk. File publication
-and individual imports always require a fresh decision. Older binaries retain offline per-folder
-execution and the earlier tool schema until the native app is updated.
+The Agent can discover `run_workspace` before a folder is selected. Commands and npm/pip
+installs follow the Agent's existing approval policy. Manual session grants are scoped to the
+Agent, folder and action. They do not travel with the disk. Pre-shared clients retain offline
+per-folder execution without access to Cherry files.
 
-The working directory defaults to `/data/project`. Downloads there, system changes and installed
-dependencies are available to other chats and projects in the same profile. A folder supplies
-a new read-only `/workspace` view on each run. Only metadata is loaded at mount time. The guest
-reads byte ranges on demand. Use `workspace: "private"` to omit the folder or `workspace: "write"`
-to work in it and publish a successful batch. With no folder the tool offers Linux and the package
-shortcuts without file parameters. Installer shortcuts never mount Cherry files.
+The model supplies only an action and arguments. With no linked folder, commands run as Linux
+root in `/data/project`. System changes, downloads stored there and installed dependencies
+persist across chats and folders in the same profile. The npm and pip shortcuts always run
+there and never mount Cherry files.
 
-The default mount is read-only. With `workspace: "write"`, a successful command publishes new
-directories and changed files after unmount. Scratch slots are cleared before use and discarded
-afterwards. The file service copies staged bytes into managed storage and commits folder creation,
+For a linked folder, each command starts in a fresh read-write `/workspace` mount. The file
+library selects the current versions. The native reader resolves lengths and byte ranges
+on demand. On successful exit and unmount, the host publishes new directories and changed
+files. Scratch slots are cleared before use. The file service moves changed slots into managed
+storage, discards unpublished files if the batch fails and commits folder creation,
 current version checks and new file entries in a single transaction. It reports managed file IDs
 and revisions. A conflict aborts the batch. The normal Linux journal commits independently,
 so inspect the latest state after an interruption or error and never replay automatically.

@@ -72,8 +72,7 @@ test('only updated clients opt into the shared online root environment', async (
     kind: 'run' as const,
     project: installation.key,
     argv: ['id'],
-    files: [],
-    mount: { entries: [], sources: [], writable: false },
+    mount: { entries: [], sources: [] },
   };
   const older = getRuntimeDevice()!.engine;
   expect(older.sharedLinux).toBe(false);
@@ -90,6 +89,8 @@ test('only updated clients opt into the shared online root environment', async (
   await current.execute(installation, operation, signal);
   expect(execute).toHaveBeenCalledWith(expect.any(String), expect.any(Object), {
     ...operation,
+    mount: { ...operation.mount, writable: true },
+    files: [],
     environmentVersion: 1,
   });
 });

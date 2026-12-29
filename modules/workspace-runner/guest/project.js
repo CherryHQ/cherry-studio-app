@@ -4,7 +4,7 @@ import { mountDirectory } from './directory.js';
 export async function executeProject(vm, job, signal, handles) {
   const cwd = '/data/project';
   const options = {
-    // A bare download belongs to Linux. Use /workspace for the currently attached folder.
+    // Keep installs and detached runs on the shared disk. A linked project owns relative paths.
     cwd: job.mount?.writable ? '/workspace' : cwd,
     user: 'root',
     signal,
@@ -40,9 +40,8 @@ export async function executeProject(vm, job, signal, handles) {
       options,
     );
   }
-  if (job.kind !== 'run') throw new Error('Invalid operation');
+  if (job.kind !== 'run' || job.files?.length) throw new Error('Invalid operation');
   if (job.mount) {
-    if (job.files.length) throw new Error('Conflicting mounts');
     const { fs, changes } = mountDirectory(job.mount, handles, signal);
     const mount = await vm.mount('/workspace', fs, { readOnly: !job.mount.writable });
     let result;
@@ -57,12 +56,14 @@ export async function executeProject(vm, job, signal, handles) {
       return { ...result, changes: result.exitCode === 0 ? changes() : [] };
     } catch (error) {
       signal.throwIfAborted();
-      if (!result || (error.code !== 'EBUSY' && error.code !== 'EIO')) throw error;
-      // A detached writer or swallowed I/O failure invalidates both checkpoints.
-      const reason =
-        error.code === 'EBUSY'
-          ? 'A process kept /workspace busy. Run project work in the foreground.'
-          : 'Project file I/O failed.';
+      if (!result) throw error;
+      // The guest disk and the Cherry batch must both stay uncommitted.
+      const reason = {
+        EBUSY: 'A process kept /workspace busy. Run project work in the foreground.',
+        EIO: 'Project file I/O failed.',
+        EPERM: 'A project file was removed without a replacement. Use Cherry to delete files.',
+      }[error.code];
+      if (!reason) throw error;
       return {
         ...result,
         exitCode: null,
@@ -72,23 +73,6 @@ export async function executeProject(vm, job, signal, handles) {
       };
     }
   }
-  const files = Object.create(null);
-  for (const { name, text } of job.files) {
-    if (
-      !name ||
-      name === '.' ||
-      name === '..' ||
-      /[/\\\0]/.test(name) ||
-      Object.hasOwn(files, name)
-    )
-      throw new Error('Invalid input file');
-    files[name] = text;
-  }
-  const mount = job.files.length ? await vm.mount('/workspace', files, { readOnly: true }) : null;
-  try {
-    const [program, ...args] = job.argv;
-    return await vm.exec(program, args, options);
-  } finally {
-    await mount?.unmount();
-  }
+  const [program, ...args] = job.argv;
+  return vm.exec(program, args, options);
 }

@@ -1627,7 +1627,18 @@ describe('createSystemCapabilitySource', () => {
       autoApprovalEligible: true,
       effect: 'write',
     });
-    expect(tool?.requiresApproval?.({})).toBe(true);
+    expect(tool?.requiresApproval).toBeUndefined();
+    expect(Object.keys((tool?.inputSchema as { properties: object }).properties)).toEqual([
+      'action',
+      'args',
+    ]);
+    const shared = (
+      await resolve(scenario, { projects: { ...projects, sharedLinux: () => true } })
+    ).find((item) => item.providerName === 'run_workspace');
+    expect(shared?.description).toContain('start in /workspace');
+    expect(shared?.approvalInput?.({ action: 'run', args: ['ls'] })).toMatchObject({
+      projectMounted: true,
+    });
   });
 
   test('exports portable JSON Schemas with object items for every built-in tool', async () => {

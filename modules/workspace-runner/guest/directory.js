@@ -178,12 +178,15 @@ export function mountDirectory({ entries, writable }, handles, signal) {
     },
     mkdir(path) {
       requireWrite();
+      if (original.has(path)) fail('EEXIST');
       put(path, directory(next++));
     },
     remove(path, dir) {
       requireWrite();
       const node = get(path);
-      if (original.has(path) || path === '/') fail('EPERM');
+      // BusyBox cp unlinks before recreating its destination. Only detach a file
+      // from this command's view. The immutable source stays openable for comparison.
+      if (path === '/' || (original.has(path) && node.type === 'dir')) fail('EPERM');
       if (dir !== (node.type === 'dir')) fail(dir ? 'ENOTDIR' : 'EISDIR');
       if (node.children?.size) fail('ENOTEMPTY');
       unlink(path);
@@ -216,6 +219,8 @@ export function mountDirectory({ entries, writable }, handles, signal) {
   }
   function changes() {
     if (failed) fail('EIO');
+    // Publication creates versions. It must never silently accept a deletion.
+    for (const path of original.keys()) if (!nodes.has(path)) fail('EPERM');
     const result = [];
     for (const [key, node] of nodes) {
       if (key === '/') continue;

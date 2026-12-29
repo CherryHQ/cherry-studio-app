@@ -21,7 +21,6 @@ export type WorkspaceInstallation = {
 export type WorkspaceMount = {
   entries: ({ path: string; size: number; revision: number } | { path: string })[];
   sources: string[];
-  writable: boolean;
 };
 
 export type WorkspaceOperation = {
@@ -30,7 +29,6 @@ export type WorkspaceOperation = {
   | {
       kind: 'run';
       argv: string[];
-      files: { name: string; text: string }[];
       mount?: WorkspaceMount;
     }
   | { kind: 'extend' }

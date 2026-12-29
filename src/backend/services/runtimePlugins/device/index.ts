@@ -140,13 +140,23 @@ export function getRuntimeDevice() {
     execute: async (installation, operation, signal) => {
       if (operation.kind === 'run' && operation.mount && !sharedLinux)
         throw new RuntimePluginError('unavailable');
+      // Bundled hosts through build 392 expect an empty files array and the explicit
+      // mount bit. No file content or access mode comes from the caller.
+      const request =
+        operation.kind === 'run'
+          ? {
+              ...operation,
+              files: [],
+              ...(operation.mount ? { mount: { ...operation.mount, writable: true } } : {}),
+            }
+          : operation;
       return invoke(signal, (id) =>
         native.execute(
           id,
           toNative(scope, installation),
-          sharedLinux && operation.kind !== 'extend'
-            ? { ...operation, environmentVersion: 1 }
-            : operation,
+          sharedLinux && request.kind !== 'extend'
+            ? { ...request, environmentVersion: 1 }
+            : request,
         ),
       );
     },

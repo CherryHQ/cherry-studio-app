@@ -16,8 +16,9 @@ its four-byte little-endian length closes an attempt.
 Wrap the operation with `withWorkspace`. Use `installTools` for verified Alpine packages during
 setup, execute the catalog checks on a fresh offline VM during the probe, and use `executeProject`
 for the approved operation. Commands and dependency jobs use guest root and outbound TCP through the phone network.
-Setup, probes and verified tool extensions run offline. Without a writable mount the working
-directory is `/data/project`, so relative downloads survive a change of the mounted folder.
+Setup, probes and verified tool extensions run offline. A linked folder is the writable working
+directory at `/workspace`. Without a folder, commands run in `/data/project`. Install shortcuts
+always use that shared directory, so dependencies survive a change of folder.
 
 A project mount exports one snapshot of relative paths through the SDK filesystem interface.
 `sourceSize(slot)` resolves the actual length of the opened managed version at first lookup.
@@ -25,9 +26,10 @@ A project mount exports one snapshot of relative paths through the SDK filesyste
 can call `resize(slot, size)` and `stage(slot, offset, buffer)` on private scratch files and read
 them back via `staged:<slot>`. No guest path is used as a phone path. On exit zero, after unmount,
 the host returns only changed paths and scratch slots. New directories and binary files are
-supported. A busy mount or failed file operation prevents publication and reuse. Removing
-existing paths and creating links are unsupported. Explicit legacy imports
-remain read-only. The Linux writable layer commits system changes and downloads together.
+supported. A busy mount or failed file operation prevents publication and reuse. Commands such
+as `cp` may unlink and recreate a destination in one operation. An unreplaced deletion aborts
+the batch. Creating links is unsupported. The Linux writable layer commits system changes and
+downloads together.
 
 The native caller opts in with `reuse`. Interactive commands and installs can return `reusable`.
 After publishing that checkpoint, keep the realm idle without pumping timers. Reopen and validate

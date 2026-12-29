@@ -268,25 +268,10 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       tool.approval !== 'deny',
   );
   if (workspace) {
-    const schema = workspace.inputSchema;
-    const fields =
-      schema && typeof schema === 'object' && 'properties' in schema
-        ? schema.properties
-        : undefined;
-    const mounted = fields && typeof fields === 'object' && 'workspace' in fields;
-    const standalone =
-      fields && typeof fields === 'object' && 'action' in fields && !('inputs' in fields);
-    const access =
-      mounted || standalone
-        ? 'Commands run as root inside Linux and can use the phone network, including reachable local servers. Downloads and system changes persist across chats and folder changes. Run downloads in /data/project and check existing tools before installing. ' +
-          (mounted
-            ? 'Read nested files and binary data by absolute path under /workspace, the current Cherry folder. Avoid exporting files or collecting IDs. Use workspace=write to work directly there and publish new or changed files as one version-checked batch on exit 0. Use published.files[].fileEntryId for subsequent tools or mini_app_pack. Never send user data to a service without authorization.'
-            : 'No Cherry folder is mounted. Ask to link one only for tasks that need project files.')
-        : '/data/project persists per folder. Run programs offline. Only npm and pip actions install packages online. Pass exact UTF-8 revisions as inputs under /workspace and use output for a requested saved file.';
     guide(
       'workspace:guidance',
       [workspace],
-      `Use run_workspace for local Linux. ${access} Node.js/npm and Python/pip are optional under Plugins. If missing, ask the user to install them there. Never replay an interrupted command automatically.`,
+      `Use run_workspace for local Linux. ${workspace.description} The npm and pip actions install into /data/project and may run package scripts. Node.js/npm and Python/pip are optional under Plugins. Check what is installed before requesting a toolchain. Never send user data to a service without authorization or replay an interrupted command automatically.`,
       'For local Linux, downloads, Node.js/npm or Python/pip, load `run_workspace` via `tool_search` if needed.',
     );
   }

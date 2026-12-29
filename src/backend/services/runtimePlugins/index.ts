@@ -426,10 +426,6 @@ export function createRuntimePlugins(
         if (!parsed.success || (!folderId && (!engine.sharedLinux || folderId !== null)))
           throw new RuntimePluginError('invalid');
         const job = parsed.data;
-        if (!folderId && job.kind === 'run' && (job.files.length || job.workspace))
-          throw new RuntimePluginError('invalid');
-        if (job.kind === 'run' && job.workspace && !engine.sharedLinux)
-          throw new RuntimePluginError('unavailable');
         const release = await writer.acquire(linked);
         try {
           const binding = await bindings.resolve(folderId, engine.sharedLinux === true);
@@ -454,7 +450,7 @@ export function createRuntimePlugins(
           linked.throwIfAborted();
           if (!pinned) binding.selection = { ...selection, catalog: installation.disk };
           await bindings.bind(binding, linked);
-          if (job.kind === 'run' && job.workspace && folderId) {
+          if (job.kind === 'run' && engine.sharedLinux && folderId) {
             return await runMountedProject({
               engine,
               installation,

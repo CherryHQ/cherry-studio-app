@@ -16,6 +16,7 @@ import {
   getFileUri,
   getInternalFileUri,
   imageUriToDataUrl,
+  managedFileForEntry,
   readFileUriBytes,
   resolveFileEntry,
   rewriteInternalTextEntry,
@@ -191,7 +192,7 @@ describe('fileStorage', () => {
     jest.restoreAllMocks();
   });
 
-  test('opens a metadata-only tree and imports only staged bytes, preserving case and extensions', async () => {
+  test('adopts only staged files without a second copy, preserving case and extensions', async () => {
     const signal = new AbortController().signal;
     const original = {
       id: '00000000-0000-7000-8000-000000000002',
@@ -240,8 +241,11 @@ describe('fileStorage', () => {
       ],
       signal,
     );
-    expect(testState.copies).toHaveLength(1);
-    expect(testState.contents.get(testState.copies[0].destination)).toEqual(bytes);
+    expect(testState.copies).toHaveLength(0);
+    expect(testState.files.has(uri)).toBe(false);
+    expect(
+      testState.contents.get(managedFileForEntry(commit.mock.calls[0]![2][0]!.entry).uri),
+    ).toEqual(bytes);
     expect(testState.writes).toHaveLength(0);
   });
 
@@ -263,7 +267,7 @@ describe('fileStorage', () => {
       testState.files.set(uri, bytes.length);
       testState.contents.set(uri, bytes);
       const [published] = await mount.publish([], [{ path: 'data.bin', uri, size: bytes.length }]);
-      new File(uri).delete();
+      expect(testState.files.has(uri)).toBe(false);
       const reopened = await openWorkspaceFiles(folder.id, signal);
       expect(reopened.entries).toEqual([
         { path: 'data.bin', size: bytes.length, revision: published.updatedAt },
@@ -292,7 +296,7 @@ describe('fileStorage', () => {
         mount.publish([], [{ path: 'a.bin', uri, size: failure === 'short' ? 3 : 1 }]),
       ).rejects.toThrow(failure === 'short' ? 'Incomplete' : 'conflict');
       expect(publish).toHaveBeenCalledTimes(failure === 'short' ? 0 : 1);
-      expect([...testState.files.keys()]).toEqual([uri]);
+      expect([...testState.files.keys()]).toEqual([]);
     },
   );
 

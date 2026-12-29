@@ -17,17 +17,13 @@ const npmPackage = /^(?:@[\w.-]+\/)?[\w][\w.-]*(?:@[~^<>=*\w.+| -]+)?$/;
 const pipPackage =
   /^[a-z\d][\w.-]*(?:\[[\w.,-]+\])?(?:(?:===|==|!=|~=|<=|>=|<|>)[\w.*!+-]+(?:,(?:===|==|!=|~=|<=|>=|<|>)[\w.*!+-]+)*)?$/i;
 export const ProjectJob = z.discriminatedUnion('kind', [
-  z
-    .strictObject({
-      kind: z.literal('run'),
-      workspace: z.enum(['read', 'write']).optional(),
-      argv: z
-        .array(z.string().refine((value) => !value.includes('\0')))
-        .min(1)
-        .refine((args) => !!args[0]),
-      files: z.array(z.strictObject({ name: z.string().min(1), text: z.string() })),
-    })
-    .refine((job) => !job.workspace || !job.files.length),
+  z.strictObject({
+    kind: z.literal('run'),
+    argv: z
+      .array(z.string().refine((value) => !value.includes('\0')))
+      .min(1)
+      .refine((args) => !!args[0]),
+  }),
   z
     .strictObject({
       kind: z.literal('install'),

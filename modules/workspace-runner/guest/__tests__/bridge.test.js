@@ -139,7 +139,7 @@ function hostFixture() {
     },
     systemLength: system.length,
     projectLength: 0,
-    operation: { kind: 'run', project: 'orders', argv: ['node'], files: [] },
+    operation: { kind: 'run', project: 'orders', argv: ['node'] },
   };
   const boot = sdk.createKernel;
   sdk.createKernel = async (options) => {
@@ -191,20 +191,20 @@ test.each([0, 1])(
   },
 );
 
-test('one kernel, fresh input mounts and a separate checkpoint per successful command', async () => {
+test('one kernel, fresh project mounts and a separate checkpoint per successful command', async () => {
   const { scope, request, result, steps, vm } = hostFixture();
   vm.mount = async (_, files) => {
-    steps.push(files.input);
+    steps.push(files.readdir('/')[0].name);
     return { unmount: () => steps.push('unmount') };
   };
-  request.operation.files = [{ name: 'input', text: 'first' }];
+  request.operation.mount = { entries: [{ path: 'first' }], writable: true };
   scope.workspaceStart(request);
   assert.throws(() => scope.workspaceStart(request), /Duplicate/);
   assert.throws(() => scope.workspaceResume(request), /No idle/);
   const first = await result();
   assert.equal(first.reusable, true);
   request.projectLength = first.length;
-  request.operation.files[0].text = 'second';
+  request.operation.mount = { entries: [{ path: 'second' }], writable: true };
   assert.equal(scope.workspaceResume(JSON.stringify(request)), true);
   const second = await result();
   assert.ok(second.length > first.length);

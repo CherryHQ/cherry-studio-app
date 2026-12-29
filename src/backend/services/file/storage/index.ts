@@ -156,7 +156,12 @@ export async function writeInternalFile(
       resolveDocumentImportMediaType(filename, resolveMediaType(input.mediaType, source.type)),
     );
     mediaType = resolveAudioImportMediaType(filename, mediaType);
-    write = (destination) => source.copy(destination);
+    // A workspace slot belongs to this transaction and will be discarded after it.
+    // Only external imports need to retain their original.
+    write =
+      input.source === 'workspace'
+        ? (destination) => source.move(destination)
+        : (destination) => source.copy(destination);
   } else if (input.source === 'base64') {
     mediaType = resolveMediaType(input.mediaType);
     const ext = SafeExtSchema.parse(generatedImageExtension(mediaType));

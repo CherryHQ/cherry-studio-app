@@ -439,7 +439,10 @@ describe('buildAgentSystemPrompt', () => {
         buildAgentSystemPrompt({ ...chat, canSelectWorkspace: true, ...restricted }),
       ).not.toContain('local Linux');
     }
-    const linux = tool('run_workspace');
+    const linux = {
+      ...tool('run_workspace'),
+      description: 'Commands start in /data/project. No Cherry folder is mounted.',
+    };
     const { instructions, initialInstructions } = prepareAgentPrompt({
       ...chat,
       tools: [{ ...linux, deferred: true }],
@@ -456,15 +459,19 @@ describe('buildAgentSystemPrompt', () => {
     expect(buildAgentSystemPrompt({ ...chat, tools: [linux] })).toContain('/data/project');
     const mounted = prepareAgentPrompt({
       ...chat,
-      tools: [{ ...linux, deferred: true, inputSchema: { properties: { workspace: {} } } }],
+      tools: [
+        {
+          ...linux,
+          deferred: true,
+          description: 'Commands start in /workspace. Use published.files for newly saved files.',
+        },
+      ],
     });
     expect(mounted.instructions).not.toContain('workspace=write');
     const guidance = mounted.initialInstructions.find(
       (item) => item.key === 'workspace:guidance',
     )?.text;
-    expect(guidance).toContain('under /workspace');
-    expect(guidance).toContain('run as root');
-    expect(guidance).toContain('phone network');
+    expect(guidance).toContain('start in /workspace');
     const standalone = prepareAgentPrompt({
       ...chat,
       canSelectWorkspace: true,
@@ -474,7 +481,7 @@ describe('buildAgentSystemPrompt', () => {
     expect(
       standalone.initialInstructions.find((item) => item.key === 'workspace:guidance')?.text,
     ).toContain('No Cherry folder is mounted');
-    expect(guidance).toContain('workspace=write');
+    expect(guidance).not.toContain('workspace=write');
     expect(guidance).toContain('published.files');
     expect(guidance).not.toContain('pass exact revisions');
     expect(

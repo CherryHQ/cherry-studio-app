@@ -35,14 +35,11 @@ export async function runMountedProject({
   job: Extract<ProjectJob, { kind: 'run' }>;
   signal: AbortSignal;
 }): Promise<ProjectResult> {
-  const writable = job.workspace === 'write';
   const exchange = `${root}/projects/${project}/exchange`;
   const { entries, sources, publish } = await openWorkspaceFiles(folderId, signal);
-  if (writable) {
-    // A process kill can leave slots behind. They must never be reused by the next write.
-    await FileSystem.deleteAsync(exchange, { idempotent: true });
-    await FileSystem.makeDirectoryAsync(exchange, { intermediates: true });
-  }
+  // A process kill can leave slots behind. They must never be reused by the next write.
+  await FileSystem.deleteAsync(exchange, { idempotent: true });
+  await FileSystem.makeDirectoryAsync(exchange, { intermediates: true });
   try {
     signal.throwIfAborted();
     const { stdout, stderr, exitCode, changes } = await engine.execute(
@@ -51,8 +48,7 @@ export async function runMountedProject({
         kind: 'run',
         project,
         argv: job.argv,
-        files: [],
-        mount: { entries, sources, writable },
+        mount: { entries, sources },
       },
       signal,
     );
@@ -61,7 +57,6 @@ export async function runMountedProject({
     const parsed = Changes.safeParse(changes);
     if (!parsed.success) throw new RuntimePluginError('incompatible');
     if (exitCode !== 0 || !parsed.data.length) return result;
-    if (!writable) throw new RuntimePluginError('invalid');
     const paths = new Set<string>();
     const slots = new Set<number>();
     const directories: string[] = [];
@@ -100,12 +95,10 @@ export async function runMountedProject({
       throw new RuntimePluginError('conflict');
     throw error;
   } finally {
-    if (writable) {
-      try {
-        await FileSystem.deleteAsync(exchange, { idempotent: true });
-      } catch {
-        loggerService.withContext('RuntimePlugins').warn('Could not remove project scratch files');
-      }
+    try {
+      await FileSystem.deleteAsync(exchange, { idempotent: true });
+    } catch {
+      loggerService.withContext('RuntimePlugins').warn('Could not remove project scratch files');
     }
   }
 }

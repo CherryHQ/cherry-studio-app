@@ -136,15 +136,7 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         logger.warn('Could not read the local workspace environment');
         return [];
       }
-      return [
-        createWorkspaceTool(
-          services.projects,
-          fileAccess,
-          managedFileResolver,
-          createWriteFileTool(fileContent, fileAccess),
-          agentId,
-        ),
-      ];
+      return [createWorkspaceTool(services.projects, fileAccess, agentId)];
     },
   },
   {
