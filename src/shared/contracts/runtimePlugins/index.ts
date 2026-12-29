@@ -32,6 +32,7 @@ export class RuntimePluginError extends Error {
       | 'busy'
       | 'untrusted-catalog'
       | 'conflict'
+      | 'project-dependencies'
       | 'incompatible'
       | 'missing'
       | 'invalid'

@@ -1,5 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import { recoverWorkspacePublication } from '@/backend/services/file/workspace';
 import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
@@ -514,6 +515,16 @@ export function createRuntimePlugins(
           )
             throw new RuntimePluginError('missing');
           const folderKey = folderId && engine.projectFiles ? sha256HexOfText(folderId) : undefined;
+          // A real node_modules wins at mount time. A private prefix would be invisible
+          // to imports and the shortcut has no authority to write into the linked folder.
+          if (
+            job.kind === 'install' &&
+            job.manager === 'npm' &&
+            folderId &&
+            folderKey &&
+            (await fileLibraryService.hasWorkspaceEntry(folderId, 'node_modules', linked))
+          )
+            throw new RuntimePluginError('project-dependencies');
           const operation =
             job.kind === 'install'
               ? {

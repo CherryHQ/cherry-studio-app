@@ -1,6 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { StorageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import {
   openWorkspaceFiles,
   openWorkspaceAttachments,
@@ -17,6 +18,9 @@ import { selectRegistry } from '../registries';
 import { bundle, bundleUri, catalogPin, createDisk, directory, objectUri } from './_files';
 import { base, linux, manifest, node, python, target } from './_fixtures';
 
+jest.mock('@/backend/data/services/fileLibrary', () => ({
+  fileLibraryService: { hasWorkspaceEntry: jest.fn(async () => false) },
+}));
 jest.mock('@/backend/services/file/workspace', () => ({
   openWorkspaceFiles: jest.fn(),
   openWorkspaceAttachments: jest.fn(),
@@ -882,6 +886,28 @@ test('older binaries retain per-folder bindings after a change of default and re
   expect(c).not.toBe(a);
   expect(getRegion).not.toHaveBeenCalled();
   expect(selectRegistry).not.toHaveBeenCalled();
+});
+
+test('npm never writes to a hidden volume when the project owns node_modules', async () => {
+  const { create, execute } = setup();
+  const runtime = create('new', true, true);
+  await runtime.install(selection, signal);
+  const job = { kind: 'install' as const, manager: 'npm' as const, packages: ['is-number'] };
+  jest.mocked(fileLibraryService.hasWorkspaceEntry).mockResolvedValueOnce(true);
+  await expect(runtime.execute('orders', job, signal)).rejects.toMatchObject({
+    code: 'project-dependencies',
+  });
+  expect(fileLibraryService.hasWorkspaceEntry).toHaveBeenCalledWith(
+    'orders',
+    'node_modules',
+    expect.anything(),
+  );
+  expect(selectRegistry).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
+  expect(openWorkspaceFiles).not.toHaveBeenCalled();
+  await runtime.execute(null, job, signal);
+  expect(fileLibraryService.hasWorkspaceEntry).toHaveBeenCalledTimes(1);
+  expect(execute).toHaveBeenCalledTimes(1);
 });
 
 test('disk-only commits use the shared journal without publishing project files or exposing staging slots', async () => {

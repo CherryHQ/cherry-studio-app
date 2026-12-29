@@ -480,6 +480,29 @@ export class FileLibraryService {
     return descendants.includes(file.folderId);
   }
 
+  /** Check one root name against the same live entries as workspaceTree, without walking the tree. */
+  async hasWorkspaceEntry(
+    workspaceId: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    await this.dbService.withReadDb((db) => requireActiveFolder(db, workspaceId));
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{ id: string }>(
+        sqlite,
+        sql`SELECT id FROM file_folder
+          WHERE parent_id = ${workspaceId} AND name = ${name} AND deleted_at IS NULL
+          UNION ALL
+          SELECT f.id FROM library_file f JOIN file_entry e ON f.current_entry_id = e.id
+          WHERE f.folder_id = ${workspaceId} AND f.name = ${name}
+            AND f.deleted_at IS NULL AND e.deleted_at IS NULL
+          LIMIT 1`,
+        signal,
+      ),
+    );
+    return rows.length > 0;
+  }
+
   /** One SQLite snapshot of active paths and current versions. No history, previews or content. */
   async workspaceTree(workspaceId: string, signal?: AbortSignal): Promise<WorkspaceTree> {
     await this.dbService.withReadDb((db) => requireActiveFolder(db, workspaceId));

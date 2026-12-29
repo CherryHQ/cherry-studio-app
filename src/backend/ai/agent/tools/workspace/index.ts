@@ -106,6 +106,16 @@ export function createWorkspaceTool(
       } catch (cause) {
         signal.throwIfAborted();
         if (!(cause instanceof RuntimePluginError)) throw cause;
+        if (cause.code === 'project-dependencies' && mounted && action === 'npm')
+          return {
+            value: {
+              status: 'error',
+              code: cause.code,
+              message:
+                'The linked project already owns node_modules. No packages were installed. Use the run action with npm install in /workspace to update the project directly. Do not retry the npm shortcut.',
+            },
+            artifacts: [],
+          };
         if (cause.code === 'conflict' && mounted && action === 'run')
           return {
             value: {

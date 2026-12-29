@@ -420,6 +420,29 @@ describe('fileStorage', () => {
     });
   });
 
+  test('a root entry check agrees with the mount for active folders, files and trash', async () => {
+    const db = createServiceTestDatabase();
+    try {
+      const library = new FileLibraryService(db.dbService);
+      const project = await library.createFolder(null, 'Project');
+      jest
+        .mocked<() => string>(v7)
+        .mockReturnValueOnce('00000000-0000-7000-8000-000000000002')
+        .mockReturnValueOnce('00000000-0000-7000-8000-000000000003')
+        .mockReturnValueOnce('00000000-0000-7000-8000-000000000004');
+      const nested = await library.createFolder(project.id, 'nested');
+      await library.createFolder(nested.id, 'node_modules');
+      const exists = () => library.hasWorkspaceEntry(project.id, 'node_modules');
+      expect(await exists()).toBe(false);
+      const modules = await library.createFolder(project.id, 'node_modules');
+      expect(await exists()).toBe(true);
+      await library.trashFolder(modules.id);
+      expect(await exists()).toBe(false);
+    } finally {
+      db.sqlite.close();
+    }
+  });
+
   test('a fresh mount resolves published binary bytes from the library after scratch cleanup', async () => {
     const db = createServiceTestDatabase();
     try {
@@ -443,6 +466,7 @@ describe('fileStorage', () => {
       expect(reopened.entries).toEqual([
         { path: 'data.bin', size: bytes.length, revision: published.updatedAt },
       ]);
+      expect(await library.hasWorkspaceEntry(folder.id, 'data.bin')).toBe(true);
       expect(reopened.sources[0]).toContain('/Data/Files/' + published.id + '.bin');
       expect(testState.contents.get(reopened.sources[0])).toEqual(bytes);
       expect((await library.list({ folderId: folder.id })).items[0].entry.id).toBe(published.id);

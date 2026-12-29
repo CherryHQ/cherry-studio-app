@@ -179,6 +179,19 @@ test('old transfer, mount and privilege parameters cannot change the operation',
   expect(execute).not.toHaveBeenCalled();
 });
 
+test('npm redirects an existing dependency directory to a separate project command', async () => {
+  const { tool, call, execute } = setup();
+  execute.mockRejectedValueOnce(new RuntimePluginError('project-dependencies'));
+  const result = await tool.execute({ ...call, input: { action: 'npm', args: ['is-number'] } });
+  expect(result.value).toMatchObject({
+    status: 'error',
+    code: 'project-dependencies',
+    message: expect.stringContaining('npm install'),
+  });
+  expect(result.value).not.toHaveProperty('nextRun');
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
 test('a deleted project never falls through to a detached command', async () => {
   const { tool, call, folder, execute } = setup();
   folder.mockResolvedValueOnce(null);
