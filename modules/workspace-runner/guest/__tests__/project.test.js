@@ -4,6 +4,37 @@ import { executeProject } from '../project.js';
 
 const signal = new AbortController().signal;
 
+test('a temporary script sees project dependencies only while the folder is linked', async () => {
+  const vm = {
+    mount: jest.fn(async () => ({ unmount: jest.fn() })),
+    exec: jest.fn(async () => ({ exitCode: 0 })),
+  };
+  const run = { kind: 'run', argv: ['node', '/tmp/check.cjs'] };
+  const folderKey = 'a'.repeat(64);
+  const mount = { entries: [], writable: true };
+  await executeProject(vm, { ...run, folderKey, mount }, signal);
+  expect(vm.exec).toHaveBeenCalledWith(
+    'node',
+    run.argv.slice(1),
+    expect.objectContaining({
+      cwd: '/workspace',
+      env: {
+        NODE_PATH: '/workspace/node_modules:/data/project/node_modules',
+        PYTHONPATH: `/data/dependencies/${folderKey}/python:/data/project/python`,
+      },
+    }),
+  );
+  await executeProject(vm, run, signal);
+  expect(vm.exec).toHaveBeenLastCalledWith(
+    'node',
+    run.argv.slice(1),
+    expect.objectContaining({
+      cwd: '/data/project',
+      env: { NODE_PATH: '/data/project/node_modules', PYTHONPATH: '/data/project/python' },
+    }),
+  );
+});
+
 test('an interruption still releases the folder without a second execution', async () => {
   const unmount = jest.fn();
   const vm = {

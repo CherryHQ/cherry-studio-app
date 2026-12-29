@@ -36,8 +36,9 @@ function fixture(syncCode) {
         return { persistent: true, stats: {}, ahead: vm.ahead, write() {} };
       }
     },
-    createKernel: async ({ net }) => {
+    createKernel: async ({ net, memoryMiB, zram }) => {
       vm.net = net;
+      vm.memory = { memoryMiB, zram };
       return vm;
     },
   };
@@ -74,6 +75,7 @@ test('Linux must finish syncing files before the host flush and journal publicat
   const ok = fixture(0);
   await ok.run();
   assert.equal(ok.vm.net, undefined);
+  expect(ok.vm.memory).toEqual({ memoryMiB: 128, zram: false });
   assert.deepEqual(ok.steps, ['sh', 'sync', 'flush', 'stop', 'append', 'append']);
   const failed = fixture(1);
   await assert.rejects(failed.run(), /sync failed/);
@@ -165,7 +167,7 @@ function hostFixture(io = {}) {
       await new Promise((resolve) => setImmediate(resolve));
     }
   }
-  return { vm, scope, steps, request, result };
+  return { sdk, vm, scope, steps, request, result };
 }
 
 test.each([0, 1])(
@@ -210,6 +212,7 @@ test('one kernel, fresh project mounts and no extra journal bytes for a clean sy
   assert.throws(() => scope.workspaceResume(request), /No idle/);
   const first = await result();
   expect(vm.ahead.size).toBe(0);
+  expect(vm.memory).toEqual({ memoryMiB: 104, zram: true });
   assert.equal(first.reusable, true);
   request.projectLength = first.length;
   request.operation.mount = { entries: [{ path: 'second' }], writable: true };
@@ -257,6 +260,37 @@ test('root commands and package installs share one online kernel and commit sepa
   expect((await result()).reusable).toBe(true);
   expect(steps.filter((step) => step === 'boot')).toHaveLength(1);
   expect(steps.filter((step) => step === 'flush')).toHaveLength(3);
+});
+
+test('an idle disk has no job handles and resumes with the next job’s handles and signal', async () => {
+  const { sdk, vm, scope, request } = hostFixture();
+  const first = { read: scope.workspaceRead, write: scope.workspaceWrite };
+  const session = {};
+  const controller = new AbortController();
+  const exec = vm.exec;
+  vm.exec = async (name) => {
+    if (name === 'node') await vm.store.save([[7, new Uint8Array(4096)]], []);
+    return exec(name);
+  };
+  const output = await runGuest(sdk, () => null, {}, first, request, controller.signal, session);
+  expect(output.reusable).toBe(true);
+  await expect(vm.store.getBlocks([7])).rejects.toThrow('idle');
+  controller.abort();
+  const next = { ...first, read: () => new Uint8Array(4096).fill(42) };
+  vm.exec = async (name) => {
+    if (name === 'node') expect((await vm.store.getBlocks([7])).get(7)[0]).toBe(42);
+    return exec(name);
+  };
+  const second = await runGuest(
+    sdk,
+    () => null,
+    {},
+    next,
+    { ...request, projectLength: output.length },
+    new AbortController().signal,
+    session,
+  );
+  expect(second.reusable).toBe(true);
 });
 
 test('a mismatched checkpoint never starts work or reuses an installer extension or foreign environment', async () => {

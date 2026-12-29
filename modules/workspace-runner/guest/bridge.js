@@ -1,6 +1,26 @@
 import { installTools, withWorkspace } from './index.js';
 import { executeProject } from './project.js';
 
+// The kernel keeps these callbacks until shutdown. Never capture a command's mount or signal.
+function diskAccess(session) {
+  function active() {
+    if (!session.active) throw new Error('Workspace disk is idle');
+    session.active.signal.throwIfAborted();
+    return session.active.handles;
+  }
+  const reader =
+    (name) =>
+    (offset = 0, length = 0) => {
+      const raw = active().read(name, offset, length);
+      if (!raw) throw new Error('Unavailable workspace object');
+      return new Uint8Array(raw);
+    };
+  function write(offset, bytes) {
+    if (!active().write(offset, bytes.buffer)) throw new Error('Workspace image write failed');
+  }
+  return { reader, write };
+}
+
 /**
  * Entry point of the separately built Linux plugin. The channel supplies the unkernel SDK,
  * its matching sparse seed and a network adapter. Setup and probes are offline.
@@ -8,36 +28,28 @@ import { executeProject } from './project.js';
 export async function runGuest(sdk, seed, network, handles, request, signal, session, report) {
   const { mode, installation, operation, systemLength, projectLength } = request;
   const { key, rootfs, packages, checks } = installation;
-  function read(name, offset = 0, length = 0) {
-    signal.throwIfAborted();
-    const raw = handles.read(name, offset, length);
-    if (!raw) throw new Error('Unavailable workspace object');
-    return new Uint8Array(raw);
-  }
   const installing = mode === 'prepare';
   const extending = mode === 'execute' && operation.kind === 'extend';
   const online = mode === 'execute' && (operation.kind === 'run' || operation.kind === 'install');
   if (!installing && !systemLength) throw new Error('Missing installed image');
   if (online && !network) throw new Error('Unavailable package transport');
+  const binding = session ?? {};
+  const { reader, write } = diskAccess(binding);
   const options = {
     identity: key,
     report,
     systemDigest: installation.systemDigest,
     signal,
-    kernel: () => read('kernel'),
+    kernel: reader('kernel'),
     seed,
-    rootfs: { identity: rootfs.sha256, size: rootfs.bytes, read: (o, n) => read('root', o, n) },
-    memoryMiB: installing || extending ? 128 : online ? 112 : 80,
+    rootfs: { identity: rootfs.sha256, size: rootfs.bytes, read: reader('root') },
+    memoryMiB: installing || extending ? 128 : online ? 104 : 80,
+    // Commands and installs share one kernel. Compress cold pages during npm/pip bursts
+    // inside its memory budget, without creating a swap file in the persistent journal.
+    zram: online,
     net: online ? network : undefined,
-    system: installing ? null : { length: systemLength, read: (o, n) => read('system', o, n) },
-    project: {
-      length: projectLength,
-      read: (o, n) => read('project', o, n),
-      write(offset, bytes) {
-        signal.throwIfAborted();
-        if (!handles.write(offset, bytes.buffer)) throw new Error('Workspace image write failed');
-      },
-    },
+    system: installing ? null : { length: systemLength, read: reader('system') },
+    project: { length: projectLength, read: reader('project'), write },
   };
   if (online && operation.mount?.deferCommit) {
     options.compact = (store, result) => {
@@ -62,6 +74,7 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
       }
     };
   }
+  binding.active = { handles, signal };
   const response = await withWorkspace(
     sdk,
     options,
@@ -70,7 +83,7 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
       if (installing || extending) {
         await installTools(
           vm,
-          packages.map((asset) => ({ ...asset, read: (o, n) => read(asset.sha256, o, n) })),
+          packages.map((asset) => ({ ...asset, read: reader(asset.sha256) })),
           signal,
           extending,
         );
@@ -97,7 +110,9 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
       return { stdout, stderr, exitCode, ...(changes ? { changes } : {}) };
     },
     session,
-  );
+  ).finally(() => {
+    binding.active = undefined;
+  });
   signal.throwIfAborted();
   return online ? { ...response, environmentVersion: 1 } : response;
 }

@@ -48,7 +48,9 @@ export async function executeProject(vm, job, signal, handles, report = () => {}
     signal,
     maxBuffer: 131072,
     env: {
-      NODE_PATH: shared + '/node_modules',
+      // A generated script in /tmp resolves require() from its own path, even with cwd=/workspace.
+      NODE_PATH:
+        (project && job.folderKey ? '/workspace/node_modules:' : '') + shared + '/node_modules',
       PYTHONPATH: root === shared ? shared + '/python' : root + '/python:' + shared + '/python',
     },
   };
@@ -101,7 +103,9 @@ export async function executeProject(vm, job, signal, handles, report = () => {}
   report('mount');
   const { entries, attachmentStart = entries.length, volumes = [] } = job.mount;
   const directory = mountDirectory(
-    { ...job.mount, entries: entries.slice(0, attachmentStart) },
+    attachmentStart === entries.length
+      ? job.mount
+      : { ...job.mount, entries: entries.slice(0, attachmentStart) },
     handles,
     signal,
   );

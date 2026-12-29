@@ -91,6 +91,7 @@ async function boot(sdk, options) {
     disks: [disk],
     worker: false,
     memoryMiB: options.memoryMiB,
+    zram: options.zram,
     memoryFallbackMiB: [],
     cpus: 1,
     jit: false,

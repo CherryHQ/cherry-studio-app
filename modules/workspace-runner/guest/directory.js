@@ -18,7 +18,8 @@ function checkRange(offset, count) {
 
 export function mountDirectory({ entries, writable, volumes = [] }, handles, signal, start = 0) {
   const nodes = new Map();
-  const original = new Map();
+  // Live nodes carry their own source. Only removals and overwritten destinations need a tombstone.
+  const removed = new Map();
   let next = start + entries.length;
   let failure;
 
@@ -58,8 +59,7 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
     if (target !== undefined) Object.assign(node, { type: 'symlink', target });
     node.source = '/' + path;
     node.initialMode = node.mode;
-    put('/' + path, node);
-    original.set('/' + path, node);
+    put(node.source, node);
   });
 
   // Mount points are local to this invocation. Never shadow a managed directory.
@@ -164,8 +164,9 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
       },
     };
   }
-  function unlink(path) {
+  function unlink(path, discarded) {
     const { dir, name } = parent(path);
+    if (discarded?.source) removed.set(discarded.source, discarded);
     dir.children.delete(name);
     nodes.delete(path);
   }
@@ -213,7 +214,7 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
       if (path === '/' || node.volume) fail('EBUSY');
       if (dir !== (node.type === 'dir')) fail(dir ? 'ENOTDIR' : 'EISDIR');
       if (node.children?.size) fail('ENOTEMPTY');
-      unlink(path);
+      unlink(path, node);
     },
     rename(from, to) {
       requireWrite();
@@ -227,7 +228,7 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
         if ((dest.type === 'dir') !== (node.type === 'dir'))
           fail(node.type === 'dir' ? 'ENOTDIR' : 'EISDIR');
         if (dest.children?.size) fail('ENOTEMPTY');
-        unlink(to);
+        unlink(to, dest);
       }
       unlink(from);
       put(to, node);
@@ -258,9 +259,9 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
     checkIO();
     // Report final identities, never the temporary names used by editors or a swap.
     const result = [];
-    const survivors = new Set(nodes.values());
-    for (const [key, base] of original) {
-      if (survivors.has(base)) continue;
+    // Keep the original parent-before-child order even when a program removes children first.
+    for (const base of [...removed.values()].sort((a, b) => a.slot - b.slot)) {
+      const key = base.source;
       const replacement = nodes.get(key);
       if (
         !replacement ||
@@ -271,11 +272,12 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
     }
     for (const [key, node] of nodes) {
       if (key === '/' || node.volume) continue;
+      if (key === node.source && !node.dirty && node.mode === node.initialMode) continue;
       const path = key.slice(1);
-      const prior = original.get(key);
+      const prior = removed.get(key);
       const base = node.source
         ? node
-        : prior && !survivors.has(prior) && (prior.type === 'dir') === (node.type === 'dir')
+        : prior && (prior.type === 'dir') === (node.type === 'dir')
           ? prior
           : undefined;
       if (node.source && node.source !== key)

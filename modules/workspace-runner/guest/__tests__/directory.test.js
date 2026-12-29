@@ -146,6 +146,19 @@ test('an editor can atomically replace via a sibling without removing managed hi
   expect(() => fs.create('/../escape', 0o644)).toThrow();
 });
 
+test('a moved then removed tree reports original paths in source order, including a replaced file', () => {
+  const { fs, changes } = setup();
+  fs.rename('/素材', '/tmp');
+  fs.rename('/unread', '/tmp/图.bin');
+  fs.remove('/tmp/图.bin', false);
+  fs.remove('/tmp', true);
+  expect(changes()).toEqual([
+    { op: 'trash', path: '素材' },
+    { op: 'trash', path: path.slice(1) },
+    { op: 'trash', path: 'unread' },
+  ]);
+});
+
 test('moves a directory tree without copying, persists mode and stores link text, not host paths', () => {
   const { fs, changes, handles, data } = setup();
   fs.rename('/素材', '/lib');
