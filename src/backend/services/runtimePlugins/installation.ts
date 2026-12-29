@@ -12,7 +12,12 @@ const Receipt = z.strictObject({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
-export async function readInstallation(directory: string, key: string, signal: AbortSignal) {
+export async function readInstallation(
+  directory: string,
+  key: string,
+  signal: AbortSignal,
+  verifier: 'local' | 'native' = 'local',
+) {
   const receipt = `${directory}/receipt.json`;
   const path = `${directory}/system.img`;
   const info = await FileSystem.getInfoAsync(receipt);
@@ -29,7 +34,7 @@ export async function readInstallation(directory: string, key: string, signal: A
     !image.exists ||
     image.isDirectory ||
     image.size !== parsed.data.bytes ||
-    (await hashLocalFile(path, signal)) !== parsed.data.sha256
+    (verifier === 'local' && (await hashLocalFile(path, signal)) !== parsed.data.sha256)
   )
     return { status: 'repair' } as const;
   return { status: 'ready', path, bytes: image.size, sha256: parsed.data.sha256 } as const;

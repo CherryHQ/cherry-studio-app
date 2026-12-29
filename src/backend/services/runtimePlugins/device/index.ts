@@ -38,6 +38,8 @@ export type RuntimePluginEngine = {
   ): ReturnType<NativeWorkspaceRunner['execute']>;
   sharedLinux?: boolean;
   projectFiles?: boolean;
+  /** Verifies all four immutable inputs on the open handles, including published probes. */
+  verifiesImages?: boolean;
   releaseWorkspace?(): void;
   target: RuntimeTarget;
   /** Bound to the OS, app, engine and capability probe revision. */
@@ -53,6 +55,7 @@ const Configuration = z.object({
   protocol: z.literal(1),
   environmentVersion: z.int().optional(),
   projectProtocol: z.int().optional(),
+  verifiesImages: z.boolean().optional(),
   host: z.enum(['ios-jsc', 'android-v8']),
   architecture: z.string().min(1),
   kernelAbi: z.int().positive(),
@@ -151,6 +154,7 @@ export function getRuntimeDevice() {
   const projectProtocol = parsed.data.projectProtocol;
   const engine: RuntimePluginEngine = {
     sharedLinux,
+    verifiesImages: parsed.data.verifiesImages === true,
     projectFiles: sharedLinux && (projectProtocol === 2 || projectProtocol === 3),
     target: { architecture, kernelAbi, protocol },
     fingerprint: JSON.stringify([host, fingerprint]),

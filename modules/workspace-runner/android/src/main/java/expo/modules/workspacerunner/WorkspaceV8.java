@@ -21,6 +21,7 @@ import java.util.Map;
 
 public final class WorkspaceV8 implements AutoCloseable {
   // The serial worker owns the realm. Only cancellation can arrive from another thread.
+  final Map<String, WorkspaceFiles.ImageStamp> verifiedImages = new HashMap<>();
   private V8Runtime current;
   private Bridge bridge;
   private String host;

@@ -61,6 +61,7 @@ private class Channel(context: Context) {
     metadata.put("host", "android-v8")
     metadata.put("environmentVersion", 1)
     metadata.put("projectProtocol", 3)
+    metadata.put("verifiesImages", true)
     metadata.put("privateRoot", Uri.fromFile(root).toString())
     metadata.put("bundledRoot", Uri.fromFile(bundledRoot).toString())
     metadata.put("fingerprint", "$build/${Build.FINGERPRINT}")
@@ -186,7 +187,9 @@ class WorkspaceRunnerModule : Module() {
           val engine = synchronized(lock) { activeEngine } ?: WorkspaceV8().also {
             synchronized(lock) { activeEngine = it }
           }
-          WorkspaceFiles(channel.root, channel.bundledRoot, channel.hosts, context.filesDir.canonicalFile).use { files ->
+          WorkspaceFiles(channel.root, channel.bundledRoot, channel.hosts, context.filesDir.canonicalFile) { hash ->
+            channel.restoreBundledAsset(context, hash)
+          }.use { files ->
             val value = files.run(engine, mode, JSONObject(installation), operation?.let { JSONObject(it) })
             reusable = files.canResume()
             toBridge(value)

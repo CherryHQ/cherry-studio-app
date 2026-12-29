@@ -74,7 +74,11 @@ export function createRuntimeDownloads({ directory, bundle, getRegion }: Runtime
   }
 
   // Offline inspection must never trigger region lookup, even when the file needs repair.
-  async function inspect(input: RuntimeAsset, signal: AbortSignal) {
+  async function inspect(
+    input: RuntimeAsset,
+    signal: AbortSignal,
+    verifier: 'local' | 'native' = 'local',
+  ) {
     checkActive(signal);
     const asset = RuntimeAssetSchema.parse(input);
     const uri = destination(asset);
@@ -84,7 +88,8 @@ export function createRuntimeDownloads({ directory, bundle, getRegion }: Runtime
         info.exists &&
         !info.isDirectory &&
         info.size === asset.bytes &&
-        (await hashLocalFile(uri, signal)) === asset.sha256;
+        ((verifier === 'native' && bundled.has(asset.sha256)) ||
+          (await hashLocalFile(uri, signal)) === asset.sha256);
       checkActive(signal);
       return valid;
     }

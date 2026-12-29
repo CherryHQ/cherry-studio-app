@@ -194,6 +194,7 @@ export function createRuntimePlugins(
   }
 
   type Plan = Awaited<ReturnType<typeof resolve>>;
+  type ImageUse = 'unbound' | 'bound' | 'execute';
   async function sharedDisk() {
     if (!engine.sharedLinux) return null;
     const binding = await bindings.resolve(null, true);
@@ -233,11 +234,18 @@ export function createRuntimePlugins(
 
   // Preview and install target the disk that commands will actually open. Its original
   // system image is immutable. An already-applied tool never needs its archive again.
-  async function inspect(selection: RuntimeSelection, signal: AbortSignal, installTools = false) {
+  async function inspect(
+    selection: RuntimeSelection,
+    signal: AbortSignal,
+    purpose: 'plugins' | ImageUse,
+  ) {
     const plan = await resolve(selection, signal);
-    const binding = installTools ? await sharedDisk() : null;
+    const binding = purpose === 'plugins' ? await sharedDisk() : null;
+    // Only a bound execution may delegate hashing. Catalogs, previews and downloads
+    // still authenticate locally, as do clients without the native handle checks.
+    const verifier = purpose === 'execute' && engine.verifiesImages ? 'native' : 'local';
     const image = binding ? await resolve(binding.selection, signal) : plan;
-    const installed = await readInstallation(image.directory, image.key, signal);
+    const installed = await readInstallation(image.directory, image.key, signal, verifier);
     if (binding && installed.status !== 'ready') throw new RuntimePluginError('not-ready');
     const additions = binding ? validateExtension(binding, plan) : [];
     const required = new Set(
@@ -257,7 +265,7 @@ export function createRuntimePlugins(
     const objects = new Map<string, string>();
     let missingBytes = 0;
     for (const asset of assets) {
-      const uri = await downloads.inspect(asset, signal);
+      const uri = await downloads.inspect(asset, signal, verifier);
       if (uri) objects.set(asset.sha256, uri);
       else missingBytes += asset.bytes;
     }
@@ -340,7 +348,7 @@ export function createRuntimePlugins(
     const { plan, assets, installed, objects, missingBytes } = await inspect(
       selection,
       signal,
-      true,
+      'plugins',
     );
     // A mirror retry starts at zero for that archive. Keep one high-water mark for this install.
     let completed = 0;
@@ -374,7 +382,7 @@ export function createRuntimePlugins(
       if (binding) {
         const { project, selection } = binding;
         if (engine.projectFiles) await recoverWorkspacePublication(root + '/projects/' + project);
-        const installation = await open(selection, signal, true);
+        const installation = await open(selection, signal, 'bound');
         const additions = validateExtension(binding, plan);
         if (additions.length) {
           progress?.({ status: 'preparing' });
@@ -402,11 +410,19 @@ export function createRuntimePlugins(
     }
   }
 
-  async function open(selection: RuntimeSelection, signal: AbortSignal, pinned = false) {
-    const { plan, objects, installed, missingBytes, builtIn } = await inspect(selection, signal);
+  async function open(
+    selection: RuntimeSelection,
+    signal: AbortSignal,
+    usage: ImageUse = 'unbound',
+  ) {
+    const { plan, objects, installed, missingBytes, builtIn } = await inspect(
+      selection,
+      signal,
+      usage,
+    );
     // Never generate a new ext4 image underneath an already-bound project.
     let current = installed;
-    if (builtIn && !pinned) {
+    if (builtIn && usage === 'unbound') {
       await prepareImage(plan, objects, signal);
       current = await readInstallation(plan.directory, plan.key, signal);
     }
@@ -505,7 +521,7 @@ export function createRuntimePlugins(
           const binding = await bindings.resolve(folderId, engine.sharedLinux === true);
           const { project, selection, pinned } = binding;
           if (engine.projectFiles) await recoverWorkspacePublication(root + '/projects/' + project);
-          const installation = await open(selection, linked, pinned);
+          const installation = await open(selection, linked, pinned ? 'execute' : 'unbound');
           const tools = pinned
             ? await projectTools(project, selection, installation, linked)
             : installation.releases;
@@ -569,7 +585,7 @@ export function createRuntimePlugins(
         const { plan, image, installed, missingBytes, builtIn, additions } = await inspect(
           selection,
           linked,
-          true,
+          'plugins',
         );
         return {
           key: image.key,

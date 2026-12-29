@@ -10,6 +10,8 @@ final class WorkspaceSession {
   private let bundledRoot: URL
   private let pins: Fields
   private var files: [String: FileHandle] = [:]
+  private var imageOwner = ""
+  private var verifiedImages: [String: ImageStamp] = [:]
   private var cursor: UInt64 = 0
   private var marker: URL?
   private var sources: [String]?
@@ -43,6 +45,7 @@ final class WorkspaceSession {
     info["host"] = "ios-jsc"
     info["environmentVersion"] = 1
     info["projectProtocol"] = 3
+    info["verifiesImages"] = true
     info["privateRoot"] = root.absoluteString
     info["bundledRoot"] = bundledRoot.absoluteString
     let version = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
@@ -74,6 +77,29 @@ final class WorkspaceSession {
     return file
   }
 
+  // Compare the open descriptor, including change time, before reusing a digest.
+  // Only immutable images in this live session are eligible. Archives are single-use.
+  private struct ImageStamp: Equatable {
+    let identity: String
+    let status: stat
+
+    init(_ identity: String, _ file: FileHandle) throws {
+      self.identity = identity
+      var value = stat()
+      guard fstat(file.fileDescriptor, &value) == 0 else { throw WorkspaceError.invalid }
+      status = value
+    }
+
+    static func == (lhs: ImageStamp, rhs: ImageStamp) -> Bool {
+      let a = lhs.status, b = rhs.status
+      return lhs.identity == rhs.identity && a.st_dev == b.st_dev && a.st_ino == b.st_ino &&
+        a.st_size == b.st_size && a.st_mtimespec.tv_sec == b.st_mtimespec.tv_sec &&
+        a.st_mtimespec.tv_nsec == b.st_mtimespec.tv_nsec &&
+        a.st_ctimespec.tv_sec == b.st_ctimespec.tv_sec &&
+        a.st_ctimespec.tv_nsec == b.st_ctimespec.tv_nsec
+    }
+  }
+
   private func verify(_ asset: Fields, name: String?, directory: URL) throws {
     let hash = try digest(asset["sha256"])
     let object = try file(directory.appendingPathComponent(hash))
@@ -82,7 +108,14 @@ final class WorkspaceSession {
           let count = UInt64(exactly: bytes), count > 0, try object.seekToEnd() == count else {
       throw WorkspaceError.invalid
     }
+    try verifyContents(object, hash: hash, name: name)
+    files[name ?? hash] = object
+  }
+
+  private func verifyContents(_ object: FileHandle, hash: String, name: String?) throws {
     try object.seek(toOffset: 0)
+    let before = try name.map { _ in try ImageStamp(imageOwner + hash, object) }
+    if let name, let before, verifiedImages[name] == before { return }
     var sha = SHA256()
     while let data = try autoreleasepool(invoking: { try object.read(upToCount: 512 * 1024) }), !data.isEmpty {
       if Thread.current.isCancelled { throw WorkspaceError.interrupted }
@@ -91,8 +124,11 @@ final class WorkspaceSession {
     guard sha.finalize().map({ String(format: "%02x", $0) }).joined() == hash else {
       throw WorkspaceError.invalid
     }
+    if let name, let before {
+      guard try ImageStamp(imageOwner + hash, object) == before else { throw WorkspaceError.invalid }
+      verifiedImages[name] = before
+    }
     try object.seek(toOffset: 0)
-    files[name ?? hash] = object
   }
 
   private func projectFile(_ name: String) throws -> FileHandle {
@@ -134,7 +170,10 @@ final class WorkspaceSession {
     var retainContext = false
     defer {
       attached = nil
-      if !retainContext { idle = nil }
+      if !retainContext {
+        idle = nil
+        verifiedImages.removeAll()
+      }
       for file in files.values { try? file.close() }
       files.removeAll()
       sources = nil
@@ -148,6 +187,7 @@ final class WorkspaceSession {
     }
     let scope = try digest(installation["scope"])
     let key = try digest(installation["key"])
+    imageOwner = scope + key
     guard let host = installation["host"] as? Fields, let hash = host["sha256"] as? String,
           (pins["hosts"] as? [String])?.contains(hash) == true,
           let kernel = installation["kernel"] as? Fields, let rootfs = installation["rootfs"] as? Fields,
@@ -173,6 +213,9 @@ final class WorkspaceSession {
     if mode != "prepare" {
       let system = try file(image)
       systemLength = try system.seekToEnd()
+      if published {
+        try verifyContents(system, hash: digest(installation["systemDigest"]), name: "system")
+      }
       files["system"] = system
     }
     var destination = image

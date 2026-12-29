@@ -20,6 +20,7 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /** Only the signed engine sees these handles. No path from the guest crosses this boundary. */
 public final class WorkspaceFiles implements AutoCloseable {
@@ -33,13 +34,18 @@ public final class WorkspaceFiles implements AutoCloseable {
   private long cursor;
   private boolean reusable;
 
+  private final Consumer<String> restoreBundled;
+  private Map<String, ImageStamp> verified;
+  private String owner;
   private final File documents;
   private JSONArray sources;
   private File exchange;
   private File compactImage;
   private String currentFile;
 
-  public WorkspaceFiles(File root, File bundled, JSONArray hosts, File documents) {
+  public WorkspaceFiles(File root, File bundled, JSONArray hosts, File documents,
+                        Consumer<String> restoreBundled) {
+    this.restoreBundled = restoreBundled;
     this.documents = documents;
     this.bundled = bundled;
     this.root = root;
@@ -74,10 +80,45 @@ public final class WorkspaceFiles implements AutoCloseable {
     }
   }
 
+  // Only the four immutable images get stamps, scoped to this worker's live engine.
+  // File paths and descriptor numbers can be reused after an atomic replacement.
+  static final class ImageStamp {
+    private final String identity;
+    private final StructStat stat;
+
+    ImageStamp(String identity, RandomAccessFile file) throws Exception {
+      this.identity = identity;
+      stat = Os.fstat(file.getFD());
+    }
+
+    boolean matches(ImageStamp other) {
+      return other != null && identity.equals(other.identity)
+          && stat.st_dev == other.stat.st_dev && stat.st_ino == other.stat.st_ino
+          && stat.st_size == other.stat.st_size && stat.st_mtim.equals(other.stat.st_mtim)
+          && stat.st_ctim.equals(other.stat.st_ctim);
+    }
+  }
+
   private void verify(File directory, JSONObject asset, String name) throws Exception {
     String hash = digest(asset.getString("sha256"));
-    RandomAccessFile handle = open(name == null ? hash : name, new File(directory, hash), false);
-    require(handle.length() == asset.getLong("bytes") && handle.length() > 0);
+    File path = new File(directory, hash);
+    RandomAccessFile handle = open(name == null ? hash : name, path, false);
+    long bytes = asset.getLong("bytes");
+    require(bytes > 0);
+    if (handle.length() == bytes && matches(handle, hash, name)) return;
+
+    // Only the packaged base has an authoritative offline replacement. No guest
+    // command has started. Never replace a published system or a tool archive.
+    require(name != null && directory.equals(bundled));
+    files.remove(name).close();
+    restoreBundled.accept(hash);
+    handle = open(name, path, false);
+    require(handle.length() == bytes && matches(handle, hash, name));
+  }
+
+  private boolean matches(RandomAccessFile handle, String hash, String name) throws Exception {
+    ImageStamp before = name == null ? null : new ImageStamp(owner + hash, handle);
+    if (before != null && before.matches(verified.get(name))) return true;
     MessageDigest sha = MessageDigest.getInstance("SHA-256");
     byte[] buffer = new byte[512 * 1024];
     for (int n; (n = handle.read(buffer)) != -1;) {
@@ -86,8 +127,13 @@ public final class WorkspaceFiles implements AutoCloseable {
     }
     StringBuilder actual = new StringBuilder();
     for (byte b : sha.digest()) actual.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
-    require(hash.contentEquals(actual));
+    if (!hash.contentEquals(actual)) return false;
+    if (before != null) {
+      require(before.matches(new ImageStamp(owner + hash, handle)));
+      verified.put(name, before);
+    }
     handle.seek(0);
+    return true;
   }
 
   public String hostSource() throws IOException {
@@ -197,7 +243,10 @@ public final class WorkspaceFiles implements AutoCloseable {
 
   public Object run(WorkspaceV8 engine, String mode, JSONObject installation, JSONObject operation) throws Exception {
     String key = digest(installation.getString("key"));
-    File directory = new File(root, digest(installation.getString("scope")));
+    String scope = digest(installation.getString("scope"));
+    File directory = new File(root, scope);
+    verified = engine.verifiedImages;
+    owner = scope + key;
     File objects = new File(directory, "objects");
     JSONObject host = installation.getJSONObject("host");
     boolean trusted = false;
@@ -217,6 +266,7 @@ public final class WorkspaceFiles implements AutoCloseable {
     File folder = new File(directory, "installations/" + key + (published ? "" : ".part"));
     File image = new File(folder, "system.img");
     long systemLength = "prepare".equals(mode) ? 0 : open("system", image, false).length();
+    if (published) require(matches(files.get("system"), digest(installation.getString("systemDigest")), "system"));
     AtomicFile committed = null;
     if (executing) {
       File project = new File(directory, "projects/" + digest(operation.getString("project")));

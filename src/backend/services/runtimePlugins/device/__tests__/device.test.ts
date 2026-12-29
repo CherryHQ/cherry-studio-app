@@ -98,6 +98,7 @@ test('only updated clients opt into the shared online root environment', async (
   };
   const older = getRuntimeDevice()!.engine;
   expect(older.sharedLinux).toBe(false);
+  expect(older.verifiesImages).toBe(false);
   await expect(older.execute(installation, operation, signal)).rejects.toMatchObject({
     code: 'unavailable',
   });
@@ -226,7 +227,13 @@ test.each([
     mockPlatform = platform;
     jest.mocked(requireOptionalNativeModule).mockReturnValue({
       ...binding,
-      configuration: () => ({ ...config, host, environmentVersion: 1, projectProtocol: 3 }),
+      configuration: () => ({
+        ...config,
+        host,
+        environmentVersion: 1,
+        projectProtocol: 3,
+        verifiesImages: true,
+      }),
     });
     const { engine } = getRuntimeDevice()!;
     const relative = 'profiles/one/stores/two/Data/Files/b224cca3-7438-4aa7-86b4-9ff8e33ed988.';
@@ -238,6 +245,7 @@ test.each([
       mount: { entries: [{ path: 'out' }, { path: 'out/item.图', size: 4 }], sources },
     };
     expect(engine.projectFiles).toBe(true);
+    expect(engine.verifiesImages).toBe(true);
     await engine.execute(installation, operation, signal);
     expect(execute).toHaveBeenCalledWith(
       expect.any(String),

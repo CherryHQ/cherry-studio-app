@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 import { StorageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { fileLibraryService } from '@/backend/data/services/fileLibrary';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import {
   openWorkspaceFiles,
   openWorkspaceAttachments,
@@ -72,7 +73,12 @@ function setup(restore?: (hash: string) => Promise<void>) {
     stderr: '',
     ...(job.kind === 'run' && job.mount ? { changes: [] } : {}),
   }));
-  const create = (fingerprint = 'engine-1', sharedLinux = true, projectFiles = false) =>
+  const create = (
+    fingerprint = 'engine-1',
+    sharedLinux = true,
+    projectFiles = false,
+    verifiesImages = false,
+  ) =>
     createRuntimePlugins({
       directory,
       catalogs: [catalogPin],
@@ -86,6 +92,7 @@ function setup(restore?: (hash: string) => Promise<void>) {
         fingerprint,
         sharedLinux,
         projectFiles,
+        verifiesImages,
       },
     });
   return { ...disk, getRegion, prepare, probe, execute, create, runtime: create() };
@@ -318,6 +325,48 @@ test('the bundled Linux base is selected without downloads, then initialized onc
   expect(prepare).toHaveBeenCalledTimes(1);
   expect(getRegion).not.toHaveBeenCalled();
   expect(requests).toEqual([]);
+});
+
+test.each([true, false])(
+  'published images have one verification owner on reuse (native=%s)',
+  async (native) => {
+    const { create, execute, contents } = setup();
+    const runtime = create('new', true, true, native);
+    await runtime.execute(null, command, signal);
+    const first = execute.mock.calls[0]![0];
+    const inputs = [
+      first.systemImage,
+      ...[base.host, base.kernel, base.rootfs].map((asset) => bundleUri(asset.sha256)),
+    ];
+    const hashes = jest.mocked(hashLocalFile);
+    hashes.mockClear();
+    await runtime.execute(null, command, signal);
+    expect(execute.mock.calls[1]![0]).toMatchObject({
+      key: first.key,
+      systemDigest: 'c'.repeat(64),
+    });
+    const checked = () => hashes.mock.calls.map(([path]) => path);
+    for (const path of inputs) expect(checked().includes(path)).toBe(!native);
+    expect(checked()).toContain(bundleUri(catalog));
+    // The plugin manager has no native execution to vouch for the files.
+    hashes.mockClear();
+    await runtime.preview(await runtime.selected(signal), signal);
+    expect(checked()).toEqual(expect.arrayContaining(inputs));
+    contents.delete(first.systemImage);
+    await expect(runtime.execute(null, command, signal)).rejects.toMatchObject({
+      code: 'not-ready',
+    });
+    expect(execute).toHaveBeenCalledTimes(2);
+  },
+);
+
+test('a failed native verification is surfaced without retrying the command', async () => {
+  const { create, execute } = setup();
+  const runtime = create('new', true, true, true);
+  await runtime.execute(null, command, signal);
+  execute.mockRejectedValueOnce(new Error('image changed'));
+  await expect(runtime.execute(null, command, signal)).rejects.toThrow('image changed');
+  expect(execute).toHaveBeenCalledTimes(2);
 });
 
 test('Android restores only missing or corrupt base files offline and checks the replacement', async () => {
