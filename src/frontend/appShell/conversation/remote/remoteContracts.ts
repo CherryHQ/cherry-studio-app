@@ -9,6 +9,7 @@ import type {
   RemoteModelOption,
   RemoteModelSelection,
   RemoteSessionControls,
+  RemoteWorkspaceSelection,
 } from '@/shared/contracts/remoteAgent';
 
 import type {
@@ -106,6 +107,7 @@ export type RemoteConversationSnapshot = Omit<ConversationSnapshot, 'executions'
       void
     >;
     prepareControls?: ConversationAction<void, void>;
+    setWorkspace?: ConversationAction<RemoteWorkspaceSelection, void>;
   };
   attachmentPreparation?: AttachmentPreparation;
   upload?: { sent: number; total: number; cancel(): void };
@@ -202,6 +204,10 @@ export interface ConversationDraft {
 export interface RemoteConversationCatalog extends ConversationCatalog {
   /** Whether the connected desktop may support agent/session controls (degrades on `-32601`). */
   supportsAgentControls?(): boolean;
+  /** Whether the connected desktop may support session lifecycle/organization RPCs (`#30709`). */
+  supportsSessionManagement?(): boolean;
+  /** Restores a soft-deleted remote Session from Desktop's Recycle Bin. */
+  restoreSession?(ref: ConversationRef): Promise<void>;
   /** Full read-only Agent profile and Agent-level control catalog (permission mode, default model, etc.). */
   getAgentDetail?(
     agent: AgentRef,

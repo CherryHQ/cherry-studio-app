@@ -85,6 +85,8 @@ export const RemoteComposer = memo(function RemoteComposer({
   setSessionModel,
   setSessionEffort,
   setSessionConfigOption,
+  setSessionWorkspace,
+  isSessionEmpty = false,
   hasSession,
   workspaceId: sessionWorkspaceId,
   workspaceKind,
@@ -114,6 +116,8 @@ export const RemoteComposer = memo(function RemoteComposer({
   setSessionModel?: RemoteConversationSnapshot['actions']['setModel'];
   setSessionEffort?: RemoteConversationSnapshot['actions']['setEffort'];
   setSessionConfigOption?: RemoteConversationSnapshot['actions']['setConfigOption'];
+  setSessionWorkspace?: RemoteConversationSnapshot['actions']['setWorkspace'];
+  isSessionEmpty?: boolean;
   hasSession: boolean;
   workspaceId?: RemoteConversationSnapshot['workspaceId'];
   workspaceKind?: RemoteConversationSnapshot['workspaceKind'];
@@ -145,6 +149,7 @@ export const RemoteComposer = memo(function RemoteComposer({
   const [choosingWorkspace, setChoosingWorkspace] = useState(false);
   const [isUpdatingModel, setIsUpdatingModel] = useState(false);
   const [isUpdatingConfigOption, setIsUpdatingConfigOption] = useState(false);
+  const [isUpdatingWorkspace, setIsUpdatingWorkspace] = useState(false);
   const [pendingEffort, setPendingEffort] = useState<{ controlId: string; value: string }>();
   const effortRequestIdRef = useRef(0);
   useRemoteDraftPromotion(draftState?.created, hasSession, onSessionCreated);
@@ -293,7 +298,40 @@ export const RemoteComposer = memo(function RemoteComposer({
     [setSessionConfigOption, t, toast],
   );
 
-  const canChangeWorkspace = !existing && !starting && attachments.length === 0 && !boundTarget;
+  const handleSelectWorkspace = useCallback(
+    async (workspace: WorkspaceSummary) => {
+      if (!existing) {
+        onSelectWorkspace(workspace);
+        return;
+      }
+      if (!setSessionWorkspace || setSessionWorkspace.availability.state !== 'enabled') return;
+      setIsUpdatingWorkspace(true);
+      try {
+        const result = await setSessionWorkspace.execute(
+          workspace.kind === 'system'
+            ? { kind: 'system' }
+            : { kind: 'registered', id: workspace.id },
+        );
+        if (result.state === 'rejected' || result.state === 'interrupted') {
+          toast.show({
+            label: t('remoteAgent.session.workspaceUpdateFailed'),
+            variant: 'danger',
+          });
+        }
+      } finally {
+        setIsUpdatingWorkspace(false);
+      }
+    },
+    [existing, onSelectWorkspace, setSessionWorkspace, t, toast],
+  );
+
+  const canChangeWorkspace =
+    (!existing && !starting && attachments.length === 0 && !boundTarget) ||
+    (existing &&
+      isSessionEmpty &&
+      attachments.length === 0 &&
+      setSessionWorkspace?.availability.state === 'enabled' &&
+      !isUpdatingWorkspace);
   if (choosingWorkspace && !canChangeWorkspace) {
     setChoosingWorkspace(false);
   }
@@ -508,7 +546,7 @@ export const RemoteComposer = memo(function RemoteComposer({
                   configOptions={configOptions}
                   enabled
                   onSelectConfigOption={handleSelectConfigOption}
-                  onSelectWorkspace={onSelectWorkspace}
+                  onSelectWorkspace={(item) => void handleSelectWorkspace(item)}
                   selectedWorkspace={visibleWorkspace}
                   showWorkspaceRow={showWorkspaceRow}
                   supportsAttachments={supportsAttachments}
@@ -591,7 +629,7 @@ export const RemoteComposer = memo(function RemoteComposer({
           disabled={starting}
           onClose={() => setChoosingWorkspace(false)}
           onSelect={(item) => {
-            onSelectWorkspace(item);
+            void handleSelectWorkspace(item);
             setChoosingWorkspace(false);
           }}
           open

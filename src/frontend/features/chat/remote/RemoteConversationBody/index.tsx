@@ -529,6 +529,14 @@ export function RemoteConversationBody({
                   setSessionConfigOption={existing ? snapshot.actions.setConfigOption : undefined}
                   setSessionEffort={existing ? snapshot.actions.setEffort : undefined}
                   setSessionModel={existing ? snapshot.actions.setModel : undefined}
+                  setSessionWorkspace={existing ? snapshot.actions.setWorkspace : undefined}
+                  isSessionEmpty={Boolean(
+                    existing &&
+                    messages.length === 0 &&
+                    history &&
+                    !history.hasOlderMessages &&
+                    !history.isLoadingInitial,
+                  )}
                   draftState={draft.state}
                   draftError={Boolean(draft.error)}
                   workspaces={workspaceCatalog}
