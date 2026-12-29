@@ -776,6 +776,8 @@
   "chat.interactive.previous": "Page précédente",
   "chat.interactive.quote": "Citer le résultat actuel",
   "chat.interactive.refresh": "Actualiser les données",
+  "chat.interactive.sort": "Trier",
+  "chat.interactive.sortAndFilter": "Trier et filtrer",
   "chat.interactive.sortAscending": "Trier par ordre croissant",
   "chat.interactive.sortDescending": "Trier par ordre décroissant",
   "chat.interactive.sortReset": "Rétablir l’ordre initial",

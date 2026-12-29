@@ -1,4 +1,4 @@
-import { Analytics, Button, BarChart, RankingBarChart } from '@cherrystudio/ui/components';
+import { Analytics, BarChart, CardContent, RankingBarChart } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { fn } from 'storybook/test';
@@ -46,6 +46,8 @@ export const ComparisonTable: Story = {
     <Analytics.Table
       headers={['Model', 'Price', 'Battery', 'Availability']}
       sort={{
+        label: 'Sort',
+        withFilterLabel: 'Sort and filter',
         ascending: 'Sort ascending',
         descending: 'Sort descending',
         reset: 'Restore original order',
@@ -70,9 +72,7 @@ export const ComparisonTable: Story = {
             },
           ],
           action: available ? (
-            <Button variant="link" onPress={fn()}>
-              {'Compare ' + model}
-            </Button>
+            <CardContent.Action variant="link" label={'Compare ' + model} onPress={fn()} />
           ) : undefined,
         };
       })}

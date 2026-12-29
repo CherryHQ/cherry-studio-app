@@ -34,9 +34,11 @@ jest.mock('@test/cherry-ui/accordion', () => ({
 }));
 jest.mock('@test/cherry-ui/analytics-details', () => ({ Columns: 'Columns', Value: 'Value' }));
 jest.mock('@test/cherry-ui/badge', () => ({
-  Badge: ({ label, tone }: { label: string; tone?: string }) => {
-    const { createElement } = jest.requireActual<typeof import('react')>('react');
-    return createElement('Label', { tone }, label);
+  Badge: {
+    Inline: ({ label, tone }: { label: string; tone?: string }) => {
+      const { createElement } = jest.requireActual<typeof import('react')>('react');
+      return createElement('Label', { tone }, label);
+    },
   },
 }));
 jest.mock('@test/cherry-ui/button', () => ({ Button: 'Button' }));
@@ -701,7 +703,9 @@ async function interactive(source: string) {
   });
   const { root } = renderer;
   const button = (label: string) =>
-    root.findAllByType('Button').find((b) => b.props.children === label)?.props;
+    root
+      .findAllByType('Button')
+      .find((b) => b.props.children === label || b.props.accessibilityLabel === label)?.props;
   return {
     root,
     button,
@@ -714,10 +718,18 @@ async function interactive(source: string) {
 test('a table keeps badges and explicit actions on the original row through sorting and filtering', async () => {
   const { root, press, button } = await interactive(cardExamples.inventory);
   const statuses = () => root.findAllByType('Label').map((node) => node.props.children);
+  const price = () =>
+    root.findAllByType('FilterChoice').find((node) => node.props.accessibilityLabel === 'Price')!;
+  expect(root.findByType('Trigger').findByType('Description').props.children).toBe(
+    'chat.interactive.sortAndFilter',
+  );
   expect(statuses()).toEqual(['Available', 'Sold out']);
-  await press('Price ⇅');
+  expect(price().props.children).toBe('Price');
+  act(() => price().props.onSelectedChange(true));
+  expect(price().props.children).toBe('Price ↑');
   expect(statuses()).toEqual(['Available', 'Sold out']);
-  await press('Price ↑');
+  act(() => price().props.onSelectedChange(false));
+  expect(price().props.children).toBe('Price ↓');
   expect(statuses()).toEqual(['Sold out', 'Available']);
   const soldOut = () =>
     root.findAllByType('FilterChoice').find((node) => node.props.children === 'Sold out')!;
@@ -725,9 +737,10 @@ test('a table keeps badges and explicit actions on the original row through sort
   expect(statuses()).toEqual(['Sold out']);
   expect(button('Compare Mini')).toBeUndefined();
   act(() => soldOut().props.onSelectedChange(false));
-  await press('Price ↓');
+  act(() => price().props.onSelectedChange(false));
+  expect(price().props.selected).toBe(false);
   expect(statuses()).toEqual(['Available', 'Sold out']);
-  expect(button('Compare Mini')?.variant).toBe('link');
+  expect(button('Compare Mini')).toMatchObject({ variant: 'link', size: 'inline' });
   expect(button('Compare Mini')?.icon).toBeDefined();
   expect(send).not.toHaveBeenCalled();
   await press('Compare Mini');
@@ -741,6 +754,11 @@ items = Table(["Plan","Cost","Seats","Status"],[["Lite",0,1,{badge:"Free",tone:"
   const layout = table.find(
     (node) => typeof node.type === 'string' && typeof node.props.onLayout === 'function',
   );
+  act(() => layout.props.onLayout({ nativeEvent: { layout: { width: 360 } } }));
+  expect(table.findByProps({ accessibilityLabel: 'Cost, 0' }).props.align).toBe('right');
+  expect(
+    table.findAllByType('Caption').find((node) => node.props.children === 'Cost')?.props.align,
+  ).toBe('right');
   act(() => layout.props.onLayout({ nativeEvent: { layout: { width: 210 } } }));
   expect(root.findByType('Label').props.children).toBe('Free');
   expect(table.findByProps({ label: 'Cost', value: '0' })).toBeDefined();
@@ -782,12 +800,17 @@ control = Slider("Days",$days,1,6)`);
   expect(send).not.toHaveBeenCalled();
 });
 
-test('the prompt shortlist expands in place and keeps status, price and notice text', async () => {
+test('a list without markers keeps the leading icon', () => {
+  const root = mount('root = Card("",[List([ListItem("Rail",{icon:"clock"})],"none")])');
+  expect(root.findByType('Glyph').props.accessible).toBe(false);
+});
+
+test('the numbered shortlist expands without doubling its markers and keeps status, price and notice text', async () => {
   const { root, press, button } = await interactive(cardExamples.shortlist);
   const items = () => root.findAllByType(ContentList.Item).map((row) => row.props.title);
   expect(items()).toEqual(['Train', 'Bus']);
   expect(root.findAllByType(ContentList.Item)[0].props.value).toBe('$4');
-  expect(root.findByType('Glyph').props.accessible).toBe(false);
+  expect(root.findAllByType('Glyph')).toHaveLength(0);
   expect(root.findByType('Label').props).toMatchObject({ children: 'Fastest', tone: 'success' });
   expect(root.findByType('Separator').props.inset).toBe('none');
   expect(root.findByType('NoticeLine').props).toMatchObject({

@@ -776,6 +776,8 @@
   "chat.interactive.previous": "Pagina anterioară",
   "chat.interactive.quote": "Citează rezultatul actual",
   "chat.interactive.refresh": "Actualizează datele",
+  "chat.interactive.sort": "Sortare",
+  "chat.interactive.sortAndFilter": "Sortare și filtrare",
   "chat.interactive.sortAscending": "Sortează crescător",
   "chat.interactive.sortDescending": "Sortează descrescător",
   "chat.interactive.sortReset": "Restabilește ordinea inițială",

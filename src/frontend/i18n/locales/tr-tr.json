@@ -772,6 +772,8 @@
   "chat.interactive.previous": "Önceki sayfa",
   "chat.interactive.quote": "Güncel sonucu alıntıla",
   "chat.interactive.refresh": "Verileri yenile",
+  "chat.interactive.sort": "Sırala",
+  "chat.interactive.sortAndFilter": "Sırala ve filtrele",
   "chat.interactive.sortAscending": "Artan sırada sırala",
   "chat.interactive.sortDescending": "Azalan sırada sırala",
   "chat.interactive.sortReset": "İlk sıraya geri dön",

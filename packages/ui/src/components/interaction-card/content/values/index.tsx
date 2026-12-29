@@ -42,7 +42,7 @@ export function Alert({
 export function Status({ label, tone }: { label: string; tone?: BadgeProps['tone'] }) {
   return (
     <Inline size="contained">
-      <Badge accessible label={label} tone={tone} />
+      <Badge.Inline label={label} tone={tone} />
     </Inline>
   );
 }

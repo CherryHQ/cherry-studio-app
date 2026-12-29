@@ -1,4 +1,7 @@
+import { use } from 'react';
+
 import { ContentStack } from '../../../../layout/content-stack';
+import { TableActionContext } from '../../../analytics/table/action-context';
 import { Button } from '../../../button';
 import { Typography } from '../../../typography';
 import { Glyph } from '../../../typography/glyph';
@@ -23,9 +26,13 @@ export function Action({
   loading?: boolean;
   onPress: () => void;
 }) {
+  const inTable = use(TableActionContext);
+  const inline = inTable && (variant === 'link' || variant === 'ghost');
   const button = (
     <Button
       variant={variant === 'primary' ? 'default' : variant}
+      size={inline ? 'inline' : inTable ? 'xs' : undefined}
+      touchTarget={inline ? 'compact' : undefined}
       icon={icon ? <Glyph icon={icons[icon]} size="inherit" accessible={false} /> : undefined}
       disabled={disabled}
       loading={loading}

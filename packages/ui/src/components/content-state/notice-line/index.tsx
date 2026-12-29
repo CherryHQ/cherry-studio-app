@@ -4,6 +4,7 @@ import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
 
 import { Inline } from '../../../layout/content-stack';
 import { Typography } from '../../typography';
+import { FirstLine } from '../../typography/first-line';
 
 const icons = {
   danger: { icon: TriangleAlertIcon, color: 'text-error' },
@@ -22,8 +23,10 @@ export type NoticeLineProps = {
 export function NoticeLine({ tone, title, text, testID }: NoticeLineProps) {
   const { icon: Icon, color } = icons[tone];
   return (
-    <Inline align="start" gap="snug" testID={testID}>
-      <Icon accessible={false} className={`mt-0.5 size-3.5 shrink-0 ${color}`} />
+    <Inline align="start" gap="compact" testID={testID}>
+      <FirstLine role="caption">
+        <Icon accessible={false} className={`size-3.5 ${color}`} />
+      </FirstLine>
       <Typography.Caption
         accessibilityRole={tone === 'warning' || tone === 'danger' ? 'alert' : undefined}
         fit="remaining"
@@ -31,7 +34,7 @@ export function NoticeLine({ tone, title, text, testID }: NoticeLineProps) {
       >
         {title ? (
           <>
-            <Typography.Span emphasis="strong" tone="default">
+            <Typography.Span emphasis="medium" tone="default">
               {title}
             </Typography.Span>
             {'\n'}

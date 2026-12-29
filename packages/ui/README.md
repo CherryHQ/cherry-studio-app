@@ -99,6 +99,7 @@ Choose `marker="number"`, `"bullet"` or the default `"none"`. Pass
 `preview={{ count, expandLabel, collapseLabel }}` for local expansion. Collapsing unmounts the
 extra rows. Keep any edits that should survive in their owner outside those rows.
 `ContentList.Item` takes a title, optional description, leading visual and formatted value.
+Bullets and numbers replace decorative leading visuals. Both align with the first line of the title.
 Place a badge or action in its children. Trailing content wraps below the title on narrow screens.
 
 | `gap` | `detail` | `tight` | `snug` | `compact` | `control` | `item` | `group` | `panel` | `section` | `page` |
@@ -1015,7 +1016,7 @@ borderless resting capsule (`bg-secondary border-transparent`), selected border 
 (`border-border-selected bg-secondary-active`), tactile press scaling, and `opacity-40` disabled
 parity. Static metadata annotations belong to `Badge` (`Badge`, `Badge.Icon`, `Badge.Status`,
 `Badge.Action`, `Badge.Slot`), which pairs inline `rounded-md` continuous geometry with `rounded-full`
-status and action pills.
+status and action pills. Use `Badge.Inline` for plain status text beside values or in a dense table.
 
 ```tsx
 import { Badge, Chip } from '@cherrystudio/ui/components';
@@ -1819,9 +1820,11 @@ Use `Analytics.Metric` for a standalone result. Pass `change={{ label: '↑ 20%'
 when a rise is unfavorable. Keep the direction readable in the label.
 Use `Analytics.Table` for short comparisons. Supply `text` for every cell, optionally paired with
 `badge` to display that text as a status. Use `sortValue` for raw numbers and `null` for a missing amount.
-Pass localized `sort` labels to cycle columns through ascending, descending and source order.
-Use `filter` for one category column. A row's optional `action` stays with its cells when the
-table sorts, filters or switches to a stacked layout.
+Pass localized `sort.label` and `sort.withFilterLabel` for the disclosure and `ascending`,
+`descending` and `reset` for the sort cycle. Use `filter` for one category column.
+The table keeps column widths stable across filters and groups each record into label/value
+pairs when the full set of columns cannot fit. An optional `action` stays with its row.
+Only the action is interactive. Use `CardContent.Action` to inherit the compact size.
 Use `Analytics.Trend` with `Analytics.Plot` for synchronized views of the same period.
 The host supplies the selected index, display units and labels for assistive technology.
 `Analytics.Ranking` promotes the first three items while `Analytics.Samples` compares

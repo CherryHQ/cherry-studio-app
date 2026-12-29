@@ -148,6 +148,24 @@ function Status({ accessible = true, label, testID }: BadgeStatusProps) {
   );
 }
 
+const inlineTones = {
+  neutral: 'muted',
+  info: 'tagBlue',
+  positive: 'success',
+  success: 'success',
+  warning: 'warning',
+  error: 'error',
+} as const;
+
+/** Unboxed status text for dense rows and values with their own hierarchy. */
+function Inline({ label, tone = 'neutral' }: Pick<BadgeProps, 'label' | 'tone'>) {
+  return (
+    <Typography.Caption emphasis="medium" fit="compress" tone={inlineTones[tone]}>
+      {label}
+    </Typography.Caption>
+  );
+}
+
 function Action({ children }: { children: string }) {
   return (
     <View className="rounded-full bg-foreground px-2.5 py-0.5">
@@ -166,4 +184,4 @@ function Slot({ children }: { children?: ReactNode }) {
   );
 }
 
-export const Badge = Object.assign(BadgeRoot, { Slot, Icon: IconBadge, Status, Action });
+export const Badge = Object.assign(BadgeRoot, { Slot, Icon: IconBadge, Status, Action, Inline });

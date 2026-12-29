@@ -780,6 +780,8 @@
   "chat.interactive.previous": "Предыдущая страница",
   "chat.interactive.quote": "Цитировать текущий результат",
   "chat.interactive.refresh": "Обновить данные",
+  "chat.interactive.sort": "Сортировка",
+  "chat.interactive.sortAndFilter": "Сортировка и фильтрация",
   "chat.interactive.sortAscending": "Сортировать по возрастанию",
   "chat.interactive.sortDescending": "Сортировать по убыванию",
   "chat.interactive.sortReset": "Восстановить исходный порядок",

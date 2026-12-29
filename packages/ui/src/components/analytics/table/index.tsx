@@ -1,3 +1,4 @@
+import SlidersHorizontalIcon from '@cherrystudio/app-icons/icons/sliders-horizontal';
 import { useState, type ReactNode } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
@@ -5,11 +6,12 @@ import { useResolveClassNames } from 'uniwind';
 import { ContentStack, Inline } from '../../../layout/content-stack';
 import { useMessageListDisclosureToggle } from '../../../layout/message-list-disclosure';
 import { useLayoutWidth } from '../../../layout/use-layout-width';
-import { Button } from '../../button';
+import { Accordion } from '../../accordion';
 import { Chip } from '../../chip';
 import { Badge, type BadgeProps } from '../../chip/badge';
 import { ValueRow } from '../../section/value-row';
 import { Typography } from '../../typography';
+import { TableActionContext } from './action-context';
 
 type Cell = {
   text: string;
@@ -20,10 +22,25 @@ type Cell = {
 };
 type Row = { key: string; cells: readonly Cell[]; action?: ReactNode };
 type Sort = { column: number; direction: 'ascending' | 'descending' };
+type Column = {
+  key: string;
+  header: string;
+  label: string;
+  numeric: boolean;
+  minWidth: number;
+  direction?: Sort['direction'];
+};
 type TableProps = {
   headers: readonly string[];
   rows: readonly Row[];
-  sort?: { locale?: string; ascending: string; descending: string; reset: string };
+  sort?: {
+    label: string;
+    withFilterLabel: string;
+    locale?: string;
+    ascending: string;
+    descending: string;
+    reset: string;
+  };
   filter?: { column: number; label: string; allLabel: string };
 };
 
@@ -72,154 +89,224 @@ export function Table({ headers, rows, sort, filter }: TableProps) {
   const visible = active
     ? [...filtered].sort((a, b) => compareRows(a, b, active, sort?.locale))
     : filtered;
-  const cellWidth = (width - (headers.length - 1) * 12) / headers.length;
   const em = (Number(fontSize) || 14) * Math.max(1, fontScale);
-  const stack =
-    width > 0 &&
-    (cellWidth < em * 5.5 ||
-      headers.some(
-        (header, i) =>
-          (textWidth(header) + (sort ? 3 : 0)) * em > cellWidth ||
-          rows.some(
-            ({ cells }) => (textWidth(cells[i].text) + (cells[i].badge ? 1.5 : 0)) * em > cellWidth,
-          ),
-      ));
-  const keys = headers.map((header, index) => JSON.stringify([header, index]));
-  const numeric = headers.map((_, i) => rows.some(({ cells }) => cells[i].numeric));
+  // Reserve space for the sort indicator and all original values, even while filtering.
+  const columns: Column[] = headers.map((header, index) => {
+    const direction = active?.column === index ? active.direction : undefined;
+    const units = Math.max(
+      2.5,
+      textWidth(header) + (sort ? 1.25 : 0),
+      ...rows.map(({ cells }) => textWidth(cells[index].text)),
+    );
+    return {
+      key: JSON.stringify([header, index]),
+      header,
+      direction,
+      label: header + (direction === 'ascending' ? ' ↑' : direction ? ' ↓' : ''),
+      numeric: rows.some(({ cells }) => cells[index].numeric),
+      minWidth: Math.ceil(units * em),
+    };
+  });
+  // A short label and its icon share any extra space with the data columns.
+  const actionWidth = rows.some(({ action }) => action) ? Math.ceil(em * 7) : 0;
+  const gaps = (columns.length - 1 + (actionWidth ? 1 : 0)) * 12;
+  const requiredWidth = columns.reduce((sum, column) => sum + column.minWidth, gaps + actionWidth);
+  const stack = width > 0 && requiredWidth > width;
+  const category = options.length > 1 ? filter : undefined;
+  const controls = category && sort ? sort.withFilterLabel : (sort?.label ?? category?.label);
+  const summary = [stack && active && columns[active.column].label, selected]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
-    <ContentStack gap="compact" onLayout={onLayout}>
-      {filter && options.length > 1 ? (
-        <Inline wrap gap="compact">
-          <Typography.Caption>
-            {filter.label} · {headers[filter.column]}
-          </Typography.Caption>
-          <Chip.Selectable
-            selected={!selected}
-            onSelectedChange={() => {
-              preserve();
-              setSelection(undefined);
-            }}
-          >
-            {filter.allLabel}
-          </Chip.Selectable>
-          {options.map((option) => (
-            <Chip.Selectable
-              key={option}
-              selected={selected === option}
-              onSelectedChange={(checked) => {
-                preserve();
-                setSelection(checked ? option : undefined);
-              }}
-            >
-              {option}
-            </Chip.Selectable>
-          ))}
-        </Inline>
-      ) : null}
-      {sort ? (
-        <Inline wrap={stack} gap={stack ? 'compact' : 'item'}>
-          {headers.map((header, column) => {
-            const direction = active?.column === column ? active.direction : undefined;
-            const next = !direction
-              ? 'ascending'
-              : direction === 'ascending'
-                ? 'descending'
-                : 'reset';
-            return (
-              <ContentStack key={keys[column]} size={stack ? 'contained' : 'remaining'}>
-                <Button
-                  variant={direction ? 'secondary' : 'ghost'}
-                  size="sm"
-                  touchTarget="control"
-                  accessibilityLabel={header}
-                  accessibilityValue={direction ? { text: sort[direction] } : undefined}
-                  accessibilityHint={sort[next]}
-                  onPress={() => {
-                    preserve();
-                    setOrder(next === 'reset' ? undefined : { column, direction: next });
-                  }}
-                >
-                  {header + (direction === 'ascending' ? ' ↑' : direction ? ' ↓' : ' ⇅')}
-                </Button>
+    <ContentStack onLayout={onLayout}>
+      {controls ? (
+        <Accordion type="single" variant="inline" onValueChange={preserve}>
+          <Accordion.Item value="controls">
+            <Accordion.Trigger>
+              <Inline gap="compact">
+                <SlidersHorizontalIcon
+                  className="size-4 text-muted-foreground"
+                  accessible={false}
+                />
+                <Typography.Description fit="remaining" emphasis="medium">
+                  {controls}
+                </Typography.Description>
+                {summary ? <Typography.Caption fit="compress">{summary}</Typography.Caption> : null}
+              </Inline>
+            </Accordion.Trigger>
+            <Accordion.Content>
+              <ContentStack gap="item">
+                {sort ? (
+                  <Inline wrap gap="compact">
+                    <Typography.Caption>{sort.label}</Typography.Caption>
+                    {columns.map(({ key, header, label, direction }, column) => {
+                      const next = !direction
+                        ? 'ascending'
+                        : direction === 'ascending'
+                          ? 'descending'
+                          : 'reset';
+                      return (
+                        <Chip.Selectable
+                          key={key}
+                          accessibilityRole="button"
+                          accessibilityLabel={header}
+                          accessibilityValue={direction ? { text: sort[direction] } : undefined}
+                          accessibilityHint={sort[next]}
+                          selected={!!direction}
+                          onSelectedChange={() => {
+                            preserve();
+                            setOrder(next === 'reset' ? undefined : { column, direction: next });
+                          }}
+                        >
+                          {label}
+                        </Chip.Selectable>
+                      );
+                    })}
+                  </Inline>
+                ) : null}
+                {category ? (
+                  <Inline wrap gap="compact">
+                    <Typography.Caption>{headers[category.column]}</Typography.Caption>
+                    <Chip.Selectable
+                      selected={!selected}
+                      onSelectedChange={() => {
+                        preserve();
+                        setSelection(undefined);
+                      }}
+                    >
+                      {category.allLabel}
+                    </Chip.Selectable>
+                    {options.map((option) => (
+                      <Chip.Selectable
+                        key={option}
+                        selected={selected === option}
+                        onSelectedChange={(checked) => {
+                          preserve();
+                          setSelection(checked ? option : undefined);
+                        }}
+                      >
+                        {option}
+                      </Chip.Selectable>
+                    ))}
+                  </Inline>
+                ) : null}
               </ContentStack>
-            );
-          })}
-        </Inline>
-      ) : stack ? null : (
-        <Inline align="start" gap="item">
-          {headers.map((header, index) => (
-            <Typography.Caption
-              key={keys[index]}
-              fit="remaining"
-              align={numeric[index] ? 'right' : undefined}
-              emphasis="medium"
-            >
-              {header}
-            </Typography.Caption>
+            </Accordion.Content>
+          </Accordion.Item>
+        </Accordion>
+      ) : null}
+      {stack ? (
+        visible.map((row, index) => (
+          <View key={row.key} className={index ? 'border-t border-border-subtle py-3' : 'pb-3'}>
+            <RecordDetails columns={columns} row={row} />
+          </View>
+        ))
+      ) : (
+        <>
+          <GridRow columns={columns} actionWidth={actionWidth} />
+          {visible.map((row) => (
+            <GridRow key={row.key} columns={columns} actionWidth={actionWidth} row={row} />
           ))}
-        </Inline>
+        </>
       )}
-      {visible.map(({ key, cells, action }, rowIndex) => (
-        <View key={key} className={rowIndex ? 'border-t border-border-subtle pt-2' : undefined}>
-          {stack ? (
-            <ContentStack gap="tight">
-              {cells[0].badge ? (
-                <Badge accessible label={cells[0].text} tone={cells[0].badge.tone} />
-              ) : (
-                <Typography.Body
-                  emphasis="medium"
-                  accessibilityLabel={headers[0] + ', ' + cells[0].text}
-                >
-                  {cells[0].text}
-                </Typography.Body>
-              )}
-              {cells.slice(1).map(({ text, badge }, i) =>
-                badge ? (
-                  <Inline key={keys[i + 1]} wrap justify="between" gap="compact">
-                    <Typography.Caption>{headers[i + 1]}</Typography.Caption>
-                    <Badge accessible label={text} tone={badge.tone} />
-                  </Inline>
-                ) : (
-                  <ValueRow
-                    key={keys[i + 1]}
-                    label={headers[i + 1]}
-                    value={text}
-                    variant="detail"
-                  />
-                ),
-              )}
-            </ContentStack>
-          ) : (
-            <Inline gap="item" align={cells.some((cell) => cell.badge) ? 'center' : 'baseline'}>
-              {cells.map(({ text, badge }, i) =>
-                badge ? (
-                  <Inline
-                    key={keys[i]}
-                    size="remaining"
-                    justify={numeric[i] ? 'end' : undefined}
-                    accessible
-                    accessibilityLabel={headers[i] + ', ' + text}
-                  >
-                    <Badge accessible label={text} tone={badge.tone} />
-                  </Inline>
-                ) : (
-                  <Typography.Compact
-                    key={keys[i]}
-                    fit="remaining"
-                    align={numeric[i] ? 'right' : undefined}
-                    format={numeric[i] ? 'numeric' : undefined}
-                    emphasis={i === 0 ? 'medium' : undefined}
-                    accessibilityLabel={headers[i] + ', ' + text}
-                  >
-                    {text}
-                  </Typography.Compact>
-                ),
-              )}
-            </Inline>
-          )}
-          {action ? <View className="mt-1 max-w-full items-end">{action}</View> : null}
+    </ContentStack>
+  );
+}
+
+function GridRow({
+  columns,
+  actionWidth,
+  row,
+}: {
+  columns: readonly Column[];
+  actionWidth: number;
+  row?: Row;
+}) {
+  return (
+    <View
+      className={
+        row
+          ? 'min-h-11 flex-row items-center gap-3 border-t border-border-subtle py-1.5'
+          : 'flex-row items-center gap-3 py-2'
+      }
+    >
+      {columns.map(({ key, header, label, numeric, minWidth }, i) => {
+        const cell = row?.cells[i];
+        return (
+          <View key={key} className="grow shrink" style={{ flexBasis: minWidth }}>
+            {!cell ? (
+              <Typography.Caption align={numeric ? 'right' : undefined} emphasis="medium">
+                {label}
+              </Typography.Caption>
+            ) : cell.badge ? (
+              <Inline
+                justify={numeric ? 'end' : undefined}
+                accessible
+                accessibilityLabel={header + ', ' + cell.text}
+              >
+                <Badge.Inline label={cell.text} tone={cell.badge.tone} />
+              </Inline>
+            ) : (
+              <Typography.Compact
+                align={numeric ? 'right' : undefined}
+                format={numeric ? 'numeric' : undefined}
+                emphasis={i === 0 ? 'medium' : undefined}
+                accessibilityLabel={header + ', ' + cell.text}
+              >
+                {cell.text}
+              </Typography.Compact>
+            )}
+          </View>
+        );
+      })}
+      {actionWidth ? (
+        <View className="grow shrink items-end" style={{ flexBasis: actionWidth }}>
+          <TableActionContext value={true}>{row?.action}</TableActionContext>
         </View>
-      ))}
+      ) : null}
+    </View>
+  );
+}
+
+function RecordDetails({
+  columns,
+  row: { cells, action },
+}: {
+  columns: readonly Column[];
+  row: Row;
+}) {
+  const first = cells[0];
+  return (
+    <ContentStack gap="snug">
+      <Inline wrap justify="between" gap="tight">
+        {first.badge ? (
+          <Badge.Inline label={first.text} tone={first.badge.tone} />
+        ) : (
+          <Typography.Body
+            emphasis="medium"
+            accessibilityLabel={columns[0].header + ', ' + first.text}
+          >
+            {first.text}
+          </Typography.Body>
+        )}
+        {action ? <TableActionContext value={true}>{action}</TableActionContext> : null}
+      </Inline>
+      {cells.slice(1).map(({ text, badge }, i) =>
+        badge ? (
+          <Inline key={columns[i + 1].key} wrap justify="between" gap="compact">
+            <Typography.Caption>{columns[i + 1].header}</Typography.Caption>
+            <Badge.Inline label={text} tone={badge.tone} />
+          </Inline>
+        ) : (
+          <ValueRow
+            key={columns[i + 1].key}
+            label={columns[i + 1].header}
+            value={text}
+            variant="detail"
+          />
+        ),
+      )}
     </ContentStack>
   );
 }

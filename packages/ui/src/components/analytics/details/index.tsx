@@ -94,7 +94,7 @@ export function Metric({
       {change ? (
         <Inline wrap gap="compact">
           {amount}
-          <Badge accessible label={change.label} tone={change.tone} />
+          <Badge.Inline label={change.label} tone={change.tone} />
         </Inline>
       ) : (
         amount

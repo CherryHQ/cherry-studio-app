@@ -53,6 +53,8 @@ const table: CardRenderer<'Table'> = function Table({ props, renderNode }) {
         options?.sortable
           ? {
               locale,
+              label: t('chat.interactive.sort'),
+              withFilterLabel: t('chat.interactive.sortAndFilter'),
               ascending: t('chat.interactive.sortAscending'),
               descending: t('chat.interactive.sortDescending'),
               reset: t('chat.interactive.sortReset'),

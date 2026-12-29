@@ -768,6 +768,8 @@
   "chat.interactive.previous": "Trang trước",
   "chat.interactive.quote": "Trích dẫn kết quả hiện tại",
   "chat.interactive.refresh": "Làm mới dữ liệu",
+  "chat.interactive.sort": "Sắp xếp",
+  "chat.interactive.sortAndFilter": "Sắp xếp và lọc",
   "chat.interactive.sortAscending": "Sắp xếp tăng dần",
   "chat.interactive.sortDescending": "Sắp xếp giảm dần",
   "chat.interactive.sortReset": "Khôi phục thứ tự ban đầu",
