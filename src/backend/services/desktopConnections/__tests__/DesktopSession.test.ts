@@ -159,6 +159,34 @@ describe('DesktopSession', () => {
     }
   });
 
+  it('degrades opt-in agent/session control RPCs on older desktops via -32601 without closing the connection', async () => {
+    const channel = fakeChannel({
+      'connection.hello': () => ({ ...hello['connection.hello'](), agentFailureVersion: 1 }),
+      'agent.agents.get': () => {
+        throw Object.assign(new Error('Method not found'), { code: -32601 });
+      },
+      'agent.sessions.setModel': () => {
+        throw Object.assign(new Error('Method not found'), { code: -32601 });
+      },
+      'agent.agents.list': () => ({ items: [], nextCursor: null }),
+    });
+    const session = await DesktopSession.connect(options({ desktop: channel }));
+    try {
+      await expect(session.request('agent.agents.get', { agentId: 'a1' })).rejects.toMatchObject({
+        reason: 'UPGRADE_REQUIRED',
+      });
+      await expect(
+        session.request('agent.sessions.setModel', { sessionId: 's1', model: null }),
+      ).rejects.toMatchObject({
+        reason: 'UPGRADE_REQUIRED',
+      });
+      await expect(session.request('agent.agents.list', {})).resolves.toMatchObject({ items: [] });
+      expect(session.isOpen).toBe(true);
+    } finally {
+      session.close();
+    }
+  });
+
   it('keeps optional Agent capabilities local to each connection', async () => {
     for (const version of [1, undefined]) {
       const channel = fakeChannel({

@@ -23,6 +23,14 @@ export {
 } from './useConversationHistory';
 export { useConversationDraft } from './useConversationDraft';
 export { useRemoteModels } from './useRemoteModelCatalog';
+export { useRemoteAgentDetail } from './useRemoteAgentDetail';
+export {
+  buildDraftEffortSelection,
+  buildFallbackRemoteAgentDetail,
+  isFullAccessPermissionMode,
+  normalizeRemoteEffortOptions,
+  resolveRemoteEffortSelection,
+} from './remoteControls';
 export { useRemoteConversationSource } from './useRemoteConversationSource';
 export { selectRemoteAgentAvatarDigest, useRemoteAgentAvatarUri } from './useRemoteAgentAvatarUri';
 export { useRemoteTaskRuns, useRemoteTasks, useRemoteTaskSessions } from './useRemoteTaskCatalog';

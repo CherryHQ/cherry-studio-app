@@ -4,6 +4,15 @@ import type { FileEntryId } from '@/shared/data/types/file';
 
 import type { ExecutionFailure } from '../aiFailure';
 import type { InteractionForm, InteractionQuestion } from '../interaction';
+import type {
+  RemoteEffortCatalog,
+  RemoteEffortSelection,
+  RemoteModelCapability,
+  RemoteModelSource,
+  RemoteProviderIconHint,
+  RemoteServiceTierCatalog,
+  RemoteSessionControls,
+} from './controls';
 
 export const REMOTE_AGENT_AVATAR_MEDIA_TYPES = ['image/webp', 'image/png'] as const;
 export const REMOTE_AGENT_AVATAR_DIGEST_PATTERN = /^[a-f0-9]{64}$/;
@@ -36,13 +45,19 @@ export type RemoteAttachmentDraftView = {
   })[];
 };
 export type RemoteModelSelection = Pick<RemoteModelSummary, 'modelId' | 'providerId'>;
-export type RemoteModelOption = RemoteModelSummary & { providerName: string };
+export type RemoteModelOption = RemoteModelSummary & {
+  providerName: string;
+  effort?: RemoteEffortCatalog;
+  serviceTier?: RemoteServiceTierCatalog;
+  capabilities?: readonly RemoteModelCapability[];
+};
 export type RemoteStartInput = {
   draftId: string;
   /** Atomically retire this rejected start when its replacement is admitted. */
   replaceStartId?: string;
   agentId: string;
   model?: RemoteModelSelection;
+  effort?: RemoteEffortSelection;
   dispatch?: true;
   title?: string;
   text: string;
@@ -97,6 +112,7 @@ export type RemoteSourceState = Readonly<{
   attachments?: boolean;
   preupload?: boolean;
   sessionModelSelection?: boolean;
+  agentControls?: boolean;
   attachmentDrafts?: readonly RemoteAttachmentDraftView[];
   upload?: { id: string; sent: number; total: number; sessionId?: string; draftId?: string };
 }>;
@@ -108,6 +124,7 @@ export type RemoteSessionView = {
   title: string;
   updatedAt: string;
   historyVersion: string;
+  controls?: RemoteSessionControls;
 };
 export type RemoteResource = string;
 export type RemoteMessagePart =
@@ -154,7 +171,14 @@ export type RemoteMessagePart =
       resource: RemoteResource;
     }
   | { id: string; kind: 'data'; name: string; resource: RemoteResource };
-export type RemoteModelSummary = { modelId: string; providerId: string; name: string };
+export type RemoteModelSummary = {
+  modelId: string;
+  providerId: string;
+  name: string;
+  source?: RemoteModelSource;
+  iconModelId?: string;
+  providerIconHint?: RemoteProviderIconHint;
+};
 export type RemoteMessageView = {
   model?: RemoteModelSummary;
   usage?: MessageUsageSummary;

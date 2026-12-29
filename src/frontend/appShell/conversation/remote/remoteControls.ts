@@ -1,0 +1,105 @@
+import { nearestThinkingOption } from '@cherrystudio/universal/ai/reasoning';
+import type { ReasoningEffortOption } from '@cherrystudio/universal/types/aiSdk';
+
+import type {
+  RemoteAgentDetail,
+  RemoteAgentPermissionMode,
+  RemoteEffortCatalog,
+  RemoteEffortOption,
+  RemoteEffortSelection,
+} from '@/shared/contracts/remoteAgent';
+
+import type { AgentSummary } from '../contracts';
+
+export function isFullAccessPermissionMode(
+  mode: RemoteAgentPermissionMode | string | undefined,
+): boolean {
+  return mode === 'bypassPermissions';
+}
+
+/**
+ * Resolves a valid effort value against a model's advertised effort catalog, preserving exact
+ * matches and clamping to the nearest standard thinking level when switching models.
+ */
+export function resolveRemoteEffortSelection(
+  catalog: RemoteEffortCatalog | undefined,
+  preferred?: string,
+): string | undefined {
+  if (!catalog || catalog.options.length === 0) return undefined;
+  const values = catalog.options.map((option) => option.value);
+  if (preferred && values.includes(preferred)) return preferred;
+
+  if (preferred) {
+    const normalized = preferred.trim().toLowerCase();
+    const caseMatch = values.find((value) => value.trim().toLowerCase() === normalized);
+    if (caseMatch) return caseMatch;
+    const nearest = nearestThinkingOption(
+      normalized as ReasoningEffortOption,
+      values as ReasoningEffortOption[],
+    );
+    if (nearest && values.includes(nearest)) return nearest;
+  }
+
+  if (catalog.defaultValue && values.includes(catalog.defaultValue)) return catalog.defaultValue;
+  return values.includes('default') ? 'default' : values[0];
+}
+
+export function buildDraftEffortSelection(
+  catalog: RemoteEffortCatalog | undefined,
+  value: string | undefined,
+  modelId?: string,
+): RemoteEffortSelection | undefined {
+  if (!catalog || catalog.options.length <= 1) return undefined;
+  const resolved = resolveRemoteEffortSelection(catalog, value);
+  if (!resolved) return undefined;
+  return {
+    value: resolved,
+    ...(modelId ? { modelId } : {}),
+  };
+}
+
+export function normalizeRemoteEffortOptions(
+  options: readonly RemoteEffortOption[],
+): readonly RemoteEffortOption[] {
+  const seen = new Set<string>();
+  return options.filter((option) => {
+    const key = option.value.trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * Builds a read-only `RemoteAgentDetail` projection from a cached `AgentSummary` when connected
+ * to a desktop that does not support `agent.agents.get`.
+ */
+export function buildFallbackRemoteAgentDetail(agent: AgentSummary): RemoteAgentDetail {
+  const model =
+    agent.modelIdentity && agent.modelName
+      ? {
+          providerId: agent.modelIdentity.providerId,
+          modelId: agent.modelIdentity.modelId,
+          name: agent.modelName,
+          ...(agent.modelSource ? { source: agent.modelSource } : {}),
+          ...(agent.modelIconId ? { iconModelId: agent.modelIconId } : {}),
+          ...(agent.modelProviderIconHint ? { providerIconHint: agent.modelProviderIconHint } : {}),
+        }
+      : null;
+
+  return {
+    id: agent.id,
+    agentType: agent.agentType ?? 'local',
+    name: agent.name,
+    ...(agent.emoji ? { emoji: agent.emoji } : {}),
+    ...(agent.remoteAvatar ? { avatar: agent.remoteAvatar } : {}),
+    ...(agent.presetId ? { presetId: agent.presetId } : {}),
+    model,
+    modelDefaultKind: agent.modelDefaultKind ?? (model ? 'explicit' : 'unconfigured'),
+    permission: {
+      status: 'unavailable',
+      ...(agent.permissionMode ? { currentMode: agent.permissionMode } : {}),
+      options: [],
+    },
+  };
+}
