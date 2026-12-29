@@ -40,6 +40,27 @@ physical RAM. iOS reports the current process headroom. The SDK can fall back to
 tiers during allocation. A later sample never restarts a warm kernel or replays a command.
 In-memory compressed swap (zram) serves short bursts without a swap file in the journal.
 
+Both native hosts run one guest CPU. Additional CPUs require an SMP kernel and workers
+that share its Wasm memory. For commands and package installs, unkernel's JIT compiles
+frequently executed ARM64 instructions to Wasm when the reported headroom qualifies for
+a tier above the minimum. Its code cache consumes host memory. Low or unknown headroom
+keeps the interpreter. Offline installs keep their fixed guest memory and network policy.
+
+For execute jobs the app keeps up to 1,024 block fingerprints in the active profile's
+disposable cache. They contain no instructions, paths, arguments or executable code. A
+fresh VM can shorten an interpreter countdown once after matching the live block's
+address and instructions. A warm VM retains its compiled code. Only successful, synced
+jobs return hints to the device adapter, which removes them from the command result.
+Eviction and cache I/O failures have no effect on disk recovery.
+
+The pinned SDK has no public profiling hook. `hotspots.js` observes the per-instance
+compile callback and uses the verified wasm32 layout of
+[kwemu](https://github.com/pithings/unkernel/blob/8c60aa6/src/emu/kwemu.zig#L180-L197) and
+[jitcore](https://github.com/pithings/unkernel/blob/8c60aa6/src/emu/jitcore.zig#L163-L198).
+A different kernel digest or unexpected compile buffer disables hints. When updating
+unkernel, verify the offsets and replay a fresh VM before enabling hints for the new
+digest. The ordinary compiler still owns code generation, invalidation and eviction.
+
 The host presents a 16 GiB sparse data disk. The bundled init grows the mounted ext4
 filesystem using `kwbox growfs`. Existing installations keep the original seed, block
 indices and disk identity. Growth writes go through the same checkpoint as other changes.

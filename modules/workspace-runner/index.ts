@@ -9,8 +9,10 @@ type NativeObject = {
 export type WorkspaceInstallation = {
   scope: string;
   key: string;
-  /** Transient headroom for an interactive boot. Only Android also reports usable physical RAM. */
+  /** Transient headroom for commands and package installs. Only Android reports physical RAM. */
   memory?: { availableMiB: number; totalMiB?: number };
+  /** Opaque hot block fingerprints for a fresh VM. Never part of the disk identity. */
+  hotspots?: string;
   systemDigest?: string;
   host: NativeObject;
   kernel: NativeObject;
@@ -58,6 +60,7 @@ export interface NativeWorkspaceRunner {
     installation: WorkspaceInstallation,
     operation: WorkspaceOperation & { environmentVersion?: 1 },
   ): Promise<{
+    hotspots?: string;
     pendingLength?: number;
     compaction?: { slot: number; length: number };
     exitCode: number | null;

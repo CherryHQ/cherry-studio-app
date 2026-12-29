@@ -41,6 +41,8 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
     systemDigest: installation.systemDigest,
     signal,
     kernel: reader('kernel'),
+    kernelDigest: mode === 'execute' ? installation.kernel.sha256 : undefined,
+    hotspots: installation.hotspots,
     seed,
     rootfs: { identity: rootfs.sha256, size: rootfs.bytes, read: reader('root') },
     memory: installation.memory,

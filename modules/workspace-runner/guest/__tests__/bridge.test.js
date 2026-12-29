@@ -37,8 +37,9 @@ function fixture(syncCode) {
         return { persistent: true, stats: {}, ahead: vm.ahead, write() {}, flush };
       }
     },
-    createKernel: async ({ net, memoryMiB, memoryFallbackMiB, zram }) => {
+    createKernel: async ({ net, memoryMiB, memoryFallbackMiB, zram, jit }) => {
       vm.net = net;
+      vm.jit = jit;
       vm.memory = { memoryMiB, memoryFallbackMiB, zram };
       return vm;
     },
@@ -77,6 +78,7 @@ test('Linux must finish syncing files before the host flush and journal publicat
   const ok = fixture(0);
   await ok.run();
   assert.equal(ok.vm.net, undefined);
+  expect(ok.vm.jit).toBe(false);
   expect(ok.vm.memory).toEqual({ memoryMiB: 128, memoryFallbackMiB: [], zram: false });
   expect(ok.vm.seed).toMatchObject({ size: 16 * 1024 ** 3, identity: 'linux' });
   assert.deepEqual(ok.steps, ['sh', 'sync', 'flush', 'stop', 'append', 'append']);
@@ -190,6 +192,7 @@ test.each([0, 1])(
     const { scope, request, result, vm } = hostFixture();
     request.reuse = false;
     request.operation = { kind: 'extend', project: 'orders' };
+    request.installation.memory = { availableMiB: 3072 };
     request.installation.packages = [{ name: 'node.apk', sha256: 'pkg', bytes: 10 }];
     request.installation.checks = [['node', '-v']];
     const unmount = jest.fn();
@@ -198,6 +201,8 @@ test.each([0, 1])(
     scope.workspaceStart(request);
     const response = await result();
     expect(vm.net).toBeUndefined();
+    expect(vm.jit).toBe(true);
+    expect(vm.memory).toEqual({ memoryMiB: 128, memoryFallbackMiB: [], zram: false });
     expect(response.result.exitCode).toBe(status);
     expect(response.reusable).toBeUndefined();
     expect(vm.exec.mock.calls[0]).toEqual([
@@ -227,6 +232,8 @@ test.each([
   [{ availableMiB: 2048 }, 1024],
   [{ availableMiB: 1024 }, 512],
   [{ availableMiB: 650 }, 256],
+  [{ availableMiB: 512 }, 256],
+  [{ availableMiB: 511 }, 128],
   [{ availableMiB: 0 }, 128],
   [undefined, 128],
 ])(
@@ -236,6 +243,7 @@ test.each([
     request.installation.memory = memory;
     scope.workspaceStart(request);
     expect((await result()).reusable).toBe(true);
+    expect(vm.jit).toBe(expected > 128);
     expect(vm.memory).toEqual({
       memoryMiB: expected,
       memoryFallbackMiB: [1536, 1024, 512, 384, 256, 128].filter((mib) => mib < expected),
@@ -262,9 +270,10 @@ test('one kernel, fresh project mounts and no extra journal bytes for a clean sy
   assert.equal(first.reusable, true);
   request.projectLength = first.length;
   request.operation.mount = { entries: [{ path: 'second' }], writable: true };
-  request.installation.memory = { totalMiB: 15154, availableMiB: 1600 };
+  request.installation.memory = { totalMiB: 15154, availableMiB: 0 };
   assert.equal(scope.workspaceResume(JSON.stringify(request)), true);
   const second = await result();
+  expect(vm.jit).toBe(true);
   assert.equal(second.length, first.length);
   assert.deepEqual(steps, [
     'boot',

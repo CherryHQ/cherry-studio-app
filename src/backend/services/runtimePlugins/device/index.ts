@@ -1,5 +1,5 @@
 import { randomUUID } from 'expo-crypto';
-import { Paths } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { z } from 'zod';
 
@@ -152,6 +152,18 @@ export function getRuntimeDevice() {
 
   const sharedLinux = parsed.data.environmentVersion === 1;
   const projectProtocol = parsed.data.projectProtocol;
+
+  // A missing or evicted hot profile must never block boot or invalidate a checkpoint.
+  const profile = () => new File(Paths.cache, `workspace-jit-v1-${scope}`);
+  const bootInput = (installation: Installation, mode: 'prepare' | 'execute') => {
+    const input = toNative(scope, installation);
+    if (sharedLinux && (mode === 'execute' || input.packages.length > 0)) {
+      const memory = native.memoryInfo?.();
+      if (memory) input.memory = memory;
+    }
+    return input;
+  };
+
   const engine: RuntimePluginEngine = {
     sharedLinux,
     verifiesImages: parsed.data.verifiesImages === true,
@@ -181,16 +193,31 @@ export function getRuntimeDevice() {
               }),
             }
           : operation;
-      return invoke(signal, (id) => {
-        const input = toNative(scope, installation);
+      const input = bootInput(installation, 'execute');
+      if (input.memory?.availableMiB) {
+        try {
+          const file = profile();
+          const bytes = file.size;
+          if (bytes > 0 && bytes <= 16 * 1024) input.hotspots = await file.text();
+        } catch {
+          // The OS can evict this file between stat and read.
+        }
+      }
+      const { hotspots, ...result } = await invoke(signal, (id) => {
         if (!sharedLinux || request.kind === 'extend') return native.execute(id, input, request);
-        const memory = native.memoryInfo?.();
-        if (memory) input.memory = memory;
         return native.execute(id, input, { ...request, environmentVersion: 1 });
       });
+      if (hotspots && result.exitCode === 0) {
+        try {
+          await profile().write(hotspots);
+        } catch {
+          // Storage pressure can drop the hint. The operation has already completed.
+        }
+      }
+      return result;
     },
     prepare: (installation, signal) =>
-      invoke(signal, (id) => native.prepare(id, toNative(scope, installation))),
+      invoke(signal, (id) => native.prepare(id, bootInput(installation, 'prepare'))),
     probe: (installation, signal) =>
       invoke(signal, (id) => native.probe(id, toNative(scope, installation))),
   };

@@ -1,3 +1,4 @@
+import { trackHotspots } from './hotspots.js';
 import { createOverlay } from './overlay.js';
 
 // Read the selected Alpine packages directly from verified handles. Never expose a host path.
@@ -79,15 +80,18 @@ const memoryTiers = [
   [256, 0],
 ];
 
-function bootMemory(options) {
-  if (!options.net) return { memoryMiB: options.offlineMemoryMiB, memoryFallbackMiB: [] };
+function bootOptions(options) {
   const { availableMiB = 0, totalMiB = Infinity } = options.memory ?? {};
   const tiers = memoryTiers
     .filter(([size, minimum]) => totalMiB >= minimum && availableMiB >= size * 2)
     .map(([size]) => size);
+  // kwemu compiles hot ARM64 blocks to Wasm outside guest RAM. Keep the interpreter
+  // when headroom is unknown or only the minimum tier fits, even for offline installs.
+  const jit = tiers.length > 0;
+  if (!options.net) return { memoryMiB: options.offlineMemoryMiB, memoryFallbackMiB: [], jit };
   // The SDK can retry allocation before executing anything. Never replay a started command.
   const [memoryMiB, ...memoryFallbackMiB] = [...tiers, 128];
-  return { memoryMiB, memoryFallbackMiB };
+  return { memoryMiB, memoryFallbackMiB, jit };
 }
 
 async function boot(sdk, options) {
@@ -110,18 +114,23 @@ async function boot(sdk, options) {
     const pending = write(offset, views);
     return pending instanceof Promise ? pending.then(flush) : flush();
   };
+  const settings = bootOptions(options);
   const vm = await createKernel({
     kernel: module,
     distro: new BaseDisk(options.rootfs),
     disks: [disk],
     worker: false,
     zram: options.zram,
-    ...bootMemory(options),
+    // Both native hosts lack the shared-memory workers required by the SMP kernel.
     cpus: 1,
-    jit: false,
+    ...settings,
     net: options.net,
   });
-  return { vm, disk, store };
+  const hotspots =
+    settings.jit && options.kernelDigest
+      ? trackHotspots(vm.kernel, options.kernelDigest, options.hotspots)
+      : undefined;
+  return { vm, disk, store, hotspots };
 }
 
 // A command can exit successfully while a detached child still owns its credentials.
@@ -173,6 +182,10 @@ export async function withWorkspace(sdk, options, task, session) {
     if (sync.exitCode !== 0) throw new Error('Workspace sync failed');
     await disk.flush();
     options.signal.throwIfAborted();
+    if (result?.exitCode === 0 && machine.hotspots) {
+      const hints = machine.hotspots();
+      if (hints) result.hotspots = hints;
+    }
     if (reusable && disk.persistent && !disk.stats.saveErrors) {
       const saved = checkpoint();
       // CowDisk's speculative reads can retain whole native read ranges through subarrays.
