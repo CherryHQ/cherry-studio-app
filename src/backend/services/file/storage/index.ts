@@ -133,6 +133,7 @@ export async function writeInternalFile(
     | CreateInternalEntryInput
     | (AiContentWrite & {
         source: 'workspace';
+        id?: FileEntryId;
         name: string;
         uri: string;
         mediaType?: string;
@@ -140,7 +141,10 @@ export async function writeInternalFile(
       }),
   signal?: AbortSignal,
 ): Promise<WrittenInternalFile> {
-  const id = createOrderedUuid();
+  const id =
+    input.source === 'workspace' && input.id
+      ? FileEntryIdSchema.parse(input.id)
+      : createOrderedUuid();
   let filename: string;
   let mediaType: string;
   let write: (destination: File) => Promise<void>;

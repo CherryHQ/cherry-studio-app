@@ -1,7 +1,9 @@
 import { File } from 'expo-file-system';
+import * as disk from 'expo-file-system/legacy';
+import { v7 } from 'uuid';
 
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
-import type { FileEntryService } from '@/backend/data/services/fileEntry';
+import { fileEntryService, type FileEntryService } from '@/backend/data/services/fileEntry';
 import { fileLibraryService, FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { createServiceTestDatabase } from '@/backend/data/serviceTestDatabase';
 import { type FileEntry, FileEntrySchema } from '@/shared/data/types/file';
@@ -21,7 +23,19 @@ import {
   resolveFileEntry,
   rewriteInternalTextEntry,
 } from '../storage';
-import { openWorkspaceFiles } from '../workspace';
+import {
+  openWorkspaceFiles,
+  openWorkspaceAttachments,
+  recoverWorkspacePublication,
+} from '../workspace';
+
+jest.mock('expo-file-system/legacy', () => ({
+  getInfoAsync: jest.fn(),
+  writeAsStringAsync: jest.fn(),
+  readAsStringAsync: jest.fn(),
+  moveAsync: jest.fn(),
+  deleteAsync: jest.fn(),
+}));
 
 jest.mock('uuid', () => ({
   v4: jest.fn(() => '00000000-0000-4000-8000-000000000001'),
@@ -196,6 +210,7 @@ describe('fileStorage', () => {
     const signal = new AbortController().signal;
     const original = {
       id: '00000000-0000-7000-8000-000000000002',
+      libraryFileId: 'library-file',
       filename: 'before.bin',
       mediaType: 'application/octet-stream',
       size: 10000000,
@@ -203,6 +218,7 @@ describe('fileStorage', () => {
     };
     const tree = {
       workspaceId: 'p',
+      attributes: new Map(),
       folders: new Map([
         ['nested/dir', 'd'],
         ['', 'p'],
@@ -240,6 +256,8 @@ describe('fileStorage', () => {
         },
       ],
       signal,
+      undefined,
+      undefined,
     );
     expect(testState.copies).toHaveLength(0);
     expect(testState.files.has(uri)).toBe(false);
@@ -247,6 +265,124 @@ describe('fileStorage', () => {
       testState.contents.get(managedFileForEntry(commit.mock.calls[0]![2][0]!.entry).uri),
     ).toEqual(bytes);
     expect(testState.writes).toHaveLength(0);
+  });
+
+  test.each([
+    [true, false],
+    [true, true],
+    [false, false],
+    [false, true],
+  ])(
+    'repairs interrupted file publication using the database decision (%s), with compaction (%s)',
+    async (committed, compact) => {
+      const db = createServiceTestDatabase();
+      try {
+        const library = new FileLibraryService(db.dbService);
+        const folder = await library.createFolder(null, 'Project');
+        jest
+          .spyOn(fileLibraryService, 'workspaceTree')
+          .mockImplementation((...args) => library.workspaceTree(...args));
+        jest
+          .spyOn(fileLibraryService, 'hasWorkspacePublication')
+          .mockImplementation((token) => library.hasWorkspacePublication(token));
+        jest
+          .spyOn(fileLibraryService, 'publishWorkspace')
+          .mockImplementation((...args) => library.publishWorkspace(...args));
+        jest.spyOn(fileEntryService, 'findAvailableByIds').mockResolvedValue([]);
+        const directory = 'file:///state';
+        const marker = directory + '/committed';
+        const receipt = directory + '/publication.json';
+        const diskFiles = new Map([[marker, '32']]);
+        if (compact) diskFiles.set(directory + '/exchange/3', 'a'.repeat(64));
+        jest.mocked(disk.getInfoAsync).mockImplementation(async (uri) =>
+          diskFiles.has(uri)
+            ? {
+                exists: true,
+                uri,
+                size: diskFiles.get(uri)!.length,
+                isDirectory: false,
+                modificationTime: 1,
+              }
+            : { exists: false, uri, isDirectory: false },
+        );
+        jest.mocked(disk.writeAsStringAsync).mockImplementation(async (uri, data) => {
+          diskFiles.set(uri, data);
+        });
+        jest.mocked(disk.readAsStringAsync).mockImplementation(async (uri) => diskFiles.get(uri)!);
+        jest.mocked(disk.deleteAsync).mockImplementation(async (uri) => {
+          diskFiles.delete(uri);
+        });
+        let interrupt = true;
+        jest.mocked(disk.moveAsync).mockImplementation(async ({ from, to }) => {
+          if (interrupt && to === marker) throw new Error('power loss');
+          diskFiles.set(to, diskFiles.get(from)!);
+          diskFiles.delete(from);
+        });
+        const mount = await openWorkspaceFiles(folder.id, new AbortController().signal);
+        if (!committed) {
+          jest.mocked<() => string>(v7).mockReturnValueOnce('00000000-0000-7000-8000-000000000002');
+          await library.createFolder(folder.id, 'data.bin');
+        }
+        const uri = 'file:///scratch/1';
+        testState.files.set(uri, 3);
+        await expect(
+          mount.publish([], [{ path: 'data.bin', uri, size: 3 }], {
+            length: 64,
+            ...(compact ? { compactSlot: 3 } : {}),
+            directory,
+            edits: [],
+          }),
+        ).rejects.toThrow();
+        expect(diskFiles.get(marker)).toBe('32');
+        expect(diskFiles.has(receipt)).toBe(true);
+        const blob = managedFileForEntry({
+          id: '00000000-0000-7000-8000-000000000001',
+          filename: 'data.bin',
+        });
+        expect(blob.exists).toBe(true);
+        interrupt = false;
+        await recoverWorkspacePublication(directory);
+        await recoverWorkspacePublication(directory);
+        expect(diskFiles.has(receipt)).toBe(false);
+        expect(blob.exists).toBe(committed);
+        expect(diskFiles.has(directory + '/compact.img')).toBe(false);
+        if (compact && committed)
+          expect(diskFiles.get(directory + '/project.img')).toHaveLength(64);
+        expect(diskFiles.get(marker)).toBe(committed ? '64' : '32');
+        const reopened = await openWorkspaceFiles(folder.id, new AbortController().signal);
+        if (committed) expect(testState.files.get(reopened.sources[0]!)).toBe(3);
+        else expect(reopened.sources).toEqual(['']);
+      } finally {
+        db.sqlite.close();
+      }
+    },
+  );
+
+  test('mounts only live input revisions and keeps duplicate names distinguishable', async () => {
+    const row = FileEntrySchema.parse({
+      id: '00000000-0000-7000-8000-000000000001',
+      filename: 'x.bin',
+      mediaType: 'application/octet-stream',
+      size: 4,
+      createdAt: 1,
+      updatedAt: 8,
+      provenance: 'generated',
+    });
+    const other = { ...row, id: '00000000-0000-7000-8000-000000000002' };
+    jest.spyOn(fileEntryService, 'findAvailableByIds').mockResolvedValue([other, row]);
+    const inputs = [row, other].map(({ id, updatedAt, size, mediaType, filename }) => ({
+      fileEntryId: id,
+      revision: updatedAt,
+      size,
+      mediaType,
+      name: filename,
+    }));
+    const { entries, sources } = await openWorkspaceAttachments(inputs);
+    expect(entries.map(({ path }) => path)).toEqual(['x.bin', '2-x.bin']);
+    expect(sources[0]).toContain(row.id);
+    await expect(openWorkspaceAttachments([{ ...inputs[0]!, revision: 2 }])).rejects.toMatchObject({
+      status: 409,
+    });
   });
 
   test('a fresh mount resolves published binary bytes from the library after scratch cleanup', async () => {
@@ -283,9 +419,12 @@ describe('fileStorage', () => {
   test.each(['short', 'conflict'])(
     'discards unpublished blobs on a %s project write',
     async (failure) => {
-      jest
-        .spyOn(fileLibraryService, 'workspaceTree')
-        .mockResolvedValue({ workspaceId: 'p', folders: new Map(), files: new Map() });
+      jest.spyOn(fileLibraryService, 'workspaceTree').mockResolvedValue({
+        workspaceId: 'p',
+        folders: new Map(),
+        files: new Map(),
+        attributes: new Map(),
+      });
       const publish = jest
         .spyOn(fileLibraryService, 'publishWorkspace')
         .mockRejectedValue(new Error('conflict'));
