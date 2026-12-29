@@ -43,7 +43,8 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
     kernel: reader('kernel'),
     seed,
     rootfs: { identity: rootfs.sha256, size: rootfs.bytes, read: reader('root') },
-    memoryMiB: installing || extending ? 128 : online ? 104 : 80,
+    memory: installation.memory,
+    offlineMemoryMiB: installing || extending ? 128 : 80,
     // Commands and installs share one kernel. Compress cold pages during npm/pip bursts
     // inside its memory budget, without creating a swap file in the persistent journal.
     zram: online,

@@ -23,10 +23,11 @@ function fixture(syncCode) {
   const sdk = {
     checkSupport: async () => ({ ok: true }),
     decodeKwsparse: () => null,
-    SparseBase: { fromKwsparse: () => ({}) },
+    SparseBase: { fromKwsparse: () => ({ size: 4 * 1024 ** 3 }) },
     BaseDisk: jest.fn(),
     CowDisk: class {
-      constructor(_, { store }) {
+      constructor(seed, { store }) {
+        vm.seed = seed;
         this.store = store;
       }
       async open() {
@@ -36,9 +37,9 @@ function fixture(syncCode) {
         return { persistent: true, stats: {}, ahead: vm.ahead, write() {} };
       }
     },
-    createKernel: async ({ net, memoryMiB, zram }) => {
+    createKernel: async ({ net, memoryMiB, memoryFallbackMiB, zram }) => {
       vm.net = net;
-      vm.memory = { memoryMiB, zram };
+      vm.memory = { memoryMiB, memoryFallbackMiB, zram };
       return vm;
     },
   };
@@ -75,7 +76,8 @@ test('Linux must finish syncing files before the host flush and journal publicat
   const ok = fixture(0);
   await ok.run();
   assert.equal(ok.vm.net, undefined);
-  expect(ok.vm.memory).toEqual({ memoryMiB: 128, zram: false });
+  expect(ok.vm.memory).toEqual({ memoryMiB: 128, memoryFallbackMiB: [], zram: false });
+  expect(ok.vm.seed).toMatchObject({ size: 16 * 1024 ** 3, identity: 'linux' });
   assert.deepEqual(ok.steps, ['sh', 'sync', 'flush', 'stop', 'append', 'append']);
   const failed = fixture(1);
   await assert.rejects(failed.run(), /sync failed/);
@@ -200,6 +202,36 @@ test.each([0, 1])(
   },
 );
 
+test.each([
+  [{ totalMiB: 3800, availableMiB: 2500 }, 256],
+  [{ totalMiB: 5600, availableMiB: 4000 }, 384],
+  [{ totalMiB: 7500, availableMiB: 4200 }, 512],
+  [{ totalMiB: 11100, availableMiB: 4300 }, 1024],
+  [{ totalMiB: 15154, availableMiB: 4800 }, 1536],
+  [{ totalMiB: 22100, availableMiB: 5100 }, 2048],
+  [{ totalMiB: 15154, availableMiB: 1200 }, 512],
+  [{ availableMiB: 4096 }, 2048],
+  [{ availableMiB: 3072 }, 1536],
+  [{ availableMiB: 2048 }, 1024],
+  [{ availableMiB: 1024 }, 512],
+  [{ availableMiB: 650 }, 256],
+  [{ availableMiB: 0 }, 128],
+  [undefined, 128],
+])(
+  'cold interactive boot with memory %j uses %i MiB and smaller allocation fallbacks',
+  async (memory, expected) => {
+    const { scope, request, result, vm } = hostFixture();
+    request.installation.memory = memory;
+    scope.workspaceStart(request);
+    expect((await result()).reusable).toBe(true);
+    expect(vm.memory).toEqual({
+      memoryMiB: expected,
+      memoryFallbackMiB: [1536, 1024, 512, 384, 256, 128].filter((mib) => mib < expected),
+      zram: true,
+    });
+  },
+);
+
 test('one kernel, fresh project mounts and no extra journal bytes for a clean sync', async () => {
   const { scope, request, result, steps, vm } = hostFixture();
   vm.mount = async (_, files) => {
@@ -207,15 +239,18 @@ test('one kernel, fresh project mounts and no extra journal bytes for a clean sy
     return { unmount: () => steps.push('unmount') };
   };
   request.operation.mount = { entries: [{ path: 'first' }], writable: true };
+  request.installation.memory = { totalMiB: 15154, availableMiB: 4400 };
   scope.workspaceStart(request);
   assert.throws(() => scope.workspaceStart(request), /Duplicate/);
   assert.throws(() => scope.workspaceResume(request), /No idle/);
   const first = await result();
   expect(vm.ahead.size).toBe(0);
-  expect(vm.memory).toEqual({ memoryMiB: 104, zram: true });
+  expect(vm.memory.memoryMiB).toBe(1536);
+  expect(vm.seed).toMatchObject({ size: 16 * 1024 ** 3, identity: 'linux' });
   assert.equal(first.reusable, true);
   request.projectLength = first.length;
   request.operation.mount = { entries: [{ path: 'second' }], writable: true };
+  request.installation.memory = { totalMiB: 15154, availableMiB: 1600 };
   assert.equal(scope.workspaceResume(JSON.stringify(request)), true);
   const second = await result();
   assert.equal(second.length, first.length);

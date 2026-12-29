@@ -68,11 +68,36 @@ export async function installTools(vm, packages, signal, extending = false) {
   }
 }
 
+// Each tier lists guest MiB and the minimum usable Android RAM for it. iOS reports
+// process headroom directly. Target at most half the headroom above the 128 MiB floor.
+const memoryTiers = [
+  [2048, 18432],
+  [1536, 14336],
+  [1024, 9216],
+  [512, 6800],
+  [384, 4800],
+  [256, 0],
+];
+
+function bootMemory(options) {
+  if (!options.net) return { memoryMiB: options.offlineMemoryMiB, memoryFallbackMiB: [] };
+  const { availableMiB = 0, totalMiB = Infinity } = options.memory ?? {};
+  const tiers = memoryTiers
+    .filter(([size, minimum]) => totalMiB >= minimum && availableMiB >= size * 2)
+    .map(([size]) => size);
+  // The SDK can retry allocation before executing anything. Never replay a started command.
+  const [memoryMiB, ...memoryFallbackMiB] = [...tiers, 128];
+  return { memoryMiB, memoryFallbackMiB };
+}
+
 async function boot(sdk, options) {
   const { checkSupport, createKernel, CowDisk, BaseDisk, decodeKwsparse, SparseBase } = sdk;
   if (!(await checkSupport()).ok) throw new Error('Unsupported workspace engine');
   const module = new WebAssembly.Module(options.kernel());
   const seed = SparseBase.fromKwsparse(decodeKwsparse(options.seed()));
+  // The bundled init runs kwbox growfs on /data. Preserve the sparse seed and the
+  // overlay identity so the kernel also extends existing 4 GiB filesystems in place.
+  seed.size = Math.max(seed.size, 16 * 1024 ** 3);
   seed.identity = options.identity;
   const store = createOverlay(options.system, options.project, options.systemDigest);
   const disk = await new CowDisk(seed, { store }).open({ onMismatch: 'refuse' });
@@ -90,9 +115,8 @@ async function boot(sdk, options) {
     distro: new BaseDisk(options.rootfs),
     disks: [disk],
     worker: false,
-    memoryMiB: options.memoryMiB,
     zram: options.zram,
-    memoryFallbackMiB: [],
+    ...bootMemory(options),
     cpus: 1,
     jit: false,
     net: options.net,

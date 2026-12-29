@@ -177,15 +177,13 @@ export function getRuntimeDevice() {
               }),
             }
           : operation;
-      return invoke(signal, (id) =>
-        native.execute(
-          id,
-          toNative(scope, installation),
-          sharedLinux && request.kind !== 'extend'
-            ? { ...request, environmentVersion: 1 }
-            : request,
-        ),
-      );
+      return invoke(signal, (id) => {
+        const input = toNative(scope, installation);
+        if (!sharedLinux || request.kind === 'extend') return native.execute(id, input, request);
+        const memory = native.memoryInfo?.();
+        if (memory) input.memory = memory;
+        return native.execute(id, input, { ...request, environmentVersion: 1 });
+      });
     },
     prepare: (installation, signal) =>
       invoke(signal, (id) => native.prepare(id, toNative(scope, installation))),

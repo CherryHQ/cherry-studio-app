@@ -68,6 +68,27 @@ beforeEach(() => {
   jest.mocked(randomUUID).mockReturnValue('b224cca3-7438-4aa7-86b4-9ff8e33ed988');
 });
 
+test('memory samples follow interactive calls without becoming part of the disk identity', async () => {
+  const memory = { availableMiB: 3160 };
+  const memoryInfo = jest.fn(() => memory);
+  jest.mocked(requireOptionalNativeModule).mockReturnValue({
+    ...binding,
+    configuration: () => ({ ...config, environmentVersion: 1 }),
+    memoryInfo,
+  });
+  const { engine } = getRuntimeDevice()!;
+  await engine.prepare(installation, signal);
+  await engine.probe(installation, signal);
+  expect(memoryInfo).not.toHaveBeenCalled();
+  const job = { project: installation.key, kind: 'run' as const, argv: ['id'] };
+  await engine.execute(installation, job, signal);
+  expect(execute).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({ key: installation.key, memory }),
+    expect.objectContaining(job),
+  );
+});
+
 test('only updated clients opt into the shared online root environment', async () => {
   const operation = {
     kind: 'run' as const,

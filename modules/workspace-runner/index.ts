@@ -9,6 +9,8 @@ type NativeObject = {
 export type WorkspaceInstallation = {
   scope: string;
   key: string;
+  /** Transient headroom for an interactive boot. Only Android also reports usable physical RAM. */
+  memory?: { availableMiB: number; totalMiB?: number };
   systemDigest?: string;
   host: NativeObject;
   kernel: NativeObject;
@@ -44,6 +46,7 @@ export type WorkspaceOperation = {
 export interface NativeWorkspaceRunner {
   /** Local build and channel metadata only. No engine load, network or storage mutation. */
   configuration(): unknown;
+  memoryInfo?(): NonNullable<WorkspaceInstallation['memory']> | null;
   /** Android exposes a seekable copy of a signed app asset at its digest. */
   restoreBundledAsset?(sha256: string): Promise<void>;
   prepare(id: string, installation: WorkspaceInstallation): Promise<void>;

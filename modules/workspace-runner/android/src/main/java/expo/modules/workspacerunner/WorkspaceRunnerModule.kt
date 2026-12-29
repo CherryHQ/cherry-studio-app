@@ -98,6 +98,12 @@ class WorkspaceRunnerModule : Module() {
       if (context == null || Build.VERSION.SDK_INT < 37 || !Build.SUPPORTED_ABIS.contains("arm64-v8a")) null
       else runCatching { Channel(context).configuration(context) }.getOrNull()
     }
+    Function("memoryInfo") {
+      memoryInfo(appContext.reactContext)?.let { info ->
+        val available = if (info.lowMemory) 0L else (info.availMem - info.threshold).coerceAtLeast(0L)
+        mapOf("totalMiB" to (info.totalMem shr 20).toInt(), "availableMiB" to (available shr 20).toInt())
+      }
+    }
     AsyncFunction("restoreBundledAsset") { hash: String ->
       val context = checkNotNull(appContext.reactContext)
       Channel(context).restoreBundledAsset(context, hash)
@@ -135,10 +141,12 @@ class WorkspaceRunnerModule : Module() {
     }
   }
 
-  private fun lowMemory(): Boolean = runCatching {
-    val manager = checkNotNull(application?.getSystemService(ActivityManager::class.java))
-    ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }.lowMemory
-  }.getOrDefault(true)
+  private fun memoryInfo(context: Context?): ActivityManager.MemoryInfo? = runCatching {
+    val manager = checkNotNull(context?.getSystemService(ActivityManager::class.java))
+    ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+  }.getOrNull()
+
+  private fun lowMemory(): Boolean = memoryInfo(application)?.lowMemory ?: true
 
   // Queue release behind the current commit and ahead of the next dispatch. Never close V8 on the UI thread.
   private fun releaseWorkspace(onlyIfLow: Boolean = false) {

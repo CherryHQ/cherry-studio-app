@@ -34,8 +34,17 @@ entries so editor replacements preserve history and unreplaced deletions move to
 The Linux writable layer commits system changes and downloads together.
 
 The native caller opts in with `reuse`. Interactive commands and installs can return `reusable`.
-They share a 104 MiB kernel with in-memory compressed swap (zram) for short bursts. There is
-no swap file in the journal. After publishing a checkpoint, keep the realm idle without pumping
+At cold boot the host targets half of the memory headroom, choosing a tier from 128 MiB
+to 2 GiB. Android subtracts the system low-memory threshold and caps the tier by usable
+physical RAM. iOS reports the current process headroom. The SDK can fall back to smaller
+tiers during allocation. A later sample never restarts a warm kernel or replays a command.
+In-memory compressed swap (zram) serves short bursts without a swap file in the journal.
+
+The host presents a 16 GiB sparse data disk. The bundled init grows the mounted ext4
+filesystem using `kwbox growfs`. Existing installations keep the original seed, block
+indices and disk identity. Growth writes go through the same checkpoint as other changes.
+
+After publishing a checkpoint, keep the realm idle without pumping
 timers. Disk callbacks release the command's handles and cancellation signal even on failure.
 Reopen and validate them for every command. For the same trusted host, `workspaceResume` starts
 a command only when the scope, project, installation, system and committed journal length match. A false return

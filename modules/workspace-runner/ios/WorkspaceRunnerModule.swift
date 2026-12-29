@@ -1,3 +1,4 @@
+import Darwin
 import ExpoModulesCore
 import Foundation
 import UIKit
@@ -11,6 +12,9 @@ public final class WorkspaceRunnerModule: Module {
 
     Function("configuration") { () -> [String: Any]? in
       WorkspaceSession()?.configuration
+    }
+    Function("memoryInfo") { () -> [String: Int] in
+      ["availableMiB": Int(os_proc_available_memory()) >> 20]
     }
     AsyncFunction("prepare") { (id: String, installation: [String: Any], promise: Promise) in
       self.worker.launch(id, "prepare", installation, nil, promise)
