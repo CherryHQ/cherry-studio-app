@@ -74,6 +74,8 @@ test('manual approval identifies the bound project and only the run receives tur
   );
   expect(tool.description).toContain('/attachments');
   expect(tool.description).toContain('Trash');
+  expect(tool.description).toContain('start in /workspace');
+  expect(tool.description).not.toContain('/data/project');
   expect(tool.approvalInput?.(call.input)).toMatchObject({
     projectName: 'Invoices',
     attachments: ['data.csv'],
@@ -84,17 +86,28 @@ test('manual approval identifies the bound project and only the run receives tur
   ]);
   const input = { action: 'npm', args: ['is-number'] };
   expect(tool.approvalInput?.(input)).toEqual({ ...input, projectName: 'Invoices' });
-  await tool.execute({ ...call, input });
+  await expect(tool.execute({ ...call, input })).resolves.toMatchObject({
+    value: { exitCode: 0, nextRun: { cwd: '/workspace', program: 'node' } },
+  });
   expect(execute).toHaveBeenLastCalledWith(
     'a',
     { kind: 'install', manager: 'npm', packages: input.args },
     call.signal,
   );
+  const pip = { action: 'pip', args: ['colorama'] };
+  await expect(tool.execute({ ...call, input: pip })).resolves.toMatchObject({
+    value: { nextRun: { cwd: '/workspace', program: 'python3' } },
+  });
+  execute.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: 'failed' });
+  const failed = await tool.execute({ ...call, input: pip });
+  expect(failed.value).not.toHaveProperty('nextRun');
 });
 
 test('an unlinked chat uses the shared disk and never claims access to a Cherry folder', async () => {
   const { tool, call, execute, folder } = setup(null);
   expect(tool.description).toContain('No Cherry folder is mounted');
+  expect(tool.description).toContain('start in /data/project');
+  expect(tool.description).not.toContain('/workspace');
   expect(tool.approvalInput?.(call.input)).toEqual(call.input);
   await tool.execute(call);
   expect(execute).toHaveBeenCalledWith(null, { kind: 'run', argv: call.input.args }, call.signal);
@@ -201,7 +214,8 @@ test.each(['npm', 'pip'])(
     const { tool, call, execute } = setup();
     const input = { action, args: [action === 'npm' ? '@scope/lib@^1' : 'idna==3.10'] };
     expect(tool.approvalInput?.(input)).toEqual(input);
-    await tool.execute({ ...call, input });
+    const result = await tool.execute({ ...call, input });
+    expect(result.value).not.toHaveProperty('nextRun');
     expect(execute).toHaveBeenCalledWith(
       'a',
       { kind: 'install', manager: action, packages: input.args },

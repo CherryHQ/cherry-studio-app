@@ -468,10 +468,15 @@ describe('buildAgentSystemPrompt', () => {
       ],
     });
     expect(mounted.instructions).not.toContain('workspace=write');
+    expect(mounted.instructions).toContain('named package alone needs no file listing');
     const guidance = mounted.initialInstructions.find(
       (item) => item.key === 'workspace:guidance',
     )?.text;
     expect(guidance).toContain('start in /workspace');
+    expect(guidance).not.toContain('Check what is installed');
+    expect(guidance).toContain('directly require or import the package');
+    expect(guidance).toContain('Skip preliminary directory or version probes');
+    expect(guidance).toContain('Do not repeat successful checks');
     const standalone = prepareAgentPrompt({
       ...chat,
       canSelectWorkspace: true,
@@ -658,6 +663,7 @@ describe('buildAgentSystemPrompt', () => {
     });
     expect(linked).toContain('## Workspace');
     expect(linked).toContain('list or search it first');
+    expect(linked).toContain('unknown folder contents');
     expect(
       buildAgentSystemPrompt({
         agentInstructions: '',

@@ -421,13 +421,14 @@ describe('createAppBootstrapRuntime', () => {
     expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
   });
 
-  test('the real Agent composition forwards shared Linux support without booting it', async () => {
+  test('the Agent resolves the complete linked project runner lazily without booting Linux', async () => {
     const digest = '1'.repeat(64);
     const execute = jest.fn();
     mockGetWorkspaceRunner.mockReturnValueOnce({
       configuration: () => ({
         protocol: 1,
         environmentVersion: 1,
+        projectProtocol: 3,
         architecture: 'arm64',
         kernelAbi: 7,
         host: Platform.OS === 'android' ? 'android-v8' : 'ios-jsc',
@@ -444,9 +445,12 @@ describe('createAppBootstrapRuntime', () => {
     try {
       runtime.backend.agent.getSessionStatusIds();
       expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
-      const projects = mockAgentHostDependencies.configureProjects.mock.calls.at(-1)![0];
+      const resolveProjects = mockAgentHostDependencies.configureProjects.mock.calls.at(-1)![0];
+      const projects = resolveProjects();
       expect(projects.supported()).toBe(true);
       expect(projects.sharedLinux()).toBe(true);
+      expect(projects.projectFiles()).toBe(true);
+      expect(resolveProjects()).toBe(projects);
       const info = jest
         .spyOn(FileSystem, 'getInfoAsync')
         .mockImplementation(async (uri) => ({ exists: false, uri, isDirectory: false }));

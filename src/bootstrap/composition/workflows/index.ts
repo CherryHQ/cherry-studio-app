@@ -513,13 +513,7 @@ export function createBackend(
     const agent = services.agent;
     agent.configureSkills(getSkills());
     infrastructure.agentHostDependencies.configureVoice(voice);
-    infrastructure.agentHostDependencies.configureProjects({
-      supported: () => getRuntimePlugins().projects.supported?.() ?? false,
-      sharedLinux: () => getRuntimePlugins().projects.sharedLinux?.() ?? false,
-      available: (signal) => getRuntimePlugins().projects.available(signal),
-      execute: (folderId, job, signal) =>
-        getRuntimePlugins().projects.execute(folderId, job, signal),
-    });
+    infrastructure.agentHostDependencies.configureProjects(() => getRuntimePlugins().projects);
     configuredAgent = agent;
     agent.subscribeAccepting(notifyAccepting);
     if (agent.isAccepting()) notifyAccepting();

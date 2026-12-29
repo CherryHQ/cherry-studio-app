@@ -35,6 +35,7 @@ export function createWorkspaceTool(
   const shared = projects.sharedLinux?.() === true;
   const mounted = shared && !!folderId;
   const projectFiles = shared && projects.projectFiles?.() === true;
+  const cwd = mounted ? '/workspace' : '/data/project';
   const attachments = projectFiles && inputFiles ? [...inputFiles.values()] : [];
   return {
     ref: { source: 'builtin', capabilityId: 'run_workspace' },
@@ -48,20 +49,20 @@ export function createWorkspaceTool(
     ]),
     displayName: 'Run in workspace',
     description: shared
-      ? 'Commands run as root inside Alpine Linux with phone network access. Use sh -c for scripts. Check for bash before using it. Downloads in /data/project and system changes persist across chats and folders. ' +
+      ? `Commands start in ${cwd}. Use relative paths from there. Run as root inside Alpine Linux with phone network access. Use sh -c for scripts. System changes persist across chats and folders. ` +
         (attachments.length
           ? 'Read this message’s files from /attachments (read-only). List it to see exact names. '
           : '') +
         (mounted && projectFiles
-          ? 'npm and pip actions install for this project without reading project files. For package.json, lockfiles or an existing node_modules folder, run npm install or npm ci in /workspace. '
+          ? 'npm and pip actions install for this project without reading project files. Run node or python3 directly here, without cd or activating a venv. For package.json, lockfiles or an existing node_modules folder, run npm install or npm ci here. '
           : 'npm and pip actions install in /data/project. ') +
         (mounted
-          ? 'Commands start in /workspace, the linked Cherry folder. Read and write nested files directly, including binary data. Exit 0 saves changes together. ' +
+          ? 'Read and write the linked Cherry folder directly, including nested and binary files. Exit 0 saves changes together. ' +
             (projectFiles
               ? 'Moves keep file history. Deletions go to Trash. '
               : 'Existing Cherry files cannot be deleted or moved. ') +
             'Use published.files[].fileEntryId for file tools or mini_app_pack.'
-          : 'Commands start in /data/project. No Cherry folder is mounted. Ask to link one only for tasks that need project files.')
+          : 'No Cherry folder is mounted. Downloads persist across chats. Ask to link a folder only for tasks that need project files.')
       : 'Run offline in the persistent /data/project of this older Linux environment. This version cannot mount Cherry files. Only npm and pip actions go online.',
     inputSchema: toRuntimeInputSchema(schema),
     effect: 'write',
@@ -129,7 +130,12 @@ export function createWorkspaceTool(
       }
       signal.throwIfAborted();
       return {
-        value: { ...result },
+        value: {
+          ...result,
+          ...(mounted && projectFiles && action !== 'run' && result.exitCode === 0
+            ? { nextRun: { cwd, program: action === 'npm' ? 'node' : 'python3' } }
+            : {}),
+        },
         artifacts:
           result.published?.files.map(({ fileEntryId, mediaType, path }) => ({
             ref: { kind: 'managed-file', fileEntryId },

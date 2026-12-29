@@ -271,8 +271,8 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
     guide(
       'workspace:guidance',
       [workspace],
-      `Use run_workspace for local Linux. ${workspace.description} The npm and pip actions may run package scripts. Node.js/npm and Python/pip are optional under Plugins. Check what is installed before requesting a toolchain. Never send user data to a service without authorization or replay an interrupted command automatically.`,
-      'For local Linux, downloads, Node.js/npm or Python/pip, load `run_workspace` via `tool_search` if needed.',
+      `Use run_workspace for local Linux. ${workspace.description} For dependency checks, directly require or import the package. Skip preliminary directory or version probes unless requested or needed to diagnose a failure. Do not repeat successful checks. Node.js/npm and Python/pip are optional under Plugins. The npm and pip actions may run package scripts. Never send user data to a service without authorization or replay an interrupted command automatically.`,
+      'For local Linux, downloads, Node.js/npm or Python/pip, use `run_workspace`. Load it via `tool_search` only if not already offered. Installing or verifying a named package alone needs no file listing.',
     );
   }
   if (fileTools.length)
@@ -306,7 +306,7 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
   ) {
     sections.push(`## Workspace
 
-The user linked this conversation to a file-library folder; \`${LIST_WORKSPACE_TOOL_NAME}\` names it. Relative paths in file tools resolve inside it, and files you save or generate are stored there. When a request involves the workspace or its files, list or search it first instead of assuming what it contains.`);
+The user linked this conversation to a file-library folder. \`${LIST_WORKSPACE_TOOL_NAME}\` names it. Relative paths in file tools resolve inside it, and files you save or generate are stored there. If a task depends on unknown folder contents, list or search it first. Reuse current results.`);
   }
   if (
     tools.some(
