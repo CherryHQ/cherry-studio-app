@@ -725,7 +725,6 @@ describe('AI usage analytics', () => {
       expect(committed).toHaveBeenNthCalledWith(1, [
         {
           requestId: 'analytics-1',
-          createdAt: 1000,
           inputTokens: 100,
           outputTokens: 20,
           modelId: 'model-1',
@@ -736,7 +735,6 @@ describe('AI usage analytics', () => {
       expect(committed).toHaveBeenNthCalledWith(2, [
         {
           requestId: 'analytics-2',
-          createdAt: 2000,
           inputTokens: 5,
           outputTokens: 1,
           modelId: 'model-1',

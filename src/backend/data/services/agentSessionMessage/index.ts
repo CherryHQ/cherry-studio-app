@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { application } from '@/backend/core/application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
+import type { Database } from '@/backend/data/db/DbService';
 import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
 import {
   agentSessionMessagePartTable,
@@ -125,11 +126,8 @@ export class AgentSessionMessageService {
   }
 
   /** Local settlement writes runtime timing. Imported transcripts have no such completion. */
-  async hasCompletedTextReply(): Promise<boolean> {
-    const rows = await this.dbService.withRead((sqlite) =>
-      readSqliteRows(
-        sqlite,
-        sql`
+  async hasCompletedTextReply(tx: Database): Promise<boolean> {
+    const query = sql`
         SELECT 1 FROM agent_session_message AS message
         JOIN agent_session AS session ON session.id = message.session_id
         WHERE session.owner_session_id IS NULL
@@ -143,9 +141,8 @@ export class AgentSessionMessageService {
               AND ${hasNonBlankPartText}
           )
         LIMIT 1
-      `,
-      ),
-    );
+      `;
+    const rows = await tx.all(query);
     return rows.length > 0;
   }
 

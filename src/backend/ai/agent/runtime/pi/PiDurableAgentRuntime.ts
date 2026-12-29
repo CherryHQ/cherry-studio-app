@@ -380,7 +380,14 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       async (providerId, signal) => {
         const owner = this.executionOwner(providerId, signal);
         return async (report) => {
-          await this.requireRuntime().saveUsage(report.requestId, detachedJson({ owner, report }));
+          const analyticsConsentId = this.requirePorts().currentAnalyticsConsentId?.();
+          await this.requireRuntime().saveUsage(
+            report.requestId,
+            detachedJson({
+              owner,
+              report: { ...report, analyticsConsentId },
+            }),
+          );
           // Delivery failure retains the outbox record. It must not cause the model to resend an answer.
           this.delivery = this.delivery
             .then(() => this.deliverUsage())

@@ -68,6 +68,7 @@ export type MobileAgentHostPorts = {
     discard(): void;
     notifyTranscript(sessionId: string): void;
   };
+  currentAnalyticsConsentId?(): string | undefined;
   /** True only after commit, including replay of a previously recorded request. */
   recordDurableUsage?(
     owner: RuntimeUsageOwner,

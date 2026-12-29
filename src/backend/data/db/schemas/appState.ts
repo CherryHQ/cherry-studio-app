@@ -23,3 +23,6 @@ export const LOCAL_AGENT_SEEDED_KEY = 'agent.local_seeded';
 
 /** Set when the earliest local (initial) Agent is permanently removed so cloud login does not re-target another Agent. */
 export const INITIAL_AGENT_RETIRED_KEY = 'agent.initial_retired';
+
+/** Local delivery state follows the device's analytics identity, never an imported backup. */
+export const ANALYTICS_STATE_PREFIX = 'analytics.';

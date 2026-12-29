@@ -26,6 +26,7 @@ import { installLogWriter } from '@/shared/core/logger/LoggerService';
 import type { FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
+import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
 
 import { createTraceRecorder } from '../../../observability/__tests__/_traceRecorder';
 import {
@@ -10564,9 +10565,29 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     });
     const state = fixture({ onReplyCompleted });
     const turn = await state.reserve('completed');
+    state.raw
+      .prepare(
+        "INSERT INTO app_state (key,value,created_at,updated_at) VALUES ('analytics.session',?,1,1)",
+      )
+      .run(
+        JSON.stringify({
+          clientId: 'mobile',
+          consentId: 'consent',
+          policyVersion: LATEST_PRIVACY_POLICY_VERSION,
+          activation: 'eligible',
+        }),
+      );
     try {
       await state.host.initialize();
       expect(onReplyCompleted.mock.calls).toEqual([[]]);
+      // The wake-up threw. The database must still contain the original completion time.
+      expect(
+        state.raw
+          .prepare(
+            "SELECT json_extract(value,'$.activation') AS at FROM app_state WHERE key='analytics.session'",
+          )
+          .get()?.at,
+      ).toBe(turn.updatedAt);
       expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
         'success',
       );

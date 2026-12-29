@@ -84,6 +84,7 @@ export type {
 } from './userProvider';
 
 export {
+  ANALYTICS_STATE_PREFIX,
   appStateTable,
   ENTERPRISE_SYNC_STATE_KEY,
   INITIAL_AGENT_RETIRED_KEY,

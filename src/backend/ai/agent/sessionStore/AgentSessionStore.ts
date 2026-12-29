@@ -165,6 +165,8 @@ export type SaveCompletedMessagePartsInput = {
 };
 
 export type FinalizeAssistantMessageInput = {
+  /** A completed, top-level answer with nonblank text. */
+  completedReply?: boolean;
   assistantMessageId: string;
   /** Refuse a late completion from an execution that a retry has replaced. */
   turnId?: string;

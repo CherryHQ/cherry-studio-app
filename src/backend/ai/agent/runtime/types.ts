@@ -499,6 +499,8 @@ export type RuntimeUsageContext = {
 
 /** One completed provider invocation, including context compaction; never a turn aggregate. */
 export type RuntimeUsageReport = {
+  /** Local consent at completion. Receipts without it are for the local ledger only. */
+  analyticsConsentId?: string;
   requestId: string;
   usage: RuntimeUsage;
   context: RuntimeUsageContext;

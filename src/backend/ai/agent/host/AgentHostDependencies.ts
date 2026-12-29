@@ -196,6 +196,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   };
   readonly onTurnFinished = (sessionId: string, turnId: string) =>
     this.browser?.finish(sessionId, turnId);
+  readonly currentAnalyticsConsentId = () => this.analytics.currentConsentId;
   readonly onReplyCompleted = () => this.analytics.trackReplyCompleted();
   readonly durableStorage = {
     open: () => AgentSqlDatabase.open(),
@@ -213,27 +214,30 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     report,
     attribution,
   ) => {
-    return aiUsageRecordService.recordInvocations([
-      {
-        completedAt: report.completedAt,
-        metrics: report.metrics,
-        context: {
-          ...report.context,
-          source: {
-            type: 'agent',
-            id: attribution.agentId,
-            name: attribution.agentName,
-            icon: null,
+    return aiUsageRecordService.recordInvocations(
+      [
+        {
+          completedAt: report.completedAt,
+          metrics: report.metrics,
+          context: {
+            ...report.context,
+            source: {
+              type: 'agent',
+              id: attribution.agentId,
+              name: attribution.agentName,
+              icon: null,
+            },
+            messageRef: attribution.assistantMessageId
+              ? { kind: 'agent-session', id: attribution.assistantMessageId }
+              : null,
           },
-          messageRef: attribution.assistantMessageId
-            ? { kind: 'agent-session', id: attribution.assistantMessageId }
-            : null,
+          modality: 'language',
+          requestId: report.requestId,
+          usage: report.usage,
         },
-        modality: 'language',
-        requestId: report.requestId,
-        usage: report.usage,
-      },
-    ]);
+      ],
+      report.analyticsConsentId ?? null,
+    );
   };
   constructor(
     private readonly store: AgentSessionStore,
@@ -244,7 +248,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     readonly traces: TraceRecorder,
     private readonly textGenerator: RuntimeTextGenerator,
     private readonly trash: FileLibraryTrashAccess,
-    private readonly analytics: Pick<AnalyticsService, 'trackReplyCompleted'>,
+    private readonly analytics: Pick<AnalyticsService, 'trackReplyCompleted' | 'currentConsentId'>,
     private readonly keepAlive: KeepAliveSource = { acquire: () => ({ release() {} }) },
     private readonly backgroundEnvironment: Pick<BackgroundActivityEnvironment, 'translate'> = {
       translate: (key) => key,

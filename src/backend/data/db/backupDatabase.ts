@@ -14,7 +14,11 @@ import { installMessageSearch } from './customSql';
 import { validateFileLibraryDatabase } from './fileLibraryValidation';
 import { applyDatabaseMigrations, type DatabaseMigrationProgress } from './migrationRunner';
 import { migrations } from './migrations';
-import { BACKUP_PROFILE_KEY, ENTERPRISE_SYNC_STATE_KEY } from './schemas/appState';
+import {
+  ANALYTICS_STATE_PREFIX,
+  BACKUP_PROFILE_KEY,
+  ENTERPRISE_SYNC_STATE_KEY,
+} from './schemas/appState';
 
 export type BackupMigration = { when: number; sha256: string };
 export type BackupDatabaseVersion = { migrations: BackupMigration[] };
@@ -67,6 +71,43 @@ export async function captureDatabase(source: SQLiteDatabase, target: File): Pro
   assertNoSidecars(target);
 }
 
+const analyticsKeys = ANALYTICS_STATE_PREFIX + '*';
+
+function removeAnalytics(db: SQLiteDatabase) {
+  return db.runAsync('DELETE FROM app_state WHERE key GLOB ?', analyticsKeys);
+}
+
+/** Copy only the receiving device's live state, after the staged backup passed validation.
+ * A request may have finished between staging the restore and restarting the app. */
+export async function carryDeviceAnalytics(previous: SQLiteDatabase, restored: SQLiteDatabase) {
+  const rows = await previous.getAllAsync<{
+    key: string;
+    value: string;
+    created_at: number;
+    updated_at: number;
+  }>(
+    'SELECT key, value, created_at, updated_at FROM app_state WHERE key GLOB ? ORDER BY rowid',
+    analyticsKeys,
+  );
+  await restored.execAsync('BEGIN IMMEDIATE');
+  try {
+    await removeAnalytics(restored);
+    for (const row of rows) {
+      await restored.runAsync(
+        'INSERT INTO app_state (key, value, created_at, updated_at) VALUES (?, ?, ?, ?)',
+        row.key,
+        row.value,
+        row.created_at,
+        row.updated_at,
+      );
+    }
+    await restored.execAsync('COMMIT');
+  } catch (error) {
+    await restored.execAsync('ROLLBACK');
+    throw error;
+  }
+}
+
 /**
  * An enterprise copy records whose data it is, so only the same identity can restore it. It keeps
  * conversations and Agents, delivered ones included, but none of the organization's own content:
@@ -77,7 +118,11 @@ export async function captureDatabase(source: SQLiteDatabase, target: File): Pro
 export async function prepareEnterpriseBackup(db: SQLiteDatabase): Promise<void> {
   // Restore always removes the stamp, so a live database never carries one.
   const { identity } = getActiveProfile();
-  if (!identity) return;
+  const removed = await removeAnalytics(db);
+  if (!identity) {
+    if (removed.changes > 0) await db.execAsync('VACUUM');
+    return;
+  }
   const now = Date.now();
   await db.execAsync('PRAGMA foreign_keys = ON; BEGIN IMMEDIATE');
   try {
@@ -448,6 +493,7 @@ export async function restoreDeviceState(
     )`);
     await db.runAsync('DELETE FROM desktop_connection');
     await db.runAsync('DELETE FROM app_state WHERE key = ?', BACKUP_PROFILE_KEY);
+    await removeAnalytics(db);
     await db.runAsync(
       "UPDATE agent_session_message SET status = 'interrupted', updated_at = ? WHERE status IN ('pending','streaming')",
       now,

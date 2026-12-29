@@ -41,14 +41,14 @@ describe('AgentSessionMessageService persistence', () => {
     insertMessage(sqlite, { createdAt: 3, id: 'blank', text: '\n\t\u3000' });
     insertMessage(sqlite, { createdAt: 4, id: 'import', text: 'Imported answer' });
     sqlite.exec("UPDATE agent_session_message SET stats = NULL WHERE id = 'import'");
-    expect(await agentSessionMessageService.hasCompletedTextReply()).toBe(false);
+    expect(await agentSessionMessageService.hasCompletedTextReply(testDb.database)).toBe(false);
 
     insertSession(sqlite, 'parent');
     sqlite.exec("UPDATE agent_session SET owner_session_id = 'parent' WHERE id = 'session-1'");
     insertMessage(sqlite, { createdAt: 5, id: 'answer', text: 'Answer' });
-    expect(await agentSessionMessageService.hasCompletedTextReply()).toBe(false);
+    expect(await agentSessionMessageService.hasCompletedTextReply(testDb.database)).toBe(false);
     sqlite.exec("UPDATE agent_session SET owner_session_id = NULL WHERE id = 'session-1'");
-    expect(await agentSessionMessageService.hasCompletedTextReply()).toBe(true);
+    expect(await agentSessionMessageService.hasCompletedTextReply(testDb.database)).toBe(true);
   });
 
   test('reads only the selected branch and lists the alternatives at each branch point', async () => {

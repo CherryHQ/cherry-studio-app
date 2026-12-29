@@ -13,6 +13,7 @@ import {
 
 import {
   assertBackupBelongsToActiveProfile,
+  carryDeviceAnalytics,
   restoreDeviceState,
   prepareEnterpriseBackup,
 } from '../backupDatabase';
@@ -54,6 +55,37 @@ function database() {
   } as unknown as SQLiteDatabase;
   return { raw, adapter };
 }
+
+test('restore preserves only the receiving device activation and still pending usage', async () => {
+  const device = database();
+  const backup = database();
+  try {
+    const add = (raw: DatabaseSync, key: string, value: string) =>
+      raw
+        .prepare('INSERT INTO app_state (key,value,created_at,updated_at) VALUES (?,?,1,1)')
+        .run(key, value);
+    add(device.raw, 'analytics.session', '{"activation":"closed"}');
+    add(device.raw, 'analytics.usage.local', '{"occurredAt":1}');
+    add(backup.raw, 'analytics.session', '{"activation":"eligible"}');
+    add(backup.raw, 'analytics.usage.foreign', '{"occurredAt":2}');
+    await restoreDeviceState(backup.adapter, [{ key: 'app.user.id', value: '"target-device"' }]);
+    const rows = () =>
+      backup.raw
+        .prepare("SELECT key,value FROM app_state WHERE key GLOB 'analytics.*' ORDER BY key")
+        .all();
+    expect(rows()).toEqual([]);
+    await carryDeviceAnalytics(device.adapter, backup.adapter);
+    expect(rows()).toEqual([
+      { key: 'analytics.session', value: '{"activation":"closed"}' },
+      { key: 'analytics.usage.local', value: '{"occurredAt":1}' },
+    ]);
+    await prepareEnterpriseBackup(backup.adapter);
+    expect(rows()).toEqual([]);
+  } finally {
+    device.raw.close();
+    backup.raw.close();
+  }
+});
 
 test('restore clears orphan workspace bindings while preserving existing trashed folders', async () => {
   const { raw, adapter } = database();
