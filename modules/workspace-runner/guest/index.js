@@ -143,12 +143,16 @@ export async function withWorkspace(sdk, options, task, session) {
       (await guestProcesses(vm, options.signal)) === machine.baseline;
     // The SDK can acknowledge a pending block flush before Linux writes the last file pages.
     // Wait for the guest's own barrier before requesting the host disk barrier.
+    options.report?.('checkpoint');
     const sync = await vm.exec('sync', [], { user: 'root', signal: options.signal });
     if (sync.exitCode !== 0 || !(await vm.sync({ timeout: 90000 })))
       throw new Error('Workspace sync failed');
     options.signal.throwIfAborted();
     if (reusable && disk.persistent && !disk.stats.saveErrors) {
       const saved = checkpoint();
+      // CowDisk's speculative reads can retain whole native read ranges through subarrays.
+      // Only drop clean read-ahead after both sync barriers. Dirty blocks stay with the disk.
+      disk.ahead?.clear();
       session.current = machine;
       return { ...saved, reusable: true };
     }

@@ -5,7 +5,7 @@ import { executeProject } from './project.js';
  * Entry point of the separately built Linux plugin. The channel supplies the unkernel SDK,
  * its matching sparse seed and a network adapter. Setup and probes are offline.
  */
-export async function runGuest(sdk, seed, network, handles, request, signal, session) {
+export async function runGuest(sdk, seed, network, handles, request, signal, session, report) {
   const { mode, installation, operation, systemLength, projectLength } = request;
   const { key, rootfs, packages, checks } = installation;
   function read(name, offset = 0, length = 0) {
@@ -21,6 +21,7 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
   if (online && !network) throw new Error('Unavailable package transport');
   const options = {
     identity: key,
+    report,
     systemDigest: installation.systemDigest,
     signal,
     kernel: () => read('kernel'),
@@ -91,6 +92,7 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
         operation,
         signal,
         handles,
+        report,
       );
       return { stdout, stderr, exitCode, ...(changes ? { changes } : {}) };
     },

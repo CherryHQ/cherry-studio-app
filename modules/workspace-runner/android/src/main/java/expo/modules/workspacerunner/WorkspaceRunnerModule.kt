@@ -60,7 +60,7 @@ private class Channel(context: Context) {
     metadata.remove("hosts")
     metadata.put("host", "android-v8")
     metadata.put("environmentVersion", 1)
-    metadata.put("projectProtocol", 2)
+    metadata.put("projectProtocol", 3)
     metadata.put("privateRoot", Uri.fromFile(root).toString())
     metadata.put("bundledRoot", Uri.fromFile(bundledRoot).toString())
     metadata.put("fingerprint", "$build/${Build.FINGERPRINT}")
@@ -193,6 +193,8 @@ class WorkspaceRunnerModule : Module() {
         result.fold({ promise.resolve(it) }, {
           promise.reject("ERR_WORKSPACE_OPERATION", "Workspace operation failed", null)
         })
+        // No command can run on the engine until this serial worker returns.
+        activeEngine?.collectIdle()
       }
     }
   }

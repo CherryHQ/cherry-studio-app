@@ -5,6 +5,17 @@ function parse(input) {
   return typeof input === 'string' ? JSON.parse(input) : input;
 }
 
+// Never include native exceptions, paths or command arguments in protocol errors.
+const failures = {
+  boot: 'Linux could not start or reopen its disk.',
+  mount: 'Linux could not mount the linked folder or its dependencies.',
+  command:
+    'Linux could not finish the command. Check the executable and arguments. Alpine provides sh by default.',
+  install: 'Linux could not finish installing the requested dependencies.',
+  unmount: 'Linux could not release the project. Check for background processes.',
+  checkpoint: 'Linux could not save a consistent disk checkpoint.',
+};
+
 // Never keep the operation, its file contents or its arguments in the session key.
 function identity({ reuse, mode, operation, installation, systemLength }) {
   if (
@@ -52,7 +63,10 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
   function start(request, key) {
     checkpoint = undefined;
     const signal = new AbortController().signal;
-    runGuest(sdk, seed, network, handles, request, signal, key ? session : undefined)
+    let stage = 'boot';
+    runGuest(sdk, seed, network, handles, request, signal, key ? session : undefined, (value) => {
+      stage = value;
+    })
       .finally(() => network.close())
       .then((value) => {
         response = JSON.stringify(value);
@@ -60,7 +74,10 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
           checkpoint = { key, length: value.result.compaction?.length ?? value.length };
       })
       .catch(() => {
-        response = JSON.stringify({ error: 'operation' });
+        response = JSON.stringify({
+          error: 'operation',
+          message: failures[stage] + ' No checkpoint was committed. Do not replay automatically.',
+        });
       });
   }
   scope.workspaceStart = (input) => {

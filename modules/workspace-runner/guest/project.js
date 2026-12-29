@@ -39,7 +39,7 @@ async function bindVolumes(vm, root, names, signal, release) {
 }
 
 /** One foreground operation. Never interpret a package name or a file as a shell fragment. */
-export async function executeProject(vm, job, signal, handles) {
+export async function executeProject(vm, job, signal, handles, report = () => {}) {
   const root = dependencyRoot(job.folderKey);
   const project = job.mount && !job.mount.detached;
   const options = {
@@ -53,6 +53,7 @@ export async function executeProject(vm, job, signal, handles) {
     },
   };
   if (job.kind === 'install') {
+    report('install');
     if (job.mount) throw new Error('Invalid installer context');
     if (job.manager === 'npm') {
       return vm.exec(
@@ -92,8 +93,12 @@ export async function executeProject(vm, job, signal, handles) {
   }
   if (job.kind !== 'run' || job.files?.length) throw new Error('Invalid operation');
   const [program, ...args] = job.argv;
-  if (!job.mount) return vm.exec(program, args, options);
+  if (!job.mount) {
+    report('command');
+    return vm.exec(program, args, options);
+  }
 
+  report('mount');
   const { entries, attachmentStart = entries.length, volumes = [] } = job.mount;
   const directory = mountDirectory(
     { ...job.mount, entries: entries.slice(0, attachmentStart) },
@@ -105,11 +110,11 @@ export async function executeProject(vm, job, signal, handles) {
     const mount = await vm.mount(path, fs, { readOnly });
     release.push(() => mount.unmount());
   }
-  let result;
+  let result, attachments;
   try {
     try {
       if (attachmentStart < entries.length) {
-        const attachments = mountDirectory(
+        attachments = mountDirectory(
           { entries: entries.slice(attachmentStart), writable: false },
           handles,
           signal,
@@ -121,25 +126,32 @@ export async function executeProject(vm, job, signal, handles) {
         await attach('/workspace', directory.fs, !job.mount.writable);
         await bindVolumes(vm, root, volumes, signal, release);
       }
+      report('command');
       result = await vm.exec(program, args, options);
+      report('unmount');
     } finally {
       while (release.length) await release.pop()();
     }
     signal.throwIfAborted();
+    attachments?.checkIO();
+    if (result.exitCode !== 0) directory.checkIO();
     return { ...result, changes: result.exitCode === 0 ? directory.changes() : [] };
   } catch (error) {
     signal.throwIfAborted();
     if (!result) throw error;
     const reason = {
       EBUSY: 'A process kept /workspace busy. Run project work in the foreground.',
-      EIO: 'Project file I/O failed.',
+      EIO: 'Project file I/O failed' + (error.stage ? ' while ' + error.stage : '') + '.',
     }[error.code];
     if (!reason) throw error;
     return {
       ...result,
       exitCode: null,
       stderr:
-        result.stderr + '\n' + reason + ' No changes were saved. Do not replay automatically.',
+        (result.stderr || '') +
+        '\n' +
+        reason +
+        ' No changes were saved. Do not replay automatically.',
       changes: [],
     };
   }

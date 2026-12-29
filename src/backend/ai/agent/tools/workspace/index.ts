@@ -48,7 +48,7 @@ export function createWorkspaceTool(
     ]),
     displayName: 'Run in workspace',
     description: shared
-      ? 'Commands run as root inside Linux with phone network access. Downloads in /data/project and system changes persist across chats and folders. ' +
+      ? 'Commands run as root inside Alpine Linux with phone network access. Use sh -c for scripts. Check for bash before using it. Downloads in /data/project and system changes persist across chats and folders. ' +
         (attachments.length
           ? 'Read this message’s files from /attachments (read-only). List it to see exact names. '
           : '') +
@@ -112,6 +112,16 @@ export function createWorkspaceTool(
               code: 'conflict',
               message:
                 'The project changed. No Cherry files were published. Inspect current files before deciding how to proceed. Do not replay the command automatically.',
+            },
+            artifacts: [],
+          };
+        if (cause.code === 'failed')
+          return {
+            value: {
+              status: 'error',
+              code: cause.code,
+              message:
+                'The phone could not complete the Linux operation. Check the environment and current files before retrying. Do not replay automatically.',
             },
             artifacts: [],
           };

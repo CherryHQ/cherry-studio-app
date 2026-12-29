@@ -20,7 +20,7 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
   const nodes = new Map();
   const original = new Map();
   let next = start + entries.length;
-  let failed = false;
+  let failure;
 
   function requireWrite() {
     signal.throwIfAborted();
@@ -73,8 +73,9 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
   // A library revision identifies the source. Only its open handle knows the byte range
   // the guest can actually read. Cache that length for this mount, separately from edits.
   function sourceSize(node) {
-    return (node.sourceSize ??= io(() => {
+    return (node.sourceSize ??= io('opening the saved file', () => {
       const size = handles.sourceSize(node.slot);
+      if (size === -2) failure ??= 'locating the saved file';
       return Number.isSafeInteger(size) && size >= 0 && size;
     }));
   }
@@ -87,21 +88,21 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
     return { type, ino: slot + 2, size, mode, mtimeMs, version: 0 };
   }
   // A failed native operation poisons publication even if a program ignores EIO and exits zero.
-  function io(fn) {
+  function io(stage, fn) {
     signal.throwIfAborted();
     try {
       const value = fn();
       if (value == null || value === false) fail('EIO');
       return value;
     } catch {
-      failed = true;
+      failure ??= stage;
       signal.throwIfAborted();
-      fail('EIO');
+      checkIO();
     }
   }
   function read(name, offset, length) {
     if (!length) return new Uint8Array();
-    return io(() => {
+    return io(name.startsWith('source:') ? 'reading the saved file' : 'reading staged data', () => {
       const bytes = new Uint8Array(handles.read(name, offset, length));
       return bytes.length === length && bytes;
     });
@@ -109,12 +110,12 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
   function stage(node, offset, bytes) {
     const data =
       bytes.byteOffset || bytes.length !== bytes.buffer.byteLength ? bytes.slice() : bytes;
-    io(() => handles.stage(node.slot, offset, data.buffer));
+    io('writing staged data', () => handles.stage(node.slot, offset, data.buffer));
   }
   function resize(node, size) {
     requireWrite();
     checkRange(size, 0);
-    io(() => handles.resize(node.slot, size));
+    io('resizing staged data', () => handles.resize(node.slot, size));
     if (!node.dirty && node.slot < entries.length) {
       // First partial edit: copy the retained prefix in bounded ranges. O_TRUNC reads nothing.
       const keep = size && Math.min(sourceSize(node), size);
@@ -250,8 +251,11 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
     }
     return true;
   }
+  function checkIO() {
+    if (failure) throw Object.assign(new Error('EIO'), { code: 'EIO', stage: failure });
+  }
   function changes() {
-    if (failed) fail('EIO');
+    checkIO();
     // Report final identities, never the temporary names used by editors or a swap.
     const result = [];
     const survivors = new Set(nodes.values());
@@ -294,5 +298,5 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
     }
     return result;
   }
-  return { fs, changes };
+  return { fs, changes, checkIO };
 }

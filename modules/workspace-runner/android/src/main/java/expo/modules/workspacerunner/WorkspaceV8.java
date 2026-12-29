@@ -29,6 +29,11 @@ public final class WorkspaceV8 implements AutoCloseable {
     if (current != null) current.terminateExecution();
   }
 
+  // Called on the owning worker after the job has settled. Keep the live kernel.
+  public void collectIdle() {
+    if (current != null) current.lowMemoryNotification();
+  }
+
   public String run(String hostDigest, String request, WorkspaceFiles files,
                               boolean interactive) throws Exception {
     try {
@@ -119,7 +124,17 @@ public final class WorkspaceV8 implements AutoCloseable {
 
     @V8Function public V8ValueArrayBuffer workspaceRead(String name, double offset, int length) throws Exception {
       if (files == null) throw new IOException("Idle workspace");
-      return copy(ByteBuffer.wrap(files.read(name, offset, length)));
+      if (length == 0 && "kernel".equals(name)) length = files.kernelLength();
+      if (length <= 0 || length > 32 * 1024 * 1024) throw new IOException("Invalid read range");
+      // FileChannel fills the engine's own buffer, including the initial Wasm image.
+      V8ValueArrayBuffer result = runtime.createV8ValueArrayBuffer(length);
+      try {
+        files.read(name, offset, view(result));
+        return result;
+      } catch (Exception error) {
+        result.close();
+        throw error;
+      }
     }
 
     @V8Function public boolean workspaceWrite(double offset, V8ValueArrayBuffer bytes) throws IOException {

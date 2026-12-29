@@ -1,4 +1,5 @@
 import { randomUUID } from 'expo-crypto';
+import { Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { z } from 'zod';
 
@@ -93,6 +94,19 @@ function toNative(
   };
 }
 
+// Resolve the container on the phone. Preserve the active profile, storage and directory slots.
+function documentKeys(sources: string[]) {
+  const root = Paths.document.uri.replace(/\/+$/, '') + '/';
+  return sources.map((uri) => {
+    if (!uri) return '';
+    if (!uri.startsWith(root)) throw new RuntimePluginError('invalid');
+    const path = decodeURIComponent(uri.slice(root.length));
+    if (path.split('/').some((part) => !part || part === '.' || part === '..'))
+      throw new RuntimePluginError('invalid');
+    return path;
+  });
+}
+
 /** A client without an approved, compatible channel binding has no local runtime. */
 export function getRuntimeDevice() {
   const native = getWorkspaceRunner();
@@ -134,9 +148,10 @@ export function getRuntimeDevice() {
   };
 
   const sharedLinux = parsed.data.environmentVersion === 1;
+  const projectProtocol = parsed.data.projectProtocol;
   const engine: RuntimePluginEngine = {
     sharedLinux,
-    projectFiles: sharedLinux && parsed.data.projectProtocol === 2,
+    projectFiles: sharedLinux && (projectProtocol === 2 || projectProtocol === 3),
     target: { architecture, kernelAbi, protocol },
     fingerprint: JSON.stringify([host, fingerprint]),
     releaseWorkspace: () => native.releaseWorkspace?.(),
@@ -150,7 +165,16 @@ export function getRuntimeDevice() {
           ? {
               ...operation,
               files: [],
-              ...(operation.mount ? { mount: { ...operation.mount, writable: true } } : {}),
+              ...(operation.mount && {
+                mount: {
+                  ...operation.mount,
+                  writable: true,
+                  sources:
+                    projectProtocol === 3
+                      ? documentKeys(operation.mount.sources)
+                      : operation.mount.sources,
+                },
+              }),
             }
           : operation;
       return invoke(signal, (id) =>

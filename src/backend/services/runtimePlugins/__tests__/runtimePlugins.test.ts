@@ -365,7 +365,7 @@ test.each([false, true])(
   'a disk survives consecutive host-only replacements offline (tools=%s)',
   async (withTools) => {
     const { runtime, contents, requests, prepare, probe, execute, getRegion } = setup();
-    const job = { kind: 'run' as const, argv: ['id'], files: [] };
+    const job = { kind: 'run' as const, argv: ['id'] };
     if (withTools) await runtime.install(selection, signal);
     await runtime.execute('orders', job, signal);
     const first = execute.mock.calls[0]![0];
@@ -392,7 +392,7 @@ test.each([false, true])(
           ...bundle,
           digests: [pin.sha256, host.sha256, next.kernel.sha256, rootfs.sha256],
         },
-        engine: { prepare, probe, execute, target, fingerprint: 'engine-1' },
+        engine: { prepare, probe, execute, target, sharedLinux: true, fingerprint: 'engine-1' },
       });
       return { owner, pin, host };
     }
@@ -408,6 +408,7 @@ test.each([false, true])(
       await owner.execute('orders', job, signal);
       const opened = execute.mock.calls.at(-1)![0];
       expect(opened.systemImage).toBe(first.systemImage);
+      expect(execute.mock.calls.at(-1)![1].project).toBe(execute.mock.calls[0]![1].project);
       expect(opened.releases[0]).toMatchObject({ host });
       await owner.dispose();
     }

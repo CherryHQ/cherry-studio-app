@@ -80,7 +80,7 @@ and current message's validated attachments. A manual approval shows the capture
 and literal arguments. The command runs as Linux root. With no folder it starts in
 `/data/project`. System changes and downloads there persist across chats and folders.
 
-Clients with `projectProtocol: 2` mount this message's attachments read-only at `/attachments`
+Clients with project protocol 2 or 3 mount this message's attachments read-only at `/attachments`
 during a run. A linked command starts in a fresh read-write `/workspace`. Cherry owns project
 files and versions. Linux owns package caches and dependencies. The npm and pip shortcuts
 use the regional registry and a directory keyed by the linked folder, or the shared directory
@@ -89,6 +89,11 @@ bind mount at `/workspace/node_modules`. Python adds the project's pip target to
 search path and gets a bind mount at `/workspace/.venv`. Existing Cherry paths take precedence.
 Use a command in the mounted folder for a lockfile or an existing managed dependency tree.
 Older clients retain their original mount and installer contracts until upgraded.
+
+Protocol 3 identifies each managed file relative to the app's document directory. The native
+reader chooses the current container, validates the managed path and opens the file by slot.
+Neither the document root nor the relative storage keys reach Linux. Directory slots stay in
+the same order as file slots, including when current-message attachments follow project files.
 
 The native reader resolves file lengths and ranges on demand. After a successful command,
 unmount and Linux sync, a batch of file edits leaves the disk cursor pending. The backend

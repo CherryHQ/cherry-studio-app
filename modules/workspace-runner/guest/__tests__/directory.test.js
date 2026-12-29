@@ -73,23 +73,48 @@ test('a new command reopens the current version, including a genuine empty file'
   expect(fresh.changes()).toEqual([]);
 });
 
-test('a missing source cannot masquerade as an empty file or publish a sibling', async () => {
+test.each([0, 1])(
+  'missing sources identify the failed operation and block publication even after exit %i',
+  async (exitCode) => {
+    const { mount, handles } = setup();
+    handles.sourceSize.mockReturnValue(-2);
+    const vm = {
+      async mount(_, fs) {
+        fs.create('/sibling', 0o644);
+        expect(() => fs.getattr(path)).toThrow('EIO');
+        return { unmount: jest.fn() };
+      },
+      exec: async () => ({ exitCode, stderr: 'cat: I/O error', stdout: '' }),
+    };
+    const job = { kind: 'run', argv: ['sh'], mount };
+    expect(await executeProject(vm, job, signal, handles)).toMatchObject({
+      exitCode: null,
+      changes: [],
+      stderr: expect.stringMatching(
+        /cat: I\/O error\n.*locating the saved file.*No changes were saved/,
+      ),
+    });
+  },
+);
+
+test('a caught attachment I/O failure cannot publish project edits or leak a native path', async () => {
   const { mount, handles } = setup();
-  handles.sourceSize.mockReturnValue(-1);
-  const vm = {
-    async mount(_, fs) {
-      fs.create('/sibling', 0o644);
-      expect(() => fs.getattr(path)).toThrow('EIO');
-      return { unmount: jest.fn() };
-    },
-    exec: async () => ({ exitCode: 0, stderr: '', stdout: '' }),
-  };
-  const job = { kind: 'run', argv: ['sh'], mount };
-  expect(await executeProject(vm, job, signal, handles)).toMatchObject({
-    exitCode: null,
-    changes: [],
-    stderr: expect.stringContaining('No changes were saved'),
+  handles.sourceSize.mockImplementation(() => {
+    throw new Error('/private/data/secret');
   });
+  const vm = {
+    async mount(at, fs) {
+      if (at === '/attachments') expect(() => fs.getattr('/unread')).toThrow('EIO');
+      else fs.create('/sibling', 0o644);
+      return { unmount() {} };
+    },
+    exec: async () => ({ exitCode: 0, stderr: '', stdout: 'partial' }),
+  };
+  const job = { kind: 'run', argv: ['sh'], mount: { ...mount, attachmentStart: 2 } };
+  const output = await executeProject(vm, job, signal, handles);
+  expect(output).toMatchObject({ exitCode: null, changes: [], stdout: 'partial' });
+  expect(output.stderr).toContain('opening the saved file');
+  expect(output.stderr).not.toContain('secret');
 });
 
 test('partial edits preserve bytes, skip unchanged rewrites and never mutate a source', () => {

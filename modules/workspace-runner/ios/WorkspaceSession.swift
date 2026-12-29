@@ -41,7 +41,7 @@ final class WorkspaceSession {
     info.removeValue(forKey: "hosts")
     info["host"] = "ios-jsc"
     info["environmentVersion"] = 1
-    info["projectProtocol"] = 2
+    info["projectProtocol"] = 3
     info["privateRoot"] = root.absoluteString
     info["bundledRoot"] = bundledRoot.absoluteString
     let version = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
@@ -61,7 +61,10 @@ final class WorkspaceSession {
       throw WorkspaceError.invalid
     }
     let descriptor = Darwin.open(url.path, (writable ? O_RDWR | O_CREAT : O_RDONLY) | O_NOFOLLOW | O_CLOEXEC, 0o600)
-    guard descriptor >= 0 else { throw WorkspaceError.invalid }
+    guard descriptor >= 0 else {
+      if errno == ENOENT { throw CocoaError(.fileReadNoSuchFile) }
+      throw WorkspaceError.invalid
+    }
     let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     var status = stat()
     guard fstat(descriptor, &status) == 0, (status.st_mode & S_IFMT) == S_IFREG, status.st_nlink == 1 else {
@@ -80,7 +83,7 @@ final class WorkspaceSession {
     }
     try object.seek(toOffset: 0)
     var sha = SHA256()
-    while let data = try object.read(upToCount: 512 * 1024), !data.isEmpty {
+    while let data = try autoreleasepool(invoking: { try object.read(upToCount: 512 * 1024) }), !data.isEmpty {
       if Thread.current.isCancelled { throw WorkspaceError.interrupted }
       sha.update(data: data)
     }
@@ -99,16 +102,16 @@ final class WorkspaceSession {
     let url: URL
     let source = name.hasPrefix("source:")
     if source {
-      guard sources.indices.contains(slot), let original = URL(string: sources[slot]),
-            original.isFileURL, original.host?.isEmpty != false,
+      guard sources.indices.contains(slot),
             let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
       else { throw WorkspaceError.invalid }
-      // Standardize the app container prefix (/var or /private/var) without following a file link.
-      let base = documents.resolvingSymlinksInPath().path
-      let path = original.standardizedFileURL.path
-      let normalized = path.hasPrefix("/var/") ? "/private" + path : path
-      url = URL(fileURLWithPath: normalized)
-      guard normalized.hasPrefix(base + "/"), url.deletingLastPathComponent().path.hasSuffix("/Data/Files"),
+      let key = sources[slot]
+      guard !key.utf8.contains(0),
+            key.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
+      else { throw WorkspaceError.invalid }
+      let base = documents.resolvingSymlinksInPath()
+      url = base.appendingPathComponent(key, isDirectory: false)
+      guard url.path.hasPrefix(base.path + "/"), url.deletingLastPathComponent().path.hasSuffix("/Data/Files"),
             url.lastPathComponent.range(of: #"^[a-fA-F0-9-]{36}(\.[^/]+)?$"#, options: .regularExpression) != nil
       else { throw WorkspaceError.invalid }
     } else {
@@ -210,6 +213,9 @@ final class WorkspaceSession {
     defer { transport.close() }
     let js = try start(request, host: hash, reuse: reuse, transport: transport)
     let result = try waitForResult(js)
+    if reuse, result["error"] as? String == "operation", let message = result["message"] as? String {
+      return ["exitCode": NSNull(), "stdout": "", "stderr": message, "changes": [Fields]()] as Fields
+    }
     guard !Thread.current.isCancelled, let length = result["length"] as? NSNumber,
           UInt64(exactly: length) == cursor else { throw WorkspaceError.interrupted }
     var value = result["result"]
@@ -307,10 +313,12 @@ final class WorkspaceSession {
     }
     let sourceSize: @convention(block) (Int) -> Double = { [weak self] slot in
       guard let self, !Thread.current.isCancelled,
-            let context = JSContext.current()?.jsGlobalContextRef, context == self.attached?.jsGlobalContextRef,
-            let length = try? self.projectFile("source:" + String(slot)).seekToEnd() else { return -1 }
+            let context = JSContext.current()?.jsGlobalContextRef, context == self.attached?.jsGlobalContextRef
+      else { return -1 }
       // Workspace reads use pread, independent of this file position.
-      return Double(length)
+      do { return Double(try self.projectFile("source:" + String(slot)).seekToEnd()) }
+      catch CocoaError.fileReadNoSuchFile { return -2 }
+      catch { return -1 }
     }
     js.setObject(sourceSize, forKeyedSubscript: "workspaceSourceSize" as NSString)
     js.setObject(resize, forKeyedSubscript: "workspaceResize" as NSString)
@@ -324,6 +332,10 @@ final class WorkspaceSession {
     start.call(withArguments: [request])
     guard js.exception == nil else { throw WorkspaceError.engine }
     return js
+  }
+
+  func collectIdle() {
+    if let context = idle?.context { JSGarbageCollect(context.jsGlobalContextRef) }
   }
 
   private func waitForResult(_ js: JSContext) throws -> Fields {

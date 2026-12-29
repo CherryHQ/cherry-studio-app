@@ -111,7 +111,9 @@ public final class WorkspaceFiles implements AutoCloseable {
     require(slot >= 0 && sources != null);
     File target;
     if (source) {
-      target = new File(new java.net.URI(sources.getString(slot)));
+      String key = sources.getString(slot);
+      require(!key.startsWith("/") && key.indexOf('\0') < 0);
+      target = new File(documents, key);
       require(target.getPath().startsWith(documents.getPath() + "/") &&
           target.getParent().endsWith("/Data/Files") &&
           target.getName().matches("[a-fA-F0-9-]{36}(\\.[^/]+)?"));
@@ -124,8 +126,14 @@ public final class WorkspaceFiles implements AutoCloseable {
     return handle;
   }
 
-  public long sourceSize(int slot) throws Exception {
-    return projectFile("source:" + slot).length();
+  public long sourceSize(int slot) {
+    try {
+      return projectFile("source:" + slot).length();
+    } catch (java.io.FileNotFoundException missing) {
+      return -2;
+    } catch (Exception invalid) {
+      return -1;
+    }
   }
 
   public boolean resize(int slot, double size) throws Exception {
@@ -146,24 +154,29 @@ public final class WorkspaceFiles implements AutoCloseable {
     return true;
   }
 
-  public byte[] read(String name, double offset, int length) throws Exception {
+  public int kernelLength() throws IOException {
+    return Math.toIntExact(files.get("kernel").length());
+  }
+
+  public void read(String name, double offset, ByteBuffer target) throws Exception {
     long position = (long) offset;
-    require(offset == position && position >= 0 && length >= 0);
+    require(offset == position && position >= 0);
     if ("entropy".equals(name)) {
-      require(length <= 65536);
-      byte[] bytes = new byte[length];
+      require(target.remaining() <= 65536);
+      byte[] bytes = new byte[target.remaining()];
       entropy.nextBytes(bytes);
-      return bytes;
+      target.put(bytes);
+      return;
     }
     RandomAccessFile handle = name.startsWith("source:") || name.startsWith("staged:")
         ? projectFile(name) : files.get(name);
     require(handle != null);
-    if (length == 0 && "kernel".equals(name)) length = Math.toIntExact(handle.length());
-    require(length > 0 && length <= 32 * 1024 * 1024);
-    byte[] bytes = new byte[length];
-    handle.seek(position);
-    handle.readFully(bytes);
-    return bytes;
+    FileChannel channel = handle.getChannel();
+    while (target.hasRemaining()) {
+      int n = channel.read(target, position);
+      require(n > 0);
+      position += n;
+    }
   }
 
   public boolean write(double offset, ByteBuffer bytes) throws IOException {
@@ -237,6 +250,11 @@ public final class WorkspaceFiles implements AutoCloseable {
         .put("operation", operation).put("systemLength", systemLength).put("projectLength", cursor)
         .put("reuse", interactive);
     JSONObject response = new JSONObject(engine.run(host.getString("sha256"), request.toString(), this, interactive));
+    if (interactive && "operation".equals(response.optString("error"))) {
+      // No successful response, no cursor update and no reusable runtime.
+      return new JSONObject().put("exitCode", JSONObject.NULL).put("stdout", "")
+          .put("stderr", response.getString("message")).put("changes", new JSONArray());
+    }
     require(response.getLong("length") == cursor);
     Object value = response.get("result");
     if (sources != null) require(((JSONObject) value).optJSONArray("changes") != null);

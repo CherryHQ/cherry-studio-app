@@ -18,6 +18,7 @@ jest.mock('react-native', () => ({
 }));
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
+jest.mock('expo-file-system', () => ({ Paths: { document: { uri: 'file:///documents/' } } }));
 jest.mock('@/shared/data/activeProfile', () => ({ getActiveProfile: () => ({ id: mockProfile }) }));
 jest.mock('@/backend/data/storage/storagePaths', () => ({
   getStorageBoot: () => ({ storageId: mockStorage }),
@@ -192,6 +193,45 @@ test.each([
     expect(JSON.stringify([prepare.mock.calls, probe.mock.calls])).not.toMatch(
       /file:|private|secret|https:/,
     );
+  },
+);
+
+test.each([
+  ['android', 'android-v8'],
+  ['ios', 'ios-jsc'],
+])(
+  '%s sends only document-relative keys and preserves source slots across stores',
+  async (platform, host) => {
+    mockPlatform = platform;
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({
+      ...binding,
+      configuration: () => ({ ...config, host, environmentVersion: 1, projectProtocol: 3 }),
+    });
+    const { engine } = getRuntimeDevice()!;
+    const relative = 'profiles/one/stores/two/Data/Files/b224cca3-7438-4aa7-86b4-9ff8e33ed988.';
+    const sources = ['', 'file:///documents/' + relative + '%E5%9B%BE'];
+    const operation = {
+      kind: 'run' as const,
+      argv: ['cat', 'out/item.图'],
+      project: installation.key,
+      mount: { entries: [{ path: 'out' }, { path: 'out/item.图', size: 4 }], sources },
+    };
+    expect(engine.projectFiles).toBe(true);
+    await engine.execute(installation, operation, signal);
+    expect(execute).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Object),
+      expect.objectContaining({
+        mount: { ...operation.mount, writable: true, sources: ['', relative + '图'] },
+      }),
+    );
+    for (const other of ['file:///documents-other/', 'file:///documents/%2e%2e/']) {
+      sources[1] = other + relative + 'bin';
+      await expect(engine.execute(installation, operation, signal)).rejects.toMatchObject({
+        code: 'invalid',
+      });
+    }
+    expect(execute).toHaveBeenCalledTimes(1);
   },
 );
 

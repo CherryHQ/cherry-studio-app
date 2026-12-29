@@ -32,7 +32,8 @@ function fixture(syncCode) {
       async open() {
         await this.store.open('linux');
         vm.store = this.store;
-        return { persistent: true, stats: {}, write() {} };
+        vm.ahead = new Map([[42, new Uint8Array(4096)]]);
+        return { persistent: true, stats: {}, ahead: vm.ahead, write() {} };
       }
     },
     createKernel: async ({ net }) => {
@@ -114,15 +115,19 @@ test('internet and LAN downloads dial the same addresses returned by the phone r
   expect(io.lookup).toHaveBeenCalledTimes(2);
 });
 
-function hostFixture() {
+function hostFixture(io = {}) {
   const { sdk, handles, vm, steps } = fixture(0);
   const footer = new TextEncoder().encode(
     JSON.stringify({ format: 1, identity: 'linux', gen: 1, entries: [] }),
   );
   const system = new Uint8Array([...footer, footer.length, 0, 0, 0]);
   const scope = {
-    workspaceRead: (name, offset, length) =>
-      name === 'system' ? system.slice(offset, offset + length) : handles.read(),
+    ...io,
+    workspaceRead(name, offset, length) {
+      if (name === 'system') return system.slice(offset, offset + length);
+      if (name === 'kernel') return handles.read();
+      return io.workspaceRead(name, offset, length);
+    },
     workspaceWrite: handles.write,
     workspaceTimers() {},
   };
@@ -204,6 +209,7 @@ test('one kernel, fresh project mounts and no extra journal bytes for a clean sy
   assert.throws(() => scope.workspaceStart(request), /Duplicate/);
   assert.throws(() => scope.workspaceResume(request), /No idle/);
   const first = await result();
+  expect(vm.ahead.size).toBe(0);
   assert.equal(first.reusable, true);
   request.projectLength = first.length;
   request.operation.mount = { entries: [{ path: 'second' }], writable: true };
@@ -278,6 +284,62 @@ test('a mismatched checkpoint never starts work or reuses an installer extension
   assert.deepEqual(steps, ['boot', 'node', 'sync', 'flush', 'append', 'append']);
 });
 
+test('a published binary is a fresh source on the next call and a partial update keeps its suffix', async () => {
+  const scratch = new Map();
+  const sources = new Map();
+  const { scope, request, vm, result } = hostFixture({
+    workspaceSourceSize: (slot) => sources.get(slot).byteLength,
+    workspaceRead(name, offset, size) {
+      const [kind, slot] = name.split(':');
+      return (kind === 'source' ? sources : scratch).get(Number(slot)).slice(offset, offset + size);
+    },
+    workspaceResize(slot, length) {
+      scratch.set(slot, new Uint8Array(length));
+      return true;
+    },
+    workspaceStage(slot, offset, bytes) {
+      const existing = scratch.get(slot);
+      const data = new Uint8Array(Math.max(existing.length, offset + bytes.byteLength));
+      data.set(existing);
+      data.set(new Uint8Array(bytes), offset);
+      scratch.set(slot, data);
+      return true;
+    },
+  });
+  const mount = { entries: [{ path: 'out' }], writable: true };
+  request.operation.mount = mount;
+  let fs;
+  vm.mount = async (_, tree) => {
+    fs = tree;
+    return { unmount() {} };
+  };
+  const exec = vm.exec;
+  const path = '/out/样品.bin';
+  vm.exec = async (program) => {
+    if (program === 'node') {
+      if (!sources.size) fs.create(path, 0o644).write(0, Uint8Array.of(0, 255, 128, 10));
+      else {
+        const file = fs.open(path, { read: true, write: true });
+        expect(file.read(0, 4)).toEqual(Uint8Array.of(0, 255, 128, 10));
+        file.write(1, Uint8Array.of(7));
+      }
+    }
+    return exec(program);
+  };
+  scope.workspaceStart(JSON.stringify(request));
+  const first = await result();
+  expect(first.result.changes).toEqual([{ path: path.slice(1), slot: 1, size: 4 }]);
+  sources.set(1, scratch.get(1));
+  scratch.clear();
+  mount.entries.push({ path: path.slice(1), size: 0 });
+  request.projectLength = first.length;
+  expect(scope.workspaceResume(JSON.stringify(request))).toBe(true);
+  const second = await result();
+  expect(second.result.changes).toEqual(first.result.changes);
+  expect(scratch.get(1)).toEqual(Uint8Array.of(0, 7, 128, 10));
+  expect(sources.get(1)).toEqual(Uint8Array.of(0, 255, 128, 10));
+});
+
 test.each(['exit', 'interrupted', 'orphan', 'sync', 'legacy'])(
   '%s never leaves an eligible instance behind',
   async (reason) => {
@@ -298,8 +360,11 @@ test.each(['exit', 'interrupted', 'orphan', 'sync', 'legacy'])(
     scope.workspaceStart(request);
     const outcome = await result();
     assert.ok(!outcome.reusable);
-    if (reason === 'interrupted' || reason === 'sync') assert.equal(outcome.error, 'operation');
-    else assert.equal(outcome.result.exitCode, reason === 'exit' ? 5 : 0);
+    if (reason === 'interrupted' || reason === 'sync') {
+      assert.equal(outcome.error, 'operation');
+      expect(outcome.message).toContain(reason === 'sync' ? 'disk checkpoint' : 'command');
+      expect(outcome.message).not.toContain('cancelled');
+    } else assert.equal(outcome.result.exitCode, reason === 'exit' ? 5 : 0);
     assert.ok(steps.includes('stop'));
     assert.throws(() => scope.workspaceResume(request), /No idle/);
   },

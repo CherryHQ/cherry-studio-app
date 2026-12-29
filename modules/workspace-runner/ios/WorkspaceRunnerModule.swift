@@ -129,6 +129,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
       case .failure: job.promise.reject("ERR_WORKSPACE_OPERATION", "Workspace operation failed")
       }
       if !keep { return }
+      session?.collectIdle()
     }
   }
 }

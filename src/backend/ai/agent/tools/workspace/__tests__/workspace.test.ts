@@ -31,6 +31,16 @@ function setup(folderId: string | null = 'a', agentId = 'agent') {
   return { tool, execute, call, folder, controller };
 }
 
+test('an unclassified native failure warns against replay without exposing private errors', async () => {
+  const { tool, call, execute } = setup();
+  execute.mockRejectedValueOnce(new RuntimePluginError('failed'));
+  expect(await tool.execute(call)).toMatchObject({
+    value: { code: 'failed', message: expect.stringContaining('Do not replay') },
+    artifacts: [],
+  });
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
 test('the captured folder owns the mount and the model only supplies the command', async () => {
   const { tool, call, execute } = setup();
   expect(Object.keys((tool.inputSchema as { properties: object }).properties)).toEqual([
