@@ -22,11 +22,14 @@ import type {
   RemoteResource,
   RemoteResourceValue,
   RemoteSessionLivePreview,
+  RemoteSessionListOptions,
   RemoteSessionSnapshot,
+  RemoteSessionUpdatePatch,
   RemoteSessionView,
   RemoteSessionReadPreview,
   RemoteSourceState,
   RemoteStartOperation,
+  RemoteWorkspaceSelection,
 } from './views';
 
 export type RemoteHistoryIndexItem = {
@@ -99,7 +102,15 @@ export interface RemoteAgentSource {
     agentId: string | undefined,
     cursor: string | undefined,
     signal: AbortSignal,
+    options?: RemoteSessionListOptions,
   ): Promise<RemotePage<RemoteSessionView>>;
+  updateSession?(patch: RemoteSessionUpdatePatch): Promise<RemoteSessionView>;
+  deleteSession?(sessionId: string): Promise<void>;
+  restoreSession?(sessionId: string): Promise<void>;
+  setSessionWorkspace?(
+    sessionId: string,
+    workspace: RemoteWorkspaceSelection,
+  ): Promise<RemoteSessionView>;
   peekSession(sessionId: string): RemoteSessionReadPreview | undefined;
   subscribeReads(sessionId: string, listener: () => void): () => void;
   readSession(sessionId: string, signal: AbortSignal): Promise<RemoteSessionView>;

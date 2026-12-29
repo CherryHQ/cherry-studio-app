@@ -1,7 +1,7 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useCallback, useRef, useState } from 'react';
 
-import type { AgentSummary } from '@/frontend/appShell/conversation';
+import type { AgentSummary, WorkspaceSummary } from '@/frontend/appShell/conversation';
 import {
   getRemoteAgentControlCapabilities,
   type RemoteConversationSnapshot,
@@ -38,6 +38,8 @@ export function useRemoteComposerControls({
   setSessionModel,
   setSessionEffort,
   setSessionConfigOption,
+  setSessionWorkspace,
+  onSelectDraftWorkspace,
   onCloseModelPicker,
 }: {
   existing: boolean;
@@ -54,12 +56,15 @@ export function useRemoteComposerControls({
   setSessionModel?: RemoteConversationSnapshot['actions']['setModel'];
   setSessionEffort?: RemoteConversationSnapshot['actions']['setEffort'];
   setSessionConfigOption?: RemoteConversationSnapshot['actions']['setConfigOption'];
+  setSessionWorkspace?: RemoteConversationSnapshot['actions']['setWorkspace'];
+  onSelectDraftWorkspace: (workspace: WorkspaceSummary) => void;
   onCloseModelPicker: () => void;
 }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const [updatingModelState, setUpdatingModelState] = useState<ScopedFlag>();
   const [updatingConfigState, setUpdatingConfigState] = useState<ScopedFlag>();
+  const [updatingWorkspaceState, setUpdatingWorkspaceState] = useState<ScopedFlag>();
   const [pendingEffortState, setPendingEffortState] = useState<ScopedEffort>();
   const effortRequestIdRef = useRef(0);
 
@@ -68,6 +73,9 @@ export function useRemoteComposerControls({
   );
   const isUpdatingConfigOption = Boolean(
     updatingConfigState?.active && updatingConfigState.scopeKey === draftKey,
+  );
+  const isUpdatingWorkspace = Boolean(
+    updatingWorkspaceState?.active && updatingWorkspaceState.scopeKey === draftKey,
   );
   const pendingEffort =
     pendingEffortState?.scopeKey === draftKey
@@ -202,6 +210,35 @@ export function useRemoteComposerControls({
     [draftKey, setSessionConfigOption, t, toast],
   );
 
+  const handleSelectWorkspace = useCallback(
+    async (workspace: WorkspaceSummary) => {
+      if (!existing) {
+        onSelectDraftWorkspace(workspace);
+        return;
+      }
+      if (!setSessionWorkspace || setSessionWorkspace.availability.state !== 'enabled') return;
+      setUpdatingWorkspaceState({ scopeKey: draftKey, active: true });
+      try {
+        const result = await setSessionWorkspace.execute(
+          workspace.kind === 'system'
+            ? { kind: 'system' }
+            : { kind: 'registered', id: workspace.id },
+        );
+        if (result.state === 'rejected' || result.state === 'interrupted') {
+          toast.show({
+            label: t('remoteAgent.session.workspaceUpdateFailed'),
+            variant: 'danger',
+          });
+        }
+      } finally {
+        setUpdatingWorkspaceState((current) =>
+          current?.scopeKey === draftKey ? { scopeKey: draftKey, active: false } : current,
+        );
+      }
+    },
+    [draftKey, existing, onSelectDraftWorkspace, setSessionWorkspace, t, toast],
+  );
+
   const configOptions = existing ? controls?.configOptions : undefined;
   const canChangeConfigOptions = Boolean(
     setSessionConfigOption &&
@@ -214,8 +251,10 @@ export function useRemoteComposerControls({
     effortState,
     configOptions,
     canChangeConfigOptions,
+    isUpdatingWorkspace,
     handleSelectSessionModel,
     handleEffortChange,
     handleSelectConfigOption,
+    handleSelectWorkspace,
   };
 }

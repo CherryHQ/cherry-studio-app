@@ -396,9 +396,18 @@ export function projectAgentPage(page: AgentResult<'agent.agents.list'>, include
   };
 }
 
+const sessionMetadataExtrasSchema = z.looseObject({
+  pinned: z.boolean().optional(),
+  completedAt: z.string().nullable().optional(),
+  linkedSource: z.enum(['scheduled', 'channel']).optional(),
+  lastActivityAt: z.string().optional(),
+  deletedAt: z.string().optional(),
+});
+
 export const projectSession = (session: AgentSession): RemoteSessionView => {
   const rawControls = (session as Record<string, unknown>).controls;
   const controls = rawControls ? sessionControlsSchema.safeParse(rawControls) : undefined;
+  const metadata = sessionMetadataExtrasSchema.safeParse(session);
   return {
     id: session.sessionId,
     agentId: session.agentId,
@@ -407,6 +416,19 @@ export const projectSession = (session: AgentSession): RemoteSessionView => {
     title: session.title,
     updatedAt: session.updatedAt,
     historyVersion: session.historyRevision,
+    ...(metadata.success && metadata.data.pinned !== undefined
+      ? { pinned: metadata.data.pinned }
+      : {}),
+    ...(metadata.success && metadata.data.completedAt !== undefined
+      ? { completedAt: metadata.data.completedAt }
+      : {}),
+    ...(metadata.success && metadata.data.linkedSource
+      ? { linkedSource: metadata.data.linkedSource }
+      : {}),
+    ...(metadata.success && metadata.data.lastActivityAt
+      ? { lastActivityAt: metadata.data.lastActivityAt }
+      : {}),
+    ...(metadata.success && metadata.data.deletedAt ? { deletedAt: metadata.data.deletedAt } : {}),
     ...(controls?.success ? { controls: controls.data } : {}),
   };
 };

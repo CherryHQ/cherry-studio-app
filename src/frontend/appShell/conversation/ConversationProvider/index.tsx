@@ -106,3 +106,7 @@ export function useConversationSources() {
   if (!sources) throw new Error('Conversation consumers require ConversationProvider');
   return sources;
 }
+
+export function useOptionalConversationSources() {
+  return use(ConversationContext);
+}

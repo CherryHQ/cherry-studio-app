@@ -7,6 +7,7 @@ import type {
 
 import type { AgentRef, AgentSummary } from '../../contracts';
 import { createRemoteConversationSession } from '../createRemoteConversationSession';
+import { createRemoteConversationSource } from '../createRemoteConversationSource';
 import {
   buildDraftEffortSelection,
   buildFallbackRemoteAgentDetail,
@@ -286,5 +287,120 @@ describe('createRemoteConversationSession control actions', () => {
 
     release();
     session.dispose();
+  });
+
+  it('exposes session lifecycle preview actions, search/trash filters, and empty-session workspace switching', async () => {
+    const updateSession = jest.fn(async (patch) => ({
+      id: patch.sessionId,
+      agentId: 'a1',
+      workspaceId: 'w1',
+      title: patch.title ?? 'Chat',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+      historyVersion: '1',
+      pinned: patch.pinned,
+    }));
+    const deleteSession = jest.fn(async () => undefined);
+    const restoreSession = jest.fn(async () => undefined);
+    const listSessions = jest.fn(async () => ({
+      items: [
+        {
+          id: 's1',
+          agentId: 'a1',
+          workspaceId: 'w1',
+          title: 'Pinned chat',
+          updatedAt: '2026-12-28T00:00:00.000Z',
+          historyVersion: '1',
+          pinned: true,
+          completedAt: '2026-12-28T01:00:00.000Z',
+        },
+      ],
+    }));
+
+    const remote = {
+      scope: 'scope-1',
+      draftScope: 'draft-1',
+      tasks: {} as RemoteAgentSource['tasks'],
+      getState: () => ({ status: 'ready' as const, sessionManagement: true }),
+      subscribeState: () => () => {},
+      subscribeOperations: () => () => {},
+      getCommands: () => [],
+      getStarts: () => [],
+      getDispatch: () => undefined,
+      dispose: jest.fn(),
+      listSessions,
+      updateSession,
+      deleteSession,
+      restoreSession,
+    } as unknown as RemoteAgentSource;
+
+    // Before sessionManagement is confirmed true (e.g. older v0.14.1 desktop), previewSession
+    // exposes no row mutations and supportsSessionManagement() returns false.
+    const unconfirmedSource = createRemoteConversationSource('d0', {
+      ...remote,
+      getState: () => ({ status: 'ready' as const }),
+    });
+    expect(unconfirmedSource.catalog.supportsSessionManagement?.()).toBe(false);
+    expect(unconfirmedSource.catalog.searchSupported?.getSnapshot()).toBe(false);
+    expect(
+      unconfirmedSource.catalog.previewSession?.({
+        source: { kind: 'desktop', connectionId: 'd0' },
+        sessionId: 's1',
+      }),
+    ).toEqual({});
+    unconfirmedSource.dispose();
+
+    const source = createRemoteConversationSource('d1', remote);
+    expect(source.catalog.supportsSessionManagement?.()).toBe(true);
+    expect(source.catalog.searchSupported?.getSnapshot()).toBe(true);
+    const catalogEvents: string[] = [];
+    source.catalog.subscribe?.((kind) => catalogEvents.push(kind));
+
+    const controller = new AbortController();
+    const listed = await source.catalog.listSessions(
+      { search: 'Pinned', inTrash: true },
+      undefined,
+      controller.signal,
+    );
+    expect(listSessions).toHaveBeenCalledWith(undefined, undefined, expect.any(AbortSignal), {
+      search: 'Pinned',
+      inTrash: true,
+    });
+    expect(listed.items[0]).toMatchObject({
+      pinned: true,
+      completedAt: '2026-12-28T01:00:00.000Z',
+    });
+
+    const preview = source.catalog.previewSession!({
+      source: { kind: 'desktop', connectionId: 'd1' },
+      sessionId: 's1',
+    });
+    expect(await preview.rename!.execute({ title: 'Renamed' })).toEqual({
+      state: 'applied',
+      value: undefined,
+    });
+    expect(await preview.pin!.execute({ pinned: true })).toEqual({
+      state: 'applied',
+      value: undefined,
+    });
+    expect(await preview.setCompleted!.execute({ completed: true })).toEqual({
+      state: 'applied',
+      value: undefined,
+    });
+    expect(await preview.remove!.execute(undefined)).toEqual({
+      state: 'applied',
+      value: undefined,
+    });
+    await source.catalog.restoreSession!({
+      source: { kind: 'desktop', connectionId: 'd1' },
+      sessionId: 's1',
+    });
+
+    expect(updateSession).toHaveBeenCalledWith({ sessionId: 's1', title: 'Renamed' });
+    expect(updateSession).toHaveBeenCalledWith({ sessionId: 's1', pinned: true });
+    expect(updateSession).toHaveBeenCalledWith({ sessionId: 's1', completed: true });
+    expect(deleteSession).toHaveBeenCalledWith('s1');
+    expect(restoreSession).toHaveBeenCalledWith('s1');
+    expect(catalogEvents).toEqual(['sessions', 'sessions', 'sessions', 'sessions', 'sessions']);
+    source.dispose();
   });
 });

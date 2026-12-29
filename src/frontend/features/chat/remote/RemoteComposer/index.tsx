@@ -74,6 +74,8 @@ export const RemoteComposer = memo(function RemoteComposer({
   setSessionModel,
   setSessionEffort,
   setSessionConfigOption,
+  setSessionWorkspace,
+  isSessionEmpty = false,
   hasSession,
   workspaceId: sessionWorkspaceId,
   workspaceKind,
@@ -103,6 +105,8 @@ export const RemoteComposer = memo(function RemoteComposer({
   setSessionModel?: RemoteConversationSnapshot['actions']['setModel'];
   setSessionEffort?: RemoteConversationSnapshot['actions']['setEffort'];
   setSessionConfigOption?: RemoteConversationSnapshot['actions']['setConfigOption'];
+  setSessionWorkspace?: RemoteConversationSnapshot['actions']['setWorkspace'];
+  isSessionEmpty?: boolean;
   hasSession: boolean;
   workspaceId?: RemoteConversationSnapshot['workspaceId'];
   workspaceKind?: RemoteConversationSnapshot['workspaceKind'];
@@ -162,9 +166,11 @@ export const RemoteComposer = memo(function RemoteComposer({
     effortState,
     configOptions,
     canChangeConfigOptions,
+    isUpdatingWorkspace,
     handleSelectSessionModel,
     handleEffortChange,
     handleSelectConfigOption,
+    handleSelectWorkspace,
   } = useRemoteComposerControls({
     existing,
     draftKey,
@@ -180,6 +186,8 @@ export const RemoteComposer = memo(function RemoteComposer({
     setSessionModel,
     setSessionEffort,
     setSessionConfigOption,
+    setSessionWorkspace,
+    onSelectDraftWorkspace: onSelectWorkspace,
     onCloseModelPicker: () => setChoosingModel(false),
   });
   const canSelectModel = modelState.canSelect;
@@ -196,7 +204,13 @@ export const RemoteComposer = memo(function RemoteComposer({
     setChoosingModel(false);
   };
 
-  const canChangeWorkspace = !existing && !starting && attachments.length === 0 && !boundTarget;
+  const canChangeWorkspace =
+    (!existing && !starting && attachments.length === 0 && !boundTarget) ||
+    (existing &&
+      isSessionEmpty &&
+      attachments.length === 0 &&
+      setSessionWorkspace?.availability.state === 'enabled' &&
+      !isUpdatingWorkspace);
   if (choosingWorkspace && !canChangeWorkspace) {
     setChoosingWorkspace(false);
   }
@@ -405,7 +419,7 @@ export const RemoteComposer = memo(function RemoteComposer({
                   configOptions={configOptions}
                   enabled
                   onSelectConfigOption={handleSelectConfigOption}
-                  onSelectWorkspace={onSelectWorkspace}
+                  onSelectWorkspace={(item) => void handleSelectWorkspace(item)}
                   selectedWorkspace={visibleWorkspace}
                   showWorkspaceRow={showWorkspaceRow}
                   supportsAttachments={supportsAttachments}
@@ -488,7 +502,7 @@ export const RemoteComposer = memo(function RemoteComposer({
           disabled={starting}
           onClose={() => setChoosingWorkspace(false)}
           onSelect={(item) => {
-            onSelectWorkspace(item);
+            void handleSelectWorkspace(item);
             setChoosingWorkspace(false);
           }}
           open

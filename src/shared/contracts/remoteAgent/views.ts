@@ -113,9 +113,24 @@ export type RemoteSourceState = Readonly<{
   preupload?: boolean;
   sessionModelSelection?: boolean;
   agentControls?: boolean;
+  sessionManagement?: boolean;
   attachmentDrafts?: readonly RemoteAttachmentDraftView[];
   upload?: { id: string; sent: number; total: number; sessionId?: string; draftId?: string };
 }>;
+export type RemoteSessionListOptions = {
+  search?: string;
+  inTrash?: boolean;
+};
+
+export type RemoteSessionUpdatePatch = {
+  sessionId: string;
+  title?: string;
+  pinned?: boolean;
+  completed?: boolean;
+};
+
+export type RemoteSessionLinkedSource = 'scheduled' | 'channel';
+
 export type RemoteSessionView = {
   id: string;
   agentId: string;
@@ -124,6 +139,11 @@ export type RemoteSessionView = {
   title: string;
   updatedAt: string;
   historyVersion: string;
+  pinned?: boolean;
+  completedAt?: string | null;
+  linkedSource?: RemoteSessionLinkedSource;
+  lastActivityAt?: string;
+  deletedAt?: string;
   controls?: RemoteSessionControls;
 };
 export type RemoteResource = string;

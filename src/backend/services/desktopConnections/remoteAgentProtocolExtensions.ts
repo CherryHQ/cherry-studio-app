@@ -22,6 +22,16 @@ const opaqueId = z.string().min(1).max(256);
 const unicodeText = z.string();
 const timestamp = z.iso.datetime({ offset: false });
 const sessionTarget = { sessionId: opaqueId };
+const sessionCommand = { commandId: opaqueId, ...sessionTarget };
+const pageParams = {
+  cursor: opaqueId.optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+};
+const pageOf = <T extends z.ZodType>(item: T) =>
+  z.looseObject({
+    items: z.array(item).max(100),
+    nextCursor: opaqueId.nullable(),
+  });
 
 const method = <P extends z.ZodType, R extends z.ZodType>(params: P, result: R) => ({
   params,
@@ -109,10 +119,21 @@ export const sessionCreateEffortSchema = z.strictObject({
 });
 
 /**
- * Temporary client-side wire schemas mirroring Desktop PR #30708 until
+ * Temporary client-side wire schemas mirroring Desktop PRs #30708–#30712 until
  * `@cherrystudio/remote-protocol` >= 0.15.0 is published and upgraded here.
  */
 export const remoteAgentExtensionMethods = {
+  'agent.sessions.list': method(
+    z.strictObject({
+      agentId: opaqueId.optional(),
+      workspaceId: opaqueId.optional(),
+      taskId: opaqueId.optional(),
+      search: unicodeText.max(256).optional(),
+      inTrash: z.boolean().optional(),
+      ...pageParams,
+    }),
+    pageOf(sessionSchema),
+  ),
   'agent.sessions.create': commandMethod(
     z.union([
       z.strictObject({
@@ -185,6 +206,30 @@ export const remoteAgentExtensionMethods = {
     z.strictObject(sessionTarget),
     z.looseObject({ session: sessionSchema }),
   ),
+  'agent.sessions.update': method(
+    z
+      .strictObject({
+        ...sessionTarget,
+        title: unicodeText.max(255).optional(),
+        pinned: z.boolean().optional(),
+        completed: z.boolean().optional(),
+      })
+      .refine(
+        (input) =>
+          input.title !== undefined || input.pinned !== undefined || input.completed !== undefined,
+        { message: 'At least one session field must be provided' },
+      ),
+    z.looseObject({ session: sessionSchema }),
+  ),
+  'agent.sessions.delete': commandMethod(z.strictObject(sessionCommand)),
+  'agent.sessions.restore': commandMethod(z.strictObject(sessionCommand)),
+  'agent.sessions.setWorkspace': method(
+    z.strictObject({
+      ...sessionTarget,
+      workspace: workspaceSelectionSchema,
+    }),
+    z.looseObject({ session: sessionSchema }),
+  ),
 };
 
 export const extendedAgentMethods = {
@@ -192,7 +237,7 @@ export const extendedAgentMethods = {
   ...remoteAgentExtensionMethods,
 };
 
-export const REMOTE_EXTENSION_CAPABILITIES = ['agentControls'] as const;
+export const REMOTE_EXTENSION_CAPABILITIES = ['agentControls', 'sessionManagement'] as const;
 export type RemoteExtensionCapability = (typeof REMOTE_EXTENSION_CAPABILITIES)[number];
 
 /**
@@ -209,6 +254,10 @@ export const REMOTE_EXTENSION_METHOD_CAPABILITY: Readonly<
   'agent.sessions.setEffort': 'agentControls',
   'agent.sessions.setConfigOption': 'agentControls',
   'agent.sessions.prepareControls': 'agentControls',
+  'agent.sessions.update': 'sessionManagement',
+  'agent.sessions.delete': 'sessionManagement',
+  'agent.sessions.restore': 'sessionManagement',
+  'agent.sessions.setWorkspace': 'sessionManagement',
 };
 
 const STANDALONE_OPT_IN_METHODS = new Set<string>(['agent.tasks.list', 'agent.tasks.runs.list']);

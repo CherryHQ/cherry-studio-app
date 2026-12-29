@@ -14,6 +14,7 @@ import type {
   RemoteModelSelection,
   RemoteSessionSnapshot,
   RemoteSessionView,
+  RemoteWorkspaceSelection,
 } from '@/shared/contracts/remoteAgent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { deepEqual } from '@/shared/utils/deepEqual';
@@ -425,6 +426,10 @@ export function createRemoteConversationSession(
   const prepareControlsAction = createSessionActionProjector<void, RemoteSessionView>({
     onSuccess: applyUpdatedSession,
   });
+  const setWorkspaceAction = createSessionActionProjector<
+    RemoteWorkspaceSelection,
+    RemoteSessionView
+  >({ onSuccess: applyUpdatedSession });
   const canCancelExecution = (execution: RemoteSessionSnapshot['executions'][number]) =>
     execution.state === 'running' ||
     execution.state === 'awaiting-approval' ||
@@ -628,6 +633,13 @@ export function createRemoteConversationSession(
       () => source.prepareSessionControls!(ref.sessionId, lifetime.signal),
       false,
     );
+    const setWorkspace = setWorkspaceAction(
+      'control:setWorkspace',
+      sourceState.sessionManagement === true && Boolean(source.setSessionWorkspace),
+      true,
+      (workspace) => source.setSessionWorkspace!(ref.sessionId, workspace),
+      hasActiveExecution || isSendQueued(),
+    );
     return {
       title: session.title,
       agentId: session.agentId,
@@ -680,6 +692,7 @@ export function createRemoteConversationSession(
         ...(setEffort ? { setEffort } : {}),
         ...(setConfigOption ? { setConfigOption } : {}),
         ...(prepareControls ? { prepareControls } : {}),
+        ...(setWorkspace ? { setWorkspace } : {}),
       },
       attachmentPreparation: projectedPreparation,
       upload: projectedUpload,

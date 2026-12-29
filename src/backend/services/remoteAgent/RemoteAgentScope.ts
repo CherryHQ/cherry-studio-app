@@ -8,6 +8,7 @@ import {
   type AgentPart,
   type AgentProjection,
   type AgentSession,
+  type CommandReceipt,
 } from '@cherrystudio/remote-protocol/agent';
 import { randomUUID } from 'expo-crypto';
 import { AppState } from 'react-native';
@@ -46,12 +47,15 @@ import type {
   RemoteAgentSource,
   RemoteHistoryIndexItem,
   RemoteModelSelection,
+  RemoteSessionListOptions,
   RemoteSessionLivePreview,
   RemoteSessionSnapshot,
+  RemoteSessionUpdatePatch,
   RemoteSessionView,
   RemoteSourceState,
   RemoteResourceValue,
   RemoteTaskQueries,
+  RemoteWorkspaceSelection,
 } from '@/shared/contracts/remoteAgent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { formatConversationTurnPreview } from '@/shared/utils/conversationTurnPreview';
@@ -171,8 +175,23 @@ function withStoredSession(session: AgentSession, stored: AgentSession | undefin
   return {
     ...session,
     title: stored.title,
+    workspaceId: stored.workspaceId,
+    ...(stored.workspaceKind ? { workspaceKind: stored.workspaceKind } : {}),
     updatedAt: stored.updatedAt,
     idleRevision: stored.idleRevision,
+    ...('pinned' in stored && stored.pinned !== undefined ? { pinned: stored.pinned } : {}),
+    ...('completedAt' in stored && stored.completedAt !== undefined
+      ? { completedAt: stored.completedAt }
+      : {}),
+    ...('linkedSource' in stored && stored.linkedSource !== undefined
+      ? { linkedSource: stored.linkedSource }
+      : {}),
+    ...('lastActivityAt' in stored && stored.lastActivityAt !== undefined
+      ? { lastActivityAt: stored.lastActivityAt }
+      : {}),
+    ...('deletedAt' in stored && stored.deletedAt !== undefined
+      ? { deletedAt: stored.deletedAt }
+      : {}),
     ...('controls' in stored && stored.controls !== undefined ? { controls: stored.controls } : {}),
   };
 }
@@ -183,6 +202,24 @@ const targetSchema = z.object({
 });
 // A replacement scope can reuse the same connection before the retired scope drains.
 const subscriptionCleanups = new WeakMap<DesktopSession, Map<string, Promise<void>>>();
+
+const DIRECT_COMMAND_POLL_DELAYS_MS = [150, 300, 500] as const;
+const DIRECT_COMMAND_TIMEOUT_MS = 10_000;
+
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 /** Agent-domain observation and command owner. The manager alone owns channel lifecycle. */
 export class RemoteAgentScope implements RemoteAgentSource {
@@ -742,6 +779,13 @@ export class RemoteAgentScope implements RemoteAgentSource {
   }
   private inferSessionCapabilities(session: RemoteSessionView) {
     if (session.controls) this.setExtensionCapability('agentControls', true);
+    if (
+      session.pinned !== undefined ||
+      session.completedAt !== undefined ||
+      session.lastActivityAt !== undefined
+    ) {
+      this.setExtensionCapability('sessionManagement', true);
+    }
   }
   private syncCapabilities(session: DesktopSession) {
     this.avatarsSupported = session.agentAvatarsVersion === 1;
@@ -869,6 +913,47 @@ export class RemoteAgentScope implements RemoteAgentSource {
     this.inferSessionCapabilities(projected);
     return projected;
   }
+  private async executeDirectCommand<
+    M extends Extract<DesktopAgentMethod, 'agent.sessions.delete' | 'agent.sessions.restore'>,
+  >(method: M, params: Omit<DesktopParams<M>, 'commandId'>): Promise<CommandReceipt> {
+    const commandId = randomUUID();
+    let receipt: CommandReceipt = await this.request(method, {
+      ...params,
+      commandId,
+    } as DesktopParams<M>);
+    const deadline = Date.now() + DIRECT_COMMAND_TIMEOUT_MS;
+    let attempt = 0;
+    while (receipt.status === 'accepted') {
+      this.assertActive();
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new RemoteAgentError(
+          'COMMAND_TIMEOUT',
+          true,
+          `Command ${method} did not settle before timeout`,
+          method,
+        );
+      }
+      const delay = Math.min(
+        remaining,
+        DIRECT_COMMAND_POLL_DELAYS_MS[Math.min(attempt, DIRECT_COMMAND_POLL_DELAYS_MS.length - 1)]!,
+      );
+      attempt += 1;
+      await sleepWithAbort(delay, this.lease.signal);
+      this.assertActive();
+      receipt = await this.request('agent.commands.get', { commandId });
+    }
+    if (receipt.status === 'rejected' || receipt.status === 'interrupted') {
+      throw new RemoteAgentError(
+        receipt.error?.reason ??
+          (receipt.status === 'interrupted' ? 'COMMAND_INTERRUPTED' : 'CONFLICT'),
+        false,
+        receipt.error?.message,
+        method,
+      );
+    }
+    return receipt;
+  }
   async getAgent(agentId: string, sessionId: string | undefined, signal: AbortSignal) {
     const { agent } = await this.request(
       'agent.agents.get',
@@ -974,9 +1059,60 @@ export class RemoteAgentScope implements RemoteAgentSource {
       next: page.nextCursor ?? undefined,
     };
   }
-  async listSessions(agentId: string | undefined, cursor: string | undefined, signal: AbortSignal) {
-    const page = await this.request('agent.sessions.list', { agentId, cursor }, signal);
-    return { items: page.items.map(projectSession), next: page.nextCursor ?? undefined };
+  async listSessions(
+    agentId: string | undefined,
+    cursor: string | undefined,
+    signal: AbortSignal,
+    options?: RemoteSessionListOptions,
+  ) {
+    const usesExtendedFilters = Boolean(options?.search || options?.inTrash);
+    if (usesExtendedFilters && this.extensionCapabilities.sessionManagement === false) {
+      throw new RemoteAgentError('UPGRADE_REQUIRED');
+    }
+    try {
+      const page = await this.request(
+        'agent.sessions.list',
+        {
+          agentId,
+          cursor,
+          ...(options?.search ? { search: options.search } : {}),
+          ...(options?.inTrash ? { inTrash: true } : {}),
+        },
+        signal,
+      );
+      const items = page.items.map(projectSession);
+      if (options?.inTrash) this.setExtensionCapability('sessionManagement', true);
+      for (const item of items) this.inferSessionCapabilities(item);
+      return { items, next: page.nextCursor ?? undefined };
+    } catch (error) {
+      if (
+        usesExtendedFilters &&
+        error instanceof RemoteAgentError &&
+        (error.code === 'INVALID_PARAMS' || error.code === 'UPGRADE_REQUIRED')
+      ) {
+        this.setExtensionCapability('sessionManagement', false);
+        throw new RemoteAgentError('UPGRADE_REQUIRED', false, error.message, 'agent.sessions.list');
+      }
+      throw error;
+    }
+  }
+  async updateSession(patch: RemoteSessionUpdatePatch) {
+    const { session } = await this.request('agent.sessions.update', patch);
+    return this.applyUpdatedSession(patch.sessionId, session);
+  }
+  async deleteSession(sessionId: string) {
+    await this.executeDirectCommand('agent.sessions.delete', { sessionId });
+    this.readCache.remove(this.cacheEntry(sessionId));
+  }
+  async restoreSession(sessionId: string) {
+    await this.executeDirectCommand('agent.sessions.restore', { sessionId });
+  }
+  async setSessionWorkspace(sessionId: string, workspace: RemoteWorkspaceSelection) {
+    const { session } = await this.request('agent.sessions.setWorkspace', {
+      sessionId,
+      workspace,
+    });
+    return this.applyUpdatedSession(sessionId, session);
   }
   private cacheEntry(sessionId: string) {
     return this.readCache.entry(

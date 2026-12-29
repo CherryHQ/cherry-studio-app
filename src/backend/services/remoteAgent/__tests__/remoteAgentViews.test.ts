@@ -311,6 +311,30 @@ it('projects optional agent, model, and session control metadata matching Deskto
     serviceTier: 'fast',
     mcps: [{ id: 'm1', name: 'GitHub', enabled: true }],
   });
+
+  const managedSession = agentMethods['agent.sessions.get'].result.parse({
+    session: {
+      sessionId: 's-managed',
+      agentId: 'a1',
+      workspaceId: 'w1',
+      title: 'Pinned chat',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+      historyRevision: '1',
+      pinned: true,
+      completedAt: '2026-12-28T01:00:00.000Z',
+      linkedSource: 'scheduled',
+      lastActivityAt: '2026-12-28T02:00:00.000Z',
+      deletedAt: '2026-12-28T03:00:00.000Z',
+    },
+  }).session;
+  expect(projectSession(managedSession)).toMatchObject({
+    id: 's-managed',
+    pinned: true,
+    completedAt: '2026-12-28T01:00:00.000Z',
+    linkedSource: 'scheduled',
+    lastActivityAt: '2026-12-28T02:00:00.000Z',
+    deletedAt: '2026-12-28T03:00:00.000Z',
+  });
 });
 
 const issueResource = () => 'opaque-resource';
