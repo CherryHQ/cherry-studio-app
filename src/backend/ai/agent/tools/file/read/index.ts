@@ -169,7 +169,7 @@ export function buildFileReadInstructions(
     documentParserMode !== 'deepseek' && isCloudOcrEngine(ocrEngine)
       ? ' PDF text reads send the file to DeepSeek OCR.'
       : '';
-  return `This turn uses the ${documentParserMode} document parser. ${documents}${pdf} Text supports start_line/limit (1-based) or offset/max_characters (code points); Never combine the two groups. Continue at startLine + lineCount or nextOffset (when lineTruncated, continue with offset set to nextOffset); sourceTruncated means extractor-truncated. ${
+  return `This turn uses the ${documentParserMode} document parser. ${documents}${pdf} Text files up to ${READ_FILE_MAX_SOURCE_BYTES / 1024 / 1024} MiB support start_line/limit (1-based) or offset/max_characters (code points); Never combine the two groups. Continue at startLine + lineCount or nextOffset (when lineTruncated, continue with offset set to nextOffset); sourceTruncated means extractor-truncated. ${
     acceptsImages
       ? 'PNG/JPEG/WebP/GIF return image pixels (omit paging parameters). Code Mode receives image metadata only; use this tool directly, outside Code Mode, for pixels.'
       : isCloudOcrEngine(ocrEngine)
@@ -467,6 +467,10 @@ export function createReadFileTool(
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof FileAttachmentError) {
+          if (error.issue.code === 'file-bytes' && error.issue.limit === READ_FILE_MAX_SOURCE_BYTES)
+            return invalid(
+              `${error.message} If available and authorized, use scan_text for UTF-8 lines or query_data for CSV/TSV/JSONL with file_entry_id ${fileEntryId}.`,
+            );
           const cause = error.cause as ParsedDocument | undefined;
           if (cause?.parser === 'anydoc' && cause.output?.status === 'fallback') {
             return {

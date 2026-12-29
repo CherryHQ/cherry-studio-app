@@ -851,6 +851,7 @@ export async function prepareQueuedTurn(
   }
 
   assertAttachmentRequestSupported(runtime, parts, history, resources, modelPreflight, agent.mode);
+  const { tools, webTools } = activeConfiguration;
   const runtimeContentAttachments = await resolveRuntimeContentAttachments(
     dependencies.files,
     parts,
@@ -861,8 +862,8 @@ export async function prepareQueuedTurn(
     documentParserMode,
     model,
     agent.mode,
+    tools,
   );
-  const { tools, webTools } = activeConfiguration;
   const { model: inferenceModel, autoRouting } = await resolveTurnInferenceAndAutoRouting({
     dependencies,
     agent,
@@ -1378,6 +1379,7 @@ export async function prepareResolvedTurn(
     documentParserMode,
     agent.model,
     agent.mode,
+    tools,
     readContent,
   );
 

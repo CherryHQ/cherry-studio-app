@@ -1,4 +1,5 @@
 import type { AgentToolInputPreview } from '@/shared/contracts/agent';
+import { builtInToolsWithPromptRole } from '@/shared/data/builtInTools/catalog';
 import { filenameExtension } from '@/shared/data/types/file';
 
 import { getBuiltInToolLookupName, isRecord, type ToolMessagePart } from './toolPartState';
@@ -26,6 +27,21 @@ export function getFileToolRejection(part: ToolMessagePart): string | null {
   return isRecord(output) && output.status === 'error' && typeof output.message === 'string'
     ? output.message
     : null;
+}
+
+/** A file operation can return a recoverable error without failing the entire call. */
+export function isFileOperationRejected(part: ToolMessagePart): boolean {
+  if (part.toolRef?.source !== 'builtin' || part.state !== 'output-available') return false;
+  const name = part.toolRef.capabilityId;
+  if (
+    name !== 'search_file_content' &&
+    name !== 'library_read_file' &&
+    !builtInToolsWithPromptRole('fileWorkflow').has(name)
+  )
+    return false;
+  return part.deferredToolResult
+    ? isRecord(part.output) && part.output.status === 'error'
+    : getFileToolRejection(part) !== null;
 }
 
 export function formatFileToolSize(size: number): string {

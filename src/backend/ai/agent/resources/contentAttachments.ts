@@ -4,12 +4,44 @@ import {
   prepareFileAttachments,
   type PrepareFileAttachmentsInput,
 } from '@/backend/services/file/attachments';
+import type { FileAttachmentFact } from '@/shared/contracts/fileAttachment';
+import { filenameExtension } from '@/shared/data/types/file';
+import { MAX_TEXT_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
 
-import type { RuntimeDocumentAttachmentPart, RuntimeTextAttachmentPart } from '../runtime';
+import type {
+  RuntimeDocumentAttachmentPart,
+  RuntimeTextAttachmentPart,
+  RuntimeTool,
+} from '../runtime';
+
+function fileReferenceText(file: FileAttachmentFact, tools: readonly RuntimeTool[] = []) {
+  const available = (name: string) =>
+    tools.some(
+      ({ ref, approval }) =>
+        ref.source === 'builtin' && ref.capabilityId === name && approval !== 'deny',
+    );
+  const note = `File reference only (${file.size} bytes). Contents were not sent.`;
+  const ext = filenameExtension(file.name);
+  if (ext === 'zip' || file.mediaType === 'application/zip')
+    return available('read_archive') ? `${note} Use read_archive with the fileEntryId.` : note;
+  const table =
+    ['csv', 'tsv', 'jsonl', 'ndjson'].includes(ext ?? '') ||
+    ['text/csv', 'text/tab-separated-values', 'application/x-ndjson'].includes(file.mediaType);
+  if (table && available('query_data'))
+    return `${note} For table analysis use query_data with the fileEntryId.`;
+  if (file.size <= MAX_TEXT_ATTACHMENT_BYTES && available('read_file'))
+    return `${note} For UTF-8 text try read_file with the fileEntryId.`;
+  return available('scan_text')
+    ? `${note} For UTF-8 lines or case-sensitive literal search use scan_text with the fileEntryId.`
+    : note;
+}
 
 /** Agent-only projection: generic file preparation never constructs trusted runtime envelopes. */
 export async function resolveManagedContentAttachments(
-  input: PrepareFileAttachmentsInput & { inlinePdfIds?: ReadonlySet<string> },
+  input: PrepareFileAttachmentsInput & {
+    inlinePdfIds?: ReadonlySet<string>;
+    tools?: readonly RuntimeTool[];
+  },
 ): Promise<ReadonlyMap<string, RuntimeTextAttachmentPart | RuntimeDocumentAttachmentPart>> {
   // Direct images participate in shared admission/budgets even though the Host materializes them later.
   const prepared = await prepareFileAttachments(input);
@@ -30,7 +62,7 @@ export async function resolveManagedContentAttachments(
         text:
           report.mode === 'audio'
             ? 'Audio recording attached as a file reference. Audio bytes have not been sent to the model. If transcribe_audio is available (load via tool_search if not offered), use it and then read_file to access the generated transcript. Otherwise ask the user to transcribe it from the audio file menu after configuring audio-file transcription in Voice settings.'
-            : `File reference only (${file.size} bytes). Contents were not sent. Use the fileEntryId with a compatible tool if available. For UTF-8 text try scan_text or read_file. For ZIP use read_archive.`,
+            : fileReferenceText(file, input.tools),
         truncated: false,
       });
       continue;

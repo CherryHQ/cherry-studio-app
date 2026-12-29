@@ -691,6 +691,35 @@ describe('turn preparation', () => {
     expect(readBytes).toHaveBeenCalledTimes(1);
   });
 
+  test.each([
+    ['app.log', 'text/plain', 'scan_text'],
+    ['orders.csv', 'text/csv', 'query_data'],
+    ['bundle.zip', 'application/zip', 'read_archive'],
+  ])('guides large %s references only to available tools', async (name, mediaType, expected) => {
+    const harness = createHarness();
+    const file = fact(FILE_ENTRY_ID, name, mediaType, 8 * 1024 * 1024);
+    harness.files.resolveAvailable = async () => new Map([[FILE_ENTRY_ID, file]]);
+    harness.getSystemTools.mockResolvedValue([
+      tool('read_file', 'auto'),
+      { ...tool(expected, 'auto'), deferred: true },
+    ]);
+    const input = {
+      ...textInput(),
+      parts: [{ type: 'file' as const, fileEntryId: FILE_ENTRY_ID, mediaType }],
+    };
+    const signal = new AbortController().signal;
+    const plan = await prepareTurn(harness.dependencies, input, signal);
+    const attachment = plan.runtimeContentAttachments.get(FILE_ENTRY_ID);
+    expect(attachment).toMatchObject({ text: expect.stringContaining(expected) });
+    expect(attachment).toMatchObject({ text: expect.not.stringContaining('read_file') });
+    harness.getSystemTools.mockResolvedValue([tool(expected, 'deny')]);
+    const denied = await prepareTurn(harness.dependencies, input, signal);
+    expect(denied.runtimeContentAttachments.get(FILE_ENTRY_ID)).toMatchObject({
+      text: expect.not.stringContaining(expected),
+    });
+    expect(harness.files.readAsBytes).not.toHaveBeenCalled();
+  });
+
   test('the tool can continue beyond the sent excerpt without another read until the revision changes', async () => {
     const harness = createHarness();
     const body = new TextEncoder().encode('x'.repeat(200_000) + '\ntail');
