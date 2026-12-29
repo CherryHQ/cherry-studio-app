@@ -2847,6 +2847,8 @@
   "settings.keepScreenOn.title": "Giữ màn hình sáng trong khi tạo nội dung",
   "settings.language.saveFailed": "Không thể lưu ngôn ngữ ứng dụng. Hãy thử lại.",
   "settings.language.system": "Theo ngôn ngữ hệ thống",
+  "settings.longPressActions.saveFailed": "Không thể lưu cài đặt menu tin nhắn. Vui lòng thử lại.",
+  "settings.longPressActions.title": "Nhấn giữ để hiện menu tin nhắn",
   "settings.mcp.addServer": "Thêm máy chủ",
   "settings.mcp.defaultName": "Máy chủ MCP",
   "settings.mcp.delete.message": "Sau khi xóa \"{{name}}\", không thể khôi phục cài đặt kết nối của nó.",

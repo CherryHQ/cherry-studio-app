@@ -2901,6 +2901,8 @@
   "settings.keepScreenOn.title": "Garder l’écran allumé pendant la génération",
   "settings.language.saveFailed": "Impossible d’enregistrer la langue de l’application. Réessayez.",
   "settings.language.system": "Langue du système",
+  "settings.longPressActions.saveFailed": "Impossible d’enregistrer le réglage du menu des messages. Réessayez.",
+  "settings.longPressActions.title": "Appui long pour les actions du message",
   "settings.mcp.addServer": "Ajouter un serveur",
   "settings.mcp.defaultName": "Serveur MCP",
   "settings.mcp.delete.message": "Après avoir supprimé « {{name}} », ses paramètres de connexion ne peuvent pas être récupérés.",

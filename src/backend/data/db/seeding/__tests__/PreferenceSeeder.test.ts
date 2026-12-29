@@ -62,6 +62,24 @@ test('upgrades preserve external search and later seeding preserves an explicit 
   expect(db.values.get('chat.web_search.model_tools')).toBe('preferred');
 });
 
+test.each([
+  { previousVersion: undefined, enabled: true },
+  { previousVersion: 'older-version', enabled: false },
+])(
+  'sets long-press actions to $enabled on first insert only ($previousVersion)',
+  async ({ previousVersion, enabled }) => {
+    const key = 'ui.chat.long_press_actions';
+    const db = database({ 'app.language': 'zh-CN' });
+    const seeder = new PreferenceSeeder();
+    await seeder.run(db.service, previousVersion);
+    expect(db.values.get(key)).toBe(enabled);
+
+    db.values.set(key, !enabled);
+    await seeder.run(db.service, 'another-version');
+    expect(db.values.get(key)).toBe(!enabled);
+  },
+);
+
 test('a new profile inherits application and onboarding settings without copying identity or model configuration', async () => {
   setActiveProfile({
     id: 'new-profile',
@@ -71,6 +89,7 @@ test('a new profile inherits application and onboarding settings without copying
       'app.language': 'zh-CN',
       'ui.theme_mode': ThemeMode.dark,
       'ui.font_size_step': 2,
+      'ui.chat.long_press_actions': false,
       'chat.completion_notifications.enabled': false,
       'app.feedback.shake_enabled': true,
       'app.privacy.data_collection.enabled': false,

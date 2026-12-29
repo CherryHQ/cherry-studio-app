@@ -22,11 +22,14 @@ import {
 } from '../../../runtime/agentMessageProjection';
 import type { PendingChatSend } from '../../../runtime/ChatProvider';
 
+let mockLongPressActions = true;
 jest.mock('@/frontend/appShell/sidebar', () => ({ useSidebarPresence: () => 'closed' }));
 jest.mock('@/frontend/data/hooks', () => ({
-  usePreference: () => [
-    jest.requireActual('@/shared/data/types/assistantMessageToolbar')
-      .DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
+  usePreference: (key: string) => [
+    key === 'ui.chat.long_press_actions'
+      ? mockLongPressActions
+      : jest.requireActual('@/shared/data/types/assistantMessageToolbar')
+          .DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
     jest.fn(),
   ],
 }));
@@ -497,6 +500,7 @@ describe('ChatWorkspace message rendering integration', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockLongPressActions = true;
     mockIsSessionBusy = false;
     mockAgentChatSession = {
       activeTurn: null,
@@ -827,6 +831,30 @@ describe('ChatWorkspace message rendering integration', () => {
     expect(mockMessageListProps?.extraData).toBe(extraData);
   });
 
+  test('switches both kinds of message between inline actions and long press in the same chat', () => {
+    const messages = [createMessage('user-1', 'user'), createMessage('assistant-1', 'assistant')];
+    mockLongPressActions = false;
+    renderer = renderWorkspace(false, messages);
+    const inline = () =>
+      renderer!.root.findAllByType('Button').map((button) => button.props.testID);
+    const menus = () =>
+      renderer!.root.findAllByType('MessageMenu' as never).map((trigger) => trigger.props.testID);
+    const buttons = ['user-message-copy', 'assistant-message-copy', 'assistant-message-more'];
+    expect(inline()).toEqual(expect.arrayContaining(buttons));
+    expect(menus()).toEqual([]);
+
+    mockLongPressActions = true;
+    act(() => renderer!.update(createWorkspaceElement(false, messages)));
+    expect(inline()).not.toContain('user-message-copy');
+    expect(inline()).not.toContain('assistant-message-copy');
+    expect(menus()).toEqual(['user-message-press', 'assistant-message-press']);
+
+    mockLongPressActions = false;
+    act(() => renderer!.update(createWorkspaceElement(false, messages)));
+    expect(inline()).toEqual(expect.arrayContaining(buttons));
+    expect(menus()).toEqual([]);
+  });
+
   test('mounts the answer actions only after a long press', () => {
     renderer = renderWorkspace(false, [createMessage('assistant-1', 'assistant')]);
     expect(renderer.root.findAllByProps({ testID: 'assistant-message-copy' })).toHaveLength(0);
@@ -900,12 +928,14 @@ describe('ChatWorkspace message rendering integration', () => {
     expect(mockToastShow).not.toHaveBeenCalled();
   });
 
-  test('uses preview insets and hides assistant actions in preview', () => {
+  test.each([true, false])('keeps preview read-only with long press set to %s', (enabled) => {
+    mockLongPressActions = enabled;
     renderer = renderWorkspace(true, [createMessage('assistant-1', 'assistant')]);
 
     expect(mockMessageListProps?.contentBottomInset).toBe(12);
     expect(mockMessageListProps?.keyboardOffset).toBe(0);
     expect(renderer.root.findAllByProps({ testID: 'assistant-message-press' })).toHaveLength(0);
+    expect(renderer.root.findAllByProps({ testID: 'assistant-message-toolbar' })).toHaveLength(0);
   });
 
   test('passes the initial-ready callback through to the history render gate', () => {

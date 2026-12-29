@@ -2901,6 +2901,8 @@
   "settings.keepScreenOn.title": "Menține ecranul aprins în timpul generării",
   "settings.language.saveFailed": "Nu s-a putut salva limba aplicației. Încearcă din nou.",
   "settings.language.system": "Limba sistemului",
+  "settings.longPressActions.saveFailed": "Nu s-a putut salva setarea meniului de mesaje. Încearcă din nou.",
+  "settings.longPressActions.title": "Apăsare lungă pentru acțiunile mesajului",
   "settings.mcp.addServer": "Adăugați server",
   "settings.mcp.defaultName": "Server MCP",
   "settings.mcp.delete.message": "După ștergerea „{{name}}”, setările sale de conexiune nu pot fi recuperate.",

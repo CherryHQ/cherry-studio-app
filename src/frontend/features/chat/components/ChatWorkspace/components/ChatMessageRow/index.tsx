@@ -9,11 +9,15 @@ import {
   ConversationMessageContent,
 } from '../../../ConversationMessageContent';
 import { useChatMessageRow } from '../../context/ChatMessageRowContext';
-import { type AssistantMessagePresentation, ChatMessage } from '../ChatMessage';
+import {
+  type AssistantMessagePresentation,
+  ChatMessage,
+  type MessageActionMode,
+} from '../ChatMessage';
 
 type ChatMessageRowProps = {
   assistantPresentation: AssistantMessagePresentation;
-  isMessageActionsEnabled: boolean;
+  actionMode: MessageActionMode;
   message: MessageListItem;
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
@@ -21,7 +25,7 @@ type ChatMessageRowProps = {
 /** One transcript row: its item from the list plus its own keyed conversation state. */
 export const ChatMessageRow = memo(function ChatMessageRow({
   assistantPresentation,
-  isMessageActionsEnabled,
+  actionMode,
   message,
   renderUsage,
 }: ChatMessageRowProps) {
@@ -43,7 +47,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               <ConversationAttachments attachments={row.attachments} />
             ) : undefined
           }
-          isMessageActionsEnabled={isMessageActionsEnabled}
+          actionMode={actionMode}
           message={message}
           renderUsage={renderUsage}
           shouldShowDisclaimer={row.showsDisclaimer}

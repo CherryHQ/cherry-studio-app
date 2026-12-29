@@ -159,6 +159,13 @@ test.each([
   expect(resolveModelWebToolsPreference(value)).toBe(expected);
 });
 
+test('long-press actions follow the toolbar across profiles and default to buttons before seeding', () => {
+  const key = 'ui.chat.long_press_actions';
+  expect(getDefaultValue(key)).toBe(false);
+  expect(INHERITABLE_PREFERENCE_KEYS).toContain(key);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).not.toContain(key);
+});
+
 test('toolbar ordering is a portable, inheritable preference with the standard defaults', () => {
   const key = 'ui.chat.assistant_toolbar_actions';
   expect(isPreferenceKey(key)).toBe(true);

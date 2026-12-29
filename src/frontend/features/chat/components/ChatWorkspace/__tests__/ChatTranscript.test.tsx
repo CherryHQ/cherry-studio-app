@@ -385,6 +385,7 @@ function transcript(overrides: Partial<Parameters<typeof ChatTranscript>[0]> = {
       contentBottomInset={0}
       dataKey="s1"
       isLoadingMore={false}
+      isMessageMenuEnabled
       keyboardOffset={0}
       messages={[]}
       renderMessage={() => null}

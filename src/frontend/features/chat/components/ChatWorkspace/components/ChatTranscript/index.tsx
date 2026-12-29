@@ -40,6 +40,7 @@ type ChatTranscriptProps = Omit<
   hiddenUserTurnCount?: number;
   historyErrorTitle?: string;
   isLoadingMore: boolean;
+  isMessageMenuEnabled: boolean;
   isRetryingHistory?: boolean;
   onRetryHistory?: () => void;
   requiresInitialLayout: boolean;
@@ -55,6 +56,7 @@ export function ChatTranscript({
   historyErrorTitle,
   requiresInitialLayout,
   isLoadingMore,
+  isMessageMenuEnabled,
   isRetryingHistory = false,
   onReady,
   onRetryHistory,
@@ -124,7 +126,11 @@ export function ChatTranscript({
         topInset={contentTopInset}
         bottomInset={isSelecting ? selectionFooterHeight : 0}
       >
-        <MessageMenu.Provider topInset={contentTopInset} bottomInset={visualBottomAccessoryHeight}>
+        <MessageMenu.Provider
+          enabled={isMessageMenuEnabled}
+          topInset={contentTopInset}
+          bottomInset={visualBottomAccessoryHeight}
+        >
           <MessageList
             {...list}
             ref={listRef}

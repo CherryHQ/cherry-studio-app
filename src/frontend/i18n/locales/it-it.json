@@ -2901,6 +2901,8 @@
   "settings.keepScreenOn.title": "Mantieni lo schermo acceso durante la generazione",
   "settings.language.saveFailed": "Impossibile salvare la lingua dell’app. Riprova.",
   "settings.language.system": "Segui il sistema",
+  "settings.longPressActions.saveFailed": "Impossibile salvare l’impostazione del menu dei messaggi. Riprova.",
+  "settings.longPressActions.title": "Pressione prolungata per le azioni del messaggio",
   "settings.mcp.addServer": "Aggiungi server",
   "settings.mcp.defaultName": "Server MCP",
   "settings.mcp.delete.message": "Dopo aver eliminato «{{name}}» non potrai recuperarne le impostazioni di connessione.",

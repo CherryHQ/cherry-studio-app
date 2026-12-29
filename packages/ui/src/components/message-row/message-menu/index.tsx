@@ -53,7 +53,12 @@ const MenuEnvironment = createContext<TranscriptBounds & { config?: AndroidLongP
   topInset: 0,
 });
 
-function Provider({ children, topInset, bottomInset }: PropsWithChildren<TranscriptBounds>) {
+function Provider({
+  children,
+  enabled,
+  topInset,
+  bottomInset,
+}: PropsWithChildren<TranscriptBounds & { enabled: boolean }>) {
   const [config, setConfig] = useState<AndroidLongPressConfig>();
   const environment = useMemo(
     () => ({ config, topInset, bottomInset }),
@@ -61,7 +66,7 @@ function Provider({ children, topInset, bottomInset }: PropsWithChildren<Transcr
   );
   return (
     <MenuEnvironment value={environment}>
-      <AndroidLongPressConfigProbe onMeasure={setConfig} />
+      {enabled ? <AndroidLongPressConfigProbe onMeasure={setConfig} /> : null}
       {children}
     </MenuEnvironment>
   );

@@ -12,8 +12,9 @@ AI usage, voice, data management, privacy, and diagnostics.
     `testID:theme-preview-dark`), chat background (`testID:settings-chat-background`),
     sidebar background (`testID:settings-sidebar-background`), language picker (`testID:language-picker`), watermark
     (`testID:settings-export-watermark`), keep screen on (`testID:settings-keep-screen-on`),
-    chat toggles (`testID:settings-multi-model-cards`, `testID:settings-auto-collapse-process`,
-    `testID:settings-session-branch-tree`, `testID:settings-enter-to-send`).
+    chat toggles (`testID:settings-long-press-actions`, `testID:settings-multi-model-cards`,
+    `testID:settings-auto-collapse-process`, `testID:settings-session-branch-tree`,
+    `testID:settings-enter-to-send`).
   - Other top-level entries: `testID:settings-ai-usage`, `testID:settings-voice`,
     `testID:settings-data`, and privacy shake-to-feedback (`testID:settings-shake-feedback`).
 

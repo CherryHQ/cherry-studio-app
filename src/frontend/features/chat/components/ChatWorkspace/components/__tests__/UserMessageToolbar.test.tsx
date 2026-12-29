@@ -104,6 +104,21 @@ describe('UserMessageToolbar', () => {
     expect(buttons[1].props.label).toBe('chat.messageActions.editQuestionAction');
   });
 
+  test('inline buttons confirm a copy in place without a menu or toast', async () => {
+    renderToolbar(createUserMessage('success', ' Question '), true, 'toolbar');
+    expect(renderer!.root.findAllByType('MessageMenuPanel' as never)).toHaveLength(0);
+    const buttons = renderer!.root.findAllByType('Button');
+    expect(buttons.map((button) => button.props.testID)).toEqual([
+      'user-message-copy',
+      'user-message-edit',
+      'user-message-share',
+    ]);
+    await act(async () => buttons[0]!.props.onPress());
+    expect(mockSetStringAsync).toHaveBeenCalledWith('Question');
+    expect(buttons[0]!.props.accessibilityLabel).toBe('chat.messageActions.copied');
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
   test('copies projected text and shows copied feedback', async () => {
     renderToolbar(createUserMessage('success', ' Question '));
 
@@ -214,7 +229,11 @@ describe('UserMessageToolbar', () => {
     },
   );
 
-  function renderToolbar(message: MessageListItem, isToolbarEnabled = true) {
+  function renderToolbar(
+    message: MessageListItem,
+    isToolbarEnabled = true,
+    variant: 'menu' | 'toolbar' = 'menu',
+  ) {
     act(() => {
       const messages: ConversationMessage[] = [
         {
@@ -248,7 +267,7 @@ describe('UserMessageToolbar', () => {
           messages={messages}
         >
           <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
-            <UserMessageToolbar message={message} />
+            <UserMessageToolbar message={message} variant={variant} />
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       );

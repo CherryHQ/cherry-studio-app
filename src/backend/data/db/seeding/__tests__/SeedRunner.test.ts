@@ -62,23 +62,18 @@ describe('SeedRunner', () => {
     expect(runCount).toBe(1);
   });
 
-  test('reruns a seeder when the version changes', async () => {
+  test('provides the last successful version when a seeder changes', async () => {
     const dbService = createFakeDbService();
-    let runCount = 0;
+    const run = jest.fn(async () => {});
     const runner = new SeedRunner(dbService);
+    const seed = { name: 'test-seed', description: 'Test seed description', run };
 
-    await runner.runAll([
-      createSeeder('test-seed', 'v1', async () => {
-        runCount += 1;
-      }),
-    ]);
-    await runner.runAll([
-      createSeeder('test-seed', 'v2', async () => {
-        runCount += 1;
-      }),
-    ]);
+    await runner.runAll([{ ...seed, version: 'v1' }]);
+    await runner.runAll([{ ...seed, version: 'v2' }]);
 
-    expect(runCount).toBe(2);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenNthCalledWith(1, dbService, undefined);
+    expect(run).toHaveBeenNthCalledWith(2, dbService, 'v1');
     expect(dbService.journals.get('seed:test-seed')?.value).toEqual({ version: 'v2' });
   });
 

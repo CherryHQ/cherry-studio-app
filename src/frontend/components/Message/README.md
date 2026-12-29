@@ -378,10 +378,12 @@ and stable render identity.
 
 ## Message Interaction Ownership
 
-In an interactive transcript, a long press on a question or finished answer opens a vertical menu.
+With inline buttons, the system handles text selection directly. With long-press actions enabled,
+a long press on a question or finished answer opens a vertical menu.
 On a streaming answer it starts native selection directly once text is available.
-The recognizer yields to a committed scroll. Process details, browser previews, source groups and translations have
-their own gesture regions. Question version controls and answer navigation stay outside the trigger.
+The recognizer yields to a committed scroll. Process details, browser previews, source groups and
+translations have their own gesture regions. Question version controls and answer navigation stay
+outside the trigger.
 A full-screen reader or a read-only surface keeps its own selection and action controls.
 
 Plugin, Skill and Office selection references stay inline as an icon and name in the input's link

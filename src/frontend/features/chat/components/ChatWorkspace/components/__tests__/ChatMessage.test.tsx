@@ -136,6 +136,8 @@ jest.mock('../../translation/MessageTranslationContent', () => ({
 }));
 
 jest.mock('../AssistantMessageToolbar', () => ({
+  AssistantMessageToolbar: () =>
+    jest.requireActual('react').createElement('AssistantMessageToolbar'),
   AssistantMessageMenu: ({ children, ...props }: { children: ReactNode }) =>
     jest.requireActual('react').createElement('AssistantMessageMenu', props, children),
 }));
@@ -244,7 +246,7 @@ describe('ChatMessage', () => {
       renderer!.update(
         <ChatMessage
           assistantPresentation={{ name: 'Assistant' }}
-          isMessageActionsEnabled
+          actionMode="menu"
           shouldShowTimestamp
           message={createMessage('success')}
           renderUsage={() => '42 Tokens'}
@@ -254,6 +256,23 @@ describe('ChatMessage', () => {
     expect(JSON.stringify(renderer!.toJSON())).not.toContain('42 Tokens');
     const menu = renderer!.root.findByType('AssistantMessageMenu' as never);
     expect(menu.props.renderUsage(menu.props.message)).toBe('42 Tokens');
+    act(() => {
+      renderer!.update(
+        <ChatMessage
+          assistantPresentation={{ name: 'Assistant' }}
+          actionMode="toolbar"
+          shouldShowTimestamp
+          message={createMessage('success')}
+          renderUsage={() => '42 Tokens'}
+        />,
+      );
+    });
+    expect(renderer!.root.findAllByType('AssistantMessageMenu' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByType('AssistantMessageToolbar' as never)).toHaveLength(1);
+    expect(
+      renderer!.root.findAllByProps({ testID: 'assistant-message-model' }).length,
+    ).toBeGreaterThan(0);
+    expect(JSON.stringify(renderer!.toJSON())).toContain('42 Tokens');
     expect(mockLocalUsage).not.toHaveBeenCalled();
   });
 
@@ -329,7 +348,7 @@ describe('ChatMessage', () => {
       renderer = create(
         <ChatMessage
           assistantPresentation={{ name: 'Assistant' }}
-          isMessageActionsEnabled={false}
+          actionMode="none"
           message={createMessage('success')}
           shouldShowTimestamp={false}
           editingContext="continuation"
@@ -570,7 +589,7 @@ function renderMessage(
   return (
     <ChatMessage
       assistantPresentation={{ name: 'Assistant' }}
-      isMessageActionsEnabled={isMessageActionsEnabled}
+      actionMode={isMessageActionsEnabled ? 'menu' : 'none'}
       message={message}
       shouldShowDisclaimer={shouldShowDisclaimer}
       subscriptionPrompt={subscriptionPrompt}

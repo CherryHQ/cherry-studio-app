@@ -83,9 +83,14 @@ While the workspace is elevated, the transcript is clipped above the measured co
 without resizing its viewport. The shrinking answer and fading scrim reveal the mounted composer
 during closing rather than leaving its area blank until the layer is released.
 
-In an interactive transcript, a long press opens a question's or finished answer's actions beside the
-bubble or the pressed line of a long answer. The menu stays open after release. Only its action
-list scrolls. An answer's model icon, token count and elapsed seconds open the existing usage
+The switch in General settings saves the choice in `ui.chat.long_press_actions`.
+Fresh installations use long press. Upgrades keep inline buttons. A saved or inherited choice
+takes precedence. With the switch off, questions and answers keep their inline actions,
+answers show the author and usage, and the system handles text selection.
+
+With long press on, the menu opens beside the question or the pressed line of a finished
+answer. The menu stays open after release. Only its action list scrolls.
+An answer's model icon, token count and elapsed seconds open the existing usage
 detail. Manage stays at the bottom. The list marks changes of model between answers and keeps
 model identities on multi-answer cards. The full-screen reader keeps its own toolbar.
 
@@ -104,13 +109,13 @@ For a question with multiple answers, the existing delete action targets the pre
 its descendants instead. Its shared question, sibling answers and independent fork Sessions remain.
 Single-answer deletion keeps the existing turn-removal behavior and confirmation presentation.
 
-Screen readers can activate the separate message actions button while retaining access to the
+In long-press mode, screen readers can activate the message actions button while retaining access to the
 text and individual attachment controls.
 
 
 ## Message translation
 
-The assistant message menu offers translation for complete, successful text answers. It extracts only
+The assistant message actions offer translation for complete, successful text answers. Translation extracts only
 answer text and code parts; reasoning, tool output, errors, and existing translations are excluded.
 Before a translation exists, pressing Translate opens the shared
 language selection bottom sheet with no language preselected. Choosing a language starts
@@ -166,8 +171,9 @@ original-message copy, usage statistics or model history.
 
 `ChatMessageActionsProvider` reads `ui.chat.assistant_toolbar_actions` once for both local and
 remote conversations and shares the normalized configuration through its state context. The
-preference is included in backups and inherited by new profiles. The transcript shows pinned actions first and appends the remaining
-actions in one scrollable list. The reader retains the split toolbar. Both surfaces preserve the
+preference is included in backups and inherited by new profiles. The long-press menu shows pinned
+actions first and appends the remaining actions in one scrollable list. The inline toolbar and
+full-screen reader put the remaining actions in More. Both presentations preserve the
 message-specific availability and disabled states.
 
 Both presentations keep **Manage** separate from the other actions. It opens the provider's single

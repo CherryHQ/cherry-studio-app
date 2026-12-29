@@ -2874,6 +2874,8 @@
   "settings.keepScreenOn.title": "Διατήρηση της οθόνης ενεργής κατά τη δημιουργία",
   "settings.language.saveFailed": "Δεν ήταν δυνατή η αποθήκευση της γλώσσας της εφαρμογής. Προσπαθήστε ξανά.",
   "settings.language.system": "Γλώσσα συστήματος",
+  "settings.longPressActions.saveFailed": "Δεν ήταν δυνατή η αποθήκευση της ρύθμισης του μενού μηνυμάτων. Δοκιμάστε ξανά.",
+  "settings.longPressActions.title": "Παρατεταμένο πάτημα για ενέργειες μηνύματος",
   "settings.mcp.addServer": "Προσθήκη διακομιστή",
   "settings.mcp.defaultName": "Διακομιστής MCP",
   "settings.mcp.delete.message": "Μετά τη διαγραφή του \"{{name}}\", οι ρυθμίσεις σύνδεσής του δεν μπορούν να ανακτηθούν.",

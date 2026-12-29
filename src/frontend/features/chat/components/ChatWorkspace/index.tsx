@@ -21,6 +21,7 @@ import { useConversationHaptics } from '@/frontend/appShell/haptics';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
+import { usePreference } from '@/frontend/data/hooks';
 import { usePublishChatMirrorActivity } from '@/frontend/hooks/useChatMirrorActivity';
 import {
   isAssistantMessageWaiting,
@@ -346,6 +347,8 @@ export function ChatWorkspace({
     }),
     [assistantAvatar, assistantAvatarUri, assistantEmoji, assistantName, t],
   );
+  const [isLongPressEnabled] = usePreference('ui.chat.long_press_actions');
+  const actionMode = !isAssistantToolbarEnabled ? 'none' : isLongPressEnabled ? 'menu' : 'toolbar';
   // Row-specific conversation state (tools, attachments, timestamps) reaches
   // each row through its keyed subscription, so this renderer and `extraData`
   // change only with list-wide presentation.
@@ -360,21 +363,21 @@ export function ChatWorkspace({
       return (
         <ChatMessageRow
           assistantPresentation={assistantPresentation}
-          isMessageActionsEnabled={isAssistantToolbarEnabled}
+          actionMode={actionMode}
           message={message}
           renderUsage={renderUsage}
         />
       );
     },
-    [assistantPresentation, isAssistantToolbarEnabled, renderUsage],
+    [assistantPresentation, actionMode, renderUsage],
   );
   const messageListExtraData = useMemo(
     () => ({
       assistantPresentation,
-      isAssistantToolbarEnabled,
+      actionMode,
       renderUsage,
     }),
-    [assistantPresentation, isAssistantToolbarEnabled, renderUsage],
+    [assistantPresentation, actionMode, renderUsage],
   );
   const requiresInitialHistoryLayout =
     typeof initialScrollTarget === 'object' ||
@@ -489,6 +492,7 @@ export function ChatWorkspace({
                 >
                   <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
                     <ChatTranscript
+                      isMessageMenuEnabled={actionMode === 'menu'}
                       assistantFooter={assistantFooter}
                       artifactsMessages={artifactsMessages}
                       artifactsSessionId={

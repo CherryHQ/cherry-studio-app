@@ -2874,6 +2874,8 @@
   "settings.keepScreenOn.title": "Keep screen on during generation",
   "settings.language.saveFailed": "Could not save the app language. Try again.",
   "settings.language.system": "Follow system",
+  "settings.longPressActions.saveFailed": "Could not save the message menu setting. Try again.",
+  "settings.longPressActions.title": "Long-press for message actions",
   "settings.mcp.addServer": "Add server",
   "settings.mcp.defaultName": "MCP Server",
   "settings.mcp.delete.message": "After deleting \"{{name}}\", its connection settings cannot be recovered.",

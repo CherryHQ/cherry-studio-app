@@ -2874,6 +2874,8 @@
   "settings.keepScreenOn.title": "Bildschirm während der Generierung eingeschaltet lassen",
   "settings.language.saveFailed": "Die App-Sprache konnte nicht gespeichert werden. Versuchen Sie es erneut.",
   "settings.language.system": "Systemsprache verwenden",
+  "settings.longPressActions.saveFailed": "Das Nachrichtenmenü konnte nicht gespeichert werden. Versuche es erneut.",
+  "settings.longPressActions.title": "Nachrichtenaktionen durch langes Drücken",
   "settings.mcp.addServer": "Server hinzufügen",
   "settings.mcp.defaultName": "MCP-Server",
   "settings.mcp.delete.message": "Nach dem Löschen von „{{name}}“ können seine Verbindungseinstellungen nicht wiederhergestellt werden.",
